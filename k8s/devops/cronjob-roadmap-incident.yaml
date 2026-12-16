@@ -5,9 +5,10 @@
 # it writes, and `--confirm` only lets mode `on` write.
 #
 # A Sloth page alert files an incident only when the events of its SLO window reach `min_events`
-# and 2 or more events failed in `burn_rate_hours` (#10320). The step counts them in Prometheus
-# with the queries of the spec, which ConfigMap devops-cli-slo-specs mounts at /slos
-# (`k8s/devops/kustomization.yaml`).
+# and its error query counts 2 or more over `burn_rate_hours` (#10320). The step counts them in
+# Prometheus with the queries of the spec, which ConfigMap devops-cli-slo-specs mounts at /slos
+# (`k8s/devops/kustomization.yaml`). For runner-jobs/duration the error count holds the slow Job
+# objects that still exist, not only the Jobs of those hours (#10339).
 #
 # The step reads no key of valkey-roadmap and uses no shared request window, so a missing sentinel,
 # a store that is down or a Service that crash-loops cannot stop it. The pod has no valkey-client

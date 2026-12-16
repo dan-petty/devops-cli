@@ -744,6 +744,22 @@ def test_step_names_only_a_public_repository_of_a_sloth_alert(
     assert (_SECOND_REPO in body, "a repository that is not public" in body) == (named, not named)
 
 
+@pytest.mark.usefixtures("sloth_on")
+def test_step_files_the_alert_whose_repo_label_is_no_repository_name(
+    cli: Cli, web: WebFake, slo_dir: str
+) -> None:
+    """A metric gives the `repo` label `other` for a value that is no repository. The alert still
+    files, as of a repository that is not public, and the step reads no repository (#10343)."""
+    _serve_slo(web, [_sloth_alert(repo="other")], events=500)
+
+    result = cli("roadmap", "step", "incident", "--confirm", "--slo-dir", slo_dir)
+
+    assert result.exit_code == 0, result.output
+    (body,) = [req.json["body"] for req in web.recorded if req.method == "POST"]
+    assert "a repository that is not public" in body
+    assert [str(req.url) for req in web.recorded if str(req.url).endswith("/repos/other")] == []
+
+
 def test_step_fails_for_a_sloth_page_alert_without_a_prometheus_url(
     cli: Cli, web: WebFake, config: Callable[..., Any], slo_dir: str
 ) -> None:

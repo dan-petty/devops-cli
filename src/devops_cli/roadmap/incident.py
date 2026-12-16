@@ -24,6 +24,7 @@ from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.github.check_verdict import CheckBucket, read_check_runs, read_required_check_names
+from devops_cli.github.repo_ref import is_repository_name
 from devops_cli.github.session import get_github_session
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
@@ -72,8 +73,8 @@ ALLOWED_ALERT_LABELS: Final[frozenset[str]] = frozenset(
 CI_JOB_TIME_ALERT_NAME: Final[str] = "CIJobTimeOverBudget"
 WATCHDOG_ALERT_NAME: Final[str] = "Watchdog"
 _SLOTH_PAGE_SEVERITY: Final[str] = "page"
-# A Sloth page alert needs this many failed events in `burn_rate_hours`: one failed event opens no
-# incident (the owner decision on #10320).
+# The error query of a Sloth page alert must count this many over `burn_rate_hours`, so one failed
+# event of a counter SLI opens no incident (the owner decision on #10320).
 _SLOTH_MIN_FAILED_EVENTS: Final[int] = 2
 _ALERTMANAGER_SERVICE: Final[str] = "Alertmanager"
 _ALERTMANAGER_URL_SETTING: Final[str] = "roadmap.incident.alertmanager_url"
@@ -630,8 +631,11 @@ class _EventReads:
 
 
 def _is_public_repository(session: GitHubSession, repo: str) -> bool:
-    """Whether GitHub says that `repo` is public. A failed read, and an answer that does not say,
-    count as not public."""
+    """Whether GitHub says that `repo` is public. A value that is no `owner/name`, such as the
+    `other` of a metric label, a failed read, and an answer that does not say, count as not
+    public."""
+    if not is_repository_name(repo):
+        return False
 
     def _is_private() -> bool:
         return bool((session.rest("GET", f"/repos/{repo}") or {}).get("private", True))
@@ -649,9 +653,9 @@ def _sloth_page_signal(
     is_public: Callable[[str], bool] | None,
 ) -> IncidentSignal | None:
     """The trigger 1 signal of `alert`, or None when its series holds fewer than `min_events`
-    events in the SLO window, or fewer than `_SLOTH_MIN_FAILED_EVENTS` failed events in
-    `burn_rate_hours`. A Sloth SLI that counts objects that still exist can hold one old failure in
-    each short window. `is_public` is None for a run that writes nothing: the signal then names no
+    events in the SLO window, or its error query counts fewer than `_SLOTH_MIN_FAILED_EVENTS` over
+    `burn_rate_hours`. The SLI of `runner-jobs/duration` counts the slow Job objects that still
+    exist, not the Jobs that ended in the window (#10339). `is_public` is None for a run that writes nothing: the signal then names no
     repository."""
     labels: Mapping[str, Any] = alert["labels"]
     slo = f"{spec.service}/{spec.name}"

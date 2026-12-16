@@ -7,9 +7,9 @@ The guard of the Sloth page alerts has four faults (#10343). One failed event co
 ## What Changes
 
 - The step judges each page alert on its own. A query is sent one time in a run, also when it fails.
-- A page alert files nothing when fewer than 2 events of its series failed in the last `burn_rate_hours`. The step counts them with the error query of the spec.
+- A page alert files nothing when the error query of its spec counts fewer than 2 for its series over `burn_rate_hours`.
 - The incident names the repository of the series only when GitHub says that it is public. The dry run names that read.
-- `docs/guidelines/sre.md` and `docs/CLUSTER.md` give the gap: a series whose runs are more than 30 minutes apart opens no incident by trigger 1.
+- `docs/guidelines/sre.md` and `docs/CLUSTER.md` give the gap: for a counter SLI, a series whose runs are more than 30 minutes apart opens no incident by trigger 1.
 
 The change fits one pull request.
 
@@ -21,7 +21,7 @@ The change fits one pull request.
 
 In mode `on`, a page alert with a `repo` label adds one GitHub read of the repository, which the process keeps for 30 minutes.
 
-The SLI of `runner-jobs-duration` stays wrong until #10339.
+The SLI of `runner-jobs-duration` stays wrong until #10339: its counts hold each slow Job object that still exists, so 2 old slow Jobs can open an incident.
 
 ## Feasibility
 

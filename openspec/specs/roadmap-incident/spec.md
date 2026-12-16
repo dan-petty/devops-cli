@@ -326,11 +326,15 @@ When `prometheus.url` is not set, the Prometheus read fails, or `--slo-dir` hold
 - **THEN** the output names the Prometheus read, and the step sends no request
 
 ### Requirement: A Sloth page alert needs more than one failed event
-The incident of a Sloth page alert SHALL be filed only when 2 or more events of its series failed in the last `burn_rate_hours`, rounded, from the error query of its spec.
+The incident of a Sloth page alert SHALL be filed only when the error query of its spec, over `burn_rate_hours` and rounded, counts 2 or more for its series. For a counter SLI these are the failed events of that time. The SLI of `runner-jobs/duration` counts the slow Job objects that still exist.
 
 #### Scenario: One failed event in the last hour
 - **WHEN** `uv run pytest -n 4 tests/commands/test_roadmap_step_incident.py -k in_the_last_hour` runs the step while the series holds 500 events and 1 failed event
 - **THEN** no issue opens
+
+#### Scenario: A repo label that is no repository
+- **WHEN** `uv run pytest -n 4 tests/commands/test_roadmap_step_incident.py -k no_repository_name` runs the step for an alert with the `repo` label `other`
+- **THEN** the incident opens, names a repository that is not public, and reads no repository
 
 ### Requirement: The incident names only a public repository
 The body of the incident of a Sloth page alert with a `repo` label SHALL name the repository only when GitHub says that it is public. A private repository, and a failed read, SHALL read as a repository that is not public.
