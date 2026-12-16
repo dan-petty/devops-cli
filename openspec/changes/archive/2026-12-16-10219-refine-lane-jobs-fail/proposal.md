@@ -24,6 +24,7 @@ None.
 
 - `roadmap-refine/writes`: The refine job record records the class of a failed job, clears it on a successful round and on a failed model call, and keeps the clear of the failed model call keys.
 - `roadmap-refine/proposal`: A passing proposal also clears `refine.failure_class` with the other job failure keys.
+- `roadmap-repair`: A confirmed repair of a stub refine block also clears `refine.failure_class`.
 
 ## Impact
 

@@ -2,7 +2,7 @@
 
 ## Context
 
-See `proposal.md` for the motivation and `specs/roadmap-refine/writes/spec.md` and `specs/roadmap-refine/proposal/spec.md` for the required behavior.
+See `proposal.md` for the motivation and `specs/roadmap-refine/writes/spec.md`, `specs/roadmap-refine/proposal/spec.md` and `specs/roadmap-repair/spec.md` for the required behavior.
 
 The refine job record uses `RefineRecordKey` in `src/devops_cli/roadmap/stores/store.py:157`. It holds `refine.failed_class` at `store.py:210` for the class of a failed model call. `_failed_marks` at `src/devops_cli/roadmap/refine/refine.py:6970` writes `refine.failed_at`, `refine.failed_step` and `refine.failed_class`. `_clear_failed_marks` at `refine.py:6980` clears those keys when the record holds them. `_failure_marks` at `refine.py:7048` clears them for a round whose model call worked, and its failure branch at `refine.py:7092` records `refine.tries`, `refine.failed_check`, `refine.failure` and `refine.rules` without a failure class. `_failed_check_line` at `refine.py:7507` computes `form_check` from `_FORM_CHECKS` at `refine.py:7502` for the result line only. `log_job_result` writes `class=` with `none` when the class is `None` at `src/devops_cli/roadmap/job_result.py:599`.
 
