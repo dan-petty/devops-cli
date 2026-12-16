@@ -140,6 +140,30 @@ def test_a_form_check_beside_an_open_question_writes_the_class_form_check(
     )
 
 
+def test_a_form_check_failure_records_the_same_class_in_the_job_record(
+    store: InMemoryRoadmapStore,
+    git_repo: Path,
+    model_fake: ModelFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The class that the result line writes is also in the job record (#10219)."""
+    store.seed_visibility(is_private=True)
+    number = seed_item(store, "New", "P1-High")
+    model_fake.answer(_form_check_failure())
+
+    with caplog.at_level(logging.INFO):
+        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+
+    lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
+    (line,) = lines
+    item = store.item(number)
+    assert item is not None
+    assert (line["class"], item.job_record.get(RefineRecordKey.FAILURE_CLASS)) == (
+        "form_check",
+        "form_check",
+    )
+
+
 def _no_source(store: InMemoryRoadmapStore, model_fake: ModelFake) -> None:
     """A fact of the proposal that no source answers."""
     store.seed_visibility(is_private=True)

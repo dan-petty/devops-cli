@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -167,6 +167,13 @@ def _record(store: InMemoryRoadmapStore, number: int) -> dict[str, str | None]:
     }
 
 
+def _failure_class(store: InMemoryRoadmapStore, number: int) -> str | None:
+    """The class of the failed job in the job record of issue `number`."""
+    item = store.item(number)
+    assert item is not None
+    return item.job_record.get(RefineRecordKey.FAILURE_CLASS)
+
+
 def test_a_proposal_that_fails_a_form_check_makes_no_person_wait_and_counts_the_try(
     git_repo: Path, store: InMemoryRoadmapStore
 ) -> None:
@@ -308,6 +315,79 @@ def test_a_whole_proposal_after_a_failed_try_clears_the_job_failure(
             "refine.failure": None,
         },
     )
+
+
+def test_a_form_check_failure_records_its_class_in_the_job_record(
+    git_repo: Path, store: InMemoryRoadmapStore
+) -> None:
+    """A job failure that holds a form check records the class `form_check`, the same value as its
+    result line (#10219)."""
+    number = _seed(store)
+
+    _round(store, git_repo, {number: _EMPTY_THEN})
+
+    assert _failure_class(store, number) == "form_check"
+
+
+def test_a_job_failure_with_no_form_check_records_the_class_none(
+    git_repo: Path, store: InMemoryRoadmapStore
+) -> None:
+    """A job failure whose checks hold no form check records the class `none` beside the name of
+    the failed check (#10219)."""
+    number = _seed(store)
+    script = Script(call("search_code", text="no_such_symbol"), _UNSOURCED)
+
+    _round(store, git_repo, {number: _UNSOURCED}, script)
+
+    assert (_failure_class(store, number), _record(store, number)["refine.failed_check"]) == (
+        "none",
+        "missing_source",
+    )
+
+
+def test_a_later_round_that_refines_the_item_clears_the_failure_class(
+    git_repo: Path, store: InMemoryRoadmapStore
+) -> None:
+    number = _seed(store)
+    proposals = {number: _EMPTY_THEN}
+    client = _Client(proposals)
+    _round(store, git_repo, {}, client=client)
+    recorded = _failure_class(store, number)
+
+    proposals[number] = _WHOLE
+    _round(store, git_repo, {}, client=client)
+
+    assert (recorded, _failure_class(store, number)) == ("form_check", None)
+
+
+def test_a_form_check_failure_after_a_timeout_clears_the_failed_call_and_records_its_class(
+    git_repo: Path, store: InMemoryRoadmapStore
+) -> None:
+    """A round whose model call worked clears the time, the step and the class of the failed call,
+    also when it ends in a job failure, and records the class of the failed job (#10219)."""
+    number = _seed(store)
+    item = store.item(number)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            RefineRecordKey.FAILED_AT: (datetime.now(UTC) - timedelta(hours=2)).isoformat(),
+            RefineRecordKey.FAILED_STEP: "investigate",
+            RefineRecordKey.FAILED_CLASS: "provider",
+        },
+    )
+
+    _round(store, git_repo, {number: _EMPTY_THEN})
+
+    held = store.item(number)
+    assert held is not None
+    record = held.job_record
+    assert (
+        record.get(RefineRecordKey.FAILED_AT),
+        record.get(RefineRecordKey.FAILED_STEP),
+        record.get(RefineRecordKey.FAILED_CLASS),
+        record.get(RefineRecordKey.FAILURE_CLASS),
+    ) == (None, None, None, "form_check")
 
 
 def test_a_proposal_that_needs_a_split_has_no_criterion_to_check() -> None:

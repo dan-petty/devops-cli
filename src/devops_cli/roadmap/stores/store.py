@@ -180,7 +180,9 @@ class RefineRecordKey(StrEnum):
     which it read the comments (`refine.read_at`, #6371). A round that asks an owner question
     records the number of the item whose comment holds its frame (#6196). A try that extends the
     soft cap records the id of its decision line in `refine.decision_id`, until a round reads the
-    end of the tries (#9116)."""
+    end of the tries (#9116). A round whose job failed records the class of the failed job in
+    `refine.failure_class`, which is `form_check` or `none`, while `refine.failed_class` stays the
+    class of a failed model call (#10219)."""
 
     BODY_HASH = "refine.body_hash"
     SECTION_HASH = "refine.section_hash"
@@ -208,6 +210,7 @@ class RefineRecordKey(StrEnum):
     FAILED_AT = "refine.failed_at"
     FAILED_STEP = "refine.failed_step"
     FAILED_CLASS = "refine.failed_class"
+    FAILURE_CLASS = "refine.failure_class"
     RULES = "refine.rules"
     RELEASE_TAG = "refine.release_tag"
     FRAME = "refine.frame"

@@ -6978,9 +6978,14 @@ def _failed_marks(failure: RefineFailure) -> JobRecord:
 
 
 def _clear_failed_marks(item: Item) -> JobRecord:
-    """The marks that clear the time, the step and the class of a failed model call, for the keys
-    that the record of `item` holds (#4061)."""
-    keys = (RefineRecordKey.FAILED_AT, RefineRecordKey.FAILED_STEP, RefineRecordKey.FAILED_CLASS)
+    """The marks that clear the time, the step and the class of a failed model call, and the class
+    of an earlier failed job, for the keys that the record of `item` holds (#4061, #10219)."""
+    keys = (
+        RefineRecordKey.FAILED_AT,
+        RefineRecordKey.FAILED_STEP,
+        RefineRecordKey.FAILED_CLASS,
+        RefineRecordKey.FAILURE_CLASS,
+    )
     return {key: None for key in keys if key in item.job_record}
 
 
@@ -7014,22 +7019,27 @@ def _record_failure(
     attempt_out: list[int] | None = None,
 ) -> None:
     """Record a failed model call, but not a placeholder reply (#3478). The record holds the time,
-    the step and the class, so the next round waits (#4061). When the item's own text caused the
-    failure, the first one records the body it was about in the same write, and a second on the
-    same body settles the item as unchanged, like the size guard, and clears the wait: only an
-    edit of the body ends that wait (#1526)."""
+    the step and the class, so the next round waits (#4061), and it clears the class of an earlier
+    failed job (#10219). When the item's own text caused the failure, the first one records the
+    body it was about in the same write, and a second on the same body settles the item as
+    unchanged, like the size guard, and clears the wait: only an edit of the body ends that wait
+    (#1526)."""
     from devops_cli.roadmap.checkout import CheckoutJob, write_check_in_end
 
     item = failure.item
     marks: JobRecord
     if not failure.item_caused:
-        marks = _failed_marks(failure)
+        marks = {**_clear_failed_marks(item), **_failed_marks(failure)}
     else:
         body_hash, section_hash = body_hashes(item.body)
         if not _body_unchanged_since_read(store, item.number, body_hash):
             return
         if item.job_record.get(RefineRecordKey.FAILED_BODY_HASH) != body_hash:
-            marks = {RefineRecordKey.FAILED_BODY_HASH: body_hash, **_failed_marks(failure)}
+            marks = {
+                RefineRecordKey.FAILED_BODY_HASH: body_hash,
+                **_clear_failed_marks(item),
+                **_failed_marks(failure),
+            }
         else:
             marks = {
                 RefineRecordKey.BODY_HASH: body_hash,
@@ -7058,7 +7068,9 @@ def _failure_marks(
     did not fail (#3632). A failed round writes no proposal, so this version is the one that tells a
     later round whether older rules set the step (#8185). A refusal of the review also records its
     findings, which stay until a round does not fail (#4798). A round with a result made its model
-    call, so it clears the time, the step and the class of an earlier failed call (#4061).
+    call, so it clears the time, the step and the class of an earlier failed call (#4061). The round
+    also records the class of its failed job, `form_check` or `none`, and clears it when the round
+    did not fail (#10219).
 
     A round that extends the soft cap asks the decision point `refine.max_tries` and records the id
     of its decision line. The round that ends the tries settles the ids: `success` when refine sets
@@ -7094,6 +7106,7 @@ def _failure_marks(
         RefineRecordKey.TRIES: str(tries),
         RefineRecordKey.FAILED_CHECK: ",".join(failure.checks),
         RefineRecordKey.FAILURE: failure.error,
+        RefineRecordKey.FAILURE_CLASS: _job_failure_class(failure),
         RefineRecordKey.RULES: _RULES_VERSION,
         **findings,
         **pending_marks,
@@ -7502,6 +7515,19 @@ _CANNOT_BUILD_RESULT: Final = "cannot_build"
 _FORM_CHECKS: Final[frozenset[JobCheck]] = frozenset(
     {JobCheck.ACCEPTANCE_CRITERIA, JobCheck.PROBLEM_STATEMENT, JobCheck.EXISTING_TOOL}
 )
+# The class that a failed job with no form check writes in the job record and in `class=` of its
+# result line (#10219).
+_NO_FORM_CHECK_CLASS: Final = "none"
+
+
+def _job_failure_class(failure: JobFailure) -> str:
+    """The class of a failed refine job, as the job record and the result line write it: the class
+    `form_check` when the checks of `failure` hold a form check, else `none` (#6327, #10219)."""
+    return (
+        FailureClass.FORM_CHECK.value
+        if _FORM_CHECKS.intersection(failure.checks)
+        else _NO_FORM_CHECK_CLASS
+    )
 
 
 def _failed_check_line(result: RefinedItem) -> tuple[FailureClass | None, dict[str, str] | None]:
@@ -7515,7 +7541,7 @@ def _failed_check_line(result: RefinedItem) -> tuple[FailureClass | None, dict[s
     if result.failure is None:
         return None, None
     checks = result.failure.checks
-    has_form_check = bool(_FORM_CHECKS.intersection(checks))
+    has_form_check = _job_failure_class(result.failure) != _NO_FORM_CHECK_CLASS
     parts = form_check_details(result.proposal) if has_form_check else ()
     failed = [part.replace("[", ".").replace("]", "") for part in parts]
     failed += [check.value for check in checks if check not in _FORM_CHECKS]

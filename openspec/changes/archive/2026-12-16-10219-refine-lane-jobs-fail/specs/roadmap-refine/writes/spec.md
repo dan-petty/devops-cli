@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Record the class of a failed refine job
-A refine round whose job fails SHALL record the class of the failure in `refine.failure_class` in the job record. A job failure that holds a form check SHALL record `form_check`.
+A refine round that records a job failure SHALL record the class of that failure in `refine.failure_class` in the job record. A job failure that holds a form check SHALL record `form_check`.
 
 #### Scenario: A form check fails after the model call
 - **WHEN** a refine round gets a proposal that fails a form check and records the job failure

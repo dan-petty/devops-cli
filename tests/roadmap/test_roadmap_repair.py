@@ -382,6 +382,18 @@ def test_a_confirm_strips_the_stub_section_and_clears_the_refine_block(
     assert plan_repair(store, repo=STAGE_REPO).stalled == ()
 
 
+def test_a_confirm_clears_the_class_of_a_failed_refine_job(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """The repair pass clears `refine.failure_class` with the other job failure keys (#10219)."""
+    number = _stub(store)
+    store.set_marks(_item(store, number), {RefineRecordKey.FAILURE_CLASS: "form_check"})
+
+    apply_repair(store, plan_repair(store, repo=STAGE_REPO))
+
+    assert _item(store, number).job_record.get(RefineRecordKey.FAILURE_CLASS) is None
+
+
 def test_a_confirm_clears_a_stub_block_with_a_comment_of_another_job_after_it(
     store: InMemoryRoadmapStore,
 ) -> None:
