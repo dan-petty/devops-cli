@@ -15,7 +15,7 @@
 
 ## 3. Documents (documents)
 
-- [ ] 3.1 Correct the `RoadmapServiceItemStuck` row of the Alerting table in `docs/CLUSTER.md`: an item stayed in one phase for more than 24 hours, and a parked item that neither the stage row nor the implement row takes does not count.
+- [x] 3.1 Correct the `RoadmapServiceItemStuck` row of the Alerting table in `docs/CLUSTER.md`: an item stayed in one phase for more than 24 hours, and a parked item that neither the stage row nor the implement row takes does not count.
   - Verification: `$ uv run devops docs check`
 
 ## Workflow follow-up
