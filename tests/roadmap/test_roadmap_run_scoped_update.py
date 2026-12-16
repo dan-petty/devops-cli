@@ -426,12 +426,16 @@ def test_an_issues_delivery_that_names_no_issue_number_decides_nothing(tmp_path:
 def test_an_edit_of_an_item_and_an_event_with_no_scoped_update_change_nothing(
     tmp_path: Path,
 ) -> None:
-    """Scoped intake on an already-placed Item decides nothing and writes no record. Events not in
+    """Scoped intake on an already-placed Item that holds its Status decides nothing and writes no
+    record. An Item with no Status gets Status New from its label state, as in a batch pass
+    (`test_intake_row_restores_status_new_on_reopened_item_with_no_model_call`). Events not in
     `SCOPED_UPDATES` return None from `run_scoped_update` (#4567)."""
     from devops_cli.roadmap.steps.intake import run_intake_step
 
     store, _, _ = make_candidates(0)
-    placed = store.seed_issue("placed", fields={ItemField.PRIORITY: "P2-Medium"})
+    placed = store.seed_issue(
+        "placed", fields={ItemField.PRIORITY: "P2-Medium", ItemField.STATUS: "New"}
+    )
     model = IntakeModel()
 
     def run(delivery: WebhookDelivery) -> JobOutcome | None:
