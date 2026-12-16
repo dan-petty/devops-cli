@@ -10,6 +10,8 @@ from datetime import UTC, datetime
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any, Final
 
+import httpx2
+
 from devops_cli.config.constants import (
     CONST_GIT_MAIN_BRANCH,
     CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS,
@@ -20,6 +22,7 @@ from devops_cli.github.check_verdict import CheckBucket, read_check_runs, read_r
 from devops_cli.github.session import get_github_session
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
+from devops_cli.http.retry import service_error
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.security.sanitizer import mask_private_hosts, mask_secrets
@@ -54,6 +57,8 @@ ALLOWED_ALERT_LABELS: Final[frozenset[str]] = frozenset(
 )
 CI_JOB_TIME_ALERT_NAME: Final[str] = "CIJobTimeOverBudget"
 WATCHDOG_ALERT_NAME: Final[str] = "Watchdog"
+_ALERTMANAGER_SERVICE: Final[str] = "Alertmanager"
+_ALERTMANAGER_URL_SETTING: Final[str] = "roadmap.incident.alertmanager_url"
 _INCIDENT_LABELS: Final[tuple[str, ...]] = (
     "type/bug",
     "scope/monitoring",
@@ -305,15 +310,28 @@ def is_alert_silenced(alert: Mapping[str, Any], silences: Sequence[Mapping[str, 
     return any(_silence_matches_alert(s, labels) for s in silences)
 
 
+def _read_alertmanager_json(
+    client: httpx2.Client, url: str, *, params: Mapping[str, str] | None = None
+) -> Any:
+    """GET `url` and return the JSON body. A network error or a failed status of Alertmanager
+    raises `ServiceRequestError`, a `DevOpsCLIError`, so a caller that degrades on
+    `DevOpsCLIError` sees no raw `httpx2` error (#10054)."""
+    try:
+        response = client.get(url, params=params)
+        response.raise_for_status()
+    except httpx2.HTTPError as exc:
+        raise service_error(_ALERTMANAGER_SERVICE, exc, setting=_ALERTMANAGER_URL_SETTING) from exc
+    return response.json()
+
+
 def fetch_alertmanager_silences(
     base_url: str, *, timeout: float = DEFAULT_HTTP_TIMEOUT_SECONDS
 ) -> list[dict[str, Any]]:
-    """Read Alertmanager silences (`GET /api/v2/silences`) in all states (#7350)."""
+    """Read Alertmanager silences (`GET /api/v2/silences`) in all states (#7350). A refused
+    connection or a failed status raises `ServiceRequestError` (#10054)."""
     clean_base = base_url.rstrip("/")
     with http_client(level=EgressLevel.PRIVATE, timeout=timeout) as client:
-        silences_resp = client.get(f"{clean_base}/api/v2/silences")
-        silences_resp.raise_for_status()
-    raw_silences = silences_resp.json()
+        raw_silences = _read_alertmanager_json(client, f"{clean_base}/api/v2/silences")
     return (
         [item for item in raw_silences if isinstance(item, dict)]
         if isinstance(raw_silences, list)
@@ -324,15 +342,15 @@ def fetch_alertmanager_silences(
 def fetch_alertmanager_state(
     base_url: str, *, timeout: float = DEFAULT_HTTP_TIMEOUT_SECONDS
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Read active alerts and silences from Alertmanager HTTP API v2."""
+    """Read active alerts and silences from Alertmanager HTTP API v2. A refused connection or a
+    failed status raises `ServiceRequestError` (#10054)."""
     clean_base = base_url.rstrip("/")
     with http_client(level=EgressLevel.PRIVATE, timeout=timeout) as client:
-        alerts_resp = client.get(
+        raw_alerts = _read_alertmanager_json(
+            client,
             f"{clean_base}/api/v2/alerts",
             params={"active": "true", "silenced": "false", "inhibited": "false"},
         )
-        alerts_resp.raise_for_status()
-    raw_alerts = alerts_resp.json()
     alerts = (
         [item for item in raw_alerts if isinstance(item, dict)]
         if isinstance(raw_alerts, list)
