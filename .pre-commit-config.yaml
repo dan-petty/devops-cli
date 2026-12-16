@@ -143,13 +143,18 @@ repos:
       # The domain of the cluster is a value of the local config and of a repository secret, and of
       # no file of this repository. The private config holds one rule and extends no file: the
       # allowlist of .gitleaks.toml skips tests/, so an extending config would miss a domain there
-      # (#8538).
+      # (#8538). Git ignores the file, so a linked worktree has none: the hook then reads the file of
+      # the main checkout, the parent of the common git directory (#10295).
       - id: gitleaks-domain
         name: gitleaks-domain (scan staged changes for the configured domain)
         entry: sh -c
         args:
           - |
             config="${GITLEAKS_DOMAIN_CONFIG:-.data/gitleaks/domain.toml}"
+            if [ -z "$GITLEAKS_DOMAIN_CONFIG" ] && [ ! -s "$config" ]; then
+              common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+              [ -n "$common" ] && config="${common%/.git}/.data/gitleaks/domain.toml"
+            fi
             if [ ! -s "$config" ]; then
               echo "The hook gitleaks-domain cannot read the private config at $config. Set GITLEAKS_DOMAIN_CONFIG to the path of a gitleaks config that holds the rule of the configured domain, or write that file. The domain check did not run."
               exit 0
