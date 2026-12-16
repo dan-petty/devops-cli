@@ -37,12 +37,12 @@ Kind: behavior. Reads: `src/devops_cli/tf/converge.py`, `src/devops_cli/lang/en/
 Kind: behavior. Reads: `src/devops_cli/tf/converge.py`, `tests/tf/test_converge.py`. Changes:
 `src/devops_cli/tf/converge.py`, `tests/tf/test_converge.py`.
 
-- [ ] 2.1 Add the failing test `test_ruleset_snapshot_runs_in_the_plain_path` to
+- [x] 2.1 Add the failing test `test_ruleset_snapshot_runs_in_the_plain_path` to
   `tests/tf/test_converge.py`. The test calls `converge` with no reviewed plan, a plan that
   updates one `github_repository_ruleset`, and the backup folder under `tmp_path`. It asserts that
   the before file exists and that the fake session read the ruleset again after the apply.
   Verification: `$ uv run pytest -n 4 tests/tf/test_converge.py -k ruleset_snapshot_runs_in_the_plain_path`
-- [ ] 2.2 Call `snapshot_rulesets` before `apply_checked_plan` and `check_ruleset_snapshots`
+- [x] 2.2 Call `snapshot_rulesets` before `apply_checked_plan` and `check_ruleset_snapshots`
   after it in the plain path of `converge`, inside the `with tempfile.TemporaryDirectory()` block.
   Verification: `$ uv run pytest -n 4 tests/tf/test_converge.py -k ruleset_snapshot`
 

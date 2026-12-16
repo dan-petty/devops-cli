@@ -2017,3 +2017,33 @@ def test_ruleset_snapshot_sends_no_get_without_a_ruleset_update(
     assert snapshots == ()
     assert github_api.sent == []
     assert not (tmp_path / "backup").exists()
+
+
+def test_ruleset_snapshot_runs_in_the_plain_path(
+    agent_caller: None,
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    tmp_path: Path,
+) -> None:
+    live = rulesets.named("danielpetty.com", "main") or {}
+    live["rules"] = [OTHER_RULE, _pull_request_rule()]
+    host.plan = _plan_json((EMPTY_RULE_ADDRESS, ["update"], False, _removal()))
+    before_file = _snapshot_file(tmp_path, "danielpetty.com", live, "before")
+    seen_at_apply: list[bool] = []
+
+    def turn_on_the_field() -> None:
+        seen_at_apply.append(before_file.is_file())
+        live["rules"] = [OTHER_RULE, _pull_request_rule(**{EXTRA_APPROVAL: True})]
+
+    _on_apply(host, turn_on_the_field)
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert seen_at_apply == [True]
+    assert caught.value.details["step"] == "ruleset"
+    assert f"danielpetty.com ruleset main: rules.pull_request.parameters.{EXTRA_APPROVAL}" in str(
+        caught.value
+    )
+    assert host.verbs == ["init", "plan", "show", "apply"]

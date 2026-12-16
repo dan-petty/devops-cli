@@ -1114,7 +1114,7 @@ def converge(
         )
     with tempfile.TemporaryDirectory(prefix="converge-") as scratch:
         plan = check_plan(context, Path(scratch) / "converge.tfplan")
-        apply_checked_plan(context, plan)
+        _apply_with_ruleset_check(context, plan, session, folder)
     require_no_drift(context)
     print_success(MESSAGES.tf.converge_done.format(root=context.root))
     return ConvergeResult(moves=moves, counts=plan.counts)
