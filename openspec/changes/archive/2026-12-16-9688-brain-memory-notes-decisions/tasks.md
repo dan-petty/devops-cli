@@ -15,8 +15,3 @@
   - Verification: `$ uv run pytest -n 2 tests/core/test_docs_routine_tasks.py tests/invariants/test_agents_md.py tests/invariants/test_pr_lifecycle_docs.py`
 - [x] 2.3 Check that the commands of the new text accept the options that the text names.
   - Verification: `$ for o in --title --body-file --source --confirm; do uv run devops roadmap intake --help | grep -q -e "$o" || { echo "missing: $o"; exit 1; }; done`
-
-## Post-merge checks
-
-- Pending an agent: on a workstation where `uv run devops brain gate --stdin --origin workstation --json` prints `"public_allowed": true`, run the backlog of the local memory notes with the steps of `docs/ROUTINE_TASKS.md` (Cadence F, backlog run). Back up the memory folder outside git, give each note one disposition, gate each draft, and file the first batch with `devops roadmap intake --title "<title>" --body-file <draft> --confirm` (at most 5 claims an item and 2 items a day). A second agent checks each draft against its note before each `--confirm`. The review agent posts one comment on #9688 with the census counts, the disposition counts and the filed item numbers, and no note text.
-- Pending an agent: run `devops gh issue view <n> --json body --jq .body | grep -c "Claimed by an agent memory note"` on each filed item, and post each count (5 or fewer) in the same comment on #9688.
