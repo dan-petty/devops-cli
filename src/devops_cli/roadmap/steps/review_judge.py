@@ -22,7 +22,7 @@ from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.context_budget import count_tokens, truncate_to_token_limit
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.defaults import DEFAULT_STRUCTURED_OUTPUT_MAX_RETRIES
-from devops_cli.config.settings import AIConfig, load_settings
+from devops_cli.config.settings import AIConfig, get_ai_api_key, load_settings
 from devops_cli.exceptions import RoadmapPullReviewLimitError
 from devops_cli.roadmap.steps.review_facts import ReviewCase, ReviewReply
 
@@ -70,6 +70,7 @@ class GatewayReviewJudge:
     ) -> None:
         settings = load_settings()
         self._ai = ai or settings.ai
+        self._settings = settings
         self._client = client
         self._budget = budget if budget is not None else settings.roadmap.review.token_budget
 
@@ -93,7 +94,9 @@ class GatewayReviewJudge:
         if self._client is None:
             from devops_cli.ai.client import get_llm_client
 
-            self._client = get_llm_client(task=_TASK, config=config)
+            self._client = get_llm_client(
+                task=_TASK, config=config, api_key=get_ai_api_key(self._settings)
+            )
         return self._client
 
 
