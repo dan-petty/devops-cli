@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import logging
 import time
@@ -52,6 +53,12 @@ def _timed_stage(stage: str) -> Iterator[None]:
 def _observe_stage(stage: str, start: float, outcome: str) -> None:
     elapsed_ms = (time.perf_counter() - start) * 1000
     emit(RAG_QUERY_DURATION, elapsed_ms, {"stage": stage, "outcome": outcome})
+
+
+def observe_rerank(start: float, outcome: str) -> None:
+    """Record one gateway rerank call: the time of its stage and its outcome."""
+    _observe_stage("rerank", start, outcome)
+    emit(RAG_RERANK_TOTAL, 1, {"outcome": outcome})
 
 
 def _embed_search_query(embedder: Any, query: str) -> list[float]:
@@ -310,6 +317,13 @@ class SemanticRetriever:
             GatewayReranker(embedder) if getattr(embedder, "is_gateway", False) is True else None
         )
 
+    def without_reranker(self) -> SemanticRetriever:
+        """A copy of the retriever that gives the fused order with no rerank call, for a caller
+        that ranks the hits itself, as the project brain does (#10244)."""
+        fused = copy.copy(self)
+        fused.reranker = None
+        return fused
+
     def _verify_collection_for_search(self) -> None:
         """Verify once per process that the points of the collection match the query model."""
         raw_model = getattr(self.embedder, "model", getattr(self.embedder, "model_name", None))
@@ -412,8 +426,7 @@ class SemanticRetriever:
             if self.reranker is not None and results:
                 rerank_start = time.perf_counter()
                 results, rerank_outcome = self.reranker.rerank(query, results, top_k=k)
-                _observe_stage("rerank", rerank_start, rerank_outcome)
-                emit(RAG_RERANK_TOTAL, 1, {"outcome": rerank_outcome})
+                observe_rerank(rerank_start, rerank_outcome)
                 search_span.set_attribute("rag.rerank_outcome", rerank_outcome)
 
             search_span.set_attribute("rag.results_count", len(results))

@@ -69,9 +69,9 @@ def search_cmd(
     if dry_run or is_dry_run():
         render_dry_run_result(
             command="brain search",
-            action="read project brain via digest, Qdrant docs (embedding + Qdrant), valkey-roadmap, and checkout",
+            action="read project brain via digest, Qdrant docs (embedding + Qdrant), valkey-roadmap, gateway rerank, and checkout",
             target=target,
-            details={"text": text, "requests": ["valkey-roadmap", "embedding", "qdrant"]},
+            details={"text": text, "requests": ["valkey-roadmap", "embedding", "qdrant", "rerank"]},
         )
         return
     found = search_brain(text, target)

@@ -30,3 +30,10 @@ When `/v1/rerank` returns a non-200 status, times out, or returns an unusable pa
 #### Scenario: Eval command prints paired comparison
 - **WHEN** `devops ai rag eval --arm rerank --compare <baseline.json>` runs
 - **THEN** it exits 0 and prints the paired comparison table including `natural_language` `ndcg@10`
+
+### Requirement: A copy of the retriever gives the fused order
+A copy of a `SemanticRetriever` from `without_reranker()` SHALL return the fused order with no `/v1/rerank` request, for a caller that ranks the hits itself. The first retriever SHALL keep its reranker.
+
+#### Scenario: A copy without a reranker sends no rerank request
+- **WHEN** a test searches with `without_reranker()` of a retriever backed by a gateway embedder
+- **THEN** the hits keep the fused order, no `/v1/rerank` request is sent, and the first retriever keeps its reranker
