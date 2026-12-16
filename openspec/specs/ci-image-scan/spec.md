@@ -95,7 +95,11 @@ The Trivy image categories that a pull request uploads SHALL equal the four Triv
 - **THEN** the log of each step `Scan the image` holds `Loaded file_path="/dev/null"` and no step logs `Loaded file_path="trivy.yaml"`
 
 ### Requirement: A HIGH finding is reported and does not fail the gate
-A fixed HIGH finding SHALL stay in the SARIF and in the table of the job log, and SHALL NOT fail a step of the action.
+A fixed HIGH finding SHALL stay in the SARIF and in the table of the job log, and SHALL NOT fail a step of the action or a job of `image.yml`. The image jobs of `image.yml` SHALL pass `gate-severity: CRITICAL` to the reusable image workflow.
+
+#### Scenario: A HIGH finding in an image of a pull request
+- **WHEN** the `Service Image` job of `image.yml` scans an image that holds a fixed HIGH finding and no fixed CRITICAL finding
+- **THEN** the job passes, its log shows the HIGH finding in a table, and code scanning lists the finding under `trivy-image-service`
 
 #### Scenario: A HIGH finding with no CRITICAL finding
 - **WHEN** a job calls the action with exit code 1 on an image that holds a fixed HIGH finding and no fixed CRITICAL finding

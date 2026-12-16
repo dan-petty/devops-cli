@@ -8,11 +8,11 @@ The jobs `service-image` (`Service Image`) and `mcp-server-image` (`Runner Image
 
 - Add `docker-bake.hcl` with the targets `service`, `runner` and `mcp-server` of `Dockerfile`. Each target keeps the tag, the registry cache and the `no-cache-filter` of the old jobs.
 - Add `.github/scripts/image-smoke.sh`. It holds the container, size and PID 1 checks of the three targets. `.github/actions/image-smoke/action.yml` runs it, so `release-image.yml` keeps the same checks.
-- Add `.github/workflows/image.yml`. It has the native `on.pull_request.paths` allow-list and two jobs, `Service Image` and `Runner Image`. Each job calls the reusable image workflow of `dan-petty/github-workflows` at the commit of release `v0.22.2`.
+- Add `.github/workflows/image.yml`. It has the native `on.pull_request.paths` allow-list and two jobs, `Service Image` and `Runner Image`. Each job calls the reusable image workflow of `dan-petty/github-workflows` at the commit of release `v0.22.3`, with `gate-severity: CRITICAL`, so a scan fails on the same findings as on `main` (#10308).
 - Delete the two image jobs and their path detection from `.github/workflows/ci.yml`.
 - Make `.github/workflows/image.yml` the owner of the image path list. `.github/workflows/image-scan-pr.yml` mirrors it, and the hook `image-scan-paths` keeps the two lists equal.
 - Name `image.yml` in the documents and the living specs that named the image jobs of `ci.yml`. Change no ADR and no `CHANGELOG.md`.
-- The change has no spec delta. Each changed path is a workflow, a script, a build file or a document, and the lines of the living specs only name the workflow that runs a check. They state no new behavior.
+- The change has no spec delta. Each changed path is a workflow, a script, a build file or a document, and the lines of the living specs name the workflow that runs a check. Each image gate keeps the result that it has on `main`.
 - The change fits one pull request.
 
 ## Capabilities
@@ -35,7 +35,7 @@ None.
 ## Feasibility
 
 - The block of #7330 is cleared. `uv run devops gh api repos/dan-petty/github-workflows/git/ref/tags/v0.22.1` gives the commit `a816063d0ea905b8612f53e6f9cde9f84491748e`. `dan-petty/github-workflows#269` is closed (2026-12-16T00:16:13Z) and release `v0.22.1` is published (2026-12-16T00:18:21Z). At that commit `scripts/image-check.sh` passes `--config /dev/null`, `--scanners vuln` and `--ignore-unfixed` to each Trivy scan (lines 141-142). The first draft pull request failed because `v0.20.2` and `v0.21.0` lacked these flags.
-- The called workflow is the same in `v0.21.0` and `v0.22.1`: `diff` of the two `.github/workflows/image.yml` files prints nothing. So the inputs that the caller passes did not change.
+- Release `v0.22.3` (commit `658207514dc9a299242c710df651b101c15c2961`, published 2026-12-16T15:34:28Z) adds the input `gate-severity`. On the published Service image, which holds 2 HIGH findings and no CRITICAL finding, its script passes the gate with `CRITICAL` and fails it with the default.
 - `docker buildx bake --print service runner mcp-server` exits 0 with buildx v0.39.1 and prints the three targets. With `GITHUB_REPOSITORY=dan-petty/devops-cli` each target has its `ghcr.io/dan-petty/devops-cli/<target>:buildcache` reference in `cache-from`.
 - `uv run pre-commit run actionlint --hook-stage manual --all-files`, `uv run pre-commit run zizmor --hook-stage manual --all-files` and `uv run pre-commit run image-scan-paths --hook-stage manual --all-files` exit 0 on the tree.
 - `git grep -n "Detect Image Content Changes" .github/workflows/ci.yml` prints nothing.
@@ -53,3 +53,5 @@ The change deletes about 244 lines of `.github/workflows/ci.yml` (the jobs `serv
 
 - `dan-petty/github-workflows#182`: it adds the reusable image workflow. It is closed.
 - `dan-petty/github-workflows#269`: it adds the three Trivy flags to the library script. It is closed, and release `v0.22.1` carries it.
+- `dan-petty/github-workflows#272`: it gives each target its own Trivy cache. It is closed, and release `v0.22.2` carries it.
+- `dan-petty/github-workflows#275`: it adds the input `gate-severity`. It is closed, and release `v0.22.3` carries it.

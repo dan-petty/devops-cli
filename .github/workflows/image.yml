@@ -2,6 +2,7 @@ name: Image
 
 # Builds, smoke-tests, and scans the service, runner, and mcp-server images on pull requests
 # that change an image input, via the reusable image workflow of dan-petty/github-workflows (#7330).
+# A scan fails on a CRITICAL finding only, as .github/actions/image-scan does (#10308).
 on:
   pull_request:
     branches: [main]
@@ -38,7 +39,7 @@ jobs:
     if: >-
       !(startsWith(github.head_ref, 'release-please--')
       && github.event.pull_request.head.repo.full_name == github.repository)
-    uses: dan-petty/github-workflows/.github/workflows/image.yml@983da4079df7426894933b14529d7f090b204918 # v0.22.2
+    uses: dan-petty/github-workflows/.github/workflows/image.yml@658207514dc9a299242c710df651b101c15c2961 # v0.22.3
     permissions:
       contents: read
       security-events: write
@@ -47,6 +48,7 @@ jobs:
       targets: service
       smoke-dockerfile: smoke.Dockerfile
       smoke-command: .github/scripts/image-smoke.sh
+      gate-severity: CRITICAL
       timeout-minutes: 12
       build-timeout-minutes: 12
       scan-timeout-minutes: 4
@@ -56,7 +58,7 @@ jobs:
     if: >-
       !(startsWith(github.head_ref, 'release-please--')
       && github.event.pull_request.head.repo.full_name == github.repository)
-    uses: dan-petty/github-workflows/.github/workflows/image.yml@983da4079df7426894933b14529d7f090b204918 # v0.22.2
+    uses: dan-petty/github-workflows/.github/workflows/image.yml@658207514dc9a299242c710df651b101c15c2961 # v0.22.3
     permissions:
       contents: read
       security-events: write
@@ -68,6 +70,7 @@ jobs:
       smoke-dockerfile: smoke.Dockerfile
       smoke-command: .github/scripts/image-smoke.sh
       report-only-targets: runner
+      gate-severity: CRITICAL
       timeout-minutes: 18
       build-timeout-minutes: 12
       scan-timeout-minutes: 4
