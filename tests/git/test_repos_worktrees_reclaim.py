@@ -53,13 +53,14 @@ def _worktree(git: Git, repo: Path, branch: str, path: Path) -> str:
     ).stdout.strip()
 
 
-def _merged(api: GitHubApiFake, tip: str, number: int = 2134) -> str:
-    """Answer the lookup of `tip` with a merged pull request headed by it; return the request."""
+def _merged(api: GitHubApiFake, tip: str, number: int = 2134, *, head: str | None = None) -> str:
+    """Answer the lookup of `tip` with a merged pull request headed by it, or by `head`; return
+    the request."""
     pull = {
         "number": number,
         "state": "closed",
         "merged_at": "2026-10-24T18:35:41Z",
-        "head": {"sha": tip, "ref": "branch"},
+        "head": {"sha": head or tip, "ref": "branch"},
     }
     api.route("GET", PULLS_PATH.format(sha=tip), github_json([pull]))
     return f"GET https://api.github.com{PULLS_PATH.format(sha=tip)}"
@@ -270,6 +271,35 @@ def test_a_dirty_a_locked_and_an_unmerged_worktree_stay(
     assert [p.exists() for p in (dirty, locked, unmerged)] == [True, True, True]
     assert github_api.requested == [f"GET https://api.github.com{PULLS_PATH.format(sha=tip)}"]
     assert new_dir.is_dir()
+
+
+@pytest.mark.parametrize("main_moves", [False, True], ids=["at-main", "behind-main"])
+def test_add_keeps_the_fresh_worktree_of_another_issue(
+    cli: Cli,
+    repo: Path,
+    git: Git,
+    managed: Path,
+    github_api: GitHubApiFake,
+    new_dir: Path,
+    main_moves: bool,
+) -> None:
+    """A worktree with no commit of its own holds no merged work, also when `origin/main` holds
+    its tip, so the `add` of another issue keeps it and its branch (#10332)."""
+    fresh = managed / "w-2337"
+    first = _add(cli, repo, issue=2337)
+    assert first.exit_code == 0, first.output
+    tip = _head(fresh)
+    if main_moves:
+        git(repo, "commit", "--allow-empty", "-m", "main moves on")
+        git(repo, "push", "origin", "main")
+    # GitHub lists the pull request that put this commit on main; its head is another commit.
+    _merged(github_api, tip, head="f" * 40)
+
+    result = _add(cli, repo, "--json")
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["reclaimed"] == []
+    assert (fresh.is_dir(), new_dir.is_dir(), _head(fresh)) == (True, True, tip)
 
 
 def test_no_reclaim_keeps_the_merged_worktree_reads_nothing_and_refuses_its_issue(

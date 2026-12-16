@@ -438,13 +438,6 @@ A clean, unlocked holder worktree with no ignored data files outside `.data/agen
 - **WHEN** `devops repos worktrees add` is blocked by one clean outside holder with a fake GitHub client
 - **THEN** the client records exactly one pull-request lookup for that holder's tip
 
-### Requirement: Prune removes merged worktrees with their local branches
-`prune_worktrees` SHALL treat a clean, unlocked managed worktree as merged when its tip is an ancestor of `origin/main` or heads a merged pull request, and SHALL delete the removed worktree's local branch (except `main` or `master`) when `confirm=True`.
-
-#### Scenario: Ancestor and squash-merged worktrees lose their branches while locked, unmerged, dirty, and outside worktrees stay
-- **WHEN** `prune_worktrees(..., confirm=True)` runs on a repository with ancestor-merged, squash-merged, locked, unmerged, dirty, and outside-managed-root worktrees
-- **THEN** only the ancestor-merged and squash-merged managed worktrees and their local branches are removed
-
 ### Requirement: Prune ages out old scratch entries
 `devops repos worktrees prune` SHALL accept `--scratch-max-age` (default `7d`), listing old entries under `.data/agent/scratch` with sizes in `--dry-run`/preview and removing them under `--confirm` while keeping younger entries and paths outside `.data/agent/scratch`.
 
@@ -458,3 +451,14 @@ A clean, unlocked holder worktree with no ignored data files outside `.data/agen
 #### Scenario: Planted root file fails hook and passes once moved to scratch
 - **WHEN** a repository holds an untracked root file and an ignored root file
 - **THEN** `root-untracked-files` exits 1 naming only the untracked root file, and exits 0 after moving the file under `.data/agent/scratch/`
+
+### Requirement: A removed worktree loses its local branch
+When `prune_worktrees` removes a worktree with `confirm=True`, it SHALL delete the local branch of that worktree, except `main` or `master`. It SHALL NOT remove a worktree because `origin/main` holds its tip.
+
+#### Scenario: Only the worktree of a merged pull request loses its branch
+- **WHEN** `prune_worktrees(..., confirm=True)` runs on a repository with squash-merged, locked, unmerged, dirty, and outside-managed-root worktrees
+- **THEN** only the squash-merged managed worktree and its local branch are removed
+
+#### Scenario: A new worktree of a different issue stays
+- **WHEN** `add 2337` made a worktree that has no commit, `origin/main` is at its tip or past it, and the user runs `add 2345 --type feat --slug next`
+- **THEN** the directory `w-2337` still exists with its branch, `reclaimed` is empty, and `w-2345` is created
