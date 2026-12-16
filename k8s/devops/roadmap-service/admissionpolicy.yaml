@@ -369,7 +369,9 @@ spec:
     # `project-review` (Argo project-review workflow, Prometheus/Loki egress in homelab#276) is
     # refused on Service Jobs too (#7402), and so is `grade-check`, which CronWorkflow grade-check
     # carries and `grade-check-loki-egress` admits to every log of the cluster
-    # (networkpolicy-grade-check.yaml).
+    # (networkpolicy-grade-check.yaml), and `outcome-fit`, which CronWorkflow outcome-fit carries
+    # and `outcome-fit-loki-egress` admits to every log of the cluster
+    # (networkpolicy-outcome-fit.yaml, #10231).
     - expression: >-
         object.kind != "Job" ||
         (has(object.spec.template.metadata) && has(object.spec.template.metadata.labels) &&
@@ -382,8 +384,9 @@ spec:
         (object.spec.template.metadata.labels["app.kubernetes.io/component"] != "roadmap-stage" &&
         object.spec.template.metadata.labels["app.kubernetes.io/component"] != "project-review" &&
         object.spec.template.metadata.labels["app.kubernetes.io/component"] != "grade-check" &&
-        object.spec.template.metadata.labels["app.kubernetes.io/component"] != "roadmap-usage-errors")))))
-      message: The pod label app.kubernetes.io/name must be devops-cli-job, or devops-cli-scan-run for a scan Job with no component label, and the pod label app.kubernetes.io/component is never roadmap-stage, project-review, grade-check, or roadmap-usage-errors.
+        object.spec.template.metadata.labels["app.kubernetes.io/component"] != "roadmap-usage-errors" &&
+        object.spec.template.metadata.labels["app.kubernetes.io/component"] != "outcome-fit")))))
+      message: The pod label app.kubernetes.io/name must be devops-cli-job, or devops-cli-scan-run for a scan Job with no component label, and the pod label app.kubernetes.io/component is never roadmap-stage, project-review, grade-check, roadmap-usage-errors, or outcome-fit.
       reason: Forbidden
     # `argo-workflow-egress` allows pods with `workflows.argoproj.io/workflow` to reach TCP 6443
     # and namespace `object-store` (#7364, #7412), so no Service Job pod may carry that key.
