@@ -104,7 +104,8 @@ def plan_files(created: date, change: str = PHASE_CHANGE) -> dict[str, str]:
             "## What Changes\n\n- The job keeps the last comment.\n\n"
             "## Capabilities\n\n### Modified Capabilities\n\n"
             "- `comment-thread`: the job keeps every comment.\n\n"
-            "## Impact\n\n- `src/devops_cli/sample.py`\n"
+            "## Impact\n\n- `src/devops_cli/sample.py`\n\n"
+            "## Feasibility\n\n**Premise verdict:** holds\n"
         ),
         f"{root}/tasks.md": (
             "## 1. Keep the comment\n\n"

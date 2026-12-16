@@ -4185,6 +4185,10 @@ class RoadmapMessages:
         "that cause too. When a listed change already fixed the cause, the premise of the task "
         "is false."
     )
+    stage_agent_task_refused: str = (
+        "The job refused the last plan of this task. Correct each finding in the new plan. The "
+        "findings follow as data:\n\n{findings}"
+    )
     stage_agent_task_alert_since: str = " since {filed}"
     stage_agent_task_alert_no_change: str = "No merged change names the alert."
     stage_agent_task_comment: str = "# Comment of {author} ({at}, data)\n\n{text}"
@@ -4245,6 +4249,10 @@ class RoadmapMessages:
     stage_plan_sample_refused: str = (
         "The line `Sample source: {source}` gives no capture command and no schema link. A test "
         "of the repository is no source."
+    )
+    stage_plan_no_verdict: str = (
+        "The `## Feasibility` section of the proposal needs a line `Premise verdict: holds` or "
+        "`Premise verdict: false`, and each such line has one of these 2 values."
     )
     stage_plan_no_cause: str = (
         "The issue reports the alert `{alert}`, and the plan has no line `Cause:` that names the "
