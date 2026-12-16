@@ -6,15 +6,15 @@ How CI scans each container image for vulnerabilities: one composite action runs
 ## Requirements
 
 ### Requirement: One action scans an image
-`.github/actions/image-scan` SHALL run the Trivy image, pinned by tag and digest, on its `image-ref` with `--scanners vuln --severity HIGH,CRITICAL --ignore-unfixed`, its `ignore-file` (default `.trivyignore.yaml`) and its `exit-code` (default 1). It SHALL accept `upload-sarif` (default true) and upload the SARIF with `upload-sarif` under its `category` only when `upload-sarif` is true.
+`.github/actions/image-scan` SHALL run the Trivy image, pinned by tag and digest, on its `image-ref` with `--scanners vuln --severity HIGH,CRITICAL --ignore-unfixed` and its `ignore-file` (default `.trivyignore.yaml`), and write the SARIF with exit code 0. A last step SHALL run the gate with `--severity CRITICAL` and its `exit-code` (default 1). It SHALL accept `upload-sarif` (default true) and upload the SARIF under its `category` only when `upload-sarif` is true.
 
 #### Scenario: The action is validated
 - **WHEN** a developer runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
 - **THEN** the command exits 0 and reports no finding in `.github/actions/image-scan/action.yml`
 
 #### Scenario: A finding fails the scan and the log names it
-- **WHEN** a job calls the action with exit code 1 on an image that holds a fixed HIGH finding that no entry of the ignore file matches
-- **THEN** the step fails, the job log shows the finding in a table, and code scanning lists an analysis of the category of the caller
+- **WHEN** a job calls the action with exit code 1 on an image that holds a fixed CRITICAL finding that no entry of the ignore file matches
+- **THEN** the step `Fail on a CRITICAL finding` fails, the job log shows the finding in a table, and code scanning lists an analysis of the category of the caller
 
 #### Scenario: SARIF upload is disabled
 - **WHEN** a job calls the action with `upload-sarif: "false"`
@@ -93,3 +93,10 @@ The Trivy image categories that a pull request uploads SHALL equal the four Triv
 #### Scenario: The image rescan of main reads the empty config
 - **WHEN** a person runs `uv run devops gh run list --workflow image-rescan.yml --branch main --status success --limit 1 --json databaseId` and `uv run devops gh run view <run_id> --log` on the first run that starts after the merge commit, which scans the 4 images of its matrix
 - **THEN** the log of each step `Scan the image` holds `Loaded file_path="/dev/null"` and no step logs `Loaded file_path="trivy.yaml"`
+
+### Requirement: A HIGH finding is reported and does not fail the gate
+A fixed HIGH finding SHALL stay in the SARIF and in the table of the job log, and SHALL NOT fail a step of the action.
+
+#### Scenario: A HIGH finding with no CRITICAL finding
+- **WHEN** a job calls the action with exit code 1 on an image that holds a fixed HIGH finding and no fixed CRITICAL finding
+- **THEN** every step of the action passes, the job log shows the HIGH finding in a table, and the SARIF that code scanning records holds it

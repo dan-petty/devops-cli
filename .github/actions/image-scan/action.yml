@@ -3,9 +3,10 @@ description: >-
   Scan one container image for vulnerabilities with the Trivy image that this action pins by
   digest (#6405), so the job installs no Trivy. The scan reports the HIGH and CRITICAL findings
   that have a fix, leaves out the entries of the ignore file, and writes SARIF. Code scanning
-  records the SARIF under the category of the caller, also when the scan fails. A second pass
+  records the SARIF under the category of the caller, also when the gate fails. A second pass
   prints the same findings as a table from the database and the layers that the scan cached, so
-  the job log names each finding. The caller checks out the repository, gives the job
+  the job log names each finding. A third pass is the gate: it fails the step only on a CRITICAL
+  finding, and a HIGH finding stays in the SARIF and in the table (#10308). The caller checks out the repository, gives the job
   `security-events: write`, and sets `timeout-minutes` above 3 on the step that uses this action:
   a step of a composite action has no timeout of its own.
 
@@ -22,7 +23,7 @@ inputs:
     required: true
   exit-code:
     description: >-
-      The exit code of the scan when it reports a finding. 1 fails the step; 0 only reports.
+      The exit code of the gate when it finds a CRITICAL finding. 1 fails the step; 0 only reports.
     required: false
     default: "1"
   ignore-file:
@@ -58,12 +59,12 @@ runs:
         args: >-
           image --config /dev/null --cache-dir /github/home/.cache/trivy-${{ inputs.category }}
           --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --timeout 3m
-          --ignorefile ${{ inputs.ignore-file }} --exit-code ${{ inputs.exit-code }}
+          --ignorefile ${{ inputs.ignore-file }} --exit-code 0
           --format sarif --output ${{ inputs.category }}.sarif ${{ inputs.image-ref }}
 
     # The SARIF goes to a file, so the log of the scan names no finding. This pass reads the cache
     # that the scan wrote and takes about 1 s. It prints a table for each binary with a finding,
-    # and no summary of the other targets. It only prints: the scan above is the gate.
+    # and no summary of the other targets. It only prints: the last step is the gate.
     - name: Print the findings
       if: ${{ !cancelled() }}
       continue-on-error: true
@@ -81,3 +82,18 @@ runs:
       with:
         sarif_file: ${{ inputs.category }}.sarif
         category: ${{ inputs.category }}
+
+    # The gate. It reads the cache that the scan wrote, as the print step does, and takes about
+    # 1 s. It fails the step on a CRITICAL finding that has a fix and that the ignore file does not
+    # list. A HIGH finding does not fail it: the SARIF and the table above name the finding, and an
+    # agent judges its code scanning alert within 14 days (SECURITY.md, owner decision of
+    # 2026-12-16 on #10308). The upload above runs first, so code scanning holds the analysis also
+    # when this step fails.
+    - name: Fail on a CRITICAL finding
+      uses: docker://ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+      with:
+        args: >-
+          image --config /dev/null --cache-dir /github/home/.cache/trivy-${{ inputs.category }}
+          --quiet --skip-db-update --scanners vuln --severity CRITICAL --ignore-unfixed
+          --timeout 30s --ignorefile ${{ inputs.ignore-file }} --exit-code ${{ inputs.exit-code }}
+          --format table ${{ inputs.image-ref }}
