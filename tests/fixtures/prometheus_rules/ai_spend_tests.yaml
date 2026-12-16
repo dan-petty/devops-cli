@@ -204,6 +204,19 @@ tests:
               summary: "The devops-cli spend counter holds under 80% of the gateway spend of the last 6 hours"
               description: "The 6 hour increase of devops_cli_ai_spend_usd_total with provider gateway is under 0.8 of the 6 hour increase of the gateway counter litellm_spend_metric_total, and the gateway spent at least 0.5 USD. The devops-cli series of a path is missing or lags. Read the counter by the provider and job labels, and the stage path that #9034 fixed (k8s/README.md, Alerting)."
 
+  - name: The stage path covers 90 percent of the gateway spend
+    interval: 1h
+    input_series:
+      # 1 USD of gateway spend over 6 hours, and 0.9 USD of it in the counter of the stage Jobs.
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="openrouter", model="deepseek/deepseek-v4.1-flash-1214", end_user="roadmap-stage"}'
+        values: '0+0.1666666667x24'
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-stage", instance="roadmap-stage", model="openrouter/deepseek/deepseek-v4.1-flash-1214", operation="chat", provider="gateway", row="stage"}'
+        values: '0+0.15x24'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: AiSpendTelemetryCoverageLow
+        exp_alerts: []
+
   - name: The devops-cli series is absent
     interval: 1h
     input_series:

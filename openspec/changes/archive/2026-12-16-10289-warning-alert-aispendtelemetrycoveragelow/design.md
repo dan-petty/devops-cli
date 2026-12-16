@@ -22,9 +22,18 @@ The state that shapes the approach:
 **Non-Goals:**
 
 - No change of the alert expression, of its thresholds, of its 1 hour `for`, or of the runbook row in `k8s/README.md`.
-- No change of the attempt summary counts of a stopped Kilo run, and no change of the `kilo` command line or of its environment.
-- No read of the cache token counts `part.tokens.cache.read` and `part.tokens.cache.write`, which the `kilo` event does hold (probe above). The issue names the `input` and `output` tokens, and the alert measures the gap: if the ratio stays under 0.8 after this change, the read of the cache counts is the next step (tasks, Workflow follow-up).
+- No change of the `kilo` command line. Its config gains the `task` deny only.
 - No read of the gateway's reply headers from the Kilo CLI. The Kilo run keeps one subprocess with captured output (`src/devops_cli/roadmap/stage/stage_engine_kilo.py:177-185`).
+
+## Changes of the build
+
+The build captured the output of `kilo` 7.8.40 against a local fake server that reported 1000 prompt tokens (800 cached) and 45 completion tokens (5 reasoning) (`tests/fixtures/kilo/run-json-7.8.40.jsonl`). This record replaces two decisions of the plan.
+
+- **Cache and reasoning counts.** The event holds `input` 200, `output` 40, `reasoning` 5 and `cache.read` 800: Kilo counts the cached and the reasoning tokens apart. The plan read `input` and `output` only. In the 24 hours to 2026-12-16 the gateway read 96% of the prompt tokens of the calls with no `end_user` from the provider cache, and those calls include the Kilo runs. The reading of the plan records a small part of those prompts, so it cannot close the gap. The adapter records prompt = `input` + `cache.read` + `cache.write` and completion = `output` + `reasoning`, with the cache and reasoning counts.
+- **No subagents.** In a run of `kilo` 7.8.40 where the model called the `task` tool, a fake server got 4 requests and the output held 2 `step_finish` events. The adapter sets `"permission": {"task": "deny"}`, which removes the tool; the requests and the events then match.
+- **Counts of a stopped run.** A run that the deadline stops returns the counts of the events that it wrote, so its outcome does not give a cost with no calls. This replaces the last paragraph of D3.
+- **Deadline only.** A SIGTERM raises `AttemptKilled` through the process runner, which keeps the output of a child only on a timeout. Such a stop records no spend; a fix needs the runner to give the partial output.
+- **No top-level `tokens` fallback.** No `kilo` output holds a top-level `tokens` field; the shape came from a test fixture of this repository (#10321). The reader takes `part.tokens` only.
 
 ## Decisions
 
@@ -37,15 +46,15 @@ The state that shapes the approach:
 | `provider` | `CONST_AI_GATEWAY_PROVIDER` (`"gateway"`) |
 | `model` | the `model_id` that `_gateway_endpoint` returns (`stage_engine_kilo.py:40-53`) |
 | `server` | the netloc of the `base_url` that `_gateway_endpoint` returns, or `"unknown"` when it returns none, as `factory.py:263` does |
-| `prompt_tokens` | the `input` tokens of the event: `event["part"]["tokens"]["input"]` (`_event_tokens`, `:105-114`, fixed as below) |
-| `completion_tokens` | the `output` tokens of the event: `event["part"]["tokens"]["output"]` |
+| `prompt_tokens` | `input` + `cache.read` + `cache.write` of `part.tokens`, with `cache_read_tokens` and `cache_write_tokens` |
+| `completion_tokens` | `output` + `reasoning` of `part.tokens`, with `reasoning_tokens` |
 | `request_type` | `"agent_run"` |
 | `stage` | `"stage"` |
 | `call_path` | `AI_CALL_PATH_KILO_CLI` (`"kilo_cli"`, D2) |
 
 `model` is the route the stage task asks for, which is the string that the adapter writes in `KILO_CONFIG_CONTENT` (`:70-73`) and passes to `--model` (`:173`). A probe of this checkout priced that route for 120 prompt and 45 completion tokens at `3.4e-05` USD with the source `builtin:hosted_group_prices` (proposal, Feasibility). `request_count` stays at its default 1, so `devops_cli_ai_requests_total` gains one count for each reply. `duration_seconds` stays at its default 0.0: the adapter reads only `type`, `tokens`, `status`/`statusCode` and `message`/`error` of an event (`:132-141`), so it knows no time of one reply.
 
-`_event_tokens` reads `event["part"]["tokens"]` first and takes `input` and `output` from it. It keeps the read of a top-level `event["tokens"]` (with `input_tokens` and `output_tokens` as aliases) as a fallback for an event without `part.tokens`. It ignores `total`, `reasoning` and `cache`: the two counts are per step, and `total` is their sum with the other fields. This fix also makes the attempt summary counts of a finished run real, because `_parse_json_events` sums the same reader.
+`_step_tokens` reads `event["part"]["tokens"]` of a `step_finish` event, as "Changes of the build" gives it. This fix also makes the attempt summary counts of a finished run real, because `_parse_json_events` sums the same reader.
 
 `_parse_json_events` returns the per-event token counts beside the totals that it returns today, for example in a frozen dataclass of the counts and a tuple of `(input, output)` pairs. A new helper `_record_gateway_spend` records one entry for each pair. `run_stage_agent` needs no change: the ledger row and the counter sample are the whole effect.
 
@@ -67,7 +76,7 @@ Scope note: this decision is a related fix and goes beyond the acceptance criter
 
 `run_kilo_stage_agent` passes the time to the stage deadline as the subprocess timeout (`:157-185`) and returns `KiloRunMetrics(end=StageEnd.TIMEOUT)` when the runner raises `subprocess.TimeoutExpired` (`:186-187`). The runner waits with `child.communicate(input, timeout=timeout)` and re-raises that error after it stops the tree (`src/devops_cli/core/process.py:871-876`). The error holds the output that the child wrote before the stop: the probe of the proposal printed `output repr: b'{"type": "step_finish"}\n' <class 'bytes'>` for a text-mode child. The Kilo step that finished before the stop was billed by the gateway, so its spend belongs in the counter.
 
-The adapter decodes that output in a helper `_output_text(output: str | bytes | None) -> str`, parses its events with `_parse_json_events`, and records their spend with the same `_record_gateway_spend` of D1. It returns the same `KiloRunMetrics(end=StageEnd.TIMEOUT)` as today, with no counts. The counts of a stopped attempt feed `kilo_counts` and the `AgentSummary` of the phase (`src/devops_cli/roadmap/stage/stage_job_phases.py:787-792`, `:818-830`), which is a different behavior that this change does not ask for. The ledger row and the counter sample are what the alert reads.
+The adapter decodes that output in a helper `_output_text(output: str | bytes | None) -> str`, parses its events with `_parse_json_events`, and records their spend with the same `_record_gateway_spend` of D1. It returns `timeout` with the counts of those events (Changes of the build).
 
 ### D4: Keep the alert expression, and prove the stage series with a promtool case
 
@@ -96,7 +105,7 @@ The cost is not 0 for a hosted route. The probe of the proposal priced the clust
 
 - The cost of a Kilo reply is priced at the asked route name, with the built-in group price (`pricing.py:128-141`), and not at the deployment that answered (D5). A gateway fallback to another deployment prices a Kilo call at the route name, and its ledger row holds no `served_model`, until a later change reads the deployment model from the Kilo CLI.
 - The `model` label of a Kilo sample is the gateway route name, while `litellm_spend_metric_total` carries the gateway's own `model` label (`tests/fixtures/prometheus_rules/ai_spend_tests.yaml:26`). A panel that joins the two counters by `model` shows no match for the Kilo spend. The coverage alert sums without a `by` clause, so it does not have this limit.
-- A run that the deadline stops now records spend and returns no counts (D3). A reader of the attempt summary sees 0 tokens for such an attempt, as today, while the ledger holds its cost.
+- A stage run on Kilo has no subagents.
 - `track_request_spend` runs in the stage agent phase, which holds the model key only (`src/devops_cli/commands/roadmap_jobs.py:922-928`). It opens the spend ledger of the process, as the Coder path in the same process already does (`stage_agent.py:104`), so the change adds no new file or credential to that phase.
 
 ## Open Questions

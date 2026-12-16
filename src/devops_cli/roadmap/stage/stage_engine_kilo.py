@@ -9,10 +9,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
+from urllib.parse import urlsplit
 
 from devops_cli.ai.client.models import spend_limit_error
 from devops_cli.ai.pydantic_ai_bridge import _resolve_remote_provider_endpoint
-from devops_cli.config.constants import CONST_GITHUB_AGENT_REFUSED_ENV
+from devops_cli.ai.spend.ledger import track_request_spend
+from devops_cli.config.constants import CONST_AI_GATEWAY_PROVIDER, CONST_GITHUB_AGENT_REFUSED_ENV
 from devops_cli.config.settings import Settings, get_ai_api_key
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions.tools import DependencyError
@@ -21,6 +23,7 @@ from devops_cli.output import print_muted
 from devops_cli.roadmap.agent_run import ToolOutcome
 from devops_cli.roadmap.stage.stage_end import StageEnd
 from devops_cli.security.sanitizer import mask_secrets
+from devops_cli.telemetry.instruments import AI_CALL_PATH_KILO_CLI
 
 _KILO_BIN: Final[str] = "kilo"
 _PROVIDER_ID: Final[str] = "gateway"
@@ -63,6 +66,9 @@ def _kilo_config_json(model_id: str, base_url: str | None, api_key: str | None) 
     config = {
         "$schema": "https://app.kilo.ai/config.json",
         "mcp": {"devops-cli": {"enabled": False}},
+        # A subagent of the `task` tool sends model calls that print no `step_finish` event, so
+        # the run would record no spend for them (#10289).
+        "permission": {"task": "deny"},
         "provider": {
             _PROVIDER_ID: {
                 "npm": "@ai-sdk/openai-compatible",
@@ -102,27 +108,67 @@ def _decode_event(line: str) -> dict[str, object] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
-def _event_tokens(event: dict[str, object]) -> tuple[int, int]:
-    tokens = event.get("tokens")
-    if not isinstance(tokens, dict):
-        return 0, 0
-    inp = tokens.get("input") or tokens.get("input_tokens") or 0
-    out = tokens.get("output") or tokens.get("output_tokens") or 0
-    return (
-        inp if isinstance(inp, int) and inp > 0 else 0,
-        out if isinstance(out, int) and out > 0 else 0,
+@dataclass(frozen=True)
+class _StepTokens:
+    """The tokens of one model reply in the terms of the spend ledger: the prompt count holds the
+    cached tokens and the completion count holds the reasoning tokens."""
+
+    prompt: int = 0
+    completion: int = 0
+    reasoning: int = 0
+    cache_read: int = 0
+    cache_write: int = 0
+
+
+@dataclass(frozen=True)
+class _KiloEvents:
+    """What the JSON event lines of one Kilo run say. `steps` holds one entry for each reply."""
+
+    steps: tuple[_StepTokens, ...] = ()
+    tool_calls: int = 0
+    http_status: int | None = None
+    error_text: str = ""
+
+    @property
+    def input_tokens(self) -> int:
+        return sum(step.prompt for step in self.steps)
+
+    @property
+    def output_tokens(self) -> int:
+        return sum(step.completion for step in self.steps)
+
+
+def _mapping(value: object) -> dict[str, object]:
+    return value if isinstance(value, dict) else {}
+
+
+def _count(value: object) -> int:
+    return value if isinstance(value, int) and value > 0 else 0
+
+
+def _step_tokens(event: dict[str, object]) -> _StepTokens:
+    """The tokens of the `step_finish` event `event`, from `part.tokens`. Kilo counts the cached
+    prompt tokens apart from `input`, and the reasoning tokens apart from `output` (#10289)."""
+    tokens = _mapping(_mapping(event.get("part")).get("tokens"))
+    cache = _mapping(tokens.get("cache"))
+    cache_read, cache_write = _count(cache.get("read")), _count(cache.get("write"))
+    reasoning = _count(tokens.get("reasoning"))
+    return _StepTokens(
+        prompt=_count(tokens.get("input")) + cache_read + cache_write,
+        completion=_count(tokens.get("output")) + reasoning,
+        reasoning=reasoning,
+        cache_read=cache_read,
+        cache_write=cache_write,
     )
 
 
-def _parse_json_events(stdout: str) -> tuple[int, int, int, int, int | None, str]:
-    """Extract `(requests, tool_calls, input_tokens, output_tokens, http_status, error_text)`.
+def _parse_json_events(stdout: str) -> _KiloEvents:
+    """Read the event lines of `stdout`.
 
     Never trusts arbitrary model prose; aggregates only numeric event fields and HTTP status.
     """
-    requests = 0
+    steps: list[_StepTokens] = []
     tool_calls = 0
-    input_tokens = 0
-    output_tokens = 0
     http_status: int | None = None
     error_text = ""
     for line in stdout.splitlines():
@@ -130,7 +176,8 @@ def _parse_json_events(stdout: str) -> tuple[int, int, int, int, int | None, str
         if event is None:
             continue
         kind = str(event.get("type") or "")
-        requests += int(kind == "step_finish")
+        if kind == "step_finish":
+            steps.append(_step_tokens(event))
         tool_calls += int(kind == "tool_use")
         if kind == "error":
             status = event.get("status") or event.get("statusCode")
@@ -139,10 +186,34 @@ def _parse_json_events(stdout: str) -> tuple[int, int, int, int, int | None, str
             msg = event.get("message") or event.get("error")
             if isinstance(msg, str):
                 error_text = msg
-        inp, out = _event_tokens(event)
-        input_tokens += inp
-        output_tokens += out
-    return requests, tool_calls, input_tokens, output_tokens, http_status, error_text
+    return _KiloEvents(tuple(steps), tool_calls, http_status, error_text)
+
+
+def _record_gateway_spend(events: _KiloEvents, *, model_id: str, base_url: str | None) -> None:
+    """Record the spend of each model reply of the run. The `kilo` binary sends the requests, so
+    no hook of a devops-cli client sees them (#10289)."""
+    server = (urlsplit(base_url).netloc if base_url else "") or "unknown"
+    for step in events.steps:
+        track_request_spend(
+            provider=CONST_AI_GATEWAY_PROVIDER,
+            model=model_id,
+            server=server,
+            prompt_tokens=step.prompt,
+            completion_tokens=step.completion,
+            reasoning_tokens=step.reasoning,
+            cache_read_tokens=step.cache_read,
+            cache_write_tokens=step.cache_write,
+            request_type="agent_run",
+            stage="stage",
+            call_path=AI_CALL_PATH_KILO_CLI,
+        )
+
+
+def _output_text(output: str | bytes | None) -> str:
+    """The text that a stopped child wrote: the timeout error of the runner holds bytes."""
+    if isinstance(output, bytes):
+        return output.decode("utf-8", errors="replace")
+    return output or ""
 
 
 def run_kilo_stage_agent(
@@ -183,14 +254,23 @@ def run_kilo_stage_agent(
             text=True,
             check=False,
         )
-    except subprocess.TimeoutExpired:
-        return KiloRunMetrics(end=StageEnd.TIMEOUT)
+    except subprocess.TimeoutExpired as expired:
+        # The gateway billed each step that finished before the stop.
+        partial = _parse_json_events(_output_text(expired.output))
+        _record_gateway_spend(partial, model_id=model_id, base_url=base_url)
+        return KiloRunMetrics(
+            end=StageEnd.TIMEOUT,
+            requests=len(partial.steps),
+            tool_calls=partial.tool_calls,
+            input_tokens=partial.input_tokens,
+            output_tokens=partial.output_tokens,
+        )
     except FileNotFoundError, DependencyError:
         return KiloRunMetrics(end=StageEnd.SETUP)
 
-    requests, tool_calls, input_tokens, output_tokens, http_status, error_text = _parse_json_events(
-        completed.stdout
-    )
+    events = _parse_json_events(completed.stdout)
+    _record_gateway_spend(events, model_id=model_id, base_url=base_url)
+    requests, tool_calls = len(events.steps), events.tool_calls
     if tool_calls > 0:
         line = MESSAGES.roadmap.agent_tool_call.format(
             number=tool_calls,
@@ -204,11 +284,12 @@ def run_kilo_stage_agent(
             end=StageEnd.ENDED,
             requests=max(requests, 1),
             tool_calls=tool_calls,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
+            input_tokens=events.input_tokens,
+            output_tokens=events.output_tokens,
         )
 
-    combined_error = f"{error_text}\n{completed.stderr}".strip()
+    http_status = events.http_status
+    combined_error = f"{events.error_text}\n{completed.stderr}".strip()
     if spend_limit_error(http_status or 0, combined_error):
         end = StageEnd.SPEND_LIMIT
     elif requests == 0 and "not found" in combined_error.lower():
@@ -227,6 +308,6 @@ def run_kilo_stage_agent(
         end=end,
         requests=requests,
         tool_calls=tool_calls,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
+        input_tokens=events.input_tokens,
+        output_tokens=events.output_tokens,
     )

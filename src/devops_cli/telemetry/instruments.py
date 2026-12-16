@@ -147,11 +147,13 @@ AI_CALL_PATH_CHAT: Final[str] = "llm_client_chat"
 AI_CALL_PATH_STREAM: Final[str] = "llm_client_stream"
 AI_CALL_PATH_PYDANTIC_AI: Final[str] = "pydantic_ai"
 AI_CALL_PATH_EMBEDDINGS: Final[str] = "embeddings"
+AI_CALL_PATH_KILO_CLI: Final[str] = "kilo_cli"
 AI_CALL_PATHS: Final[tuple[str, ...]] = (
     AI_CALL_PATH_CHAT,
     AI_CALL_PATH_STREAM,
     AI_CALL_PATH_PYDANTIC_AI,
     AI_CALL_PATH_EMBEDDINGS,
+    AI_CALL_PATH_KILO_CLI,
 )
 
 
@@ -174,7 +176,7 @@ AI_REQUESTS_TOTAL = Instrument(
     "1",
     "LLM calls and embedding requests, by operation (chat or embeddings), provider, model, server, "
     "serving backend, whether the cache answered, call_path (llm_client_chat, llm_client_stream, "
-    "pydantic_ai or embeddings), request_type: the kind of call, such as judge or "
+    "pydantic_ai, embeddings or kilo_cli), request_type: the kind of call, such as judge or "
     "agent_run, and row: the job row that sent the request",
 )
 AI_TOKENS_TOTAL = Instrument(
@@ -1392,6 +1394,7 @@ __all__ = [
     "AI_CALL_PATHS",
     "AI_CALL_PATH_CHAT",
     "AI_CALL_PATH_EMBEDDINGS",
+    "AI_CALL_PATH_KILO_CLI",
     "AI_CALL_PATH_PYDANTIC_AI",
     "AI_CALL_PATH_STREAM",
     "AI_CAPABILITY_GATE_TOTAL",

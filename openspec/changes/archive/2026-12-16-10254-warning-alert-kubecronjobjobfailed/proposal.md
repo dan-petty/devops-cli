@@ -11,7 +11,7 @@ The issue names Job `openrouter-reconcile-29956397`. The plan names no Job in ad
 - **Job TTL of CronJob `openrouter-reconcile`.** `k8s/devops/cronjob-openrouter-reconcile.yaml` sets `spec.jobTemplate.spec.ttlSecondsAfterFinished` to `3600` in place of `86400`, and one comment line next to the field names the one-hour lifetime of a finished Job. The Job TTL controller deletes a finished failed Job one hour after it ends. The warning has time to fire, and the logs stay readable for one hour. `failedJobsHistoryLimit` stays unset, so the default history limit of one failed Job still applies.
 - **Existing failed Job.** A change of the CronJob template changes only new Jobs. The failed Job that exists before the release keeps the TTL that it got from the old template. The post-release step lists the Jobs of CronJob `openrouter-reconcile` by label, deletes each Job with status Failed, and confirms that the warning alert query returns no series. The Workflow follow-up of the tasks gives the commands.
 - **Related item.** #10273 records the cause of the Job failure. It is a separate item. This change does not close it and does not change the reconciliation or the exit status of the command.
-- **Documents.** This change edits no document.
+- **Documents.** The `OpenRouterReconcileJobFailed` row of `k8s/README.md` says that the Job stays for one hour, so that alert also ends then, and that the log is in Loki after that hour. The rule of that alert does not change.
 
 The change alters a manifest, which a consumer observes, so it carries a spec delta. The change fits one pull request.
 
