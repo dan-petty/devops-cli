@@ -939,6 +939,7 @@ devops roadmap step incident [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository of the incident issues, as owner/name (default: the first repository of service.repos). |
 | `--confirm` | `boolean` | - | Open and comment on incident issues when roadmap.incident.mode is on. Without it, the step prints the signals and writes nothing. |
 | `--dry-run` | `boolean` | - | Make no network request and write nothing. |
+| `--slo-dir` | `path` | - | Folder of the Sloth specs, whose total queries count the events of a page alert (default: k8s/devops/monitoring/slos). |
 
 ### `devops roadmap step infra-apply`
 

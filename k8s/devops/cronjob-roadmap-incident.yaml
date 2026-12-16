@@ -4,6 +4,10 @@
 # each signal in the first repository of `service.repos`. `roadmap.incident.mode` decides whether
 # it writes, and `--confirm` only lets mode `on` write.
 #
+# A Sloth page alert files an incident only when the events of its SLO window reach `min_events`
+# (#10320). The step counts them in Prometheus with the total query of the spec, which ConfigMap
+# devops-cli-slo-specs mounts at /slos (`k8s/devops/kustomization.yaml`).
+#
 # The step reads no key of valkey-roadmap and uses no shared request window, so a missing sentinel,
 # a store that is down or a Service that crash-loops cannot stop it. The pod has no valkey-client
 # label, no Valkey password and no model key. It acts as the GitHub App of the Service with one key
@@ -12,12 +16,13 @@
 # ServiceAccount token, and ServiceAccount devops-cli has no Role. Its egress is that of
 # `devops-default-perimeter-egress` (DNS, the gateway, the cache Valkey and Qdrant ports in
 # namespace llm, OTLP and public HTTPS; the pod holds no key of the gateway, the cache Valkey or
-# Qdrant) and of `networkpolicy-roadmap-incident.yaml` (Alertmanager on TCP 9093). The ingress
-# policy of namespace monitoring in dan-petty/homelab admits the pod label
-# `app.kubernetes.io/name: roadmap-incident`.
+# Qdrant) and of `networkpolicy-roadmap-incident.yaml` (Alertmanager on TCP 9093 and Prometheus on
+# TCP 9090). The ingress policy of namespace monitoring in dan-petty/homelab admits the pod label
+# `app.kubernetes.io/name: roadmap-incident` on each of the two ports.
 #
 # The timeouts nest: each Alertmanager read waits at most 60 s for an answer
-# (CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS), and each GitHub read at most 60 s
+# (CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS), each Prometheus read at most 30 s
+# (CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS), and each GitHub read at most 60 s
 # (DEFAULT_GH_SESSION_READ_TIMEOUT_SECONDS). Each read bound < `activeDeadlineSeconds`
 # (480 s) < the schedule interval (600 s) < the token life (3600 s). A read that fails or gets no
 # answer exits 1 with an error line, so the Job ends Failed and KubeJobFailed fires;
@@ -83,6 +88,8 @@ spec:
                 - step
                 - incident
                 - --confirm
+                - --slo-dir
+                - /slos
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -96,6 +103,9 @@ spec:
                   value: /config/overrides.yaml
                 - name: DEVOPS_CLI_DATA_DIR
                   value: /home/devops/.data
+                # The event count of a Sloth page alert (#10320).
+                - name: DEVOPS_CLI_PROMETHEUS_URL
+                  value: http://prometheus-server.monitoring.svc.cluster.local:9090
                 - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
                   valueFrom:
                     secretKeyRef:
@@ -121,6 +131,9 @@ spec:
                 - name: config
                   mountPath: /config
                   readOnly: true
+                - name: slo-specs
+                  mountPath: /slos
+                  readOnly: true
               resources:
                 requests:
                   cpu: 50m
@@ -142,3 +155,6 @@ spec:
                       name: devops-cli-config
                   - configMap:
                       name: devops-cli-config-overrides
+            - name: slo-specs
+              configMap:
+                name: devops-cli-slo-specs

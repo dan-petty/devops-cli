@@ -1925,6 +1925,10 @@ class RoadmapCommandHelp:
     )
     step_incident_confirm: str = "Open and comment on incident issues when roadmap.incident.mode is on. Without it, the step prints the signals and writes nothing."
     step_incident_dry_run: str = "Make no network request and write nothing."
+    step_incident_slo_dir: str = (
+        "Folder of the Sloth specs, whose total queries count the events of a page alert "
+        "(default: k8s/devops/monitoring/slos)."
+    )
     step_grade_check: str = "Evaluate daily held grades and manage one issue per workflow (#5173)."
     step_grade_check_all: str = "Run grade-check for each repository listed in service.repos."
     step_grade_check_loki_url: str = "Override the Loki base URL used to query job result lines."
