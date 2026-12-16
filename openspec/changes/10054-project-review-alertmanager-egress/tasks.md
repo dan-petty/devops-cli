@@ -4,14 +4,14 @@
 
 Kind: behavior. Reads: `src/devops_cli/roadmap/incident.py`, `src/devops_cli/roadmap/project_review/sre.py`, `src/devops_cli/http/retry.py`. Changes: `src/devops_cli/roadmap/incident.py`, `tests/roadmap/test_roadmap_incident.py`, `tests/roadmap/project_review/test_review_sre.py`.
 
-- [ ] 1.1 Write the failing test of the two fetch functions: a refused connection and a 503 reply of `/api/v2/alerts` or `/api/v2/silences` raise `ServiceRequestError` with the code `SERVICE_REQUEST_ERROR`, exit status 1, the service `Alertmanager`, 1 attempt and the setting `roadmap.incident.alertmanager_url` in the message.
+- [x] 1.1 Write the failing test of the two fetch functions: a refused connection and a 503 reply of `/api/v2/alerts` or `/api/v2/silences` raise `ServiceRequestError` with the code `SERVICE_REQUEST_ERROR`, exit status 1, the service `Alertmanager`, 1 attempt in the message, and the setting `roadmap.incident.alertmanager_url` in the message of the refused connection.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_incident.py -k alertmanager_read_that_fails` fails on `origin/main` with the raw `httpx2.ConnectError` and `httpx2.HTTPStatusError`.
-- [ ] 1.2 Write the failing test of the review: with a refused connection or a 503 reply of Alertmanager, `evaluate_sre` returns a `SilenceReadFact` with status `error` and a reason that starts with `Alertmanager failed after 1 attempt`, sends one request to Alertmanager and still triggers the critical alert.
+- [x] 1.2 Write the failing test of the review: with a refused connection or a 503 reply of Alertmanager, `evaluate_sre` returns a `SilenceReadFact` with status `error` and a reason that starts with `Alertmanager failed after 1 attempt`, sends one request to Alertmanager and still triggers the critical alert.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/project_review/test_review_sre.py -k does_not_answer` fails on `origin/main` with the raw `httpx2` errors.
-- [ ] 1.3 Send each GET of `fetch_alertmanager_silences` and `fetch_alertmanager_state` through one helper that maps each `httpx2.HTTPError` to `ServiceRequestError` with `service_error`.
+- [x] 1.3 Send each GET of `fetch_alertmanager_silences` and `fetch_alertmanager_state` through one helper that maps each `httpx2.HTTPError` to `ServiceRequestError` with `service_error`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_incident.py tests/roadmap/project_review/test_review_sre.py tests/commands/test_roadmap_step_incident.py`
-- [ ] 1.4 Check the types and the style of the changed files.
-  - Verification: `$ uv run ruff check src/devops_cli/roadmap/incident.py tests/roadmap/test_roadmap_incident.py tests/roadmap/project_review/test_review_sre.py`
+- [x] 1.4 Check the types and the style of the changed files.
+  - Verification: `$ uv run ruff check src/devops_cli/roadmap/incident.py tests/roadmap/test_roadmap_incident.py tests/roadmap/project_review/test_review_sre.py && uv run mypy src/devops_cli/roadmap/incident.py`
 
 ## 2. Egress of `project-review` to Alertmanager
 

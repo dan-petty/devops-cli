@@ -1654,3 +1654,50 @@ def test_warning_alert_plan_mode_logs_info_for_each_signal(
     for line, signal in zip(info_lines, result.planned_signals, strict=True):
         assert "warning_alert" in line
         assert signal.class_key in line
+
+
+@pytest.mark.parametrize(
+    ("outage", "status_code", "hint"),
+    [
+        ("refused", None, "make sure that roadmap.incident.alertmanager_url is correct"),
+        ("unavailable", 503, "The service is not ready"),
+    ],
+    ids=["refused", "503"],
+)
+@pytest.mark.parametrize(
+    ("read", "failing_path"),
+    [
+        ("silences", "/api/v2/silences"),
+        ("state", "/api/v2/alerts"),
+        ("state", "/api/v2/silences"),
+    ],
+    ids=["silences", "state-alerts", "state-silences"],
+)
+def test_an_alertmanager_read_that_fails_raises_the_service_request_error(
+    web: WebFake, read: str, failing_path: str, outage: str, status_code: int | None, hint: str
+) -> None:
+    """A refused connection or a 5xx reply raises `ServiceRequestError` that names the service, the
+    attempts and a hint (the setting of the address for a refused connection), so a caller that
+    catches `DevOpsCLIError` keeps going and no raw httpx2 error leaves the read (#10054, #10172)."""
+    from devops_cli.exceptions import ServiceRequestError
+    from devops_cli.roadmap.incident import fetch_alertmanager_silences, fetch_alertmanager_state
+
+    def _alertmanager(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path != failing_path:
+            return httpx2.Response(200, json=[])
+        if outage == "refused":
+            raise httpx2.ConnectError("Connection refused", request=request)
+        return httpx2.Response(503)
+
+    web.serve(_alertmanager)
+
+    with pytest.raises(ServiceRequestError) as raised:
+        if read == "silences":
+            fetch_alertmanager_silences(_AM_URL)
+        else:
+            fetch_alertmanager_state(_AM_URL)
+
+    error = raised.value
+    assert (error.error_code, error.exit_code) == ("SERVICE_REQUEST_ERROR", 1)
+    assert (error.service, error.status_code, error.attempts) == ("Alertmanager", status_code, 1)
+    assert hint in error.message

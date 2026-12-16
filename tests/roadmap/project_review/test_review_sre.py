@@ -16,6 +16,7 @@ import pytest
 from devops_cli.config.settings import RoadmapIncidentTriggersConfig
 from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
 from devops_cli.roadmap.project_review.data import (
+    FactStatus,
     ReviewData,
     ReviewWindow,
     WindowKind,
@@ -822,6 +823,64 @@ def test_unset_alertmanager_url_reports_silence_reason_and_keeps_triggers(
     assert sre.incident.timeline[0].time_utc == datetime.fromtimestamp(base_ts, UTC).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
+
+
+@pytest.mark.parametrize(
+    ("outage", "problem"),
+    [
+        ("refused", "ConnectError: Connection refused"),
+        ("unavailable", "HTTP 503 Service Unavailable"),
+    ],
+    ids=["refused", "503"],
+)
+def test_an_alertmanager_that_does_not_answer_records_a_silence_read_error_and_keeps_the_triggers(
+    web: WebFake, tmp_path: Path, outage: str, problem: str
+) -> None:
+    """A refused connection or a 5xx reply of Alertmanager ends the silence read as an `error`
+    fact with the one-line reason of `ServiceRequestError`. The review goes on, reads each alert
+    with no silence, and sends one request to Alertmanager (#10054, #10172)."""
+    am_url = "http://alertmanager.example.com:9093"
+    base_ts = START.timestamp() + 3600.0
+    firing_samples = [(base_ts + i * 300.0, "1") for i in range(8)]
+
+    def _answer(
+        query: str, _params: dict[str, str]
+    ) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
+        if "ALERTS" in query:
+            return [({"alertname": "NodeNotReady", "severity": "critical"}, firing_samples)]
+        return []
+
+    def _alertmanager(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.host != "alertmanager.example.com":
+            return None
+        if outage == "refused":
+            raise httpx2.ConnectError("Connection refused", request=request)
+        return httpx2.Response(503)
+
+    web.serve(_alertmanager)
+    web.serve(_prom_router(_answer))
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        alertmanager_url=am_url,
+        slo_dir=tmp_path / "no-slos",
+        now=END,
+    )
+
+    assert sre.silences is not None
+    assert sre.silences.status is FactStatus.ERROR
+    assert sre.silences.reason.startswith(
+        f"Alertmanager failed after 1 attempt in 0.0 s: {problem}"
+    )
+    assert [r.url.path for r in web.sent if r.url.host == "alertmanager.example.com"] == [
+        "/api/v2/silences"
+    ]
+    assert [alert.triggered for alert in sre.alerts] == [True]
+    assert sre.alerts[0].silence_ids == []
+    assert sre.incident is not None
 
 
 def test_toil_weekly_columns_missing_reasons_and_estimated_hours() -> None:
