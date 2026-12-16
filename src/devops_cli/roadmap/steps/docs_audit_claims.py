@@ -28,6 +28,11 @@ from devops_cli.roadmap.finding_issues import (
     FindingIssueGroup,
     FindingKind,
 )
+from devops_cli.roadmap.steps.docs_audit_claim_scope import (
+    DocScope,
+    belongs_to_another_party,
+    is_pinned_to_commit,
+)
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
@@ -47,10 +52,12 @@ _REQUIREMENT_HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^\s*###\s+Require
 _SCENARIO_HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^\s*####\s+Scenario:")
 _SECTION_HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^\s*#{1,3}\s+")
 _DEVOPS_CMD_RE: Final[re.Pattern[str]] = re.compile(r"^(?:uv\s+run\s+)?devops(?:\s+.*|$)")
+_PROHIBITION: Final[str] = r"shall\s+not|must\s+not|should\s+not|may\s+not"
+_PROHIBITION_RE: Final[re.Pattern[str]] = re.compile(rf"\b(?:{_PROHIBITION})\b", re.IGNORECASE)
 _NEGATIVE_CLAUSE_RE: Final[re.Pattern[str]] = re.compile(
-    r"(?:^no\s+|\b(?:"
-    r"shall\s+not|must\s+not|should\s+not|may\s+not|and\s+no"
-    r"|no\s+longer|(?:holds?|keeps?|contains?|carries?|carry|takes?|routes?|writes?|reads?|creates?|adds?|leaves?|has|have)\s+no"
+    rf"(?:^no\s+|\b(?:"
+    rf"{_PROHIBITION}|and\s+no"
+    r"|no\s+longer|lack(?:s|ed|ing)?|(?:holds?|keeps?|contains?|carries?|carry|takes?|routes?|writes?|reads?|creates?|adds?|leaves?|has|have)\s+no"
     r"|is\s+deleted|was\s+deleted|are\s+deleted"
     r"|deleted\s+(?:prompt|file|path|dir|directory|module)"
     r"|is\s+removed|was\s+removed|are\s+removed|removed\b"
@@ -62,7 +69,7 @@ _NEGATIVE_CLAUSE_RE: Final[re.Pattern[str]] = re.compile(
 )
 _CROSS_REPO_PHRASE_RE: Final[re.Pattern[str]] = re.compile(
     r"\b(?:"
-    r"via\s+ref\b|caller[- ]repo(?:sitory)?|calling\s+repo(?:sitory)?"
+    r"(?:via|through)\s+(?:the\s+)?ref\b|caller[- ]repo(?:sitory)?|calling\s+repo(?:sitory)?"
     r"|consumer\s+(?:environment[- ])?repo(?:sitory)?|environment[- ]repo(?:sitory)?"
     r"|target\s+repo(?:sitory)?|another\s+repo(?:sitory)?|other\s+repo(?:sitory)?"
     r"|upstream|infra\s+(?:layout|checkout|repo(?:sitory)?)"
@@ -177,8 +184,9 @@ def _should_skip_path_claim(
     lines: Sequence[str],
     req_headings: dict[int, str],
     scenario_lines: frozenset[int],
+    scope: DocScope,
 ) -> bool:
-    """Skip non-actionable path claims: frozen ADRs, globs, spec scenarios, negations, and cross-repo paths (#10067)."""
+    """Skip non-actionable path claims: frozen ADRs, globs, spec scenarios, negations, and the paths of another party (#10067, #10246)."""
     if doc.is_adr:
         return True
     if "*" in span or "?" in span:
@@ -194,7 +202,12 @@ def _should_skip_path_claim(
     context = _line_context(lines, line_no)
     if _NEGATIVE_CLAUSE_RE.search(context):
         return True
-    return _is_cross_repo_context(f"{req_heading} {context}", repo)
+    claim_scope = scope.scope(line_no, span)
+    return (
+        is_pinned_to_commit(claim_scope)
+        or belongs_to_another_party(span, claim_scope, scope.foreign_spans)
+        or _is_cross_repo_context(f"{req_heading} {context}", repo)
+    )
 
 
 def _collect_claim_documents(
@@ -302,12 +315,13 @@ def _audit_span(
     lines: Sequence[str],
     req_headings: dict[int, str],
     scenario_lines: frozenset[int],
+    scope: DocScope,
     tree: TrackedTree,
     check_commands: bool = True,
 ) -> list[FindingEntry]:
     loc = f"{doc.rel_path}:{line_no}"
     if _DEVOPS_CMD_RE.match(span):
-        if not check_commands:
+        if not check_commands or _PROHIBITION_RE.search(scope.scope(line_no, span).sentence):
             return []
         refs = [
             ref.model_copy(update={"line": line_no})
@@ -333,6 +347,7 @@ def _audit_span(
         lines=lines,
         req_headings=req_headings,
         scenario_lines=scenario_lines,
+        scope=scope,
     ):
         return []
 
@@ -363,7 +378,7 @@ def collect_claim_groups(
     settings: Settings | None = None,
     registry: Registry | None = None,
 ) -> list[FindingIssueGroup]:
-    """Collect missing spec, ADR, README, and guide claims for `docs-audit` (#5158, #8648, #9535, #10067)."""
+    """Collect missing spec, ADR, README, and guide claims for `docs-audit` (#5158, #8648, #9535, #10067, #10246)."""
     from devops_cli.roadmap.steps.docs_audit_prose_claim import collect_prose_claim_groups
 
     claim_docs = _collect_claim_documents(clone_dir, guide_rel_paths)
@@ -376,6 +391,7 @@ def collect_claim_groups(
             list[str],
             dict[int, str],
             frozenset[int],
+            DocScope,
             list[tuple[int, str, bool]],
         ]
     ] = []
@@ -387,13 +403,15 @@ def collect_claim_groups(
             continue
         req_headings = _requirement_headings(text) if doc.is_spec else {}
         scenario_lines = _scenario_lines(text) if doc.is_spec else frozenset()
-        parsed_spans.append((doc, text.splitlines(), req_headings, scenario_lines, spans))
+        parsed_spans.append(
+            (doc, text.splitlines(), req_headings, scenario_lines, DocScope(text), spans)
+        )
         needs_repo_index = needs_repo_index or _doc_needs_repo_index(spans)
 
     groups: list[FindingIssueGroup] = []
     if parsed_spans:
         tree = _load_tracked_tree(clone_dir) if needs_repo_index else tracked_tree_from_files(())
-        for doc, lines, req_headings, scenario_lines, spans in parsed_spans:
+        for doc, lines, req_headings, scenario_lines, scope, spans in parsed_spans:
             entries = [
                 entry
                 for line_no, span, marked in spans
@@ -406,6 +424,7 @@ def collect_claim_groups(
                     lines=lines,
                     req_headings=req_headings,
                     scenario_lines=scenario_lines,
+                    scope=scope,
                     tree=tree,
                     check_commands=check_commands,
                 )
