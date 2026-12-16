@@ -93,6 +93,7 @@ DOC_SERVICES_ENTRY: Final[str] = (
     "https://github.com/dan-petty/infra/blob/main/docs/service-repos.md"
 )
 DOC_DEPLOY: Final[str] = "docs/CLUSTER.md"
+DOC_AGENT_STEPS: Final[str] = "SECURITY.md#agent-steps"
 DOC_COPIER: Final[str] = "https://copier.readthedocs.io/en/stable/#installation"
 
 

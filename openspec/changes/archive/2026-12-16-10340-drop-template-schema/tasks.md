@@ -8,6 +8,10 @@ Kind: behavior. Reads: `src/devops_cli/github/onboard/baseline.py`, `tests/suppo
   - Verification: `$ uv run pytest -n 4 tests/github/onboard/test_onboard_rows.py -k no_schema`
 - [x] 1.2 `_checked_settings` validates only when the baseline holds the text of a schema, and `docs/repos/onboard.md` says so.
   - Verification: `$ uv run pytest -n 4 tests/github`
+- [x] 1.3 A test fails first: with no schema, a settings file of a wrong shape makes row 10 `not readable`.
+  - Verification: `$ uv run pytest -n 4 tests/github/onboard/test_onboard_rows.py -k wrong_shape`
+- [x] 1.4 A test fails first: with a rendered file with no `environments`, row 6 seals the release key or gives the OpenTofu step.
+  - Verification: `$ uv run pytest -n 4 tests/github/onboard/test_onboard_rows.py -k "row_6 or rows_5_and_6"`
 
 ## 2. The checks of the repository
 

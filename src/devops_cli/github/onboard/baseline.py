@@ -7,7 +7,8 @@ and the template uses its filter `regex_search`. Copier clones the template over
 it into a temporary folder, with no `--trust`, because the template has no tasks. The rendered
 `github/repository.yaml` is the settings baseline. It must match the schema
 `templates/github-repository.schema.json` when the template holds that file at the same ref
-(dan-petty/github-workflows#229 removed it, #10340). The rendered files and
+(dan-petty/github-workflows#229 removed it, #10340). With no schema, a Pydantic model checks the
+shape of the keys that row 10 reads. The rendered files and
 the agent files of `devops ai agents --template` are the source of the template pull request,
 which holds the files that the repository lacks.
 `read_repository_settings` reads the `github/repository.yaml` that the repository holds on its
@@ -26,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import yaml
+from pydantic import BaseModel, ValidationError
 
 from devops_cli.config.constants import CONST_MAX_ERROR_DETAIL_LENGTH
 from devops_cli.config.yaml_errors import load_yaml, parse_config_yaml
@@ -56,6 +58,30 @@ _COPIER_TIMEOUT_SECONDS: Final[float] = 300.0
 _PLUMBUM_PREFIX: Final[re.Pattern[str]] = re.compile(
     r"^\s*(?P<command>Command line:)?(?:Stdout:|Stderr:)?\s*(?:\| )?"
 )
+
+
+# The shape of the keys that row 10 reads, for a ref with no schema: a person can change the
+# settings file of a repository by hand. Each model ignores the other keys.
+class _CheckShape(BaseModel):
+    context: str
+
+
+class _ParametersShape(BaseModel):
+    required_status_checks: list[_CheckShape] = []
+
+
+class _RuleShape(BaseModel):
+    type: str
+    parameters: _ParametersShape = _ParametersShape()
+
+
+class _RulesetShape(BaseModel):
+    name: str
+    rules: list[_RuleShape] = []
+
+
+class _SettingsShape(BaseModel):
+    rulesets: list[_RulesetShape] = []
 
 
 class BaselineUnreadableError(DevOpsCLIError):
@@ -101,8 +127,8 @@ class Baseline:
 
     @property
     def release_flow(self) -> bool:
-        """Whether the baseline holds the release flow: the environments of rows 5 and 6."""
-        return bool(self.settings.get("environments"))
+        """Whether the Copier answer `release_flow` of the render is true."""
+        return bool(self.answers.get("release_flow"))
 
 
 def _scope_set(scopes: str | tuple[str, ...]) -> frozenset[str]:
@@ -361,7 +387,7 @@ def _render(program: str, template: str, ref: str, answers: dict[str, Any], dest
 
 def _checked_settings(settings: Any, schema_text: str | None, name: str) -> dict[str, Any]:
     """`settings`, the content of the settings file `name`: a mapping that matches the schema of
-    the template, when the template holds one."""
+    the template, or with no schema, the shape that row 10 reads."""
     if schema_text is not None:
         # jsonschema ships no type information.
         from jsonschema.validators import validator_for  # type: ignore[import-untyped]
@@ -373,6 +399,14 @@ def _checked_settings(settings: Any, schema_text: str | None, name: str) -> dict
             raise BaselineUnreadableError(f"{name} does not match {_SCHEMA_PATH}: {detail}")
     if not isinstance(settings, dict):
         raise BaselineUnreadableError(f"{name} holds no mapping of settings.")
+    if schema_text is None:
+        try:
+            _SettingsShape.model_validate(settings)
+        except ValidationError as exc:
+            # The location holds keys of the models and indexes only, so no content of the file
+            # reaches the message or the traceback.
+            where = ".".join(str(part) for part in exc.errors()[0]["loc"])
+            raise BaselineUnreadableError(f"{name} has a wrong shape at {where}.") from None
     return settings
 
 

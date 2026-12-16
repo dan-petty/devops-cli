@@ -26,6 +26,7 @@ from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.git import GitHubNotFoundError
 from devops_cli.github.onboard.baseline import read_repository_settings
 from devops_cli.github.onboard.model import (
+    DOC_AGENT_STEPS,
     DOC_ENVIRONMENTS,
     DOC_GET_REPOSITORY,
     DOC_GET_RULESET,
@@ -33,6 +34,7 @@ from devops_cli.github.onboard.model import (
     DOC_SCOPES,
     DOC_SECRETS,
     DOC_VARIABLES,
+    AgentStep,
     PersonStep,
     Row,
     RowContext,
@@ -63,6 +65,17 @@ _VARIABLE_SETTINGS: Final[dict[str, str]] = {
 # The secret of the release key, whose value `--release-key-file` or its credential gives.
 _RELEASE_KEY_SECRET: Final[str] = "RELEASE_APP_PRIVATE_KEY"
 _RELEASE_KEY_CREDENTIAL: Final[str] = "github.release_app_private_key"
+# The environment of the release flow and its secret. The OpenTofu module `github-repository` of
+# dan-petty/infra creates the environment and no secret, so a baseline with no `environments`
+# names neither, and row 6 takes both from here (#10340).
+_RELEASE_ENVIRONMENT: Final[dict[str, Any]] = {
+    "name": "release",
+    "secrets": [_RELEASE_KEY_SECRET],
+}
+_NO_RELEASE_FLOW_REASON: Final[str] = "the baseline has no release flow"
+_OPENTOFU_REASON: Final[str] = (
+    "the baseline holds no environment: the OpenTofu module of dan-petty/infra owns it"
+)
 # A PEM key is a few KiB; a larger file is no key.
 _KEY_FILE_MAX_BYTES: Final[int] = 64 * 1024
 _REQUIRED_CHECKS_RULE: Final[str] = "required_status_checks"
@@ -429,7 +442,8 @@ def code_quality_row(session: GitHubSession, writer: RouteWriter, ctx: RowContex
 
 
 def _environments(baseline: Baseline) -> list[dict[str, Any]]:
-    """The environments of the baseline: the release flow."""
+    """The environments that the baseline holds: none at a ref after
+    dan-petty/github-workflows#229."""
     return list(baseline.settings.get("environments") or [])
 
 
@@ -437,8 +451,8 @@ def _no_release_flow(number: int, name: str, ctx: RowContext, baseline: Baseline
     """The row of a repository with no release flow, else None."""
     if ctx.plan_limited:
         return Row(number, name, RowState.SKIPPED, reason=_D2_REASON)
-    if not _environments(baseline):
-        return Row(number, name, RowState.SKIPPED, reason="the baseline has no release flow")
+    if not (_environments(baseline) or baseline.release_flow):
+        return Row(number, name, RowState.SKIPPED, reason=_NO_RELEASE_FLOW_REASON)
     return None
 
 
@@ -535,6 +549,8 @@ def environment_row(
     skipped = _no_release_flow(5, "Environment", ctx, baseline)
     if skipped is not None:
         return skipped
+    if not _environments(baseline):
+        return Row(5, "Environment", RowState.SKIPPED, reason=_OPENTOFU_REASON)
     changes: list[str] = []
     steps: list[PersonStep] = []
     sources: list[str] = []
@@ -601,6 +617,28 @@ def _secret_present(session: GitHubSession, path: str) -> bool:
     return _read_or_none(session, path) is not None
 
 
+def _missing_release_environment(repo: str) -> Row:
+    """Row 6 of a release flow with no environment `release`: the OpenTofu root creates it."""
+    step = AgentStep(
+        text=(
+            f"Add `release.client_id` to the entry of {repo} in the OpenTofu root that holds its "
+            "settings (module `github-repository` of dan-petty/infra), apply the root, and run "
+            "this command again. A person applies a change that `devops tf converge` refuses"
+        ),
+        command="devops tf converge <root>",
+        limit="1 pull request",
+        review="a second agent compares the saved plan with the entry",
+        document=DOC_AGENT_STEPS,
+    )
+    return Row(
+        6,
+        "Release secret",
+        RowState.PERSON,
+        reason="the environment release does not exist",
+        agent_steps=(step,),
+    )
+
+
 def release_secret_row(
     session: GitHubSession,
     writer: RouteWriter,
@@ -615,9 +653,15 @@ def release_secret_row(
     skipped = _no_release_flow(6, "Release secret", ctx, baseline)
     if skipped is not None:
         return skipped
+    environments = _environments(baseline)
+    if not environments:
+        base = _environment_path(ctx.repo, _RELEASE_ENVIRONMENT["name"])
+        if _read_or_none(session, base) is None:
+            return _missing_release_environment(ctx.repo)
+        environments = [_RELEASE_ENVIRONMENT]
     changes: list[str] = []
     steps: list[PersonStep] = []
-    for environment in _environments(baseline):
+    for environment in environments:
         name = environment["name"]
         base = _environment_path(ctx.repo, name)
         for secret in environment.get("secrets") or []:

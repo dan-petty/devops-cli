@@ -58,7 +58,7 @@ Each write of the command SHALL go through one route of `ROUTES`, which names it
 - **THEN** the writer refuses it and sends no request
 
 ### Requirement: The baseline comes from the template at one ref
-The command SHALL render the Copier template of `github.template_repository` with the `copier` program at the template ref: `--template-ref`, else `_commit` of `.copier-answers.yml` of the repository, else the latest release tag of the template repository. If the template holds `templates/github-repository.schema.json` at that ref, it SHALL validate the rendered `github/repository.yaml` with it. A baseline that cannot be read SHALL make each row that reads it `not readable` with the reason.
+The command SHALL render the Copier template of `github.template_repository` with the `copier` program at the template ref: `--template-ref`, else `_commit` of `.copier-answers.yml`, else the latest release tag of that repository. If that ref holds `templates/github-repository.schema.json`, it SHALL validate `github/repository.yaml` with it, else SHALL check the shape of the keys that row 10 reads. A baseline that cannot be read SHALL make each row that reads it `not readable` with the reason.
 
 #### Scenario: The latest release
 - **WHEN** the repository has no `.copier-answers.yml` and no `--template-ref` is given
@@ -71,6 +71,10 @@ The command SHALL render the Copier template of `github.template_repository` wit
 #### Scenario: A template ref with no schema
 - **WHEN** the template holds no `templates/github-repository.schema.json` at the ref
 - **THEN** the baseline rows are not `not readable` for that reason
+
+#### Scenario: A settings file of a wrong shape
+- **WHEN** the template holds no schema and the `github/repository.yaml` of the repository holds `rulesets: 5`
+- **THEN** row 10 is `not readable`, and the reason names the file and holds no content of it
 
 #### Scenario: No copier program
 - **WHEN** `copier` is not on PATH
@@ -121,7 +125,7 @@ Row 1 SHALL be `present` when the repository exists. With `--create` and `--conf
 - **THEN** no `PATCH /repos/<owner>/<name>` request contains a `license_template` key
 
 ### Requirement: The settings rows follow the baseline
-Row 2 SHALL compare the `repository` body of the baseline and `has_issues: true` with `GET /repos/<repo>` and SHALL send one `PATCH` with the keys that differ. Row 3 SHALL compare `vulnerability_alerts`, `private_vulnerability_reporting`, `immutable_releases`, `code_scanning_default_setup` and `actions_workflow_permissions` with their endpoints. A key of `security_and_analysis` that the live answer does not hold, and a default setup that answers 403 or 404, SHALL be `not available`.
+Row 2 SHALL compare `has_issues: true` and the `repository` body of the baseline, if any, with `GET /repos/<repo>` and SHALL send one `PATCH` with the keys that differ. Row 3 SHALL compare each of `vulnerability_alerts`, `private_vulnerability_reporting`, `immutable_releases`, `code_scanning_default_setup` and `actions_workflow_permissions` that the baseline holds. A `security_and_analysis` key that the live answer lacks, and a default setup that answers 403 or 404, SHALL be `not available`.
 
 #### Scenario: Merge commits are on
 - **WHEN** the repository allows merge commits and `--confirm` runs
@@ -139,25 +143,40 @@ Row 4 SHALL read `GET /repos/<repo>/code-quality/setup`. A 404 SHALL be `not ava
 - **THEN** row 4 is `not available`, and the next rows run
 
 ### Requirement: No release flow on a private Free repository
-A private repository whose ruleset probe answers 403 SHALL get no release flow, also with `--release-flow`: the render SHALL answer `release_flow: false`, rows 5 and 6 SHALL be `skipped`, and no secret SHALL go to the repository. A 403 of the environments API SHALL be a person step with the document of environments.
+A private repository whose ruleset probe answers 403 SHALL get no release flow, also with `--release-flow`: the render SHALL answer `release_flow: false`, rows 5 and 6 SHALL be `skipped`, and no secret SHALL go to the repository. A 403 of the environments API in row 5 SHALL be a person step with the document of environments.
 
 #### Scenario: A private repository on the Free plan
 - **WHEN** the repository is private, the rulesets probe answers 403 and `--confirm` runs
 - **THEN** rows 5, 6 and 10 send no write, and the person steps name the plan limit
 
 ### Requirement: The release environment and its variable
-Row 5 SHALL write each environment of the baseline with its deployment branch policy, each missing branch policy, and each variable from its setting: `RELEASE_APP_CLIENT_ID` from `github.release_app_client_id`. A variable with no value set SHALL be a person step that names the setting.
+Row 5 SHALL write each environment of the baseline with its deployment branch policy, each missing branch policy, and each variable from its setting: `RELEASE_APP_CLIENT_ID` from `github.release_app_client_id`. A variable with no value set SHALL be a person step that names the setting. With no environment in the baseline, row 5 SHALL be `skipped`, and if `release_flow` is true its reason SHALL name the OpenTofu module of dan-petty/infra.
 
 #### Scenario: A new environment
 - **WHEN** the repository has no environment `release` and `--confirm` runs
 - **THEN** the run sends `PUT` of the environment, `POST` of the policy `main` and `POST` of the variable with the configured value
 
+#### Scenario: A baseline with no environment
+- **WHEN** the rendered file holds no `environments` and `release_flow` is true
+- **THEN** row 5 is `skipped`, and the reason names the OpenTofu module
+
 ### Requirement: The release key comes by reference
-Row 6 SHALL check each secret of the environment by name, and SHALL seal and write a missing secret, or each secret with `--rotate-release-key`, through `sync_repository_secrets` with the environment. The value of `RELEASE_APP_PRIVATE_KEY` SHALL come from `--release-key-file` or from the credential `github.release_app_private_key`. No output, log record, plan or error text SHALL hold the value. A missing value SHALL be a person step that names the credential.
+Row 6 SHALL check by name each secret of each baseline environment, or, with none and `release_flow` true, `RELEASE_APP_PRIVATE_KEY` of `release`. It SHALL seal a missing secret, or each with `--rotate-release-key`, through `sync_repository_secrets`. The value SHALL come from `--release-key-file` or the credential `github.release_app_private_key`. No output, log record, plan or error SHALL hold it. A missing value SHALL be a person step that names the credential.
 
 #### Scenario: A key from a file
 - **WHEN** `--release-key-file` names a file that holds a known test value and `--confirm` runs
 - **THEN** gh gets the sealed body on stdin, and neither the output nor the log records nor the argv of a program hold the value
+
+#### Scenario: A release flow with no environment in the baseline
+- **WHEN** the rendered file holds no `environments`, `release_flow` is true, the environment `release` holds no secret and `--confirm` runs
+- **THEN** row 6 seals `RELEASE_APP_PRIVATE_KEY` into the environment `release`
+
+### Requirement: A missing release environment is an agent step
+With `release_flow` true, no environment in the baseline and no environment `release` on GitHub, row 6 SHALL be `person`, SHALL write nothing and SHALL give the agent step that applies the OpenTofu root of the repository, with its command, limit and review.
+
+#### Scenario: A repository with no release environment
+- **WHEN** the rendered file holds no `environments`, `release_flow` is true, GitHub has no environment `release` and `--confirm` runs
+- **THEN** row 6 is `person`, its agent step names `devops tf converge`, and the run seals no secret
 
 ### Requirement: The App check reads only
 Row 7 SHALL read `GET /repos/<repo>/installation` with the JWT of each App whose ID and key the configuration holds, and SHALL send no write. A 404 SHALL be a person step that names the App. With no configured App, the row SHALL be `not readable` with the reason.
