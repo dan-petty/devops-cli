@@ -255,7 +255,9 @@ NOT_IN_RUNNER: dict[str, str] = {
     ),
     "google-chrome": (
         "Only the opt-in `browser` suite (`make test-browser`) runs it on a stock GitHub-hosted "
-        "runner with Chrome; the devcontainer and runner Job pod have no browser (#8639)."
+        "runner with Chrome: `tests/roadmap/project_review/test_review_page_browser.py`, "
+        "`tests/design/test_report_layout.py` and `tests/design/test_hosted.py`. The devcontainer "
+        "and runner Job pod have no browser, so the tests skip there (#8639, #7616)."
     ),
 }
 

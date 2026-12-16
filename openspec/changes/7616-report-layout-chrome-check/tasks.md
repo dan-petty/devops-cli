@@ -25,9 +25,9 @@
 
 ## 4. Behavior: runner tool registry
 
-- [ ] 4.1 Add `test_the_google_chrome_reason_names_each_test_module_that_marks_it_live` to `tests/roadmap/test_roadmap_runner_tools.py`. It fails first, because the reason names no module.
+- [x] 4.1 Add `test_the_google_chrome_reason_names_each_test_module_that_marks_it_live` to `tests/roadmap/test_roadmap_runner_tools.py`. It fails first, because the reason names no module.
   - Verification: `$ uv run pytest -n 0 -q tests/roadmap/test_roadmap_runner_tools.py`
-- [ ] 4.2 Name the three modules in the reason of `google-chrome` in `NOT_IN_RUNNER` (`src/devops_cli/roadmap/runner_tools.py`).
+- [x] 4.2 Name the three modules in the reason of `google-chrome` in `NOT_IN_RUNNER` (`src/devops_cli/roadmap/runner_tools.py`).
   - Verification: `$ uv run pytest -n 0 -q tests/roadmap/test_roadmap_runner_tools.py`
 
 ## 5. No browser install, no workflow change
