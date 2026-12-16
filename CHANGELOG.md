@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.371.4](https://github.com/dan-petty/devops-cli/compare/v0.371.3...v0.371.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* **security:** ignore gh, helm and kubectl Go CVEs for 3 days ([#10306](https://github.com/dan-petty/devops-cli/issues/10306)) ([d91e6b4](https://github.com/dan-petty/devops-cli/commit/d91e6b4bae0a29767ef18e1181fbaafb10b6bd03))
+
 ## [0.371.3](https://github.com/dan-petty/devops-cli/compare/v0.371.2...v0.371.3) (2026-12-16)
 
 
