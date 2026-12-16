@@ -13,8 +13,9 @@ through this module, so the rank, the fallback and the repository scope live in 
   it in its verdict. The newest check comes first, then the lowest number. The text is compared
   as lowercase words, so `Token-budget` and `token budget` are the same text.
 - **The order.** `search_brain` gives the digest facts first. It then sends the top docs passages
-  and the top index entries to the gateway cross-encoder in one call, and gives them as one list in
-  that order. With no rerank route, or when it fails, reciprocal rank fusion merges the two lists.
+  and the top index entries to the gateway cross-encoder in one call, and gives the first hits of
+  that order as one list. With no rerank route, or when it fails, reciprocal rank fusion merges the
+  two lists.
 - **The tiers.** A search reads the shared tier of `valkey-roadmap` (`roadmap_state_tier`). It
   keeps its last result in the local tier of the process, and while the store does not answer,
   that result answers, marked `local`. With no such result the search gives no entry and marks
@@ -74,8 +75,10 @@ _ALLOWED_DOC_CLASSES: Final[frozenset[str]] = frozenset(
         CONST_DOCS_CLASS_RECORD,
     }
 )
-_CHECKOUT_MAX_HITS: Final[int] = 10
+# The most hits of each list that a search gives: digest, ranked docs and index, and checkout.
+_MAX_HITS_PER_LIST: Final[int] = 10
 # How many docs passages, and how many index entries, one search ranks together.
+# The pool is larger than the list it gives, so that the cross-encoder chooses.
 _RANKED_HITS_PER_SOURCE: Final[int] = 25
 # How well an entry names the text of a search: its tool, a reference URL, and its verdict.
 _SCORE_TOOL: Final[int] = 3
@@ -400,7 +403,7 @@ def _digest_records(text: str, repo: str, root: Path | None) -> tuple[BrainRecor
         *_match_digest_settings(query, digest, repo, commit),
         *_match_digest_commands_pins_adrs(query, digest, repo, commit),
     ]
-    return tuple(hits[:_CHECKOUT_MAX_HITS])
+    return tuple(hits[:_MAX_HITS_PER_LIST])
 
 
 def _is_allowed_path(path: str) -> bool:
@@ -537,7 +540,7 @@ def _checkout_records(text: str, repo: str, root: Path | None) -> tuple[BrainRec
                 refs=(ref, link),
             )
         )
-        if len(records) >= _CHECKOUT_MAX_HITS:
+        if len(records) >= _MAX_HITS_PER_LIST:
             break
     return tuple(records)
 
@@ -611,7 +614,8 @@ def search_brain(text: str, repo: str, *, retriever: Any | None = None) -> Brain
     docs_recs, docs_ok = _docs_records(text, repo, retriever)
     index_found = _index_search(text, repo)
     checkout_recs = () if docs_ok else _checkout_records(text, repo, root)
-    ranked = _one_ranking(text, retriever, docs_recs, index_found.records[:_RANKED_HITS_PER_SOURCE])
+    index_recs = index_found.records[:_RANKED_HITS_PER_SOURCE]
+    ranked = _one_ranking(text, retriever, docs_recs, index_recs)[:_MAX_HITS_PER_LIST]
     return BrainSearch((*digest_recs, *ranked, *checkout_recs), index_found.tier)
 
 

@@ -659,14 +659,18 @@ def test_read_brain_entry_refuses_private_repository_outside_task(
 GATEWAY_URL = "https://gateway.example.com"
 
 
-def _reverse_route(web: WebFake) -> list[dict[str, Any]]:
-    """Serve a rerank route that reverses the order of the documents; return the request bodies."""
+def _rerank_route(
+    web: WebFake, score: Callable[[int], int] = lambda position: position
+) -> list[dict[str, Any]]:
+    """Serve a rerank route that scores each document by `score` of its position, so by default it
+    reverses the order of the documents; return the request bodies."""
     bodies: list[dict[str, Any]] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content)
         bodies.append(body)
-        results = [{"index": i, "relevance_score": i} for i in range(len(body["documents"]))]
+        count = len(body["documents"])
+        results = [{"index": i, "relevance_score": score(i)} for i in range(count)]
         return httpx2.Response(200, json={"results": results})
 
     web.serve(handler)
@@ -685,11 +689,12 @@ def _gateway_reranker() -> Any:
 def test_search_brain_orders_the_docs_and_index_hits_by_the_rerank_route(
     brain: BrainIndex, web: WebFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One rerank call orders the docs hits and the top 25 index hits as one list, each record
-    keeps its source, and the search reads the brain index and the retriever once (#10244)."""
+    """One rerank call orders the docs hits and the top 25 index hits as one list, the search
+    gives its first 10 records, each record keeps its source, and the search reads the brain index
+    and the retriever once (#10244)."""
     for number in range(1, 28):
         brain.write(_entry(number), Related())
-    bodies = _reverse_route(web)
+    bodies = _rerank_route(web, lambda position: position + 100 if position < 2 else position)
     retriever = _FakeDocsRetriever(
         [
             _doc_result("docs/CLUSTER.md", doc_class="hand-written", text="first passage"),
@@ -706,11 +711,11 @@ def test_search_brain_orders_the_docs_and_index_hits_by_the_rerank_route(
     found = _service().search_brain("token budget", REPO, retriever=retriever)
 
     assert [(record.source, record.number) for record in found.records] == [
-        *(("index", number) for number in range(25, 0, -1)),
         ("docs", None),
         ("docs", None),
+        *(("index", number) for number in range(25, 17, -1)),
     ]
-    assert [record.text for record in found.records[-2:]] == ["second passage", "first passage"]
+    assert [record.text for record in found.records[:2]] == ["second passage", "first passage"]
     assert [(body["query"], len(body["documents"]), body["top_n"]) for body in bodies] == [
         ("token budget", 27, 27)
     ]
@@ -724,7 +729,7 @@ def test_search_brain_orders_the_docs_and_index_hits_by_the_rerank_route(
 
 def test_search_brain_keeps_the_digest_hits_before_the_reranked_hits(web: WebFake) -> None:
     """The rerank route orders the docs hits, and the digest hits stay ahead of them (#10244)."""
-    bodies = _reverse_route(web)
+    bodies = _rerank_route(web)
     retriever = _FakeDocsRetriever(
         [
             _doc_result("docs/CLUSTER.md", doc_class="hand-written", text="first passage"),
@@ -741,6 +746,19 @@ def test_search_brain_keeps_the_digest_hits_before_the_reranked_hits(web: WebFak
     assert found.records[0].source == "digest"
     assert [record.text for record in found.records[-2:]] == ["second passage", "first passage"]
     assert [body["documents"] for body in bodies] == [["first passage", "second passage"]]
+
+
+def test_search_brain_gives_at_most_ten_ranked_hits_with_no_rerank_route(
+    brain: BrainIndex,
+) -> None:
+    """Twelve index entries match and no retriever answers: the search gives the first 10 of the
+    fused list, the limit of the digest and checkout lists (#10244)."""
+    for number in range(1, 13):
+        brain.write(_entry(number), Related())
+
+    found = _service().search_brain("token budget", REPO)
+
+    assert [record.number for record in found.records] == list(range(1, 11))
 
 
 def test_search_brain_merges_by_reciprocal_rank_when_the_rerank_route_fails(

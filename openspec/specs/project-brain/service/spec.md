@@ -7,7 +7,7 @@ The brain service that the brain command group and the MCP brain domain call to 
 ## Requirements
 
 ### Requirement: Brain search returns ranked entries with their sources
-The brain search command SHALL print each entry of the brain index of the repository that matches the text, in rank order, with the URL of each reference of the entry, as JSON when `--json` is set.
+The brain search command SHALL print the brain index entries of the repository that match the text in the one ranked list, at most 10 records of that list, each entry with the URL of each reference, as JSON when `--json` is set.
 
 #### Scenario: Search over the shared tier
 - **WHEN** A test installs a fake tier of `valkey-roadmap` that holds two entries of the repository and runs the brain search command with `--json` and the text `token budget`.
@@ -80,11 +80,11 @@ The docs search of `search_brain` SHALL name the repository as `project`, the ca
 - **THEN** it returns no record and reports that it did not answer
 
 ### Requirement: Brain search ranks the docs passages and the index entries as one list
-`search_brain` SHALL send the top 25 docs passages and the top 25 brain index entries to the gateway rerank route in one call, and SHALL give them as one list in that order. Each record SHALL keep its `source`. The digest facts SHALL stay before the list and the checkout hits after it. One search SHALL read the brain index once and the retriever once.
+`search_brain` SHALL send the top 25 docs passages and the top 25 brain index entries to the gateway rerank route in one call, and SHALL give the first 10 of that order as one list. Each record SHALL keep its `source`. The digest facts SHALL stay before the list and the checkout hits after it. One search SHALL read the brain index once and the retriever once.
 
 #### Scenario: A rerank route orders the two sources
-- **WHEN** a test runs `search_brain` with a fake docs retriever, 27 index entries, and a fake rerank route that reverses the documents
-- **THEN** the route receives one request with 25 index entries and the docs passages, the records come back in the reversed order, and each record keeps its `source`
+- **WHEN** a test runs `search_brain` with a fake docs retriever, 27 index entries, and a fake rerank route that orders the documents
+- **THEN** the route receives one request with 25 index entries and the docs passages, 10 records come back in the order of the route, and each record keeps its `source`
 - **AND** the brain index and the retriever are read once each
 
 #### Scenario: Digest facts stay first

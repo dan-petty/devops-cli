@@ -4,9 +4,9 @@
 `search_brain` gives the digest facts, the RAG docs passages, the brain index entries and the checkout hits in a fixed order (#10244). It ranks no docs passage against an index entry, so the hit that answers a question can sit behind weak ones.
 
 ## What Changes
-- `search_brain` sends the top 25 docs passages and the top 25 index entries to the gateway `/v1/rerank` route in one call and gives them as one list. Each record keeps its `source`.
+- `search_brain` sends the top 25 docs passages and the top 25 index entries to the gateway `/v1/rerank` route in one call and gives the first 10 as one list, the limit of the digest and checkout lists. Each record keeps its `source`.
 - With no rerank route, or when the call fails, reciprocal rank fusion merges the two lists, and the client logs one warning.
-- The docs source now asks for 25 passages, not `ai.rag.top_k`, so a search prints more records.
+- The docs source now asks for 25 passages, not `ai.rag.top_k`, to fill the pool that the cross-encoder ranks.
 - The digest facts stay first and the checkout hits stay last.
 - `devops brain search --dry-run` also names the rerank request.
 
@@ -15,7 +15,7 @@
 - `rag-gateway-reranker`: a copy of the retriever that gives the fused order with no rerank call.
 
 ## Impact
-- The output of `devops brain search` and of the `brain_search` tool is longer: up to 25 docs passages with their full text.
+- `devops brain search` and the `brain_search` tool give at most 10 ranked records: up to 10 docs passages with their full text, and up to 10 index entries, not each entry that matches.
 - The order depends on the gateway route `/v1/rerank`. Until the gateway serves the model of `ai.rag.rerank_model`, each search uses the fusion order. `dan-petty/homelab#283` adds the route.
 - Rollback: `git revert`.
 
