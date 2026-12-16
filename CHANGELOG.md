@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.371.1](https://github.com/dan-petty/devops-cli/compare/v0.371.0...v0.371.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **ai:** bound the dated DeepSeek route price that reconcile checks ([#10266](https://github.com/dan-petty/devops-cli/issues/10266)) ([3661a8c](https://github.com/dan-petty/devops-cli/commit/3661a8c95ae6e8c450b645866d0da77cb78447e3)), closes [#10043](https://github.com/dan-petty/devops-cli/issues/10043)
+* **deps:** update uv to v0.13.16 ([#10258](https://github.com/dan-petty/devops-cli/issues/10258)) ([a3fceec](https://github.com/dan-petty/devops-cli/commit/a3fceec39aec55889b8ae2b180ef6109d42a3c3e))
+* **docs:** remove three false findings of the Vale STE rules ([#10256](https://github.com/dan-petty/devops-cli/issues/10256)) ([bc1e0b2](https://github.com/dan-petty/devops-cli/commit/bc1e0b2952272af13ccb7dc2ecfd8160aba9200a))
+* **roadmap:** skip the last false claims of the docs-audit claims check ([#10268](https://github.com/dan-petty/devops-cli/issues/10268)) ([d324ec7](https://github.com/dan-petty/devops-cli/commit/d324ec754a18643d97700e1d091cb4f9bab602ac))
+
+
+### Code Refactoring
+
+* **design:** add a Chrome layout check for the report template ([#10262](https://github.com/dan-petty/devops-cli/issues/10262)) ([05bac8e](https://github.com/dan-petty/devops-cli/commit/05bac8e74d6ec59fec1cc2ef0ab6d5f66d40584b))
+
 ## [0.371.0](https://github.com/dan-petty/devops-cli/compare/v0.370.6...v0.371.0) (2026-12-16)
 
 
