@@ -30,6 +30,8 @@ Kind: other. Reads: `openspec/changes/10170-warning-alert-roadmaptoolerrorsrise/
 
 ## Workflow follow-up
 
+The code and the documents of tasks 1 and 2 are on the branch of pull request #10344. #10170 stays open, because its alert also fires for other tools, so this change stays active until the pull request that closes #10170 archives it.
+
 - Archive the change with `uv run devops openspec archive 10170-warning-alert-roadmaptoolerrorsrise` after every task is ticked and the checks pass.
 - Pending an agent: after the release that holds this change is deployed, run `uv run devops prometheus query 'sum(increase(devops_cli_roadmap_tool_calls_total{row="alternatives",tool="research_lookup",outcome=~"error|refused"}[1d])) / sum(increase(devops_cli_roadmap_tool_calls_total{row="alternatives",tool="research_lookup"}[1d]))'` and `uv run devops roadmap eval grades`, and post the `research_lookup` error ratio and error classes for row `alternatives` in one comment on #10170. The error ratio should fall below the 24-hour ratio of 26.5% that the issue comment reports, and no new `research_lookup` errors should come from a refused or failed first page.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
