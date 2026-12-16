@@ -154,7 +154,8 @@ class MergeReadiness:
     no head commit. `threads_to_show` are the review threads that block it, for a caller to list.
     `grounding` is what the item rules judged, None where they do not apply. `no_ci` is true when
     the head reports no check and the rules of the base branch require none, so the missing
-    checks block nothing.
+    checks block nothing. `review_records` is the summary of the review records that the defect
+    verdict read once, None when that read failed or the payload names no head commit (#9906).
     """
 
     blocking: tuple[Blocker, ...] = ()
@@ -165,6 +166,7 @@ class MergeReadiness:
     grounding: Grounding | None = None
     no_ci: bool = False
     defect_state: DefectState | None = None
+    review_records: ReviewRecordsSummary | None = None
 
     @property
     def blockers(self) -> tuple[str, ...]:
@@ -194,6 +196,7 @@ class _Verdict:
     grounding: Grounding | None = None
     no_ci: bool = False
     defect_state: DefectState | None = None
+    review_records: ReviewRecordsSummary | None = None
 
     def block(self, kind: BlockerKind, text: str) -> None:
         self.blocking.append(Blocker(kind, text))
@@ -214,6 +217,7 @@ class _Verdict:
             grounding=self.grounding,
             no_ci=self.no_ci,
             defect_state=self.defect_state,
+            review_records=self.review_records,
         )
 
 
@@ -738,6 +742,7 @@ def _judge_defects(
         )
         return
 
+    verdict.review_records = summary
     current = [rec for rec in summary.records if rec.head == head_sha]
     if not current:
         verdict.defect_state = "clear"

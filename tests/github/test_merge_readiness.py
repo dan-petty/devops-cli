@@ -1398,3 +1398,80 @@ def test_unread_review_records_fails_closed_with_defect_unread(
     unread = _kinds(verdict, BlockerKind.DEFECT_UNREAD)
     assert len(unread) == 1
     assert "comments API 503" in unread[0]
+
+
+def test_verdict_keeps_the_review_records_summary_of_its_one_read(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """The verdict holds the summary that the reader returned and reads the records once (#9906)."""
+    from datetime import UTC, datetime
+
+    from devops_cli.github.review_records import ReviewVerdict
+
+    summary = _records_summary(
+        _review_record(
+            verdict=ReviewVerdict.CLEAN, updated_at=datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
+        )
+    )
+    reads: list[tuple[str, int]] = []
+
+    def _reader(repo: str, number: int) -> Any:
+        reads.append((repo, number))
+        return summary
+
+    verdict = assess_merge_readiness(
+        _pr(),
+        _OWNER,
+        _NAME,
+        _PR,
+        review_root=tmp_path,
+        review_records_reader=_reader,
+    )
+
+    assert verdict.review_records is summary
+    assert reads == [(_REPO, _PR)]
+
+
+def test_verdict_holds_no_review_records_after_a_read_error(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """A failed read of the review records leaves the field of the verdict empty (#9906)."""
+    from devops_cli.exceptions.git import GitHubOperationError
+
+    def _boom(_repo: str, _num: int) -> Any:
+        raise GitHubOperationError("comments API 503")
+
+    verdict = assess_merge_readiness(
+        _pr(),
+        _OWNER,
+        _NAME,
+        _PR,
+        review_root=tmp_path,
+        review_records_reader=_boom,
+    )
+
+    assert verdict.review_records is None
+    assert len(_kinds(verdict, BlockerKind.DEFECT_UNREAD)) == 1
+
+
+def test_verdict_holds_no_review_records_when_the_payload_names_no_head(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """With no head commit the review records are not read, and the field stays empty (#9906)."""
+    reads: list[tuple[str, int]] = []
+
+    def _reader(repo: str, number: int) -> Any:
+        reads.append((repo, number))
+        return _records_summary()
+
+    verdict = assess_merge_readiness(
+        _pr(head={"ref": "feat/x"}),
+        _OWNER,
+        _NAME,
+        _PR,
+        review_root=tmp_path,
+        review_records_reader=_reader,
+    )
+
+    assert verdict.review_records is None
+    assert reads == []

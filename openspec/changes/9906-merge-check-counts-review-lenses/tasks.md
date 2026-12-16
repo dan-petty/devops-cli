@@ -2,9 +2,9 @@
 
 ## 1. Behavior: the readiness verdict carries the review records
 
-- [ ] 1.1 Write failing tests in `tests/github/test_merge_readiness.py`: the verdict holds the summary that the reader returned, the reader runs once, and the field is `None` after a read error and after a payload with no head commit.
+- [x] 1.1 Write failing tests in `tests/github/test_merge_readiness.py`: the verdict holds the summary that the reader returned, the reader runs once, and the field is `None` after a read error and after a payload with no head commit.
   - Verification: `$ uv run pytest -n 4 tests/github/test_merge_readiness.py -k review_records`
-- [ ] 1.2 Add `MergeReadiness.review_records` and set it in `_judge_defects` from its one read.
+- [x] 1.2 Add `MergeReadiness.review_records` and set it in `_judge_defects` from its one read.
   - Verification: `$ uv run pytest -n 4 tests/github/test_merge_readiness.py -k "review_records or defect"`
 
 ## 2. Behavior: the criterion `review_lenses` and the lenses line
