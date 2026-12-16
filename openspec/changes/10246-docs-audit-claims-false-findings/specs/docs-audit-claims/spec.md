@@ -8,7 +8,7 @@
 - **THEN** `collect_claim_groups` reports only the normative missing path in the spec and the local missing path in the README
 
 #### Scenario: A sentence says what happens when a repository lacks a file
-- **WHEN** a spec holds the sentence "When a managed repository listed in `service.repos` lacks `.github/roadmap.toml`, `service_job` SHALL raise a `ConfigurationError`." and the tracked tree holds `.github/workflows/ci.yml` and no `.github/roadmap.toml`
+- **WHEN** a spec holds the sentence "When a managed repository listed in `service.repos` lacks `.github/roadmap.toml`, `service_job` SHALL raise a `ConfigurationError` specifying the missing path." and the tracked tree holds `.github/workflows/ci.yml` and `pyproject.toml` and no `.github/roadmap.toml`
 - **THEN** `collect_claim_groups` returns no `missing-path-claim` finding for `.github/roadmap.toml`
 
 #### Scenario: A product path that Argo CD reads through a ref
@@ -31,9 +31,9 @@
 ### Requirement: Path claims skip a path that the words after it give to another repository
 `collect_claim_groups` SHALL report no `missing-path-claim` finding for a code span when the words after it, up to the next code span, start with `of`, `in`, `from` or `on`, a determiner, and a caller, a consumer, or a repository that a qualifier names (`caller`, `calling`, `consumer`, `environment`, `target`, `another`, `other`, `upstream`, `product`, `service`, `infra`, `homelab` or `stack`).
 
-#### Scenario: A folder of the environment repository of the consumer
-- **WHEN** a README holds the sentence "A services entry is one YAML file in the folder `k8s/services/` of the environment repository of the consumer." and the tracked tree holds `k8s/base.yaml` and no `k8s/services/`
-- **THEN** `collect_claim_groups` returns no `missing-path-claim` finding for `k8s/services/`
+#### Scenario: A file of the caller
+- **WHEN** a README holds the sentence "`.github/workflows/labels.yml` (`on: workflow_call`) syncs the labels of the file `.github/labels.yml` of the caller with the labels of the template." and the tracked tree holds `.github/workflows/labels.yml` and no `.github/labels.yml`
+- **THEN** `collect_claim_groups` returns no `missing-path-claim` finding for `.github/labels.yml`
 
 #### Scenario: A path of the repository itself keeps its finding
 - **WHEN** a README holds the sentence "A services entry is one YAML file in the folder `k8s/gone/` of the repository." and the tracked tree holds `k8s/base.yaml` and no `k8s/gone/`
