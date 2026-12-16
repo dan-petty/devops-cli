@@ -29,11 +29,13 @@ from devops_cli.github.api_guard import require_gh_api_access
 from devops_cli.github.session import get_github_session
 from devops_cli.tf.access import require_agent_access
 from devops_cli.tf.converge import (
+    ConvergeContext,
     PlanCounts,
     backup_folder,
     converge,
     kube_env,
     parse_plan_counts,
+    plan_converge,
     planned_change_labels,
     planned_ruleset_updates,
     refused_resources,
@@ -2047,3 +2049,46 @@ def test_ruleset_snapshot_runs_in_the_plain_path(
         caught.value
     )
     assert host.verbs == ["init", "plan", "show", "apply"]
+
+
+def _snapshot_gets(requests: list[Any]) -> list[tuple[int, Any]]:
+    """The position and request of each ruleset GET that has a condition on `github_repository_ruleset`."""
+    return [
+        (position, request)
+        for position, request in enumerate(requests)
+        if request.method == "GET" and "github_repository_ruleset" in request.condition
+    ]
+
+
+def _position(requests: list[Any], target: str) -> int:
+    return next(i for i, request in enumerate(requests) if request.target == target)
+
+
+def test_ruleset_snapshot_is_listed_in_the_dry_run(
+    github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    def context(relative_root: str, *, review: bool) -> ConvergeContext:
+        return ConvergeContext(
+            root=tmp_path / relative_root,
+            checkout=tmp_path,
+            owner="dan-petty",
+            repositories=("homelab",),
+            relative_root=relative_root,
+            requires_plan_review=review,
+        )
+
+    reviewed = plan_converge(
+        context(PRIVATE_ROOT, review=True), plan_file=tmp_path / "reviewed.tfplan"
+    )
+    plain = plan_converge(context(ROOT, review=False))
+
+    for requests in (reviewed, plain):
+        found = _snapshot_gets(requests)
+        apply_at = _position(requests, "tofu apply")
+        assert [(request.target, position < apply_at) for position, request in found] == [
+            ("/repos/dan-petty/<repo>/rulesets", True),
+            ("/repos/dan-petty/<repo>/rulesets/<ruleset id>", True),
+            ("/repos/dan-petty/<repo>/rulesets/<ruleset id>", False),
+        ]
+        assert all("update" in request.condition for _, request in found)
+    assert github_api.sent == []

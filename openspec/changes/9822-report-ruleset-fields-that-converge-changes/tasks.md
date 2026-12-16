@@ -52,13 +52,13 @@ Kind: behavior. Reads: `src/devops_cli/tf/converge.py`, `src/devops_cli/dry_run/
 `tests/tf/test_converge.py`. Changes: `src/devops_cli/tf/converge.py`,
 `tests/tf/test_converge.py`.
 
-- [ ] 3.1 Add the failing test `test_ruleset_snapshot_is_listed_in_the_dry_run` to
+- [x] 3.1 Add the failing test `test_ruleset_snapshot_is_listed_in_the_dry_run` to
   `tests/tf/test_converge.py`. The test calls `plan_converge` with a `ConvergeContext` for the
   private root with a plan file and for the plain root without a plan file. It asserts that each
   list holds a `GET` whose path ends in `/rulesets/<id>` and whose condition names the
   `github_repository_ruleset` updates, and that the fake session sent no request.
   Verification: `$ uv run pytest -n 4 tests/tf/test_converge.py -k ruleset_snapshot_is_listed_in_the_dry_run`
-- [ ] 3.2 Add the listing GET, the by-ID GET and the after-apply by-ID GET to `plan_converge` in
+- [x] 3.2 Add the listing GET, the by-ID GET and the after-apply by-ID GET to `plan_converge` in
   the reviewed branch and in the plain branch, with the conditions of design.md D7. Do not run
   `tofu show` and do not read the plan file.
   Verification: `$ uv run pytest -n 4 tests/tf/test_converge.py -k ruleset_snapshot`

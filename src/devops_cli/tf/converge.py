@@ -1144,6 +1144,35 @@ def _report(move: RepoMove) -> RepoMove:
 # =============================================================================
 
 
+def _ruleset_snapshot_requests(
+    base: str, where: str
+) -> tuple[list[PlannedRequest], PlannedRequest]:
+    """The GETs of the ruleset snapshot: the listing and the read by ID before the apply, and the
+    read by ID after it. The dry run reads no plan, so each condition names the planned updates of
+    `where`, and the ID of a ruleset is a placeholder."""
+    before = [
+        PlannedRequest(
+            "GET",
+            base,
+            condition=f"for each repository of {where} that updates a {_RULESET_TYPE}",
+        ),
+        PlannedRequest(
+            "GET",
+            f"{base}/<ruleset id>",
+            condition=f"for each {_RULESET_TYPE} with an update action in {where}",
+        ),
+    ]
+    after = PlannedRequest(
+        "GET",
+        f"{base}/<ruleset id>",
+        condition=(
+            f"after the apply, for each {_RULESET_TYPE} with an update action in {where} "
+            "that the snapshot step read"
+        ),
+    )
+    return before, after
+
+
 def plan_converge(
     context: ConvergeContext, *, plan_file: Path | None = None
 ) -> list[PlannedRequest]:
@@ -1176,16 +1205,19 @@ def plan_converge(
         "EXEC", "tofu init", tuple(build_tf_init_cmd(_BINARY, extra_args=_NO_PROMPT))
     )
     if plan_file is not None:
+        snapshot_before, snapshot_after = _ruleset_snapshot_requests(base, "the saved plan")
         return [
             *preflight_requests,
             init_request,
             PlannedRequest("EXEC", "tofu show", (_BINARY, "show", "-json", str(plan_file))),
+            *snapshot_before,
             PlannedRequest(
                 "EXEC",
                 "tofu apply",
                 (_BINARY, "apply", str(plan_file)),
                 condition="the saved plan SHA-256 matches --reviewed-sha256 and counts pass",
             ),
+            snapshot_after,
             PlannedRequest(
                 "EXEC",
                 "tofu plan -refresh-only",
@@ -1228,16 +1260,19 @@ def plan_converge(
     ]
     if context.requires_plan_review:
         return [*preflight_requests, *move_requests, *plan_and_show]
+    snapshot_before, snapshot_after = _ruleset_snapshot_requests(base, "the plan")
     return [
         *preflight_requests,
         *move_requests,
         *plan_and_show,
+        *snapshot_before,
         PlannedRequest(
             "EXEC",
             "tofu apply",
             (_BINARY, "apply", plan_target),
             condition="the plan holds 0 to add, 0 to destroy, and no change outside the allowed list",
         ),
+        snapshot_after,
         PlannedRequest(
             "EXEC",
             "tofu plan -refresh-only",
