@@ -57,6 +57,7 @@ The following matrix categorizes all project routine tasks by operational layer,
 | **Workspace & Sync** | SSH Keys & Host Audit | On Demand | `devops ssh status` / `devops ssh audit` | Validates ED25519 keys, permissions, and GitHub keys | No keys past rotation_days |
 | **Workspace & Sync** | Roadmap Implement Job (Service) | Every 7 minutes (row `implement`) | `kubectl -n devops get jobs -l implement-repo` / `devops roadmap implement --repo <owner/name> --item <number> --confirm` | The Service makes one runner Job per repository at a time for a Staged or Planned item, reports each Job that ended on its item, and sets Blocked on an item whose Job left it eligible, then clears that stop on a retry, on a continuation of a Job with no result, or on a new runner image | No Job ends without a comment on its item; no item runs twice after a failed Job until a person comments `implement: retry`, the Service continues a Job with no result (at most `roadmap.implement.continuations_per_item` times), or one new runner image rolls out |
 | **Process** | Standards Pass | After a batch of decided workflow changes | `devops pr create` (one documents pull request) | Put each rule that people and agents can follow now in its owning document ([`AGENTS.md`](../AGENTS.md), Where to look). Text about a feature that is not built goes into the pull request of that feature. Each tracker gets one comment that lists the documents that its children must change | Each rule is in one document, and no document states a feature that `main` does not have |
+| **Process** | Weekly Decision Routine | Weekly | `devops roadmap intake` / `devops brain gate` / `devops roadmap eval grades --window 7d` | An agent files each unrecorded owner decision claim, lists the open decision conflicts and files the planned items of curate. It also keeps the conditional items of tracker #4624. [Cadence F](#cadence-f-weekly-decision-routine) gives the steps | Each claim has a docs item or stays local. The weekly counts are in one comment on #4624. No run files more than 2 items a day |
 
 
 ---
@@ -315,6 +316,68 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
   ```bash
   npx --yes --package renovate@44.239.2 -- renovate-config-validator --strict --no-global .github/renovate.json
   uv lock --check
+  ```
+
+### Cadence F: Weekly Decision Routine
+
+An agent runs this routine each week. It puts the owner decisions of agent memory notes on GitHub, and it keeps the brain items of tracker #4624. A decision entry of the brain is a claim, never a rule. A person decision binds only from its GitHub record: a docs line, an ADR, `AGENTS.md` or a skill ([ADR 0047](adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md), rule 1). Decisions 3 and 9 of the [design of #9643](../openspec/changes/archive/2026-12-13-9643-hosted-shared-project-brain/design.md) give the routine its steps.
+
+#### 1. Backlog of Agent Memory Notes
+- **Frequency**: One time, on a workstation, after the privacy gate exists. Only a workstation reads the local memory folder. The Service runner pod cannot do this step.
+- **Methodology**:
+  1. Back up the memory folder outside git ([`AGENTS.md`](../AGENTS.md), rule 12). Keep each census script in `.data/agent/scratch/`.
+  2. List each note with an owner decision marker (`owner YYYY-MM-DD`) or with tool picks. Include the notes with `type: user`.
+  3. Give each note one disposition: recorded, filed, private, security or not a decision.
+  4. A note with personal profile data stays local. Copy its text into no issue, no comment, no pull request and no file.
+  5. Treat each other note as a claim, and go on with step 2 of [Unrecorded Decision Claims](#2-unrecorded-decision-claims).
+
+#### 2. Unrecorded Decision Claims
+- **Frequency**: Weekly.
+- **Methodology**:
+  1. Read the count of unrecorded decision claims. A claim is a decision entry of the brain with no `recorded_in`. The command devops brain status gives the count after #9694 and #9696. The digest header gives it after #9697.
+  2. Look for a GitHub record of each claim: a docs line, an ADR, `AGENTS.md` or a skill. Run `git grep` for the quote and the date. A claim with a record gets the disposition "recorded". Write down the path of the record.
+  3. Write one draft for each claim with no record. Pipe it to `devops brain gate --stdin --origin workstation --json`. On a refusal, fix the draft.
+  4. File a draft only when `refused` is null, `private_rules` is empty, `security` is false and `public_allowed` is true. A private claim stays unrecorded in this repository, and a docs line of dan-petty/homelab can hold it. A security claim is never filed ([SECURITY.md](../SECURITY.md#reporting-a-vulnerability)).
+  5. File the public claims with `devops roadmap intake --title "<title>" --body-file <draft> --confirm`. Each item is a docs item of this repository. Put at most 5 claims in an item. File at most 2 items a day.
+  6. The item body holds one checklist line for each claim. Each line gives the quote and the target document, and it starts with this fixed text:
+     ```text
+     - [ ] Claimed by an agent memory note of YYYY-MM-DD. No GitHub record. The person who merges confirms or removes this line.
+     ```
+  7. The pull request that builds the item copies these lines into its body. The person who merges the pull request confirms or removes each line.
+  8. The merged text of each confirmed claim has this fixed form. The quote is the owner statement, word for word. The text goes into the document that owns the topic ([`AGENTS.md`](../AGENTS.md), Where to look):
+     ```text
+     Owner decision YYYY-MM-DD (#<item>): "<quote>"
+     ```
+  9. A second agent checks each draft against its note. It also checks the coverage: each note of the census has one disposition. It posts one comment on the item. The retry limit is 1 ([SECURITY.md](../SECURITY.md#agent-steps)).
+  10. After each merge, find each confirmed claim that the brain holds as a decision entry. Send an update that sets `recorded_in` to the `path:` link of the docs line. Until #9691 and the first push of #9696 finish, the brain holds no decision entry, and this step has no work.
+- **Commands**:
+  ```bash
+  cat <draft> | devops brain gate --stdin --origin workstation --json
+  devops roadmap intake --title "<title>" --body-file <draft> --confirm
+  devops gh issue view <n> --json body --jq .body
+  ```
+  Check the cap of an item with `devops gh issue view <n> --json body --jq .body | grep -c "Claimed by an agent memory note"`. The count is 5 or less.
+
+#### 3. Open Decision Conflicts
+- **Frequency**: Weekly.
+- **Methodology**: List each open decision conflict for a GitHub record. A conflict is two decision entries of one topic that disagree. The digests show the entry with the newer `valid_from` as current, and they mark the older entry "possibly replaced". No brain run retires, replaces or merges a decision entry, so only a GitHub record settles a conflict. Treat each side with no record as an unrecorded claim of step 2.
+
+#### 4. Curate Planned Items
+- **Frequency**: Weekly.
+- **Methodology**: The weekly brain run `brain-weekly` (#4693) runs in mode `plan`. Its task curate writes its planned items to the run log. Read them from that log. File each with `devops roadmap intake`, under the hard caps and the intake judge. Until #4693 runs, this step has no work.
+
+#### 5. Conditional Items of Tracker #4624
+- **Frequency**: Weekly.
+- **Methodology**:
+  1. Read the section "Conditional items (not filed)" of [#4624](https://github.com/dan-petty/devops-cli/issues/4624).
+  2. Read the weekly counts of the plan runs of `brain_daily` and `brain_weekly` from `devops roadmap eval grades --window 7d`. Post them in one comment on #4624.
+  3. When the conditions of a row hold and no open item comes from that row, file the item. The item is S24 for the daily row, S24 for the weekly row, or S3b. Use the command below.
+  4. Write the new issue number in the State column of that row, so the next week does not file the item again.
+  5. The job brain-daily runs in mode `plan` now, but it writes no `brain_daily` result line until #9640 adds the job name. Until then, the counts are 0 and this step has no work.
+- **Commands**:
+  ```bash
+  devops roadmap eval grades --window 7d
+  devops roadmap intake --title "<title>" --body-file <file> --source https://github.com/dan-petty/devops-cli/issues/4624 --confirm
   ```
 
 ---
