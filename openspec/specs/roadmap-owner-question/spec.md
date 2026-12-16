@@ -49,7 +49,7 @@ A reply from an author who is not trusted MUST NOT start a run.
 - **THEN** No run starts, the frame stays open, and the inbox still lists it.
 
 ### Requirement: The open frame is the marker and no status label is added
-The change MUST NOT add a status label, and the status family SHALL keep the six values of ADR 0016.
+The change MUST NOT add a status label, and the status family SHALL keep its six values (ADR 0042).
 
 #### Scenario: The workflow label invariant runs
 - **WHEN** The invariant test of the workflow document compares the labels file with the workflow document and the code.
