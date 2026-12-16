@@ -4428,6 +4428,9 @@ CONST_ROADMAP_STAGE_GITHUB_DIR: Final[str] = "github"
 CONST_ROADMAP_STAGE_GITHUB_INDEX_MAX_ISSUES: Final[int] = 1000
 CONST_ROADMAP_STAGE_GITHUB_INDEX_BODY_CHARS: Final[int] = 500
 CONST_ROADMAP_STAGE_PULL_FILE_PATCH_CHARS: Final[int] = 20000
+# The most merged changes that name the alert of an incident issue in the task of the stage agent
+# (#10319).
+CONST_ROADMAP_STAGE_ALERT_MAX_CHANGES: Final[int] = 20
 # The most characters that GitHub takes in the body of a comment: `publish` of the stage Job fits
 # the plan-state comment to it (#6705).
 CONST_GITHUB_COMMENT_MAX_CHARS: Final[int] = 65536

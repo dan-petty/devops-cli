@@ -328,6 +328,7 @@ class IssueView(BaseModel):
     title: str
     state: str
     state_reason: str | None = None
+    created_at: datetime | None = None
     body: str | None = None
     comments: int = 0
     labels: list[_LabelName] = Field(default_factory=list)

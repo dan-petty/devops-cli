@@ -258,8 +258,8 @@ The agent phase SHALL log the `repository_warnings` text for a repository with n
 - **WHEN** a test runs the workspace setup on a checkout with no Makefile
 - **THEN** the log holds the warning, the task text holds it, and the run continues with exit 0
 
-### Requirement: The one plan check is openspec validate
-The stage job SHALL check a plan with `openspec validate <change> --strict` and with the path, file mode, UTF-8, secret, date, link and workflow refusals of publish, and with no other plan-shape check. An INFO finding of the tool SHALL count as a refusal. The plan pull request title SHALL be `docs(spec): plan #N <summary>` and its body SHALL hold `Plans #N` and `Change: <folder>` with no closing keyword.
+### Requirement: The one check of the plan form is openspec validate
+The stage job SHALL check the form of a plan with `openspec validate <change> --strict` and the refusals of publish, and with no other plan-shape check. An INFO finding SHALL count as a refusal. The text checks SHALL require no part of a plan beyond the lines that their requirements name. The plan pull request title SHALL be `docs(spec): plan #N <summary>` and its body SHALL hold `Plans #N` and `Change: <folder>` with no closing keyword.
 
 #### Scenario: A neutral plan
 - **WHEN** a test publishes a plan with a delta, a proposal and tasks that run `make test`, with no `design.md` and no `Reads` or `Changes` lines
@@ -318,3 +318,82 @@ The stage coder prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL na
 #### Scenario: A stage run that fails after the first request keeps the first spend record
 - **WHEN** a stage agent phase completes a model request and raises on a follow-up request
 - **THEN** the spend ledger retains the spend record for the completed request
+
+### Requirement: Publish refuses a plan that builds on closed work
+`publish` SHALL read, once for each number, the state of each issue and pull request that the proposal, the design and the tasks cite. It SHALL refuse as `plan_defect`, naming the number, a plan that cites a pull request closed with no merge or an issue closed as not done, or that calls a closed issue the tracker, with no statement next to the number that it is closed. A failed read SHALL be `ci_infra`. The stage prompt SHALL tell the writer to cite the open item.
+
+#### Scenario: A plan builds on an issue closed as not planned
+- **WHEN** the design of a plan assumes the build of an issue that GitHub closed as not planned
+- **THEN** `publish` records `plan_defect` whose detail names the number, and pushes no branch
+
+#### Scenario: A plan calls a completed issue the tracker
+- **WHEN** a plan says that `#10043 tracks the cause`, and #10043 is closed
+- **THEN** `publish` records `plan_defect` whose detail names `#10043`
+
+#### Scenario: A plan that names the state
+- **WHEN** a plan says `#10053 closed as not planned` and cites the number again
+- **THEN** `publish` reads the number once and pushes the branch of the plan
+
+#### Scenario: A failed read
+- **WHEN** GitHub refuses the read of a cited number
+- **THEN** `publish` records `ci_infra`, pushes no branch and exits 75
+
+### Requirement: A plan that finds its premise false returns the item
+`publish` SHALL return the item to New, open no plan pull request and record `refine.next_step` as `edit` when a line of the `## Feasibility` section of the proposal starts with `Premise false`, says that the premise is false or wrong, or says that the alert no longer exists or is replaced. The comment of the return SHALL hold that line with each secret masked. The stage prompt SHALL ask for a line that starts with `**Premise false:**`.
+
+#### Scenario: A plan that says the alert of the issue no longer exists
+- **WHEN** `publish` reads a proposal whose Feasibility section says `The alert of the issue no longer exists in this tree.`
+- **THEN** the item is New, the comment holds that line, and `publish` pushes no branch and opens no pull request
+
+#### Scenario: A plan that confirms its premise
+- **WHEN** `publish` reads a proposal whose Feasibility section says that the premise is confirmed
+- **THEN** `publish` pushes the branch of the plan
+
+### Requirement: The task of an alert issue names the merged changes of the alert
+For an incident issue of an alert, `prepare` SHALL read the filing time of the issue and each commit of the staged commit since that time whose message names the alert, and the task of the agent SHALL hold them. The task SHALL say that the job reads no live alert. A failed read SHALL fail the item with the class `ci_infra`.
+
+#### Scenario: A merged fix names the alert
+- **WHEN** `prepare` runs for an issue of alert `GitHubSettingsDriftFailed`, and one commit since the filing time names that alert
+- **THEN** the task holds the subject of that commit and no subject of a commit that does not name the alert
+
+#### Scenario: The read of the filing time fails
+- **WHEN** GitHub refuses the read of the issue
+- **THEN** the item records the class `ci_infra` and the agent phase writes no output
+
+#### Scenario: Another issue
+- **WHEN** `prepare` runs for an issue with no incident marker
+- **THEN** the task names no alert and `prepare` does not read the issue again
+
+### Requirement: A plan of an alert issue names its cause
+`publish` SHALL refuse as `plan_defect` the plan of an incident issue of an alert when the proposal, the design and the tasks hold no line `Cause:`, or only one that says `unknown` or `none`.
+
+#### Scenario: A plan that only ends a failed run `Succeeded`
+- **WHEN** the plan of an alert issue has no line `Cause:`
+- **THEN** `publish` records `plan_defect` with a detail that names the line, and pushes no branch
+
+#### Scenario: A plan that names its cause
+- **WHEN** the plan of an alert issue has the line `Cause:` with a cause
+- **THEN** `publish` pushes the branch of the plan
+
+### Requirement: A plan that parses outside output names its sample
+`publish` SHALL refuse as `plan_defect` a `Sample source:` line with no link and no command in a code span, a command that names a test being none. It SHALL refuse in the same way a plan with no such line when one paragraph says that the code parses output and holds a command, of a tool other than `devops` and `openspec`, that asks for JSON.
+
+#### Scenario: A plan parses the output of an outside command with no sample
+- **WHEN** a design says that the adapter runs `kilo run --format json` and decodes each line, with no `Sample source:` line
+- **THEN** `publish` records `plan_defect` whose detail names `Sample source`, and pushes no branch
+
+#### Scenario: The prompt asks for the line
+- **WHEN** the stage agent reads its prompt
+- **THEN** the prompt asks a plan that parses the output of a tool that the repository does not own for a line `Sample source:` with the capture command or the schema link
+
+#### Scenario: A verification line parses nothing
+- **WHEN** the only such command is in a `Verification:` line
+- **THEN** `publish` pushes the branch of the plan
+
+#### Scenario: A test of the repository is the source
+- **WHEN** the line `Sample source:` names only a test file of the repository
+- **THEN** `publish` records `plan_defect`
+
+#### Scenario: A capture command or a schema link
+- **WHEN** the line `Sample source:` holds a command in a code span or a link
+- **THEN** `publish` pushes the branch of the plan

@@ -857,6 +857,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "characters of each changed-file patch kept in `work/github/pull-files/` (#6831)",
     ),
+    "CONST_ROADMAP_STAGE_ALERT_MAX_CHANGES": (
+        "kept",
+        "merged changes that name the alert of an issue in the task of the stage agent (#10319)",
+    ),
     "DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_TRIGGER": (
         "setting",
         "new (#4714); 1 h SLO burn-rate incident trigger threshold (owner value 2026-11-11: 14.4)",
