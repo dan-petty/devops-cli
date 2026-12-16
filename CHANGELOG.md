@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.371.8](https://github.com/dan-petty/devops-cli/compare/v0.371.7...v0.371.8) (2026-12-16)
+
+
+### Bug Fixes
+
+* **roadmap:** let infra-plan reach hosts and log its publish result ([#10326](https://github.com/dan-petty/devops-cli/issues/10326)) ([1f99582](https://github.com/dan-petty/devops-cli/commit/1f995820049b790a684d3ba913cd0839bd89c5b6)), closes [#10277](https://github.com/dan-petty/devops-cli/issues/10277)
+
+
+### Code Refactoring
+
+* **docker:** move image checks to a path-filtered workflow ([#10229](https://github.com/dan-petty/devops-cli/issues/10229)) ([42fcd9c](https://github.com/dan-petty/devops-cli/commit/42fcd9cc149c908b034bdef0f3584edbf8ff17da)), closes [#7330](https://github.com/dan-petty/devops-cli/issues/7330)
+
 ## [0.371.7](https://github.com/dan-petty/devops-cli/compare/v0.371.6...v0.371.7) (2026-12-16)
 
 
