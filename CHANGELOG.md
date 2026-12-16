@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.371.5](https://github.com/dan-petty/devops-cli/compare/v0.371.4...v0.371.5) (2026-12-16)
+
+
+### Bug Fixes
+
+* **security:** fail the image scan on CRITICAL findings only ([#10309](https://github.com/dan-petty/devops-cli/issues/10309)) ([8268ac1](https://github.com/dan-petty/devops-cli/commit/8268ac14c6c821e406299f15940fa083d1854ba2))
+
 ## [0.371.4](https://github.com/dan-petty/devops-cli/compare/v0.371.3...v0.371.4) (2026-12-16)
 
 
