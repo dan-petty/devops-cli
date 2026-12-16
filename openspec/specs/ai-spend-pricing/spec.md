@@ -69,7 +69,7 @@ The spend ledger SHALL record reasoning tokens for each AI request, and the cost
 - **THEN** the rendered table displays a Reasoning Share column
 
 ### Requirement: A hosted gateway call is priced at the deployment model that the gateway names
-When a gateway reply names the deployment model that served the call in the `x-litellm-model-name` header, devops-cli SHALL price a hosted call at that model, which genai-prices reads as a LiteLLM model reference. When the reply names no deployment model, devops-cli SHALL price the call at the model that the client asked for. A call that a local backend served SHALL stay local.
+When a gateway reply names the deployment model that served the call in the `x-litellm-model-name` header, devops-cli SHALL price a hosted call at that model, which genai-prices reads as a LiteLLM model reference. When the reply names no deployment model, devops-cli SHALL price the call at the model that the client asked for. A call that a local backend served SHALL stay local. A Kilo stage call SHALL be priced at the model that the stage task asks for because no reply header reaches devops-cli.
 
 #### Scenario: A blocking reply and a streamed reply that name `openai/gpt-4o`
 - **WHEN** a `devops-chat` call through the gateway gets a reply from `https://api.openai.com` that names `openai/gpt-4o`, once as a blocking reply and once as a streamed reply
@@ -86,6 +86,10 @@ When a gateway reply names the deployment model that served the call in the `x-l
 #### Scenario: Deployment models of other providers
 - **WHEN** hosted replies name `openai/gpt-4o`, `openai/text-embedding-3-small`, `bedrock/anthropic.claude-3-5-sonnet-20240620-v1:0`, `openrouter/anthropic/claude-3.5-sonnet` and two times `openai/gpt-9-preview`, and a local backend names `ollama_chat/qwen3.8:27b`
 - **THEN** the pricing sources are `genai_prices:openai`, `genai_prices:openai`, `genai_prices:aws`, `genai_prices:openrouter`, two times `unknown`, and `local`, and one warning names `openai/gpt-9-preview` and the provider `litellm`
+
+#### Scenario: A Kilo stage call is priced at the route of the stage task
+- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k records_gateway_spend` reads the spend ledger rows of a Kilo stage attempt
+- **THEN** each row has the stage task model as its `model`, and the adapter gives no deployment model of its own
 
 ### Requirement: A price override of the deployment model prices a gateway call
 When a gateway reply names a deployment model, a price override of that model SHALL price the hosted call, and a price override of the route name SHALL NOT.
@@ -718,11 +722,15 @@ The spend record of a request SHALL give `record_attempt_ai` the prompt tokens p
 - **THEN** `record_attempt_ai` receives 15 tokens
 
 ### Requirement: Each AI request records its bounded call path
-`devops_cli_ai_requests_total` and each new spend ledger row SHALL carry a `call_path` value from the closed tuple `AI_CALL_PATHS` (`llm_client_chat`, `llm_client_stream`, `pydantic_ai`, `embeddings`) defined in `src/devops_cli/telemetry/instruments.py`. The recorder MUST raise `ValueError` for any unlisted `call_path` before writing a ledger row or emitting a counter sample. Existing ledger rows without `call_path` SHALL migrate in place with an empty string.
+`devops_cli_ai_requests_total` and each new spend ledger row SHALL carry a `call_path` value from the closed tuple `AI_CALL_PATHS` (`llm_client_chat`, `llm_client_stream`, `pydantic_ai`, `embeddings`, `kilo_cli`) defined in `src/devops_cli/telemetry/instruments.py`. The recorder MUST raise `ValueError` for any unlisted `call_path` before writing a ledger row or emitting a counter sample. Existing ledger rows without `call_path` SHALL migrate in place with an empty string.
 
 #### Scenario: Each client path sets its own call path
 - **WHEN** requests are recorded on the chat, stream, and pydantic-ai paths
 - **THEN** the `devops_cli_ai_requests_total` samples and spend ledger rows carry `llm_client_chat`, `llm_client_stream`, and `pydantic_ai`
+
+#### Scenario: The Kilo stage engine records its own call path
+- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k records_gateway_spend` runs a Kilo stage attempt
+- **THEN** the spend ledger row of each `step_finish` event carries `call_path="kilo_cli"`, and `-k emits_spend_counter` shows the same value on the `devops_cli_ai_requests_total` point
 
 #### Scenario: An unknown call path is rejected
 - **WHEN** a caller records a request with `call_path="unknown_path"`

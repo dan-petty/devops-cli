@@ -33,7 +33,8 @@ spec:
         app.kubernetes.io/part-of: devops-cli-stack
     spec:
       backoffLimit: 0
-      ttlSecondsAfterFinished: 86400
+      # A finished Job stays one hour, so the warning KubeCronJobJobFailed has time to fire (#10254).
+      ttlSecondsAfterFinished: 3600
       activeDeadlineSeconds: 600
       template:
         metadata:

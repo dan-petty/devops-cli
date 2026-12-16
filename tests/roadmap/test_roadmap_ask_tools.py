@@ -13,7 +13,12 @@ from pydantic_ai.messages import ToolReturn
 from devops_cli.ai.page_text import PageText
 from devops_cli.ai.research.store import ResearchStore
 from devops_cli.ai.web_search import SearchHit
-from devops_cli.config.constants import CONST_ROADMAP_REFINE_TOOL_MAX_CHARS
+from devops_cli.config.constants import (
+    CONST_ROADMAP_PAGE_FETCH_MAX,
+    CONST_ROADMAP_REFINE_TOOL_MAX_CHARS,
+)
+from devops_cli.exceptions.ai import PageTextError
+from devops_cli.exceptions.security import SSRFBlockedError
 from devops_cli.roadmap.agent_run import CUT_NOTICE, SEARCH_LINE_CHARS, ToolOutcome
 from devops_cli.roadmap.ask_tools import (
     GREP_PAGE_LIMIT,
@@ -489,3 +494,86 @@ def test_unavailable_index_degrades_lookup_and_grep_without_failing(
 
     grep_result = ask.grep(term="JWT")
     assert "research index is not available" in str(grep_result.return_value).lower()
+
+
+def _hits(count: int) -> list[SearchHit]:
+    return [
+        SearchHit(url=_hit_url(n), title="Hit", snippet="snippet", provider="searxng")
+        for n in range(1, count + 1)
+    ]
+
+
+def _hit_url(number: int) -> str:
+    return f"https://example.com/hit-{number}"
+
+
+def _page(number: int, text: str) -> PageText:
+    return PageText(text=text, source_url=_hit_url(number), fetched_at=_NOW, truncated=False)
+
+
+def _failed(number: int) -> PageTextError:
+    return PageTextError(f"fault-{number}")
+
+
+def _lookup_hits(
+    ask: ResearchAsk, hits: int, pages: list[PageText | Exception]
+) -> tuple[ToolReturn, list[str]]:
+    """Run one lookup whose search returns `hits` hits and whose page loads give `pages` in turn.
+    The second value names each URL that a page load asked for."""
+    with (
+        patch("devops_cli.roadmap.ask_tools.web_search", return_value=_hits(hits)),
+        patch("devops_cli.roadmap.page_fetch.fetch_page_text", side_effect=pages) as load,
+    ):
+        answer = ask.lookup("How does feature X work?")
+    return answer, [call.args[0] for call in load.call_args_list]
+
+
+@pytest.mark.parametrize(
+    "first",
+    [SSRFBlockedError(_hit_url(1)), _failed(1), _page(1, "   ")],
+    ids=["refused", "failed", "empty"],
+)
+@time_machine.travel(_NOW, tick=False)
+def test_a_hit_with_no_page_tries_the_next_hit(
+    first: PageText | Exception, qdrant: Any, embedder: Any, fake_pages: PageFetch
+) -> None:
+    store = _store(qdrant, embedder)
+    qdrant.ensure_collection(store.collection_name, embedder.dimension)
+
+    answer, asked = _lookup_hits(
+        _ask(store, fake_pages), 3, [first, _page(2, "Text of the second page")]
+    )
+
+    assert answer.metadata == ToolOutcome.OK
+    assert "Text of the second page" in str(answer.return_value)
+    assert _hit_url(2) in str(answer.return_value)
+    assert asked == [_hit_url(1), _hit_url(2)]
+    assert len(qdrant.collections[store.collection_name]) == 1
+
+
+@time_machine.travel(_NOW, tick=False)
+def test_no_page_returns_the_outcome_of_the_last_attempt_and_stores_nothing(
+    qdrant: Any, embedder: Any, fake_pages: PageFetch
+) -> None:
+    store = _store(qdrant, embedder)
+    qdrant.ensure_collection(store.collection_name, embedder.dimension)
+
+    answer, asked = _lookup_hits(_ask(store, fake_pages), 2, [_failed(1), _failed(2)])
+
+    assert (answer.metadata, "fault-2" in str(answer.return_value)) == (ToolOutcome.ERROR, True)
+    assert asked == [_hit_url(1), _hit_url(2)]
+    assert not qdrant.collections[store.collection_name]
+
+
+def test_the_page_fetch_limit_ends_the_tries_with_the_last_real_attempt(
+    fake_pages: PageFetch,
+) -> None:
+    """With the limit reached, the answer is the failure of the last load and not the refusal of
+    the limit, so the tool error keeps its own class."""
+    pages: list[PageText | Exception] = [_failed(n) for n in range(1, 6)]
+
+    answer, asked = _lookup_hits(_ask(None, fake_pages), 5, pages)
+
+    assert asked == [_hit_url(n) for n in range(1, CONST_ROADMAP_PAGE_FETCH_MAX + 1)]
+    assert answer.metadata == ToolOutcome.ERROR
+    assert f"fault-{CONST_ROADMAP_PAGE_FETCH_MAX}" in str(answer.return_value)

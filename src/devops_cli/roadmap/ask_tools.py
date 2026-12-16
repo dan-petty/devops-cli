@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, Final
 
 from pydantic_ai.messages import ToolReturn
@@ -13,7 +13,8 @@ from devops_cli.ai.page_text import PageText
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.qdrant import QdrantClientError
 from devops_cli.ai.research.store import ResearchHit, ResearchStore, build_research_store
-from devops_cli.ai.web_search import _guard, web_search
+from devops_cli.ai.web_search import SearchHit, _guard, web_search
+from devops_cli.config.constants import CONST_ROADMAP_PAGE_FETCH_MAX
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.exceptions.ai import SearchFailed, SearchQueryRefused
@@ -163,7 +164,7 @@ class ResearchAsk:
             return empty_answer("No search results found.")
 
         self.pages.offer(hit.url for hit in hits)
-        outcome = self.pages.page_of(hits[0].url)
+        outcome = self._first_page(hits)
         if not isinstance(outcome, PageText):
             return outcome
 
@@ -179,6 +180,17 @@ class ResearchAsk:
                 note=note,
             )
         )
+
+    def _first_page(self, hits: Sequence[SearchHit]) -> PageText | ToolReturn:
+        """The page of the first hit that gives one, else the answer of the last try. The tries end
+        at the page fetch limit of the run, so the answer is the failure of a real load and not the
+        refusal of the limit (#10170)."""
+        outcome = self.pages.page_of(hits[0].url)
+        for hit in hits[1:]:
+            if isinstance(outcome, PageText) or self.pages.fetches >= CONST_ROADMAP_PAGE_FETCH_MAX:
+                break
+            outcome = self.pages.page_of(hit.url)
+        return outcome
 
     def _collect_grep_lines(
         self, term: str, compiled: re.Pattern[str] | None

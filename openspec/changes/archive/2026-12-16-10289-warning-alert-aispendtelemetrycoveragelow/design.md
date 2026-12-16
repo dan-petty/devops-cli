@@ -23,8 +23,14 @@ The state that shapes the approach:
 
 - No change of the alert expression, of its thresholds, of its 1 hour `for`, or of the runbook row in `k8s/README.md`.
 - No change of the attempt summary counts of a stopped Kilo run, and no change of the `kilo` command line or of its environment.
-- No read of the cache token counts `part.tokens.cache.read` and `part.tokens.cache.write`, which the `kilo` event does hold (probe above). The issue names the `input` and `output` tokens, and the alert measures the gap: if the ratio stays under 0.8 after this change, the read of the cache counts is the next step (tasks, Workflow follow-up).
 - No read of the gateway's reply headers from the Kilo CLI. The Kilo run keeps one subprocess with captured output (`src/devops_cli/roadmap/stage/stage_engine_kilo.py:177-185`).
+
+## Changes of the build
+
+The build captured the output of `kilo` 7.8.40 against a local fake server that reported 1000 prompt tokens (800 cached) and 45 completion tokens (5 reasoning) (`tests/fixtures/kilo/run-json-7.8.40.jsonl`). This record replaces two decisions of the plan.
+
+- **Cache and reasoning counts.** The event holds `input` 200, `output` 40, `reasoning` 5 and `cache.read` 800: Kilo counts the cached and the reasoning tokens apart. The plan read `input` and `output` only. In the 24 hours to 2026-12-16 the gateway read 96% of the prompt tokens of the calls with no `end_user` from the provider cache, and those calls include the Kilo runs. The reading of the plan records a small part of those prompts, so it cannot close the gap. The adapter records prompt = `input` + `cache.read` + `cache.write` and completion = `output` + `reasoning`, with the cache and reasoning counts.
+- **No top-level `tokens` fallback.** No `kilo` output holds a top-level `tokens` field; the shape came from a test fixture of this repository (#10321). The reader takes `part.tokens` only.
 
 ## Decisions
 
@@ -37,15 +43,15 @@ The state that shapes the approach:
 | `provider` | `CONST_AI_GATEWAY_PROVIDER` (`"gateway"`) |
 | `model` | the `model_id` that `_gateway_endpoint` returns (`stage_engine_kilo.py:40-53`) |
 | `server` | the netloc of the `base_url` that `_gateway_endpoint` returns, or `"unknown"` when it returns none, as `factory.py:263` does |
-| `prompt_tokens` | the `input` tokens of the event: `event["part"]["tokens"]["input"]` (`_event_tokens`, `:105-114`, fixed as below) |
-| `completion_tokens` | the `output` tokens of the event: `event["part"]["tokens"]["output"]` |
+| `prompt_tokens` | `input` + `cache.read` + `cache.write` of `part.tokens`, with `cache_read_tokens` and `cache_write_tokens` |
+| `completion_tokens` | `output` + `reasoning` of `part.tokens`, with `reasoning_tokens` |
 | `request_type` | `"agent_run"` |
 | `stage` | `"stage"` |
 | `call_path` | `AI_CALL_PATH_KILO_CLI` (`"kilo_cli"`, D2) |
 
 `model` is the route the stage task asks for, which is the string that the adapter writes in `KILO_CONFIG_CONTENT` (`:70-73`) and passes to `--model` (`:173`). A probe of this checkout priced that route for 120 prompt and 45 completion tokens at `3.4e-05` USD with the source `builtin:hosted_group_prices` (proposal, Feasibility). `request_count` stays at its default 1, so `devops_cli_ai_requests_total` gains one count for each reply. `duration_seconds` stays at its default 0.0: the adapter reads only `type`, `tokens`, `status`/`statusCode` and `message`/`error` of an event (`:132-141`), so it knows no time of one reply.
 
-`_event_tokens` reads `event["part"]["tokens"]` first and takes `input` and `output` from it. It keeps the read of a top-level `event["tokens"]` (with `input_tokens` and `output_tokens` as aliases) as a fallback for an event without `part.tokens`. It ignores `total`, `reasoning` and `cache`: the two counts are per step, and `total` is their sum with the other fields. This fix also makes the attempt summary counts of a finished run real, because `_parse_json_events` sums the same reader.
+`_step_tokens` reads `event["part"]["tokens"]` of a `step_finish` event, as "Changes of the build" gives it. This fix also makes the attempt summary counts of a finished run real, because `_parse_json_events` sums the same reader.
 
 `_parse_json_events` returns the per-event token counts beside the totals that it returns today, for example in a frozen dataclass of the counts and a tuple of `(input, output)` pairs. A new helper `_record_gateway_spend` records one entry for each pair. `run_stage_agent` needs no change: the ledger row and the counter sample are the whole effect.
 

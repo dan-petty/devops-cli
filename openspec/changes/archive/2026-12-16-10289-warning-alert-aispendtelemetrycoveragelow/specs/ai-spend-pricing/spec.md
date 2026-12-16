@@ -10,8 +10,8 @@
 - **THEN** the `devops_cli_ai_requests_total` samples and spend ledger rows carry `llm_client_chat`, `llm_client_stream`, and `pydantic_ai`
 
 #### Scenario: The Kilo stage engine records its own call path
-- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k records_gateway_spend` runs a Kilo stage attempt of one `step_finish` event
-- **THEN** the spend ledger row and the `devops_cli_ai_requests_total` point of that event carry `call_path="kilo_cli"`
+- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k records_gateway_spend` runs a Kilo stage attempt
+- **THEN** the spend ledger row of each `step_finish` event carries `call_path="kilo_cli"`, and `-k emits_spend_counter` shows the same value on the `devops_cli_ai_requests_total` point
 
 #### Scenario: An unknown call path is rejected
 - **WHEN** a caller records a request with `call_path="unknown_path"`
@@ -41,5 +41,5 @@ When a gateway reply names the deployment model that served the call in the `x-l
 - **THEN** the pricing sources are `genai_prices:openai`, `genai_prices:openai`, `genai_prices:aws`, `genai_prices:openrouter`, two times `unknown`, and `local`, and one warning names `openai/gpt-9-preview` and the provider `litellm`
 
 #### Scenario: A Kilo stage call is priced at the route of the stage task
-- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k records_gateway_spend` reads the spend ledger row of a Kilo stage attempt of one `step_finish` event
-- **THEN** the row has the stage task model as its `model` and no `served_model`
+- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k records_gateway_spend` reads the spend ledger rows of a Kilo stage attempt
+- **THEN** each row has the stage task model as its `model`, and the adapter gives no deployment model of its own

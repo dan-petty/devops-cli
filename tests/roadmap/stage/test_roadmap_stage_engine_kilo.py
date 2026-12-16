@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
+import sqlite3
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 
@@ -15,7 +18,9 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_SUMMARY_FILE,
     CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
 )
+from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import RoadmapStageError
+from devops_cli.github.request_scope import request_scope
 from devops_cli.roadmap.phases.files import AgentSummary, RunFolders
 from devops_cli.roadmap.stage.stage_job_phases import (
     StageEnd,
@@ -28,13 +33,42 @@ from tests.support.github_identity import fail_the_github_lookup
 from tests.support.roadmap_stage import STAGE_REPO, StageRepo, seed_stageable
 
 if TYPE_CHECKING:
+    from devops_cli.ai.spend.ledger import SpendLedger
     from tests.support.fakes.github import GitHubApiFake
+    from tests.support.fakes.otlp import FakeCollector
     from tests.support.fakes.process import ProcessFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "stage_pre_commit")
 
 CHANGE = "1-the-job-drops-a-comment"
 ROOT = f"openspec/changes/{CHANGE}"
+
+# The standard output of kilo 7.8.40 (`kilo run --auto --pure --format json`) against a local
+# OpenAI-compatible server that reports, for each of 2 replies, 1000 prompt tokens (800 of them
+# from the cache) and 45 completion tokens (5 of them reasoning). Capture it again after a kilo
+# upgrade: the shape of its events is not under the control of this repository (#10321).
+KILO_SAMPLE: Final[str] = (
+    Path(__file__).parents[2] / "fixtures" / "kilo" / "run-json-7.8.40.jsonl"
+).read_text(encoding="utf-8")
+# The ledger columns of one Kilo reply of the sample.
+SAMPLE_ROW: Final[dict[str, Any]] = {
+    "provider": "gateway",
+    "stage": "stage",
+    "request_type": "agent_run",
+    "call_path": "kilo_cli",
+    "prompt_tokens": 1000,
+    "completion_tokens": 45,
+    "cache_read_tokens": 800,
+    "cache_write_tokens": 0,
+    "reasoning_tokens": 5,
+}
+
+
+def _spend_rows(ledger: SpendLedger) -> list[dict[str, Any]]:
+    with contextlib.closing(sqlite3.connect(ledger.db_path)) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("SELECT * FROM ai_spend_records ORDER BY id").fetchall()
+    return [dict(row) for row in rows]
 
 
 @pytest.fixture(autouse=True)
@@ -46,6 +80,14 @@ def _fake_github(github_api: GitHubApiFake) -> None:
     get_github_rate_limiter().update_quota(
         "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
     )
+
+
+@pytest.fixture
+def gateway_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The provider of the cluster config, under which the stage task sends to the gateway."""
+    monkeypatch.setenv("DEVOPS_CLI_AI_API_KEY", "test-model-key")
+    monkeypatch.setenv("DEVOPS_CLI_AI_PROVIDER", "gateway")
+    monkeypatch.setenv("DEVOPS_CLI_AI_GATEWAY_URL", "http://example.com:4000/v1")
 
 
 def _prepare_kilo(
@@ -90,17 +132,9 @@ def test_kilo_engine_writes_patch_summary_and_outcome(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Kilo adapter runs via `run_subprocess` edits the clone, and phase writes all 3 out files."""
-    import json
-
     monkeypatch.setenv("DEVOPS_CLI_AI_API_KEY", "test-model-key")
     recorded: list[ProcessCall] = []
-    stdout = "\n".join(
-        [
-            json.dumps({"type": "step_finish", "tokens": {"input": 120, "output": 45}}),
-            json.dumps({"type": "tool_use"}),
-        ]
-    )
-    process_fake.answer("kilo", _fake_kilo_side_effect(recorded, stdout=stdout))
+    process_fake.answer("kilo", _fake_kilo_side_effect(recorded, stdout=KILO_SAMPLE))
     folders = _prepare_kilo(tmp_path, stage_repo, monkeypatch)
 
     with pytest.MonkeyPatch.context() as patch:
@@ -117,10 +151,10 @@ def test_kilo_engine_writes_patch_summary_and_outcome(
     assert outcome is not None
     assert outcome.end is StageEnd.ENDED
     assert (outcome.requests, outcome.tool_calls, outcome.input_tokens, outcome.output_tokens) == (
+        2,
         1,
-        1,
-        120,
-        45,
+        2000,
+        90,
     )
     assert sorted(path.name for path in folders.out.iterdir()) == sorted(
         [
@@ -135,7 +169,7 @@ def test_kilo_engine_writes_patch_summary_and_outcome(
     summary = AgentSummary.model_validate_json(
         (folders.out / CONST_ROADMAP_PHASE_SUMMARY_FILE).read_text(encoding="utf-8")
     )
-    assert summary.counts["input_tokens"] == 120
+    assert summary.counts["input_tokens"] == 2000
 
 
 def test_kilo_engine_maps_spend_limit_and_provider_errors(
@@ -145,8 +179,6 @@ def test_kilo_engine_maps_spend_limit_and_provider_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """HTTP 402/spend-limit maps to `spend_limit`; other nonzero exits map to `provider` (#7269)."""
-    import json
-
     monkeypatch.setenv("DEVOPS_CLI_AI_API_KEY", "test-model-key")
     recorded: list[ProcessCall] = []
     err_event = json.dumps({"type": "error", "status": 402, "message": "Key limit exceeded"})
@@ -160,6 +192,87 @@ def test_kilo_engine_maps_spend_limit_and_provider_errors(
         outcome = run_stage_agent(folders)
     assert outcome is not None
     assert outcome.end is StageEnd.SPEND_LIMIT
+
+
+@pytest.mark.usefixtures("gateway_provider")
+@pytest.mark.parametrize("returncode", [0, 1])
+def test_kilo_stage_records_gateway_spend_for_each_step(
+    stage_repo: StageRepo,
+    process_fake: ProcessFake,
+    spend_ledger: SpendLedger,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int,
+) -> None:
+    """Each `step_finish` event of a real Kilo run adds one spend record, also when the run exits
+    nonzero. The prompt holds the cached tokens and the completion the reasoning tokens, which
+    Kilo counts apart (#10289)."""
+    process_fake.answer(
+        "kilo",
+        _fake_kilo_side_effect([], returncode=returncode, stdout=KILO_SAMPLE),
+    )
+    folders = _prepare_kilo(tmp_path, stage_repo, monkeypatch)
+
+    with pytest.MonkeyPatch.context() as patch:
+        fail_the_github_lookup(patch)
+        outcome = run_stage_agent(folders)
+
+    rows = _spend_rows(spend_ledger)
+    assert [{key: row[key] for key in SAMPLE_ROW} for row in rows] == [SAMPLE_ROW, SAMPLE_ROW]
+    model = load_settings().ai.for_task("stage").model
+    assert {(row["model"], row["server"]) for row in rows} == {(model, "example.com:4000")}
+    assert outcome is not None
+    assert outcome.end is (StageEnd.ENDED if returncode == 0 else StageEnd.PROVIDER)
+
+
+@pytest.mark.usefixtures("gateway_provider")
+def test_kilo_stage_spend_emits_spend_counter(
+    stage_repo: StageRepo,
+    process_fake: ProcessFake,
+    spend_ledger: SpendLedger,
+    otlp: FakeCollector,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Kilo spend reaches the counter that the coverage alert sums, with the stage row."""
+    process_fake.answer("kilo", _fake_kilo_side_effect([], stdout=KILO_SAMPLE))
+    folders = _prepare_kilo(tmp_path, stage_repo, monkeypatch)
+
+    with pytest.MonkeyPatch.context() as patch, request_scope(row="stage"):
+        fail_the_github_lookup(patch)
+        run_stage_agent(folders)
+
+    points = otlp.points("devops_cli_ai_spend_usd_total")
+    assert {(labels["provider"], labels["row"]) for labels, _ in points} == {("gateway", "stage")}
+    requests = otlp.points("devops_cli_ai_requests_total")
+    assert {labels["call_path"] for labels, _ in requests} == {"kilo_cli"}
+
+
+@pytest.mark.usefixtures("gateway_provider")
+def test_kilo_stopped_run_records_step_spend(
+    stage_repo: StageRepo,
+    process_fake: ProcessFake,
+    spend_ledger: SpendLedger,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The steps that a run wrote before the deadline stopped it were billed, so they count."""
+    # The lines up to the first `step_finish`, as the bytes that the runner holds at the stop.
+    written = "".join(KILO_SAMPLE.splitlines(keepends=True)[:3]).encode()
+    process_fake.answer(
+        "kilo",
+        ProcessAnswer(side_effect=subprocess.TimeoutExpired(["kilo"], 1.0, output=written)),
+    )
+    folders = _prepare_kilo(tmp_path, stage_repo, monkeypatch)
+
+    with pytest.MonkeyPatch.context() as patch:
+        fail_the_github_lookup(patch)
+        outcome = run_stage_agent(folders)
+
+    rows = _spend_rows(spend_ledger)
+    assert [{key: row[key] for key in SAMPLE_ROW} for row in rows] == [SAMPLE_ROW]
+    assert outcome is not None
+    assert (outcome.end, outcome.input_tokens) == (StageEnd.TIMEOUT, 0)
 
 
 @pytest.mark.parametrize("name", CONST_GITHUB_AGENT_REFUSED_ENV)
