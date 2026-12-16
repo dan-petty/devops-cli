@@ -42,7 +42,7 @@ Kind: documents. Reads: `docs/CLUSTER.md`, `docs/roadmap/stage.md`, `k8s/README.
 
 ## 6. Close the findings of the review (design D1, D8, D9)
 
-Kind: manifests. Reads: `k8s/devops/workflowtemplate-stage.yaml`, `k8s/devops/roadmap-service/admissionpolicy.yaml`, `SECURITY.md`. Changes: the same files, `tests/k8s/test_devops_jobs_llm_key.py`, `tests/k8s/test_k8s_cluster_job_api.py`, `src/devops_cli/core/process_hardening.py`, `docs/CLUSTER.md`, `docs/roadmap/stage.md`, `docs/adr/0061-agent-containers-hold-no-github-credential.md`.
+Kind: manifests. Reads: `k8s/devops/workflowtemplate-stage.yaml`, `k8s/devops/roadmap-service/admissionpolicy.yaml`, `SECURITY.md`. Changes: the same files, `tests/k8s/test_devops_jobs_llm_key.py`, `tests/k8s/test_k8s_cluster_job_api.py`, `src/devops_cli/core/process_hardening.py`, `docs/CLUSTER.md`, `docs/roadmap/stage.md`.
 
 - [x] 6.1 Write the failing policy test, then add the validation of the state folder and the mount of `agent`. This task replaces the shape of 1.1: `prepare` is an init container. It also replaces the status order of 5.1, which the names `agent` and `main` make unnecessary.
   - Verification: `$ uv run pytest -n 4 tests/k8s/test_devops_jobs_llm_key.py tests/k8s/test_k8s_cluster_job_api.py`
