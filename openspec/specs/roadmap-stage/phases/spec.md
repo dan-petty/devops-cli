@@ -412,11 +412,20 @@ The Kilo stage engine SHALL record one spend ledger entry for each `step_finish`
 - **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k emits_spend_counter` runs a Kilo stage attempt inside the request scope of the stage row
 - **THEN** a `devops_cli_ai_spend_usd_total` point carries `provider="gateway"` and `row="stage"`
 
+### Requirement: A Kilo stage run has no subagents
+
+The Kilo stage engine SHALL deny the `task` tool of Kilo, because a subagent sends model calls that print no `step_finish` event.
+
+#### Scenario: The config of the run denies the task tool
+
+- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k writes_patch_summary` runs a Kilo stage attempt
+- **THEN** `KILO_CONFIG_CONTENT` of the child holds `"permission": {"task": "deny"}`
+
 ### Requirement: A stopped Kilo run records the spend of its finished steps
 
-A Kilo run that the stage deadline stops SHALL record one spend ledger entry for each `step_finish` event of the output that the child wrote before the stop, with the fields of the Kilo spend requirement. The run SHALL end as `timeout` with no counts.
+A Kilo run that the stage deadline stops SHALL record one spend ledger entry for each `step_finish` event of the output that the child wrote before the stop, with the fields of the Kilo spend requirement. The run SHALL end as `timeout` with the counts of those events. A SIGTERM stop records no spend, because the process runner keeps no output on that path.
 
 #### Scenario: A stopped Kilo run keeps the spend of the steps it finished
 
 - **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k stopped_run` runs a Kilo stage attempt whose child prints one `step_finish` event and then reaches the stage deadline
-- **THEN** the spend ledger holds the record of that event and the attempt ends as `timeout` with no counts
+- **THEN** the spend ledger holds the record of that event and the attempt ends as `timeout` with the request, tool call and token counts of that event

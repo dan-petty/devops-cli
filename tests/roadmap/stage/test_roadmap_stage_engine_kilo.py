@@ -146,6 +146,8 @@ def test_kilo_engine_writes_patch_summary_and_outcome(
     assert call.argv[:6] == ("kilo", "run", "--auto", "--pure", "--format", "json")
     assert call.env is not None
     assert "KILO_CONFIG_CONTENT" in call.env
+    # A subagent's model calls print no `step_finish` event, so they would cost and leave no record.
+    assert json.loads(call.env["KILO_CONFIG_CONTENT"])["permission"] == {"task": "deny"}
     assert "GH_TOKEN" not in call.env
     assert "GITHUB_TOKEN" not in call.env
     assert outcome is not None
@@ -272,7 +274,13 @@ def test_kilo_stopped_run_records_step_spend(
     rows = _spend_rows(spend_ledger)
     assert [{key: row[key] for key in SAMPLE_ROW} for row in rows] == [SAMPLE_ROW]
     assert outcome is not None
-    assert (outcome.end, outcome.input_tokens) == (StageEnd.TIMEOUT, 0)
+    assert outcome.end is StageEnd.TIMEOUT
+    assert (outcome.requests, outcome.tool_calls, outcome.input_tokens, outcome.output_tokens) == (
+        1,
+        1,
+        1000,
+        45,
+    )
 
 
 @pytest.mark.parametrize("name", CONST_GITHUB_AGENT_REFUSED_ENV)

@@ -21,7 +21,7 @@ tests:
               job_name: openrouter-reconcile-29000000
             exp_annotations:
               summary: "OpenRouter spend reconciliation Job openrouter-reconcile-29000000 failed"
-              description: "Daily OpenRouter spend reconciliation Job openrouter-reconcile-29000000 failed. Check `kubectl -n devops logs job/openrouter-reconcile-29000000` (k8s/README.md, Alerting)."
+              description: "Daily OpenRouter spend reconciliation Job openrouter-reconcile-29000000 failed. Check `kubectl -n devops logs job/openrouter-reconcile-29000000`. The Job stays for one hour; after that, read its log in Loki by the label app_kubernetes_io_name openrouter-reconcile (k8s/README.md, Alerting)."
 
   - name: Other Jobs stay quiet
     interval: 1h

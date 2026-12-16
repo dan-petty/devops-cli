@@ -66,6 +66,9 @@ def _kilo_config_json(model_id: str, base_url: str | None, api_key: str | None) 
     config = {
         "$schema": "https://app.kilo.ai/config.json",
         "mcp": {"devops-cli": {"enabled": False}},
+        # A subagent of the `task` tool sends model calls that print no `step_finish` event, so
+        # the run would record no spend for them (#10289).
+        "permission": {"task": "deny"},
         "provider": {
             _PROVIDER_ID: {
                 "npm": "@ai-sdk/openai-compatible",
@@ -255,7 +258,13 @@ def run_kilo_stage_agent(
         # The gateway billed each step that finished before the stop.
         partial = _parse_json_events(_output_text(expired.output))
         _record_gateway_spend(partial, model_id=model_id, base_url=base_url)
-        return KiloRunMetrics(end=StageEnd.TIMEOUT)
+        return KiloRunMetrics(
+            end=StageEnd.TIMEOUT,
+            requests=len(partial.steps),
+            tool_calls=partial.tool_calls,
+            input_tokens=partial.input_tokens,
+            output_tokens=partial.output_tokens,
+        )
     except FileNotFoundError, DependencyError:
         return KiloRunMetrics(end=StageEnd.SETUP)
 
