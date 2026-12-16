@@ -9,7 +9,7 @@ The warning alert `RoadmapServiceModelRequestsHigh` fires on the normal load of 
 - `RoadmapServiceModelRequestsHigh` fires above 3 times the median hourly count of the last 7 days, and at least 352, after `for: 30m`, in place of a fixed 352 after `for: 0m`. On the load of 2026-12-16 the median is 170 and the limit is 510, above the p95 of 427 and below the p99 of 538.
 - The description of the alert names the derived limit and its floor.
 - The 4 promtool cases of the fixed line in `tests/fixtures/prometheus_rules/roadmap_service_tests.yaml` go. A new case file `tests/fixtures/prometheus_rules/roadmap_service_model_requests_tests.yaml`, with `evaluation_interval: 1h`, holds the cases of the derived limit: a steady 200 requests an hour stays quiet, a burst of 700 an hour after 7 days at 168 fires, a baseline of 0 stays quiet at 200 an hour and fires at 400, the model requests of the stage Jobs count with those of the Service, and a burst more than 7 days back stays out of the median.
-- `ROADMAP_SERVICE_GROUP_TESTS` of `tests/prometheus/test_k8s_monitoring_alerting.py` gains the new case file, as the second case file of the group `roadmap-service` at a 1-hour interval.
+- `ROADMAP_SERVICE_GROUP_TESTS` of `tests/prometheus/test_k8s_monitoring_alerting.py` gains the new case file, as the fourth case file of the group `roadmap-service` at a 1-hour interval.
 - The Alerts section of `docs/CLUSTER.md` and the Alerting table of `k8s/README.md` state the derived limit, the floor, the median of 2026-12-16 and the wait of 30 minutes.
 - The change carries a spec delta: the line at which a page fires is behavior that a person who is paged observes.
 
