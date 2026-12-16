@@ -42,11 +42,11 @@ The due selector SHALL start its scan at the earliest ISO Monday at or after the
 - **THEN** all checks exit 0 and both `due-review` and `version-review` set `DEVOPS_CLI_PROMETHEUS_URL`
 
 ### Requirement: Project review egress policy
-`k8s/devops/networkpolicy-project-review.yaml` SHALL select `app.kubernetes.io/component: project-review`, allow egress only to `monitoring` on TCP 9090 and `logging` on TCP 3100, and be listed in `k8s/devops/kustomization.yaml`.
+`k8s/devops/networkpolicy-project-review.yaml` SHALL select `app.kubernetes.io/component: project-review`, allow egress only to `monitoring` on TCP 9090, to the pods `app.kubernetes.io/name: alertmanager` of `monitoring` on TCP 9093, and to `logging` on TCP 3100, and be listed in `k8s/devops/kustomization.yaml`.
 
 #### Scenario: NetworkPolicy validates
-- **WHEN** `kubeconform` runs on `k8s/devops`
-- **THEN** the check exits 0 and `project-review` allows only TCP 9090 and TCP 3100 egress
+- **WHEN** `uv run devops k8s lint k8s/devops` and `uv run pre-commit run kubeconform --hook-stage manual --all-files` run
+- **THEN** both exit 0 and `project-review` allows only TCP 9090, TCP 9093 and TCP 3100 egress
 
 ### Requirement: Quoted window parameter in project-review when expressions
 `k8s/devops/workflowtemplate-project-review.yaml` SHALL quote `{{workflow.parameters.window}}` inside the `when` expressions of `run-due` and `run-version` (`'{{workflow.parameters.window}}' == ''` and `'{{workflow.parameters.window}}' != ''`) so empty-window cron runs resolve without parser errors.

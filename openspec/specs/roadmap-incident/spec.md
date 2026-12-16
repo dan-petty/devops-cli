@@ -283,3 +283,10 @@ In mode `plan`, `run_incident_job` SHALL log one INFO line for each planned sign
 #### Scenario: Two planned warning signals log two INFO lines
 - **WHEN** `uv run pytest tests/roadmap/test_roadmap_incident.py -k plan_mode_logs_info` runs `run_incident_job` in mode `plan` with two distinct warning alerts
 - **THEN** two INFO lines are logged, each containing `warning_alert` and its `class_key`
+
+### Requirement: A failed Alertmanager read raises ServiceRequestError
+`fetch_alertmanager_state` and `fetch_alertmanager_silences` SHALL raise `ServiceRequestError`, with the error code `SERVICE_REQUEST_ERROR` and exit status 1, when Alertmanager refuses the connection or answers a read with a failed status. The message SHALL name the service `Alertmanager`, the attempts, and the HTTP status or the network error. For a network error, it SHALL name the setting `roadmap.incident.alertmanager_url`. No raw `httpx2` error SHALL leave either function.
+
+#### Scenario: A read of alerts or silences fails
+- **WHEN** `uv run pytest -n 4 tests/roadmap/test_roadmap_incident.py -k alertmanager_read_that_fails` runs a refused connection and a 503 reply for the alerts read and for the silences read
+- **THEN** each case raises `ServiceRequestError` with the code `SERVICE_REQUEST_ERROR`, exit status 1, the service `Alertmanager` and 1 attempt, and the message of the refused connection holds `roadmap.incident.alertmanager_url`
