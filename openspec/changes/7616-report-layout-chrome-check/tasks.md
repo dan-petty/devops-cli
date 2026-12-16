@@ -39,7 +39,7 @@
 
 ## 6. Documents
 
-- [ ] 6.1 Add the browser suite item to `docs/TESTING.md`, and name it in the sentence about the `bwrap` suite.
+- [x] 6.1 Add the browser suite item to `docs/TESTING.md`, and name it in the sentence about the `bwrap` suite.
   - Verification: `$ uv run devops docs check`
 
 ## Workflow follow-up
