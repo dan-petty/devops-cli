@@ -23,14 +23,14 @@ The shared report template `src/devops_cli/templates/report.html.j2` has no live
 - `tests/support/chrome.py`, `tests/design/sample_report.py`, `tests/design/test_report_layout.py`, `tests/design/test_chrome_fixture.py`
 - `tests/design/test_report_template.py`, `tests/design/test_hosted.py`, `tests/roadmap/project_review/test_review_page_browser.py`, `tests/roadmap/test_roadmap_runner_tools.py`
 - `src/devops_cli/roadmap/runner_tools.py` (a reason text), `Makefile`, `docs/TESTING.md`
-- The job `Browser` of `ci.yml` runs five more tests. It took 61 s with a limit of 2 minutes.
+- The job `Browser` of `ci.yml` runs seven more tests, and five of them start Chrome. The job took 61 s, with a limit of 2 minutes.
 
 This change fits in one pull request.
 
 ## Feasibility
 
 - Chrome on a host: `uv run python` with `playwright.chromium.launch(channel="chrome")` on the devcontainer (Playwright 1.66.0, `pyproject.toml:79`) raises `BrowserType.launch: Chromium distribution 'chrome' is not found at /opt/google/chrome/chrome`. So a host with no Chrome needs the skip, and `launch_chrome` matches that text.
-- Chrome in CI: run 49702383198 of `ci.yml` on `main` ran the job `Browser` on the image `ubuntu-26.04` and logged `11 passed, 2 deselected in 19.02s` for `make test-browser`. Collection started 37 s after the job start, so five more tests of about 2 s each stay inside the limit of 2 minutes.
+- Chrome in CI: run 49702383198 of `ci.yml` on `main` ran the job `Browser` on the image `ubuntu-26.04` and logged `11 passed, 2 deselected in 19.02s` for `make test-browser`. Collection started 37 s after the job start, so five more Chrome launches of about 2 s each stay inside the limit of 2 minutes.
 - Layout: the devcontainer has no Chrome, so the checks ran in Chromium 160.0.8195.19 through the Playwright browser relay of the project (`playwright.chromium.connect` with `expose_network` for the loopback port 8821). The five tests of the new module that need a browser passed, with the two tests that need none: `7 passed in 10.28s`. The ten review page tests and the Gitea test passed through the new fixture: `11 passed in 23.76s`.
 - Boxes of the sample report in pixels: at 1280 px the margin note spans 768 to 1008 and the first paragraph ends at 720. At 400 px the note spans 16 to 384 and ends at 900, and the first paragraph starts at 916. The chart scroll box spans 80 to 720 at 1280 px, so it does not meet the note. The body background is `rgb(255, 255, 255)` in `light` and `rgb(21, 21, 20)` in `dark`.
 - The checks can fail: in the same browser, a note with no float at 1280 px, chart text of 10 px, a body of 900 px at 400 px, a note over the chart, a note under the paragraph at 400 px, no note, no chart text, and a console error each made the check of that rule report a problem.
