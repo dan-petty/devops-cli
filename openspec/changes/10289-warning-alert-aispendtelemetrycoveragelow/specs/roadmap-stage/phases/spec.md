@@ -8,8 +8,13 @@ The Kilo stage engine SHALL record one spend ledger entry for each `step_finish`
 
 #### Scenario: A Kilo stage run records one spend entry per step_finish event
 
-- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k records_gateway_spend` runs a Kilo stage attempt whose child prints one `step_finish` event of 120 input tokens and 45 output tokens and exits 0
+- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k records_gateway_spend` runs a Kilo stage attempt whose child prints the Kilo line `{"type":"step_finish","part":{"type":"step-finish","tokens":{"input":120,"output":45,"reasoning":0,"cache":{"read":0,"write":0}}}}` (120 input tokens, 45 output tokens) and exits 0
 - **THEN** the spend ledger holds one record with `provider="gateway"`, `stage="stage"`, `request_type="agent_run"`, `call_path="kilo_cli"`, 120 prompt tokens and 45 completion tokens
+
+#### Scenario: The tokens of a real Kilo event come from part.tokens
+
+- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k event_tokens` reads the Kilo line `{"type":"step_finish","part":{"type":"step-finish","tokens":{"input":120,"output":45,"reasoning":0,"cache":{"read":0,"write":0}}}}`, and a line with a top-level `tokens` field only
+- **THEN** the first read returns 120 input and 45 output tokens from `part.tokens`, and the second read returns its top-level counts as a fallback
 
 #### Scenario: The Kilo stage spend reaches the spend counter
 
