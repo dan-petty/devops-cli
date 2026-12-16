@@ -1,0 +1,17 @@
+# Tasks
+
+## 1. Runner Image job (workflows)
+
+Kind: workflows. Changes: `.github/workflows/image.yml`, `.github/scripts/image-smoke.sh`.
+
+- [ ] 1.1 In `.github/workflows/image.yml`, replace the `uses` call and `with` inputs of the `runner-image` job at lines 58-78 with a local job. Keep `name: Runner Image` and the `release-please--` `if`. Set `runs-on: ubuntu-26.04`, `timeout-minutes: 18`, and permissions `contents: read` and `security-events: write`. Add these steps: check out the repository with `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7` and `persist-credentials: false`; build and load the `runner` and `mcp-server` targets with `docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0`, `timeout-minutes: 12`, `source: .`, `files: docker-bake.hcl`, `load: true` and `push: false`, with no `docker/setup-buildx-action` step; call `./.github/actions/image-smoke` for `mcp-server` with `devops-cli-mcp-server:local` and for `runner` with `devops-cli-runner:local`; start `./.github/actions/image-scan` as background step `scan_mcp_server` for `trivy-image-mcp-server` and as background step `scan_runner` for `trivy-image-runner` with `exit-code: "0"`, each with `timeout-minutes: 4`; end the job with `Wait for the Image Scans` with `wait-all:`. Keep the `mcp-server` scan at its default exit code 1.
+  - Verification: `$ uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files && uv run pre-commit run image-scan-paths --hook-stage manual --all-files`
+- [ ] 1.2 Update the header comment of `.github/workflows/image.yml` to say that `service-image` uses the reusable image workflow and `runner-image` calls the local smoke and scan actions. Update the comment in `.github/scripts/image-smoke.sh` that names the pull request caller.
+  - Verification: `$ bash -n .github/scripts/image-smoke.sh && uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
+
+## Workflow follow-up
+
+- Archive the change as the last commit of the pull request after every task is ticked: `uv run devops openspec archive 10337-runner-image-job-runs-longer-than`.
+- `dan-petty/github-workflows#277` removes the builder container from the reusable image workflow; a later item can move `runner-image` back after a library release carries it.
+- Pending an agent: after the merge, no earlier than when 10 successful pull request runs of `image.yml` complete and no later than 90 days after the merge, run `uv run devops gh api 'repos/dan-petty/devops-cli/actions/workflows/image.yml/runs?event=pull_request&status=success&per_page=10'` and read the `Runner Image` job of each run with `uv run devops gh api 'repos/dan-petty/devops-cli/actions/runs/<run_id>/jobs?filter=latest&per_page=100'`. Post in one comment on the item the mean of the 10 `Runner Image` job durations in seconds and whether it is under 360 s.
+- Pending an agent: after the merge, find the next pull request run of `image.yml` with `uv run devops gh run list --workflow image.yml --limit 1 --json databaseId` and read its `Runner Image` job log with `uv run devops gh run view <run_id> --log`. Post in one comment on the item that the log shows the Buildx `docker` driver, holds no `sending tarball` line, and shows the smoke test and scan for both `runner` and `mcp-server`.
