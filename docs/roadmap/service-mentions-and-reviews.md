@@ -4,7 +4,7 @@ This study answers how the GitHub App `devops-cli-service` receives a mention in
 
 ## 1. Webhook events and job lanes
 
-The webhook router in `src/devops_cli/server/routes/webhooks.py:407` ([ADR 0009](../adr/0009-one-webhook-router-delivers-each-event-to-the-consumers-subscribed-to-it.md)) subscribes `roadmap_consumer` to `CONST_ROADMAP_WEBHOOK_EVENTS` (`src/devops_cli/config/constants.py:4299`):
+The webhook router in `src/devops_cli/server/routes/webhooks.py:407` ([ADR 0077](../adr/0077-the-router-creates-roadmap-units-from-github-deliveries.md)) subscribes `roadmap_consumer` to `CONST_ROADMAP_WEBHOOK_EVENTS` (`src/devops_cli/config/constants.py:4299`):
 
 - **`issues`, `push`**: intake and brain updates (`CONST_ROADMAP_INTAKE_BATCH_KEYS`, `SCOPED_UPDATES` in `src/devops_cli/roadmap/run.py:1555`).
 - **`pull_request`, `pull_request_review`, `check_suite`**: `CONST_ROADMAP_WATCH_WEBHOOK_EVENTS` (`src/devops_cli/config/constants.py:4286`) routes pull request changes, submitted reviews, and completed check suites to the watch lane.
@@ -77,9 +77,9 @@ This repository is public, so any GitHub user can post comments on issues and pu
 | :--- | :--- | :--- | :--- | :--- |
 | [`anthropics/claude-code-action`](https://github.com/anthropics/claude-code-action) | `MIT` | `v1` (2025-08-26; repository pushed 2026-12-10) | `@mention` triggers and pull request reviews inside GitHub Actions | Runs in repository workflows without the cluster Service App key or Valkey shared state; designed around free-form prompt execution in CI |
 | [`probot/probot`](https://github.com/probot/probot) | `ISC` | `v14.3.7` (2026-11-03; repository pushed 2026-12-10) | Event-driven GitHub App webhook routing in Node.js and TypeScript | Introduces a second runtime (Node.js), a separate cluster deployment, and duplicated App credentials outside the Python FastAPI Service |
-| Service `WebhookConsumer` (`src/devops_cli/server/routes/webhooks.py:163`, [ADR 0009](../adr/0009-one-webhook-router-delivers-each-event-to-the-consumers-subscribed-to-it.md)) | `MIT` (in-repository) | `0.329.0` (in-repository) | Reuses HMAC verification, `DeliveryLRUCache`, `CONST_ROADMAP_TRUSTED_AUTHORS`, cluster App key, Valkey state, and job lanes | Needs small Python additions for `pull_request_review_comment`, closed mention parsing, and optional review-submit calls |
+| Service `WebhookConsumer` (`src/devops_cli/server/routes/webhooks.py:163`, [ADR 0077](../adr/0077-the-router-creates-roadmap-units-from-github-deliveries.md)) | `MIT` (in-repository) | `0.329.0` (in-repository) | Reuses HMAC verification, `DeliveryLRUCache`, `CONST_ROADMAP_TRUSTED_AUTHORS`, cluster App key, Valkey state, and job lanes | Needs small Python additions for `pull_request_review_comment`, closed mention parsing, and optional review-submit calls |
 
-**Recommendation:** Implement accepted mention and review features inside the existing Service `WebhookConsumer` and `SCOPED_UPDATES` router (`src/devops_cli/server/routes/webhooks.py:407`, `src/devops_cli/roadmap/run.py:1555`, [ADR 0009](../adr/0009-one-webhook-router-delivers-each-event-to-the-consumers-subscribed-to-it.md), [ADR 0049](../adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md)). This satisfies the owner constraint that no repository holds a Service App key and reuses all existing security and lane controls without introducing a second runtime.
+**Recommendation:** Implement accepted mention and review features inside the existing Service `WebhookConsumer` and `SCOPED_UPDATES` router (`src/devops_cli/server/routes/webhooks.py:407`, `src/devops_cli/roadmap/run.py:1555`, [ADR 0077](../adr/0077-the-router-creates-roadmap-units-from-github-deliveries.md), [ADR 0049](../adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md)). This satisfies the owner constraint that no repository holds a Service App key and reuses all existing security and lane controls without introducing a second runtime.
 
 ## Candidate follow-up issues
 

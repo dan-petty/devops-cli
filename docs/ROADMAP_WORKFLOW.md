@@ -56,7 +56,7 @@ Each active row of [the roadmap jobs page](roadmap/jobs.md) appears below with i
 | Job row | Due predicate | Result line job | Intended result | Permission row | Config setting | Issue |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `intake` | `Phase.NEW` with no Status, priority, or type label (`due_jobs`) | `intake` | `placed` | `intake` | `roadmap.intake.interval_minutes` | Built |
-| `scoped intake` | Subscribed webhook event scoped to one issue ([ADR 0017](adr/0017-each-subscribed-webhook-event-runs-the-update-scoped-to-it.md)) | `intake` | `placed` | `intake` | `roadmap.intake.interval_minutes` | Built |
+| `scoped intake` | An `issues` `opened`, `edited` or `reopened` delivery: the router creates the unit of that one issue ([ADR 0077](adr/0077-the-router-creates-roadmap-units-from-github-deliveries.md)) | `intake` | `placed` | `intake` | `roadmap.intake.interval_minutes` | Built |
 | `alternatives` | Outside body hash differs from `alternatives.body_hash` (`due_jobs`) | `alternatives` | `checked` | `alternatives` | `roadmap.brain.digest` | Built |
 | `refine` | `Phase.NEW` or `Phase.JUDGED` and not `ready`, or a changed resolve answer of a New or Ready item (`due_jobs`) | `refine` | `ready` | `refine` | `roadmap.refine.interval_minutes` | Built |
 | `stage` | `Phase.READY` with no open stage PR (`due_jobs`) | `stage` | `staged` | `stage` | `roadmap.stage.interval_minutes`, `roadmap.stage.jobs` | Built |

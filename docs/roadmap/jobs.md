@@ -7,10 +7,10 @@
 | Job | Unit of one pod | What makes it due | Detail |
 | :--- | :--- | :--- | :--- |
 | stage | One Ready item | The sweep, when `due_jobs` names stage for the item | [Stage](stage.md) |
-| refine | One item | The sweep, when `due_jobs` names refine for the item. The row is also due in a round where intake placed a P0 or a P1 item, when intake and refine run in one round. In the Service, the row is also due after the alternatives check of a P0 or a P1 item, through an internal key (#9817) | [Refine](refine.md) |
-| alternatives | One item | The sweep, when `due_jobs` names the check for the item. In the Service, the row is due every 20 minutes while an item has no check, and 10 minutes after a scoped intake placed a P0 or a P1 item, through an internal key (#9817) | [Alternatives](alternatives.md) |
-| intake | One batch of at most 5 candidates | The sweep; a new issue (#4540) | [Intake](intake.md) |
-| scoped intake | One issue | The router, for an event with a scoped update | [ADR 0017](../adr/0017-each-subscribed-webhook-event-runs-the-update-scoped-to-it.md) |
+| refine | One item | The sweep, when `due_jobs` names refine for the item. In the Service, the row is also due after the alternatives check of a P0 or a P1 item, through an internal key (#9817) | [Refine](refine.md) |
+| alternatives | One item | The sweep, when `due_jobs` names the check for the item. In the Service, the row is due every 20 minutes while an item has no check | [Alternatives](alternatives.md) |
+| intake | One batch of at most 5 candidates, as WorkflowTemplate `roadmap-intake` (`devops roadmap step intake`, mutex `intake-<owner>.<name>`, semaphore `triage`, deadline 900 s) | The sweep (the poll of the Service until #4574), when `_intake_due` is true; a new issue (#4540) | [Intake](intake.md) |
+| scoped intake | One issue, as WorkflowTemplate `roadmap-intake` (`devops roadmap step intake --item <n>`) | The router creates the unit for an `issues` `opened`, `edited` or `reopened` delivery of a managed repository, and records the delivery id after the create succeeds or gets 409 ([ADR 0077](../adr/0077-the-router-creates-roadmap-units-from-github-deliveries.md)) | [Intake](intake.md) |
 | metrics and the two status pages | All repositories | A schedule from `roadmap.metrics.interval_minutes` (13 minutes by default, 20 in the cluster) | [Job success](job-success.md) |
 | `brain-daily`: repair, signals, consolidate and evaluate | The repository that `--repo` of WorkflowTemplate `roadmap-brain` names | A schedule at 02:30 UTC each day | [ADR 0072](../adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md), item 6. #9640 adds accept and review, and it widens the run to every scope |
 | `brain-weekly`: aggregate and curate (planned) | All repositories of the brain | A weekly schedule (planned) | [ADR 0072](../adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md), item 6. #4693 |
@@ -33,6 +33,8 @@ Until the sweep step (#4574), the poll of the Service does the work of the sweep
 - **Admission.** An admission policy admits only the units of the roadmap templates, with arguments only (`k8s/devops/roadmap-service/admissionpolicy.yaml`).
 - **Pod.** Each pod mounts the ConfigMap of the Service, so an edit reaches the next pod and stops no running work. Each pod keeps the label `app.kubernetes.io/name: devops-cli-job`, so the network policies of the stack apply to it.
 - **Keys and token.** Each pod gets only the Secret keys of its job and an installation token with the permissions of its row (`ROW_TOKEN_PERMISSIONS` in `src/devops_cli/github/app_installation.py`, #5498).
+- **One container or three phases.** A step whose agent has a shell runs the phases `prepare`, `agent` and `publish` in their own containers, and the agent container holds no GitHub credential ([ADR 0061](../adr/0061-agent-containers-hold-no-github-credential.md)). A step whose model calls have no shell and no tool runs in one container that holds the model key and the App key, as `roadmap-split`, `roadmap-brain` and `roadmap-intake` do. Intake is a structured completion and decision questions, so it needs no phases. A step that gets a tool moves to the three phases.
+- **A hold.** During the maintenance pause (the key `roadmap:pause`), the router creates no unit, and it records no delivery id. The next sweep finds the work through `due_jobs`.
 - **Cold start.** The dependencies of the image are in layers before the project source (#4550), and a pod clones with `git clone --filter=blob:none`.
 
 ## The contract of a step
