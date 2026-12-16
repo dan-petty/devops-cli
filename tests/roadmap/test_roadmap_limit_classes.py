@@ -452,6 +452,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "the policy that says a tool is maintained",
     ),
     # ── The brain index of the alternatives results (#4676) ───────────────────────────────
+    "CONST_ROADMAP_RUN_RECORD_TTL_SECONDS": (
+        "other",
+        "30 days (#4589); the record of a run expires, and no run is cut by it",
+    ),
     "CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS": (
         "other",
         "45 days; an entry with no write expires, and the next sync writes it again",

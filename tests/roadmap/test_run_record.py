@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -61,10 +63,10 @@ def store(roadmap_state_valkey: ValkeyCacheTier, valkey_server: FakeServer) -> F
     return FakeValkey(server=valkey_server, decode_responses=True)
 
 
-def _launch(name: str = JOB, item: int | None = 42) -> str:
+def _launch(name: str = JOB, item: int | None = 42, repo: str = REPO) -> str:
     unit = RunnerUnit(
         row=ServiceRow.FIX_CHECKS,
-        repo=RepoRef(REPO),
+        repo=RepoRef(repo),
         item=item,
         args=("roadmap", "fix-checks"),
         size=runner_size(ServiceRow.FIX_CHECKS),
@@ -133,6 +135,39 @@ def test_a_write_removes_the_index_members_older_than_30_days(
     _launch()
 
     assert [store.zrange(index, 0, -1) for index in INDEXES] == [[m] for m in MEMBERS.values()]
+
+
+@pytest.mark.parametrize("item", [None, 0])
+def test_a_run_with_no_item_has_no_item_and_no_item_index(
+    jobs: FakeCluster, store: FakeValkey, item: int | None
+) -> None:
+    """`docs-audit` gives the item 0 for a run of no item."""
+    _launch(item=item)
+
+    assert "item" not in store.hgetall(RECORD)
+    assert sorted(store.keys("roadmap:v1:runs:*")) == [
+        "roadmap:v1:runs:all",
+        "roadmap:v1:runs:owner/name",
+    ]
+
+
+@pytest.mark.parametrize(("served", "ended"), [(False, ENDED), (True, None)])
+def test_a_row_also_reconciles_each_repository_that_has_no_row_of_its_own(
+    jobs: FakeCluster,
+    store: FakeValkey,
+    config: Callable[..., Path],
+    served: bool,
+    ended: str | None,
+) -> None:
+    """A repository of `infra.repos` alone, or one that left `service.repos`, gets Jobs and has no
+    recover row. The row of a served repository leaves another served one to its own row."""
+    config({"service": {"repos": [REPO, *(["owner/infra"] if served else [])]}})
+    _launch(repo="owner/infra")
+    _finish(jobs, "Complete", None)
+
+    reconcile_runs(ClusterJobs(), REPO)
+
+    assert store.hget("roadmap:v1:run:owner/infra:8f3c", "ended_at") == ended
 
 
 def test_reconcile_writes_the_end_and_the_counts_of_a_finished_job(

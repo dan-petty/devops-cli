@@ -804,6 +804,8 @@ def test_service_app_strict_routes() -> None:
             "/api/v1/roadmap/repos/{owner}/{name}/items/{number}",
             "/api/v1/roadmap/claims",
             "/api/v1/roadmap/budgets",
+            "/api/v1/roadmap/runs",
+            "/api/v1/roadmap/runs/{run_id}",
         }
         assert (
             served,

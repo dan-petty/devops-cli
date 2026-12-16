@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from devops_cli.config.constants import CONST_ROADMAP_RUN_RECORD_TTL_SECONDS
+from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.exceptions.validation import ValidationError as KeyPartError
 from devops_cli.exceptions.valkey import ValkeyError
@@ -120,11 +121,13 @@ def record_run_start(
     deadline: int,
     now: datetime | None = None,
 ) -> None:
-    """Write the start of the run of Job `job`, whose uid is `run_id`. It never raises for a
-    `valkey-roadmap` that fails: it logs one warning."""
+    """Write the start of the run of Job `job`, whose uid is `run_id`. The item 0, which
+    `docs-audit` gives, is no item. It never raises for a `valkey-roadmap` that fails: it logs
+    one warning."""
     tier = roadmap_state_tier()
     if tier is None:
         return
+    item = item or None
     moment = now or datetime.now(UTC)
     fields = {
         "run_id": run_id,
@@ -204,37 +207,54 @@ def _end_fields(
     return fields
 
 
-def reconcile_runs(jobs: ClusterJobs, repo: str, now: datetime | None = None) -> None:
-    """Write the end of each open run record of `repo`: the end time, the Job state and the counts
-    of a Job that ended, and `gone` for a Job that the cluster no longer holds.
+def _reconciled_repos(client: ValkeyClient, own: RepoRef) -> list[RepoRef]:
+    """`own`, and each repository of `runs:all` that `service.repos` does not name. Such a
+    repository has no recover row: a repository of `infra.repos` alone, or a removed one."""
+    served = {RepoRef(name).key for name in load_settings().service.repos}
+    members = client.execute("ZRANGEBYSCORE", service_key(_INDEX_KIND, "all"), "-inf", "+inf")
+    recorded = {str(member).rpartition(":")[0] for member in members}
+    return [own, *(RepoRef(key) for key in sorted(recorded - served - {own.key}))]
 
-    The records are read before the Jobs are listed, so a Job that the Service creates during the
-    step is never marked gone. It never raises for a Valkey or a cluster that fails: it logs one
-    warning, and the next round writes what this one did not.
+
+def _reconcile_repo(
+    client: ValkeyClient, jobs: ClusterJobs, ref: RepoRef, now: datetime | None
+) -> None:
+    """Write the end of each open run record of `ref`. The records are read before the Jobs are
+    listed, so a Job that the Service creates during the step is never marked gone."""
+    held = read_runs(client, ref, None, None)
+    open_runs = [run for run in held if run.ended_at is None and not run.gone]
+    if not open_runs:
+        return
+    listed = jobs.list_jobs(
+        {
+            MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE,
+            OWNER_LABEL: ref.owner_label,
+            REPO_LABEL: ref.repo_label,
+        }
+    )
+    by_uid = {job.uid: job for job in listed}
+    moment = now or datetime.now(UTC)
+    for run in open_runs:
+        if fields := _end_fields(jobs, by_uid.get(run.run_id), moment):
+            _write(client, ref, run.run_id, run.item, fields, moment=moment)
+
+
+def reconcile_runs(jobs: ClusterJobs, repo: str, now: datetime | None = None) -> None:
+    """Write the end of each open run record of `repo`, and of each repository that has no row of
+    its own (`_reconciled_repos`): the end time, the Job state and the counts of a Job that ended,
+    and `gone` for a Job that the cluster no longer holds.
+
+    It never raises for a Valkey or a cluster that fails: it logs one warning, and the next round
+    writes what this one did not.
     """
     tier = roadmap_state_tier()
     if tier is None:
         return
-    ref = RepoRef(repo)
     try:
-        held = read_runs(tier.client, ref, None, None)
-        open_runs = [run for run in held if run.ended_at is None and not run.gone]
-        if not open_runs:
-            return
-        listed = jobs.list_jobs(
-            {
-                MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE,
-                OWNER_LABEL: ref.owner_label,
-                REPO_LABEL: ref.repo_label,
-            }
-        )
-        by_uid = {job.uid: job for job in listed}
-        moment = now or datetime.now(UTC)
-        for run in open_runs:
-            if fields := _end_fields(jobs, by_uid.get(run.run_id), moment):
-                _write(tier.client, ref, run.run_id, run.item, fields, moment=moment)
+        for ref in _reconciled_repos(tier.client, RepoRef(repo)):
+            _reconcile_repo(tier.client, jobs, ref, now)
     except (ValkeyError, ClusterJobError) as error:
-        logger.warning("The run records of %s are not up to date: %s", ref.key, error)
+        logger.warning("The run records are not up to date after the row of %s: %s", repo, error)
 
 
 __all__ = ["RunRecord", "read_run", "read_runs", "reconcile_runs", "record_run_start"]

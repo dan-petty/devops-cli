@@ -17,7 +17,7 @@ The last container of a Job whose agent phase ran SHALL write the requests, inpu
 - **THEN** the message holds the counts and `limit` is `max_requests`
 
 ### Requirement: End record
-The `recover` row SHALL write the end time, the Job state and the counts into each record whose Job ended, only the end time and the state when the message holds no run counts, and `gone` for a record whose Job is absent.
+The `recover` row of a repository SHALL write, for its records and for those of each repository that `service.repos` does not name, the end time, the Job state and the counts into each record whose Job ended, only the end time and the state when the message holds no run counts, and `gone` for a record whose Job is absent.
 
 #### Scenario: A finished, a failed and an absent Job
 - **WHEN** a round reads a finished Job with counts, a failed Job with no message and a record with no Job
