@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.372.3](https://github.com/dan-petty/devops-cli/compare/v0.372.2...v0.372.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **monitoring:** correct 4 alert rules that warn on normal work ([#10346](https://github.com/dan-petty/devops-cli/issues/10346)) ([abfae51](https://github.com/dan-petty/devops-cli/commit/abfae515bd1e76a2922ab05c6366d859b7ef8523)), closes [#10065](https://github.com/dan-petty/devops-cli/issues/10065) [#10217](https://github.com/dan-petty/devops-cli/issues/10217) [#10049](https://github.com/dan-petty/devops-cli/issues/10049) [#10048](https://github.com/dan-petty/devops-cli/issues/10048)
+* **monitoring:** open no Sloth page incident for one failed event ([#10347](https://github.com/dan-petty/devops-cli/issues/10347)) ([01218d9](https://github.com/dan-petty/devops-cli/commit/01218d9bb744e50465a1726a8195e8e4729bcc47)), closes [#10343](https://github.com/dan-petty/devops-cli/issues/10343)
+
 ## [0.372.2](https://github.com/dan-petty/devops-cli/compare/v0.372.1...v0.372.2) (2026-12-16)
 
 
