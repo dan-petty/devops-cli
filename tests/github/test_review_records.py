@@ -27,38 +27,13 @@ from tests.support.fakes.github import (
     GitHubApiFake,
     github_json,
     pull_request_payload,
+    review_record_comment,
     route_pull_request,
 )
 
 _REPO = "owner/repo"
 _SHA1 = "1" * 40
 _SHA2 = "2" * 40
-
-
-def _comment_payload(
-    comment_id: int,
-    *,
-    head: str,
-    verdict: ReviewVerdict,
-    lens: Persona,
-    commands: tuple[str, ...] = (),
-    author: str = "devops-bot",
-) -> dict[str, object]:
-    body = format_job_comment(
-        JobComment(
-            job=CommentJob.PR_REVIEW_RECORD,
-            kind=CommentKind.STATE,
-            key=f"{head}:{lens.value}",
-            body=format_review_record_body(head, verdict, lens, commands),
-        )
-    )
-    return {
-        "id": comment_id,
-        "body": body,
-        "html_url": f"https://github.com/{_REPO}/pull/42#issuecomment-{comment_id}",
-        "user": {"login": author},
-        "created_at": "2026-12-14T00:00:00Z",
-    }
 
 
 def test_format_and_parse_review_record_round_trips_and_classifies_job() -> None:
@@ -191,17 +166,17 @@ def test_read_pr_review_records_separates_current_from_stale_and_deduplicates_cl
         github_api, _REPO, 42, pull_request_payload(title="feat: example", head_sha=_SHA2)
     )
     comments = [
-        _comment_payload(1, head=_SHA1, verdict=ReviewVerdict.CLEAN, lens=Persona.ARCHITECT),
-        _comment_payload(
+        review_record_comment(1, head=_SHA1, verdict=ReviewVerdict.CLEAN, lens=Persona.ARCHITECT),
+        review_record_comment(
             2, head=_SHA2, verdict=ReviewVerdict.CLEAN, lens=Persona.DEVSECOPS, author="reviewer-a"
         ),
-        _comment_payload(
+        review_record_comment(
             3, head=_SHA2, verdict=ReviewVerdict.CLEAN, lens=Persona.DEVSECOPS, author="reviewer-b"
         ),
-        _comment_payload(
+        review_record_comment(
             4, head=_SHA2, verdict=ReviewVerdict.CLEAN, lens=Persona.QA, author="reviewer-c"
         ),
-        _comment_payload(
+        review_record_comment(
             5, head=_SHA2, verdict=ReviewVerdict.DEFECTS, lens=Persona.PM, author="reviewer-d"
         ),
         {"id": 6, "body": "Regular human comment", "user": {"login": "alice"}},
@@ -231,7 +206,7 @@ def test_list_issue_comments_and_read_pr_review_records_carry_updated_at(
     route_pull_request(
         github_api, _REPO, 42, pull_request_payload(title="feat: example", head_sha=_SHA2)
     )
-    edited = _comment_payload(10, head=_SHA2, verdict=ReviewVerdict.DEFECTS, lens=Persona.QA)
+    edited = review_record_comment(10, head=_SHA2, verdict=ReviewVerdict.DEFECTS, lens=Persona.QA)
     edited["created_at"] = "2026-12-14T10:00:00Z"
     edited["updated_at"] = "2026-12-14T12:30:00Z"
     github_api.route(

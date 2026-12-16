@@ -8,13 +8,21 @@ from typing import Any
 
 import pytest
 
+from devops_cli.ai.personas import Persona
 from devops_cli.exceptions.k8s import ClusterJobError
+from devops_cli.github.review_records import ReviewVerdict
 from devops_cli.k8s.cluster_job import ITEM_LABEL, OWNER_LABEL, REPO_LABEL
 from devops_cli.k8s.cluster_job_api import ClusterJob, JobState
 from devops_cli.roadmap.stores.store import ImplementRecordKey, ItemField
 from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.instruments import COMMAND_TOTAL
-from tests.support.fakes.github import GitHubApiFake, github_json, route_compare_files, route_file
+from tests.support.fakes.github import (
+    GitHubApiFake,
+    github_json,
+    review_record_comment,
+    route_compare_files,
+    route_file,
+)
 from tests.support.fakes.otlp import FakeCollector, metric_points
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import (
@@ -26,7 +34,7 @@ from tests.support.fakes.roadmap_store import (
 pytestmark = pytest.mark.usefixtures("roadmap_store")
 
 _REPO = "example/app"
-_HEAD, _BASE, _MERGE_BASE = "a" * 40, "b" * 40, "c" * 40
+_HEAD, _BASE, _MERGE_BASE, _OLDER = "a" * 40, "b" * 40, "c" * 40, "9" * 40
 _ARCHIVE_704 = {
     "filename": "openspec/changes/archive/2026-12-14-704-x/proposal.md",
     "status": "added",
@@ -54,7 +62,9 @@ _CRITERIA_NAMES = (
     "readiness",
     "active_jobs",
     "title_length",
+    "review_lenses",
 )
+_COMMENTS = f"/repos/{_REPO}/issues/42/comments?per_page=100"
 
 
 def _check(name: str, state: str = "SUCCESS", bucket: str = "pass") -> dict[str, str]:
@@ -77,6 +87,24 @@ def _pr(**overrides: object) -> dict[str, Any]:
     }
     payload.update(overrides)
     return payload
+
+
+def _record(
+    comment_id: int,
+    lens: Persona,
+    verdict: ReviewVerdict = ReviewVerdict.CLEAN,
+    *,
+    head: str = _HEAD,
+) -> dict[str, Any]:
+    """A review record comment of `lens` on `head`, written by its own author."""
+    return review_record_comment(
+        comment_id,
+        head=head,
+        verdict=verdict,
+        lens=lens,
+        author=f"reviewer-{comment_id}",
+        repo=_REPO,
+    )
 
 
 def _threads_page(*threads: dict[str, Any]) -> str:
@@ -109,7 +137,7 @@ class _GitHub:
         self.checks(_check("CI"))
         self.rules("CI")
         self.files(_ARCHIVE_704)
-        self.comments()
+        self.comments(_record(1, Persona.DEVSECOPS), _record(2, Persona.QA))
         self.answer(_THREADS, ProcessAnswer(stdout=_threads_page()))
         self.answer("contents/openspec/changes", ProcessAnswer())
         self.closing(_ISSUE_704)
@@ -135,9 +163,7 @@ class _GitHub:
         route_compare_files(self.api, _REPO, "main", _HEAD, *files, merge_base=_MERGE_BASE)
 
     def comments(self, *items: dict[str, Any]) -> None:
-        self.api.route(
-            "GET", f"/repos/{_REPO}/issues/42/comments?per_page=100", github_json(list(items))
-        )
+        self.api.route("GET", _COMMENTS, github_json(list(items)))
 
     def threads(self, *threads: dict[str, Any]) -> None:
         self.answer(_THREADS, ProcessAnswer(stdout=_threads_page(*threads)))
@@ -194,9 +220,10 @@ def test_merge_check_passes_all_criteria_and_sends_only_reads(
 
     assert result.exit_code == 0, result.output
     lines = [line.strip() for line in result.output.splitlines() if line.strip()]
-    assert len(lines) == len(_CRITERIA_NAMES)
-    for line, name in zip(lines, _CRITERIA_NAMES, strict=True):
+    assert len(lines) == len(_CRITERIA_NAMES) + 1
+    for line, name in zip(lines[:-1], _CRITERIA_NAMES, strict=True):
         assert line.startswith(f"PASS {name}:"), line
+    assert lines[-1] == "lenses: devsecops=1 qa=1"
     assert github.gh.calls, "expected read-only gh calls"
     for call in github.gh.calls:
         assert _is_read_only_gh_argv(call.argv), f"non-read gh call: {call.argv}"
@@ -421,3 +448,106 @@ def test_merge_check_passes_active_jobs_when_no_item_linked(
     assert result.exit_code == 0, result.output
     assert "PASS active_jobs:" in result.output
     assert no_jobs == []
+
+
+def test_merge_check_reads_the_review_records_once(
+    cli: Callable[..., Any],
+    github: _GitHub,
+    no_jobs: list[dict[str, str]],
+) -> None:
+    """The criterion `review_lenses` uses the summary of the defect verdict: one `GET` of the issue
+    comments and no `GET` of the pull request through the GitHub session (#9906)."""
+    result = cli("pr", "merge-check", "42", "--repo", _REPO)
+
+    assert result.exit_code == 0, result.output
+    requested = github.api.requested
+    assert [url for url in requested if "/issues/42/comments" in url] == [
+        f"GET https://api.github.com{_COMMENTS}"
+    ]
+    assert not [url for url in requested if "/pulls/42" in url]
+
+
+def test_merge_check_fails_review_lenses_for_two_clean_records_of_one_lens(
+    cli: Callable[..., Any],
+    github: _GitHub,
+    no_jobs: list[dict[str, str]],
+) -> None:
+    """Two clean `devsecops` records are one lens: `review_lenses` fails and names the lens."""
+    github.comments(_record(1, Persona.DEVSECOPS), _record(2, Persona.DEVSECOPS))
+
+    result = cli("pr", "merge-check", "42", "--repo", _REPO)
+
+    assert result.exit_code == 1, result.output
+    assert "FAIL review_lenses:" in result.output
+    assert "devsecops" in next(
+        line for line in result.output.splitlines() if line.startswith("FAIL review_lenses:")
+    )
+    assert "lenses: devsecops=2" in result.output.splitlines()
+
+
+def test_merge_check_does_not_count_a_clean_record_of_an_older_commit(
+    cli: Callable[..., Any],
+    github: _GitHub,
+    no_jobs: list[dict[str, str]],
+) -> None:
+    """A clean record of an older commit is stale: only the `qa` record of the head counts."""
+    github.comments(_record(1, Persona.QA), _record(2, Persona.DEVSECOPS, head=_OLDER))
+
+    result = cli("pr", "merge-check", "42", "--repo", _REPO)
+
+    assert result.exit_code == 1, result.output
+    assert "FAIL review_lenses:" in result.output
+    assert "lenses: qa=1" in result.output.splitlines()
+
+
+def test_merge_check_lists_only_the_clean_records_in_the_lenses_line(
+    cli: Callable[..., Any],
+    github: _GitHub,
+    no_jobs: list[dict[str, str]],
+) -> None:
+    """A `defects` record of a lens does not add to its count. Its defect verdict is the concern
+    of the criterion `readiness`, so the lens line only shows the clean records."""
+    github.comments(
+        _record(1, Persona.DEVSECOPS),
+        _record(2, Persona.DEVSECOPS, ReviewVerdict.DEFECTS),
+        _record(3, Persona.QA),
+    )
+
+    result = cli("pr", "merge-check", "42", "--repo", _REPO)
+
+    assert "PASS review_lenses:" in result.output
+    assert result.output.splitlines()[-1] == "lenses: devsecops=1 qa=1"
+
+
+def test_merge_check_prints_none_when_the_head_has_no_review_record(
+    cli: Callable[..., Any],
+    github: _GitHub,
+    no_jobs: list[dict[str, str]],
+) -> None:
+    """A pull request with no review record fails `review_lenses` and prints `lenses: none`."""
+    github.comments()
+
+    result = cli("pr", "merge-check", "42", "--repo", _REPO)
+
+    assert result.exit_code == 1, result.output
+    assert "FAIL review_lenses: 0 clean lenses" in result.output
+    assert result.output.splitlines()[-1] == "lenses: none"
+
+
+def test_merge_check_fails_closed_when_review_records_cannot_be_read(
+    cli: Callable[..., Any],
+    github: _GitHub,
+    otlp: FakeCollector,
+    no_jobs: list[dict[str, str]],
+) -> None:
+    """A failed read of the comments fails `review_lenses` as a read error, prints
+    `lenses: unknown`, and leaves the status `error` as the other read failures do."""
+    github.api.route("GET", _COMMENTS, github_json({"message": "Server Error"}, status=500))
+
+    result = cli("pr", "merge-check", "42", "--repo", _REPO)
+
+    assert result.exit_code == 1, result.output
+    assert "FAIL review_lenses:" in result.output
+    assert result.output.splitlines()[-1] == "lenses: unknown"
+    points = metric_points(otlp.payloads(OtlpSignal.METRICS), COMMAND_TOTAL.name)
+    assert [str(labels["status"]) for labels, _val in points] == ["error"]

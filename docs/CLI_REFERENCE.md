@@ -351,7 +351,9 @@ and excessive permissions fail it, and every other finding is shown. |
 |  | `devops pr check-readiness [OPTIONS] <number>` | Validate PR merge readiness: conflicts, draft state, checks, review threads, grounding
 and draft readiness. |
 |  | `devops pr merge-check [OPTIONS] <number>` | Read-only merge gate: verify open/draft, clean merge state, required checks, threads,
-readiness, active cluster Jobs, and title length; exit 0 only when every criterion passes. |
+readiness, active cluster Jobs, title length, and clean review records from two distinct
+lenses on the head commit. Print one line per criterion, then the line `lenses:` with each
+clean lens and its number of clean records. Exit 0 only when every criterion passes. |
 |  | `devops pr update-branch [OPTIONS] <number>` | Merge the base branch into a pull request only when a required check failed on its head. |
 |  | `devops pr hardening-report [OPTIONS]` | Audit merged defect pull requests for guardrail additions to declared hardening surfaces. |
 |  | `devops pr review-record [OPTIONS] <number>` | Record a clean or defective review bound to the pull request head SHA. |

@@ -2108,7 +2108,9 @@ def merge_check(
     ] = False,
 ) -> None:
     """Read-only merge gate: verify open/draft, clean merge state, required checks, threads,
-    readiness, active cluster Jobs, and title length; exit 0 only when every criterion passes."""
+    readiness, active cluster Jobs, title length, and clean review records from two distinct
+    lenses on the head commit. Print one line per criterion, then the line `lenses:` with each
+    clean lens and its number of clean records. Exit 0 only when every criterion passes."""
     if dry_run or is_dry_run():
         target_repo = _target_repo(repo)
         plan = plan_pr_check_readiness(number, auto_resolve=False, repo=target_repo)
@@ -2132,6 +2134,7 @@ def merge_check(
     )
     for item in report.criteria:
         typer.echo(item.format_line())
+    typer.echo(report.lenses_line)
     if not report.passed:
         if report.only_read_errors:
             raise typer.Exit(1)

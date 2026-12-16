@@ -415,7 +415,9 @@ devops pr check-readiness [OPTIONS] <number>
 ## `devops pr merge-check`
 
 **Read-only merge gate: verify open/draft, clean merge state, required checks, threads,
-readiness, active cluster Jobs, and title length; exit 0 only when every criterion passes.**
+readiness, active cluster Jobs, title length, and clean review records from two distinct
+lenses on the head commit. Print one line per criterion, then the line `lenses:` with each
+clean lens and its number of clean records. Exit 0 only when every criterion passes.**
 
 ```bash
 devops pr merge-check [OPTIONS] <number>

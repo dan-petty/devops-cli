@@ -31,7 +31,8 @@ over the fake and over `RecordedGitHubApi`, which answers with GitHub's own answ
 `pull_request_payload`, `pull_request_file_payload`, `route_pull_request`, `route_file`,
 `route_compare_files`, `route_compare_diff` and `route_pull_request_changes` give a test a pull
 request to read: the fields devops-cli reads of one, and the routes that answer the reads a
-review or an analysis makes of it (#891, #2530, #5346).
+review or an analysis makes of it (#891, #2530, #5346). `review_record_comment` gives one review
+record as the issue comment that GitHub lists (#9906).
 
 `RunnerSession` is a session whose listings a scripted gh runner answers, for the roadmap store
 tests that script gh for the board as well.
@@ -53,11 +54,15 @@ import anyio
 import httpx2
 import pytest
 
+from devops_cli.ai.personas import Persona
 from devops_cli.config.constants import CONST_GITHUB_DIFF_MEDIA_TYPE
 from devops_cli.core import clock as clock_seam
 from devops_cli.github.rate_limiter import GitHubRateLimiter
+from devops_cli.github.review_records import ReviewVerdict, format_review_record_body
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import install_transport, remove_transport
+from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
+from devops_cli.roadmap.stores.job_comments import format_job_comment
 from tests.support.fakes.http import vetted_handler
 
 _ORIGINAL_REFRESH_FROM_GITHUB = GitHubRateLimiter._refresh_from_github
@@ -242,6 +247,35 @@ def route_pull_request_changes(
     head = pull["head"]["sha"]
     route_compare_files(api, repo, pull["base"]["ref"], head, *files, merge_base=merge_base)
     route_compare_diff(api, repo, merge_base, head, diff)
+
+
+def review_record_comment(
+    comment_id: int,
+    *,
+    head: str,
+    verdict: ReviewVerdict,
+    lens: Persona,
+    commands: Sequence[str] = (),
+    author: str = "devops-bot",
+    repo: str = "owner/repo",
+) -> dict[str, Any]:
+    """The issue comment payload of one review record of `lens` on `head`, as GitHub lists it
+    and as `read_pr_review_records` parses it (#9735, #9906)."""
+    body = format_job_comment(
+        JobComment(
+            job=CommentJob.PR_REVIEW_RECORD,
+            kind=CommentKind.STATE,
+            key=f"{head}:{lens.value}",
+            body=format_review_record_body(head, verdict, lens, tuple(commands)),
+        )
+    )
+    return {
+        "id": comment_id,
+        "body": body,
+        "html_url": f"https://github.com/{repo}/pull/42#issuecomment-{comment_id}",
+        "user": {"login": author},
+        "created_at": "2026-12-14T00:00:00Z",
+    }
 
 
 def route_installation_repositories(api: GitHubApiFake, repos: Sequence[str]) -> None:
