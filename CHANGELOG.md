@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.373.3](https://github.com/dan-petty/devops-cli/compare/v0.373.2...v0.373.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **repos:** worktrees add keeps a new worktree of another session ([#10387](https://github.com/dan-petty/devops-cli/issues/10387)) ([1f657c0](https://github.com/dan-petty/devops-cli/commit/1f657c05deaf13e695c3bac7a7baffe018a52851)), closes [#10332](https://github.com/dan-petty/devops-cli/issues/10332)
+* **roadmap:** keep a Kilo model tag and record spend at a SIGTERM stop ([#10389](https://github.com/dan-petty/devops-cli/issues/10389)) ([b3708b8](https://github.com/dan-petty/devops-cli/commit/b3708b87e28a34dd84e875546ab6c8adb10c59c2)), closes [#10341](https://github.com/dan-petty/devops-cli/issues/10341) [#10355](https://github.com/dan-petty/devops-cli/issues/10355)
+
 ## [0.373.2](https://github.com/dan-petty/devops-cli/compare/v0.373.1...v0.373.2) (2026-12-16)
 
 
