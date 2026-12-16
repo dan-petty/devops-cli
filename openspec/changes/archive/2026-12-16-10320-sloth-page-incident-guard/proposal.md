@@ -24,7 +24,7 @@ The change fits one pull request.
 
 The ingress policy of namespace `monitoring` in dan-petty/homelab must admit the pods of `roadmap-incident` on TCP 9090. Without that rule, a run with a page alert older than `burn_rate_hours` files the other signals and fails.
 
-A row that runs less often than each 30 minutes opens no incident by trigger 1: the alert of 1 failed run ends before 1 hour. Trigger 2 of the Service row `incident` (50 % of the budget used) still reads that row.
+A row that runs less often than each 30 minutes opens no incident by trigger 1: the alert of 1 failed run ends before 1 hour. Trigger 2 of the Service row `incident` (50 % of the budget used) still reads the SLO, as one sum over its rows.
 
 ## Feasibility
 
