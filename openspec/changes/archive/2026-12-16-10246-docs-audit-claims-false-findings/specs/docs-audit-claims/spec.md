@@ -94,9 +94,9 @@
 `collect_claim_groups` SHALL report no `missing-command-claim` finding for a `devops` code span whose sentence holds `SHALL NOT`, `MUST NOT`, `SHOULD NOT` or `MAY NOT`. A sentence that holds another negation, such as `and no`, `removed` or `has no`, does not skip the span. Scenario lines stay checked.
 
 #### Scenario: A requirement that forbids a command in a file
-- **WHEN** a spec holds the sentence "The alias file `zsh/aliases.zsh` SHALL define no alias for a command that the `devops` CLI no longer provides. It SHALL NOT contain the text `devops nosuchcommand` and SHALL NOT define the alias `dci`."
-- **THEN** `collect_claim_groups` returns no `missing-command-claim` finding for `devops nosuchcommand`
+- **WHEN** a spec holds the sentence "The alias file `zsh/aliases.zsh` SHALL define no alias for a command that the `devops` CLI no longer provides. It SHALL NOT contain the text `devops nosuchcommand` *(example)* and SHALL NOT define the alias `dci`."
+- **THEN** `collect_claim_groups` returns no `missing-command-claim` finding for `devops nosuchcommand` *(example)*
 
 #### Scenario: Another negation in the sentence keeps the finding
-- **WHEN** a spec scenario holds the line "a developer runs `devops nosuchcommand`, whose case filters output with return code 2 and no load line"
-- **THEN** `collect_claim_groups` returns one `missing-command-claim` finding, for `devops nosuchcommand`
+- **WHEN** a spec scenario holds the line "a developer runs `devops nosuchcommand` *(example)*, whose case filters output with return code 2 and no load line"
+- **THEN** `collect_claim_groups` returns one `missing-command-claim` finding, for `devops nosuchcommand` *(example)*
