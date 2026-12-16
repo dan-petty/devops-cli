@@ -1937,6 +1937,10 @@ class RoadmapCommandHelp:
     step_premise: str = "Judge premise of due status/new triage items via GitHub API (#5508)."
     step_premise_confirm: str = "Apply premise verdict marks and repair fixable items."
     step_premise_dry_run: str = "Make no write and print planned premise verdicts."
+    step_intake: str = "Run batch or scoped roadmap triage intake in one pod (#4567)."
+    step_intake_item: str = "Issue number to triage as a scoped intake run."
+    step_intake_limit: str = "Maximum candidates to decide in a batch intake pass."
+    step_intake_dry_run: str = "Make no request and print a dry-run intake result line."
     eval_app: str = (
         "Score the roadmap jobs. grades reads the live result lines of each job in Loki. Each "
         "other command runs a job's real code on committed cases with a chosen model. Each is on "

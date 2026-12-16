@@ -146,7 +146,7 @@ class EvidenceKind(StrEnum):
 
 class ChangeKind(StrEnum):
     """What happened to an issue, as the repository's issue events report it. A field change
-    is a `labeled` or `unlabeled` event of its family's label (ADR 0017)."""
+    is a `labeled` or `unlabeled` event of its family's label (ADR 0077)."""
 
     LABELED = "labeled"
     UNLABELED = "unlabeled"

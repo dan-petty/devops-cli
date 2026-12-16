@@ -1,0 +1,287 @@
+# Roadmap intake and scoped intake unit WorkflowTemplate (#4567, ADR 0049, ADR 0052, ADR 0022).
+# Never runs on a schedule: the webhook router creates one Workflow per `issues` `opened`,
+# `edited`, or `reopened` delivery, and the sweep (Service poll before #4574) creates one batch
+# Workflow when `_intake_due` is true. Its `spec` holds only `workflowTemplateRef` and `arguments`
+# (admission policy `roadmap-service-workflows`, #6592).
+#
+# Both batch and scoped units of one repository share the mutex `intake-{{workflow.parameters.repo}}`
+# so they never write the intake record at the same time, and all units share the ConfigMap
+# semaphore `triage` (concurrency 1) and `activeDeadlineSeconds: 900`.
+#
+# One container holds the model key and the GitHub App key, as `roadmap-split` and `roadmap-brain`
+# do. ADR 0061 asks for the three phases `prepare`, `agent` and `publish` only for a step whose
+# agent has a shell. No call of this step has a shell or a tool: the intake proposal, which also
+# holds the title summary, is one structured completion through the model gateway; the optional
+# Jev proposal and the premise verdict are decision questions; the premise rules are code. The
+# model gets issue text as data and cannot run a command, read a file or reach a GitHub
+# credential, so a split would add a pod shape with no boundary to protect (#4567). Revisit when
+# a call of this step gets a tool.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: roadmap-intake
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli-job
+    app.kubernetes.io/component: roadmap-intake
+    app.kubernetes.io/part-of: devops-cli-stack
+    app.kubernetes.io/managed-by: roadmap-service
+spec:
+  entrypoint: intake
+  arguments:
+    parameters:
+      # Casefolded `<owner>.<name>` key for the per-repository mutex (ADR 0022).
+      - name: repo
+      # Casefolded `<owner>/<name>` repository path for `--repo` and token scope.
+      - name: repo_path
+      # Owner and repository label values (ADR 0022).
+      - name: owner
+      - name: name
+      # Optional issue number for scoped intake; empty string runs a batch pass.
+      - name: item
+        value: ""
+  synchronization:
+    mutexes:
+      - name: "intake-{{workflow.parameters.repo}}"
+    semaphores:
+      - configMapKeyRef:
+          name: roadmap-limits
+          key: triage
+  serviceAccountName: devops-cli
+  # The pod mounts no Kubernetes API token; argo-executor writes task results (networkpolicy.yaml).
+  automountServiceAccountToken: false
+  executor:
+    serviceAccountName: argo-executor
+  activeDeadlineSeconds: 900
+  # The name of a unit comes from its repository and issue, so a unit that ended still holds the
+  # name: an edit of the same issue gets 409 until the TTL ends. A short TTL after a success keeps
+  # that window short. A failed unit stays 8 days for its logs, and the sweep deletes it earlier
+  # when a retry is allowed.
+  ttlStrategy:
+    secondsAfterSuccess: 600
+    secondsAfterFailure: 691200
+  podGC:
+    strategy: OnWorkflowSuccess
+  podPriorityClassName: batch
+  podMetadata:
+    labels:
+      app.kubernetes.io/name: devops-cli-job
+      app.kubernetes.io/component: roadmap-intake
+      app.kubernetes.io/part-of: devops-cli-stack
+      app.kubernetes.io/managed-by: devops-cli
+      valkey-client: "true"
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  templates:
+    - name: intake
+      steps:
+        - - name: scoped
+            template: intake-scoped
+            when: "'{{workflow.parameters.item}}' != ''"
+          - name: batch
+            template: intake-batch
+            when: "'{{workflow.parameters.item}}' == ''"
+    - name: intake-scoped
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: roadmap-intake
+          app.kubernetes.io/part-of: devops-cli-stack
+          app.kubernetes.io/managed-by: devops-cli
+          valkey-client: "true"
+          roadmap.devops-cli/owner: "{{workflow.parameters.owner}}"
+          roadmap.devops-cli/repo: "{{workflow.parameters.name}}"
+          roadmap.devops-cli/item: "{{workflow.parameters.item}}"
+        annotations:
+          roadmap.devops-cli/repository: "{{workflow.parameters.repo_path}}"
+      retryStrategy:
+        limit: "3"
+        expression: "asInt(lastRetry.exitCode) == 75"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args:
+          - roadmap
+          - step
+          - intake
+          - --repo
+          - "{{workflow.parameters.repo_path}}"
+          - --item
+          - "{{workflow.parameters.item}}"
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        env:
+          - name: DEVOPS_CLI_AI_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-jobs-llm-key
+                key: api-key
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY
+            value: "{{workflow.parameters.repo_path}}"
+          - name: DEVOPS_CLI_VALKEY_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: VALKEY_SWEEP_PASSWORD
+                optional: true
+          - name: DEVOPS_CLI_ROADMAP_STATE_USER
+            value: sweep
+          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: valkey-roadmap-auth
+                key: sweep
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: OTEL_SERVICE_NAME
+            value: roadmap-intake
+          - name: OTEL_RESOURCE_ATTRIBUTES
+            value: service.instance.id={{workflow.name}}
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            value: devops
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: "1"
+            memory: 2Gi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides
+    - name: intake-batch
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: roadmap-intake
+          app.kubernetes.io/part-of: devops-cli-stack
+          app.kubernetes.io/managed-by: devops-cli
+          valkey-client: "true"
+          roadmap.devops-cli/owner: "{{workflow.parameters.owner}}"
+          roadmap.devops-cli/repo: "{{workflow.parameters.name}}"
+        annotations:
+          roadmap.devops-cli/repository: "{{workflow.parameters.repo_path}}"
+      retryStrategy:
+        limit: "3"
+        expression: "asInt(lastRetry.exitCode) == 75"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args:
+          - roadmap
+          - step
+          - intake
+          - --repo
+          - "{{workflow.parameters.repo_path}}"
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        env:
+          - name: DEVOPS_CLI_AI_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-jobs-llm-key
+                key: api-key
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY
+            value: "{{workflow.parameters.repo_path}}"
+          - name: DEVOPS_CLI_VALKEY_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: VALKEY_SWEEP_PASSWORD
+                optional: true
+          - name: DEVOPS_CLI_ROADMAP_STATE_USER
+            value: sweep
+          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: valkey-roadmap-auth
+                key: sweep
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: OTEL_SERVICE_NAME
+            value: roadmap-intake
+          - name: OTEL_RESOURCE_ATTRIBUTES
+            value: service.instance.id={{workflow.name}}
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            value: devops
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: "1"
+            memory: 2Gi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides

@@ -16,6 +16,7 @@ from devops_cli.commands.roadmap_step_incident import incident_cmd
 from devops_cli.commands.roadmap_step_infra_apply import infra_apply_cmd
 from devops_cli.commands.roadmap_step_infra_plan import infra_plan_cmd
 from devops_cli.commands.roadmap_step_inherit import inherit_cmd
+from devops_cli.commands.roadmap_step_intake import intake_step_cmd
 from devops_cli.commands.roadmap_step_open import open_cmd
 from devops_cli.commands.roadmap_step_outcome_fit import outcome_fit_cmd
 from devops_cli.commands.roadmap_step_pages_health import pages_health_cmd
@@ -40,6 +41,7 @@ step_app.command("incident", help=HELP.roadmap.step_incident)(incident_cmd)
 step_app.command("infra-apply", help=HELP.roadmap.step_infra_apply)(infra_apply_cmd)
 step_app.command("infra-plan", help=HELP.roadmap.step_infra_plan)(infra_plan_cmd)
 step_app.command("inherit", help=HELP.roadmap.step_inherit)(inherit_cmd)
+step_app.command("intake", help=HELP.roadmap.step_intake)(intake_step_cmd)
 step_app.command("open", help=HELP.roadmap.step_open)(open_cmd)
 step_app.command("pages-health", help=HELP.roadmap.step_pages_health)(pages_health_cmd)
 step_app.command("premise", help=HELP.roadmap.step_premise)(premise_cmd)
