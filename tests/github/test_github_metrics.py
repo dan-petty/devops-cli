@@ -2340,6 +2340,74 @@ def test_a_planned_feature_item_is_parked_and_not_stalled(
     )
 
 
+def _seeded_effort_item(store: InMemoryRoadmapStore, *labels: str) -> int:
+    """A `type/bug` Item with the extra `labels` (an `effort/*` label, or none)."""
+    return store.seed_issue(
+        "a bug", labels=("type/bug", *labels), fields={ItemField.PRIORITY: "P2-Medium"}
+    )
+
+
+@pytest.mark.parametrize("labels", [("effort/high",), ()], ids=["high effort", "no effort"])
+def test_a_planned_bug_outside_the_implement_effort_set_is_parked_and_not_stalled(
+    monkeypatch: pytest.MonkeyPatch, labels: tuple[str, ...]
+) -> None:
+    """With bug-only row filters and the effort set `low,medium`, a Planned bug of high effort or
+    with no effort label is parked, not stalled: the implement row runs one pass for each effort
+    of the set and takes neither (#10047)."""
+    _set_row_filters(monkeypatch)
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_EFFORT", "low,medium")
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    number = _seeded_effort_item(store, *labels)
+    _write_field(store, number, ItemField.STATUS, "Planned")
+    clock.at(3600 * 30)
+
+    _, _, phases, _ = get_item_age_metrics(store, REPO, clock)
+
+    assert _phase_metric(phases, "planned") == ItemPhaseMetric(
+        phase="planned", count=1, stalled_count=0, parked_count=1
+    )
+
+
+@pytest.mark.parametrize("effort", ["effort/low", "effort/medium"])
+def test_a_planned_bug_inside_the_implement_effort_set_stays_stalled(
+    monkeypatch: pytest.MonkeyPatch, effort: str
+) -> None:
+    """With bug-only row filters and the effort set `low,medium`, a Planned bug of low or medium
+    effort is not parked: the implement row takes it, so a stall of it counts (#10047)."""
+    _set_row_filters(monkeypatch)
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_EFFORT", "low,medium")
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    number = _seeded_effort_item(store, effort)
+    _write_field(store, number, ItemField.STATUS, "Planned")
+    clock.at(3600 * 30)
+
+    _, _, phases, _ = get_item_age_metrics(store, REPO, clock)
+
+    assert _phase_metric(phases, "planned") == ItemPhaseMetric(
+        phase="planned", count=1, stalled_count=1, parked_count=0
+    )
+
+
+def test_a_ready_bug_of_high_effort_stays_stalled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With bug-only row filters and the effort set `low,medium`, a Ready bug of high effort is
+    not parked: the stage row has no effort set and takes it (#10047)."""
+    _set_row_filters(monkeypatch)
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_EFFORT", "low,medium")
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    number = _seeded_effort_item(store, "effort/high")
+    _write_field(store, number, ItemField.STATUS, "Ready")
+    clock.at(3600 * 30)
+
+    _, _, phases, _ = get_item_age_metrics(store, REPO, clock)
+
+    assert _phase_metric(phases, "ready") == ItemPhaseMetric(
+        phase="ready", count=1, stalled_count=1, parked_count=0
+    )
+
+
 def test_the_parked_gauge_is_sent_for_a_parked_item_and_zero_once_when_the_phase_empties(
     otlp: FakeCollector,
     tmp_path: Path,
