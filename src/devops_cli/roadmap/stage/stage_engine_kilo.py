@@ -12,15 +12,17 @@ from typing import Final
 from urllib.parse import urlsplit
 
 from devops_cli.ai.client.models import spend_limit_error
+from devops_cli.ai.providers import is_pydantic_ai_provider
 from devops_cli.ai.pydantic_ai_bridge import _resolve_remote_provider_endpoint
 from devops_cli.ai.spend.ledger import track_request_spend
 from devops_cli.config.constants import CONST_AI_GATEWAY_PROVIDER, CONST_GITHUB_AGENT_REFUSED_ENV
 from devops_cli.config.settings import Settings, get_ai_api_key
-from devops_cli.core.process import run_subprocess
+from devops_cli.core.process import run_subprocess, stopped_child_stdout
 from devops_cli.exceptions.tools import DependencyError
 from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
 from devops_cli.roadmap.agent_run import ToolOutcome
+from devops_cli.roadmap.attempt_kill import AttemptKilled
 from devops_cli.roadmap.stage.stage_end import StageEnd
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.telemetry.instruments import AI_CALL_PATH_KILO_CLI
@@ -46,21 +48,16 @@ def _gateway_endpoint(settings: Settings) -> tuple[str, str | None, str | None]:
     model_name = stage_ai.model
     task_settings = settings.model_copy(update={"ai": stage_ai})
     resolved_name, base_url = _resolve_remote_provider_endpoint(model_name, task_settings)
-    if resolved_name.startswith("openai-chat:"):
-        model_id = resolved_name.removeprefix("openai-chat:")
-    elif ":" in resolved_name:
-        model_id = resolved_name.partition(":")[2]
-    else:
-        model_id = model_name
+    # A tag, as in `qwen3.8:27b`, is part of the name: only a provider prefix goes (#10341).
+    prefix, separator, target = resolved_name.partition(":")
+    model_id = target if separator and is_pydantic_ai_provider(prefix) else resolved_name
     api_key = get_ai_api_key(task_settings)
     return model_id, base_url, api_key
 
 
-def _kilo_config_json(model_id: str, base_url: str | None, api_key: str | None) -> str:
+def _kilo_config_json(model_id: str, base_url: str, api_key: str | None) -> str:
     """Build isolated `KILO_CONFIG_CONTENT` targeting the stage OpenAI-compatible gateway."""
-    options: dict[str, str] = {}
-    if base_url:
-        options["baseURL"] = base_url
+    options: dict[str, str] = {"baseURL": base_url}
     if api_key:
         options["apiKey"] = api_key
     config = {
@@ -189,10 +186,10 @@ def _parse_json_events(stdout: str) -> _KiloEvents:
     return _KiloEvents(tuple(steps), tool_calls, http_status, error_text)
 
 
-def _record_gateway_spend(events: _KiloEvents, *, model_id: str, base_url: str | None) -> None:
+def _record_gateway_spend(events: _KiloEvents, *, model_id: str, base_url: str) -> None:
     """Record the spend of each model reply of the run. The `kilo` binary sends the requests, so
     no hook of a devops-cli client sees them (#10289)."""
-    server = (urlsplit(base_url).netloc if base_url else "") or "unknown"
+    server = urlsplit(base_url).netloc or "unknown"
     for step in events.steps:
         track_request_spend(
             provider=CONST_AI_GATEWAY_PROVIDER,
@@ -210,7 +207,7 @@ def _record_gateway_spend(events: _KiloEvents, *, model_id: str, base_url: str |
 
 
 def _output_text(output: str | bytes | None) -> str:
-    """The text that a stopped child wrote: the timeout error of the runner holds bytes."""
+    """The text that a stopped child wrote: a `TimeoutExpired` of the runner holds bytes."""
     if isinstance(output, bytes):
         return output.decode("utf-8", errors="replace")
     return output or ""
@@ -230,6 +227,14 @@ def run_kilo_stage_agent(
         return KiloRunMetrics(end=StageEnd.TIMEOUT)
 
     model_id, base_url, api_key = _gateway_endpoint(settings)
+    if base_url is None:
+        print_muted(
+            MESSAGES.roadmap.stage_agent_stopped.format(
+                end=StageEnd.SETUP.value, error="ConfigurationError", status="none"
+            ),
+            safe=True,
+        )
+        return KiloRunMetrics(end=StageEnd.SETUP)
     kilo_env = _kilo_env(env, _kilo_config_json(model_id, base_url, api_key))
     cmd = [
         _KILO_BIN,
@@ -267,6 +272,11 @@ def run_kilo_stage_agent(
         )
     except FileNotFoundError, DependencyError:
         return KiloRunMetrics(end=StageEnd.SETUP)
+    except AttemptKilled as killed:
+        # The gateway billed each step that finished before the SIGTERM (#10355).
+        partial = _parse_json_events(_output_text(stopped_child_stdout(killed)))
+        _record_gateway_spend(partial, model_id=model_id, base_url=base_url)
+        raise
 
     events = _parse_json_events(completed.stdout)
     _record_gateway_spend(events, model_id=model_id, base_url=base_url)

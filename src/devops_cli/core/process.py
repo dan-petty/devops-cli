@@ -813,6 +813,27 @@ def _pin(pin: _GitHubPin | None, sub_env: dict[str, str]) -> None:
 
 _CANCEL_POLL_SLICE_SECONDS = 0.1
 
+# The wait for the rest of the output of a child that a signal stopped. A grandchild that the stop
+# did not find can hold the pipe open.
+_STOPPED_OUTPUT_WAIT_SECONDS = 1.0
+_STOPPED_STDOUT_ATTRIBUTE = "stopped_child_stdout"
+
+
+def _keep_stopped_stdout(child: subprocess.Popen[Any], error: BaseException) -> None:
+    """Put on `error` the standard output that the stopped `child` wrote. `communicate` keeps
+    what it read before the error, and this second call adds the rest of the pipe (#10355)."""
+    try:
+        stdout, _ = child.communicate(timeout=_STOPPED_OUTPUT_WAIT_SECONDS)
+    except subprocess.TimeoutExpired as held_open:
+        stdout = held_open.output
+    setattr(error, _STOPPED_STDOUT_ATTRIBUTE, stdout)
+
+
+def stopped_child_stdout(error: BaseException) -> str | bytes | None:
+    """The standard output that a captured child wrote before the signal `error`, such as a
+    SIGTERM or a Ctrl+C, stopped it. None for any other error."""
+    return getattr(error, _STOPPED_STDOUT_ATTRIBUTE, None)
+
 
 def _communicate_with_cancel(
     child: subprocess.Popen[Any],
@@ -856,7 +877,8 @@ def _run_child(
     """Start `cmd` and wait up to `timeout` for it, as `subprocess.run` does with no `check`. A
     child that gets the session's token starts in a session of its own (`own_session`). A
     timeout, a Ctrl+C, a cancellation probe or another error while the child runs stops the child
-    and its descendants (`_stop_tree`), then raises again."""
+    and its descendants (`_stop_tree`), then raises again. A signal that is no `Exception`
+    carries the captured standard output (`stopped_child_stdout`)."""
     if input is not None:
         kwargs["stdin"] = subprocess.PIPE
     if capture_output:
@@ -876,6 +898,9 @@ def _run_child(
             except BaseException as error:
                 hold.release()
                 _stop_tree(child, own_session, interrupted=isinstance(error, KeyboardInterrupt))
+                # A signal stop is no `Exception`; a `TimeoutExpired` holds its output already.
+                if capture_output and not isinstance(error, Exception):
+                    _keep_stopped_stdout(child, error)
                 raise
             finally:
                 _forget_child(child.pid)
