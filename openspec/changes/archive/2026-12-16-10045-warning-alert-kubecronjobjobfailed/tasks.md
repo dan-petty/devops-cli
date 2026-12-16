@@ -4,11 +4,11 @@
 
 Kind: other. Reads: `k8s/devops/cronjob-repos-drift.yaml`, `docs/guidelines/kubernetes.md`, `k8s/devops/cronjob-roadmap-incident.yaml`. Changes: `k8s/devops/cronjob-repos-drift.yaml`.
 
-- [ ] 1.1 Set `spec.jobTemplate.spec.ttlSecondsAfterFinished` to `3600` in `k8s/devops/cronjob-repos-drift.yaml`, in place of `86400`. Keep `failedJobsHistoryLimit` unset. Add one comment line next to the field (at line 55, under the comment at lines 52-53) that says a finished Job stays for one hour so the warning `KubeCronJobJobFailed` has time to fire (#10045).
+- [x] 1.1 Set `spec.jobTemplate.spec.ttlSecondsAfterFinished` to `3600` in `k8s/devops/cronjob-repos-drift.yaml`, in place of `86400`. Keep `failedJobsHistoryLimit` unset. Add one comment line next to the field (at line 55, under the comment at lines 52-53) that says a finished Job stays for one hour so the warning `KubeCronJobJobFailed` has time to fire (#10045).
   - Verification: `$ uv run devops kustomize build k8s/devops | yq -e 'select(.kind == "CronJob" and .metadata.name == "repos-drift") | select(.spec.jobTemplate.spec.ttlSecondsAfterFinished == 3600) | .metadata.name'` prints `repos-drift` and exits 0. It exits 1 on the manifest before the change (the value is `86400`).
-- [ ] 1.2 Check that `failedJobsHistoryLimit` stays unset in the rendered CronJob.
+- [x] 1.2 Check that `failedJobsHistoryLimit` stays unset in the rendered CronJob.
   - Verification: `$ uv run devops kustomize build k8s/devops | yq -e 'select(.kind == "CronJob" and .metadata.name == "repos-drift") | select(.spec | has("failedJobsHistoryLimit") | not) | .metadata.name'` prints `repos-drift` and exits 0. It also exits 0 before the change, so it is a regression guard.
-- [ ] 1.3 Run the schema check and the lint check of the product base. Both also pass before the change, so they are regression guards and do not prove the TTL change (task 1.1 proves it).
+- [x] 1.3 Run the schema check and the lint check of the product base. Both also pass before the change, so they are regression guards and do not prove the TTL change (task 1.1 proves it).
   - Verification: `$ uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files`
 
 ## Workflow follow-up
