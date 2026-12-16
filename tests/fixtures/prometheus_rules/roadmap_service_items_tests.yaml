@@ -3,7 +3,10 @@
 # phase has been stalled for more than 1 hour. Its summary names the count of stalled items of the
 # repository and phase, which the rule takes from the max of their series, so the two pods of a
 # roll give the count once (#9202). It stays quiet when stalled items is 0, before 1 hour has
-# elapsed, and for a series of another job (such as job="devops-cli").
+# elapsed, and for a series of another job (such as job="devops-cli"). The Service counts a parked
+# item, which no row takes, in devops_cli_roadmap_parked_items and not in the stalled items, so
+# three parked planned items leave the stalled items at 0 and the alert quiet (#10047). The rule
+# reads the stalled items only: tests/github/test_github_metrics.py checks which item is parked.
 rule_files:
   - roadmap-service-items.rules.yaml
 
@@ -74,6 +77,8 @@ tests:
     input_series:
       - series: 'devops_cli_roadmap_stalled_items{job="roadmap-service", repo="example/app", phase="planned"}'
         values: '1x90'
+      - series: 'devops_cli_roadmap_parked_items{job="roadmap-service", repo="example/app", phase="planned"}'
+        values: '0x90'
     alert_rule_test:
       - eval_time: 1h
         alertname: RoadmapServiceItemStuck
@@ -85,6 +90,18 @@ tests:
             exp_annotations:
               summary: "Count of stalled items of example/app in phase planned: 1"
               description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. Run devops roadmap inbox to see the item (docs/CLUSTER.md, Roadmap service)."
+
+  - name: Three parked planned items stay quiet
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-service", repo="example/app", phase="planned"}'
+        values: '0x90'
+      - series: 'devops_cli_roadmap_parked_items{job="roadmap-service", repo="example/app", phase="planned"}'
+        values: '3x90'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: RoadmapServiceItemStuck
+        exp_alerts: []
 
   - name: Two branches of one issue fire RoadmapIssueTwoBranches after 1 hour, one branch stays quiet
     interval: 1m

@@ -10,7 +10,7 @@
 
 ## 2. Prometheus fixture (test-only)
 
-- [ ] 2.1 In `tests/fixtures/prometheus_rules/roadmap_service_items_tests.yaml`, update the header comment, add a `devops_cli_roadmap_parked_items` series at 0 to the "A planned stalled item fires at 1 hour and names its count" case, and add a "Three parked planned items stay quiet" case with `devops_cli_roadmap_stalled_items` at 0 and `devops_cli_roadmap_parked_items` at 3 for phase `planned` over 1 hour that expects no alert.
+- [x] 2.1 In `tests/fixtures/prometheus_rules/roadmap_service_items_tests.yaml`, update the header comment, add a `devops_cli_roadmap_parked_items` series at 0 to the "A planned stalled item fires at 1 hour and names its count" case, and add a "Three parked planned items stay quiet" case with `devops_cli_roadmap_stalled_items` at 0 and `devops_cli_roadmap_parked_items` at 3 for phase `planned` over 1 hour that expects no alert.
   - Verification: `$ uv run pytest -n 0 tests/prometheus/test_k8s_monitoring_alerting.py -k "test_promtool_accepts_every_alert_rule or roadmap_service_items_tests"`
 
 ## 3. Documents (documents)
