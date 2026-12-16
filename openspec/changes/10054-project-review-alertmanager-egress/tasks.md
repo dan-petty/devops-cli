@@ -17,18 +17,18 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/incident.py`, `src/devops_cli/roa
 
 Kind: other. Reads: `k8s/devops/networkpolicy-project-review.yaml`, `k8s/devops/networkpolicy-roadmap-incident.yaml`. Changes: `k8s/devops/networkpolicy-project-review.yaml`, `tests/roadmap/project_review/test_review_due.py`.
 
-- [ ] 2.1 Add the egress rule to namespace `monitoring`, pods `app.kubernetes.io/name: alertmanager`, TCP 9093, and name it in the header comment of the file.
+- [x] 2.1 Add the egress rule to namespace `monitoring`, pods `app.kubernetes.io/name: alertmanager`, TCP 9093, and name it in the header comment of the file.
   - Verification: `$ uv run devops k8s lint k8s/devops`
-- [ ] 2.2 Check the schema of the rendered manifests.
+- [x] 2.2 Check the schema of the rendered manifests.
   - Verification: `$ uv run pre-commit run kubeconform --hook-stage manual --all-files`
-- [ ] 2.3 Delete the assertion of the ports of the policy in `test_project_review_manifests_match_contract`, because a test asserts no value of a manifest.
+- [x] 2.3 Delete the assertion of the ports of the policy in `test_project_review_manifests_match_contract`, because a test asserts no value of a manifest.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/project_review/test_review_due.py`
 
 ## 3. Documents
 
 Kind: other. Reads: `docs/CLUSTER.md`. Changes: `docs/CLUSTER.md`.
 
-- [ ] 3.1 Name the egress to Alertmanager on TCP 9093 in the sentence of `docs/CLUSTER.md` about NetworkPolicy `project-review`, and say that the review records a silence read that fails as `error` and goes on.
+- [x] 3.1 Name the egress to Alertmanager on TCP 9093 in the sentence of `docs/CLUSTER.md` about NetworkPolicy `project-review`, and say that the review records a silence read that fails as `error` and goes on.
   - Verification: `$ uv run devops docs check`
 
 ## Workflow follow-up

@@ -1,4 +1,7 @@
-# Project-review Workflow pods read Prometheus series in monitoring (TCP 9090) and Loki logs in logging (TCP 3100).
+# Project-review Workflow pods read Prometheus series in monitoring (TCP 9090), the Alertmanager
+# silences in monitoring (TCP 9093, #10054) and Loki logs in logging (TCP 3100). The ingress policy
+# of namespace monitoring in dan-petty/homelab admits the other end of each port. A review whose
+# Alertmanager read fails records the fact and goes on.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -20,6 +23,16 @@ spec:
       ports:
         - protocol: TCP
           port: 9090
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alertmanager
+      ports:
+        - protocol: TCP
+          port: 9093
     - to:
         - namespaceSelector:
             matchLabels:

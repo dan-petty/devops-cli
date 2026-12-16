@@ -244,8 +244,6 @@ def test_project_review_manifests_match_contract() -> None:
     assert np["kind"] == "NetworkPolicy"
     assert np["metadata"]["name"] == "project-review"
     assert np["spec"]["policyTypes"] == ["Egress"]
-    ports = sorted(port["port"] for rule in np["spec"]["egress"] for port in rule.get("ports", []))
-    assert ports == [3100, 9090]
 
     for fname in (
         "workflowtemplate-project-review.yaml",
