@@ -225,7 +225,7 @@ An end of a stage Job with the class `timeout` or `plan_defect` SHALL count towa
 - **THEN** the item holds the failure class `provider` and no count toward the split
 
 ### Requirement: The rules read the series of the stage Jobs
-Each rule of the roadmap Service that reads model requests, GitHub writes, GitHub throttles, or web searches SHALL select `job=~"roadmap-service|roadmap-stage"`. `RoadmapServiceToolUnused` SHALL select `job=~"roadmap-service|roadmap-.+"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone, and `RoadmapStageGitHubRequestsHigh` SHALL compare each stage Job `instance` against the shared budget of `service.github_requests_per_hour`.
+Each rule of the roadmap Service on model requests, GitHub writes, GitHub throttles or web searches SHALL select `job=~"roadmap-service|roadmap-stage"`. `RoadmapServiceToolUnused` and the writes of `RoadmapServiceSelfDeliveriesHigh` SHALL select `job=~"roadmap-service|roadmap-.+"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone. `RoadmapStageGitHubRequestsHigh` SHALL compare each stage Job `instance` with the budget of `service.github_requests_per_hour`.
 
 #### Scenario: A rule reads the series of a stage Job
 - **WHEN** the Service sends 300 GitHub requests and a stage Job 300 in an hour, with the shared budget of `service.github_requests_per_hour` (500)

@@ -403,8 +403,8 @@ serverFiles:
               summary: "The roadmap Service got no issues webhook delivery in the last 6 hours"
               description: "No issues webhook delivery with an outcome other than rejected reached the roadmap Service in the last 6 hours, or no matching series exists. Check the event subscriptions of the GitHub App (#7944) and check the /metrics scrape of the Service (docs/CLUSTER.md, Roadmap service)."
       # What the roadmap Service writes, the deliveries of its own writes, and its web search
-      # (#2475): a burst of comments or label writes, an echo loop with another bot or workflow,
-      # and a search provider that refuses for want of credits or at its rate limit. Each count of the last hour
+      # (#2475): a burst of comments or label writes, as an echo loop with another bot or workflow
+      # makes, deliveries of its own writes with no counted write, and a search provider that refuses for want of credits or at its rate limit. Each count of the last hour
       # reads a series that starts in the hour as the group roadmap-service does (#2505). One rule
       # warns when the alternatives check searches nothing for 3 days (#2950).
       - name: roadmap-service-activity
@@ -428,27 +428,31 @@ serverFiles:
             annotations:
               summary: 'The roadmap Service sent {{ printf "%.0f" $value }} GitHub writes in the last hour'
               description: "The roadmap Service sent more than 300 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
-          # A delivery of the App bot's own write counts as outcome self. A write comes back as one
-          # or two deliveries, so the count of these follows the work load: the ratio to the writes
-          # of the same hour, p95 2.3 in 7 days, shows another bot or workflow that answers each
-          # write of the Service (#10065). Under 50 writes an hour a few deliveries move the ratio,
-          # so the rule stays quiet there. The write count is that of RoadmapServiceGitHubWritesHigh.
+          # A delivery counts as outcome self only when the App bot sent it. A write comes back as
+          # one or two deliveries, so the count of these follows the work load, and the rule reads
+          # their ratio to the writes of the same hour, p95 1.8 in 7 days (#10065). A high ratio
+          # means self deliveries with no counted write: a writer that the counter does not see,
+          # events that fan out, or redeliveries. The ratio does not see a loop with another bot or
+          # workflow, because the deliveries of that bot are not self: only
+          # RoadmapServiceGitHubWritesHigh watches such a loop, above 300 writes an hour. Each
+          # roadmap Job writes as the App, so the write count reads each of them. Under 50 writes an
+          # hour a few deliveries move the ratio, so the rule stays quiet there.
           - alert: RoadmapServiceSelfDeliveriesHigh
             expr: >-
               (
               sum(increase(devops_cli_service_webhook_deliveries_total{job="roadmap-service", outcome="self"}[1h]))
               /
               sum(
-              (last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
-              unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
-              or increase(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+              (last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+              unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
+              or increase(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
               )
               ) > 4
               and on ()
               sum(
-              (last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
-              unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
-              or increase(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+              (last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+              unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
+              or increase(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
               ) >= 50
             for: 30m
             labels:

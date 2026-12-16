@@ -149,6 +149,40 @@ tests:
               summary: "The roadmap Service got 5.0 deliveries of its own writes for each GitHub write in the last hour"
               description: "The roadmap Service got more than 4 webhook deliveries of its own writes for each GitHub write in the last hour, while it made at least 50 GitHub writes in that hour, for 30 minutes (docs/CLUSTER.md, Roadmap service)."
 
+  - name: The writes of each roadmap Job count, so 2.5 own deliveries for each write stay quiet
+    interval: 1m
+    input_series:
+      # A write of a row Job comes back to the Service as a delivery of the App bot too (#10065).
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="self"}'
+        values: '0+5x120'
+      - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="POST", repo="example/app", row="refine"}'
+        values: '0+1x120'
+      - series: 'devops_cli_github_requests_total{job="roadmap-implement", resource="core", method="POST", repo="example/app", row="implement"}'
+        values: '0+1x120'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceSelfDeliveriesHigh
+        exp_alerts: []
+
+  - name: The write floor counts each roadmap Job, so 5 own deliveries for each of 60 writes fire
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="self"}'
+        values: '0+5x120'
+      - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="POST", repo="example/app", row="refine"}'
+        values: '0+0.5x120'
+      - series: 'devops_cli_github_requests_total{job="roadmap-fix-checks", resource="core", method="POST", repo="example/app", row="fix_checks"}'
+        values: '0+0.5x120'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceSelfDeliveriesHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The roadmap Service got 5.0 deliveries of its own writes for each GitHub write in the last hour"
+              description: "The roadmap Service got more than 4 webhook deliveries of its own writes for each GitHub write in the last hour, while it made at least 50 GitHub writes in that hour, for 30 minutes (docs/CLUSTER.md, Roadmap service)."
+
   - name: More than 4 own deliveries for each write with fewer than 50 writes stay quiet
     interval: 2m
     input_series:
