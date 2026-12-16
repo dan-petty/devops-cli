@@ -6,9 +6,9 @@ See `proposal.md` - Why. The alert `RoadmapServiceSelfDeliveriesHigh` is in the 
 `roadmap-service-activity` of `k8s/devops/monitoring/prometheus-rules-values.yaml:426-433`. It
 reads the counter `devops_cli_service_webhook_deliveries_total` with `outcome="self"`. The webhook
 router counts that outcome only for a refusal whose sender login equals the App bot login:
-`_own_write_refusal` (`src/devops_cli/server/routes/webhooks.py:408-421`) returns
+`_own_write_refusal` (`src/devops_cli/server/routes/webhooks.py:413-422`) returns
 `CONST_SERVICE_STATUS_OWN_WRITE`, and `_REFUSAL_OUTCOMES` maps that status alone to
-`CONST_SERVICE_OUTCOME_SELF` (`src/devops_cli/server/routes/webhooks.py:74-77`). The counter starts
+`CONST_SERVICE_OUTCOME_SELF` (`src/devops_cli/server/routes/webhooks.py:76-77`). The counter starts
 each label set at zero (`openspec/specs/roadmap-service-counters/spec.md:60`), so `increase()`
 without an offset is correct for the numerator.
 
@@ -83,7 +83,7 @@ of `increase()` alone on the existing first-flush fixture `_x12 250+10x11` at 11
   find the repository in the `outcome` `self` log lines and the bot or workflow that writes
   after the Service, then remove that repository from the App installation while the loop runs
   (#7038). A ratio above 4 still means that loop, so only the "Fires when" and "For" cells
-  change. `k8s/README.md:375` changes in the same way so the Alerting table stays correct.
+  change. `k8s/README.md:379` changes in the same way so the Alerting table stays correct.
 - **Keep the fixture and rule in the existing files.** The `promtool` fixture
   `tests/fixtures/prometheus_rules/roadmap_service_activity_tests.yaml` already runs in
   `test_promtool_accepts_every_alert_rule`, and the `pint` hook validates the rule file. No new
@@ -93,9 +93,9 @@ of `increase()` alone on the existing first-flush fixture `_x12 250+10x11` at 11
 
 - **Refuse other-bot deliveries in the router and the poll (the issue's original design).** The
   outcome `self` counts only App-bot deliveries: `_own_write_refusal`
-  (`src/devops_cli/server/routes/webhooks.py:408-421`) matches only `sender.login == bot_login`,
+  (`src/devops_cli/server/routes/webhooks.py:413-422`) matches only `sender.login == bot_login`,
   and `_REFUSAL_OUTCOMES` maps only `CONST_SERVICE_STATUS_OWN_WRITE` to
-  `CONST_SERVICE_OUTCOME_SELF` (`src/devops_cli/server/routes/webhooks.py:74-77`). A refusal of
+  `CONST_SERVICE_OUTCOME_SELF` (`src/devops_cli/server/routes/webhooks.py:76-77`). A refusal of
   another bot would count as another outcome and never lower `outcome="self"`. The owner probe
   also shows the alert fires in healthy hours: 49 of 168 hours (29%) above 150, maximum 310 an
   hour, ratio p95 1.97. The premise fails, so the change makes no router or poll edit.
