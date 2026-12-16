@@ -11,9 +11,9 @@
 
 ## 2. Behavior: shared sample report
 
-- [ ] 2.1 Add `test_sample_report_holds_a_margin_note_before_its_paragraph_and_chart_text` to `tests/design/test_report_template.py`. It imports `chart_svg` and `sample_context` from `tests/design/sample_report.py`, so it fails first.
+- [x] 2.1 Add `test_sample_report_holds_a_margin_note_before_its_paragraph_and_chart_text` to `tests/design/test_report_template.py`. It imports `chart_svg` and `sample_context` from `tests/design/sample_report.py`, so it fails first.
   - Verification: `$ uv run pytest -n 0 -q tests/design/test_report_template.py`
-- [ ] 2.2 Add `tests/design/sample_report.py` with `sample_context`, moved from `test_report_template.py`, and `chart_svg`.
+- [x] 2.2 Add `tests/design/sample_report.py` with `sample_context`, moved from `test_report_template.py`, and `chart_svg`.
   - Verification: `$ uv run pytest -n 0 -q tests/design/test_report_template.py`
 
 ## 3. Browser test of the report layout
