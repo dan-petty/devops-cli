@@ -173,11 +173,11 @@ When the proposal or a `cannot_build` reply fails a form check, refine SHALL wri
 - **THEN** refine records `refine.failed_check` `unknown_path`, sets `refine.next_step` `retry`, does not apply `CANNOT_BUILD`, and makes no review call
 
 ### Requirement: A passing proposal clears the job failure
-A proposal that passes the form checks with no job failure SHALL clear `refine.tries`, `refine.failed_check`, `refine.failure` and `refine.judge_findings` from the job record.
+A proposal that passes the form checks with no job failure SHALL clear `refine.tries`, `refine.failed_check`, `refine.failure`, `refine.failure_class` and `refine.judge_findings` from the job record.
 
 #### Scenario: A later proposal passes
 - **WHEN** the model returns a whole proposal after a failed try
-- **THEN** the item is refined as before, and its record holds no `refine.tries`, `refine.failed_check`, `refine.failure` or `refine.judge_findings`
+- **THEN** the item is refined as before, and its record holds no `refine.tries`, `refine.failed_check`, `refine.failure`, `refine.failure_class` or `refine.judge_findings`
 
 ### Requirement: A job failure at the try limit waits on a body edit
 When the count of tries reaches `CONST_ROADMAP_REFINE_MAX_TRIES`, refine SHALL record the next step `failed`, and a round SHALL send no model request for the item until a person edits its body or rules older than `CONST_ROADMAP_REFINE_RULES_SINCE` set that step. A failed record with no version SHALL count as older, and its new round SHALL count its tries from 1. A round that records a job failure SHALL record the constant as `refine.rules`.

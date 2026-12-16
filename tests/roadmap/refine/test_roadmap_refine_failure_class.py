@@ -463,6 +463,33 @@ def test_a_round_whose_model_call_worked_clears_the_keys_of_an_earlier_failure(
     assert (_marks(store, first), record.get(RefineRecordKey.TRIES)) == ((None, None, None), "1")
 
 
+@pytest.mark.parametrize(
+    ("answer", "klass"),
+    [
+        pytest.param(TIMEOUT, "provider", id="timeout"),
+        pytest.param(SCHEMA_MISS, "parser", id="schema"),
+    ],
+)
+def test_a_failed_model_call_records_its_class_and_clears_the_job_failure_class(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    scripted_gateway: Callable[..., list[httpx2.Request]],
+    answer: Answer,
+    klass: str,
+) -> None:
+    """A round whose model call fails records the class of the failed call and clears the class of
+    the earlier job failure (#10219)."""
+    (first,) = seed_new_items(store, ("P1-High",))
+    store.set_marks(require_item(store, first), {RefineRecordKey.FAILURE_CLASS: "form_check"})
+    scripted_gateway({first: answer})
+
+    refine_round(store, git_repo)
+
+    record = require_item(store, first).job_record
+    held = (record.get(RefineRecordKey.FAILED_CLASS), record.get(RefineRecordKey.FAILURE_CLASS))
+    assert held == (klass, None)
+
+
 def test_a_placeholder_failure_still_records_nothing(
     store: InMemoryRoadmapStore, clock: ClockFake
 ) -> None:
