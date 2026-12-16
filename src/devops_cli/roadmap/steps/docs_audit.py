@@ -66,6 +66,7 @@ from devops_cli.roadmap.implement.implement_size import runner_size
 from devops_cli.roadmap.intake.intake import CandidateOutcome, NewCandidate
 from devops_cli.roadmap.job_launcher import RunnerUnit
 from devops_cli.roadmap.phases.files import RunFolders, read_output
+from devops_cli.roadmap.phases.run_counts import report_run_counts, tallied_run, write_run_counts
 from devops_cli.roadmap.steps.docs_audit_claims import collect_claim_groups
 from devops_cli.security.sanitizer import mask_secrets
 
@@ -906,14 +907,17 @@ def collect_docs_audit(
     now: datetime | None = None,
 ) -> None:
     """The agent phase (#9270): run the checks on the clone that `prepare` made, and write the
-    finding groups to `out/`. The checks run code of the clone, so the phase makes no GitHub
+    finding groups and the counts of the run (#4589) to `out/`. The checks run code of the clone, so the phase makes no GitHub
     request. In mode `off` it runs no check."""
     if _active_mode(mode) == "off":
         return
-    groups = _collect_groups(repo, folders.work / _CLONE_DIRNAME, folders.work, now=now)
-    path = folders.make_out() / CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE
+    with tallied_run() as tally:
+        groups = _collect_groups(repo, folders.work / _CLONE_DIRNAME, folders.work, now=now)
+    out = folders.make_out()
+    path = out / CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE
     path.write_bytes(_GROUPS.dump_json(tuple(groups)))
     path.chmod(0o600)
+    write_run_counts(out, tally.counts(stop_reason="done"))
 
 
 def _read_groups(repo: str, folders: RunFolders) -> tuple[FindingIssueGroup, ...]:
@@ -949,6 +953,7 @@ def publish_docs_audit(
     active_mode = _active_mode(mode)
     if active_mode == "off":
         return _skipped(repo)
+    report_run_counts(folders)
     with token_permissions_scope(row_token_permissions(ServiceRow.DOCS_AUDIT)):
         groups = _read_groups(repo, folders)
         return _reconcile(

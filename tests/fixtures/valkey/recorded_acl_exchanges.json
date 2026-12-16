@@ -3,7 +3,7 @@
  "server": {
   "valkey_version": "9.2.1"
  },
- "acl_template_sha256": "58b26d740640fbb6f242b37d870f093150b6d7d101e13c359296c1e9a67ffd9f",
+ "acl_template_sha256": "610a18d2078e3931645dc5cb3d2d6b785614059b4653a181d39b656d71640ded",
  "scenarios": {
   "router_writes_the_sentinel": [
    {
@@ -146,7 +146,7 @@
     "command": [
      "TIME"
     ],
-    "reply": "*2\r\n$10\r\n1797337300\r\n$6\r\n894980\r\n"
+    "reply": "*2\r\n$10\r\n1797445390\r\n$6\r\n628806\r\n"
    },
    {
     "command": [
@@ -1096,6 +1096,174 @@
      "roadmap:v1:items:example/app"
     ],
     "reply": ":2\r\n"
+   }
+  ],
+  "router_writes_a_run_record_that_agent_cannot_read": [
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:run:example/app:acl-probe",
+     "run_id",
+     "acl-probe",
+     "repo",
+     "example/app",
+     "job",
+     "acl-probe",
+     "row",
+     "fix-checks",
+     "started_at",
+     "2026-12-11T00:00:00+00:00"
+    ],
+    "reply": ":5\r\n"
+   },
+   {
+    "command": [
+     "EXPIRE",
+     "roadmap:v1:run:example/app:acl-probe",
+     "2592000"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "ZADD",
+     "roadmap:v1:runs:example/app",
+     "1796947200.0",
+     "acl-probe"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "ZADD",
+     "roadmap:v1:runs:all",
+     "1796947200.0",
+     "example/app:acl-probe"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "ZREMRANGEBYSCORE",
+     "roadmap:v1:runs:example/app",
+     "-inf",
+     "1794355200.0"
+    ],
+    "reply": ":0\r\n"
+   },
+   {
+    "command": [
+     "ZRANGEBYSCORE",
+     "roadmap:v1:runs:example/app",
+     "-inf",
+     "+inf"
+    ],
+    "reply": "*1\r\n$9\r\nacl-probe\r\n"
+   },
+   {
+    "command": [
+     "HMGET",
+     "roadmap:v1:run:example/app:acl-probe",
+     "run_id",
+     "repo",
+     "job",
+     "row",
+     "item",
+     "started_at",
+     "deadline_seconds",
+     "ended_at",
+     "state",
+     "gone",
+     "requests",
+     "input_tokens",
+     "output_tokens",
+     "tool_calls",
+     "stop_reason",
+     "limit"
+    ],
+    "reply": "*16\r\n$9\r\nacl-probe\r\n$11\r\nexample/app\r\n$9\r\nacl-probe\r\n$10\r\nfix-checks\r\n$-1\r\n$25\r\n2026-12-11T00:00:00+00:00\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n"
+   },
+   {
+    "command": [
+     "ZRANGEBYSCORE",
+     "roadmap:v1:runs:all",
+     "-inf",
+     "+inf"
+    ],
+    "reply": "*1\r\n$21\r\nexample/app:acl-probe\r\n"
+   },
+   {
+    "command": [
+     "HMGET",
+     "roadmap:v1:run:example/app:acl-probe",
+     "run_id",
+     "repo",
+     "job",
+     "row",
+     "item",
+     "started_at",
+     "deadline_seconds",
+     "ended_at",
+     "state",
+     "gone",
+     "requests",
+     "input_tokens",
+     "output_tokens",
+     "tool_calls",
+     "stop_reason",
+     "limit"
+    ],
+    "reply": "*16\r\n$9\r\nacl-probe\r\n$11\r\nexample/app\r\n$9\r\nacl-probe\r\n$10\r\nfix-checks\r\n$-1\r\n$25\r\n2026-12-11T00:00:00+00:00\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n$-1\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:v1:run:example/app:acl-probe",
+     "roadmap:v1:runs:example/app",
+     "roadmap:v1:runs:all"
+    ],
+    "reply": ":3\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "agent",
+     "agent-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HGETALL",
+     "roadmap:v1:run:example/app:acl-probe"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
    }
   ]
  }

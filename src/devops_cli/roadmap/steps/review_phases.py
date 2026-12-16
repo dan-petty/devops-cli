@@ -48,6 +48,7 @@ from devops_cli.roadmap.phases.files import (
     read_run_file,
     write_json,
 )
+from devops_cli.roadmap.phases.run_counts import report_run_counts, tallied_run, write_run_counts
 from devops_cli.roadmap.pr_verdict import PullKind, Verdict, verdict_label
 from devops_cli.roadmap.shared_state import install_shared_windows
 from devops_cli.roadmap.steps.review import (
@@ -483,21 +484,25 @@ def agent_phase(
         from devops_cli.roadmap.steps.review_judge import GatewayReviewJudge
 
         judge = GatewayReviewJudge()
-    try:
-        reply = judge.judge(inputs.to_case())
-    except RoadmapPullReviewLimitError as exc:
-        verdict = ReviewVerdictFile(status="limit_reached", error=str(exc))
-    except DevOpsCLIError as exc:
-        verdict = ReviewVerdictFile(
-            status="failed",
-            error=f"The model call failed: {mask_secrets(str(exc))}",
-        )
-    else:
-        verdict = ReviewVerdictFile(status="ok", reply=reply)
+    limit = ""
+    with tallied_run() as tally:
+        try:
+            reply = judge.judge(inputs.to_case())
+        except RoadmapPullReviewLimitError as exc:
+            verdict = ReviewVerdictFile(status="limit_reached", error=str(exc))
+            limit = "token_budget"
+        except DevOpsCLIError as exc:
+            verdict = ReviewVerdictFile(
+                status="failed",
+                error=f"The model call failed: {mask_secrets(str(exc))}",
+            )
+        else:
+            verdict = ReviewVerdictFile(status="ok", reply=reply)
 
     out = folders.make_out()
     write_json(out / REVIEW_VERDICT_FILE, verdict)
     write_json(out / CONST_ROADMAP_PHASE_SUMMARY_FILE, AgentSummary())
+    write_run_counts(out, tally.counts(stop_reason=verdict.status, limit=limit))
     return ReviewPhaseReport(
         phase="agent",
         repo=inputs.repo,
@@ -546,7 +551,9 @@ def publish_phase(
     mode: RowMode | None = None,
     now: datetime | None = None,
 ) -> ReviewReport | None:
-    """`--phase publish`: read state and verdict read-only and write verdict/action to GitHub."""
+    """`--phase publish`: read state and verdict read-only and write verdict/action to GitHub.
+    The counts of the agent phase become the termination message of the container (#4589)."""
+    report_run_counts(folders)
     with token_permissions_scope(publish_token_permissions(workflows=False)):
         install_shared_windows(repo, optional=not acts_as_github_app())
         state = _read_state(folders)

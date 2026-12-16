@@ -122,7 +122,8 @@ class ClusterJob:
     `exit_code` is the exit code of the command of the container `main` of its last pod, None
     when that command has none: a pod that a disruption, a failed init container or a failed
     dependency of `main` ended. `has_pod` is true when the Workflow has a Pod node in any phase,
-    and `pod_started` is the start of its newest Pod node (#10051)."""
+    and `pod_started` is the start of its newest Pod node (#10051). `uid` is the `metadata.uid`
+    of the object, the run id of its record (#4589)."""
 
     name: str
     state: JobState
@@ -138,6 +139,7 @@ class ClusterJob:
     exit_code: int | None = None
     has_pod: bool = True
     pod_started: datetime | None = None
+    uid: str = ""
 
 
 @dataclass(frozen=True)
@@ -222,6 +224,7 @@ def _listed(job: Mapping[str, Any]) -> ClusterJob:
         reason=str(failed.get("reason") or ""),
         message=str(failed.get("message") or ""),
         suspended=bool((job.get("spec") or {}).get("suspend")),
+        uid=str(job["metadata"].get("uid") or ""),
     )
 
 
@@ -312,6 +315,7 @@ def _listed_workflow(workflow: Mapping[str, Any]) -> ClusterJob:
         exit_code=code,
         has_pod=bool(pod_nodes),
         pod_started=_newest_pod_start(pod_nodes),
+        uid=str(workflow["metadata"].get("uid") or ""),
     )
 
 
@@ -449,12 +453,14 @@ class ClusterJobs:
         row: ServiceRow | str | None = None,
         suspend: bool = False,
         dry_run: bool = False,
+        created: Callable[[str], None] | None = None,
     ) -> str:
         """Create a Job from the template's CronJob and return its name: `name`, else a new one.
         With `dry_run`, the API server runs its admission and makes no Job (`dry_run="All"`).
         `deadline` replaces the `activeDeadlineSeconds` of the template, `annotations` go on
         the Job, and `resources` replaces the named request and limit values of its container.
-        `suspend` creates it suspended (`build_job`).
+        `suspend` creates it suspended (`build_job`). `created` gets the `metadata.uid` that the
+        API server gave the new Job (#4589).
         A caller that records the Job before it creates it chooses the name with `job_name`. A
         caller that records the digest of the image passes the `cronjob` that it read with
         `cronjob()`, so the record and the Job come from one read.
@@ -481,7 +487,7 @@ class ClusterJobs:
             suspend=suspend,
         )
         try:
-            self._custom().create_namespaced_custom_object(
+            response = self._custom().create_namespaced_custom_object(
                 *_BATCH,
                 JOB_NAMESPACE,
                 "jobs",
@@ -497,6 +503,8 @@ class ClusterJobs:
             if status in _CREATE_REFUSED:
                 raise ClusterJobRefusedError(refused.message, status=status) from error
             raise refused from error
+        if created and not dry_run and (uid := ((response or {}).get("metadata") or {}).get("uid")):
+            created(str(uid))
         return name
 
     def template_digest(self, template: JobTemplate) -> str | None:
@@ -826,6 +834,20 @@ class ClusterJobs:
             key=lambda item: item.metadata.creation_timestamp or created,
             default=None,
         )
+
+    @_one_error
+    def termination_message(self, name: str) -> str:
+        """The termination message of an app container of the newest pod of Job `name`, or "" when
+        the Job has no pod or no such container wrote one.
+
+        Raises ClusterJobError when the API refuses the read.
+        """
+        status = getattr(self.newest_pod(name), "status", None)
+        for container in getattr(status, "container_statuses", None) or []:
+            terminated = getattr(getattr(container, "state", None), "terminated", None)
+            if message := getattr(terminated, "message", None):
+                return str(message)
+        return ""
 
     @_one_error
     def named_pod(self, name: str, pod: str) -> Any | None:

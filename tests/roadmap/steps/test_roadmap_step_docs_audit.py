@@ -1942,3 +1942,23 @@ def test_rumdl_exclusion_loaders_cover_pre_commit_pyproject_and_invalid_configs(
     (tmp_path / "pyproject.toml").write_text("not valid [toml", encoding="utf-8")
     (tmp_path / ".pre-commit-config.yaml").write_text(":\n  - [broken", encoding="utf-8")
     assert _filter_rumdl_files(tmp_path, ("docs/guide.md",)) == ("docs/guide.md",)
+
+
+def test_the_phases_write_the_counts_of_the_checks_as_the_termination_message(
+    github_api: GitHubApiFake, process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """The record of the run of the Job takes these counts from its last container (#4589)."""
+    from devops_cli.roadmap.phases.files import RunFolders
+
+    assert docs_audit_module is not None
+    message = tmp_path / "termination-log"
+    message.touch()
+    folders = RunFolders(tmp_path / "run", termination_message=message).make()
+    clone = folders.work / "repo"
+    clone.mkdir()
+    process_fake.answer(lambda call: True, ProcessAnswer(stdout="[]"))
+
+    docs_audit_module.collect_docs_audit(REPO, folders, mode="plan")
+    docs_audit_module.publish_docs_audit(REPO, folders, mode="plan")
+
+    assert json.loads(message.read_text(encoding="utf-8"))["stop_reason"] == "done"

@@ -1668,6 +1668,7 @@ def create_service_app(
             get_reader=lambda: app.state.roadmap_reader,
             get_tokens=lambda: active_settings.service.api.tokens,
             clock=service_clock,
+            grafana_url=active_settings.grafana.url,
         )
     )
 

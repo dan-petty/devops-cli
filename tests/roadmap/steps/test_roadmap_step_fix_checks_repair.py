@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 import pytest
 
+from devops_cli.ai.spend.ledger import track_request_spend
 from devops_cli.config.constants import CONST_ROADMAP_FIX_CHECKS_RUNS_DIR
 from devops_cli.config.settings import load_settings
 from devops_cli.core.repo import resolve_data_path
@@ -22,7 +23,7 @@ from devops_cli.exceptions import RoadmapImplementError
 from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.failure import FailureClass
-from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest
+from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, ToolStats
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedConflictFile
 from devops_cli.roadmap.steps import fix_checks_phases
@@ -525,3 +526,60 @@ def test_prepare_phase_writes_ends_from_step_time_limit_seconds(
     )
     expected = frozen + timedelta(seconds=load_settings().roadmap.implement.step_time_limit_seconds)
     assert inputs.ends == expected
+
+
+@pytest.mark.parametrize(
+    ("report", "stop_reason", "limit"),
+    [
+        (AgentReport(added=True, tools=ToolStats(calls=3)), "repaired", ""),
+        (
+            AgentReport(
+                reason="The request limit is used up.",
+                failure=FailureClass.LIMIT_REACHED,
+                limit="max_requests",
+                tools=ToolStats(calls=3),
+            ),
+            "limit_reached",
+            "max_requests",
+        ),
+    ],
+)
+def test_publish_writes_the_counts_of_the_run_as_the_termination_message(
+    draft: Draft, tmp_path: Path, report: AgentReport, stop_reason: str, limit: str
+) -> None:
+    """The last container of the Job gives the Service the counts of the run (#4589)."""
+    _, store, _ = draft
+
+    def agent(request: AgentRequest) -> AgentReport:
+        track_request_spend(
+            provider="gateway",
+            server="default",
+            model="example-model",
+            prompt_tokens=100,
+            completion_tokens=20,
+            request_count=2,
+        )
+        if report.added:
+            _commit_fix(request.checkout)
+        return report
+
+    repair = replace(job_repair(STAGE_REPO), agent=agent)
+    message = tmp_path / "termination-log"
+    message.touch()
+    folders = RunFolders(tmp_path / "run", termination_message=message)
+    client = get_github_session().client
+
+    prepare_phase(
+        store, client, STAGE_REPO, PULL, head=None, check=None, repair=repair, folders=folders
+    )
+    agent_phase(folders, repair, install_hooks=False)
+    publish_phase(store, client, folders, repair, repo=STAGE_REPO, pull=PULL, head=None, check=None)
+
+    assert json.loads(message.read_text(encoding="utf-8")) == {
+        "requests": 2,
+        "input_tokens": 100,
+        "output_tokens": 20,
+        "tool_calls": 3,
+        "stop_reason": stop_reason,
+        "limit": limit,
+    }

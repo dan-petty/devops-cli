@@ -900,10 +900,15 @@ def _run_recover_adapter(
     now: datetime | None = None,
     **_: Any,
 ) -> JobOutcome:
-    """Free stale or ended item check-outs against Kubernetes unit status (#5524)."""
+    """Write the end of each open run record (#4589), then free stale or ended item check-outs
+    against Kubernetes unit status (#5524). The records come first: the recovery deletes stale
+    units, and a record of a deleted Job holds no counts."""
+    from devops_cli.k8s.cluster_job_api import ClusterJobs
     from devops_cli.roadmap.checkout import recover_checkouts
+    from devops_cli.roadmap.run_record import reconcile_runs
 
     if repo:
+        reconcile_runs(ClusterJobs(), repo, now=now)
         recover_checkouts(store, repo=repo, now=now)
     return JobOutcome()
 

@@ -415,7 +415,9 @@ def test_publish_phase_writes_model_verdict_from_agent_output(
         checkout.mkdir(parents=True, exist_ok=True)
         return checkout
 
-    folders = RunFolders(tmp_path)
+    message = tmp_path / "termination-log"
+    message.touch()
+    folders = RunFolders(tmp_path, termination_message=message)
     prepare_phase(
         roadmap_store,
         REPO,
@@ -450,6 +452,7 @@ def test_publish_phase_writes_model_verdict_from_agent_output(
     assert report.result is ReviewResult.JUDGED
     assert report.verdict is Verdict.NEEDS_FIX
     assert report.written is True
+    assert json.loads(message.read_text(encoding="utf-8"))["stop_reason"] == "ok"
     assert StageRecordKey.PR not in (
         roadmap_store.item(item_num).job_record if roadmap_store.item(item_num) else {}
     )
@@ -688,6 +691,8 @@ def test_agent_and_publish_handle_missing_input_errors_and_plan_mode(
     lim_agent = agent_phase(f_lim, judge=_RaisingJudge(RoadmapPullReviewLimitError("cap hit")))
     assert lim_agent is not None
     assert lim_agent.status == "limit_reached"
+    lim_counts = json.loads((f_lim.out / "counts.json").read_text(encoding="utf-8"))
+    assert (lim_counts["stop_reason"], lim_counts["limit"]) == ("limit_reached", "token_budget")
     lim_pub = publish_phase(roadmap_store, REPO, pull, folders=f_lim, confirm=False, mode="plan")
     assert lim_pub is not None
     assert lim_pub.result is ReviewResult.FAILED

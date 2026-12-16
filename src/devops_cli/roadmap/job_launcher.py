@@ -30,6 +30,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, Final
 
 from devops_cli.config.constants import (
@@ -61,6 +62,7 @@ from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.implement.implement_size import RunnerSize
 from devops_cli.roadmap.pause import is_service_poll_paused
+from devops_cli.roadmap.run_record import record_run_start
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 
 logger = logging.getLogger(__name__)
@@ -147,7 +149,7 @@ def refusal_noted(row: ServiceRow | str, repo: RepoRef) -> Iterator[None]:
 
 def launch(jobs: ClusterJobs, unit: RunnerUnit, *, cronjob: dict[str, Any] | None = None) -> str:
     """Create the Job of `unit` from CronJob `devops-cli-runner`, or from `cronjob` when the
-    caller read it, and give its name.
+    caller read it, write the start of its run record (#4589), and give its name.
 
     Raises ClusterJobExistsError when a Job of the name exists (409), and ClusterJobError when the
     CronJob is missing, a Service maintenance pause is active, or the API refuses the create.
@@ -158,8 +160,18 @@ def launch(jobs: ClusterJobs, unit: RunnerUnit, *, cronjob: dict[str, Any] | Non
         raise ClusterJobError(
             "Service maintenance pause is active; refusing to create a new runner Job."
         )
+    record = partial(
+        record_run_start,
+        repo=unit.repo,
+        row=unit.row,
+        item=unit.item,
+        job=unit.name,
+        deadline=unit.deadline,
+    )
     with refusal_noted(unit.row, unit.repo):
-        return jobs.create(list(unit.args), name=unit.name, cronjob=cronjob, **_options(unit))
+        return jobs.create(
+            list(unit.args), name=unit.name, cronjob=cronjob, created=record, **_options(unit)
+        )
 
 
 def dry_run(jobs: ClusterJobs, unit: RunnerUnit, *, cronjob: dict[str, Any]) -> str:

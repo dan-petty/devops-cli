@@ -88,7 +88,8 @@ ROADMAP_STATE_VALKEY_SWEEP_KEY = "valkey_roadmap_sweep"
 # at a scrape of Valkey: the scrape of v1.99.0 against Valkey 9.2.1 sends these nine, and the
 # aclfile refuses each other command (#6600). `router` is the user of the Service pod (#4563): it
 # writes the brain index, the request windows, the GraphQL hold, the halt, the delivery marks,
-# the sentinel and the maintenance pause of the Service (`CONST_ROADMAP_PAUSE_KEY`). `sweep` is the
+# the sentinel, the maintenance pause of the Service (`CONST_ROADMAP_PAUSE_KEY`) and the run
+# records of the Service Jobs (`roadmap:v1:run:*`, `roadmap:v1:runs:*`, #4589). `sweep` is the
 # user of a Job that sends GitHub requests: it writes the request windows, the hold and the halt,
 # and only reads the sentinel and the brain index.
 ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
@@ -101,7 +102,7 @@ ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
     "~roadmap:v1:halt:* ~roadmap:v1:delivery:* ~roadmap:v1:sentinel ~roadmap:pause "
     "~roadmap:v1:sched:* ~roadmap:v1:intake:* ~roadmap:v1:release:* ~roadmap:v1:failures:* "
     "~roadmap:v1:lock:record:* ~roadmap:v1:item:* ~roadmap:v1:items:* "
-    "+@all -@dangerous +rename\n"
+    "~roadmap:v1:run:* ~roadmap:v1:runs:* +@all -@dangerous +rename\n"
     "user sweep on >{sweep} ~roadmap:v1:limits:* ~roadmap:v1:hold:* ~roadmap:v1:halt:* "
     "~roadmap:v1:intake:* ~roadmap:v1:failures:* ~roadmap:v1:lock:record:* "
     "%R~roadmap:v1:sentinel %R~roadmap:v1:brain-* %R~roadmap:pause +@all -@dangerous\n"

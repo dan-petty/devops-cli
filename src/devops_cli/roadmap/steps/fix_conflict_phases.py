@@ -88,6 +88,7 @@ from devops_cli.roadmap.phases.rebase import (
     rebase_onto,
     resolve_stop_with_model,
 )
+from devops_cli.roadmap.phases.run_counts import report_run_counts, tallied_run, write_run_counts
 from devops_cli.roadmap.soft_cap_points import CONFLICT_ROUNDS_POINT, close_extensions
 from devops_cli.roadmap.steps import fix_conflict
 from devops_cli.roadmap.steps.fix_conflict import (
@@ -430,14 +431,15 @@ def agent_phase(
     model_loader: ConflictModelLoader | None = None,
     window: int | None = None,
 ) -> None:
-    """`--phase agent`: the rebase and conflict settlement in the clone, then the patch and the
-    outcome. A run folder whose `prepare` ended the round holds no inputs, and writes nothing."""
+    """`--phase agent`: the rebase and conflict settlement in the clone, then the patch, the
+    outcome and the counts of the run (#4589). A run folder whose `prepare` ended the round holds no inputs, and writes nothing."""
     inputs_file = folders.work / CONST_ROADMAP_PHASE_INPUT_FILE
     if not inputs_file.is_file():
         return
     inputs = ConflictInput.model_validate_json(inputs_file.read_text(encoding="utf-8"))
     path = Path(inputs.checkout)
-    outcome = _round(path, inputs, model=model, model_loader=model_loader, window=window)
+    with tallied_run() as tally:
+        outcome = _round(path, inputs, model=model, model_loader=model_loader, window=window)
     out = folders.make_out()
     patch = out / CONST_ROADMAP_PHASE_PATCH_FILE
     if outcome.kind is OutcomeKind.DONE:
@@ -446,6 +448,7 @@ def agent_phase(
         patch.write_bytes(b"")
     write_json(out / CONST_ROADMAP_PHASE_OUTCOME_FILE, outcome)
     write_json(out / CONST_ROADMAP_PHASE_SUMMARY_FILE, AgentSummary())
+    write_run_counts(out, tally.counts(stop_reason=outcome.failure or outcome.result))
 
 
 # ── publish ──
@@ -598,7 +601,9 @@ def publish_phase(
     """`--phase publish` on the pull request `pull` of `repo`: the state file, read as data, must
     name that pull request. A round that `prepare` ended gives no report here, as `prepare`
     printed it. Else the round of the state goes to `publish_round`, which checks the admission
-    bounds right before a push (`before_push`)."""
+    bounds right before a push (`before_push`). The counts of the agent phase become the
+    termination message of the container (#4589)."""
+    report_run_counts(folders)
     with token_permissions_scope(publish_token_permissions(workflows=False)):
         from devops_cli.core.process import acts_as_github_app
         from devops_cli.roadmap.shared_state import install_shared_windows

@@ -854,7 +854,9 @@ def test_the_three_phases_on_one_run_folder_settle_and_push(
     in it, and `publish` pushes the settled branch with a lease on the judged head."""
     pull = _pull_with_docs_conflict(tmp_path)
     ran = _with_pull_request_code(monkeypatch, pull)
-    folders = RunFolders(tmp_path / "run")
+    message = tmp_path / "termination-log"
+    message.touch()
+    folders = RunFolders(tmp_path / "run", termination_message=message)
     client = fix_conflict.get_github_session().client
 
     prepared = fix_conflict_phases.prepare_phase(
@@ -880,6 +882,8 @@ def test_the_three_phases_on_one_run_folder_settle_and_push(
     assert report is not None
     assert (report.result, report.rounds) == (FixConflictResult.RESOLVED, 1)
     assert pull.pushed() == report.head != pull.head
+    # The record of the run of the Job takes these counts from its last container (#4589).
+    assert json.loads(message.read_text(encoding="utf-8"))["stop_reason"] == "resolved"
 
 
 def test_a_generated_document_that_main_deleted_stays_deleted(

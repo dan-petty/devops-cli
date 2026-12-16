@@ -28,6 +28,7 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from devops_cli.config.constants import (
+    CONST_K8S_TERMINATION_MESSAGE_PATH,
     CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
     CONST_ROADMAP_PHASE_OUT_DIR,
     CONST_ROADMAP_PHASE_OUTCOME_FILE,
@@ -44,9 +45,11 @@ _OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
 @dataclass(frozen=True)
 class RunFolders:
-    """The root folder of one run and its three folders."""
+    """The root folder of one run and its three folders, and the file from which the kubelet reads
+    the termination message of the container (#4589)."""
 
     root: Path
+    termination_message: Path = Path(CONST_K8S_TERMINATION_MESSAGE_PATH)
 
     @property
     def state(self) -> Path:

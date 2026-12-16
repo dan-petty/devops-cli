@@ -4381,6 +4381,14 @@ CONST_ROADMAP_PHASE_INPUT_FILE: Final[str] = "input.json"
 CONST_ROADMAP_PHASE_PATCH_FILE: Final[str] = "agent.patch"
 CONST_ROADMAP_PHASE_SUMMARY_FILE: Final[str] = "summary.json"
 CONST_ROADMAP_PHASE_OUTCOME_FILE: Final[str] = "outcome.json"
+# The counts of one Service Job run (#4589). The agent phase writes them to `out/`, and `publish`,
+# the last container of the Job, writes them as the termination message of its pod, which the
+# kubelet reads from this file and limits to 4,096 bytes.
+CONST_ROADMAP_PHASE_COUNTS_FILE: Final[str] = "counts.json"
+CONST_K8S_TERMINATION_MESSAGE_PATH: Final[str] = "/dev/termination-log"
+CONST_K8S_TERMINATION_MESSAGE_MAX_BYTES: Final[int] = 4096
+# The time that `valkey-roadmap` keeps the record of a run and its index members (#4589).
+CONST_ROADMAP_RUN_RECORD_TTL_SECONDS: Final[int] = 30 * 24 * 60 * 60
 # The output of the agent phase of `docs-audit` in `out/`: the finding groups of the checks, which
 # `publish` reads as data and reconciles (#9270).
 CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE: Final[str] = "groups.json"
