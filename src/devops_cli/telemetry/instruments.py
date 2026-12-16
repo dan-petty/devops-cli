@@ -668,7 +668,8 @@ ROADMAP_STALLED_ITEMS = Instrument(
     "Stalled open roadmap items counted by repo and phase. An item is stalled when its phase "
     "age is over the stall limit, no unit runs, it has no person cause and no claim. A tracker "
     "is never stalled. A Ready or Planned item that neither the stage row nor the implement row "
-    "selects is parked and is not stalled",
+    "selects is parked and is not stalled. The implement row selects only an item of the effort "
+    "set of the settings, so a Planned item of another effort or of no effort is parked",
 )
 ROADMAP_PARKED_ITEMS = Instrument(
     "devops_cli_roadmap_parked_items",
@@ -676,8 +677,9 @@ ROADMAP_PARKED_ITEMS = Instrument(
     "1",
     "Parked open roadmap items counted by repo and phase. A parked item is one that neither the "
     "stage row nor the implement row takes: it is Ready or Planned, and the stage filter and the "
-    "implement filter of the settings select it for neither row. No row can move it, so it is "
-    "not stalled. A label set that goes away gets 0 once",
+    "implement filter of the settings select it for neither row. The implement filter holds the "
+    "effort set of the settings, so a Planned item of another effort or of no effort is parked. "
+    "No row can move it, so it is not stalled. A label set that goes away gets 0 once",
 )
 ROADMAP_AGING_ITEMS = Instrument(
     "devops_cli_roadmap_aging_items",

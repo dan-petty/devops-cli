@@ -252,6 +252,10 @@ The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rule
 - **WHEN** `promtool test rules` evaluates stalled items at 0
 - **THEN** the alert stays quiet
 
+#### Scenario: Three parked planned items
+- **WHEN** `promtool test rules` evaluates `devops_cli_roadmap_stalled_items` at 0 and `devops_cli_roadmap_parked_items` at 3 for phase `planned` over 1 hour
+- **THEN** the alert stays quiet
+
 #### Scenario: An item under a day
 - **WHEN** `promtool test rules` evaluates stalled items for under 1 hour
 - **THEN** the alert stays quiet

@@ -54,6 +54,7 @@ from devops_cli.github.item_label_times import (
 )
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import GitHubSession, get_github_session
+from devops_cli.roadmap.implement.implement import effort_filter
 from devops_cli.roadmap.phase import (
     ACTIVE_PHASES,
     Phase,
@@ -770,7 +771,8 @@ def _is_parked(
     item: Item, item_phase: str, stage_filter: StageFilter, implement_filter: StageFilter
 ) -> bool:
     """Whether an open Ready or Planned Item is parked: neither the stage filter nor the
-    implement filter selects it, so no row can move it (#9202)."""
+    implement filter selects it, so no row can move it (#9202). `implement_filter` names the effort
+    set of the implement row, so a Planned Item of another effort or of none is parked (#10047)."""
     return item_phase in _PARKABLE_PHASES and not (
         stage_filter.matches(item) or implement_filter.matches(item)
     )
@@ -817,7 +819,9 @@ def get_item_age_metrics(
     events of an Item cannot be read.
 
     A Ready or Planned Item that neither the stage filter nor the implement filter of the settings
-    selects is parked: no row can move it, so it is not stalled (#9202).
+    selects is parked: no row can move it, so it is not stalled (#9202). The implement filter holds
+    the effort set `roadmap.implement.effort`, as the passes of the implement row do: an Item of
+    another effort, or of none, is parked unless the stage filter selects it (#10047).
 
     With `label_times_record`, the round keeps the `updated_at` and the label times of each open
     Item in that file, reads no label events of an Item whose entry holds its current `updated_at`,
@@ -846,7 +850,9 @@ def get_item_age_metrics(
         )
     )
     stage_filter = parse_filters((), settings.roadmap.stage.filter)
-    implement_filter = parse_filters((), settings.roadmap.implement.filter)
+    implement_filter = effort_filter(
+        parse_filters((), settings.roadmap.implement.filter), settings.roadmap.implement.effort
+    )
     units = running_units if running_units is not None else find_running_units(repo)
 
     oldest: dict[str, tuple[float, int]] = {}

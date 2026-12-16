@@ -1044,6 +1044,7 @@ def test_the_parked_items_gauge_is_declared_and_documented() -> None:
     assert all(label in ROADMAP_PARKED_ITEMS.description for label in ("repo", "phase", "parked"))
     assert "stage row" in ROADMAP_PARKED_ITEMS.description
     assert "implement row" in ROADMAP_PARKED_ITEMS.description
+    assert "effort" in ROADMAP_PARKED_ITEMS.description  # #10047
 
     document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
     assert f"| `{ROADMAP_PARKED_ITEMS.name}` | Gauge | `1` |" in document
@@ -1058,6 +1059,7 @@ def test_the_stalled_items_description_names_the_parked_item() -> None:
 
     assert declared["devops_cli_roadmap_stalled_items"] is ROADMAP_STALLED_ITEMS
     assert "parked" in ROADMAP_STALLED_ITEMS.description
+    assert "effort" in ROADMAP_STALLED_ITEMS.description  # #10047
 
     document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
     row = (
