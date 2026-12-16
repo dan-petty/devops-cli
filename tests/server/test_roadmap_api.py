@@ -16,6 +16,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from devops_cli.config.settings import Settings
+from devops_cli.roadmap.run_record import RunRecord
 from devops_cli.server.roadmap_reader import (
     ClaimSummary,
     HealthSnapshot,
@@ -174,6 +175,14 @@ class FakeValkeyReader:
         self._check()
         return list(self.budgets)
 
+    def list_runs(self, repo: str | None, item: int | None, since: float | None) -> list[RunRecord]:
+        self._check()
+        return []
+
+    def get_run(self, repo: str, run_id: str) -> RunRecord | None:
+        self._check()
+        return None
+
 
 def _settings(tokens: dict[str, str] | None = None) -> Settings:
     return Settings(
@@ -309,6 +318,8 @@ def test_openapi_schema_has_read_routes_only_and_matches_snapshot_and_docs_404()
         "/api/v1/roadmap/repos/{owner}/{name}/items/{number}",
         "/api/v1/roadmap/claims",
         "/api/v1/roadmap/budgets",
+        "/api/v1/roadmap/runs",
+        "/api/v1/roadmap/runs/{run_id}",
     }
     assert paths == expected_paths
     assert SNAPSHOT_PATH.is_file(), f"Missing OpenAPI snapshot at {SNAPSHOT_PATH}"

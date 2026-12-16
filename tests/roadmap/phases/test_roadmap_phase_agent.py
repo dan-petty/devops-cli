@@ -224,6 +224,36 @@ def test_the_run_stops_when_the_repair_rounds_are_spent(
         2,
     )
     assert "hook says no" in report.log
+    assert report.limit == "repair_rounds"
+
+
+@pytest.mark.parametrize(
+    ("setting", "script"),
+    [
+        ("max_requests", ModelScript(tool_call("read_file", path="a"), say("Done."))),
+        (
+            "max_tool_calls",
+            ModelScript(
+                tool_calls(("read_file", {"path": "a"}), ("read_file", {"path": "b"})),
+                say("Done."),
+            ),
+        ),
+    ],
+)
+def test_a_run_names_the_usage_limit_that_stopped_it(
+    repo: Path,
+    process_fake: ProcessFake,
+    config: Callable[..., Path],
+    setting: str,
+    script: ModelScript,
+) -> None:
+    """The record of the run of a Job holds the name of the limit (#4589)."""
+    config({"roadmap": {"implement": {setting: 1}}})
+    Hooks(process_fake)
+
+    report = _run(script, repo)
+
+    assert (report.failure, report.limit) == (FailureClass.LIMIT_REACHED, setting)
 
 
 def test_the_agent_allows_six_hook_repair_rounds(
@@ -902,6 +932,7 @@ def test_run_agent_past_ends_skips_hook_install_and_model_with_timeout(
     )
 
     assert (report.failure, hooks.calls, script.seen) == (FailureClass.TIMEOUT, [], [])
+    assert report.limit == "deadline"
 
 
 def test_run_agent_hook_install_timeout_by_ends_returns_timeout(

@@ -164,7 +164,9 @@ class ToolStats(BaseModel):
 class AgentReport(BaseModel):
     """How a run ended. `reason` is empty when the branch holds committed work that passes the
     hooks. Else it says why not, with the class of the failure, and for a failed hook the name of
-    the check and the end of its output. `added` says that the run added a commit."""
+    the check and the end of its output. `added` says that the run added a commit. `limit` is the
+    setting of `roadmap.implement` that stopped the run, `deadline` for a run whose time ran
+    out, or empty (#4589)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -176,6 +178,7 @@ class AgentReport(BaseModel):
     last_message: str = ""
     warnings: tuple[str, ...] = ()
     repair_rounds: int = 0
+    limit: str = ""
     spend: AgentSpend = AgentSpend()
     tools: ToolStats = ToolStats()
 
@@ -188,6 +191,7 @@ class _Turn:
     reason: str = ""
     failure: FailureClass | None = None
     last_message: str = ""
+    limit: str = ""
 
 
 @dataclass(frozen=True)
@@ -424,9 +428,12 @@ class _Conversation:
                 self.history = list(result.all_messages())
                 ended = _Turn(last_message=mask_secrets(result.output))
             except RunTimedOut as exc:
-                ended = _Turn(bounded_text(exc.message), FailureClass.TIMEOUT)
+                ended = _Turn(bounded_text(exc.message), FailureClass.TIMEOUT, limit="deadline")
             except UsageLimitExceeded as exc:
-                ended = _Turn(bounded_text(exc.message), FailureClass.LIMIT_REACHED)
+                # The run sets 2 limits, and the requests show which of them stopped it.
+                under = self.usage.requests < (self.limits.request_limit or 0)
+                limit = "max_tool_calls" if under else "max_requests"
+                ended = _Turn(bounded_text(exc.message), FailureClass.LIMIT_REACHED, limit=limit)
             except UnexpectedModelBehavior as exc:
                 reason = f"{type(exc).__name__}: {bounded_text(exc.message)}"
                 ended = _Turn(reason, classify_failure(FailureEvidence(text=reason)))
@@ -544,7 +551,8 @@ def _checked(
         added = git(request.checkout, "rev-parse", "HEAD", operation=_OPERATION) != start
         report = AgentReport(added=added, last_message=turn.last_message, repair_rounds=used)
         if turn.reason:
-            return report.model_copy(update={"reason": turn.reason, "failure": turn.failure})
+            update = {"reason": turn.reason, "failure": turn.failure, "limit": turn.limit}
+            return report.model_copy(update=update)
         span = f"{request.base}..HEAD"
         if git(request.checkout, "rev-list", "--count", span, operation=_OPERATION) == "0":
             update = {"reason": texts.agent_no_commit, "failure": FailureClass.NO_CHANGE_IN_FIX}
@@ -553,7 +561,8 @@ def _checked(
             text = MESSAGES.roadmap.agent_command_timeout.format(
                 command=f"{BIN_PRE_COMMIT} run", seconds=0
             )
-            return report.model_copy(update={"reason": text, "failure": FailureClass.TIMEOUT})
+            update = {"reason": text, "failure": FailureClass.TIMEOUT, "limit": "deadline"}
+            return report.model_copy(update=update)
         failed = _hooks_failure(request.checkout, env, config, request.base, ends=request.ends)
         if failed is None:
             return report
@@ -562,6 +571,7 @@ def _checked(
                 update={
                     "reason": failed.output,
                     "failure": FailureClass.TIMEOUT,
+                    "limit": "deadline",
                     "check": failed.check,
                     "log": failed.output,
                 }
@@ -569,6 +579,7 @@ def _checked(
         if used == rounds:
             return report.model_copy(
                 update={
+                    "limit": "repair_rounds",
                     "reason": texts.agent_hooks_failed.format(check=failed.check, rounds=rounds),
                     "failure": classify_failure(
                         FailureEvidence(check=failed.check, log=failed.output)
@@ -602,7 +613,9 @@ def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
             text = texts.agent_command_timeout.format(
                 command=f"{BIN_PRE_COMMIT} install --install-hooks", seconds=0
             )
-            return AgentReport(reason=text, failure=FailureClass.TIMEOUT, warnings=warnings)
+            return AgentReport(
+                reason=text, failure=FailureClass.TIMEOUT, limit="deadline", warnings=warnings
+            )
         if (
             request.install_hooks
             and (request.checkout / CONST_PRE_COMMIT_CONFIG_FILENAME).is_file()
@@ -614,14 +627,11 @@ def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
                 request.checkout, env, "install", "--install-hooks", limit=limit
             )
             if status != 0:
-                failure = (
-                    FailureClass.TIMEOUT
-                    if status == _TIMED_OUT and capped_by_ends
-                    else FailureClass.CI_INFRA
-                )
+                late = status == _TIMED_OUT and capped_by_ends
                 return AgentReport(
                     reason=texts.agent_hooks_install_failed.format(output=output),
-                    failure=failure,
+                    failure=FailureClass.TIMEOUT if late else FailureClass.CI_INFRA,
+                    limit="deadline" if late else "",
                     warnings=warnings,
                 )
         log = _ToolLog()

@@ -1,0 +1,298 @@
+"""The record of each Service Job run in `valkey-roadmap` (#4589): the launch seam writes the
+start, and the reconcile step of the Service writes the end.
+
+The Jobs are on the fake cluster, and the store is the in-memory Valkey."""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from fakeredis import FakeServer, FakeValkey
+
+from devops_cli.github.repo_ref import RepoRef, ServiceRow
+from devops_cli.k8s.cluster_job_api import ClusterJobs
+from devops_cli.roadmap.implement.implement_size import runner_size
+from devops_cli.roadmap.job_launcher import RunnerUnit, launch
+from devops_cli.roadmap.run import NO_MODEL_ROWS
+from devops_cli.roadmap.run_record import reconcile_runs
+from devops_cli.valkey.cache import ValkeyCacheTier, install_roadmap_state_tier
+from tests.support.fakes.cluster_jobs import CRONJOBS, JOBS, runner_cronjob_manifest
+from tests.support.fakes.kubernetes import FakeCluster, client, pod, status
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+
+REPO = "owner/name"
+RECORD = "roadmap:v1:run:owner/name:8f3c"
+# Each index and the member of run 8f3c in it: `runs:all` also names the repository, so that a read
+# of all repositories finds the record.
+MEMBERS = {
+    "roadmap:v1:runs:owner/name": "8f3c",
+    "roadmap:v1:runs:owner/name:item-42": "8f3c",
+    "roadmap:v1:runs:all": "owner/name:8f3c",
+}
+INDEXES = tuple(MEMBERS)
+TTL = 2_592_000
+JOB = "devops-cli-fix-checks-42"
+ENDED = "2026-12-16T12:00:00+00:00"
+COUNTS = {
+    "requests": 12,
+    "input_tokens": 3400,
+    "output_tokens": 560,
+    "tool_calls": 7,
+    "stop_reason": "repaired",
+    "limit": "",
+}
+
+
+@pytest.fixture
+def jobs(cluster: FakeCluster) -> FakeCluster:
+    """The fake cluster with CronJob devops-cli-runner; each created Job gets the next uid."""
+    cluster.custom_objects.objects[CRONJOBS] = [runner_cronjob_manifest()]
+    cluster.custom_objects.next_uids = ["8f3c", "9a1d"]
+    return cluster
+
+
+@pytest.fixture
+def store(roadmap_state_valkey: ValkeyCacheTier, valkey_server: FakeServer) -> FakeValkey:
+    """The `valkey-roadmap` of the run records, as a second client reads it."""
+    return FakeValkey(server=valkey_server, decode_responses=True)
+
+
+def _launch(name: str = JOB, item: int | None = 42) -> str:
+    unit = RunnerUnit(
+        row=ServiceRow.FIX_CHECKS,
+        repo=RepoRef(REPO),
+        item=item,
+        args=("roadmap", "fix-checks"),
+        size=runner_size(ServiceRow.FIX_CHECKS),
+        name=name,
+        deadline=3600,
+    )
+    return launch(ClusterJobs(), unit)
+
+
+def _job(cluster: FakeCluster, name: str = JOB) -> dict[str, Any]:
+    return next(j for j in cluster.custom_objects.objects[JOBS] if j["metadata"]["name"] == name)
+
+
+def _finish(cluster: FakeCluster, condition: str, message: str | None) -> None:
+    """End the Job with `condition`, with one pod whose container ended with `message`."""
+    _job(cluster)["status"] = {
+        "conditions": [{"type": condition, "status": "True", "lastTransitionTime": ENDED}]
+    }
+    ended = client.V1ContainerState(
+        terminated=client.V1ContainerStateTerminated(exit_code=0, message=message)
+    )
+    cluster.core.answers["list_namespaced_pod"] = [
+        pod(f"{JOB}-x", "devops", containers=("publish",), statuses=[status("publish", ended)])
+    ]
+
+
+def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING and record.name == "devops_cli.roadmap.run_record"
+    ]
+
+
+def test_launch_writes_the_start_record_and_its_three_indexes(
+    jobs: FakeCluster, store: FakeValkey
+) -> None:
+    before = datetime.now(UTC)
+
+    _launch()
+
+    record = store.hgetall(RECORD)
+    started = datetime.fromisoformat(record.pop("started_at"))
+    assert before <= started <= datetime.now(UTC)
+    assert record == {
+        "run_id": "8f3c",
+        "repo": REPO,
+        "job": JOB,
+        "row": "fix-checks",
+        "item": "42",
+        "deadline_seconds": "3600",
+    }
+    assert [store.zscore(index, member) for index, member in MEMBERS.items()] == [
+        started.timestamp()
+    ] * 3
+    assert [store.ttl(key) for key in (RECORD, *INDEXES)] == [TTL] * 4
+
+
+def test_a_write_removes_the_index_members_older_than_30_days(
+    jobs: FakeCluster, store: FakeValkey
+) -> None:
+    old = (datetime.now(UTC) - timedelta(days=31)).timestamp()
+    for index in INDEXES:
+        store.zadd(index, {"gone-long-ago": old})
+
+    _launch()
+
+    assert [store.zrange(index, 0, -1) for index in INDEXES] == [[m] for m in MEMBERS.values()]
+
+
+def test_reconcile_writes_the_end_and_the_counts_of_a_finished_job(
+    jobs: FakeCluster, store: FakeValkey
+) -> None:
+    _launch()
+    start = store.hgetall(RECORD)
+    _finish(jobs, "Complete", json.dumps(COUNTS))
+
+    reconcile_runs(ClusterJobs(), REPO)
+
+    assert store.hgetall(RECORD) == {
+        **start,
+        "ended_at": ENDED,
+        "state": "succeeded",
+        "requests": "12",
+        "input_tokens": "3400",
+        "output_tokens": "560",
+        "tool_calls": "7",
+        "stop_reason": "repaired",
+        "limit": "",
+    }
+    assert [store.ttl(key) for key in (RECORD, *INDEXES)] == [TTL] * 4
+
+
+def test_the_recover_row_of_the_service_writes_the_end(
+    jobs: FakeCluster, store: FakeValkey
+) -> None:
+    """The reconcile step is a part of the poll of the Service."""
+    _launch()
+    _finish(jobs, "Complete", None)
+    (row,) = [row for row in NO_MODEL_ROWS if row.name == "recover"]
+
+    row.runner(InMemoryRoadmapStore(repo=REPO), repo=REPO)
+
+    assert store.hget(RECORD, "ended_at") == ENDED
+
+
+def test_a_failed_job_with_no_termination_message_has_a_state_and_no_counts(
+    jobs: FakeCluster, store: FakeValkey
+) -> None:
+    _launch()
+    start = store.hgetall(RECORD)
+    _finish(jobs, "Failed", None)
+
+    reconcile_runs(ClusterJobs(), REPO)
+
+    assert store.hgetall(RECORD) == {**start, "ended_at": ENDED, "state": "failed"}
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Traceback: a line of the log",
+        json.dumps({**COUNTS, "answer": "text of a tool answer"}),
+        json.dumps({**COUNTS, "stop_reason": "the text of a prompt"}),
+    ],
+)
+def test_a_termination_message_with_text_gives_no_counts_and_one_warning(
+    jobs: FakeCluster, store: FakeValkey, caplog: pytest.LogCaptureFixture, message: str
+) -> None:
+    _launch()
+    start = store.hgetall(RECORD)
+    _finish(jobs, "Complete", message)
+
+    reconcile_runs(ClusterJobs(), REPO)
+
+    assert store.hgetall(RECORD) == {**start, "ended_at": ENDED, "state": "succeeded"}
+    assert len(_warnings(caplog)) == 1
+
+
+def test_reconcile_marks_a_record_whose_job_is_absent_as_gone(
+    jobs: FakeCluster, store: FakeValkey
+) -> None:
+    _launch()
+    start = store.hgetall(RECORD)
+    jobs.custom_objects.objects[JOBS] = []
+
+    reconcile_runs(ClusterJobs(), REPO)
+
+    assert store.hgetall(RECORD) == {**start, "gone": "true"}
+    assert [store.ttl(key) for key in (RECORD, *INDEXES)] == [TTL] * 4
+
+
+def test_reconcile_leaves_the_record_of_a_running_job(jobs: FakeCluster, store: FakeValkey) -> None:
+    _launch()
+    start = store.hgetall(RECORD)
+
+    reconcile_runs(ClusterJobs(), REPO)
+
+    assert store.hgetall(RECORD) == start
+
+
+def test_reconcile_writes_no_record_for_a_job_without_the_service_labels(
+    jobs: FakeCluster, store: FakeValkey
+) -> None:
+    _launch()
+    jobs.custom_objects.objects[JOBS].append(
+        {
+            "metadata": {"name": "other", "namespace": "devops", "uid": "7777", "labels": {}},
+            "status": {"conditions": [{"type": "Complete", "status": "True"}]},
+        }
+    )
+    _finish(jobs, "Complete", None)
+
+    reconcile_runs(ClusterJobs(), REPO)
+
+    assert sorted(store.keys("roadmap:v1:run:*")) == [RECORD]
+
+
+def test_the_reconcile_step_makes_no_job_request_with_no_open_record(
+    jobs: FakeCluster, store: FakeValkey
+) -> None:
+    reconcile_runs(ClusterJobs(), REPO)
+
+    assert jobs.custom_objects.calls == []
+
+
+def test_a_failed_write_of_the_start_record_does_not_fail_the_job(
+    jobs: FakeCluster,
+    store: FakeValkey,
+    valkey_server: FakeServer,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    valkey_server.connected = False
+
+    name = _launch()
+
+    assert (name, _job(jobs)["metadata"]["uid"]) == (JOB, "8f3c")
+    assert len(_warnings(caplog)) == 1
+
+
+def test_a_failed_write_of_the_end_record_does_not_fail_the_step(
+    jobs: FakeCluster,
+    store: FakeValkey,
+    valkey_server: FakeServer,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _launch()
+    _finish(jobs, "Complete", json.dumps(COUNTS))
+    listing = jobs.custom_objects.list_namespaced_custom_object
+
+    def list_then_lose_valkey(*args: Any, **kwargs: Any) -> Any:
+        valkey_server.connected = False
+        return listing(*args, **kwargs)
+
+    jobs.custom_objects.list_namespaced_custom_object = list_then_lose_valkey  # type: ignore[method-assign]
+
+    reconcile_runs(ClusterJobs(), REPO)
+
+    assert len(_warnings(caplog)) == 1
+
+
+def test_with_no_valkey_of_the_roadmap_there_is_no_record(
+    jobs: FakeCluster, valkey_server: FakeServer
+) -> None:
+    """A workstation: `roadmap.state.url` names no Valkey."""
+    install_roadmap_state_tier(None)
+
+    name = _launch()
+    reconcile_runs(ClusterJobs(), REPO)
+
+    assert (name, FakeValkey(server=valkey_server).keys("*")) == (JOB, [])

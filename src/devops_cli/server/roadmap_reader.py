@@ -8,6 +8,8 @@
 - `#4563` shared state keys: `roadmap:v1:sentinel`, `roadmap:v1:halt:<installation>`,
   `roadmap:v1:hold:graphql:<installation>`, `roadmap:v1:limits:*`, and
   `roadmap:v1:sched:<owner>/<name>`.
+- `#4589` run records: `roadmap:v1:run:<owner>/<name>:<uid>` and the `roadmap:v1:runs:*` indexes
+  (`roadmap.run_record`).
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from pydantic import BaseModel, Field
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import RepoRef, service_key
+from devops_cli.roadmap.run_record import RunRecord, read_run, read_runs
 from devops_cli.roadmap.shared_state import SENTINEL_KEY, WINDOW_KEY_PREFIX
 from devops_cli.roadmap.stores.item_read_model import item_key, open_items_key
 from devops_cli.valkey.cache import ValkeyCacheTier, roadmap_state_tier
@@ -122,6 +125,12 @@ class RoadmapReader(Protocol):
     def list_claims(self) -> list[ClaimSummary]: ...
 
     def list_budgets(self) -> list[InstallationBudget]: ...
+
+    def list_runs(
+        self, repo: str | None, item: int | None, since: float | None
+    ) -> list[RunRecord]: ...
+
+    def get_run(self, repo: str, run_id: str) -> RunRecord | None: ...
 
 
 def _decode(raw: Any) -> str:
@@ -347,6 +356,21 @@ class ValkeyReader:
         if not fields:
             return None
         return _parse_item_hash(ref.key, number, fields)
+
+    def list_runs(self, repo: str | None, item: int | None, since: float | None) -> list[RunRecord]:
+        tier = self._require_tier()
+        ref = RepoRef(repo) if repo else None
+        try:
+            return read_runs(tier.client, ref, item, since)
+        except (ValkeyError, ConnectionError, OSError) as exc:
+            raise ValkeyReadError(f"valkey-roadmap read failed: {exc}") from exc
+
+    def get_run(self, repo: str, run_id: str) -> RunRecord | None:
+        tier = self._require_tier()
+        try:
+            return read_run(tier.client, RepoRef(repo), run_id)
+        except (ValkeyError, ConnectionError, OSError) as exc:
+            raise ValkeyReadError(f"valkey-roadmap read failed: {exc}") from exc
 
     def list_claims(self) -> list[ClaimSummary]:
         claims: list[ClaimSummary] = []

@@ -107,6 +107,7 @@ from devops_cli.roadmap.phases.rebase import (
     rebase_or_abort,
     resolve_stop_with_model,
 )
+from devops_cli.roadmap.phases.run_counts import report_run_counts, tallied_run, write_run_counts
 from devops_cli.roadmap.steps.fix_checks import (
     FixChecksReport,
     FixRound,
@@ -390,14 +391,11 @@ def _outcome(report: AgentReport, *, rebased: bool) -> AgentOutcome:
     )
 
 
-def agent_phase(folders: RunFolders, repair: Repair, *, install_hooks: bool) -> None:
-    """`--phase agent`: the rebase and the run of the agent in the checkout, then the patch and the
-    outcome. A run folder whose `prepare` ended the round holds no inputs, and the phase writes
-    nothing."""
-    inputs_file = folders.work / CONST_ROADMAP_PHASE_INPUT_FILE
-    if not inputs_file.is_file():
-        return
-    inputs = AgentInput.model_validate_json(inputs_file.read_text(encoding="utf-8"))
+def _rebase_and_repair(
+    inputs: AgentInput, repair: Repair, *, install_hooks: bool
+) -> tuple[AgentOutcome, AgentReport]:
+    """The rebase and the run of the agent in the checkout: the outcome, and the report of the
+    agent, which is empty when the rebase stopped the round."""
     path = Path(inputs.checkout)
     default = default_branch(path, operation=_OPERATION)
     resolver: ConflictResolver | None = None
@@ -425,29 +423,47 @@ def agent_phase(folders: RunFolders, repair: Repair, *, install_hooks: bool) -> 
             if rebased.conflict
             else FailureClass.CI_INFRA.value,
         )
-    else:
-        report = repair.agent(
-            AgentRequest(
-                checkout=path,
-                base=f"origin/{default}",
-                default_ref=f"origin/{default}",
-                task=_task(inputs, default),
-                row=_TASK,
-                install_hooks=install_hooks,
-                item=inputs.item,
-                ends=inputs.ends,
-            )
+        return outcome, AgentReport()
+    report = repair.agent(
+        AgentRequest(
+            checkout=path,
+            base=f"origin/{default}",
+            default_ref=f"origin/{default}",
+            task=_task(inputs, default),
+            row=_TASK,
+            install_hooks=install_hooks,
+            item=inputs.item,
+            ends=inputs.ends,
         )
-        outcome = _outcome(report, rebased=bool(inputs.onto))
+    )
+    return _outcome(report, rebased=bool(inputs.onto)), report
+
+
+def agent_phase(folders: RunFolders, repair: Repair, *, install_hooks: bool) -> None:
+    """`--phase agent`: the rebase and the run of the agent in the checkout, then the patch, the
+    outcome and the counts of the run (#4589). A run folder whose `prepare` ended the round holds
+    no inputs, and the phase writes nothing."""
+    inputs_file = folders.work / CONST_ROADMAP_PHASE_INPUT_FILE
+    if not inputs_file.is_file():
+        return
+    inputs = AgentInput.model_validate_json(inputs_file.read_text(encoding="utf-8"))
+    with tallied_run() as tally:
+        outcome, report = _rebase_and_repair(inputs, repair, install_hooks=install_hooks)
     out = folders.make_out()
     patch = out / CONST_ROADMAP_PHASE_PATCH_FILE
     if outcome.kind is OutcomeKind.DONE:
         # The patch from `onto` holds the whole branch; from the judged head, the fix alone.
-        write_patch(path, inputs.onto or inputs.base, patch, head="HEAD")
+        write_patch(Path(inputs.checkout), inputs.onto or inputs.base, patch, head="HEAD")
     else:
         patch.write_bytes(b"")
     write_json(out / CONST_ROADMAP_PHASE_OUTCOME_FILE, outcome)
     write_json(out / CONST_ROADMAP_PHASE_SUMMARY_FILE, AgentSummary())
+    counts = tally.counts(
+        stop_reason=outcome.failure or outcome.result,
+        tool_calls=report.tools.calls,
+        limit=report.limit,
+    )
+    write_run_counts(out, counts)
 
 
 # ── publish ──
@@ -697,7 +713,9 @@ def publish_phase(
     """`--phase publish` on the pull request `pull` of `repo`: the state file, read as data, must
     name that pull request. A round that `prepare` ended gives no report here, as `prepare`
     printed it; a judgment with no write refuses a state that says so while a repair or a ready
-    mark is due. A round with an outcome goes to `publish_round`."""
+    mark is due. A round with an outcome goes to `publish_round`. The counts of the agent phase
+    become the termination message of the container (#4589)."""
+    report_run_counts(folders)
     with token_permissions_scope(publish_token_permissions(workflows=False)):
         from devops_cli.core.process import acts_as_github_app
         from devops_cli.roadmap.shared_state import install_shared_windows

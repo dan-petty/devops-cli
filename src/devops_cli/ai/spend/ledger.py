@@ -1110,6 +1110,7 @@ def track_request_spend(
             "cache_write_tokens": cache_write_tokens,
             "cost_usd": cost,
             "cached": cached,
+            "request_count": max(request_count, 1),
             "call_path": resolved_call_path,
             "request_type": request_type,
             "duration_seconds": duration_seconds,

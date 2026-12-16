@@ -76,6 +76,17 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
         "open",
         2,
     ),
+    "router_writes_a_run_record_that_agent_cannot_read": (
+        5,
+        True,
+        1,
+        1,
+        0,
+        ["acl-probe"],
+        ["acl-probe"],
+        3,
+        "NoPermissionError",
+    ),
 }
 
 
@@ -219,6 +230,15 @@ def test_router_writes_item_read_model_and_renames_set() -> None:
     """router holds `~roadmap:v1:item:*`, `~roadmap:v1:items:*`, and `+rename` after `-@dangerous` (#4582)."""
     assert _replay(_scenario("router_writes_item_read_model_and_renames_set")) == (
         EXPECTED["router_writes_item_read_model_and_renames_set"],
+        [],
+        0,
+    )
+
+
+def test_router_writes_a_run_record_that_agent_cannot_read() -> None:
+    """router holds `~roadmap:v1:run:*` and `~roadmap:v1:runs:*` (#4589)."""
+    assert _replay(_scenario("router_writes_a_run_record_that_agent_cannot_read")) == (
+        EXPECTED["router_writes_a_run_record_that_agent_cannot_read"],
         [],
         0,
     )

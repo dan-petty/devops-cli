@@ -8,7 +8,7 @@ import hmac
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Final
 from urllib.parse import urlencode
 
@@ -17,6 +17,7 @@ from opentelemetry import trace
 from pydantic import BaseModel, Field
 
 from devops_cli.github.repo_ref import RepoRef
+from devops_cli.roadmap.run_record import RunRecord
 from devops_cli.server.roadmap_reader import (
     ClaimSummary,
     HealthSnapshot,
@@ -88,6 +89,31 @@ class BudgetsResponse(BaseModel):
     budgets: list[InstallationBudget]
 
 
+class RunView(RunRecord):
+    """A run record with its Grafana Explore links: `tempo` and `loki`, none when `grafana.url`
+    is not set."""
+
+    links: dict[str, str] = Field(default_factory=dict)
+
+
+class RunsResponse(BaseModel):
+    """Paginated envelope returned by `GET /api/v1/roadmap/runs`."""
+
+    as_of: str
+    links: dict[str, str] = Field(default_factory=dict)
+    runs: list[RunView]
+    cursor: str | None = None
+    limit: int = _DEFAULT_LIMIT
+
+
+class RunResponse(BaseModel):
+    """Envelope returned by `GET /api/v1/roadmap/runs/{run_id}`."""
+
+    as_of: str
+    links: dict[str, str] = Field(default_factory=dict)
+    run: RunView
+
+
 def _encode_cursor(key: Any) -> str:
     raw = json.dumps({"k": key}, separators=(",", ":")).encode("utf-8")
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
@@ -121,14 +147,18 @@ def _paginate[T](
 
 
 def _page_links(
-    base_path: str, *, cursor: str | None, next_cursor: str | None, limit: int
+    base_path: str,
+    *,
+    cursor: str | None,
+    next_cursor: str | None,
+    limit: int,
+    filters: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
-    self_params: dict[str, Any] = {"limit": limit}
-    if cursor is not None:
-        self_params["cursor"] = cursor
+    params: dict[str, Any] = {**(filters or {}), "limit": limit}
+    self_params = params if cursor is None else {**params, "cursor": cursor}
     links = {"self": f"{base_path}?{urlencode(self_params)}"}
     if next_cursor is not None:
-        links["next"] = f"{base_path}?{urlencode({'limit': limit, 'cursor': next_cursor})}"
+        links["next"] = f"{base_path}?{urlencode({**params, 'cursor': next_cursor})}"
     return links
 
 
@@ -155,11 +185,15 @@ def _verify_bearer_token(presented: str, tokens: Mapping[str, str]) -> str:
     return matched_name
 
 
-def _parse_repo_ref(owner: str, name: str) -> RepoRef:
+def _parse_repo(text: str) -> RepoRef:
     try:
-        return RepoRef(f"{owner}/{name}")
+        return RepoRef(text)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"Invalid repository reference: {exc}") from exc
+
+
+def _parse_repo_ref(owner: str, name: str) -> RepoRef:
+    return _parse_repo(f"{owner}/{name}")
 
 
 def _as_of(clock: Callable[[], datetime]) -> str:
@@ -303,11 +337,139 @@ def _register_object_routes(
         )
 
 
+def _explore_url(
+    grafana_url: str, datasource: str, query: Mapping[str, str], window: Mapping[str, str]
+) -> str:
+    """The Grafana Explore URL that runs `query` on the datasource `datasource`, whose uid is its
+    type, in the time window `window` (epoch milliseconds)."""
+    source = {"type": datasource, "uid": datasource}
+    pane = {
+        "datasource": datasource,
+        "queries": [{"refId": "A", "datasource": source, **query}],
+        "range": dict(window),
+    }
+    params = {
+        "schemaVersion": 1,
+        "panes": json.dumps({"run": pane}, separators=(",", ":")),
+        "orgId": 1,
+    }
+    return f"{grafana_url.rstrip('/')}/explore?{urlencode(params)}"
+
+
+def _run_end(run: RunRecord, now: datetime) -> datetime:
+    """The end of the time window of a run: its end, `now` while it runs, or for a gone Job with no
+    end, its deadline."""
+    if run.ended_at is not None:
+        return datetime.fromisoformat(run.ended_at)
+    if run.gone and run.deadline_seconds is not None:
+        return datetime.fromisoformat(run.started_at) + timedelta(seconds=run.deadline_seconds)
+    return now
+
+
+def _run_view(run: RunRecord, grafana_url: str | None, now: datetime) -> RunView:
+    """`run` with the links to the trace and the log of its Job, which sends its telemetry as
+    `roadmap-<row>` with `service.instance.id` equal to the Job name."""
+    links: dict[str, str] = {}
+    if grafana_url:
+        window = {
+            "from": str(int(datetime.fromisoformat(run.started_at).timestamp() * 1000)),
+            "to": str(int(_run_end(run, now).timestamp() * 1000)),
+        }
+        trace_query = {
+            "queryType": "traceql",
+            "query": f'{{ resource.service.instance.id = "{run.job}" }}',
+        }
+        log_query = {
+            "queryType": "range",
+            "expr": f'{{service_name="roadmap-{run.row}"}} | service_instance_id="{run.job}"',
+        }
+        links = {
+            "tempo": _explore_url(grafana_url, "tempo", trace_query, window),
+            "loki": _explore_url(grafana_url, "loki", log_query, window),
+        }
+    return RunView(**run.model_dump(), links=links)
+
+
+def _newest_first(run: RunRecord) -> list[Any]:
+    """The sort and cursor key of a run."""
+    return [-datetime.fromisoformat(run.started_at).timestamp(), run.repo, run.run_id]
+
+
+def _register_run_routes(
+    router: APIRouter,
+    *,
+    resolve: Callable[[RoadmapReader], RoadmapReader],
+    clock: Callable[[], datetime],
+    grafana_url: str | None,
+) -> None:
+    @router.get("/runs", response_model=RunsResponse)
+    def get_runs(
+        reader: Annotated[RoadmapReader, Depends(_request_reader)],
+        repo: Annotated[str | None, Query()] = None,
+        item: Annotated[int | None, Query(ge=1)] = None,
+        row: Annotated[str | None, Query()] = None,
+        since: Annotated[datetime | None, Query()] = None,
+        cursor: Annotated[str | None, Query()] = None,
+        limit: Annotated[int, Query(ge=1, le=_MAX_LIMIT)] = _DEFAULT_LIMIT,
+    ) -> RunsResponse:
+        key = None if repo is None else _parse_repo(repo).key
+        if since is not None and since.tzinfo is None:
+            since = since.replace(tzinfo=UTC)
+        floor = None if since is None else since.timestamp()
+        runs = _read_or_503(lambda: resolve(reader).list_runs(key, item, floor))
+        matching = [
+            run
+            for run in runs
+            if (item is None or run.item == item) and (row is None or run.row == row)
+        ]
+        page, next_cursor = _paginate(matching, key_fn=_newest_first, cursor=cursor, limit=limit)
+        given = {
+            "repo": key,
+            "item": None if item is None else str(item),
+            "row": row,
+            "since": None if since is None else since.isoformat(),
+        }
+        now = clock()
+        return RunsResponse(
+            as_of=_as_of(clock),
+            links=_page_links(
+                f"{_API_PREFIX}/runs",
+                cursor=cursor,
+                next_cursor=next_cursor,
+                limit=limit,
+                filters={name: value for name, value in given.items() if value is not None},
+            ),
+            runs=[_run_view(run, grafana_url, now) for run in page],
+            cursor=next_cursor,
+            limit=limit,
+        )
+
+    @router.get("/runs/{run_id}", response_model=RunResponse)
+    def get_run(
+        run_id: str,
+        repo: Annotated[str, Query()],
+        reader: Annotated[RoadmapReader, Depends(_request_reader)],
+    ) -> RunResponse:
+        ref = _parse_repo(repo)
+        run = _read_or_503(lambda: resolve(reader).get_run(ref.key, run_id))
+        if run is None:
+            raise HTTPException(status_code=404, detail=f"Run {run_id} of {ref.key} not found")
+        return RunResponse(
+            as_of=_as_of(clock),
+            links={
+                "self": f"{_API_PREFIX}/runs/{run_id}?{urlencode({'repo': ref.key})}",
+                "runs": f"{_API_PREFIX}/runs?{urlencode({'repo': ref.key})}",
+            },
+            run=_run_view(run, grafana_url, clock()),
+        )
+
+
 def create_roadmap_api_router(
     *,
     get_reader: Callable[[], RoadmapReader] | None = None,
     get_tokens: Callable[[], Mapping[str, str]],
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    grafana_url: str | None = None,
 ) -> APIRouter:
     """Construct the read-only `/api/v1/roadmap` FastAPI router."""
 
@@ -330,6 +492,7 @@ def create_roadmap_api_router(
     )
     _register_object_routes(router, resolve=resolve, clock=clock)
     _register_collection_routes(router, resolve=resolve, clock=clock)
+    _register_run_routes(router, resolve=resolve, clock=clock, grafana_url=grafana_url)
     return router
 
 
@@ -340,5 +503,8 @@ __all__ = [
     "ItemResponse",
     "ItemsResponse",
     "ReposResponse",
+    "RunResponse",
+    "RunView",
+    "RunsResponse",
     "create_roadmap_api_router",
 ]

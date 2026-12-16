@@ -24,8 +24,11 @@ from typing import Any
 import valkey
 from valkey.exceptions import ResponseError
 
+from devops_cli.config.constants import CONST_ROADMAP_RUN_RECORD_TTL_SECONDS
+from devops_cli.github.repo_ref import RepoRef, service_key
 from devops_cli.k8s.cluster_secrets import ROADMAP_STATE_VALKEY_ACL_TEMPLATE
 from devops_cli.roadmap.record_lock import record_lock_key
+from devops_cli.roadmap.run_record import read_runs
 from devops_cli.roadmap.shared_state import SENTINEL_KEY, SharedState
 from devops_cli.roadmap.stores.item_read_model import (
     ITEM_READ_MODEL_TTL_SECONDS,
@@ -59,6 +62,11 @@ RECORD_LOCK_TOKEN = "fixed-record-lock-token"
 READ_MODEL_ITEM_KEY = item_key("example/app", 4582)
 READ_MODEL_ITEMS_KEY = open_items_key("example/app")
 READ_MODEL_TEMP_KEY = temp_open_items_key("example/app", token="fixed")
+# The repository and the keys of one run record of the ACL recording (#4589).
+RUN_REPO = RepoRef("example/app")
+RUN_KEY = RUN_REPO.valkey_key("run", "acl-probe")
+RUN_INDEX_KEY = RUN_REPO.valkey_key("runs")
+RUN_ALL_KEY = service_key("runs", "all")
 # A script that reads its key, as the moving window scripts of `limits` do.
 SCRIPT = "return redis.call('LLEN', KEYS[1])"
 # How long a client waits for a reply of the server or of the replay.
@@ -295,6 +303,34 @@ def router_writes_item_read_model_and_renames_set(client: valkey.Valkey) -> tupl
     return wrote_hash, set_ttl, added, renamed, members, title_state, cleaned
 
 
+def router_writes_a_run_record_that_agent_cannot_read(
+    client: valkey.Valkey,
+) -> tuple[Any, ...]:
+    """router writes a run record with its indexes, reads it as the read API does and trims the
+    index, and agent reads none (#4589)."""
+    fields = {
+        "run_id": "acl-probe",
+        "repo": RUN_REPO.key,
+        "job": "acl-probe",
+        "row": "fix-checks",
+        "started_at": "2026-12-11T00:00:00+00:00",
+    }
+    wrote = client.hset(RUN_KEY, mapping=fields)
+    set_ttl = client.expire(RUN_KEY, CONST_ROADMAP_RUN_RECORD_TTL_SECONDS)
+    indexed = client.zadd(RUN_INDEX_KEY, {"acl-probe": FIXED_CLOCK})
+    listed = client.zadd(RUN_ALL_KEY, {f"{RUN_REPO.key}:acl-probe": FIXED_CLOCK})
+    trimmed = client.zremrangebyscore(
+        RUN_INDEX_KEY, "-inf", FIXED_CLOCK - CONST_ROADMAP_RUN_RECORD_TTL_SECONDS
+    )
+    product = _product(client)
+    found = [run.run_id for run in read_runs(product, RUN_REPO, None, None)]
+    of_all = [run.run_id for run in read_runs(product, None, None, None)]
+    cleaned = client.delete(RUN_KEY, RUN_INDEX_KEY, RUN_ALL_KEY)
+    _auth(client, "agent")
+    refused = _refusal(lambda: client.hgetall(RUN_KEY))
+    return wrote, set_ttl, indexed, listed, trimmed, found, of_all, cleaned, refused
+
+
 @dataclass(frozen=True)
 class AclScenario:
     """A scenario: its name, the user that it connects as, and its calls."""
@@ -331,5 +367,10 @@ ACL_SCENARIOS: tuple[AclScenario, ...] = (
         "router_writes_item_read_model_and_renames_set",
         "router",
         router_writes_item_read_model_and_renames_set,
+    ),
+    AclScenario(
+        "router_writes_a_run_record_that_agent_cannot_read",
+        "router",
+        router_writes_a_run_record_that_agent_cannot_read,
     ),
 )

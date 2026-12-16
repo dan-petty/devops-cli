@@ -605,11 +605,13 @@ class FakeCustomObjects(_FakeApi):
     replace of an object the fake does not hold raises 404, and a create of one it holds raises
     409. A create and a replace give the object a new `metadata.resourceVersion`, and a replace
     whose body names another `resourceVersion` than the stored one raises 409, as the API server
-    refuses a write from an old read.
+    refuses a write from an old read. A create gives the object the next `metadata.uid` of
+    `next_uids` while that list holds one.
     """
 
     def __init__(self, objects: dict[tuple[str, str, str], list[dict[str, Any]]] | None = None):
         super().__init__()
+        self.next_uids: list[str] = []
         self.objects: dict[tuple[str, str, str], list[dict[str, Any]]] = {
             key: [copy.deepcopy(obj) for obj in items] for key, items in (objects or {}).items()
         }
@@ -693,6 +695,8 @@ class FakeCustomObjects(_FakeApi):
                 copy.deepcopy(body),
                 {"metadata": {"namespace": namespace, "resourceVersion": self._next_version()}},
             )
+            if self.next_uids:
+                created["metadata"]["uid"] = self.next_uids.pop(0)
             self.objects.setdefault((group, version, plural), []).append(created)
             return copy.deepcopy(created)
         raise api_exception(409, "Conflict")
