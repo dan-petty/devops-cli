@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from operator import attrgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -28,11 +29,12 @@ from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.http.retry import service_error
 from devops_cli.models.prometheus import PrometheusQueryResult
-from devops_cli.prometheus.client import PrometheusClient
+from devops_cli.prometheus.client import PrometheusClient, PrometheusContentTypeError
 from devops_cli.prometheus.slo_render import DEFAULT_SLO_SPECS_DIR
 from devops_cli.prometheus.slo_specs import SLO_WINDOW_DAYS, SloSpec, load_slo_specs
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
+from devops_cli.roadmap.stores.visibility import Visibility, visibility_of
 from devops_cli.security.sanitizer import mask_private_hosts, mask_secrets
 
 if TYPE_CHECKING:
@@ -70,6 +72,9 @@ ALLOWED_ALERT_LABELS: Final[frozenset[str]] = frozenset(
 CI_JOB_TIME_ALERT_NAME: Final[str] = "CIJobTimeOverBudget"
 WATCHDOG_ALERT_NAME: Final[str] = "Watchdog"
 _SLOTH_PAGE_SEVERITY: Final[str] = "page"
+# A Sloth page alert needs this many failed events in `burn_rate_hours`: one failed event opens no
+# incident (the owner decision on #10320).
+_SLOTH_MIN_FAILED_EVENTS: Final[int] = 2
 _ALERTMANAGER_SERVICE: Final[str] = "Alertmanager"
 _ALERTMANAGER_URL_SETTING: Final[str] = "roadmap.incident.alertmanager_url"
 _INCIDENT_LABELS: Final[tuple[str, ...]] = (
@@ -582,34 +587,75 @@ def _sloth_page_alerts(
     ]
 
 
-def _read_slo_window_events(spec: SloSpec, prometheus_url: str) -> PrometheusQueryResult:
-    """The valid events of each series of `spec` in its SLO window, from its total query."""
-    query = spec.total_query.replace("{{.window}}", f"{SLO_WINDOW_DAYS}d")
-    with PrometheusClient(
-        prometheus_url,
-        EgressLevel.PRIVATE,
-        timeout=CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS,
-    ) as client:
-        return PrometheusQueryResult.from_instant_response(client.query(query))
+class _EventReads:
+    """The Prometheus reads of one run. Each query is sent one time, and a failed query raises the
+    same error for each alert that asks it, so a failed SLO costs one bounded read."""
+
+    def __init__(self, prometheus_url: str | None) -> None:
+        self._url = prometheus_url
+        self._held: dict[str, PrometheusQueryResult | DevOpsCLIError] = {}
+
+    def count(self, spec: SloSpec, template: str, window: str, labels: Mapping[str, Any]) -> float:
+        """The events that the query `template` of `spec` counts over `window` for the series with
+        the labels of `labels` that the total query of the spec groups by."""
+        query = template.replace("{{.window}}", window)
+        if query not in self._held:
+            try:
+                self._held[query] = self._read(query)
+            except DevOpsCLIError as exc:
+                self._held[query] = exc
+        held = self._held[query]
+        if isinstance(held, DevOpsCLIError):
+            raise held
+        return sum(
+            _parse_float(series.value) or 0.0
+            for series in held.series
+            if all(series.labels.get(key) == labels.get(key) for key in spec.grouping)
+        )
+
+    def _read(self, query: str) -> PrometheusQueryResult:
+        if not self._url:
+            raise ConfigurationError(
+                "Set prometheus.url: a Sloth page alert needs the event count of its SLO."
+            )
+        try:
+            with PrometheusClient(
+                self._url,
+                EgressLevel.PRIVATE,
+                timeout=CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS,
+            ) as client:
+                return PrometheusQueryResult.from_instant_response(client.query(query))
+        except PrometheusContentTypeError as exc:
+            raise ConfigurationError(f"prometheus.url: {exc}") from exc
+
+
+def _is_public_repository(session: GitHubSession, repo: str) -> bool:
+    """Whether GitHub says that `repo` is public. A failed read, and an answer that does not say,
+    count as not public."""
+
+    def _is_private() -> bool:
+        return bool((session.rest("GET", f"/repos/{repo}") or {}).get("private", True))
+
+    return visibility_of(repo, _is_private) is Visibility.PUBLIC
 
 
 def _sloth_page_signal(
     alert: Mapping[str, Any],
     spec: SloSpec,
-    counted: PrometheusQueryResult,
+    reads: _EventReads,
     triggers: RoadmapIncidentJobTriggersConfig,
     *,
     now: datetime,
+    is_public: Callable[[str], bool] | None,
 ) -> IncidentSignal | None:
-    """The trigger 1 signal of `alert`, or None when its series of `spec` holds fewer than
-    `min_events` events. The series is the one with the labels that the total query groups by."""
+    """The trigger 1 signal of `alert`, or None when its series holds fewer than `min_events`
+    events in the SLO window, or fewer than `_SLOTH_MIN_FAILED_EVENTS` failed events in
+    `burn_rate_hours`. A Sloth SLI that counts objects that still exist can hold one old failure in
+    each short window. `is_public` is None for a run that writes nothing: the signal then names no
+    repository."""
     labels: Mapping[str, Any] = alert["labels"]
-    events = sum(
-        _parse_float(series.value) or 0.0
-        for series in counted.series
-        if all(series.labels.get(key) == labels.get(key) for key in spec.grouping)
-    )
     slo = f"{spec.service}/{spec.name}"
+    events = reads.count(spec, spec.total_query, f"{SLO_WINDOW_DAYS}d", labels)
     if events < triggers.min_events:
         logger.info(
             "No incident for the page alert of SLO %s: %.0f events in %d days, under %d",
@@ -619,20 +665,39 @@ def _sloth_page_signal(
             triggers.min_events,
         )
         return None
+    window = f"{round(triggers.burn_rate_hours * 3600)}s"
+    # `increase` extrapolates, so one event can read as a little over 1.
+    failed = round(reads.count(spec, spec.error_query, window, labels))
+    if failed < _SLOTH_MIN_FAILED_EVENTS:
+        logger.info(
+            "No incident for the page alert of SLO %s: %d failed events in %s, under %d",
+            slo,
+            failed,
+            window,
+            _SLOTH_MIN_FAILED_EVENTS,
+        )
+        return None
+    source = ""
+    repo = str(labels.get("repo") or "")
+    if repo and is_public is not None:
+        named = f"repository `{repo}`" if is_public(repo) else "a repository that is not public"
+        source = f" of {named}"
     episode, episode_text = _alert_episode(alert)
+    if episode and source:
+        episode_text = f"The alert{source} started at {episode}."
     return IncidentSignal(
         incident_class="slo_burn",
         class_key=f"slo-burn:{slo}",
         title=sanitize_public_text(f"fix(monitoring): incident on SLO {slo}, trigger 1"),
         summary=sanitize_public_text(
-            f"SLO `{slo}` page alert active for {_alert_duration_minutes(alert, now):.0f} min, "
-            f"with {events:.0f} events in its {SLO_WINDOW_DAYS}-day window "
-            f"(>= {triggers.min_events})."
+            f"SLO `{slo}` page alert{source} active for "
+            f"{_alert_duration_minutes(alert, now):.0f} min, with {events:.0f} events in its "
+            f"{SLO_WINDOW_DAYS}-day window (>= {triggers.min_events})."
         ),
         details=f"Labels: {allowlisted_alert_labels(labels)}",
         occurred_at=str(alert.get("startsAt") or now.isoformat()),
         episode=episode,
-        episode_text=episode_text,
+        episode_text=sanitize_public_text(episode_text),
     )
 
 
@@ -644,38 +709,35 @@ def evaluate_sloth_page_triggers(
     now: datetime,
     prometheus_url: str | None,
     slo_dir: Path,
+    is_public: Callable[[str], bool] | None = None,
 ) -> tuple[list[IncidentSignal], DevOpsCLIError | None]:
     """Trigger 1 of the Sloth `page` alerts, with the low-sample guard of the SRE guideline
-    (#10320). A Sloth alert has no guard of its own, so the job counts the events of the SLO window
-    of each alert with the total query of its spec. The second value is the error of a read that
-    left an alert with no count: the caller reports the other signals and then raises it."""
+    (#10320). A Sloth alert has no guard of its own, so the job counts the events of each alert
+    with the queries of its spec. Each alert is judged on its own. The second value is the error of
+    an alert that could not be judged: the caller reports the other signals and then raises it."""
     pages = _sloth_page_alerts(alerts, silences, triggers, now=now)
     signals: list[IncidentSignal] = []
     failure: DevOpsCLIError | None = None
     if not pages:
         return signals, failure
     try:
-        if not prometheus_url:
-            raise ConfigurationError(
-                "Set prometheus.url: a Sloth page alert needs the event count of its SLO."
-            )
         specs = {spec.sloth_id: spec for spec in load_slo_specs(slo_dir)}
-        counts: dict[str, PrometheusQueryResult] = {}
-        for alert in pages:
-            sloth_id = str(alert["labels"].get("sloth_id") or "")
-            spec = specs.get(sloth_id)
-            if spec is None:
-                failure = ConfigurationError(
+    except DevOpsCLIError as exc:
+        return signals, exc
+    reads = _EventReads(prometheus_url)
+    for alert in pages:
+        sloth_id = str(alert["labels"].get("sloth_id") or "")
+        try:
+            if (spec := specs.get(sloth_id)) is None:
+                raise ConfigurationError(
                     f"{slo_dir} holds no Sloth spec of the page alert with sloth_id `{sloth_id}`."
                 )
-                continue
-            if sloth_id not in counts:
-                counts[sloth_id] = _read_slo_window_events(spec, prometheus_url)
-            signal = _sloth_page_signal(alert, spec, counts[sloth_id], triggers, now=now)
-            if signal is not None:
-                signals.append(signal)
-    except DevOpsCLIError as exc:
-        failure = exc
+            signal = _sloth_page_signal(alert, spec, reads, triggers, now=now, is_public=is_public)
+        except DevOpsCLIError as exc:
+            failure = exc
+            continue
+        if signal is not None:
+            signals.append(signal)
     return signals, failure
 
 
@@ -1004,6 +1066,7 @@ def run_incident_job(
             now=current_time,
             prometheus_url=prometheus_url,
             slo_dir=slo_dir or DEFAULT_SLO_SPECS_DIR,
+            is_public=partial(_is_public_repository, session) if config.mode == "on" else None,
         )
         signals.extend(page_signals)
     run_slo = include_global_triggers if include_slo_triggers is None else include_slo_triggers

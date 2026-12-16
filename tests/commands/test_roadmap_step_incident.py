@@ -509,13 +509,26 @@ slos:
         error_query: sum by (repo, row) (increase(runs_total{result="error"}[{{.window}}]))
         total_query: sum by (repo, row) (increase(runs_total[{{.window}}]))
 """
+_QUEUE_SPEC: Final = """\
+version: "prometheus/v1"
+service: roadmap-service
+slos:
+  - name: queue
+    objective: 99
+    description: An item of the queue that ends well.
+    sli:
+      events:
+        error_query: sum by (repo, row) (increase(queue_total{result="error"}[{{.window}}]))
+        total_query: sum by (repo, row) (increase(queue_total[{{.window}}]))
+"""
 _SLOTH_ISSUE_TITLE: Final = "fix(monitoring): incident on SLO roadmap-service/rounds, trigger 1"
 
 
 @pytest.fixture
 def slo_dir(tmp_path: Path) -> str:
-    """A folder with one Sloth spec that groups its events by `repo` and `row`."""
+    """A folder with two Sloth specs that group their events by `repo` and `row`."""
     (tmp_path / "roadmap-service-rounds.yaml").write_text(_SLO_SPEC, encoding="utf-8")
+    (tmp_path / "roadmap-service-queue.yaml").write_text(_QUEUE_SPEC, encoding="utf-8")
     return str(tmp_path)
 
 
@@ -530,12 +543,17 @@ def sloth_on(config: Callable[..., Any]) -> None:
 
 
 def _sloth_alert(
-    *, severity: str = "page", minutes: int = 90, slo: str = "rounds"
+    *,
+    severity: str = "page",
+    minutes: int = 90,
+    slo: str = "rounds",
+    repo: str = _REPO,
+    row: str = "onboard",
 ) -> dict[str, Any]:
     """An alert as Sloth renders it: `sloth_*` labels, and no `severity` label."""
     now = datetime.now(UTC)
     return {
-        "fingerprint": f"fp-sloth-{severity}-{slo}",
+        "fingerprint": f"fp-sloth-{severity}-{slo}-{row}",
         "startsAt": (now - timedelta(minutes=minutes)).isoformat(),
         "endsAt": (now + timedelta(hours=1)).isoformat(),
         "status": {"state": "active", "silencedBy": [], "inhibitedBy": []},
@@ -545,8 +563,8 @@ def _sloth_alert(
             "sloth_service": "roadmap-service",
             "sloth_slo": slo,
             "sloth_severity": severity,
-            "repo": _REPO,
-            "row": "onboard",
+            "repo": repo,
+            "row": row,
         },
         "annotations": {},
     }
@@ -557,21 +575,35 @@ def _serve_slo(
     alerts: list[dict[str, Any]],
     *,
     events: float = 0.0,
+    failed: float = 5,
     status: int = 200,
+    refused_metric: str = "",
+    private: bool = False,
 ) -> None:
-    """Alertmanager and GitHub as `_serve` gives them, and a Prometheus where the row of the alert
-    holds `events` events and another row holds 500."""
+    """Alertmanager and GitHub as `_serve` gives them, with the visibility of the repository of
+    the first alert. Prometheus gives the row of that alert `events` events and `failed` failed
+    events, and another row 500 of each. It answers `status`, and 400 to a query of
+    `refused_metric`."""
     _serve(web, alerts)
     github_and_alertmanager = web.servers.pop()
-    result = [
-        {"metric": {"repo": _REPO, "row": row}, "value": [time.time(), str(value)]}
-        for row, value in (("onboard", events), ("stage", 500))
-    ]
-    answer = {"status": "success", "data": {"resultType": "vector", "result": result}}
+    repo = alerts[0]["labels"].get("repo", _REPO)
+
+    def _vector(value: float) -> dict[str, Any]:
+        result = [
+            {"metric": {"repo": repo, "row": row}, "value": [time.time(), str(count)]}
+            for row, count in (("onboard", value), ("stage", 500))
+        ]
+        return {"status": "success", "data": {"resultType": "vector", "result": result}}
 
     def _route(req: httpx2.Request) -> httpx2.Response | None:
-        if str(req.url).split("?", 1)[0] == f"{_PROM_URL}/api/v1/query":
-            return github_json(answer, status=status)
+        url = str(req.url).split("?", 1)[0]
+        if url == f"{_PROM_URL}/api/v1/query":
+            query = req.url.params["query"]
+            refused = bool(refused_metric) and refused_metric in query
+            value = failed if 'result="error"' in query else events
+            return github_json(_vector(value), status=400 if refused else status)
+        if (req.method, url) == ("GET", f"{_GH_API}/repos/{repo}"):
+            return github_json({"full_name": repo, "private": private}, status=200)
         return github_and_alertmanager(req)
 
     web.serve(_route)
@@ -592,7 +624,10 @@ def test_step_files_one_incident_for_a_sloth_page_alert_with_enough_events(
     result = cli("roadmap", "step", "incident", "--confirm", "--slo-dir", slo_dir)
 
     assert result.exit_code == 0, result.output
-    assert _prometheus_queries(web) == ["sum by (repo, row) (increase(runs_total[28d]))"]
+    assert _prometheus_queries(web) == [
+        "sum by (repo, row) (increase(runs_total[28d]))",
+        'sum by (repo, row) (increase(runs_total{result="error"}[3600s]))',
+    ]
     posts = [req.json for req in web.recorded if req.method == "POST"]
     assert [post["title"] for post in posts] == [_SLOTH_ISSUE_TITLE]
     assert "20 events" in posts[0]["body"]
@@ -655,6 +690,58 @@ def test_step_files_the_other_signals_and_fails_when_it_cannot_count_the_events(
     assert "Traceback" not in result.output
     titles = [req.json["title"] for req in web.recorded if req.method == "POST"]
     assert titles == ["fix(k8s): incident on alert ValkeyRoadmapSentinelMissing"]
+
+
+@pytest.mark.usefixtures("sloth_on")
+def test_step_files_the_sloth_alerts_that_it_can_count_after_a_failed_count(
+    cli: Cli, web: WebFake, slo_dir: str
+) -> None:
+    """A refused count of one SLO leaves its alerts unfiled, and each later alert is still judged.
+    The step reads the refused count one time for its two alerts (#10320)."""
+    alerts = [_sloth_alert(), _sloth_alert(row="stage"), _sloth_alert(slo="queue")]
+    _serve_slo(web, alerts, events=500, refused_metric="runs_total")
+
+    result = cli("roadmap", "step", "incident", "--confirm", "--slo-dir", slo_dir)
+
+    assert result.exit_code == 1
+    assert "Prometheus" in result.output
+    titles = [req.json["title"] for req in web.recorded if req.method == "POST"]
+    assert titles == ["fix(monitoring): incident on SLO roadmap-service/queue, trigger 1"]
+    assert len([query for query in _prometheus_queries(web) if "runs_total" in query]) == 1
+
+
+@pytest.mark.parametrize("failed", [1, 1.04], ids=["one", "one-as-increase-extrapolates-it"])
+@pytest.mark.usefixtures("sloth_on")
+def test_step_files_nothing_when_one_event_failed_in_the_last_hour(
+    cli: Cli, web: WebFake, slo_dir: str, failed: float
+) -> None:
+    """One failed event in `burn_rate_hours` files nothing, also when the SLO window holds many
+    events: one slow Job that still exists gives a ratio of 1 for as long as it exists
+    (#10320)."""
+    _serve_slo(web, [_sloth_alert()], events=500, failed=failed)
+
+    result = cli("roadmap", "step", "incident", "--confirm", "--slo-dir", slo_dir)
+
+    assert result.exit_code == 0, result.output
+    assert _issue_posts(web) == []
+
+
+@pytest.mark.parametrize(
+    ("private", "named"), [(False, True), (True, False)], ids=["public", "private"]
+)
+@pytest.mark.usefixtures("sloth_on")
+def test_step_names_only_a_public_repository_of_a_sloth_alert(
+    cli: Cli, web: WebFake, slo_dir: str, private: bool, named: bool
+) -> None:
+    """The incident names the repository of the failed series when GitHub says that it is public.
+    The issue is public text, so a private repository keeps its name out (#10320)."""
+    _serve_slo(web, [_sloth_alert(repo=_SECOND_REPO)], events=500, private=private)
+
+    result = cli("roadmap", "step", "incident", "--confirm", "--slo-dir", slo_dir)
+
+    assert result.exit_code == 0, result.output
+    (body,) = [req.json["body"] for req in web.recorded if req.method == "POST"]
+    assert (_SECOND_REPO in body, "a repository that is not public" in body) == (named, not named)
 
 
 def test_step_fails_for_a_sloth_page_alert_without_a_prometheus_url(

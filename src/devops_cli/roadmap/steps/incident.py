@@ -7,8 +7,9 @@ issue of each signal in the first repository of `service.repos` (`run_incident_j
 evaluates no repository trigger and no SLO-budget trigger: the Service row `incident` keeps them.
 
 A Sloth `page` alert files an incident only when the events of its SLO window reach `min_events`
-(#10320). The step counts them with the total query of the spec in `--slo-dir`, which it sends to
-`prometheus.url`, and it reads Prometheus only while such an alert fires.
+and two or more events failed in `burn_rate_hours` (#10320). The step counts them with the queries
+of the spec in `--slo-dir`, which it sends to `prometheus.url`, and it reads Prometheus only while
+such an alert fires.
 
 The step reads no key of `valkey-roadmap` and installs no shared request window: a missing
 sentinel, a store that is down or a Service that crash-loops cannot stop it. The GitHub session
@@ -190,6 +191,14 @@ def _planned_reads(
                 condition=signal,
             )
         )
+    reads.append(
+        planned_session_read(
+            "/repos/<repo of the alert>",
+            "whether the repository of a Sloth page alert is public",
+            condition="`--confirm` in mode `on`, and a page alert with a `repo` label files",
+            repeat="for each repository",
+        )
+    )
     reads.append(
         planned_session_read(
             "/search/issues?q=devops-incident-class",
