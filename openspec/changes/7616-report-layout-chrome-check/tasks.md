@@ -2,11 +2,11 @@
 
 ## 1. Behavior: shared Chrome fixture
 
-- [ ] 1.1 Add `tests/design/test_chrome_fixture.py` with three tests of `launch_chrome`: it starts the channel `chrome`, it skips where Playwright finds no Chrome, and it does not skip for another launch error. The tests fail first, because `tests/support/chrome.py` does not exist.
+- [x] 1.1 Add `tests/design/test_chrome_fixture.py` with three tests of `launch_chrome`: it starts the channel `chrome`, it skips where Playwright finds no Chrome, and it does not skip for another launch error. The tests fail first, because `tests/support/chrome.py` does not exist.
   - Verification: `$ uv run pytest -n 0 -q tests/design/test_chrome_fixture.py`
-- [ ] 1.2 Add `tests/support/chrome.py` (`launch_chrome` and the fixture `chrome_page`). Use `chrome_page` in `test_review_page_browser.py` and `test_hosted.py` in place of their own `sync_playwright` launch.
+- [x] 1.2 Add `tests/support/chrome.py` (`launch_chrome` and the fixture `chrome_page`). Use `chrome_page` in `test_review_page_browser.py` and `test_hosted.py` in place of their own `sync_playwright` launch.
   - Verification: `$ uv run pytest -n 0 -q -m browser -rs tests/design/test_hosted.py tests/roadmap/project_review/test_review_page_browser.py`
-- [ ] 1.3 Check that no browser test module starts Playwright itself.
+- [x] 1.3 Check that no browser test module starts Playwright itself.
   - Verification: `$ ! git grep -n sync_playwright -- tests/design/test_hosted.py tests/design/test_report_layout.py tests/roadmap/project_review/test_review_page_browser.py`
 
 ## 2. Behavior: shared sample report
