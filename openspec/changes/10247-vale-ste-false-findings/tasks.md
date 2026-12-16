@@ -11,7 +11,7 @@ Changes: `.vale/styles/STE/SentenceLength.test.yml`, `.vale/styles/STE/SentenceL
   first reports 28 words, and the second reports 29.
   - Verification: `$ vale test .vale/styles/STE/SentenceLength.test.yml` prints 9 failed cases and 1
     passed case on the base rules: the 2 cases of this group and the 7 cases of group 2.
-- [ ] 1.2 Change the token at `.vale/styles/STE/SentenceLength.yml:6` to `'\b\w+(?:-\w+)*\b'`.
+- [x] 1.2 Change the token of `.vale/styles/STE/SentenceLength.yml` to `'\b\w+(?:-\w+)*\b'`.
   - Verification: `$ vale --output=line --filter='.Name=="STE.SentenceLength"' docs/VISION.md`
     prints no line for `docs/VISION.md:11`.
 
@@ -28,7 +28,7 @@ Changes: `.vale/styles/STE/SentenceLength.test.yml`, `.vale.ini`.
   case of the bold phrase passes on the base rules and after the change.
   - Verification: `$ vale test .vale/styles/STE/SentenceLength.test.yml` prints the 7 failed cases
     of the headings on the base rules, among the 9 failed cases of the file.
-- [ ] 2.2 Add `TokenIgnores` to the `[*.md]` section of `.vale.ini`, with the pattern of Decision 2
+- [x] 2.2 Add `TokenIgnores` to the `[*.md]` section of `.vale.ini`, with the pattern of Decision 2
   of `design.md`.
   - Verification: `$ vale --output=line --filter='.Name=="STE.SentenceLength"' docs/VISION.md`
     prints no line for `docs/VISION.md:17`.
@@ -44,7 +44,7 @@ Changes: `.vale/styles/STE/PassiveVoice.test.yml`, `.vale/styles/STE/PassiveVoic
   on the base rules, and the 2 controls pass on the base rules and after the change.
   - Verification: `$ vale test .vale/styles/STE/PassiveVoice.test.yml` prints 2 failed cases and 2
     passed cases on the base rules.
-- [ ] 3.2 Add the `exceptions` list `Staged`, `Planned` and `Blocked` to
+- [x] 3.2 Add the `exceptions` list `Staged`, `Planned` and `Blocked` to
   `.vale/styles/STE/PassiveVoice.yml`.
   - Verification: `$ vale --output=line --filter='.Name=="STE.PassiveVoice"' docs/ROADMAP_WORKFLOW.md`
     prints no line for `docs/ROADMAP_WORKFLOW.md:308`.

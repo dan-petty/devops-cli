@@ -6,15 +6,15 @@ The `style` family of the docs-audit step gives false findings (#10247). Two age
 sample of 20 of its 2,500 findings. Three are false, so the precision is 85.0%, and the gate of
 #5161 is 90%. The false findings come from three defects in the Vale style `STE`:
 
-1. `STE.SentenceLength` counts `token-intensive` as 2 words. The token at
-   `.vale/styles/STE/SentenceLength.yml:6` is `\b\w+\b`, and `\w` stops at a hyphen. The sentence
+1. `STE.SentenceLength` counts `token-intensive` as 2 words. The token of
+   `.vale/styles/STE/SentenceLength.yml` was `\b\w+\b`, and `\w` stops at a hyphen. The sentence
    at `docs/VISION.md:11` has 25 words with each compound as one word, and Vale reports 28.
 2. Vale joins a bold run-in heading to the sentence that follows it. The line
    `**Pre-1.0 Alpha Velocity & Post-1.0 SemVer Change Management**: Until at least release ...` at
    `docs/VISION.md:17` has no sentence end between the colon and the next word, so the heading counts
    as part of the sentence. Vale reports 26 words, and the sentence has 17.
 3. `STE.PassiveVoice` reports "must be Staged" at `docs/ROADMAP_WORKFLOW.md:308`. The token of
-   `.vale/styles/STE/PassiveVoice.yml:6` matches "be" and a word that ends in `ed`. `Staged`,
+   `.vale/styles/STE/PassiveVoice.yml` matches "be" and a word that ends in `ed`. `Staged`,
    `Planned` and `Blocked` are Item states that `CONTEXT.md` defines (`:51`, `:121` and `:125`), not
    passive verbs.
 
