@@ -34,11 +34,11 @@ The release SHALL build the `mcp-server` target one time and push it by digest, 
 - **THEN** `Build` ran first, then `Verify`, then `Attest & Tag`, and `docker buildx imagetools inspect ghcr.io/dan-petty/devops-cli/mcp-server:latest` gives the digest that `Build` pushed
 
 ### Requirement: The release gate equals the pull request gate
-The smoke test of the release job SHALL equal that of job `mcp-server-image` in `ci.yml`, and both jobs SHALL scan the image with `.github/actions/image-scan` under the category `trivy-image-mcp-server`.
+The smoke test of the release job SHALL equal that of job `Runner Image` in `image.yml` (sharing `smoke.Dockerfile` and `.github/scripts/image-smoke.sh`), and both jobs SHALL scan the image with Trivy under the category `trivy-image-mcp-server`.
 
 #### Scenario: Same smoke test and scan
-- **WHEN** A developer compares the two jobs and runs `git grep -c 'category: trivy-image-mcp-server' .github/workflows/ci.yml .github/workflows/publish.yml`.
-- **THEN** The smoke test scripts are equal, and the command prints a count of 1 for each file.
+- **WHEN** A developer compares the `Runner Image` job of `.github/workflows/image.yml` with the `Verify` job of `.github/workflows/release-image.yml`.
+- **THEN** Both run `.github/scripts/image-smoke.sh`, the release through `.github/actions/image-smoke`, and upload SARIF under `trivy-image-mcp-server`.
 
 ### Requirement: Each image of this repository in k8s has a publish job
 Each value of the keys `image` and `imageName` under `k8s/` that starts with `ghcr.io/dan-petty/devops-cli/` SHALL name an image that a job of `publish.yml` attests.

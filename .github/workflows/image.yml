@@ -1,0 +1,78 @@
+name: Image
+
+# Builds, smoke-tests, and scans the service, runner, and mcp-server images on pull requests
+# that change an image input, via the reusable image workflow of dan-petty/github-workflows (#7330).
+# A scan fails on a CRITICAL finding only, as .github/actions/image-scan does (#10308).
+on:
+  pull_request:
+    branches: [main]
+    # .github/workflows/image.yml owns this allow-list; .github/workflows/image-scan-pr.yml mirrors
+    # it and the pre-commit hook `image-scan-paths` checks that both lists match.
+    paths:
+      - Dockerfile
+      - smoke.Dockerfile
+      - docker-bake.hcl
+      - .python-version
+      - .dockerignore
+      - .trivyignore.yaml
+      - .gitleaks.toml
+      - python/copier.txt
+      - .github/actions/image-scan/**
+      - .github/actions/image-smoke/**
+      - src/**
+      - pyproject.toml
+      - uv.lock
+      - package.json
+      - package-lock.json
+      - README.md
+      - .github/scripts/image-smoke.sh
+      - .github/workflows/image.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  service-image:
+    name: Service Image
+    if: >-
+      !(startsWith(github.head_ref, 'release-please--')
+      && github.event.pull_request.head.repo.full_name == github.repository)
+    uses: dan-petty/github-workflows/.github/workflows/image.yml@658207514dc9a299242c710df651b101c15c2961 # v0.22.3
+    permissions:
+      contents: read
+      security-events: write
+    with:
+      bake-file: docker-bake.hcl
+      targets: service
+      smoke-dockerfile: smoke.Dockerfile
+      smoke-command: .github/scripts/image-smoke.sh
+      gate-severity: CRITICAL
+      timeout-minutes: 12
+      build-timeout-minutes: 12
+      scan-timeout-minutes: 4
+
+  runner-image:
+    name: Runner Image
+    if: >-
+      !(startsWith(github.head_ref, 'release-please--')
+      && github.event.pull_request.head.repo.full_name == github.repository)
+    uses: dan-petty/github-workflows/.github/workflows/image.yml@658207514dc9a299242c710df651b101c15c2961 # v0.22.3
+    permissions:
+      contents: read
+      security-events: write
+    with:
+      bake-file: docker-bake.hcl
+      targets: |
+        runner
+        mcp-server
+      smoke-dockerfile: smoke.Dockerfile
+      smoke-command: .github/scripts/image-smoke.sh
+      report-only-targets: runner
+      gate-severity: CRITICAL
+      timeout-minutes: 18
+      build-timeout-minutes: 12
+      scan-timeout-minutes: 4

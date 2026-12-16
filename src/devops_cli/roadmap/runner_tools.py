@@ -19,7 +19,7 @@ checkout. uv picks an interpreter of the devtools image from the `.python-versio
 `requires-python` of a checkout. The image forbids a Python download, so a command stops when no
 interpreter of the image fits.
 
-The smoke test of the runner image in `ci.yml` and `release-image.yml` runs
+The smoke test of the runner image in `image.yml` and `release-image.yml` runs
 `python -m devops_cli.roadmap.runner_tools` on the built image, which checks the tools of the
 image. A test in `tests/roadmap/test_roadmap_runner_tools.py` fails when a program that a
 `make` target, a hook of `.pre-commit-config.yaml`, a live-marked test or a required job of

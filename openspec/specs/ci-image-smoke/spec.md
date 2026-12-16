@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Shared composite smoke action (`.github/actions/image-smoke/action.yml`) used by both pull-request CI checks and release verification to run `smoke.Dockerfile` stages, container checks, and image size bounds consistently for `service`, `runner`, and `mcp-server`.
+The smoke checks of the `service`, `runner` and `mcp-server` images: the `smoke.Dockerfile` stages, and the container checks and image size bounds of `.github/scripts/image-smoke.sh`. Pull request checks and release verification run the same stages and the same script.
 
 ## Requirements
 
@@ -21,14 +21,14 @@ The `verify` job of `.github/workflows/release-image.yml` MUST call `.github/act
 - **THEN** the command exits 0 and reports no finding for `.github/workflows/release-image.yml`
 
 ### Requirement: CI callers
-The `service-image` and `mcp-server-image` jobs of `.github/workflows/ci.yml` MUST call `.github/actions/image-smoke` in place of their smoke stage and smoke test steps.
+The `service-image` and `runner-image` jobs of `.github/workflows/image.yml` MUST pass `smoke.Dockerfile` and `.github/scripts/image-smoke.sh` to the reusable image workflow, sharing the same smoke script that `.github/actions/image-smoke` runs.
 
 #### Scenario: The CI workflow passes actionlint and zizmor
 - **WHEN** `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files` runs on the branch
-- **THEN** the command exits 0 and reports no finding for `.github/workflows/ci.yml`
+- **THEN** the command exits 0 and reports no finding for `.github/workflows/image.yml`
 
 ### Requirement: Workflow documents
-`docs/CLUSTER.md` and `RELEASE_CYCLE.md` SHALL name `.github/actions/image-smoke` as the one smoke definition that CI and the release run.
+`docs/CLUSTER.md` and `RELEASE_CYCLE.md` SHALL name the one smoke definition that CI and the release run: `smoke.Dockerfile` with `.github/scripts/image-smoke.sh`, which `.github/actions/image-smoke` runs for the release.
 
 #### Scenario: The documents pass their check
 - **WHEN** `uv run pre-commit run docs-check --hook-stage manual --all-files` runs on the branch
