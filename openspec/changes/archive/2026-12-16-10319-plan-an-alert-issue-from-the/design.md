@@ -2,7 +2,7 @@
 
 ## Context
 
-`origin/main` has no alert read in `prepare`: `git grep -n "Cause:" origin/main -- src/devops_cli/roadmap/stage/` prints nothing. Pull request #10331, the open pull request of #10318, adds the alert facts and the cause check on its branch: `AlertFacts` with `name`, `filed` and `changes` at `src/devops_cli/roadmap/stage/stage_plan_checks.py:89`, `alert_name` at line 100, `alert_facts` at line 108 and `cause_findings` at line 273. Its `stage_agent_task_alert` message at `src/devops_cli/lang/en/messages.py:4178` says "This Job reads no live alert, so do not state that the alert fires or is quiet." The branch adds the requirement "The task of an alert issue names the merged changes of the alert" to `openspec/specs/roadmap-stage/phases/spec.md`, which includes that sentence. That requirement exists only after #10331 merges and archives; a MODIFIED of it in this change prints an archive-blocker INFO from `openspec validate` (the header is not found in `openspec/specs/`). This change names #10318 (PR #10331) as a blocker and archives after it, and leaves the task message of #10318 as it is; the firing state is added to the stage input under an ADDED requirement.
+Pull request #10331 (#10318) added the alert facts, the alert task and the cause check of the stage job. It left the firing state out, because the stage pod had no path to Alertmanager. This change adds the path and the read, and modifies the requirement of the alert task.
 
 The code this change builds on:
 
@@ -19,7 +19,7 @@ Goals:
 
 - The stage input of an alert issue holds the firing state and the merged commits that name the alert.
 - An unreadable firing state ends as `ci_infra` with no agent input and no agent.
-- A quiet alert with a merged commit since filing closes the issue as completed with no agent input and no plan.
+- A quiet alert with a merged `fix` commit since filing closes the issue as completed with no agent input and no plan.
 - The network policy admits TCP 9093 to Alertmanager for the stage pods, and a post-release agent probe proves the path.
 - The Cause check test uses the #10283, #10274 and #10056 alert fixtures with the plan of #10293.
 
@@ -32,31 +32,35 @@ Non-Goals:
 
 ## Decisions
 
-### Read the firing state in `_alert_of` with `fetch_alertmanager_state`
+### Read the firing state in `_alert_of` with `fetch_alertmanager_alerts`
 
-`_alert_of` in `src/devops_cli/roadmap/stage/stage_job_phases.py` (line 335 on the branch of #10331) calls `alert_facts`, then reads Alertmanager at `load_settings().roadmap.incident.alertmanager_url` with `fetch_alertmanager_state` and the 60 s constant `CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS` (`src/devops_cli/config/constants.py:4813`). The read unpacks `(alerts, _)`; the firing state is `True` when an alert value in `alerts` has `labels["alertname"]` equal to the alert name and `False` otherwise. The query already filters `active=true`, `silenced=false` and `inhibited=false` (`src/devops_cli/roadmap/incident.py:363-365`), so a silenced, inhibited or resolved alert reads `False`.
+`_alert_of` calls `alert_firing` with `load_settings().roadmap.incident.alertmanager_url`. It reads `GET /api/v2/alerts` with no filter through `fetch_alertmanager_alerts` of `src/devops_cli/roadmap/incident.py` and the 60 s constant `CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS`. The firing state is `True` when an alert has `labels["alertname"]` equal to the alert name. With no filter, Alertmanager lists silenced and inhibited alerts too. They fire: a silence hides the signal and leaves the cause, and a close on a silence repeats the defect of the issue. `fetch_alertmanager_state`, which the incident job uses, calls the same function with `silenced=false` and `inhibited=false`.
 
-The read is in `prepare` and not in `stage_task`: `stage_task` is a pure function of the agent inputs, and the agent phase has no App token to read Alertmanager. One source of truth in `StageAgentInput.alert.firing`.
+An alert that is not in the list is quiet only when the list holds `Watchdog`, the alert that fires at all times. An empty list, as after a restart of Alertmanager or while Prometheus sends nothing, ends as `ci_infra`. So does a reply that is not JSON.
 
-When the URL is unset, `prepare` raises `ConfigurationError` naming `roadmap.incident.alertmanager_url` before the call, because `fetch_alertmanager_state` calls `.rstrip` on the URL and would raise `AttributeError` outside `DevOpsCLIError` (`src/devops_cli/roadmap/incident.py:360`). `ConfigurationError` is a `DevOpsCLIError` (`src/devops_cli/exceptions/config.py:10`), so the run ends in the same `ci_infra` path as `ServiceRequestError`.
+The read is in `prepare` and not in `stage_task`: `stage_task` is a pure function of the agent inputs.
+
+When the URL is unset, `alert_firing` raises `ConfigurationError` naming `roadmap.incident.alertmanager_url` before the call. `ConfigurationError` is a `DevOpsCLIError`, so the run ends in the same `ci_infra` path as `ServiceRequestError`.
 
 ### Holds the firing state in `AlertFacts`
 
-`AlertFacts` at `src/devops_cli/roadmap/stage/stage_plan_checks.py:89` gains `firing: bool`. The stage input at `work/input.json` then holds the firing state next to the name, filing time and merged commits. The task text of #10318 keeps its sentence that the job reads no live alert, which belongs to the requirement #10318 adds; this change does not modify that requirement (see Context) and adds the firing state as a new ADDED requirement. The stage input is the record of the live read, and the quiet close uses it in `prepare`.
+`AlertFacts` at `src/devops_cli/roadmap/stage/stage_plan_checks.py:89` gains `firing: bool`. The stage input at `work/input.json` then holds the firing state next to the name, filing time and merged commits, and the quiet close uses it in `prepare`. #10318 (pull request #10331) is merged, so this change modifies its requirement: the task says that Alertmanager reported the alert as firing or as not firing, and no longer says that the job reads no live alert.
 
 ### Close a quiet alert with a merged fix in `prepare`
 
-`_decide` in `stage_job_phases.py` returns a new `PlanResult` named `QuietAlert` when `alert is not None and alert.firing is False and alert.changes` is non-empty. `QuietAlert` in `stage.py` carries the target, alert name, filing time and merged commits as plain fields. `_Prepare.run` settles it with `writer.settle`, and returns before writing `input.json` or starting the agent. `StageWriter._settle` handles `QuietAlert` by calling `store.close(item.number, CloseReason.COMPLETED, comment=...)` with a masked comment that names the alert, says it is not firing, and lists the merged commits since filing. The comment uses `CONST_ROADMAP_STAGE_COMMENT_MARKER` like the premise comment, and `mask_secrets` like the plan findings. `StageApplied.closed` and `StagePlan.closed` hold the result; `_with_result` puts it in the plan; `stage_results` maps it to `StageResult.SKIPPED`; `render_stage_plan` lists it.
+`_alert_of` in `stage_job_phases.py` returns a new `PlanResult` named `QuietAlert` when the alert does not fire and `merged_fixes` finds a commit of the Conventional Commit type `fix` (`CONST_DEFECT_TITLE_PATTERN`) among the merged changes. The job also closes no issue that a person reopened (`state_reason` `reopened`), and no issue whose body does not start with the heading of the incident job, because such a body quotes an incident. A plan commit such as `docs(spec): plan #10284 warning alert KubePodNotReady` names an alert and fixes nothing. `QuietAlert` in `stage.py` carries the target, alert name and merged fixes as plain fields. `_Prepare.run` settles it with `writer.settle`, and returns before writing `input.json` or starting the agent. `StageWriter._settle` handles `QuietAlert` by calling `store.close(item.number, CloseReason.COMPLETED, comment=...)` with a masked comment that names the alert, says it is not firing, and lists the merged commits since filing. The comment uses `CONST_ROADMAP_STAGE_COMMENT_MARKER` like the premise comment, and `mask_secrets` like the plan findings. `StageApplied.closed` and `StagePlan.closed` hold the result; `_with_result` puts it in the plan; `stage_results` maps it to `StageResult.SKIPPED`; `render_stage_plan` lists it.
 
 Rationale: `prepare` already holds both facts, and the settle path writes no agent input and starts no agent.
 
-The firing read happens before the quiet close test, so an unreachable Alertmanager never closes an issue. The read of the merged commits happens before the quiet close test too, so a quiet alert with no merged commit still goes to the agent with `firing: false` in the input.
+The firing read happens before the quiet close test, so an unreachable Alertmanager never closes an issue. A quiet alert with no merged fix still goes to the agent with `firing: false` in the input. The incident job dedupes against open issues only, so it files a new issue when a closed alert fires again.
 
 ### Add the egress policy in `k8s/devops/networkpolicy.yaml`
 
 Add a NetworkPolicy document `roadmap-stage-alertmanager-egress` in `k8s/devops/networkpolicy.yaml`, beside the per-component policies already in that file. Its `podSelector` matches `app.kubernetes.io/component: roadmap-stage`, `policyTypes` is `[Egress]`, and one egress rule goes to namespace `monitoring` with podSelector `app.kubernetes.io/name: alertmanager` on TCP 9093, in the shape of `roadmap-incident-egress` (`k8s/devops/networkpolicy-roadmap-incident.yaml:21-30`). NetworkPolicies are additive, so the pod keeps the egress of `devops-default-perimeter-egress`. The comment of `k8s/devops/workflowtemplate-stage.yaml` at lines 25-31 that says no egress policy selects the component roadmap-stage is updated, and `docs/CLUSTER.md` names the path.
 
-The ingress policy in homelab admits only the `roadmap-incident` pod label, so this policy is inert until dan-petty/homelab#1575 changes it. Release this change after homelab#1575 lands; until then every alert issue ends `ci_infra` and waits for its retry.
+dan-petty/homelab#1575 adds the ingress rule for the stage pod label and merges before this change. Either rule alone admits nothing.
+
+The 3 phases of the stage Job are containers of one pod, and a NetworkPolicy selects no single container. So the `agent` container, which runs model commands, also reaches the Alertmanager API, which takes writes (silences, alerts) with no credential. `SECURITY.md` records this exposure, and the merge of this change accepts it. `project-review` already has the same path.
 
 ### Extend the Cause check test with the three fixtures
 
@@ -69,7 +73,8 @@ The egress rule and the homelab ingress policy can only be checked live. The tas
 ## Rejected alternatives
 
 - **Plan without the live firing state, or read Prometheus instead of Alertmanager.** `src/devops_cli/roadmap/incident.py:355-366` is the project's Alertmanager read and filters `active=true`, `silenced=false` and `inhibited=false`; Prometheus holds raw series, not the alert firing state. Planning from the issue text alone is the actual behavior that the issue names.
-- **Query only `/api/v2/alerts` with a new helper.** `fetch_alertmanager_state` at `src/devops_cli/roadmap/incident.py:355` already maps a failed request to `ServiceRequestError` through `_read_alertmanager_json` at line 326 and sets the query at line 365; a second helper duplicates the error mapping for one fewer HTTP request.
+- **Call `fetch_alertmanager_state`.** Its query sets `silenced=false` and `inhibited=false`, so a silenced alert reads as quiet and a merged fix closes its issue. It also reads the silences, which the stage does not use. `fetch_alertmanager_alerts` shares its error mapping through `_read_alertmanager_json`.
+- **Read Prometheus, which holds the firing state without silences.** The live Prometheus runs with `--web.enable-lifecycle` and `--web.enable-remote-write-receiver`, so TCP 9090 gives the pod writes too.
 - **Put `firing` in a separate top-level field of `StageAgentInput`.** On the branch of #10331, `StageAgentInput` holds the alert in one `AlertFacts` field at `src/devops_cli/roadmap/stage/stage_job_phases.py:242`, and `stage_task` reads `inputs.alert.changes` at line 658; a second field splits the alert facts.
 - **Close a quiet alert with a merged fix in `publish`.** `StageWriter._settle` at `src/devops_cli/roadmap/stage/stage.py:2047` is the no-agent settle point used by `prepare`; `publish` runs after the agent outcome exists, so it would start an agent for an item that needs no plan.
 - **Return the item to New as a false premise.** `FalsePremise` at `src/devops_cli/roadmap/stage/stage.py:782` returns the item to New, the behavior #10318 builds, while the issue asks that a quiet alert with a merged fix closes the issue; `store.close` at `src/devops_cli/roadmap/stores/store.py:1839` closes with a reason and a comment.
@@ -77,27 +82,24 @@ The egress rule and the homelab ingress policy can only be checked live. The tas
 - **Put the stage policy in `networkpolicy-roadmap-incident.yaml`.** Its object selects `app.kubernetes.io/name: roadmap-incident` at `k8s/devops/networkpolicy-roadmap-incident.yaml:15-17`, so a stage pod rule cannot join that object.
 - **A single synthetic alert body for the Cause check test.** The issue names 3 fixtures: #10283, #10274 and #10056. The snapshot bodies of #10274 and #10056 stop at 1,500 characters and hold no incident marker, so the two fixtures take their header and `Labels:` line and reuse the markers of `ALERT_BODY`.
 - **Copy the full snapshot bodies for #10274 and #10056.** Both snapshot bodies stop at 1,500 characters before the incident marker, so `alert_name` at `src/devops_cli/roadmap/stage/stage_plan_checks.py:100` would return `None` and the cause check at line 273 would not treat the fixture as an alert issue.
-- **Modify the requirement that #10318 adds for the alert task.** `openspec validate 10319-plan-an-alert-issue-from-the --strict` prints `Archive would refuse this delta: roadmap-stage/phases MODIFIED failed for header "### Requirement: The task of an alert issue names the merged changes of the alert" - not found` while #10331 is unarchived. The change instead adds the requirement for the firing state and names #10318 as its blocker.
 
 ## Risks / Trade-offs
 
 - Every alert issue fails as `ci_infra` while the homelab ingress policy admits no stage pod label. That is a release-ordering risk; the migration plan holds the release until homelab#1575 lands.
-- `fetch_alertmanager_state` reads silences as well as alerts, so a failed silences read ends the run as `ci_infra` even though the firing state needed no silence. Accepted for reuse of the existing read.
-- A failing Alertmanager can delay `prepare` by up to two 60 s timeouts per alert issue. The retry class already waits after `ci_infra`.
-- A quiet alert that is silenced or inhibited reads as not firing. With a merged commit that names it, the issue closes even though a person silenced the alert. This follows the chosen query of Alertmanager.
-- If the issue has no filing time, `alert_facts` passes no `--since` and lists every commit of the branch that names the alert; the quiet close then accepts any such commit. This is the existing #10318 behavior and is not changed here.
+- The `agent` container can write to the Alertmanager API. `SECURITY.md` records it.
+- A failing Alertmanager can delay `prepare` by one 60 s timeout per alert issue. The retry class already waits after `ci_infra`.
+- A `fix` commit that names a general alert such as `KubePodPhaseFailed` for another workload closes a quiet issue of that alert. The incident job files a new issue when the alert fires again.
+- If the issue has no filing time, `alert_facts` passes no `--since` and lists every commit of the branch that names the alert; the quiet close then accepts any such `fix` commit.
 
 ## Migration Plan
 
 1. Merge #10331, the pull request of #10318, and let its change archive; then implement this change.
-2. Land dan-petty/homelab#1575, so the Alertmanager ingress in namespace `monitoring` admits the `app.kubernetes.io/component: roadmap-stage` pod label on TCP 9093.
-3. Release this change. The policy is live with the release; before the homelab ingress policy it returns a `ci_infra` failure for alert issues.
+2. Merge dan-petty/homelab#1575, so the Alertmanager ingress in namespace `monitoring` admits the `app.kubernetes.io/component: roadmap-stage` pod label on TCP 9093.
+3. Merge and release this change.
 4. An agent runs the post-release probe earliest the day after the release and latest 14 days after it, and posts one comment with `status=200`.
 
 Rollback: revert the commit. The stage stops reading Alertmanager, the egress policy is removed, and alert issues plan as #10318 leaves them. No data migration and no stored state change; the egress rule and the read ship in one release.
 
 ## Open Questions
 
-- Should a silenced alert that a merged commit names close the issue? The chosen query treats silenced and inhibited alerts as not firing. This plan closes on that reading; a person who wants silence to keep an issue open changes the query in `fetch_alertmanager_state` or the close condition later.
-- Does dan-petty/homelab#1575 exist and name the stage pod label? Its state is not in this repository and was not read here. The agent probe confirms the resulting path; if #1575 is absent or names another label, the operator raises that before the release.
-- Should the alert task message of #10318 say the firing state? This change leaves that message as #10318 writes it and holds the state in `work/input.json`, because the sentence belongs to the requirement #10318 adds, which is not in `openspec/specs/` yet. A later change can update the message once #10318 archives.
+None.

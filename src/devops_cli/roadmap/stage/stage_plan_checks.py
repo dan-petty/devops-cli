@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Final
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 from devops_cli.config.constants import (
+    CONST_DEFECT_TITLE_PATTERN,
     CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS,
     CONST_ROADMAP_STAGE_ALERT_MAX_CHANGES,
     CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS,
@@ -34,7 +35,11 @@ from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.git import GitHubNotFoundError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import git
-from devops_cli.roadmap.incident import fetch_alertmanager_state
+from devops_cli.roadmap.incident import (
+    INCIDENT_BODY_HEADING,
+    fetch_alertmanager_alerts,
+    require_watchdog,
+)
 from devops_cli.roadmap.markdown import commonmark_parser
 from devops_cli.roadmap.stage.stage_change import safe_text
 from devops_cli.roadmap.stage.stage_github_snapshot import referenced_issue_numbers
@@ -184,19 +189,24 @@ def alert_name(body: str) -> str | None:
 
 
 def alert_firing(alertmanager_url: str | None, name: str) -> bool:
-    """Whether Alertmanager reports an alert named `name` as firing (#10319): it lists the alert
-    as active, unsilenced and uninhibited. A failed request raises `ServiceRequestError`, and an
-    unset `alertmanager_url` raises `ConfigurationError` naming the setting."""
+    """Whether Alertmanager lists an alert named `name` (#10319). A silenced or inhibited alert
+    fires too: a silence hides the signal and leaves the cause. An alert that is not in the list is
+    quiet only when the list holds `Watchdog`. A failed request or a list without it raises
+    `ServiceRequestError`, and an unset `alertmanager_url` raises `ConfigurationError` naming the
+    setting."""
     if not alertmanager_url:
         raise ConfigurationError(
             f"Set {_ALERTMANAGER_URL_SETTING}: the stage job reads the firing state of an alert "
             "issue from Alertmanager.",
             key=_ALERTMANAGER_URL_SETTING,
         )
-    alerts, _ = fetch_alertmanager_state(
+    alerts = fetch_alertmanager_alerts(
         alertmanager_url, timeout=CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS
     )
-    return any(_alertname_of(alert) == name for alert in alerts)
+    if any(_alertname_of(alert) == name for alert in alerts):
+        return True
+    require_watchdog(alerts)
+    return False
 
 
 def _alertname_of(alert: Mapping[str, Any]) -> str | None:
@@ -219,7 +229,7 @@ def alert_facts(
     firing: bool,
 ) -> AlertFacts:
     """The facts of alert `name` of item `number`: the filing time from GitHub, and each commit of
-    `sha` since then whose message names the alert. A squash commit takes the body of its pull
+    `sha` since then whose message names the alert, as a whole word. A squash commit takes the body of its pull
     request, so these are the merged pull requests that name it. `firing` is the live state of the
     alert at Alertmanager."""
     filed = client.get_issue(repo, number).created_at
@@ -229,13 +239,28 @@ def alert_facts(
         "log",
         sha,
         *since,
-        "--fixed-strings",
-        f"--grep={name}",
+        "--extended-regexp",
+        f"--grep=(^|[^A-Za-z0-9_]){name}([^A-Za-z0-9_]|$)",
         f"--max-count={CONST_ROADMAP_STAGE_ALERT_MAX_CHANGES}",
         "--format=%h %as %s",
         operation=_GIT_OPERATION,
     )
     return AlertFacts(name=name, filed=filed, changes=tuple(listed.splitlines()), firing=firing)
+
+
+def is_incident_body(body: str) -> bool:
+    """Whether `body` is the text that the incident job writes, and not a text that quotes it."""
+    return body.lstrip().startswith(INCIDENT_BODY_HEADING)
+
+
+def merged_fixes(changes: tuple[str, ...]) -> tuple[str, ...]:
+    """The changes of `AlertFacts.changes` whose subject has the Conventional Commit type `fix`.
+    A plan, a document or a test that names the alert fixes no cause."""
+    return tuple(
+        change
+        for change in changes
+        if re.match(CONST_DEFECT_TITLE_PATTERN, change.split(" ", 2)[-1])
+    )
 
 
 def _plan_texts(files: Mapping[str, str]) -> dict[str, str]:
@@ -492,6 +517,8 @@ __all__ = [
     "cause_findings",
     "citation_findings",
     "false_premise",
+    "is_incident_body",
+    "merged_fixes",
     "sample_findings",
     "verdict_findings",
 ]

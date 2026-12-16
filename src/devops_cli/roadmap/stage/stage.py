@@ -793,9 +793,9 @@ class FalsePremise:
 
 @dataclass(frozen=True)
 class QuietAlert:
-    """An alert issue whose alert is not firing and whose merged change names it (#10319). The job
+    """An alert issue whose alert is not firing and that a merged fix names (#10319). The job
     closes it as completed with a comment, and plans no change for it. `changes` are the merged
-    changes since the issue was filed that name the alert."""
+    fixes since the issue was filed that name the alert."""
 
     target: StageTarget
     alert: str
@@ -1813,7 +1813,7 @@ def _return_premise(store: RoadmapStore, premise: FalsePremise, *, repo: str = "
 
 
 def _close_quiet_alert(store: RoadmapStore, quiet: QuietAlert) -> None:
-    """Close the alert issue `quiet` as completed, with the merged changes that name the alert
+    """Close the alert issue `quiet` as completed, with the merged fixes that name the alert
     since the issue was filed (#10319). The job plans no change for it."""
     texts = MESSAGES.roadmap
     changes = "\n".join(f"- {safe_text(mask_secrets(change))}" for change in quiet.changes)
@@ -2075,8 +2075,8 @@ class StageWriter:
     ) -> None:
         """Write the result of one selected item: its rejection, if a person rejected its plan,
         then the branch and the draft pull request of a change, the return
-        for open blockers, the return for a false premise, the close of a quiet alert whose merged
-        change names it, or the record of a failure."""
+        for open blockers, the return for a false premise, the close of a quiet alert that a merged
+        fix names, or the record of a failure."""
         with self._recording((result,) if isinstance(result, StageFailure) else ()):
             try:
                 self._settle(target.item, result)

@@ -2,12 +2,15 @@
 
 ## 1. Behavior
 
-- [x] 1.1 Write failing tests in `tests/roadmap/stage/test_roadmap_stage_plan_checks.py` for the live alert state and the quiet close: the stage input of an alert issue holds `alert.firing` true and false and the merged commits that name the alert; a quiet alert with a merged commit closes the issue as completed with its comment, writes no agent input and starts no agent; an Alertmanager request failure and an unset `roadmap.incident.alertmanager_url` end as `ci_infra` with exit 75, no agent input and no agent. Set the Alertmanager fake for the existing alert tests, and add `ALERT_BODY_10274` and `ALERT_BODY_10056` in the same incident form as `ALERT_BODY` to the Cause check test with `PLAN_10283` (the plan of #10293) and the #10283 body.
+- [x] 1.1 Write failing tests in `tests/roadmap/stage/test_roadmap_stage_plan_checks.py` for the live alert state and the quiet close: the stage input of an alert issue holds `alert.firing` true and false and the merged commits that name the alert; a quiet alert with a merged `fix` commit closes the issue as completed with its comment, writes no agent input and starts no agent; an Alertmanager request failure and an unset `roadmap.incident.alertmanager_url` end as `ci_infra` with exit 75, no agent input and no agent. Set the Alertmanager fake for the existing alert tests, and add `ALERT_BODY_10274` and `ALERT_BODY_10056` in the same incident form as `ALERT_BODY` to the Cause check test with `PLAN_10283` (the plan of #10293) and the #10283 body.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_plan_checks.py`
 - [x] 1.2 Read the firing state in `prepare` and settle a quiet alert with a merged fix: add `firing` to `AlertFacts` and the Alertmanager read (with `ConfigurationError` for an unset URL) in `src/devops_cli/roadmap/stage/stage_plan_checks.py`; call the read from `_alert_of` and return `QuietAlert` in `src/devops_cli/roadmap/stage/stage_job_phases.py`; add `QuietAlert`, `StagePlan.closed`, `StageApplied.closed`, the `store.close(..., CloseReason.COMPLETED, comment=...)` settle, the plan rendering and the skipped result in `src/devops_cli/roadmap/stage/stage.py`; add the close comment messages in `src/devops_cli/lang/en/messages.py`; update the description of `roadmap.incident.alertmanager_url` in `src/devops_cli/config/settings.py`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/stage`
 - [x] 1.3 Regenerate the generated documents after the message and setting-description change.
   - Verification: `$ uv run devops docs generate`
+
+- [x] 1.4 Review fixes: a silenced or inhibited alert fires, only a merged `fix` commit that names the alert as a whole word closes the issue, the agent task says the firing state, and `SECURITY.md` records the path of the `agent` container to Alertmanager.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_plan_checks.py`
 
 ## 2. Manifests
 
@@ -32,7 +35,6 @@
 
 ## Workflow follow-up
 
-- This change waits for #10318 (pull request #10331) to merge and archive; it builds on the alert facts, the alert task and the Cause check that change adds.
-- The ingress policy of namespace `monitoring` in dan-petty/homelab that admits the `app.kubernetes.io/component: roadmap-stage` pod label to Alertmanager is dan-petty/homelab#1575, moved to new items. This change does not do that work and releases after it.
+- The ingress policy of namespace `monitoring` in dan-petty/homelab that admits the `app.kubernetes.io/component: roadmap-stage` pod label to Alertmanager is dan-petty/homelab#1575. It merges before this change.
 - Pending an agent: after the release and after dan-petty/homelab#1575 admits roadmap-stage pods to Alertmanager, with `roadmap.incident.alertmanager_url` set to the cluster Alertmanager base URL, run `uv run devops k8s probe --label app.kubernetes.io/name=devops-cli-job --label app.kubernetes.io/component=roadmap-stage --url "$(uv run devops config get roadmap.incident.alertmanager_url)/api/v2/alerts?active=true&silenced=false&inhibited=false"` earliest the day after the release and latest 14 days after the release, and post one comment with its output; the result is `status=200`.
 - Pending a person: review the diff in tuicr (tuicr -r origin/main..HEAD).

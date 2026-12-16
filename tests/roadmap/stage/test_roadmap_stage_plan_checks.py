@@ -19,14 +19,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import httpx2
 import pytest
 
 from devops_cli.config.constants import CONST_ROADMAP_PHASE_INPUT_FILE
-from devops_cli.exceptions import ServiceRequestError
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.phases.files import RunFolders
-from devops_cli.roadmap.stage import stage_plan_checks
 from devops_cli.roadmap.stage.stage_job import StageJobExit, StageJobRun
 from devops_cli.roadmap.stage.stage_job_phases import (
     StageAgentInput,
@@ -37,6 +36,7 @@ from devops_cli.roadmap.stage.stage_job_phases import (
 from devops_cli.roadmap.stores.store import (
     CloseReason,
     GitHubState,
+    ItemField,
     RefineRecordKey,
     StageRecordKey,
 )
@@ -179,37 +179,61 @@ def _reads(api: GitHubApiFake, number: int) -> int:
 
 
 def _alertmanager(
-    config: Callable[..., Path], monkeypatch: pytest.MonkeyPatch, *, firing: bool
+    config: Callable[..., Path],
+    github_api: GitHubApiFake,
+    *,
+    firing: bool,
+    suppressed: str | None = None,
 ) -> None:
-    """Set `roadmap.incident.alertmanager_url` and answer the read of Alertmanager: the alert of
-    `ALERT_NAME` fires, or no alert is active."""
+    """Set `roadmap.incident.alertmanager_url` and serve an Alertmanager whose alert of
+    `ALERT_NAME` fires, or that holds no alert. With `suppressed` (`silenced` or `inhibited`), the
+    alert is in that state, so a query that sets that filter to false does not list it. The
+    always-firing `Watchdog` alert is in each answer."""
     config(roadmap={"incident": {"alertmanager_url": _AM_URL}})
-    alerts = (
-        [{"labels": {"alertname": ALERT_NAME}, "status": {"state": "active"}}] if firing else []
-    )
-    monkeypatch.setattr(
-        stage_plan_checks, "fetch_alertmanager_state", lambda _url, **_options: (alerts, [])
-    )
+
+    def serve(request: httpx2.Request) -> httpx2.Response | None:
+        if not str(request.url).startswith(f"{_AM_URL}/api/v2/"):
+            return None
+        if request.url.path != "/api/v2/alerts":
+            return httpx2.Response(200, json=[])
+        hidden = suppressed is not None and request.url.params.get(suppressed) == "false"
+        names = ["Watchdog", ALERT_NAME] if firing and not hidden else ["Watchdog"]
+        alerts = [{"labels": {"alertname": name}} for name in names]
+        return httpx2.Response(200, json=alerts)
+
+    github_api.serve(serve)
 
 
-def _refuse_alertmanager(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the read of Alertmanager fail as a refused connection does."""
+def _answer_alertmanager(
+    config: Callable[..., Path], github_api: GitHubApiFake, reply: str
+) -> None:
+    """Set `roadmap.incident.alertmanager_url` and answer each request with status 200 and
+    `reply`."""
+    config(roadmap={"incident": {"alertmanager_url": _AM_URL}})
 
-    def refuse(_url: str, **_options: Any) -> Any:
-        raise ServiceRequestError(
-            "Alertmanager refused the connection.",
-            service="Alertmanager",
-            status_code=None,
-            attempts=1,
-            seconds=0.0,
-        )
+    def serve(request: httpx2.Request) -> httpx2.Response | None:
+        if not str(request.url).startswith(_AM_URL):
+            return None
+        return httpx2.Response(200, text=reply)
 
-    monkeypatch.setattr(stage_plan_checks, "fetch_alertmanager_state", refuse)
+    github_api.serve(serve)
 
 
-def _drift_fix(repo: StageRepo) -> None:
-    """Commit on the default branch of `repo` a merged change that names the alert."""
-    repo.git("commit", "-q", "--allow-empty", "-m", f"{DRIFT_FIX}\n\n{ALERT_NAME} fired.")
+def _refuse_alertmanager(config: Callable[..., Path], github_api: GitHubApiFake) -> None:
+    """Set `roadmap.incident.alertmanager_url` and refuse each connection to it."""
+    config(roadmap={"incident": {"alertmanager_url": _AM_URL}})
+
+    def refuse(request: httpx2.Request) -> httpx2.Response | None:
+        if not str(request.url).startswith(_AM_URL):
+            return None
+        raise httpx2.ConnectError("Connection refused", request=request)
+
+    github_api.serve(refuse)
+
+
+def _drift_fix(repo: StageRepo, subject: str = DRIFT_FIX, *, names: str = ALERT_NAME) -> None:
+    """Commit on the default branch of `repo` a merged change whose message holds `names`."""
+    repo.git("commit", "-q", "--allow-empty", "-m", f"{subject}\n\n{names} fired.")
     repo.git("commit", "-q", "--allow-empty", "-m", "fix(ci): an unrelated change (#10241)")
     repo.git("push", "-q", "origin", "main")
 
@@ -694,12 +718,11 @@ def test_a_plan_of_an_alert_issue_that_names_no_cause_is_a_plan_defect(
     github_api: GitHubApiFake,
     tmp_path: Path,
     config: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
     plan: str,
     body: str,
 ) -> None:
     _route_item(github_api, 1, state="open", reason=None)
-    _alertmanager(config, monkeypatch, firing=True)
+    _alertmanager(config, github_api, firing=True)
 
     run, number = _publish(store, gate_repo, tmp_path, {"proposal.md": plan}, body=body)
 
@@ -712,10 +735,9 @@ def test_a_plan_of_an_alert_issue_that_names_its_cause_is_pushed(
     github_api: GitHubApiFake,
     tmp_path: Path,
     config: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _route_item(github_api, 1, state="open", reason=None)
-    _alertmanager(config, monkeypatch, firing=True)
+    _alertmanager(config, github_api, firing=True)
     plan = f"{PLAN_10283}\n**Cause:** the repository setting `enabled` drifted from the stack.\n"
 
     run, _ = _publish(store, gate_repo, tmp_path, {"proposal.md": plan}, body=ALERT_BODY)
@@ -729,10 +751,9 @@ def test_a_cause_that_starts_with_the_word_unknown_is_a_cause(
     github_api: GitHubApiFake,
     tmp_path: Path,
     config: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _route_item(github_api, 1, state="open", reason=None)
-    _alertmanager(config, monkeypatch, firing=True)
+    _alertmanager(config, github_api, firing=True)
     plan = f"{PLAN_10283}\n**Cause:** unknown field `drift` fails the parse of the manifest.\n"
 
     run, _ = _publish(store, gate_repo, tmp_path, {"proposal.md": plan}, body=ALERT_BODY)
@@ -751,11 +772,10 @@ def test_the_task_of_an_alert_issue_holds_the_merged_changes_that_name_the_alert
     github_api: GitHubApiFake,
     tmp_path: Path,
     config: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _drift_fix(gate_repo)
     _route_item(github_api, 1, state="open", reason=None)
-    _alertmanager(config, monkeypatch, firing=True)
+    _alertmanager(config, github_api, firing=True)
 
     folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
 
@@ -763,7 +783,7 @@ def test_the_task_of_an_alert_issue_holds_the_merged_changes_that_name_the_alert
     assert "GitHubSettingsDriftFailed` since 2026-01-01" in task
     assert DRIFT_FIX in task
     assert "(#10241)" not in task
-    assert "no live alert" in task
+    assert "reported the alert as firing" in task
 
 
 def test_the_stage_input_of_a_firing_alert_holds_true_and_the_merged_changes(
@@ -772,11 +792,10 @@ def test_the_stage_input_of_a_firing_alert_holds_true_and_the_merged_changes(
     github_api: GitHubApiFake,
     tmp_path: Path,
     config: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _drift_fix(gate_repo)
     _route_item(github_api, 1, state="open", reason=None)
-    _alertmanager(config, monkeypatch, firing=True)
+    _alertmanager(config, github_api, firing=True)
 
     folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
 
@@ -793,10 +812,9 @@ def test_the_stage_input_of_a_quiet_alert_with_no_merged_fix_holds_false_and_sta
     github_api: GitHubApiFake,
     tmp_path: Path,
     config: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _route_item(github_api, 1, state="open", reason=None)
-    _alertmanager(config, monkeypatch, firing=False)
+    _alertmanager(config, github_api, firing=False)
 
     folders, number = prepare_run(
         store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY
@@ -810,17 +828,107 @@ def test_the_stage_input_of_a_quiet_alert_with_no_merged_fix_holds_false_and_sta
     assert item.state is GitHubState.OPEN
 
 
+@pytest.mark.parametrize("suppressed", ["silenced", "inhibited"])
+def test_a_suppressed_alert_fires_and_closes_no_issue(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+    suppressed: str,
+) -> None:
+    _drift_fix(gate_repo)
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=True, suppressed=suppressed)
+
+    folders, number = prepare_run(
+        store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY
+    )
+
+    alert = _inputs(folders).alert
+    assert alert is not None
+    assert alert.firing is True
+    item = store.item(number)
+    assert item is not None
+    assert item.state is GitHubState.OPEN
+
+
+@pytest.mark.parametrize(
+    ("subject", "names"),
+    [
+        ("docs(spec): plan #10283 warning alert drift", ALERT_NAME),
+        (DRIFT_FIX, f"{ALERT_NAME}V2"),
+    ],
+    ids=["not-a-fix", "another-alert"],
+)
+def test_a_quiet_alert_with_no_merged_fix_of_its_own_stays_open(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+    subject: str,
+    names: str,
+) -> None:
+    _drift_fix(gate_repo, subject, names=names)
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=False)
+
+    folders, number = prepare_run(
+        store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY
+    )
+
+    task = stage_task(_inputs(folders), Path("/run/roadmap/work/github"), ())
+    assert "reported the alert as not firing" in task
+    item = store.item(number)
+    assert item is not None
+    assert item.state is GitHubState.OPEN
+
+
+@pytest.mark.parametrize("case", ["reopened", "quoted-body"])
+def test_a_quiet_alert_closes_no_issue_that_a_person_reopened_or_that_quotes_an_incident(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+    case: str,
+) -> None:
+    _drift_fix(gate_repo)
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=False)
+    body = (
+        ALERT_BODY if case == "reopened" else f"The incident job writes this body:\n\n{ALERT_BODY}"
+    )
+    number = seed_stageable(store, body=body)
+    if case == "reopened":
+        store.close_by_hand(number, CloseReason.COMPLETED)
+        store.reopen_issue(number)
+        reopened = store.item(number)
+        assert reopened is not None
+        store.set_field(reopened, ItemField.STATUS, "Ready")
+    folders = RunFolders(tmp_path / "run").make()
+
+    run = prepare_stage_job(
+        store, folders, repo=STAGE_REPO, item=number, source=gate_repo.clone, now=datetime.now(UTC)
+    )
+
+    assert run is None
+    item = store.item(number)
+    assert item is not None
+    assert item.state is GitHubState.OPEN
+
+
 def test_a_quiet_alert_with_a_merged_fix_closes_the_issue_and_plans_nothing(
     store: InMemoryRoadmapStore,
     gate_repo: StageRepo,
     github_api: GitHubApiFake,
     tmp_path: Path,
     config: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _drift_fix(gate_repo)
     _route_item(github_api, 1, state="open", reason=None)
-    _alertmanager(config, monkeypatch, firing=False)
+    _alertmanager(config, github_api, firing=False)
     folders = RunFolders(tmp_path / "run").make()
     number = seed_stageable(store, body=ALERT_BODY)
 
@@ -843,23 +951,24 @@ def test_a_quiet_alert_with_a_merged_fix_closes_the_issue_and_plans_nothing(
     assert (_branches(gate_repo), _opened_pulls(github_api)) == (["main"], 0)
 
 
-@pytest.mark.parametrize("reason", ["refused", "unset-url"])
+@pytest.mark.parametrize("reason", ["refused", "unset-url", "not-json", "no-watchdog"])
 def test_an_alertmanager_read_that_fails_ends_the_item_as_ci_infra_with_no_agent(
     store: InMemoryRoadmapStore,
     gate_repo: StageRepo,
     github_api: GitHubApiFake,
     tmp_path: Path,
     config: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     reason: str,
 ) -> None:
     _route_item(github_api, 1, state="open", reason=None)
     if reason == "unset-url":
         config(roadmap={"incident": {"alertmanager_url": None}})
+    elif reason == "refused":
+        _refuse_alertmanager(config, github_api)
     else:
-        _alertmanager(config, monkeypatch, firing=True)
-        _refuse_alertmanager(monkeypatch)
+        reply = "<html>sign in</html>" if reason == "not-json" else "[]"
+        _answer_alertmanager(config, github_api, reply)
     folders = RunFolders(tmp_path / "run").make()
     number = seed_stageable(store, body=ALERT_BODY)
 
@@ -896,10 +1005,9 @@ def test_a_failed_read_of_the_filing_time_of_an_alert_issue_fails_the_item_as_ci
     github_api: GitHubApiFake,
     tmp_path: Path,
     config: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _route_item(github_api, 1, status=403)
-    _alertmanager(config, monkeypatch, firing=True)
+    _alertmanager(config, github_api, firing=True)
     folders = RunFolders(tmp_path / "run").make()
     number = seed_stageable(store, body=ALERT_BODY)
 

@@ -23,6 +23,7 @@ from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.git import GitHubOperationError
+from devops_cli.exceptions.http import ServiceRequestError
 from devops_cli.github.check_verdict import CheckBucket, read_check_runs, read_required_check_names
 from devops_cli.github.repo_ref import is_repository_name
 from devops_cli.github.session import get_github_session
@@ -49,6 +50,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 INCIDENT_SEARCH_MARKER: Final[str] = "devops-incident-class"
+# The start of the body of an incident issue, before the class of its signal.
+INCIDENT_BODY_HEADING: Final[str] = "### Incident Trigger ("
 ALLOWED_ALERT_LABELS: Final[frozenset[str]] = frozenset(
     {
         "alertname",
@@ -332,15 +335,30 @@ def is_alert_silenced(alert: Mapping[str, Any], silences: Sequence[Mapping[str, 
 def _read_alertmanager_json(
     client: httpx2.Client, url: str, *, params: Mapping[str, str] | None = None
 ) -> Any:
-    """GET `url` and return the JSON body. A network error or a failed status of Alertmanager
-    raises `ServiceRequestError`, a `DevOpsCLIError`, so a caller that degrades on
-    `DevOpsCLIError` sees no raw `httpx2` error (#10054)."""
+    """GET `url` and return the JSON body. A network error, a failed status or a body that is not
+    JSON raises `ServiceRequestError`, a `DevOpsCLIError`, so a caller that degrades on
+    `DevOpsCLIError` sees no raw `httpx2` or `json` error (#10054)."""
     try:
         response = client.get(url, params=params)
         response.raise_for_status()
     except httpx2.HTTPError as exc:
         raise service_error(_ALERTMANAGER_SERVICE, exc, setting=_ALERTMANAGER_URL_SETTING) from exc
-    return response.json()
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise _reply_error(response.status_code, "the reply is not JSON") from exc
+
+
+def _reply_error(status_code: int | None, problem: str) -> ServiceRequestError:
+    """The error of an answer of Alertmanager that says nothing about its alerts."""
+    return ServiceRequestError(
+        f"{_ALERTMANAGER_SERVICE}: {problem}. Check {_ALERTMANAGER_URL_SETTING} and the alert "
+        "delivery.",
+        service=_ALERTMANAGER_SERVICE,
+        status_code=status_code,
+        attempts=1,
+        seconds=0.0,
+    )
 
 
 def fetch_alertmanager_silences(
@@ -358,22 +376,45 @@ def fetch_alertmanager_silences(
     )
 
 
+def fetch_alertmanager_alerts(
+    base_url: str,
+    *,
+    params: Mapping[str, str] | None = None,
+    timeout: float = DEFAULT_HTTP_TIMEOUT_SECONDS,
+) -> list[dict[str, Any]]:
+    """Read the alerts of Alertmanager (`GET /api/v2/alerts`). With no `params`, Alertmanager lists
+    each active alert, the silenced and the inhibited ones too. A refused connection or a failed
+    status raises `ServiceRequestError` (#10054)."""
+    clean_base = base_url.rstrip("/")
+    with http_client(level=EgressLevel.PRIVATE, timeout=timeout) as client:
+        raw_alerts = _read_alertmanager_json(client, f"{clean_base}/api/v2/alerts", params=params)
+    return (
+        [item for item in raw_alerts if isinstance(item, dict)]
+        if isinstance(raw_alerts, list)
+        else []
+    )
+
+
+def require_watchdog(alerts: Sequence[Mapping[str, Any]]) -> None:
+    """Raise `ServiceRequestError` when `alerts` holds no `Watchdog`. That alert fires at all
+    times, so a list without it shows a broken alert path and not a quiet alert (#10319)."""
+    if not any(
+        (alert.get("labels") or {}).get("alertname") == WATCHDOG_ALERT_NAME for alert in alerts
+    ):
+        raise _reply_error(
+            200, f"the list of alerts holds no {WATCHDOG_ALERT_NAME}, so no alert reads as quiet"
+        )
+
+
 def fetch_alertmanager_state(
     base_url: str, *, timeout: float = DEFAULT_HTTP_TIMEOUT_SECONDS
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Read active alerts and silences from Alertmanager HTTP API v2. A refused connection or a
     failed status raises `ServiceRequestError` (#10054)."""
-    clean_base = base_url.rstrip("/")
-    with http_client(level=EgressLevel.PRIVATE, timeout=timeout) as client:
-        raw_alerts = _read_alertmanager_json(
-            client,
-            f"{clean_base}/api/v2/alerts",
-            params={"active": "true", "silenced": "false", "inhibited": "false"},
-        )
-    alerts = (
-        [item for item in raw_alerts if isinstance(item, dict)]
-        if isinstance(raw_alerts, list)
-        else []
+    alerts = fetch_alertmanager_alerts(
+        base_url,
+        params={"active": "true", "silenced": "false", "inhibited": "false"},
+        timeout=timeout,
     )
     silences = fetch_alertmanager_silences(base_url, timeout=timeout)
     return alerts, silences
@@ -939,7 +980,7 @@ def _render_incident_body(
         or "| - | - | No timeline events collected |"
     )
     raw_body = (
-        f"### Incident Trigger ({signal.incident_class})\n\n"
+        f"{INCIDENT_BODY_HEADING}{signal.incident_class})\n\n"
         f"{signal.summary}\n\n"
         f"{signal.details}\n\n"
         "### Timeline (UTC)\n\n"

@@ -8,9 +8,9 @@ The stage plans an alert issue from the issue text alone. Plan #10293 (issue #10
 
 ## What Changes
 
-- `prepare` reads the firing state of an alert issue from Alertmanager with `fetch_alertmanager_state` and writes it to the stage input with the merged commits that name the alert.
+- `prepare` reads the firing state of an alert issue from Alertmanager with `fetch_alertmanager_alerts`, silenced and inhibited alerts included, and writes it to the stage input with the merged commits that name the alert. The task of the agent says the firing state.
 - An unreachable Alertmanager, or an unset `roadmap.incident.alertmanager_url`, ends the run as `ci_infra`, with no agent input and no agent.
-- A quiet alert with a merged commit that names it since the issue was filed closes the issue as completed with a comment; the stage writes no agent input and starts no agent.
+- A quiet alert with a merged `fix` commit that names it since the issue was filed closes the issue as completed with a comment; the stage writes no agent input and starts no agent.
 - `k8s/devops/networkpolicy.yaml` adds NetworkPolicy `roadmap-stage-alertmanager-egress`: TCP 9093 to the Alertmanager pods of namespace `monitoring` for pods with the label `app.kubernetes.io/component: roadmap-stage`.
 - The Cause check test uses the plan of #10293 and alert issue bodies in the same form for #10283, #10274 and #10056, and refuses each plan without a `Cause:` line.
 - The stage documents, the cluster document and the description of `roadmap.incident.alertmanager_url` state the new read and the egress path.
@@ -23,17 +23,18 @@ None.
 
 ### Modified Capabilities
 
-- `roadmap-stage/phases`: the stage input of an alert issue holds the live firing state; Alertmanager read failure ends as `ci_infra`; a quiet alert with a merged fix closes the issue; the Cause check test uses the three fixtures.
+- `roadmap-stage/phases`: the stage input and the agent task of an alert issue hold the live firing state; Alertmanager read failure ends as `ci_infra`; a quiet alert with a merged fix closes the issue; the Cause check test uses the three fixtures.
 - `k8s-network-policies`: policy `roadmap-stage-alertmanager-egress` admits TCP 9093 to Alertmanager for the stage pods; `docs/CLUSTER.md` names it; a pending agent probe checks the live path after the release.
 
 ## Impact
 
-- Code: `src/devops_cli/roadmap/stage/stage_plan_checks.py`, `src/devops_cli/roadmap/stage/stage_job_phases.py`, `src/devops_cli/roadmap/stage/stage.py`, `src/devops_cli/lang/en/messages.py`, `src/devops_cli/config/settings.py`.
+- Code: `src/devops_cli/roadmap/incident.py`, `src/devops_cli/roadmap/stage/stage_plan_checks.py`, `src/devops_cli/roadmap/stage/stage_job_phases.py`, `src/devops_cli/roadmap/stage/stage.py`, `src/devops_cli/lang/en/messages.py`, `src/devops_cli/config/settings.py`.
 - Tests: `tests/roadmap/stage/test_roadmap_stage_plan_checks.py`.
 - Manifests: `k8s/devops/networkpolicy.yaml`, the network comment of `k8s/devops/workflowtemplate-stage.yaml`.
-- Documents: `docs/CLUSTER.md`, `docs/roadmap/stage.md`, `docs/ROADMAP_WORKFLOW.md`, and the generated `docs/ENV_VARS.md` and `docs/CONFIGURATION.md`.
-- One alert issue in `prepare` makes one call of `fetch_alertmanager_state`: two HTTP GETs, alerts and silences, each with the 60 s Alertmanager timeout. No new dependency, command, config key or migration.
-- Runtime: until dan-petty/homelab#1575 admits the stage pod label to Alertmanager in namespace `monitoring`, every alert issue ends `ci_infra` and waits for its retry. Release this change after homelab#1575 lands.
+- Documents: `SECURITY.md`, `docs/CLUSTER.md`, `docs/roadmap/stage.md`, `docs/ROADMAP_WORKFLOW.md`, and the generated `docs/ENV_VARS.md` and `docs/CONFIGURATION.md`.
+- One alert issue in `prepare` makes one call of `fetch_alertmanager_alerts`: one HTTP GET with the 60 s Alertmanager timeout. No new dependency, command, config key or migration.
+- Security: the 3 phases of a stage Job run in one pod, so the `agent` container, which runs model commands, also reaches the Alertmanager API, which takes writes (silences, alerts) with no credential. `SECURITY.md` records this in the row of the stage `agent` container.
+- Runtime: dan-petty/homelab#1575 admits the stage pod label to Alertmanager in namespace `monitoring` and merges before this change. Without it, every alert issue ends `ci_infra` and waits for its retry.
 - Rollback: revert the commit. The stage stops reading Alertmanager, and alert issues plan as #10318 leaves them. No data or state change.
 - It fits one pull request. It starts implementation after #10318 (pull request #10331) merges and archives, because it builds on the alert facts, the alert task and the Cause check that change adds.
 

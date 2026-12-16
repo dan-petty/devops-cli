@@ -158,8 +158,8 @@ spec:
 # failed read ends the item as `ci_infra` with no plan. This policy adds to
 # `devops-default-perimeter-egress`, which also selects the pods and gives them no port 9093. The
 # ingress policy of namespace monitoring in dan-petty/homelab admits roadmap-stage pods to
-# Alertmanager only after dan-petty/homelab#1575 merges; until then the read fails and the item
-# waits, and no stage job plans an alert issue.
+# Alertmanager (dan-petty/homelab#1575). The policy selects the whole pod, so the `agent`
+# container reaches the Alertmanager API too, which needs no credential (SECURITY.md).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

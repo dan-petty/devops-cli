@@ -49,6 +49,7 @@ from pydantic_ai_harness.shell import SHELL_TOOL_NAMES
 from devops_cli.ai.client.models import AIClientError, AICredentialsError, spend_limit_error
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
+    CONST_GH_ISSUE_STATE_REASON_REOPENED,
     CONST_GITHUB_AGENT_REFUSED_ENV,
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_OPENSPEC_CHANGES_DIR,
@@ -156,6 +157,8 @@ from devops_cli.roadmap.stage.stage_plan_checks import (
     cause_findings,
     citation_findings,
     false_premise,
+    is_incident_body,
+    merged_fixes,
     sample_findings,
     verdict_findings,
 )
@@ -312,7 +315,7 @@ def _decide(
     the CI job-time premise, then the comments of the item, the probe of its body for a false
     premise, and the paths that the open plans create for a blocker, in the order of the planner,
     and then the facts of the alert of an incident issue, which close the item when the alert is
-    quiet and a merged change names it (#10319).
+    quiet and a merged fix names it (#10319).
     A failed read of one of them fails the item, as the planner fails it. None
     for an item that is no issue of the repository now, which has no result (`item_left`)."""
     if (recorded := guard_recorded_premise(target)) is not None:
@@ -347,7 +350,8 @@ def _alert_of(
     repo: str, clone: Path, sha: str, target: StageTarget
 ) -> AlertFacts | QuietAlert | None:
     """The facts of the alert of `target`, or None for an item that reports no alert. A quiet alert
-    whose merged change names it is a `QuietAlert`, which closes the item.
+    that a merged fix names is a `QuietAlert`, which closes the item. The job closes no issue that
+    a person reopened, and no issue whose text only quotes an incident.
 
     The read of Alertmanager raises `ServiceRequestError` when Alertmanager does not answer and
     `ConfigurationError` when `roadmap.incident.alertmanager_url` is unset, so a run that cannot
@@ -359,8 +363,13 @@ def _alert_of(
     facts = alert_facts(
         client, clone, sha, repo=repo, number=target.item.number, name=name, firing=firing
     )
-    if not firing and facts.changes:
-        return QuietAlert(target, alert=name, changes=facts.changes)
+    closable = (
+        not firing
+        and is_incident_body(target.item.body)
+        and target.item.state_reason != CONST_GH_ISSUE_STATE_REASON_REOPENED
+    )
+    if closable and (fixes := merged_fixes(facts.changes)):
+        return QuietAlert(target, alert=name, changes=fixes)
     return facts
 
 
@@ -693,6 +702,9 @@ def stage_task(inputs: StageAgentInput, github: Path, warnings: tuple[str, ...])
                 if filed is None
                 else texts.stage_agent_task_alert_since.format(filed=filed.date().isoformat()),
                 changes="\n".join(inputs.alert.changes) or texts.stage_agent_task_alert_no_change,
+                state=texts.stage_agent_task_alert_firing
+                if inputs.alert.firing
+                else texts.stage_agent_task_alert_quiet,
             )
         )
     if inputs.refused is not None:
