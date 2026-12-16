@@ -9,7 +9,10 @@ not hold. Both runs must show what each case writes out; where they differ, the 
 Covered: `SET NX EX`; `SET EXAT`, `KEEPTTL` and an expiry in the past; `HINCRBY` and its refusal
 of a field that holds no integer; `ZADD` with a trim by score and by rank; a `WATCH` transaction
 that another client made fail; `HSCAN` and `HGET` of binary values with `NEVER_DECODE`; `RENAME`
-of a temporary hash with a TTL onto a hash that exists; and `EXPIRE`, `HDEL` and `UNLINK` (#4668).
+of a temporary hash with a TTL onto a hash that exists; `EXPIRE`, `HDEL` and `UNLINK` (#4668); and
+the commands of the brain store (#9691): `HSETEX ... FNX EX` (a new field with its own TTL, refused
+for a field that exists), `HSETEX ... KEEPTTL` (a changed field keeps its TTL), `HLEN`, and
+`MEMORY USAGE <key> SAMPLES 0` alone and in a pipeline.
 
 Not recorded: Lua scripting (`EVAL`, `EVALSHA`, `Lock`, `limits` moving window, omitted because
 `fakeredis` drops the optional `lupa` Lua extra on Python 3.15); RESP3; a server that fails or
@@ -50,6 +53,10 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
     "hscan_bytes": (2, 0, [(b"1", BINARY_VALUE), (b"2", BINARY_VALUE)], BINARY_VALUE, 1),
     "rename_hash_ttl": (True, True, {"1": "new"}, 0, 1),
     "expire_hdel_unlink": (True, True, 1, ["1", "meta"], 2, 0),
+    "hsetex_fnx_ex": (1, 0, "first", True, -1, 1),
+    "hsetex_keepttl": (1, 1, [("plain", "second"), ("timed", "second")], True, -1, 1),
+    "hlen": (3, 2, 0, 1),
+    "memory_usage_samples_0": (True, True, True, None, 2),
 }
 
 

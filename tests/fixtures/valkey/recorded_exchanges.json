@@ -1,7 +1,7 @@
 {
  "valkey_py": "6.2.0",
  "server": {
-  "valkey_version": "9.1.4"
+  "valkey_version": "9.2.2"
  },
  "scenarios": {
   "set_nx_ex": [
@@ -651,6 +651,379 @@
      "devops-contract:expire_hdel_unlink:hash"
     ],
     "reply": ":0\r\n"
+   }
+  ],
+  "hsetex_fnx_ex": [
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSETEX",
+     "devops-contract:hsetex_fnx_ex:hash",
+     "FNX",
+     "EX",
+     "60",
+     "FIELDS",
+     "1",
+     "f",
+     "first"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSETEX",
+     "devops-contract:hsetex_fnx_ex:hash",
+     "FNX",
+     "EX",
+     "60",
+     "FIELDS",
+     "1",
+     "f",
+     "second"
+    ],
+    "reply": ":0\r\n"
+   },
+   {
+    "command": [
+     "HTTL",
+     "devops-contract:hsetex_fnx_ex:hash",
+     "FIELDS",
+     "1",
+     "f"
+    ],
+    "reply": "*1\r\n:60\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "devops-contract:hsetex_fnx_ex:hash",
+     "f"
+    ],
+    "reply": "$5\r\nfirst\r\n"
+   },
+   {
+    "command": [
+     "TTL",
+     "devops-contract:hsetex_fnx_ex:hash"
+    ],
+    "reply": ":-1\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "devops-contract:hsetex_fnx_ex:hash"
+    ],
+    "reply": ":1\r\n"
+   }
+  ],
+  "hsetex_keepttl": [
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSETEX",
+     "devops-contract:hsetex_keepttl:hash",
+     "EX",
+     "60",
+     "FIELDS",
+     "1",
+     "timed",
+     "first"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "devops-contract:hsetex_keepttl:hash",
+     "plain",
+     "first"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSETEX",
+     "devops-contract:hsetex_keepttl:hash",
+     "KEEPTTL",
+     "FIELDS",
+     "1",
+     "timed",
+     "second"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSETEX",
+     "devops-contract:hsetex_keepttl:hash",
+     "KEEPTTL",
+     "FIELDS",
+     "1",
+     "plain",
+     "second"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HTTL",
+     "devops-contract:hsetex_keepttl:hash",
+     "FIELDS",
+     "1",
+     "timed"
+    ],
+    "reply": "*1\r\n:60\r\n"
+   },
+   {
+    "command": [
+     "HTTL",
+     "devops-contract:hsetex_keepttl:hash",
+     "FIELDS",
+     "1",
+     "plain"
+    ],
+    "reply": "*1\r\n:-1\r\n"
+   },
+   {
+    "command": [
+     "HGETALL",
+     "devops-contract:hsetex_keepttl:hash"
+    ],
+    "reply": "*4\r\n$5\r\ntimed\r\n$6\r\nsecond\r\n$5\r\nplain\r\n$6\r\nsecond\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "devops-contract:hsetex_keepttl:hash"
+    ],
+    "reply": ":1\r\n"
+   }
+  ],
+  "hlen": [
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "devops-contract:hlen:hash",
+     "1",
+     "a",
+     "2",
+     "b",
+     "3",
+     "c"
+    ],
+    "reply": ":3\r\n"
+   },
+   {
+    "command": [
+     "HLEN",
+     "devops-contract:hlen:hash"
+    ],
+    "reply": ":3\r\n"
+   },
+   {
+    "command": [
+     "HDEL",
+     "devops-contract:hlen:hash",
+     "2"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HLEN",
+     "devops-contract:hlen:hash"
+    ],
+    "reply": ":2\r\n"
+   },
+   {
+    "command": [
+     "HLEN",
+     "devops-contract:hlen:missing"
+    ],
+    "reply": ":0\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "devops-contract:hlen:hash"
+    ],
+    "reply": ":1\r\n"
+   }
+  ],
+  "memory_usage_samples_0": [
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "devops-contract:memory_usage_samples_0:small",
+     "f",
+     "x"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "devops-contract:memory_usage_samples_0:large",
+     "0",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "1",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "2",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "3",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "4",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "5",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "6",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "7",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "8",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "9",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "10",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "11",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "12",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "13",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "14",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "15",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "16",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "17",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "18",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "19",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ],
+    "reply": ":20\r\n"
+   },
+   {
+    "command": [
+     "MEMORY",
+     "USAGE",
+     "devops-contract:memory_usage_samples_0:small",
+     "SAMPLES",
+     "0"
+    ],
+    "reply": ":96\r\n"
+   },
+   {
+    "command": [
+     "MEMORY",
+     "USAGE",
+     "devops-contract:memory_usage_samples_0:large",
+     "SAMPLES",
+     "0"
+    ],
+    "reply": ":2672\r\n"
+   },
+   {
+    "command": [
+     "MEMORY",
+     "USAGE",
+     "devops-contract:memory_usage_samples_0:small",
+     "SAMPLES",
+     "0"
+    ],
+    "reply": ":96\r\n"
+   },
+   {
+    "command": [
+     "MEMORY",
+     "USAGE",
+     "devops-contract:memory_usage_samples_0:missing",
+     "SAMPLES",
+     "0"
+    ],
+    "reply": "$-1\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "devops-contract:memory_usage_samples_0:small",
+     "devops-contract:memory_usage_samples_0:large"
+    ],
+    "reply": ":2\r\n"
    }
   ]
  }

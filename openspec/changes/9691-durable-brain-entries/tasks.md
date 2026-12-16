@@ -21,19 +21,20 @@ Changes: `src/devops_cli/config/defaults.py`, `src/devops_cli/config/settings.py
 Kind: behavior. Reads: `src/devops_cli/valkey/client.py`, `tests/support/fakes/valkey.py`,
 `tests/support/valkey_scenarios.py`, `tests/support/valkey_recording.py`.
 Changes: `src/devops_cli/valkey/client.py`, `tests/support/fakes/valkey.py`, `tests/support/valkey_scenarios.py`,
-`tests/support/valkey_recording.py`, `tests/valkey/test_valkey_contract.py`, `tests/valkey/test_watch_and_run.py`,
-`tests/fixtures/valkey/recorded_exchanges.json`.
+`tests/support/valkey_recording.py`, `tests/support/fakes/valkey_commands.py` (new), `tests/valkey/test_valkey_contract.py`,
+`tests/valkey/test_watch_and_run.py`, `tests/fixtures/valkey/recorded_exchanges.json`.
 
-- [ ] 2.1 Add the failing tests: `tests/valkey/test_watch_and_run.py` (a write over 2 hashes in one `MULTI`, a lost
+- [x] 2.1 Add the failing tests: `tests/valkey/test_watch_and_run.py` (a write over 2 hashes in one `MULTI`, a lost
   race that writes nothing, a connection failure that raises) and the 4 scenarios `hsetex_fnx_ex`, `hsetex_keepttl`,
   `hlen` and `memory_usage_samples_0` in `tests/support/valkey_scenarios.py` with their rows in `EXPECTED`.
   Verification: `$ uv run pytest -n 2 tests/valkey/test_watch_and_run.py tests/valkey/test_valkey_contract.py`
-- [ ] 2.2 Add `ValkeyClient.watch_and_run`. Make the fake keep the field TTL on `HSETEX ... KEEPTTL` and answer
+- [x] 2.2 Add `ValkeyClient.watch_and_run`. Add `tests/support/fakes/valkey_commands.py`, which lets the
+  `valkey` type of fakeredis answer `HSETEX` and `HTTL`, keeps the field TTL on `HSETEX ... KEEPTTL`, and answers
   `INFO` and `MEMORY USAGE`.
   Verification: `$ uv run pytest -n 2 tests/valkey/test_watch_and_run.py tests/valkey`
-- [ ] 2.3 Start a new empty server from the image `valkey/valkey:9.2.2` on a loopback port with no persistence, record
-  the contract again (`uv run pytest -m record tests/security/test_scanner_record.py -k "valkey and contract"`), stop
-  the server, and add the local container as a third way to the docstring of `tests/support/valkey_recording.py`.
+- [x] 2.3 Start a new empty server from the image `valkey/valkey:9.2.2` on a loopback port with no persistence, record
+  the contract again (`uv run pytest -n 0 -m record tests/security/test_scanner_record.py -k "valkey and contract"`),
+  stop the server, and add the local container as a third way to the docstring of `tests/support/valkey_recording.py`.
   Verification: `$ uv run pytest -n 2 tests/valkey/test_valkey_contract.py`
 
 ## 3. One proposal function (behavior)
