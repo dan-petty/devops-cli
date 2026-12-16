@@ -134,9 +134,12 @@ WorkflowTemplate `branch-gate` (`k8s/devops/workflowtemplate-branch-gate.yaml`, 
 | `prep` | 1 | checks the inputs, clones the commit from Gitea (full history), checks it out, fetches `origin/<base-ref>`, and hands the work tree with its `.git` to the other pods as an artifact | 4 CPUs (request 1), 2 GiB |
 | `shard` | 14 (parameter `shards`) | `make test SHARD=<k> SHARDS=<n>` on 4 pytest workers, as `Tests & Coverage (shard k)` does. `make test` splits the test files by their recorded seconds in `tests/module_durations.json`, as CI does | 4 CPUs (request 2), 8 GiB (request 6 GiB) |
 | `lint` | 3 | `SKIP=openspec-validate,openspec-archived make lint` split in three groups with `SKIP`: `mypy`; `bandit-src`, `bandit-tests` and `docs-check`; every other hook, with `openspec validate --all --strict`, `openspec validate --archived` and `make test-openspec` | 4 CPUs (request 2), 6 GiB (request 2 GiB) |
-| `join` | 1 | starts when every other pod has ended. It installs the group `coverage` of `uv.lock`, runs `coverage combine`, `coverage report` (the floor of the whole tree) and the changed-line coverage against `origin/<base-ref>`, and then prints the summary of the run. Its exit status is the status of the gate | 2 CPUs (request 1), 4 GiB (request 2 GiB) |
+| `join` | 1 | starts when every other pod has ended. It installs the group `coverage` of `uv.lock`, runs `coverage combine`, `coverage report` (the floor of the whole tree) and the changed-line coverage against `origin/<base-ref>`, and then prints the summary of the run. Its exit status fails the gate when a group failed | 2 CPUs (request 1), 4 GiB (request 2 GiB) |
+| `late-pod-check` | 1 | the exit handler of the Workflow (`spec.onExit`). It runs `devops k8s argo-late-pod-check --namespace devops --workflow <name> --since 1h` after the DAG, also after the Workflow deadline, and before the Workflow completes. It fails the Workflow on a pod whose `main` container ended more than 20 s after its last pytest summary, and on a failed cluster read | 1 CPU (request 100m), 512 MiB (request 256 MiB) |
 
 The three lint groups run the same hooks as the one command of CI. The script `hooks.py` in ConfigMap `branch-gate-lib` builds the `SKIP` list of each group from `.pre-commit-config.yaml` and prints the hooks that the group runs. The last group runs every hook that the two named groups and CI leave, so a new hook runs with no edit here.
+
+The pods run under ServiceAccount `branch-gate` (`k8s/devops/rbac-branch-gate.yaml`) and mount no token. Its Role `branch-gate` is read-only and lives in namespace `devops`: `get` and `list` on `pods` and `events`, and `get` on `pods/log`. Only the exit handler pod mounts a projected token, from its own `kube-api-access` volume; the other 19 pods of a run hold no token. The check reads the pods, the events and the timestamped `main` logs of its own Workflow, and it ignores a pod that has no pytest summary or no terminated `main` container. A late pod fails the exit handler pod and so the Workflow. A failed Workflow keeps its pods for its `ttlStrategy` (1 hour), so the same finding is still readable with `devops k8s argo-late-pod-check --namespace devops --workflow <workflow>`.
 
 The gate does not run `make test-bwrap`, `Semantic PR title`, the security scan report, the gitleaks range scan and the rulesets that only GitHub applies. GitHub runs them on the pull request. The sandbox tests need `unshare --user`, which a restricted pod on runc does not allow (49 of 55 failed), and on RuntimeClass `gvisor` the Argo wait container does not see the main container exit. The summary names these checks in its last lines. A group that did not run shows as `NOT RUN` or `FAIL` and counts against the gate, so a check that did not run is never a pass.
 
@@ -150,7 +153,7 @@ Do this once. The pods clone with a token of a Gitea user that holds no write ri
 4. Store the token with `devops config set gitea.gate_token --from-file -`, from a pipe, so no terminal and no file holds it.
 5. Run `devops k8s push-secrets --only devops/branch-gate-gitea --plan`, and then without `--plan`. Check with `kubectl -n devops get secret branch-gate-gitea` that the Secret exists with the key `token`.
 
-The Gitea side of the network path is a peer rule for pods with the label `app.kubernetes.io/name=branch-gate` in `gitea-default-perimeter-ingress` of dan-petty/homelab. The devops side is `k8s/devops/networkpolicy-branch-gate.yaml`: egress to namespace `gitea` on TCP 3000, and nothing else. The Gitea host must hold the branch: `git push gitea <branch>` makes it.
+The Gitea side of the network path is a peer rule for pods with the label `app.kubernetes.io/name=branch-gate` in `gitea-default-perimeter-ingress` of dan-petty/homelab. The devops side is `k8s/devops/networkpolicy-branch-gate.yaml`: egress to namespace `gitea` on TCP 3000, and nothing else. The exit handler pod reaches the API server on TCP 6443 through `argo-workflow-egress` of `k8s/devops/networkpolicy.yaml`, which selects each pod that carries the label `workflows.argoproj.io/workflow`. The Gitea host must hold the branch: `git push gitea <branch>` makes it.
 
 ### Run the gate
 
@@ -160,7 +163,7 @@ argo submit -n devops --from workflowtemplate/branch-gate -p sha=<sha> --wait --
 git push origin <branch>   # only when the gate passed
 ```
 
-The parameters are `sha` (required), `base-ref` (default `main`), `shards` (default `14`) and `gitea-path` (default `dan-petty/devops-cli`). The exit status is 0 when every group passed. `argo submit --wait` prints the summary at the end of the log.
+The parameters are `sha` (required), `base-ref` (default `main`), `shards` (default `14`) and `gitea-path` (default `dan-petty/devops-cli`). The exit status is 0 when every group passed and the exit handler `late-pod-check` found no late pod. `argo submit --wait` prints the summary at the end of the log.
 
 ### Limits
 
@@ -181,6 +184,7 @@ The parameters are `sha` (required), `base-ref` (default `main`), `shards` (defa
 3. For the full log of a pod, run `argo logs -n devops <workflow> <pod>`. A failed Workflow keeps its pods until its `ttlStrategy` (1 hour) removes them.
 4. A group with `no result` ended before it reported: read `argo get -n devops <workflow>` for the phase and the message of its pod (an out-of-memory kill, a preemption or a node loss).
 5. A failed `prep` stops every other group. The usual causes are a missing branch in Gitea, a wrong `sha`, and a missing or wrong token in Secret `branch-gate-gitea`.
+6. A late pod fails the exit handler pod `late-pod-check`. Its log (`argo logs -n devops <workflow> late-pod-check`) names each late pod with its main container start and finish times, the pytest summary time, the delay and the pod events. A failed Workflow keeps its pods for 1 hour, so `devops k8s argo-late-pod-check --namespace devops --workflow <workflow>` prints the same finding until then.
 
 ### Acceptance of the gate
 
@@ -793,6 +797,7 @@ k8s/
 │   ├── kustomization.yaml    # Its resources; Image Updater sets the service image's digest on Application devops
 │   ├── kustomizeconfig.yaml  # The image field of a WorkflowTemplate, so the digest reaches each template image
 │   ├── serviceaccount.yaml   # devops-cli service account without an API token
+│   ├── rbac-branch-gate.yaml # ServiceAccount branch-gate, and its namespaced read-only Role for pods, pod logs and events (#9954)
 │   ├── configmap.yaml        # Checked-in parameterized devops-cli defaults ConfigMap
 │   ├── configmap-sandbox.yaml # Credential-free copy of configmap.yaml for the planner run Job
 │   ├── configmap-overrides.yaml # Empty override ConfigMap patched by homelab (mounted via DEVOPS_CLI_CONFIG_OVERRIDE)

@@ -484,6 +484,24 @@ class K8sCommandHelp:
     )
     browser_check_in_cluster: str = "Run the checks here, against the browser Service of the cluster, in place of starting the check Job. The command sets this option in the container of the Job that it starts, and a person does not."
     searxng_check_local_port: str = "Local port of the kubectl port-forward to Service searxng. Use a port that no program holds."
+    argo_late_pod_check_pod_json: str = (
+        "Pod JSON file of one pod, a Pod or a one-item PodList, for a check that reads no cluster. "
+        "Give it together with --events-json and --log-file."
+    )
+    argo_late_pod_check_events_json: str = (
+        "Event JSON file for the pod of --pod-json, an EventList or a list of Event objects."
+    )
+    argo_late_pod_check_log_file: str = (
+        "File of the timestamped main container log of the pod of --pod-json."
+    )
+    argo_late_pod_check_workflow: str = (
+        "Name of the Argo Workflow whose pods to check. The command lists the pods with the label "
+        "workflows.argoproj.io/workflow=<workflow>. Give it when no fixture option is given."
+    )
+    argo_late_pod_check_since: str = (
+        "Go duration of the window before now, such as 1h. The command checks only pods whose "
+        "main container ended inside the window."
+    )
     valkey_roadmap_check_installation: str = (
         "GitHub App installation id used for the shared window and sentinel check."
     )

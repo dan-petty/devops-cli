@@ -1,0 +1,50 @@
+# Dedicated identity and namespaced read-only RBAC for WorkflowTemplate `branch-gate` (#9954).
+# `automountServiceAccountToken` stays false on the ServiceAccount and the template, so only the
+# exit handler pod `late-pod-check` receives a projected token via its own volume. The other 19
+# pods of a run mount no token.
+# The Role grants only the reads of `devops k8s argo-late-pod-check` in namespace devops:
+# - pods, events: get, list
+# - pods/log: get
+# No write verb, no Secret, no other resource and no cluster scope.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: branch-gate
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: branch-gate
+    app.kubernetes.io/part-of: devops-cli-stack
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: branch-gate
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: branch-gate
+    app.kubernetes.io/part-of: devops-cli-stack
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "events"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: branch-gate
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: branch-gate
+    app.kubernetes.io/part-of: devops-cli-stack
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: branch-gate
+subjects:
+  - kind: ServiceAccount
+    name: branch-gate
+    namespace: devops

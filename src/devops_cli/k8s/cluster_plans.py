@@ -12,8 +12,10 @@ from devops_cli.config.commands import (
     BIN_KUBECTL,
     build_polaris_cmd,
 )
+from devops_cli.config.constants import CONST_ARGO_DEFAULT_LOG_CONTAINER
 from devops_cli.config.defaults import DEFAULT_SECURITY_STREAM_DURATION_SECONDS
 from devops_cli.dry_run.requests import PlannedRequest
+from devops_cli.k8s.cluster_job import WORKFLOW_POD_SELECTOR_LABEL
 from devops_cli.k8s.logql import plan_loki_query_target
 from devops_cli.k8s.logs import stream_logs_argv
 from devops_cli.k8s.security_stream import security_stream_argv
@@ -245,6 +247,30 @@ def plan_k8s_port_forward(
             )
         )
     return requests
+
+
+def plan_k8s_argo_late_pod_check(namespace: str, workflow: str) -> list[PlannedRequest]:
+    """Plan the pod list, the event list and the timestamped main log reads of the check (#9954)."""
+    selector = f"{WORKFLOW_POD_SELECTOR_LABEL}={workflow}"
+    return [
+        PlannedRequest(
+            method="kubernetes.client.CoreV1Api",
+            target=f"list_namespaced_pod(namespace={namespace}, label_selector={selector})",
+        ),
+        PlannedRequest(
+            method="kubernetes.client.CoreV1Api",
+            target=f"list_namespaced_event(namespace={namespace})",
+        ),
+        PlannedRequest(
+            method="kubernetes.client.CoreV1Api",
+            target=(
+                f"read_namespaced_pod_log(name=<pod>, namespace={namespace}, "
+                f"container={CONST_ARGO_DEFAULT_LOG_CONTAINER}, timestamps=true)"
+            ),
+            condition="the main container of a workflow pod has terminated",
+            repeat="for each workflow pod",
+        ),
+    ]
 
 
 def plan_k8s_service_url(

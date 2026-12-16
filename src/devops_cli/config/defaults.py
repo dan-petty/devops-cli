@@ -554,6 +554,8 @@ DEFAULT_CLOUDFLARE_ACCESS_APPLICATION_NAME: str = "Homelab Ingress"
 DEFAULT_CLOUDFLARE_ACCESS_ALLOW_POLICY_NAME: str = "Allow homelab authorized emails"
 DEFAULT_CLOUDFLARE_ACCESS_BYPASS_POLICY_NAME: str = "homelab-public-ip-bypass"
 DEFAULT_K8S_NAMESPACE: str = "default"
+# The window of `devops k8s argo-late-pod-check`: the gate deadline (900 s) and the pod TTL (1 h).
+DEFAULT_ARGO_LATE_POD_SINCE: str = "1h"
 DEFAULT_OBSERVABILITY_NAMESPACE: str = "observability"
 DEFAULT_K8S_STACK: str = "infra"
 DEFAULT_K8S_ALL_STACK: str = "all"

@@ -919,6 +919,35 @@ class K8sMessages:
     searxng_check_dry_run: str = (
         "A dry run sends no request and starts no process. The calls above run in this order."
     )
+    argo_late_pod_check_passed: str = (
+        "No pod ended more than {threshold} s after its last pytest summary."
+    )
+    argo_late_pod_check_late_pod: str = (
+        "Late pod {pod}: main container started {started}, finished {finished}, last pytest "
+        "summary {summary}, delay {delay} s."
+    )
+    argo_late_pod_check_event: str = "  event {type} {reason} at {time}: {message}"
+    argo_late_pod_check_events_none: str = "  no events for the pod"
+    argo_late_pod_check_dry_run: str = (
+        "A dry run reads no pod, event or log. The calls above run in this order."
+    )
+    argo_late_pod_check_plan_title: str = "devops k8s argo-late-pod-check would make these calls:"
+    argo_late_pod_check_fixture_incomplete: str = (
+        "Give all of --pod-json, --events-json and --log-file, or none of them."
+    )
+    argo_late_pod_check_fixture_one_pod: str = (
+        "--pod-json must hold one Pod or a one-item PodList. The one --log-file belongs to one pod."
+    )
+    argo_late_pod_check_events_invalid: str = (
+        "--events-json must hold an EventList or a list of Event objects."
+    )
+    argo_late_pod_check_workflow_required: str = (
+        "Give --workflow, or all of --pod-json, --events-json and --log-file."
+    )
+    argo_late_pod_check_since_invalid: str = (
+        "--since must be a positive Go duration such as 1h: '{value}'."
+    )
+    argo_late_pod_check_read_failed: str = "The cluster read failed: {error}"
     probe_status: str = "status={status}"
     probe_curl_exit: str = "curl_exit={code}"
     probe_dry_run: str = (
