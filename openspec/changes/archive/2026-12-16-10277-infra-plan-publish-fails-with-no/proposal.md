@@ -23,6 +23,8 @@ The issue reports an empty publish log. Of the two paths, only the first writes 
 - `docs/roadmap/job-success.md` is regenerated with `uv run devops docs generate`; the prose of that page names the infra-plan Job, and the failure class table of `docs/ROADMAP_WORKFLOW.md` gains the row of `infra_plan_publish`.
 - The pull request names the cause of the recorded exit 1 in its body, and the issue stays open until the next homelab `infra-plan` Job is read.
 
+- The runner image gets a passwd entry for user 10001. The plan comment of dan-petty/homelab pull 1564 gives the cause of the failed plans: on each host, `Failed to connect to the host via ssh: No user exists for uid 10001`. A runner Job runs as that user since #9385, and the image had an entry for user 1000 only.
+
 ## Capabilities
 
 ### New Capabilities
@@ -32,6 +34,7 @@ None.
 ### Modified Capabilities
 
 - `infra-plan`: a new requirement says that the publish phase and the one-run form write one result line for each comment that they post, and no line for a phase that posts none; another says that a publish that exits non-zero names its class.
+- `workload-user`: a new requirement gives the runner image a passwd entry for the user of the runner Jobs.
 - `roadmap-failure-taxonomy`: the class list and the table of one default action for each class gain `infra_plan_publish` with the action `wait`, so the taxonomy holds 25 classes.
 
 ## Impact
@@ -43,7 +46,7 @@ None.
 - Each `infra-plan` publish writes one new stderr line into the container `publish`. The Loki selector of the dashboard already reads that container (`docs/roadmap/job-success.md:79`), so no query or dashboard changes.
 - `devops roadmap eval grades` gains the row `infra_plan`, `too few` until the Job has 30 attempts with no infrastructure cut.
 - The Service reads no class of the new job, so no Service code changes.
-- The pull request names `Plans #10277`, not `Closes #10277`: the last acceptance criterion of the issue is a read of the next homelab `infra-plan` Job after the release.
+- The last acceptance criterion of the issue is a read of the next homelab `infra-plan` Job after the release. An agent does it as the workflow follow-up of the tasks.
 
 ## Existing Tool Considered
 

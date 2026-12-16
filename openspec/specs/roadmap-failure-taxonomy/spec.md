@@ -6,15 +6,19 @@ The failure taxonomy of the implement job: the 12 classes of a failure, the pure
 ## Requirements
 
 ### Requirement: The failure classes
-The failure taxonomy SHALL have these 24 classes: `provider`, `parser`, `test`, `lint`, `types`, `plan_defect`, `premise_false`, `oom`, `timeout`, `refused_tool`, `refused_reply`, `conflict`, `ci_infra`, `no_change_in_fix`, `tests_lost`, `head_moved`, `output_cap`, `read_only_path`, `limit_reached`, `outside_plan`, `git_config`, `plan_unreadable`, `form_check` and `spend_limit`.
+The failure taxonomy SHALL have these 25 classes: `provider`, `parser`, `test`, `lint`, `types`, `plan_defect`, `premise_false`, `oom`, `timeout`, `refused_tool`, `refused_reply`, `conflict`, `ci_infra`, `no_change_in_fix`, `tests_lost`, `head_moved`, `output_cap`, `read_only_path`, `limit_reached`, `outside_plan`, `git_config`, `plan_unreadable`, `form_check`, `spend_limit` and `infra_plan_publish`.
 
 #### Scenario: The class list
 - **WHEN** a test reads the classes of the taxonomy
-- **THEN** it finds these 24 and no other
+- **THEN** it finds these 25 and no other
 
 #### Scenario: The class of a form check
 - **WHEN** a test reads the default action of `form_check`
 - **THEN** it is `retry`
+
+#### Scenario: The class of a publish phase that names no typed error
+- **WHEN** a test reads the class of the result line that the publish phase of `infra-plan` wrote
+- **THEN** it is `infra_plan_publish`, and `ACTION_BY_CLASS` gives it `wait`
 
 ### Requirement: A pure classifier
 `classify_failure` SHALL map the error text, the exit status, the refusal of a tool, the name of the check and the log of the check to one class, and SHALL read no file, make no request and change no state. It SHALL NOT read the last message of the agent. Input that no rule matches SHALL be `ci_infra`.
@@ -59,11 +63,11 @@ The table test of the classifier SHALL use the stop texts of the issues #2175, #
 - **THEN** the `mypy` stop of #2175 is `types`, the tool retries of #2735 are `refused_tool`, the Ollama error of #2747 is `parser`, the failed tests of #2924 are `test`, and each synthetic stop has the class of its pattern
 
 ### Requirement: One default action for each class
-`ACTION_BY_CLASS` SHALL give each class exactly one default action: `provider`, `timeout`, `ci_infra`, `head_moved` and `form_check` `retry`; `test`, `lint`, `types` and `conflict` `repair`; `plan_defect` `amend`; `premise_false` `return`; `oom`, `output_cap` and `limit_reached` `raise_limit`; `parser`, `refused_tool`, `refused_reply`, `no_change_in_fix`, `read_only_path`, `tests_lost`, `outside_plan`, `git_config`, `plan_unreadable` and `spend_limit` `wait`.
+`ACTION_BY_CLASS` SHALL give each class exactly one default action: `provider`, `timeout`, `ci_infra`, `head_moved` and `form_check` `retry`; `test`, `lint`, `types` and `conflict` `repair`; `plan_defect` `amend`; `premise_false` `return`; `oom`, `output_cap` and `limit_reached` `raise_limit`; `parser`, `refused_tool`, `refused_reply`, `no_change_in_fix`, `read_only_path`, `tests_lost`, `outside_plan`, `git_config`, `plan_unreadable`, `spend_limit` and `infra_plan_publish` `wait`.
 
 #### Scenario: The table
 - **WHEN** a test reads the table
-- **THEN** its keys are the 24 classes and each value is the action above
+- **THEN** its keys are the 25 classes and each value is the action above
 
 #### Scenario: A new runner image and a lost test
 - **WHEN** an item stopped with the class `tests_lost`, and the digest in the template differs from the digest of its Job

@@ -32,7 +32,7 @@ def _reset_metrics() -> Iterator[None]:
 
 
 def test_prime_service_counters_holds_failures_and_counter_cardinality_within_budget() -> None:
-    """For 9 repositories, `prime_service_counters` primes 216 label sets (`class` and `repo`
+    """For 9 repositories, `prime_service_counters` primes 225 label sets (`class` and `repo`
     only) on the failures counter and at most 2,000 label sets on every primed counter (#8023)."""
     prime_service_counters(NINE_REPOS, identity="bot-account[bot]")
 
@@ -50,7 +50,7 @@ def test_prime_service_counters_holds_failures_and_counter_cardinality_within_bu
         if sample.name == CONST_SERVICE_METRIC_IMPLEMENT_FAILURES
     ]
     expected_count = len(FailureClass) * len(NINE_REPOS)
-    assert len(failures_samples) == expected_count == 216
+    assert len(failures_samples) == expected_count == 225
     assert {frozenset(sample.labels.keys()) for sample in failures_samples} == {
         frozenset({"class", "repo"})
     }

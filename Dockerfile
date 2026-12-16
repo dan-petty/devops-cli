@@ -107,8 +107,12 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON_DOWNLOADS=never \
     TIKTOKEN_CACHE_DIR=/app/.cache/tiktoken
 
+# A runner Job runs as UID 10001 (k8s/devops/cronjob-runner.yaml), and OpenSSH refuses a UID with
+# no passwd entry, so the second entry has the same home (#10277).
 RUN groupadd -g 1000 devops && \
-    useradd -u 1000 -g 1000 -m -d /home/devops -s /bin/bash devops
+    useradd -u 1000 -g 1000 -m -d /home/devops -s /bin/bash devops && \
+    groupadd -g 10001 devops-job && \
+    useradd -u 10001 -g 10001 -M -d /home/devops -s /bin/bash devops-job
 
 # `tini` is PID 1 of the runner and reaps each orphan of a command of the agent. With `devops` as
 # PID 1, each orphan stayed a zombie until the pod reached its process limit (#8054).
