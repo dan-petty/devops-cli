@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Page
 
 from devops_cli.design import HOSTED_UIS, THEME_MODES, hosted_css
 from devops_cli.exceptions.validation import ValidationError
@@ -76,50 +76,43 @@ def test_hosted_css_rejects_unknown_service_or_mode() -> None:
 
 @pytest.mark.browser
 @pytest.mark.live("google-chrome", "node")
-def test_gitea_stylesheet_computes_properties_per_theme_and_preserves_tritanopia_focus() -> None:
+def test_gitea_stylesheet_computes_properties_per_theme_and_preserves_tritanopia_focus(
+    chrome_page: Page,
+) -> None:
     """Gitea override defines every mapped property for base themes and leaves color-vision themes intact."""
     gitea_css = hosted_css("gitea")
     map_text = (PACKAGE_DESIGN_DIR / "css" / "hosted" / "gitea.css").read_text(encoding="utf-8")
     mapped_properties = re.findall(r"^\s*(--[a-z0-9-]+):", map_text, re.MULTILINE)
     assert mapped_properties
 
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel="chrome")
-        try:
-            context = browser.new_context()
-            try:
-                page = context.new_page()
-                for theme, scheme in (
-                    ("gitea-light", "light"),
-                    ("gitea-dark", "dark"),
-                    ("gitea-auto", "light"),
-                    ("gitea-auto", "dark"),
-                ):
-                    page.emulate_media(color_scheme=scheme)  # type: ignore[arg-type]
-                    page.set_content(
-                        f"<!doctype html><html data-theme='{theme}'><head><style>{gitea_css}</style></head><body><input type='text'></body></html>"
-                    )
-                    values: dict[str, str] = page.evaluate(
-                        "(props) => Object.fromEntries(props.map((p) => [p, getComputedStyle(document.documentElement).getPropertyValue(p).trim()]))",
-                        mapped_properties,
-                    )
-                    missing = [prop for prop, val in values.items() if not val]
-                    assert missing == [], f"{theme} ({scheme}) missing properties: {missing}"
+    page = chrome_page
+    for theme, scheme in (
+        ("gitea-light", "light"),
+        ("gitea-dark", "dark"),
+        ("gitea-auto", "light"),
+        ("gitea-auto", "dark"),
+    ):
+        page.emulate_media(color_scheme=scheme)  # type: ignore[arg-type]
+        page.set_content(
+            f"<!doctype html><html data-theme='{theme}'><head><style>{gitea_css}</style></head><body><input type='text'></body></html>"
+        )
+        values: dict[str, str] = page.evaluate(
+            "(props) => Object.fromEntries(props.map((p) => [p, getComputedStyle(document.documentElement).getPropertyValue(p).trim()]))",
+            mapped_properties,
+        )
+        missing = [prop for prop, val in values.items() if not val]
+        assert missing == [], f"{theme} ({scheme}) missing properties: {missing}"
 
-                page.emulate_media(color_scheme="light")
-                page.set_content(
-                    f"<!doctype html><html data-theme='gitea-light-tritanopia'><head><style>{gitea_css}</style></head><body><input type='text'></body></html>"
-                )
-                body_color = page.evaluate(
-                    "() => getComputedStyle(document.documentElement).getPropertyValue('--color-body').trim()"
-                )
-                assert body_color == ""
-                page.keyboard.press("Tab")
-                outline_style = page.evaluate(
-                    "() => getComputedStyle(document.querySelector('input')).outlineStyle"
-                )
-                assert outline_style != "none"
-            finally:
-                context.close()
-        finally:
-            browser.close()
+    page.emulate_media(color_scheme="light")
+    page.set_content(
+        f"<!doctype html><html data-theme='gitea-light-tritanopia'><head><style>{gitea_css}</style></head><body><input type='text'></body></html>"
+    )
+    body_color = page.evaluate(
+        "() => getComputedStyle(document.documentElement).getPropertyValue('--color-body').trim()"
+    )
+    assert body_color == ""
+    page.keyboard.press("Tab")
+    outline_style = page.evaluate(
+        "() => getComputedStyle(document.querySelector('input')).outlineStyle"
+    )
+    assert outline_style != "none"

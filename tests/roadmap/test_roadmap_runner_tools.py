@@ -108,8 +108,9 @@ def _gate_job_tools() -> dict[str, set[str]]:
     return found
 
 
-def _live_binaries() -> Iterator[str]:
-    """The binaries named by `@pytest.mark.live(...)` in the tests, read from the syntax tree."""
+def _live_marks() -> Iterator[tuple[Path, str]]:
+    """The test module and the binary of each `@pytest.mark.live(...)` argument in the tests, read
+    from the syntax tree."""
     for path in TESTS_ROOT.rglob("*.py"):
         source = path.read_text(encoding="utf-8")
         if "mark.live(" not in source or path.name == "test_hermetic_floor.py":
@@ -121,10 +122,16 @@ def _live_binaries() -> Iterator[str]:
                 and node.func.attr == "live"
             ):
                 yield from (
-                    arg.value
+                    (path, arg.value)
                     for arg in node.args
                     if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
                 )
+
+
+def _live_binaries() -> Iterator[str]:
+    """The binaries named by `@pytest.mark.live(...)` in the tests."""
+    for _, binary in _live_marks():
+        yield binary
 
 
 # ── The sources of the gate need no program outside the two tables ──────────────────────────
@@ -140,6 +147,23 @@ def test_each_binary_of_a_live_marked_test_is_held_or_left_out_with_a_reason() -
     needed = set(_live_binaries())
 
     assert (sorted(needed - DECIDED), "jq" in needed) == ([], True)
+
+
+def test_the_google_chrome_reason_names_each_test_module_that_marks_it_live() -> None:
+    """A host with no Chrome skips the live browser tests, so the reason of `google-chrome` names
+    each module that runs them in the job `Browser` (#7616)."""
+    modules = {
+        path.relative_to(REPO_ROOT).as_posix()
+        for path, binary in _live_marks()
+        if binary == "google-chrome"
+    }
+    reason = NOT_IN_RUNNER["google-chrome"]
+
+    assert {
+        "tests/design/test_report_layout.py",
+        "tests/roadmap/project_review/test_review_page_browser.py",
+    } <= modules
+    assert sorted(module for module in modules if module not in reason) == []
 
 
 def _step_required_programs() -> dict[str, set[str]]:

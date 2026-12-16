@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from devops_cli.design.report import render_report, report_environment
+from tests.design.sample_report import chart_svg, sample_context
 from tests.support.design_tokens import PACKAGE_DESIGN_DIR
 
 
@@ -67,90 +68,11 @@ def _find_all(node: _Node, tag: str) -> list[_Node]:
     return [n for n in _walk(node) if n.tag == tag]
 
 
-def _sample_context(
-    *, include_postmortem: bool = False, theme: str | None = None
-) -> dict[str, Any]:
-    context: dict[str, Any] = {
-        "title": "Service reliability report",
-        "period": "2026-11-01 to 2026-11-28",
-        "commit": "abc1234",
-        "generated_utc": "2026-11-28 18:00 UTC",
-        "summary": [
-            "Error budget burn stayed under 1x across all 28 days.",
-            "Median latency was 42 ms over 120,000 requests.",
-            "Zero paging alerts fired in the window.",
-        ],
-        "slo_tiles": [
-            {"label": "SLO target", "value": "99.9 %", "status": "OK"},
-            {"label": "SLI window", "value": "99.94 %", "status": "OK"},
-            {"label": "Budget left", "value": "18 %", "status": "Warn"},
-            {"label": "Burn rate", "value": "14.8×", "status": "Fail"},
-            {"label": "Window sample", "value": "120,000", "status": "Info"},
-        ],
-        "sections": [
-            {
-                "number": 1,
-                "title": "Latency and errors",
-                "paragraphs": ["Service latency stayed within objective."],
-                "margin_notes": ["Measured at the edge gateway over 28 days."],
-                "tables": [
-                    {
-                        "caption": "Golden signal summary (2026-11-01 to 2026-11-28 UTC, n = 120,000, metrics store).",
-                        "headers": ["Signal", "Value", "State"],
-                        "numeric_columns": [False, True, False],
-                        "rows": [
-                            ["Latency, p95 (ms)", "42", "OK"],
-                            ["Error ratio (%)", "0.06", "Warn"],
-                        ],
-                    }
-                ],
-                "code_blocks": [
-                    {
-                        "label": "Prometheus recording query",
-                        "code": "rate(http_requests_total[5m])",
-                    }
-                ],
-                "figures": [
-                    {
-                        "caption": "28-day burn rate against budget target.",
-                        "svg": '<svg role="img" width="640" height="200"><title>Burn rate</title><desc>Under target</desc></svg>',
-                    }
-                ],
-            }
-        ],
-        "appendix": "Values come from Prometheus over 28 days in UTC.",
-        "postmortem": None,
-        "theme": theme,
-    }
-    if include_postmortem:
-        context["postmortem"] = {
-            "summary": "One 4-minute gateway overload raised error ratio.",
-            "impact": "420 failed requests (n = 12,000).",
-            "timeline": [
-                {"time": "14:00 UTC", "event": "Traffic spike began."},
-                {"time": "14:04 UTC", "event": "Autoscaler stabilized pods."},
-            ],
-            "root_causes": "Burst exceeded cold worker count.",
-            "resolution": "Scaled deployment replicas and verified recovery.",
-            "action_items": [
-                {
-                    "item": "Raise warm worker floor",
-                    "type": "Prevent",
-                    "owner_role": "Platform lead",
-                    "issue": "#42",
-                    "state": "OK",
-                }
-            ],
-            "lessons_learned": "Pre-warm before scheduled batch windows.",
-        }
-    return context
-
-
 def test_postmortem_only_with_incident() -> None:
     """Postmortem section renders only when incident details exist, while title, byline, sections,
     and appendix always render."""
-    no_incident_html = render_report(**_sample_context(include_postmortem=False))
-    incident_html = render_report(**_sample_context(include_postmortem=True))
+    no_incident_html = render_report(**sample_context(include_postmortem=False))
+    incident_html = render_report(**sample_context(include_postmortem=True))
 
     for html in (no_incident_html, incident_html):
         assert "Service reliability report" in html
@@ -166,7 +88,7 @@ def test_postmortem_only_with_incident() -> None:
 def test_table_markup() -> None:
     """Tables sit inside `tabindex='0'` `role='region'` scroll boxes with `Table N-M.` captions
     directly before them, and `report.css` uses rules-only styling."""
-    doc = _parse_html(render_report(**_sample_context()))
+    doc = _parse_html(render_report(**sample_context()))
     parents_with_tables: list[tuple[_Node, int]] = []
     for parent in _walk(doc):
         for idx, child in enumerate(parent.children):
@@ -191,7 +113,7 @@ def test_table_markup() -> None:
 
 def test_status_marks() -> None:
     """Each status ('OK', 'Warn', 'Fail', 'Info') renders its inline SVG shape alongside its word."""
-    html = render_report(**_sample_context())
+    html = render_report(**sample_context())
     doc = _parse_html(html)
     marks = [
         node for node in _walk(doc) if "status-mark" in (node.attrs.get("class") or "").split()
@@ -211,7 +133,7 @@ def test_status_marks() -> None:
 
 def test_slo_tile() -> None:
     """SLO tiles include the 36 px numeric class (`.slo-value`) and a status mark."""
-    html = render_report(**_sample_context())
+    html = render_report(**sample_context())
     doc = _parse_html(html)
     tiles = [node for node in _walk(doc) if "slo-tile" in (node.attrs.get("class") or "").split()]
     assert tiles
@@ -226,7 +148,7 @@ def test_slo_tile() -> None:
 
 def test_code_scroll_box() -> None:
     """Code blocks render inside an element with `tabindex='0'`, `role='region'`, and `aria-label`."""
-    doc = _parse_html(render_report(**_sample_context()))
+    doc = _parse_html(render_report(**sample_context()))
     code_regions = [
         node for node in _walk(doc) if node.attrs.get("role") == "region" and _find_all(node, "pre")
     ]
@@ -238,21 +160,49 @@ def test_code_scroll_box() -> None:
 
 def test_theme_attribute() -> None:
     """`<html>` carries `data-theme` when passed and omits it when `theme` is None."""
-    light_doc = _parse_html(render_report(**_sample_context(theme="light")))
-    dark_doc = _parse_html(render_report(**_sample_context(theme="dark")))
-    system_doc = _parse_html(render_report(**_sample_context(theme=None)))
+    light_doc = _parse_html(render_report(**sample_context(theme="light")))
+    dark_doc = _parse_html(render_report(**sample_context(theme="dark")))
+    system_doc = _parse_html(render_report(**sample_context(theme=None)))
 
     assert _find_all(light_doc, "html")[0].attrs.get("data-theme") == "light"
     assert _find_all(dark_doc, "html")[0].attrs.get("data-theme") == "dark"
     assert "data-theme" not in _find_all(system_doc, "html")[0].attrs
     bad_theme: Any = "sepia"
     with pytest.raises(ValueError, match="Unsupported report theme"):
-        render_report(**_sample_context(theme=bad_theme))
+        render_report(**sample_context(theme=bad_theme))
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_sample_report_holds_a_margin_note_before_its_paragraph_and_chart_text(theme: str) -> None:
+    """The sample report of the Chrome layout test (#7616) puts the margin note before the first
+    paragraph of its section, and holds a chart scroll box with `<text>` elements of 12 px or more."""
+    html = render_report(**sample_context(theme=theme, figure_svg=chart_svg(theme)))  # type: ignore[arg-type]
+    doc = _parse_html(html)
+
+    sections = [
+        node
+        for node in _find_all(doc, "section")
+        if any("margin-note" in (child.attrs.get("class") or "") for child in node.children)
+    ]
+    assert len(sections) == 1
+    classes = [(child.tag, child.attrs.get("class") or "") for child in sections[0].children]
+    note = classes.index(("aside", "margin-note"))
+    paragraph = classes.index(("p", ""))
+    assert note < paragraph
+
+    boxes = [
+        node for node in _walk(doc) if "chart-scroll" in (node.attrs.get("class") or "").split()
+    ]
+    assert len(boxes) == 1
+    texts = _find_all(boxes[0], "text")
+    assert texts
+    sizes = {float((text.attrs.get("font-size") or "0").removesuffix("px")) for text in texts}
+    assert min(sizes) >= 12.0
 
 
 def test_fonts_link() -> None:
     """Template includes the Google Fonts css2 `<link>` with all three Source faces and `display=swap`."""
-    doc = _parse_html(render_report(**_sample_context()))
+    doc = _parse_html(render_report(**sample_context()))
     hrefs = [
         node.attrs.get("href") or "" for node in _find_all(doc, "link") if node.attrs.get("href")
     ]

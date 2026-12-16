@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Page
 
 from devops_cli.roadmap.project_review.assets import stage_local_assets
 from devops_cli.roadmap.project_review.data import (
@@ -62,19 +61,9 @@ def _sample_page(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def browser_page(tmp_path: Path) -> Iterator[tuple[Page, str]]:
-    """Launch Chrome via the `chrome` channel (opt-in `browser` suite, #8639)."""
-    page_url = _sample_page(tmp_path)
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel="chrome")
-        try:
-            context = browser.new_context()
-            try:
-                yield context.new_page(), page_url
-            finally:
-                context.close()
-        finally:
-            browser.close()
+def browser_page(chrome_page: Page, tmp_path: Path) -> tuple[Page, str]:
+    """The Chrome page of `tests/support/chrome.py` and the URL of the sample review page."""
+    return chrome_page, _sample_page(tmp_path)
 
 
 @pytest.mark.parametrize("width", [400, 1280])
