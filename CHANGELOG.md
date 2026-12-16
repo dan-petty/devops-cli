@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.373.2](https://github.com/dan-petty/devops-cli/compare/v0.373.1...v0.373.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **roadmap:** read the live alert before planning an alert issue ([4bfc595](https://github.com/dan-petty/devops-cli/commit/4bfc59573cddc10e8f7b5f5a74985c4c9a5c506b))
+* **roadmap:** read the live alert before planning an alert issue ([#10351](https://github.com/dan-petty/devops-cli/issues/10351)) ([4bfc595](https://github.com/dan-petty/devops-cli/commit/4bfc59573cddc10e8f7b5f5a74985c4c9a5c506b))
+
 ## [0.373.1](https://github.com/dan-petty/devops-cli/compare/v0.373.0...v0.373.1) (2026-12-16)
 
 
