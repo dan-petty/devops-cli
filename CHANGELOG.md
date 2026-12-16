@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.372.5](https://github.com/dan-petty/devops-cli/compare/v0.372.4...v0.372.5) (2026-12-16)
+
+
+### Bug Fixes
+
+* **k8s:** keep roadmap Job pods from alerting on long or stuck work ([#10345](https://github.com/dan-petty/devops-cli/issues/10345)) ([bcfc399](https://github.com/dan-petty/devops-cli/commit/bcfc399d65b3af77eadf52adc4e6334ee41edc91)), closes [#10284](https://github.com/dan-petty/devops-cli/issues/10284) [#10225](https://github.com/dan-petty/devops-cli/issues/10225) [#10051](https://github.com/dan-petty/devops-cli/issues/10051)
+
 ## [0.372.4](https://github.com/dan-petty/devops-cli/compare/v0.372.3...v0.372.4) (2026-12-16)
 
 
