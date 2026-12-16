@@ -1,0 +1,57 @@
+# Design: runner Job duration SLI window filter
+
+## Context
+
+`kube_job_status_completion_time` is a gauge that holds the Unix time at which a Job ended, or 0 while the Job has no end (`k8s/devops/monitoring/slos/runner-jobs-duration.yaml:6-8`). kube-state-metrics exposes it while the Job object exists. `last_over_time(...[{{.window}}])` therefore returns the completion time of every Job object that has a sample in the window, regardless of when the Job ended. The `> 0` guard only drops Jobs with no completion time. Sloth replaces `{{.window}}` with each SLO window (`5m`, `30m`, `1h`, `2h`, `6h`, `1d`, `3d`, `4w` for the 28-day period). `time()` at evaluation is the end of the window, so `time() - {{.window}}` is the start of the window.
+
+## Decisions
+
+### Compare the completion time value with the window start in both queries
+
+The changed `error_query` compares the completion time with the window start inside the `max by (job_name)` aggregation, then subtracts the start time as before:
+
+```
+count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[{{.window}}]) >= time() - {{.window}})
+- on (job_name)
+max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[{{.window}}]))) >= 3600)
+or vector(0)
+```
+
+The changed `total_query` applies the same comparison and keeps the `> 0` guard:
+
+```
+count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[{{.window}}]) >= time() - {{.window}}) > 0)
+or vector(1)
+```
+
+- The comparison is inside `max by (job_name)`, so duplicate series of one Job collapse before the count, as the existing `max by (job_name)` does. It also keeps the `job_name` label that the `- on (job_name)` join uses.
+- `>=` keeps a Job whose completion time is exactly the start of the window, matching the requirement "at or after the start of the window".
+- `total_query` keeps the `> 0` comparison on the collapsed value. `error_query` gets the same effect because a completion time of 0 is earlier than `time() - {{.window}}`, which is positive for any real Unix evaluation time.
+- The `or vector(0)` and `or vector(1)` fallbacks stay, so a window with no completed runner Job still records an error ratio of 0.
+- Proof: with the changed spec, `sloth generate --default-slo-period 28d` (sloth v0.16.0) writes `time() - 5m`, `time() - 30m`, `time() - 1h`, `time() - 2h`, `time() - 6h`, `time() - 1d`, `time() - 3d` and `time() - 4w`, and `promtool check rules` (promtool 3.17.0) exits 0. `promtool test rules` passes the three new cases on the changed groups, while on the base groups the 7-hour-old Job case fires the `page` and `ticket` alerts and the mixed case records `slo:sli_error:ratio_rate5m` 1 instead of 0.
+
+### Keep the SLO objective, threshold, alerting and incident guard unchanged
+
+The issue asks to filter the completion time to each window. It does not ask to change the 90 % objective, the 3,600 s threshold, the burn-rate alerting or the incident step. The filter removes old Jobs from the short windows that drive the page alert, so the alert and the incident guard now see only Jobs that ended in their window. Proof: the objective and threshold at `k8s/devops/monitoring/slos/runner-jobs-duration.yaml:18` and `:31` and the alerting block at `:36-38` are not changed by this plan.
+
+### Update the spec comment, description and the SLO 2 sentence
+
+The comment at `k8s/devops/monitoring/slos/runner-jobs-duration.yaml:8` says the two counts read the Jobs that still exist in the window. After the filter that is wrong. The description at `:19-25` and the SLO 2 sentence at `k8s/README.md:299` say only that the runner Jobs that end count; they should say that each window counts only the Jobs that ended in it, that is whose completion time is at or after the start of the window. The sentence about a window with no completed runner Job and an error ratio of 0 stays true because `total_query` keeps `or vector(1)`.
+
+## Rejected alternatives
+
+- **Compare `timestamp(kube_job_status_completion_time)` with the window start.** Rejected because `timestamp()` returns the scrape time of the sample, not the completion time held in the gauge. Proof: with a series whose `kube_job_status_completion_time` value is 7200 sampled every minute, at `eval_time` 9h (32400 s) `timestamp(kube_job_status_completion_time)` is 32400 while the value is 7200, and `timestamp(...) >= time() - 1h` is true (32400 >= 28800) for a Job that ended 7 hours ago. Command: `promtool test rules` (3.17.0) with rules recording `max(timestamp(...))`, `max(kube_job_status_completion_time)` and the comparison; the expected values are 32400, 7200 and 1.
+- **Use `increase(kube_job_status_completion_time[{{.window}}])`.** Rejected because `kube_job_status_completion_time` is a gauge, not a counter. Proof: `increase(kube_job_status_completion_time[1h])` returns 0 for a Job whose completion time holds the constant value 7200 over the hour (`promtool test rules` 3.17.0), so it counts no Job.
+- **Use `changes(kube_job_status_completion_time[{{.window}}]) > 0`.** Rejected because a Job that completed before the window has no change in the window either: `changes(kube_job_status_completion_time[1h])` returns 0 for the constant 7200 series (`promtool test rules` 3.17.0). It would also count no Job whose object appears in the window already completed, and it would not match the existing promtool cases whose series hold a constant completion time from the start of the test.
+- **Keep the `> 0` filter alone.** Rejected because the base rules pass a Job that ended 7 hours ago into every window. Proof: the new promtool case fails on the base rule groups with the `RunnerJobsDuration` `page` and `ticket` alerts at `eval_time` 9h.
+- **Filter only `error_query` and leave `total_query` unchanged.** Rejected because the 1 h ratio with one old and one recent slow Job would become 0.5 (one error event, two total events) instead of 1. Proof: the two queries at `k8s/devops/monitoring/slos/runner-jobs-duration.yaml:28-35` divide the error count by the total count; the new mixed case asserts `slo:sli_error:ratio_rate1h` is 1 and `slo:sli_error:ratio_rate5m` is 0.
+
+## Risks / Trade-offs
+
+- The completion time is a Unix timestamp in seconds, and `time() - {{.window}}` is evaluated at each rule evaluation. A Job whose completion time is exactly the start of the window counts in that window; a Job that ended one second earlier does not. This matches the requirement and avoids an extra scrape delay.
+- The filter only excludes Jobs that ended before the window start. A Job that ended inside the 1 d, 3 d or 4 w window still counts there, which is intended: those windows cover that time range. The page alert uses the 1 h and 6 h windows, so an old Job no longer drives it.
+- `time() - {{.window}}` uses a PromQL duration literal in arithmetic. Prometheus 3.x accepts it; promtool 3.17.0 of the devtools image accepts it and `promtool check rules` passes. The deployed Prometheus version is pinned by the environment repository, which is not in this checkout.
+
+## Open questions
+
+- The deployed Prometheus version is not in this checkout. The post-merge check reads the health of the three `runner-jobs-duration` rule groups to confirm that the deployed server loads the duration arithmetic.
