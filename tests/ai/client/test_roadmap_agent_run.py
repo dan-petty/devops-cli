@@ -744,8 +744,8 @@ def test_a_run_on_the_deepseek_group_costs_its_cached_and_new_input_and_its_outp
 ) -> None:
     """Verify a run on the group that runs the Service adds its cost to the ledger and to
     `devops_cli_ai_spend_usd_total` under the route name (#4403). Of 1,000,000 prompt tokens,
-    900,000 come from the cache of the provider: 0.1 x 0.0784 + 0.9 x 0.002352 + 0.1 x 0.2352
-    USD for 100,000 completion tokens."""
+    900,000 come from the cache of the provider: 0.1 x 0.1 + 0.9 x 0.007 + 0.1 x 0.5 USD for
+    100,000 completion tokens (#10043)."""
     deepseek = "deepseek-v4.1-flash-1214"
     config(k8s={"domain": "example.com"}, ai={"gateway_url": _GATEWAY_URL})
 
@@ -768,8 +768,8 @@ def test_a_run_on_the_deepseek_group_costs_its_cached_and_new_input_and_its_outp
     served_model, pricing_source, cost = _spend_row(spend_ledger)
     points = [(a["model"], round(v, 6)) for a, v in otlp.points("devops_cli_ai_spend_usd_total")]
     assert ((served_model, pricing_source, round(cost, 6)), points) == (
-        (deepseek, "builtin:hosted_group_prices", 0.033477),
-        [(deepseek, 0.033477)],
+        (deepseek, "builtin:hosted_group_prices", 0.0663),
+        [(deepseek, 0.0663)],
     )
 
 

@@ -45,15 +45,38 @@ _GENAI_PRICES_UNPRICED_ERRORS: tuple[type[Exception], ...] = (LookupError, Value
 
 _HOSTED_GROUP_PRICE_SOURCE = "builtin:hosted_group_prices"
 # DeepSeek V4.1 Flash 1214 through OpenRouter with fp8 weights and `data_collection: deny`
-# (llm/gateway/config.yaml of the environment tree). The rates below were measured on the route
-# `:floor`, which the gateway used until 2026-11-16 (#5978); the key of that route stays, so the
-# spend records of that time keep their price. genai-prices 0.1.13 does not know the
-# snapshot, and 0.2.3 gives the list price of DeepSeek (0.30 and 1.20 USD), not the price of the
-# route. These are the rates of the endpoint deepinfra/fp8/flex in the OpenRouter API
-# /api/v1/models/deepseek/deepseek-v4.1-flash-1214/endpoints on 2026-11-11. The cost that
-# OpenRouter reported for the calls of the gateway from 2026-11-08 to 2026-11-11 is within 7% of
-# these rates, and 94% of their prompt tokens came from the cache of the provider (#4403).
+# (llm/gateway/config.yaml of the environment tree). The rates are the bound that the order-1
+# deployment of the group enforces (#10043). Its `provider.max_price` is 0.1 USD for prompt tokens
+# and 0.5 USD for completion tokens per million, so OpenRouter sends no call to an endpoint that
+# charges more, and the billed cost of these tokens is at most the configured cost. `max_price` has
+# no cache-read field, so nothing enforces the cache-read rate. It is the highest one of the
+# endpoints inside the bound on 2026-12-16 (0.007 USD at inference-net/fp8). When an endpoint
+# inside the bound charges more for cache reads, `reconcile-openrouter` fails the model, and the
+# rates must be read again. The bound is the smallest that leaves three providers when no discount
+# applies: on 2026-12-16, 8 of the 16 fp8 endpoints in the OpenRouter API
+# /api/v1/models/deepseek/deepseek-v4.1-flash-1214/endpoints were inside it, of 7 providers, and
+# 4 providers stay at the list price. The rates are an upper bound, because the billed cost
+# depends on the endpoints that win the traffic: on 2026-12-15, nine endpoints served the group
+# and OpenRouter billed 3.5938 USD for tokens that cost 5.2244 USD at these rates. Until then the
+# price held the rates of deepinfra/fp8/flex, 0.0784, 0.2352 and 0.002352 USD. That endpoint
+# belongs to the snapshot deepseek-v4.1-flash-1017, which #10194 renamed. The 1214 snapshot has
+# existed since 2026-12-14 and has no flex endpoint, so these rates fit no endpoint of it, and at
+# the old rates only tenstorrent/fp8 stays inside the bound. The model_info of the order-1
+# deployment holds the same three rates.
 _DEEPSEEK_V4_1_FLASH_1214_PRICE = ModelPricing(
+    prompt_usd_per_million=0.1,
+    cache_read_usd_per_million=0.007,
+    completion_usd_per_million=0.5,
+    upper_bound=True,
+    source=_HOSTED_GROUP_PRICE_SOURCE,
+)
+# The rates of the endpoint deepinfra/fp8/flex of the snapshot deepseek-v4.1-flash-1017 in the
+# OpenRouter API on 2026-11-11. The cost that OpenRouter reported for the calls of the gateway from
+# 2026-11-08 to 2026-11-11 is within 7% of these rates, and 94% of their prompt tokens came from
+# the cache of the provider (#4403). They are the price of the route `:floor`, which the gateway
+# used until 2026-11-16 (#5978). The key of that route stays, so the spend records of that time
+# keep their price.
+_DEEPSEEK_V4_1_FLASH_1214_FLOOR_PRICE = ModelPricing(
     prompt_usd_per_million=0.0784,
     cache_read_usd_per_million=0.002352,
     completion_usd_per_million=0.2352,
@@ -105,7 +128,7 @@ _QWEN3_8_MAX_0902_PRICE = ModelPricing(
 _HOSTED_GROUP_PRICES: Mapping[str, ModelPricing] = MappingProxyType(
     {
         "deepseek-v4.1-flash-1214": _DEEPSEEK_V4_1_FLASH_1214_PRICE,
-        "openrouter/deepseek/deepseek-v4.1-flash-1214:floor": _DEEPSEEK_V4_1_FLASH_1214_PRICE,
+        "openrouter/deepseek/deepseek-v4.1-flash-1214:floor": _DEEPSEEK_V4_1_FLASH_1214_FLOOR_PRICE,
         "openrouter/deepseek/deepseek-v4.1-flash-1214": _DEEPSEEK_V4_1_FLASH_1214_PRICE,
         "deepseek-v4.1-flash": _DEEPSEEK_V4_1_FLASH_PRICE,
         "openrouter/deepseek/deepseek-v4.1-flash": _DEEPSEEK_V4_1_FLASH_PRICE,
