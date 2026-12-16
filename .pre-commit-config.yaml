@@ -206,6 +206,19 @@ repos:
         require_serial: true
         stages: [manual]
 
+      # The fixtures of the Vale rules (`.vale/styles/STE/*.test.yml`) run when a commit changes a
+      # rule, a fixture or `.vale.ini`, which the fixtures read (#10264). The `OpenSpec` CI job runs
+      # this hook over the files of its change, so `Static Analysis`, whose host has no `vale`,
+      # skips it.
+      - id: vale-test
+        name: vale test (fixtures of the STE rules)
+        entry: vale test .vale
+        language: unsupported
+        files: ^(\.vale/|\.vale\.ini$)
+        pass_filenames: false
+        require_serial: true
+        stages: [pre-commit, manual]
+
       # Each push holds the latest `origin/main` (docs/SDLC.md, Branch Governance and Hierarchy;
       # #4670). `check-merge-conflict` finds conflict markers in the files of a commit; this hook
       # finds a branch behind `main`, which has none. A branch that holds `main` merges into it

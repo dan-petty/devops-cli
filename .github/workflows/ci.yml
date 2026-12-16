@@ -109,10 +109,11 @@ jobs:
 
       # Every static check is a hook of the stage `manual` of .pre-commit-config.yaml, so a person
       # runs the same checks with `make lint` (#8041). OpenSpec hooks run in the `OpenSpec` container
-      # job using the devtools image (#8137), so `Static Analysis` skips them on the runner host.
+      # job using the devtools image (#8137), and so does `vale-test` (#10264), so `Static Analysis`
+      # skips them on the runner host.
       - name: Static checks (pre-commit, stage manual)
         timeout-minutes: 5
-        run: SKIP=openspec-validate,openspec-archived make lint
+        run: SKIP=openspec-validate,openspec-archived,vale-test make lint
 
       - name: Sandbox contract tests
         timeout-minutes: 3
@@ -146,10 +147,12 @@ jobs:
       contents: read
 
     steps:
+      # Two commits: the step `Vale rule fixtures` compares the commit with its first parent.
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Set up uv toolchain
         uses: ./.github/actions/setup-toolchain
@@ -168,6 +171,16 @@ jobs:
       - name: OpenSpec contract tests
         timeout-minutes: 3
         run: make test-openspec
+
+      # The hook `vale-test` runs only when the change holds a file of `.vale/` or `.vale.ini`
+      # (#10264). The first parent of a pull request's merge commit is its base, and that of a
+      # commit of main is the commit before it. Git in a container job refuses the checkout of
+      # another user until `safe.directory` names it.
+      - name: Vale rule fixtures
+        timeout-minutes: 2
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          uv run pre-commit run vale-test --hook-stage manual --from-ref HEAD^1 --to-ref HEAD
 
   # Playwright browser layout checks run on a stock GitHub-hosted ubuntu-latest runner that
   # preinstalls Google Chrome, with no package install step (#8639).

@@ -107,9 +107,10 @@ data:
     sys.exit(main())
 
   # The SKIP list of one lint group. `make lint` runs each hook of the stage manual of
-  # .pre-commit-config.yaml. CI runs it with SKIP=openspec-validate,openspec-archived, because the
-  # OpenSpec job runs those two as commands. The gate splits that set in three groups. Two groups
+  # .pre-commit-config.yaml. CI runs it with SKIP=openspec-validate,openspec-archived,vale-test,
+  # because the OpenSpec job runs those three. The gate splits its hooks in three groups. Two groups
   # name their hooks. The third group runs every other hook, so a new hook runs in it with no edit.
+  # So `vale-test` runs in the third group, over all files.
   hooks.py: |
     """Print the SKIP list of one lint group of the branch gate (#9756).
 
@@ -125,7 +126,8 @@ data:
         "types": ("mypy",),
         "security": ("bandit-src", "bandit-tests", "docs-check"),
     }
-    # The hooks that ci.yml skips in `make lint`: the OpenSpec job runs them as commands.
+    # The hooks that the OpenSpec job of ci.yml runs as commands, so `make lint` of the gate skips
+    # them and the group rest runs the same commands.
     CI_SKIPPED = ("openspec-validate", "openspec-archived")
 
 
