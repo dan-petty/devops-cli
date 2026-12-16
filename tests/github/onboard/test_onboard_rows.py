@@ -281,6 +281,18 @@ def test_a_settings_file_that_the_schema_refuses_makes_the_baseline_rows_not_rea
         assert "templates/github-repository.schema.json" in str(_row(report, number).reason)
 
 
+def test_a_template_ref_with_no_schema_keeps_the_baseline_rows_readable(
+    onboard_github: OnboardHarness,
+) -> None:
+    onboard_github.state.schema = None
+
+    report = _run(onboard_github)
+
+    states = _states(report)
+    not_readable = RowState.NOT_READABLE
+    assert [n for n in (2, 3, 5, 6, 9, 10, 11) if states[n] is not_readable] == []
+
+
 def test_no_copier_program_makes_the_baseline_rows_not_readable(
     onboard_github: OnboardHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:

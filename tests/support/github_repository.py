@@ -329,7 +329,8 @@ class RepositoryState:
     actions_secrets: list[str] = field(default_factory=list)
     scopes: str | None = "repo, workflow"
     login: str | None = None
-    schema: dict[str, Any] = field(default_factory=lambda: copy.deepcopy(SETTINGS_SCHEMA))
+    # None is a template ref with no schema file.
+    schema: dict[str, Any] | None = field(default_factory=lambda: copy.deepcopy(SETTINGS_SCHEMA))
     # The name that GitHub gives the template repository now, another one after a rename, or
     # the status of a refused read.
     template_full_name: str | int = TEMPLATE
@@ -652,7 +653,9 @@ class RepositoryState:
     ) -> httpx2.Response:
         if self.repo == TEMPLATE and query.get("ref") != TEMPLATE_TAG:
             return self._file(found, query, body)
-        files = {SCHEMA_PATH: json.dumps(self.schema)} if query.get("ref") == TEMPLATE_TAG else None
+        files = None
+        if query.get("ref") == TEMPLATE_TAG:
+            files = {} if self.schema is None else {SCHEMA_PATH: json.dumps(self.schema)}
         return self._contents(files, found["path"])
 
     def _file(self, found: re.Match[str], query: dict[str, str], _body: Any) -> httpx2.Response:

@@ -6,11 +6,12 @@ command runs the `copier` program: the Copier library needs `jinja2-ansible-filt
 and the template uses its filter `regex_search`. Copier clones the template over HTTPS and renders
 it into a temporary folder, with no `--trust`, because the template has no tasks. The rendered
 `github/repository.yaml` is the settings baseline. It must match the schema
-`templates/github-repository.schema.json` of the template at the same ref. The rendered files and
+`templates/github-repository.schema.json` when the template holds that file at the same ref
+(dan-petty/github-workflows#229 removed it, #10340). The rendered files and
 the agent files of `devops ai agents --template` are the source of the template pull request,
 which holds the files that the repository lacks.
 `read_repository_settings` reads the `github/repository.yaml` that the repository holds on its
-default branch and checks it against the same schema (#7423).
+default branch and checks it in the same way (#7423).
 """
 
 from __future__ import annotations
@@ -96,7 +97,7 @@ class Baseline:
     answers: dict[str, Any]
     files: dict[str, str]
     settings: dict[str, Any]
-    schema_text: str
+    schema_text: str | None
 
     @property
     def release_flow(self) -> bool:
@@ -358,17 +359,18 @@ def _render(program: str, template: str, ref: str, answers: dict[str, Any], dest
         )
 
 
-def _checked_settings(settings: Any, schema_text: str, name: str) -> dict[str, Any]:
-    """`settings`, the content of the settings file `name`, checked against the schema of the
-    template."""
-    # jsonschema ships no type information.
-    from jsonschema.validators import validator_for  # type: ignore[import-untyped]
+def _checked_settings(settings: Any, schema_text: str | None, name: str) -> dict[str, Any]:
+    """`settings`, the content of the settings file `name`: a mapping that matches the schema of
+    the template, when the template holds one."""
+    if schema_text is not None:
+        # jsonschema ships no type information.
+        from jsonschema.validators import validator_for  # type: ignore[import-untyped]
 
-    schema = json.loads(schema_text)
-    errors = sorted(validator_for(schema)(schema).iter_errors(settings), key=str)
-    if errors:
-        detail = errors[0].message[:CONST_MAX_ERROR_DETAIL_LENGTH]
-        raise BaselineUnreadableError(f"{name} does not match {_SCHEMA_PATH}: {detail}")
+        schema = json.loads(schema_text)
+        errors = sorted(validator_for(schema)(schema).iter_errors(settings), key=str)
+        if errors:
+            detail = errors[0].message[:CONST_MAX_ERROR_DETAIL_LENGTH]
+            raise BaselineUnreadableError(f"{name} does not match {_SCHEMA_PATH}: {detail}")
     if not isinstance(settings, dict):
         raise BaselineUnreadableError(f"{name} holds no mapping of settings.")
     return settings
@@ -378,7 +380,7 @@ def read_repository_settings(
     session: GitHubSession, repo: str, branch: str, baseline: Baseline
 ) -> dict[str, Any] | None:
     """The settings of the `github/repository.yaml` that `repo` holds on `branch`, checked against
-    the schema of the baseline, or None when the branch holds no such file (#7423).
+    the schema of the baseline, if it has one, or None when the branch holds no such file (#7423).
 
     A person can change the file after the render, so a file that is not YAML raises
     `ConfigurationError` with no text of the file, and a file that the schema refuses raises
@@ -405,7 +407,7 @@ def render_baseline(
     the agent files, and read the settings.
 
     Raises `BaselineUnreadableError` when `copier` is not on PATH, the render fails, or the
-    settings file does not match the schema.
+    settings file is not a mapping or does not match the schema.
     """
     from devops_cli.ai.instruction_generator import scaffold_agent_instructions
 
@@ -430,8 +432,6 @@ def render_baseline(
     if SETTINGS_FILE not in files:
         raise BaselineUnreadableError(f"The template at {ref} renders no {SETTINGS_FILE}.")
     schema_text = session.client.get_file_at(template, _SCHEMA_PATH, ref)
-    if schema_text is None:
-        raise BaselineUnreadableError(f"The template at {ref} holds no {_SCHEMA_PATH}.")
     settings = _checked_settings(yaml.safe_load(files[SETTINGS_FILE]), schema_text, SETTINGS_FILE)
     return Baseline(
         ref=ref,
