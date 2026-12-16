@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.372.6](https://github.com/dan-petty/devops-cli/compare/v0.372.5...v0.372.6) (2026-12-16)
+
+
+### Bug Fixes
+
+* **repos:** read a template ref that holds no settings schema ([#10348](https://github.com/dan-petty/devops-cli/issues/10348)) ([b7eb80c](https://github.com/dan-petty/devops-cli/commit/b7eb80c7b060ba5247f651e929120ead6d23a495)), closes [#10340](https://github.com/dan-petty/devops-cli/issues/10340)
+
 ## [0.372.5](https://github.com/dan-petty/devops-cli/compare/v0.372.4...v0.372.5) (2026-12-16)
 
 
