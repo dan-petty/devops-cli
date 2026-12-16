@@ -1,7 +1,7 @@
 # research-store Specification
 
 ## Purpose
-Keeps the text of each fetched web page in the research Qdrant collection, as ADR 0028 defines it, so a later research round finds the page again without a new search, an expired page goes, and a page with an injection pattern never reaches the agent.
+Keeps the text of each fetched web page in the research Qdrant collection, as ADR 0066 defines it, so a later research round finds the page again without a new search, an expired page goes, and a page with an injection pattern never reaches the agent.
 
 ## Requirements
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The Valkey store `valkey-roadmap` of namespace `devops`, which holds the shared state of the roadmap jobs (ADR 0021 section 3): the instance that the product base builds from the shared Valkey base, its settings, its network policies, its ACL users and the Secret row that gives their passwords and the aclfile.
+The Valkey store `valkey-roadmap` of namespace `devops`, which holds the shared state of the roadmap jobs (ADR 0047): the instance that the product base builds from the shared Valkey base, its settings, its network policies, its ACL users and the Secret row that gives their passwords and the aclfile.
 
 ## Requirements
 

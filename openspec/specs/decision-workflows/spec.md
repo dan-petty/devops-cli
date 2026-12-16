@@ -1,7 +1,7 @@
 # decision-workflows Specification
 
 ## Purpose
-A decision point is a named place in a Service workflow where the workflow picks one outcome of a closed set. This capability fixes the unit: the registry of points, the resolver chain (a rule, then a decision model, then the current behavior), the settings that switch a point, the records that join a decision with its outcome, and the one metric. The rules come from ADR 0020. They build on the rules of a decision step in `decision-steps` (ADR 0019).
+A decision point is a named place in a Service workflow where the workflow picks one outcome of a closed set. This capability fixes the unit: the registry of points, the resolver chain (a rule, then a decision model, then the current behavior), the settings that switch a point, the records that join a decision with its outcome, and the one metric. The rules come from ADR 0044. They build on the rules of a decision step in `decision-steps`.
 
 ## Requirements
 

@@ -1,7 +1,7 @@
 # decision-steps Specification
 
 ## Purpose
-A decision step is a place in a workflow where Jev (a System One decision model) gives evidence for a pick among a few known outcomes. This capability fixes the rules that every decision step follows: a closed question set, an evidence builder that tools run, thresholds fitted on labelled data, action bands, a shadow log and a fail-open rule. The rules come from ADR 0019.
+A decision step is a place in a workflow where Jev (a System One decision model) gives evidence for a pick among a few known outcomes. This capability fixes the rules that every decision step follows: a closed question set, an evidence builder that tools run, thresholds fitted on labelled data, action bands, a shadow log and a fail-open rule. The rules come from ADR 0044.
 
 ## Requirements
 

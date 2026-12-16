@@ -15,11 +15,11 @@ Kind: behavior. Reads: `tests/invariants/test_adr_superseded_citations.py`, `ope
 
 Kind: other. Reads: `docs/adr/`, `openspec/specs/`. Changes: `openspec/specs/decision-steps/spec.md`, `openspec/specs/decision-workflows/spec.md`, `openspec/specs/roadmap-state/store/spec.md`, `openspec/specs/research-store/spec.md`, `docs/adr/README.md`.
 
-- [ ] 2.1 Change the Purpose lines in place: `decision-steps` and `decision-workflows` cite ADR 0044, `roadmap-state/store` cites ADR 0047, and `research-store` cites ADR 0066.
-  - Verification: `$ git grep -n -E "ADR 00(44|47|66)" -- openspec/specs/decision-steps/spec.md openspec/specs/decision-workflows/spec.md openspec/specs/roadmap-state/store/spec.md openspec/specs/research-store/spec.md` prints the Purpose line of each file (line 4 or 5).
-- [ ] 2.2 Name `openspec/specs/` as a scan root in `docs/adr/README.md`, in the rule that asks to move the citations of a superseded record.
+- [x] 2.1 Change the Purpose lines in place: `decision-steps` and `decision-workflows` cite ADR 0044, `roadmap-state/store` cites ADR 0047, and `research-store` cites ADR 0066.
+  - Verification: `$ git grep -n -E "ADR 00(44|47|66)" -- openspec/specs/decision-steps/spec.md openspec/specs/decision-workflows/spec.md openspec/specs/roadmap-state/store/spec.md openspec/specs/research-store/spec.md` prints the Purpose line of each file (line 4 or 5). It also prints line 9 of `research-store`, which already cites ADR 0066.
+- [x] 2.2 Name `openspec/specs/` as a scan root in `docs/adr/README.md`, in the rule that asks to move the citations of a superseded record.
   - Verification: `$ git grep -n "openspec/specs" -- docs/adr/README.md` prints the line of the rule.
-- [ ] 2.3 Run the check of the ADR documents and of the spec structure.
+- [x] 2.3 Run the check of the ADR documents and of the spec structure.
   - Verification: `$ uv run pre-commit run rumdl-check --files docs/adr/README.md && uv run pre-commit run openspec-validate --all-files`
 
 ## Workflow follow-up
