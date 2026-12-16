@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.371.3](https://github.com/dan-petty/devops-cli/compare/v0.371.2...v0.371.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **ci:** find the gitleaks-domain config in a linked worktree ([#10296](https://github.com/dan-petty/devops-cli/issues/10296)) ([04c4c2f](https://github.com/dan-petty/devops-cli/commit/04c4c2ffe5fafd4dc49a39d35132cece924179ac))
+
 ## [0.371.2](https://github.com/dan-petty/devops-cli/compare/v0.371.1...v0.371.2) (2026-12-16)
 
 
