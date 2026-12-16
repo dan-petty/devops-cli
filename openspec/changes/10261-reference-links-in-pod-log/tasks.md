@@ -6,7 +6,7 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/job_result.py`, `src/devops_cli/r
 
 - [x] 1.1 Write the failing test: the step in mode `plan` inside `job_lines_to_stderr` writes the verified link to stderr as one JSON line, and writes no line for a dropped path. Point the existing test of the link line at the new logger.
   - Verification: `$ uv run pytest -n 2 tests/roadmap/references/test_reference_step.py`
-- [ ] 1.2 Add `CONST_ROADMAP_ALTERNATIVES_REFERENCE_LINKS_LOGGER`, log the link line of `ReferenceStep._log_plan` on that logger, and list it in `_LINE_LOGGERS`.
+- [x] 1.2 Add `CONST_ROADMAP_ALTERNATIVES_REFERENCE_LINKS_LOGGER`, log the link line of `ReferenceStep._log_plan` on that logger, and list it in `_LINE_LOGGERS`.
   - Verification: `$ uv run pytest -n 2 tests/roadmap/references tests/roadmap/test_job_result.py tests/roadmap/test_roadmap_alternatives_references.py tests/roadmap/test_roadmap_limit_classes.py`
 
 ## 2. Documents

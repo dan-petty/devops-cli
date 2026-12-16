@@ -63,6 +63,7 @@ from devops_cli.citation import render_permalink
 from devops_cli.config.constants import (
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_DOC_DOMAINS,
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_DOC_TIMEOUT_SECONDS,
+    CONST_ROADMAP_ALTERNATIVES_REFERENCE_LINKS_LOGGER,
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_MAX_CODE_SEARCHES,
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_MAX_FACT_READS,
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_MAX_LINKS,
@@ -109,6 +110,9 @@ if TYPE_CHECKING:
     from devops_cli.roadmap.stores.store import ReferenceFacts, RoadmapStore
 
 logger = logging.getLogger(__name__)
+# The line of a verified link has its own logger, so a Job pod writes it to stderr and no other
+# `INFO` line of the step (#10261).
+links_logger = logging.getLogger(CONST_ROADMAP_ALTERNATIVES_REFERENCE_LINKS_LOGGER)
 
 _THREAD_NAME = "devops-roadmap-references"
 _HTTPS = "https"
@@ -767,7 +771,7 @@ class ReferenceStep:
     @staticmethod
     def _log_plan(number: int, found: References) -> None:
         for link in found.links:
-            logger.info(
+            links_logger.info(
                 "The reference step of #%d verified %s (%s, mode plan: not written).",
                 number,
                 link.url,
