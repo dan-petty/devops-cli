@@ -102,12 +102,12 @@ The root `.dockerignore` SHALL exclude `__pycache__` directories and loose `.pyc
 - **WHEN** the `Verify` job of an image runs
 - **THEN** it builds the stage of that image with the pushed digest as its build argument
 
-### Requirement: A pull request builds the images in the Docker Engine of the runner
-The image jobs of `image.yml` SHALL build with Docker Buildx, loading locally with no push, and SHALL read the registry cache that the release writes.
+### Requirement: A pull request builds the images and pushes none
+The image jobs of `image.yml` SHALL build with the Buildx builder of the reusable image workflow, load each image into the Docker Engine of the runner, push nothing, and read the registry cache that the release writes.
 
-#### Scenario: The build reads the cache and transfers no tar file
+#### Scenario: The build reads the cache
 - **WHEN** a person reads the log of the `Runner Image` job of a pull request that changes no dependency
-- **THEN** the dependency stages show as `CACHED`, and the log holds no `sending tarball` line
+- **THEN** the dependency stages show as `CACHED`, and the log holds `importing cache manifest from ghcr.io/dan-petty/devops-cli/runner:buildcache`
 
 ### Requirement: The Service image runs copier from hashed requirements
 The Service and MCP server images SHALL hold the program `copier` on `PATH`, in a venv of its own on the Python of the image, which `uv pip sync --require-hashes` installs from `python/copier.txt`. The project SHALL NOT declare copier as a dependency. The image SHALL hold no uv and no pip.

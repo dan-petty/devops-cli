@@ -8,7 +8,7 @@ The jobs `service-image` (`Service Image`) and `mcp-server-image` (`Runner Image
 
 - Add `docker-bake.hcl` with the targets `service`, `runner` and `mcp-server` of `Dockerfile`. Each target keeps the tag, the registry cache and the `no-cache-filter` of the old jobs.
 - Add `.github/scripts/image-smoke.sh`. It holds the container, size and PID 1 checks of the three targets. `.github/actions/image-smoke/action.yml` runs it, so `release-image.yml` keeps the same checks.
-- Add `.github/workflows/image.yml`. It has the native `on.pull_request.paths` allow-list and two jobs, `Service Image` and `Runner Image`. Each job calls the reusable image workflow of `dan-petty/github-workflows` at the commit of release `v0.22.1`.
+- Add `.github/workflows/image.yml`. It has the native `on.pull_request.paths` allow-list and two jobs, `Service Image` and `Runner Image`. Each job calls the reusable image workflow of `dan-petty/github-workflows` at the commit of release `v0.22.2`.
 - Delete the two image jobs and their path detection from `.github/workflows/ci.yml`.
 - Make `.github/workflows/image.yml` the owner of the image path list. `.github/workflows/image-scan-pr.yml` mirrors it, and the hook `image-scan-paths` keeps the two lists equal.
 - Name `image.yml` in the documents and the living specs that named the image jobs of `ci.yml`. Change no ADR and no `CHANGELOG.md`.

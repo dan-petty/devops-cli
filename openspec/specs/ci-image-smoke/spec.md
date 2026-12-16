@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Shared composite smoke action (`.github/actions/image-smoke/action.yml`) used by both pull-request CI checks and release verification to run `smoke.Dockerfile` stages, container checks, and image size bounds consistently for `service`, `runner`, and `mcp-server`.
+The smoke checks of the `service`, `runner` and `mcp-server` images: the `smoke.Dockerfile` stages, and the container checks and image size bounds of `.github/scripts/image-smoke.sh`. Pull request checks and release verification run the same stages and the same script.
 
 ## Requirements
 
@@ -28,7 +28,7 @@ The `service-image` and `runner-image` jobs of `.github/workflows/image.yml` MUS
 - **THEN** the command exits 0 and reports no finding for `.github/workflows/image.yml`
 
 ### Requirement: Workflow documents
-`docs/CLUSTER.md` and `RELEASE_CYCLE.md` SHALL name `.github/actions/image-smoke` as the one smoke definition that CI and the release run.
+`docs/CLUSTER.md` and `RELEASE_CYCLE.md` SHALL name the one smoke definition that CI and the release run: `smoke.Dockerfile` with `.github/scripts/image-smoke.sh`, which `.github/actions/image-smoke` runs for the release.
 
 #### Scenario: The documents pass their check
 - **WHEN** `uv run pre-commit run docs-check --hook-stage manual --all-files` runs on the branch

@@ -1,7 +1,7 @@
 # ci-image-scan Specification
 
 ## Purpose
-How CI scans each container image for vulnerabilities: one composite action runs the pinned Trivy image, records SARIF in code scanning and prints the findings in the log, and `.trivyignore.yaml` holds each image finding that no release fixes yet, scoped to one binary.
+How CI scans each container image for vulnerabilities: the composite action `.github/actions/image-scan`, or the reusable image workflow for the image builds of a pull request, runs the pinned Trivy image, records SARIF in code scanning and prints the findings in the log, and `.trivyignore.yaml` holds each image finding that no release fixes yet, scoped to one binary.
 
 ## Requirements
 
@@ -20,7 +20,7 @@ How CI scans each container image for vulnerabilities: one composite action runs
 - **WHEN** a job calls the action with `upload-sarif: "false"`
 - **THEN** the scan generates the SARIF file and prints findings, but skips the upload step
 
-### Requirement: The image jobs scan with the action
+### Requirement: The image jobs scan each image
 The image jobs of `image.yml` (via the reusable workflow of `dan-petty/github-workflows`), the `Verify` job of `release-image.yml`, the `devcontainer-smoke` job of `publish.yml`, `devcontainer-image.yml`, and the scan job of `image-scan-pr.yml` SHALL scan each image with Trivy and upload SARIF. The Service and MCP Server build scans SHALL use exit code 1. The Runner, DevContainer, weekly rescan and pull request scans SHALL use exit code 0.
 
 #### Scenario: The image workflows are validated
@@ -47,7 +47,7 @@ Each entry of `vulnerabilities:` in `.trivyignore.yaml` SHALL name one finding `
 - **THEN** the command prints no path and exits 0
 
 ### Requirement: The scans of the Runner Image job run at the same time
-The `Runner Image` job of `image.yml` SHALL run each image scan in parallel and SHALL wait for all of them before it ends, so a failed gate scan fails the job. `.github/actions/image-scan` SHALL give each `category` its own Trivy cache directory.
+The `Runner Image` job of `image.yml` SHALL run each image scan in parallel and SHALL wait for all of them before it ends, so a failed gate scan fails the job. The reusable image workflow SHALL give each target its own Trivy cache directory, and `.github/actions/image-scan` SHALL give each `category` its own.
 
 #### Scenario: The scans overlap and pass
 - **WHEN** a person reads the `Runner Image` job of a pull request that changes image content
