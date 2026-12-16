@@ -12,7 +12,7 @@ The jobs `service-image` (`Service Image`) and `mcp-server-image` (`Runner Image
 - Delete the two image jobs and their path detection from `.github/workflows/ci.yml`.
 - Make `.github/workflows/image.yml` the owner of the image path list. `.github/workflows/image-scan-pr.yml` mirrors it, and the hook `image-scan-paths` keeps the two lists equal.
 - Name `image.yml` in the documents and the living specs that named the image jobs of `ci.yml`. Change no ADR and no `CHANGELOG.md`.
-- The change has no spec delta. Each changed path is a workflow, a script, a build file or a document, and the lines of the living specs name the workflow that runs a check. Each image gate keeps the result that it has on `main`.
+- The change has no spec delta, because it changes CI workflows (`openspec/config.yaml`). It edits the living specs in place. Most lines only name the workflow that runs a check. `container-image-layers` changes a requirement: the builds use the Buildx builder of the library, not the builder of the Docker Engine. `ci-image-scan` adds the pull request image jobs to the CRITICAL gate. Each image gate keeps the result that it has on `main`.
 - The change fits one pull request.
 
 ## Capabilities

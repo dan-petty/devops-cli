@@ -10,7 +10,7 @@
 #
 # A RUN step runs as the user and with the environment of the image. It does not run the
 # entrypoint, a read-only root file system or dropped capabilities, and it cannot read the size of
-# the image. The `docker run` steps of ci.yml and release-image.yml make those checks. No stage of
+# the image. `.github/scripts/image-smoke.sh` makes those checks. No stage of
 # this file is published.
 ARG SERVICE_IMAGE=devops-cli-service:local
 ARG MCP_SERVER_IMAGE=devops-cli-mcp-server:local

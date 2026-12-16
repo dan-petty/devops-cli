@@ -37,8 +37,8 @@ The release SHALL build the `mcp-server` target one time and push it by digest, 
 The smoke test of the release job SHALL equal that of job `Runner Image` in `image.yml` (sharing `smoke.Dockerfile` and `.github/scripts/image-smoke.sh`), and both jobs SHALL scan the image with Trivy under the category `trivy-image-mcp-server`.
 
 #### Scenario: Same smoke test and scan
-- **WHEN** A developer compares the two jobs in `.github/workflows/image.yml` and `.github/workflows/publish.yml`.
-- **THEN** Both run `.github/scripts/image-smoke.sh` and upload SARIF under `trivy-image-mcp-server`.
+- **WHEN** A developer compares the `Runner Image` job of `.github/workflows/image.yml` with the `Verify` job of `.github/workflows/release-image.yml`.
+- **THEN** Both run `.github/scripts/image-smoke.sh`, the release through `.github/actions/image-smoke`, and upload SARIF under `trivy-image-mcp-server`.
 
 ### Requirement: Each image of this repository in k8s has a publish job
 Each value of the keys `image` and `imageName` under `k8s/` that starts with `ghcr.io/dan-petty/devops-cli/` SHALL name an image that a job of `publish.yml` attests.

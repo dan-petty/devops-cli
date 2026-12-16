@@ -13,7 +13,10 @@
 - **Pass the limits as inputs: 12 minutes for the service job, 18 for the runner job, 12 for the build step and 4 for the scan step.**: A job that calls a reusable workflow cannot set `timeout-minutes`.
 - **Grant `contents: read` and `security-events: write` to each job, and `permissions: {}` at the top.**: The jobs read the repository and upload SARIF. A called workflow can only lower the permissions of its caller.
 - **Keep the condition that skips a release pull request of this repository on each job.**: `docs/SDLC.md` says that each job that no rule of `main` reads skips a branch that starts with `release-please--`.
-- **Edit the lines of the living specs in place.**: Each line names a job of `ci.yml` that runs a check. It states no new behavior, so the change has no delta (`skip_specs: true`).
+- **Edit the living specs in place, with no delta (`skip_specs: true`).**: The change is a change of CI workflows. The proposal names the two requirements that change more than a workflow name.
+- **Add `.gitleaks.toml` and `python/copier.txt` to the path list.**: `Dockerfile` copies the first and bind-mounts the second. The old list missed both, and the list is now the trigger.
+- **Accept that no pull request check runs the steps of `.github/actions/image-smoke`.**: The library workflow takes a shell command, not an action. A pull request runs the same `smoke.Dockerfile` stages and the same script. Only the release runs the lines of the action that build a stage.
+- **Leave the dispatch of `devops pr update --dispatch-ci` at `ci.yml`.**: The image jobs are not required checks. #10333 holds the dispatch of `image.yml` for a head that changes an image input.
 
 ## Rejected alternatives
 

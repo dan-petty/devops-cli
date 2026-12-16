@@ -14,6 +14,8 @@ on:
       - .python-version
       - .dockerignore
       - .trivyignore.yaml
+      - .gitleaks.toml
+      - python/copier.txt
       - .github/actions/image-scan/**
       - .github/actions/image-smoke/**
       - src/**
