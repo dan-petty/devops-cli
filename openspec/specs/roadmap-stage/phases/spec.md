@@ -439,12 +439,17 @@ The Kilo stage engine SHALL deny the `task` tool of Kilo, because a subagent sen
 
 ### Requirement: A stopped Kilo run records the spend of its finished steps
 
-A Kilo run that the stage deadline stops SHALL record one spend ledger entry for each `step_finish` event of the output that the child wrote before the stop, with the fields of the Kilo spend requirement. The run SHALL end as `timeout` with the counts of those events. A SIGTERM stop records no spend, because the process runner keeps no output on that path.
+A Kilo run that the stage deadline or a SIGTERM stops SHALL record one spend ledger entry for each `step_finish` event of the output that the child wrote before the stop, with the fields of the Kilo spend requirement. A run that the deadline stops SHALL end as `timeout` with the counts of those events. A run that a SIGTERM stops SHALL raise the kill again.
 
 #### Scenario: A stopped Kilo run keeps the spend of the steps it finished
 
 - **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k stopped_run` runs a Kilo stage attempt whose child prints one `step_finish` event and then reaches the stage deadline
 - **THEN** the spend ledger holds the record of that event and the attempt ends as `timeout` with the request, tool call and token counts of that event
+
+#### Scenario: A SIGTERM stop keeps the spend of the steps it finished
+
+- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k sigterm_stop` runs the engine with a real child that prints one `step_finish` event and then sends SIGTERM to its parent
+- **THEN** the engine raises `AttemptKilled` and the spend ledger holds the record of that event
 
 ### Requirement: A claim of a cited item is an explicit statement
 A claim SHALL be a number after `depends on`, `builds on`, `blocked by`, `waits for`, `assumes the build of` or `tracker`, in `after #N merges` or in a `## Dependencies` section not starting `None`. The plan says that an item tracks work with `tracked in`, `open tracker`, `cause tracker is`, `#N tracks` or `#N is the open tracker`. A code block, a quote, a quoted or code span, a negated claim and another repository's number SHALL be no claim.
@@ -537,3 +542,26 @@ The Cause check test SHALL use the plan of #10283 from pull request #10293 and a
 #### Scenario: Cause check with #10274 and #10056 fixtures
 - **WHEN** the Cause check test runs with the plan of #10293 and alert issue bodies in the same form for #10274 and #10056
 - **THEN** the check refuses each plan that has no `Cause:` line
+
+### Requirement: The Kilo stage engine keeps the full model name
+
+The Kilo stage engine SHALL remove from the resolved stage model name only a prefix that names a provider. A model tag SHALL stay part of the name.
+
+#### Scenario: A tagged model with no provider prefix
+
+- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k keeps_a_model_tag` resolves the stage endpoint with provider `ollama` and model `qwen3.8:27b`
+- **THEN** the model is `qwen3.8:27b` and the base URL is none
+
+#### Scenario: A gateway model keeps its tag
+
+- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k removes_the_provider_prefix` resolves the stage endpoint with provider `gateway` and model `qwen3.8:27b`
+- **THEN** the model is `qwen3.8:27b` with no `openai-chat:` prefix, and the base URL is the gateway URL
+
+### Requirement: The Kilo stage engine starts no run without a gateway URL
+
+The Kilo stage engine SHALL end a run as `setup`, and start no `kilo` child, when the stage endpoint has no base URL.
+
+#### Scenario: No base URL resolves
+
+- **WHEN** `uv run pytest -n 4 tests/roadmap/stage/test_roadmap_stage_engine_kilo.py -k no_gateway_url` runs the engine with a provider that gives no base URL
+- **THEN** the run ends as `setup`, no child starts, and the stop line names `ConfigurationError`

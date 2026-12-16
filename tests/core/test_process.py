@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import signal
 import subprocess
 import threading
@@ -12,7 +13,7 @@ from typing import Any
 import pytest
 
 from devops_cli.core import clock
-from devops_cli.core.process import run_subprocess
+from devops_cli.core.process import run_subprocess, stopped_child_stdout
 from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import EndedProcess
@@ -1202,3 +1203,36 @@ def test_subprocess_duration_metric_records_bounded_operation_label(
         assert "secret-branch" not in str(attrs)
         if attrs.get("bin") == "ls":
             assert "op" not in attrs
+
+
+class _SignalStop(BaseException):
+    """A signal stop that is no `Exception`, as `AttemptKilled` is."""
+
+
+def _raise_signal_stop(_signum: int, _frame: object) -> None:
+    raise _SignalStop
+
+
+@pytest.mark.process_table
+@pytest.mark.real_sleep
+@pytest.mark.live("sh")
+def test_a_signal_stop_keeps_the_output_when_a_lost_grandchild_holds_the_pipe(
+    tmp_path: Path,
+) -> None:
+    """The stop does not find a grandchild whose parent ended, so it holds the pipe open. The
+    runner waits a fixed time and keeps what the child wrote (#10355)."""
+    pid_file = tmp_path / "grandchild.pid"
+    script = (
+        f"(sleep 30 & echo $! > '{pid_file}'); echo written; sleep 0.2; "
+        "kill -USR1 $PPID; exec sleep 30"
+    )
+    previous = signal.signal(signal.SIGUSR1, _raise_signal_stop)
+    try:
+        with pytest.raises(_SignalStop) as stopped:
+            run_subprocess(["sh", "-c", script], timeout=60)
+    finally:
+        signal.signal(signal.SIGUSR1, previous)
+        if pid_file.exists():
+            os.kill(int(pid_file.read_text(encoding="utf-8")), signal.SIGKILL)
+
+    assert stopped_child_stdout(stopped.value) == b"written\n"
