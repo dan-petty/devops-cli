@@ -2,8 +2,10 @@
 
 Calls the LiteLLM `/v1/rerank` route (Cohere request/response shape) using the same
 gateway base URL, API key, HTTP client factory, and end-user caller headers as
-`EmbeddingsEngine`. On any HTTP, timeout, or payload error the reranker returns the
-fused order and reports `fallback` so a rerank outage never fails a RAG query.
+`EmbeddingsEngine`. On any HTTP, timeout, or payload error the reranker logs one warning and
+gives no order: `rerank` then returns the fused order and reports `fallback`, so a rerank
+outage never fails a RAG query. `rank` gives the positions of plain documents, for a caller
+whose records are no search results (the project brain, #10244).
 """
 
 from __future__ import annotations
@@ -95,9 +97,9 @@ class GatewayReranker:
     def _parse_response(
         self,
         payload: Any,
-        pool: Sequence[SearchResult],
+        size: int,
         top_k: int,
-    ) -> list[SearchResult] | None:
+    ) -> list[tuple[int, float]] | None:
         if not isinstance(payload, dict):
             return None
         raw_items = payload.get("results")
@@ -113,7 +115,7 @@ class GatewayReranker:
             score = entry.get("relevance_score")
             if isinstance(idx, bool) or not isinstance(idx, int):
                 continue
-            if idx < 0 or idx >= len(pool) or idx in seen:
+            if idx < 0 or idx >= size or idx in seen:
                 continue
             if isinstance(score, bool) or not isinstance(score, int | float):
                 continue
@@ -124,28 +126,23 @@ class GatewayReranker:
             return None
 
         scored.sort(key=lambda pair: (-pair[0], pair[1]))
-        return [SearchResult(chunk=pool[idx].chunk, score=score) for score, idx in scored[:top_k]]
+        return [(idx, score) for score, idx in scored[:top_k]]
 
-    def rerank(
+    def rank(
         self,
         query: str,
-        candidates: Sequence[SearchResult],
+        documents: Sequence[str],
         *,
         top_k: int,
-    ) -> tuple[list[SearchResult], RerankOutcome]:
-        """Order `candidates` by gateway `/v1/rerank` `relevance_score`, falling back to fused order."""
-        pool = list(candidates[: self.max_candidates])
-        if not pool:
-            return [], "ok"
-
-        fallback = list(pool[:top_k])
+    ) -> list[tuple[int, float]] | None:
+        """The `(position, relevance_score)` of the best `top_k` of `documents`, best first, by one
+        gateway `/v1/rerank` call; None, after one warning, when the route gives no order."""
         base_url = self._base_url()
         if not base_url:
             logger.warning("Gateway rerank skipped: no gateway URL configured; using fused order")
-            return fallback, "fallback"
+            return None
 
-        documents = [item.chunk.content[: self.max_doc_chars] for item in pool]
-        top_n = min(top_k, len(documents))
+        texts = [document[: self.max_doc_chars] for document in documents]
         endpoint = _rerank_endpoint(base_url)
         client_timeout = httpx2.Timeout(self.timeout, connect=min(self.timeout, 2.0))
         level = configured_level(getattr(self._embedder, "ai_config", None))
@@ -162,8 +159,8 @@ class GatewayReranker:
                     json={
                         "model": self.model,
                         "query": query,
-                        "documents": documents,
-                        "top_n": top_n,
+                        "documents": texts,
+                        "top_n": min(top_k, len(texts)),
                     },
                 )
             if response.status_code != 200:
@@ -171,16 +168,32 @@ class GatewayReranker:
                     "Gateway rerank returned HTTP %s; falling back to fused order",
                     response.status_code,
                 )
-                return fallback, "fallback"
-            parsed = self._parse_response(response.json(), pool, top_k)
+                return None
+            parsed = self._parse_response(response.json(), len(texts), top_k)
         except (httpx2.HTTPError, TimeoutError, DevOpsCLIError, ValueError, TypeError) as exc:
             logger.warning("Gateway rerank failed (%s); falling back to fused order", exc)
-            return fallback, "fallback"
+            return None
 
         if parsed is None:
             logger.warning("Gateway rerank returned no usable results; falling back to fused order")
-            return fallback, "fallback"
-        return parsed, "ok"
+        return parsed
+
+    def rerank(
+        self,
+        query: str,
+        candidates: Sequence[SearchResult],
+        *,
+        top_k: int,
+    ) -> tuple[list[SearchResult], RerankOutcome]:
+        """Order `candidates` by gateway `/v1/rerank` `relevance_score`, falling back to fused order."""
+        pool = list(candidates[: self.max_candidates])
+        if not pool:
+            return [], "ok"
+
+        ranked = self.rank(query, [item.chunk.content for item in pool], top_k=top_k)
+        if ranked is None:
+            return list(pool[:top_k]), "fallback"
+        return [SearchResult(chunk=pool[idx].chunk, score=score) for idx, score in ranked], "ok"
 
 
 __all__ = ["GatewayReranker", "RerankOutcome"]

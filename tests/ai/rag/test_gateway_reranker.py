@@ -199,6 +199,23 @@ def test_default_rerank_settings_and_public_signatures() -> None:
     assert search_sig.parameters["include_excluded"].default is False
 
 
+def test_retriever_without_reranker_sends_no_rerank_request_and_fetches_the_fused_hits(
+    web: WebFake,
+) -> None:
+    """The copy without a reranker gives the fused order with no rerank call, and the retriever
+    keeps its reranker (#10244)."""
+    seen = _serve_embed_and_rerank(web, rerank_handler=lambda _req: httpx2.Response(500))
+    qdrant = _FakeQdrant(_make_points(80))
+    retriever = SemanticRetriever(qdrant, _gateway_embedder(), collection="test_coll")
+
+    found = retriever.without_reranker().search("how does auth work", top_k=25)
+
+    assert retriever.reranker is not None
+
+    assert [result.chunk.id for result in found] == [f"pt-{idx}" for idx in range(25)]
+    assert (qdrant.search_calls[0]["limit"], seen["rerank"]) == (27, [])
+
+
 def test_reranker_selection_and_raised_hybrid_fetch_limit(
     web: WebFake,
     monkeypatch: pytest.MonkeyPatch,

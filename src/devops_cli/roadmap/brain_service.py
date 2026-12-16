@@ -12,6 +12,9 @@ through this module, so the rank, the fallback and the repository scope live in 
   names the text in its tool first, then one that names it in a reference URL, then one that names
   it in its verdict. The newest check comes first, then the lowest number. The text is compared
   as lowercase words, so `Token-budget` and `token budget` are the same text.
+- **The order.** `search_brain` gives the digest facts first. It then sends the top docs passages
+  and the top index entries to the gateway cross-encoder in one call, and gives them as one list in
+  that order. With no rerank route, or when it fails, reciprocal rank fusion merges the two lists.
 - **The tiers.** A search reads the shared tier of `valkey-roadmap` (`roadmap_state_tier`). It
   keeps its last result in the local tier of the process, and while the store does not answer,
   that result answers, marked `local`. With no such result the search gives no entry and marks
@@ -27,6 +30,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -41,6 +45,7 @@ from devops_cli.config.constants import (
     CONST_DOCS_CLASS_HAND_WRITTEN,
     CONST_DOCS_CLASS_RECORD,
     CONST_RAG_DEFAULT_EXCLUDED_PREFIXES,
+    CONST_RAG_RRF_K,
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import _repo_root_candidates, get_repo_origin_name
@@ -70,6 +75,8 @@ _ALLOWED_DOC_CLASSES: Final[frozenset[str]] = frozenset(
     }
 )
 _CHECKOUT_MAX_HITS: Final[int] = 10
+# How many docs passages, and how many index entries, one search ranks together.
+_RANKED_HITS_PER_SOURCE: Final[int] = 25
 # How well an entry names the text of a search: its tool, a reference URL, and its verdict.
 _SCORE_TOOL: Final[int] = 3
 _SCORE_REFERENCE: Final[int] = 2
@@ -405,6 +412,20 @@ def _is_allowed_doc(path: str, doc_class: str) -> bool:
     return _is_allowed_path(path) and doc_class in _ALLOWED_DOC_CLASSES
 
 
+def _open_retriever() -> Any | None:
+    """The retriever of the RAG collection; None when `ai.rag.enabled` is off or the store does
+    not answer."""
+    try:
+        from devops_cli.ai.rag.investigator import _get_or_create_retriever
+        from devops_cli.config.settings import load_settings
+
+        st = load_settings()
+        return _get_or_create_retriever(st) if st.ai.rag.enabled else None
+    except (DevOpsCLIError, OSError) as exc:
+        logger.debug("The docs search of the project brain failed: %s", exc)
+        return None
+
+
 def _docs_records(
     text: str, repo: str, retriever: Any | None
 ) -> tuple[tuple[BrainRecord, ...], bool]:
@@ -413,27 +434,21 @@ def _docs_records(
     Qdrant decides the visibility, the document class and the excluded points, so the search
     returns the allowed hits only. The repository narrows the search to its project. It is no
     task repository: `repo` comes from the `--repo` option and the `brain_search` tool, which a
-    model sets, so the task repository is the one of the run (`ai.rag.scope`). A failed search, or
-    a store with no index, gives `answered = False`.
+    model sets, so the task repository is the one of the run (`ai.rag.scope`). The hits come in
+    the fused order, because `search_brain` ranks them with the index entries. No retriever, a
+    failed search, or a store with no index, gives `answered = False`.
     """
     if not text.strip():
         return (), True
+    if retriever is None:
+        return (), False
     try:
-        if retriever is None:
-            from devops_cli.ai.rag.investigator import _get_or_create_retriever
-            from devops_cli.config.settings import load_settings
-
-            st = load_settings()
-            if not st.ai.rag.enabled:
-                return (), False
-            retriever = _get_or_create_retriever(st)
-        if retriever is None:
-            return (), False
-        raw = retriever.search(
+        raw = retriever.without_reranker().search(
             text,
             project=repo,
             category="docs",
             doc_classes=sorted(_ALLOWED_DOC_CLASSES),
+            top_k=_RANKED_HITS_PER_SOURCE,
         )
     except (DevOpsCLIError, OSError) as exc:
         logger.debug("The docs search of the project brain failed: %s", exc)
@@ -538,15 +553,66 @@ def _index_search(text: str, repo: str) -> BrainSearch:
     return found
 
 
+def _rerank_text(record: BrainRecord) -> str:
+    """What the cross-encoder reads of `record`: the passage of a docs hit; the tool, the verdict,
+    the references and the uses of an index entry, which holds no text."""
+    if record.source != _SOURCE_INDEX:
+        return record.text
+    verdict = record.verdict.value if record.verdict is not None else ""
+    words = (record.tool_name, record.tool_id, record.tool_url, verdict, *record.refs, *record.uses)
+    return " ".join(word for word in words if word)
+
+
+def _fused(
+    docs: tuple[BrainRecord, ...], index: tuple[BrainRecord, ...]
+) -> tuple[BrainRecord, ...]:
+    """The reciprocal rank fusion of the two ranked lists, a docs hit first on a tie."""
+    from qdrant_client.http.models import ScoredPoint
+    from qdrant_client.hybrid.fusion import reciprocal_rank_fusion
+
+    pool = (*docs, *index)
+    points = [ScoredPoint(id=position, version=0, score=0.0) for position in range(len(pool))]
+    merged = reciprocal_rank_fusion(
+        [points[: len(docs)], points[len(docs) :]],
+        limit=len(pool),
+        ranking_constant_k=CONST_RAG_RRF_K,
+    )
+    return tuple(pool[int(point.id)] for point in merged)
+
+
+def _one_ranking(
+    text: str,
+    retriever: Any | None,
+    docs: tuple[BrainRecord, ...],
+    index: tuple[BrainRecord, ...],
+) -> tuple[BrainRecord, ...]:
+    """The docs hits and the index entries as one list: in the order of one call to the rerank
+    route of `retriever`, and by reciprocal rank fusion with no route or when the call fails."""
+    pool = (*docs, *index)
+    reranker = None if retriever is None else retriever.reranker
+    if reranker is not None and pool:
+        from devops_cli.ai.rag.retriever import observe_rerank
+
+        start = time.perf_counter()
+        ranked = reranker.rank(text, [_rerank_text(record) for record in pool], top_k=len(pool))
+        observe_rerank(start, "fallback" if ranked is None else "ok")
+        if ranked is not None:
+            return tuple(pool[position] for position, _ in ranked)
+    return _fused(docs, index)
+
+
 def search_brain(text: str, repo: str, *, retriever: Any | None = None) -> BrainSearch:
-    """Merge digest, RAG docs, brain index, and git checkout fallback in fixed order (#8888)."""
+    """The digest facts, then the RAG docs and the brain index as one ranked list (#10244), then
+    the git checkout fallback (#8888)."""
     root = _checkout_root(repo)
     digest_recs = _digest_records(text, repo, root)
+    if retriever is None and text.strip():
+        retriever = _open_retriever()
     docs_recs, docs_ok = _docs_records(text, repo, retriever)
     index_found = _index_search(text, repo)
     checkout_recs = () if docs_ok else _checkout_records(text, repo, root)
-    merged = (*digest_recs, *docs_recs, *index_found.records, *checkout_recs)
-    return BrainSearch(merged, index_found.tier)
+    ranked = _one_ranking(text, retriever, docs_recs, index_found.records[:_RANKED_HITS_PER_SOURCE])
+    return BrainSearch((*digest_recs, *ranked, *checkout_recs), index_found.tier)
 
 
 def read_brain_entry(entry_id: str, repo: str) -> BrainRecord | None:

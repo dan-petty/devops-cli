@@ -22,7 +22,7 @@ uv run devops brain search "<text>" --json
 uv run devops brain show item:7 --json
 ```
 
-`brain search` merges four sources in order: `digest` (this repository's commands, settings, pins, and ADRs), `docs` (cited RAG docs passages), `index` (`valkey-roadmap`), and `checkout` (`git grep` on tracked Markdown when Qdrant or embeddings do not answer). When `valkey-roadmap` does not answer, `brain search` falls back to the local tier for index entries (`local`), or marks the index `unavailable` while still returning any `digest` or `checkout` matches.
+`brain search` reads four sources: `digest` (this repository's commands, settings, pins, and ADRs), `docs` (cited RAG docs passages), `index` (`valkey-roadmap`), and `checkout` (`git grep` on tracked Markdown when Qdrant or embeddings do not answer). It gives `digest` first, then up to 25 `docs` hits and 25 `index` hits as one list in the order of the gateway cross-encoder (reciprocal rank fusion when the rerank route fails), then `checkout`. When `valkey-roadmap` does not answer, `brain search` falls back to the local tier for index entries (`local`), or marks the index `unavailable` while still returning any `digest` or `checkout` matches.
 
 ## When to Add or Update
 

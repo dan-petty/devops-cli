@@ -11,9 +11,12 @@ writes.
 
 from __future__ import annotations
 
+import json
+import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+import httpx2
 import pytest
 from fakeredis import FakeServer
 
@@ -27,6 +30,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from devops_cli.valkey.cache import ValkeyCacheTier
+    from tests.support.fakes.http import WebFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -200,11 +204,16 @@ def test_brain_index_for_gives_nothing_without_the_tier() -> None:
 
 
 class _FakeDocsRetriever:
-    """Deterministic `SemanticRetriever.search` stub for `#8888` tests."""
+    """Deterministic `SemanticRetriever.search` stub for `#8888` tests. It has no rerank route
+    unless a test gives it a reranker."""
 
-    def __init__(self, results: list[Any]) -> None:
+    def __init__(self, results: list[Any], *, reranker: Any | None = None) -> None:
         self._results = results
         self.calls: list[dict[str, Any]] = []
+        self.reranker = reranker
+
+    def without_reranker(self) -> _FakeDocsRetriever:
+        return self
 
     def search(self, query: str, **kwargs: Any) -> list[Any]:
         self.calls.append({"query": query, **kwargs})
@@ -290,6 +299,7 @@ def test_search_brain_asks_the_store_for_the_allowed_doc_classes_of_the_reposito
             "project": REPO,
             "category": "docs",
             "doc_classes": ["generated", "hand-written", "record"],
+            "top_k": 25,
         }
     ]
 
@@ -433,9 +443,11 @@ def test_search_brain_reports_the_docs_source_as_unanswered_when_rag_is_off(
     the search falls back to the checkout (#9636)."""
     config(ai={"rag": {"enabled": False}}, qdrant={"url": "http://192.0.2.10:6333"})
 
-    records, answered = _service()._docs_records("retry budget", REPO, None)
+    retriever = _service()._open_retriever()
+    records, answered = _service()._docs_records("retry budget", REPO, retriever)
 
-    assert (records, answered, qdrant.calls, embedder.calls) == ((), False, [], [])
+    assert (retriever, records, answered) == (None, (), False)
+    assert (qdrant.calls, embedder.calls) == ([], [])
 
 
 def test_search_brain_reports_the_docs_source_as_unanswered_when_the_store_is_down(
@@ -446,9 +458,10 @@ def test_search_brain_reports_the_docs_source_as_unanswered_when_the_store_is_do
     config(ai={"rag": {"enabled": True}}, qdrant={"url": "http://192.0.2.10:6333"})
     qdrant.refusing = True
 
-    records, answered = _service()._docs_records("retry budget", REPO, None)
+    retriever = _service()._open_retriever()
+    records, answered = _service()._docs_records("retry budget", REPO, retriever)
 
-    assert (records, answered, embedder.calls) == ((), False, [])
+    assert (retriever, records, answered, embedder.calls) == (None, (), False, [])
 
 
 def test_search_brain_returns_unavailable_with_no_checkout_and_stores_down(
@@ -488,6 +501,11 @@ def test_search_brain_digest_matches_command_pin_and_adr_and_falls_back_on_retri
     assert adr_hits
 
     class _RaisingRetriever:
+        reranker = None
+
+        def without_reranker(self) -> _RaisingRetriever:
+            return self
+
         def search(self, _query: str, **_kwargs: Any) -> list[Any]:
             raise EmbeddingsError("embedder down")
 
@@ -636,3 +654,125 @@ def test_read_brain_entry_refuses_private_repository_outside_task(
 
     with repo_scope(REPO):
         assert (service.read_brain_entry("item:7", PRIVATE), calls) == (None, [])
+
+
+GATEWAY_URL = "https://gateway.example.com"
+
+
+def _reverse_route(web: WebFake) -> list[dict[str, Any]]:
+    """Serve a rerank route that reverses the order of the documents; return the request bodies."""
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        results = [{"index": i, "relevance_score": i} for i in range(len(body["documents"]))]
+        return httpx2.Response(200, json={"results": results})
+
+    web.serve(handler)
+    return bodies
+
+
+def _gateway_reranker() -> Any:
+    """The reranker client of the project, on a gateway that the web fake serves."""
+    from types import SimpleNamespace
+
+    from devops_cli.ai.rag.reranker import GatewayReranker
+
+    return GatewayReranker(SimpleNamespace(gateway_base_url=GATEWAY_URL))
+
+
+def test_search_brain_orders_the_docs_and_index_hits_by_the_rerank_route(
+    brain: BrainIndex, web: WebFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One rerank call orders the docs hits and the top 25 index hits as one list, each record
+    keeps its source, and the search reads the brain index and the retriever once (#10244)."""
+    for number in range(1, 28):
+        brain.write(_entry(number), Related())
+    bodies = _reverse_route(web)
+    retriever = _FakeDocsRetriever(
+        [
+            _doc_result("docs/CLUSTER.md", doc_class="hand-written", text="first passage"),
+            _doc_result("docs/DESIGN.md", doc_class="hand-written", text="second passage"),
+        ],
+        reranker=_gateway_reranker(),
+    )
+    index_reads: list[None] = []
+    item_keys = BrainIndex.item_keys
+    monkeypatch.setattr(
+        BrainIndex, "item_keys", lambda index: index_reads.append(None) or item_keys(index)
+    )
+
+    found = _service().search_brain("token budget", REPO, retriever=retriever)
+
+    assert [(record.source, record.number) for record in found.records] == [
+        *(("index", number) for number in range(25, 0, -1)),
+        ("docs", None),
+        ("docs", None),
+    ]
+    assert [record.text for record in found.records[-2:]] == ["second passage", "first passage"]
+    assert [(body["query"], len(body["documents"]), body["top_n"]) for body in bodies] == [
+        ("token budget", 27, 27)
+    ]
+    assert bodies[0]["documents"][:3] == [
+        "first passage",
+        "second passage",
+        f"{TOOL_NAME} {TOOL_ID} {TOOL_URL} partly",
+    ]
+    assert (len(retriever.calls), len(index_reads)) == (1, 1)
+
+
+def test_search_brain_keeps_the_digest_hits_before_the_reranked_hits(web: WebFake) -> None:
+    """The rerank route orders the docs hits, and the digest hits stay ahead of them (#10244)."""
+    bodies = _reverse_route(web)
+    retriever = _FakeDocsRetriever(
+        [
+            _doc_result("docs/CLUSTER.md", doc_class="hand-written", text="first passage"),
+            _doc_result("docs/DESIGN.md", doc_class="hand-written", text="second passage"),
+        ],
+        reranker=_gateway_reranker(),
+    )
+
+    found = _service().search_brain(
+        "roadmap.state.url", "dan-petty/devops-cli", retriever=retriever
+    )
+
+    assert [record.source for record in found.records][-3:] == ["digest", "docs", "docs"]
+    assert found.records[0].source == "digest"
+    assert [record.text for record in found.records[-2:]] == ["second passage", "first passage"]
+    assert [body["documents"] for body in bodies] == [["first passage", "second passage"]]
+
+
+def test_search_brain_merges_by_reciprocal_rank_when_the_rerank_route_fails(
+    brain: BrainIndex,
+    web: WebFake,
+    qdrant: Any,
+    embedder: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """With the real retriever, a rerank route that answers HTTP 500 gives the reciprocal rank
+    fusion of the docs hits and the index hits, the docs hit first on a tie, one request and one
+    warning (#10244)."""
+    from devops_cli.ai.rag.indexer import rag_collection_name
+    from devops_cli.ai.rag.retriever import SemanticRetriever
+
+    brain.write(_entry(7), Related())
+    brain.write(_entry(9), Related())
+    _hold_doc(qdrant, embedder, "token budget", "docs/first.md", "hand-written")
+    _hold_doc(qdrant, embedder, "other notes", "docs/second.md", "hand-written")
+    embedder.is_gateway = True
+    embedder.gateway_base_url = GATEWAY_URL
+    web.answer(f"{GATEWAY_URL}/v1/rerank", 500)
+    retriever = SemanticRetriever(qdrant, embedder, collection=rag_collection_name())
+
+    with caplog.at_level(logging.WARNING):
+        found = _service().search_brain("token budget", REPO, retriever=retriever)
+
+    assert [
+        record.number if record.source == "index" else record.citation["path"]
+        for record in found.records
+    ] == ["docs/first.md", 7, "docs/second.md", 9]
+    assert [record.getMessage() for record in caplog.records if record.levelno >= 30] == [
+        "Gateway rerank returned HTTP 500; falling back to fused order"
+    ]
+    assert web.requested == [f"{GATEWAY_URL}/v1/rerank"]
