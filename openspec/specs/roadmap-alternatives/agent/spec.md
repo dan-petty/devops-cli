@@ -116,8 +116,12 @@ The publish phase MUST validate `out/result.json` as data against `AlternativesR
 - **THEN** invalid results raise `PhaseOutputError` with zero GitHub writes, cross-item and undeclared proposals are refused, and capped kinds apply up to the cap and log `kind`, `cap`, and `count`
 
 ### Requirement: Admission policy enforces credential-free agent containers on roadmap WorkflowTemplates
-ValidatingAdmissionPolicy `roadmap-service-jobs` SHALL refuse any `roadmap-*` WorkflowTemplate in namespace `devops` whose `agent` container uses `envFrom` or reads any Secret key other than `DEVOPS_CLI_AI_API_KEY` from Secret `devops-jobs-llm-key` (`api-key`).
+ValidatingAdmissionPolicy `roadmap-service-jobs` SHALL refuse any `roadmap-*` WorkflowTemplate in namespace `devops` whose `agent` container in `initContainers`, `container` or `containerSet.containers` uses `envFrom` or reads any Secret key other than `DEVOPS_CLI_AI_API_KEY` from Secret `devops-jobs-llm-key` (`api-key`).
 
 #### Scenario: Validating roadmap WorkflowTemplates at admission
-- **WHEN** `roadmap-service-jobs` evaluates `roadmap-alternatives` and a `roadmap-*` WorkflowTemplate whose `agent` reads `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` or sets `envFrom`
-- **THEN** `roadmap-alternatives` is admitted and both violating templates are refused
+- **WHEN** `roadmap-service-jobs` evaluates `roadmap-alternatives`, `roadmap-resolve` and `roadmap-stage` and a `roadmap-*` WorkflowTemplate whose `agent` container reads `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` or sets `envFrom` in each of the `initContainers` and `containerSet.containers` shapes
+- **THEN** the three `roadmap-*` WorkflowTemplates are admitted and each violating template is refused
+
+#### Scenario: Validate the admission policy
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files` runs on the changed `k8s/devops/roadmap-service/admissionpolicy.yaml`
+- **THEN** the command exits 0 and validates the policy with the `containerSet` rule

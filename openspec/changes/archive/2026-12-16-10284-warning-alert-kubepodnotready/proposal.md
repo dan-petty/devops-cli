@@ -1,25 +1,25 @@
-# Proposal: run WorkflowTemplate roadmap-stage as a containerSet
+# Proposal: run the agent of WorkflowTemplate roadmap-stage in a containerSet
 
 ## Why
 
 The warning alert `KubePodNotReady` was active for 18 minutes on pod `devops/devops-cli-stage-devops-cli-10049-20070408d5-stage-3121719578` (issue #10284). The alert is right: guideline T5 (`docs/guidelines/kubernetes.md:33`) sets the target that no pod stays `Pending` for more than 15 minutes, and the kubernetes-mixin rule `KubePodNotReady` fires after 15 minutes in `Pending`, `Unknown` or `Failed` (`docs/guidelines/kubernetes.md:165`).
 
-WorkflowTemplate `roadmap-stage` runs the long `prepare` and `agent` phases as init containers (`k8s/devops/workflowtemplate-stage.yaml:134`). Kubernetes keeps a pod in `Pending` while any init container runs (Kubernetes docs, Init Containers). A healthy stage pod that prepares and runs an agent for more than 15 minutes therefore stays `Pending` and fires the alert.
+WorkflowTemplate `roadmap-stage` runs the long `prepare` and `agent` phases as init containers (`k8s/devops/workflowtemplate-stage.yaml:134`). Kubernetes keeps a pod in `Pending` while any init container runs (Kubernetes docs, Init Containers). A healthy stage pod that prepares and runs an agent for more than 15 minutes therefore stays `Pending` and fires the alert. The live rule also fires for a `Running` pod that is not ready for 15 minutes, and a container that ended keeps its pod not ready.
 
-Application `devops` reads `k8s/devops` from this repository (`k8s/README.md:642-644`), so the fix is a pull request here. Argo Workflows v4.1.7 (`k8s/README.md:116`) runs a `containerSet` template as several containers of one pod, with `dependencies` between containers. The pod phase is `Running` while `prepare`, `agent` and `main` (`--phase publish`) work.
+Application `devops` reads `k8s/devops` from this repository (`k8s/README.md:642-644`), so the fix is a pull request here. Argo Workflows v4.1.7 (`k8s/README.md:116`) runs a `containerSet` template as several containers of one pod, with `dependencies` between containers. With `prepare` as an init container and `agent` and `main` (`--phase publish`) in a `containerSet`, the pod is `Running` and ready while `agent` works.
 
 The admission policy `roadmap-service-jobs` guards the `agent` container of every `roadmap-*` WorkflowTemplate against the GitHub credential (ADR 0061, `docs/adr/0061-agent-containers-hold-no-github-credential.md:40`), but its rule reads only `initContainers` and `container`. The new `containerSet` shape needs the same check.
 
 ## What Changes
 
-1. `k8s/devops/workflowtemplate-stage.yaml` becomes one `containerSet` template with the containers `prepare`, `agent` (`dependencies: [prepare]`) and `main` (`--phase publish`, `dependencies: [agent]`). It replaces the init containers `prepare` and `agent` and the unnamed `container` that Argo named `main`. Each container keeps its env, volume mounts, resources and security context; the template keeps its volumes, metadata, synchronization, deadlines, `retryStrategy` on exit code 75, `podGC` and TTL. The publish container is named `main` because Argo reads only the exit code of the container named `main` for the node result and its `retryStrategy`.
+1. `k8s/devops/workflowtemplate-stage.yaml` keeps `prepare` as an init container and gets one `containerSet` with the containers `agent` and `main` (`--phase publish`, `dependencies: [agent]`). It replaces the init container `agent` and the unnamed `container` that Argo named `main`. `agent` also mounts an empty read-only volume at `/run/roadmap/state`. Each container keeps its env, volume mounts, resources and security context; the template keeps its volumes, metadata, synchronization, deadlines, `retryStrategy` on exit code 75, `podGC` and TTL. The publish container is named `main` because Argo reads only the exit code of the container named `main` for the node result and its `retryStrategy`.
 2. `k8s/devops/kustomizeconfig.yaml` names `spec/templates[]/containerSet/containers[]/image`, so the `images` entry of Application `devops` sets the release digest in the new container shape, and its comment names the stage template's `containerSet`.
-3. `k8s/devops/roadmap-service/admissionpolicy.yaml` adds a `containerSet.containers` branch to the `agent` GitHub credential validation of `roadmap-service-jobs`, and updates the comment that names the checked container shapes. The same file gets a `containerSet.containers` clause in the `DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB` validation, so the policy still refuses that variable on every non-scan WorkflowTemplate (`openspec/specs/k8s-planner-run-job/spec.md:50-57`).
+3. `k8s/devops/roadmap-service/admissionpolicy.yaml` adds a `containerSet.containers` branch to the `agent` GitHub credential validation of `roadmap-service-jobs`, and updates the comment that names the checked container shapes. The same file gets a `containerSet.containers` clause in the `DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB` validation, so the policy still refuses that variable on every non-scan WorkflowTemplate (`openspec/specs/k8s-planner-run-job/spec.md:50-57`). A new validation refuses a `containerSet` `agent` that mounts the state volume or has no read-only mount of its own at `/run/roadmap/state` (design D8).
 4. `tests/k8s/test_devops_jobs_llm_key.py` collects `containerSet.containers` in `_containers_of` and adds refused `containerSet` cases to the policy test. `tests/k8s/test_k8s_cluster_job.py` reads the memory of the stage `agent` container from `containerSet.containers`.
-5. `docs/CLUSTER.md`, `docs/roadmap/stage.md` and `k8s/README.md` name the stage containers `prepare`, `agent` and `main` (`--phase publish`) and the `containerSet` template. The `CLUSTER.md` bullet also corrects the `agent` memory row to 21Gi request and 21Gi limit, which the manifest and the requirement already set.
+5. `docs/CLUSTER.md`, `docs/roadmap/stage.md` and `k8s/README.md` name the stage containers `prepare`, `agent` and `main` (`--phase publish`) and the `containerSet`. `SECURITY.md` records what the `containerSet` changes for `agent` (design D9). The `CLUSTER.md` bullet also corrects the `agent` memory row to 21Gi request and 21Gi limit, which the manifest and the requirement already set.
 6. Specs: `roadmap-stage/job` modifies the stage WorkflowTemplate requirement and adds the post-release agent live proof; `roadmap-alternatives/agent` modifies the admission policy requirement.
 
-The alert rule `KubePodNotReady` does not change. The change builds no code under `src/` and fits one pull request.
+The alert rule `KubePodNotReady` does not change. The build changes `src/devops_cli/k8s/cluster_job_api.py`, because the `containerSet` shape changes what the Service reads from the pod and the Workflow (design D7). The change fits one pull request.
 
 ## Capabilities
 
@@ -29,12 +29,12 @@ None.
 
 ### Modified Capabilities
 
-- `roadmap-stage/job`: the stage WorkflowTemplate runs `prepare`, `agent` and `main` as `containerSet` containers, and the post-release agent live proof is added.
+- `roadmap-stage/job`: the stage WorkflowTemplate runs `prepare` as an init container and `agent` and `main` as `containerSet` containers, `agent` cannot replace the state folder, and the post-release agent live proof is added.
 - `roadmap-alternatives/agent`: the `roadmap-service-jobs` validation checks the `agent` container in `containerSet.containers` as it checks the init container `agent`.
 
 ## Impact
 
-- Runtime: a stage pod stays `Running` while `prepare`, `agent` and `main` work. The pod request becomes the sum of the three container requests, and the pod limit the sum of the three limits (22Gi and 25Gi of memory; recompute the CPU sums from the manifest after plan #10286 merges). Before, the scheduler reserved at most 21Gi for the largest init container. The `agent` 21Gi request and limit stay.
+- Runtime: a stage pod is `Running` and ready while `agent` works. The pod request becomes the sum of the requests of `agent` and `main`, and the pod limit the sum of their limits (2.25 CPU and 21.5Gi requested, 3 CPU and 23Gi limit, with the `agent` CPU of #10225). Before, the scheduler reserved at most 21Gi for the largest init container. The `agent` 21Gi request and limit stay.
 - Files: `k8s/devops/workflowtemplate-stage.yaml`, `k8s/devops/kustomizeconfig.yaml`, `k8s/devops/roadmap-service/admissionpolicy.yaml`, `tests/k8s/test_devops_jobs_llm_key.py`, `tests/k8s/test_k8s_cluster_job.py`, `docs/CLUSTER.md`, `docs/roadmap/stage.md`, `k8s/README.md`.
 - Rollback: revert the commit. Application `devops` returns to the init container template and the alert behavior before the change.
 - No new command, flag, config key or data migration. The stage pod is still deleted on success by `podGC.strategy: OnWorkflowSuccess`, and the Workflow object still stays 86400 s.
@@ -54,7 +54,7 @@ Confirmed against the tools and the repository on commit `27d174617`:
 
 ## Existing Tool Considered
 
-Argo Workflows `containerSet` template (Argo Workflows v4.1.7, `k8s/README.md:116`; <https://argo-workflows.readthedocs.io/en/latest/container-set-template/>). It covers the need: one pod runs `prepare`, `agent` and `main` as containers, with `dependencies` gating each process, and the pod phase is `Running` while the work runs. It lacks per-container scheduling (the pod request is the sum of the container requests) and it has no `depends` expression logic; this change needs only linear dependencies. The change builds no code. Internal code deleted: none. The alert rule `KubePodNotReady` comes from kubernetes-mixin (`docs/guidelines/kubernetes.md:165`) and stays unchanged.
+Argo Workflows `containerSet` template (Argo Workflows v4.1.7, `k8s/README.md:116`; <https://argo-workflows.readthedocs.io/en/latest/container-set-template/>). It covers the need: one pod runs `prepare`, `agent` and `main` as containers, with `dependencies` gating each process, and the pod phase is `Running` while the work runs. It lacks per-container scheduling (the pod request is the sum of the container requests) and it has no `depends` expression logic; this change needs only linear dependencies. It does not read the pod for the Service, so two readers in `cluster_job_api.py` change (design D7). Internal code deleted: none. The alert rule `KubePodNotReady` comes from kubernetes-mixin (`docs/guidelines/kubernetes.md:165`) and stays unchanged.
 
 ## Dependencies
 

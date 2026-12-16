@@ -21,19 +21,18 @@ Issue #10284 is the warning alert `KubePodNotReady` on pod `devops/devops-cli-st
 | `roadmap-usage-errors` | `container` | none |
 | `roadmap-stage` | `container`, `initContainers` | `initContainers` |
 
-None has a step template named `agent`. After this change `roadmap-stage` has the shape `containerSet` only, with its `agent` container in `containerSet.containers`; the other 9 keep their shapes. The admission policy `roadmap-service-jobs` has a WorkflowTemplate validation for the `agent` GitHub credential (`admissionpolicy.yaml:111-134`) that reads only `t.initContainers` and `t.container`.
+None has a step template named `agent`. After this change `roadmap-stage` has the shapes `initContainers` and `containerSet`, with its `agent` container in `containerSet.containers`; the other 9 keep their shapes. The admission policy `roadmap-service-jobs` has a WorkflowTemplate validation for the `agent` GitHub credential (`admissionpolicy.yaml:111-134`) that reads only `t.initContainers` and `t.container`.
 
 Argo Workflows v4.1.7 runs in the cluster (`k8s/README.md:116`). Its `containerSet` template runs several named containers in one pod, with `dependencies: []string` between them; the Argo documentation says the workflow executor starts all containers and starts the main container process only after the containers it depends on complete.
 
 ## Decisions
 
-### D1: Run `prepare`, `agent` and `main` as containers of one `containerSet`
+### D1: Keep `prepare` as an init container and run `agent` and `main` in one `containerSet`
 
 `k8s/devops/workflowtemplate-stage.yaml` changes one template:
 
-- Remove `initContainers` and `container`; add `containerSet.containers` with three entries:
-  - `prepare`, keeping its env, `volumeMounts`, `resources` and `securityContext`.
-  - `agent`, keeping its env, `volumeMounts`, `resources` and `securityContext`, with `dependencies: [prepare]`.
+- Keep `initContainers` with `prepare` only; remove `container`; add `containerSet.containers` with two entries:
+  - `agent`, keeping its env, `resources` and `securityContext`, and its `volumeMounts` with the mount of D8 added.
   - `main`, the current unnamed publish container, named `main`, with its args `--phase publish` and `dependencies: [agent]`.
 - Keep the template's `volumes` (all `emptyDir`), `metadata`, `synchronization`, `activeDeadlineSeconds: 10800`, `retryStrategy` (`limit: "2"`, `backoff` 30s factor 2, `expression: "asInt(lastRetry.exitCode) == 75"`), and the WorkflowTemplate's `workflowMetadata`, `podGC.strategy: OnWorkflowSuccess`, `ttlStrategy.secondsAfterCompletion: 86400`, `podSpecPatch` and `arguments`.
 - Update the header comment and the template comment that name the init containers; the "pod that runs again removes the orphan" comment stays.
@@ -42,9 +41,11 @@ Why `main` must be the publish container's name: Argo Workflows v4.1.7 `getExitC
 
 Why `dependencies`: `argo lint --offline` rejects the field name `depends` (`json: unknown field "depends"`) and accepts `dependencies`; it rejects a dependency on a missing container (`dependency 'nope' not defined`). Argo v4.1.7 `workflow/controller/container_set_template.go:32-42` creates a child node per container and an edge for each name in `dependencies`.
 
-Why the pod phase is `Running`: the three user containers are regular containers of the pod (`workflowpod.go:549` appends them to `pod.Spec.Containers`); only Argo's short setup init container remains an init container. Kubernetes keeps the pod `Pending` while init containers run and moves it to `Running` when the regular containers start; the Argo documentation says the executor starts all containers and gates each process on its dependencies.
+Why the pod is `Running` and ready while `agent` works: `agent` and `main` are regular containers of the pod (`workflowpod.go:549` appends them to `pod.Spec.Containers`), and both run, `main` waiting in the executor. Argo adds the init containers of a template to a `containerSet` pod too (`addInitContainers`, `workflowpod.go:622`) and does not wrap them in the executor. The live `KubePodNotReady` rule counts `Pending`, `Unknown`, and `Running` with `kube_pod_status_ready{condition="true"} == 0`, for 15 minutes. So a `prepare` in the `containerSet` would leave the pod not ready for the whole `agent` time, and the alert would still fire. `prepare` stays an init container, because it is short: in the 30 days before 2026-12-16, 1 of 324 pods had a `prepare` above 15 minutes (the maximum was 18 minutes). `publish` runs after `agent` ended, so the pod is not ready then; its maximum was 7 minutes in 14 days.
 
-Pod resources: the pod request is the sum of the three container requests, 250m + 250m + 250m = 750m CPU and 512Mi + 21Gi + 512Mi = 22Gi memory. The pod limit is the sum of the limits, 3 CPU and 25Gi. The `agent` 21Gi request and limit row does not change. Open plan #10286 (issue #10225) sets the `agent` CPU request and limit of the same manifest to 2, so the CPU sums above change when it lands. The second of the two pull requests to merge rebases and recomputes the sums from the manifest. Open plan #10230 (PR #10288) must wait for this change: an init-container stage pod stays `Pending` while it works, and this change removes that shape.
+Pod resources: the pod request is the larger of the `prepare` request and the sum of the requests of `agent` and `main`: 2 + 250m = 2.25 CPU and 21Gi + 512Mi = 21.5Gi memory, with the `agent` CPU of #10225. The pod limit is 3 CPU and 23Gi. The `agent` 21Gi request and limit row does not change. Open plan #10230 (PR #10288) must wait for this change: an init-container stage pod stays `Pending` while it works, and this change removes that shape.
+
+The containers of a `containerSet` share the executor volume `/var/run/argo`. A command of `agent` can write the exit file that `main` waits for, so `publish` can start while `agent` runs. `publish` reads each output one time into memory and treats it as data (ADR 0061).
 
 ### D2: Add the `containerSet.containers` branch to the agent GitHub credential validation
 
@@ -86,13 +87,27 @@ No new test reads a manifest value to prove the new template: `argo lint`, `kube
 
 ### D5: Update the documents that name the stage container shape
 
-- `docs/CLUSTER.md:106`: the Template bullet names the `containerSet` containers `prepare`, `agent` and `main` (`--phase publish`) instead of the init containers `prepare` and `agent` and the main container `publish`; it also corrects the stale `agent` memory row from 12Gi/16Gi (#8488) to the 21Gi request and 21Gi limit the manifest and the requirement set (#9828), and names the pod request and limit of the `containerSet` pod as the sums computed from the manifest after #10286 merges.
-- `docs/roadmap/stage.md:100`: the sentence names `WorkflowTemplate` `roadmap-stage` and the containers `prepare`, `agent` and `main` of its `containerSet` template (#6814, #10284).
+- `docs/CLUSTER.md:106`: the Template bullet names the init container `prepare` and the `containerSet` containers `agent` and `main` (`--phase publish`); it also corrects the stale `agent` memory row from 12Gi/16Gi (#8488) to the 21Gi request and 21Gi limit the manifest and the requirement set (#9828), and names the pod request and limit of the `containerSet` pod as the sums computed from the manifest after #10286 merges.
+- `docs/roadmap/stage.md:100`: the sentence names `WorkflowTemplate` `roadmap-stage` with the init container `prepare` and the containers `agent` and `main` of its `containerSet` (#6814, #10284).
 - `k8s/README.md:514`: the `prepare` and `main` containers of `WorkflowTemplate` `roadmap-stage` read key `sweep` (the main container runs `--phase publish`).
 
 ### D6: Prove the pod phase after the release with the Prometheus series
 
 The stage pod is deleted on success by `podGC.strategy: OnWorkflowSuccess` (`k8s/devops/workflowtemplate-stage.yaml:84-85`), so the pod object cannot be read after the run. The Workflow object stays 86400 s after completion, and Prometheus keeps the series for 30d (`src/devops_cli/roadmap/project_review/catalog.yaml:41`). The post-release agent therefore reads the `ALERTS` series of `KubePodNotReady` for namespace `devops` and pods matching `devops-cli-stage-.*` from the time of the Argo CD sync, with `--step 60s`, using `devops prometheus query-range` (`--start` and `--step` confirmed by `--help`). The command prints `0 series, 0 total data points (step=60s)` when no alert series exists; any series is a failure of the proof. The earliest start is the merge and the Argo CD sync of Application `devops`; the latest start is 30 days after the merge, the retention of the series. If no stage pod has run for more than 15 minutes yet, the agent waits and runs the query again within that window.
+
+### D7: Keep the reading of the stage end by the Service (added at build time)
+
+The first plan stated that the change builds no code under `src/`. A check of the source on 2026-12-16 showed that the `containerSet` shape breaks one read of the Service, so the build changes `src/devops_cli/k8s/cluster_job_api.py`. A SIGTERM to the pod during `agent` also reaches the waiting `main`. The Argo v4.1.7 emissary then exits 143 (`cmd/argoexec/commands/emissary.go`, `waitForDependencyExitCode`), and a failed dependency gives 64. Argo records it as `outputs.exitCode`, so the checkout recovery classified a disruption as `failed` in place of the free `evicted`. `_main_exit_code` now gives no exit code when a `Container` node of the last pod other than `main` did not succeed.
+
+The kubelet lists the statuses of app containers by name. The names `agent` and `main` sort in the order that they run, and init container statuses come first, so the reads of the log tail and of the end of the pod need no change.
+
+### D8: Give `agent` its own read-only mount at the state folder (added at review)
+
+`main` mounts the volume `state` at `/run/roadmap/state`, a folder in the volume `run` that `agent` writes. The containers of a `containerSet` exist at the same time. A rename of that folder by `agent` succeeds, because the folder is no mount point in the container of `agent`, and the mount of `main` moves with it. `agent` could then make a new `state` folder with its own state file, from which `publish`, which holds the App key, takes the item type, the slug, the base, the lease and the identity. This breaks ADR 0061. `agent` therefore mounts an empty `emptyDir` `agent-state` read only at `/run/roadmap/state`, and the rename fails with `Device or resource busy`. A check with two podman containers on a shared volume on 2026-12-16 showed both results. `roadmap-service-jobs` refuses a `containerSet` `agent` that mounts `state` or has no read-only mount there. Argo appends `containerSet.volumeMounts` to each container (`ContainerSetTemplate.GetContainers`), so the policy also refuses a `state` volume there. The implement Workflow runs its phases in separate pods, and `agent` mounts only the sub path `run` of the shared volume, so it cannot reach the sub path `state`.
+
+### D9: Record the process 1 of `agent` (added at review)
+
+In a `containerSet` or `container` template, process 1 of each main container is `argoexec emissary`, which holds the variables of the container and stays readable. The process of `devops` clears the dumpable flag of itself only. The shell of the agent does not get `DEVOPS_CLI_AI_API_KEY`, but a command can read it from `/proc/1/environ`. As an init container, `agent` had `devops` as process 1, so this is new for the stage Job; the implement Workflow already has it. ADR 0061 accepts that a model command can send the model key. `SECURITY.md` records the exposure, and #10353 tracks the hardening.
 
 ## Rejected alternatives
 
@@ -108,12 +123,12 @@ The stage pod is deleted on success by `podGC.strategy: OnWorkflowSuccess` (`k8s
 
 ## Risks and Trade-offs
 
-- The pod request grows from a 21Gi maximum init container request to 22Gi, and the pod limit from 21Gi to 25Gi. The CPU sums follow the manifest. Node capacity is not in this checkout. If no node can place 22Gi, the stage pod stays `Pending` and the alert fires again; the post-release live proof catches that, and the `agent` memory row of the stage size table is the knob.
-- The `containerSet` template keeps the template-level `retryStrategy`. Argo v4.1.7 treats every container as a main container for pod termination (`pkg/apis/workflow/v1alpha1/workflow_types.go:3540-3552`, `workflow/controller/operator.go:1792-1808`): a non-zero exit of `prepare` or `agent` fails the pod. The stage commands record a non-success end in the state file and exit 0, and only `main` exits 75 or 1 (`docs/CLUSTER.md:108`), so the normal path is unchanged. A retry creates a new pod and reruns the phases, as the init container template did.
+- The pod request grows from a 21Gi maximum init container request to 21.5Gi, and the pod limit from 21Gi to 23Gi. The CPU sums follow the manifest. Node capacity is not in this checkout. If no node can place 21.5Gi, the stage pod stays `Pending` and the alert fires again; the post-release live proof catches that, and the `agent` memory row of the stage size table is the knob.
+- The `containerSet` template keeps the template-level `retryStrategy`. Argo v4.1.7 treats every container as a main container for pod termination (`pkg/apis/workflow/v1alpha1/workflow_types.go:3540-3552`, `workflow/controller/operator.go:1792-1808`): a non-zero exit of `agent` fails the pod, as a failed init container does. The stage commands record a non-success end in the state file and exit 0, and only `main` exits 75 or 1 (`docs/CLUSTER.md:108`), so the normal path is unchanged. A retry creates a new pod and reruns the phases, as the init container template did.
 - The alert can still fire for a stage pod that stays `Pending` for another reason (unschedulable, image pull, node loss), and for an `Unknown` or `Failed` pod. That is the alert working; the live proof covers the new container shape.
 - The post-release read depends on Prometheus retention (30d) and on a stage unit running for more than 15 minutes inside that window.
 
 ## Open Questions
 
 - Which Kustomize version Argo CD uses in the cluster is not recorded in this checkout. The explicit `containerSet` image path in `kustomizeconfig.yaml` makes the digest independent of it.
-- The free memory of the nodes that run stage pods is not in this checkout. The post-release live proof is the check for the 22Gi pod request; a `Pending` pod would appear as a `KubePodNotReady` series.
+- The free memory of the nodes that run stage pods is not in this checkout. The post-release live proof is the check for the 21.5Gi pod request; a `Pending` pod would appear as a `KubePodNotReady` series.

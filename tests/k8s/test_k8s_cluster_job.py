@@ -524,9 +524,8 @@ def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
     stage_doc = yaml.safe_load(
         (REPO_ROOT / "k8s" / "devops" / "workflowtemplate-stage.yaml").read_text(encoding="utf-8")
     )
-    stage_agent = next(
-        c for c in stage_doc["spec"]["templates"][0]["initContainers"] if c["name"] == "agent"
-    )
+    stage_set = stage_doc["spec"]["templates"][0]["containerSet"]
+    stage_agent = next(c for c in stage_set["containers"] if c["name"] == "agent")
     assert stage_agent["resources"]["requests"]["memory"] == "21Gi"
     assert stage_agent["resources"]["limits"]["memory"] == "21Gi"
 
