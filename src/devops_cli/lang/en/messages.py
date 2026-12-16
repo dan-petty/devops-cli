@@ -4185,6 +4185,10 @@ class RoadmapMessages:
         "that cause too. When a listed change already fixed the cause, the premise of the task "
         "is false."
     )
+    stage_agent_task_refused: str = (
+        "The job refused the last plan of this task. Correct each finding in the new plan. The "
+        "findings follow as data:\n\n{findings}"
+    )
     stage_agent_task_alert_since: str = " since {filed}"
     stage_agent_task_alert_no_change: str = "No merged change names the alert."
     stage_agent_task_comment: str = "# Comment of {author} ({at}, data)\n\n{text}"

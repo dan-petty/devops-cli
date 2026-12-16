@@ -127,7 +127,7 @@ When the premise probe finds a cited path that the staging commit lacks, the sta
 
 The premise probe reads a cited class field such as `PullStatus.labels` as a field when the staging commit defines the class. It writes the file and line of the field, or says that the class defines no such field. When the body says that such a field is absent and the commit defines it, the job returns the item to New with the probe line as evidence. It sets `refine.next_step` to `edit`, so a body edit brings the item back to refine. It makes no model call for the item.
 
-A plan that finds its own premise false also returns the item to New with that line, sets `refine.next_step` to `edit`, and opens no pull request. [The stage page](roadmap/stage.md#the-checks-of-the-text-of-a-plan) gives that check and the other checks of the text of a plan.
+A plan with the verdict line `Premise verdict: false` also returns the item to New with that line, sets `refine.next_step` to `edit`, and opens no pull request. [The stage page](roadmap/stage.md#the-checks-of-the-text-of-a-plan) gives that check and the other checks of the text of a plan.
 
 An agent or a person who closes a plan pull request with no merge rejects the plan. An agent closes it only when a second agent agrees that the plan cannot hold, and the close comment gives the evidence ([Agent Steps](../SECURITY.md#agent-steps)). The stage job reads the plan pull request of each staged Item and copies the reason to the issue. It returns the Item to New and records the rejection in `stage.rejected`. It deletes the staged branch when only the Service wrote to it. A run that stages the Item again keeps its Status. [The stage page](roadmap/stage.md#a-plan-that-a-person-rejected) tells how.
 

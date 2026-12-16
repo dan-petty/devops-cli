@@ -1,11 +1,13 @@
 """The checks of the text of a plan of the stage Job (#10317, #10318, #10319, #10321).
 
 `openspec validate` judges the form of a change, not what it says. `publish` reads the text of the
-plan files with these checks, and each reads a line that the stage prompt asks the agent to write:
+plan files with these checks. Each reads an explicit statement and guesses nothing from prose:
 
-- A premise that the plan finds false returns the item with that line, and opens no pull request.
-- An issue or a pull request that the plan cites is read from GitHub once. Work that did not merge
-  needs a statement that it is closed, and a closed issue is no open tracker.
+- The line `Premise verdict: false` of the Feasibility section returns the item with that line, and
+  opens no pull request.
+- A dependency claim or a tracker claim names an issue or a pull request, which is read from GitHub
+  once. Work that did not merge needs a statement that it is closed, and a closed issue tracks no
+  work. Another citation is history, and it is not read.
 - A plan that parses the output of an outside tool names its sample in a `Sample source:` line.
 - A plan of an alert issue names the cause that it fixes in a `Cause:` line.
 
@@ -30,8 +32,10 @@ from devops_cli.config.constants import (
 from devops_cli.exceptions.git import GitHubNotFoundError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import git
+from devops_cli.roadmap.markdown import commonmark_parser
 from devops_cli.roadmap.stage.stage_change import safe_text
 from devops_cli.roadmap.stage.stage_github_snapshot import referenced_issue_numbers
+from devops_cli.roadmap.step_files import section_text
 from devops_cli.security.sanitizer import mask_secrets
 
 if TYPE_CHECKING:
@@ -42,22 +46,64 @@ _GIT_OPERATION: Final[str] = "roadmap.stage.alert"
 
 # The start of a line: a list marker, a quote or an emphasis before its first word.
 _LEAD: Final[str] = r"^[\s>*_-]*"
-_HEADING: Final[re.Pattern[str]] = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
-# A line of the Feasibility section that finds the premise false.
-_FALSE_PREMISE: Final[re.Pattern[str]] = re.compile(
-    rf"{_LEAD}premise(?:\s+is)?\s*:?[*_]*\s+false\b"
-    r"|\bpremise(?:\s+of\s+(?:the|this)\s+issue)?\s+is\s+(?:false|wrong)\b"
-    r"|\balert(?:\s+of\s+(?:the|this)\s+issue)?\s+"
-    r"(?:no\s+longer\s+exists|(?:is|was|has\s+been)\s+replaced)\b",
+# The verdict line of the Feasibility section that finds the premise false. The text is that of a
+# paragraph or a list item, so it has no list marker.
+_FALSE_VERDICT: Final[re.Pattern[str]] = re.compile(
+    r"^[*_]*Premise verdict[*_]*\s*:[*_`\s]*false(?=[*_`]*\s*(?:$|[.,;:(\u2013\u2014-]))",
     re.IGNORECASE,
+)
+
+# A claim of an item: the plan depends on it, or names it as a tracker. Work that did not happen
+# breaks such a claim. Each takes a list of numbers, such as `depends on #1 and pull request #2`.
+_NOUN: Final[str] = (
+    r"(?:(?:the\s+)?(?:(?:merged|open|closed)\s+)?(?:plan\s+)?"
+    r"(?:(?:pull request|PR|issue|change|item)s?\s+)?)"
+)
+_LIST: Final[str] = rf"{_NOUN}#\d+(?:\s*(?:,\s*and\b|,|and\b|&)\s*{_NOUN}#\d+)*"
+_CLAIM: Final[re.Pattern[str]] = re.compile(
+    rf"\b(?:(?:depends?\s+(?:on|upon)|builds?\s+(?:up)?on|blocked\s+(?:by|on)|waits?\s+(?:for|on)"
+    rf"|assumes\s+(?:that\s+)?(?:the\s+)?(?:build|merge)\s+of|tracker(?:\s+issue)?(?:\s+is|:)?)"
+    rf"[*_]*:?[*_\s]*(?P<list>{_LIST})|after\s+(?P<after>#\d+)\s+(?:merges|lands)\b)",
+    re.IGNORECASE,
+)
+# A claim that an item tracks work that is still to do. A completed issue also breaks it.
+_TRACKS: Final[re.Pattern[str]] = re.compile(
+    rf"\btracked\s+(?:in|by)[*_\s]*(?P<list>{_LIST})|(?P<subject>#\d+)\s+tracks\b",
+    re.IGNORECASE,
+)
+_NEGATION: Final[re.Pattern[str]] = re.compile(
+    r"(?:\b(?:not|never|no longer|nothing)\b|n't)\s+(?:\w+\s+){0,2}$", re.IGNORECASE
+)
+# The heading of the section where each number is a dependency.
+_DEPENDENCIES: Final[frozenset[str]] = frozenset({"dependencies"})
+# The first line of a section that lists no dependency. What follows it is background.
+_NO_DEPENDENCY: Final[re.Pattern[str]] = re.compile(
+    r"^[*_]*None\b[*_]*\s*(?:[.:;(]|$)", re.IGNORECASE
 )
 
 # The reasons of a closed issue that say that its work did not happen.
 _NOT_DONE: Final[frozenset[str]] = frozenset({"not_planned", "duplicate"})
 # The words that say that a cited item is closed: for work that did not merge, and for a closed
-# issue that a line calls the tracker.
-_DEAD_WORDS: Final[str] = r"closed|unmerged|not planned|superseded"
-_DONE_WORDS: Final[str] = r"closed|completed|merged"
+# issue that the plan says tracks work. `not closed` says the opposite.
+_DEAD_WORDS: Final[re.Pattern[str]] = re.compile(
+    r"(?<!not )(?<!n't )\bclosed\b|\bunmerged\b|\bnot planned\b|\bsuperseded\b|\babandoned\b"
+    r"|\bduplicate\b|\b(?:not|never)\s+(?:been\s+)?merged\b",
+    re.IGNORECASE,
+)
+_DONE_WORDS: Final[re.Pattern[str]] = re.compile(
+    r"(?<!not )(?<!n't )\b(?:closed|completed|merged)\b", re.IGNORECASE
+)
+_CLAUSE_END: Final[re.Pattern[str]] = re.compile(r"(?<=[.!?;])\s+")
+# A quoted or a code span says what another text says, not what the plan claims.
+_QUOTED: Final[re.Pattern[str]] = re.compile(r'`[^`\n]*`|"[^"\n]*"|\u201c[^\u201d\n]*\u201d')
+_MARKDOWN_LINK: Final[re.Pattern[str]] = re.compile(r"\[([^\]\n]*)\]\((https?://[^)\s]*)\)")
+_ITEM_URL: Final[re.Pattern[str]] = re.compile(
+    r"https?://github\.com/(?P<repo>[\w.-]+/[\w.-]+)/(?:issues|pull|discussions)/(?P<number>\d+)"
+)
+# The numbers of another repository: `owner/name#1`, `name#1`, and the list that follows it.
+_FOREIGN: Final[re.Pattern[str]] = re.compile(
+    r"(?<![\w.-])(?P<prefix>[A-Za-z][\w.-]*(?:/[\w.-]+)?)#\d+(?:[\s,(]*(?:(?:and|or|&)\s+)?#\d+)*"
+)
 
 # A command that asks a tool for machine output, the programs whose output the project owns, and
 # the words of a line that says that the code reads that output.
@@ -67,7 +113,16 @@ _MACHINE_OUTPUT: Final[re.Pattern[str]] = re.compile(
 _CODE_SPAN: Final[re.Pattern[str]] = re.compile(r"`([^`\n]+)`")
 _OWN_PROGRAMS: Final[frozenset[str]] = frozenset({"devops", "openspec"})
 _RUNNERS: Final[frozenset[str]] = frozenset({"$", "uv", "run"})
-_PARSES: Final[re.Pattern[str]] = re.compile(r"\b(?:pars|decod|fixture)\w*", re.IGNORECASE)
+# The headings of the sections that say what the plan does not build.
+_NOT_BUILT: Final[frozenset[str]] = frozenset(
+    {
+        "existing tool considered",
+        "rejected alternatives",
+        "alternatives considered",
+        "alternatives rejected",
+    }
+)
+_PARSES: Final[re.Pattern[str]] = re.compile(r"\b(?:pars|decod)\w*", re.IGNORECASE)
 # The lines of a plan that run a command and do not say what the code reads.
 _COMMAND_LINE: Final[re.Pattern[str]] = re.compile(
     rf"{_LEAD}(?:Verification|Pending an? \w+)\b", re.IGNORECASE
@@ -75,13 +130,19 @@ _COMMAND_LINE: Final[re.Pattern[str]] = re.compile(
 _SAMPLE_SOURCE: Final[re.Pattern[str]] = re.compile(
     rf"{_LEAD}Sample source\b[^:\n]*:[*_]*\s*(\S.*)$", re.IGNORECASE | re.MULTILINE
 )
-_LINK: Final[re.Pattern[str]] = re.compile(r"https?://\S+")
+_LINK: Final[re.Pattern[str]] = re.compile(r"https?://[^\s)`>]+")
 
 # The label `alertname` of an incident issue, and the marker that the incident row writes.
 _INCIDENT_MARKER: Final[str] = "<!-- devops-incident-class"
 _ALERT_NAME: Final[re.Pattern[str]] = re.compile(r"'alertname':\s*'([A-Za-z_]\w*)'")
+# Words that name no cause. `unknown`, `none` and `n/a` count only when the cause ends there:
+# `unknown field` can be a cause.
+_NO_CAUSE: Final[str] = (
+    r"(?:(?:unknown|none|n/a)(?:[ \t]+yet)?(?=[*_`]*[ \t]*(?:$|[.,;:(\u2013\u2014]|-\s))"
+    r"|(?:tbd|to be determined|not (?:yet )?(?:known|found|determined))\b|\?)"
+)
 _CAUSE: Final[re.Pattern[str]] = re.compile(
-    rf"{_LEAD}Cause\b[*_]*\s*:[*_]*\s*(?!(?:unknown|none|not known|n/a)\b)\S",
+    rf"{_LEAD}Cause\b[*_]*[ \t]*:[*_` \t]*+(?!{_NO_CAUSE})\S",
     re.IGNORECASE | re.MULTILINE,
 )
 
@@ -136,78 +197,128 @@ def _plan_texts(files: Mapping[str, str]) -> dict[str, str]:
     }
 
 
-def _section_lines(text: str, title: str) -> Iterator[str]:
-    """The lines of each section of `text` whose heading is `title`, with its subsections."""
-    depth = 0
-    for line in text.splitlines():
-        heading = _HEADING.match(line)
-        if heading is None:
-            if depth:
-                yield line
-            continue
-        level = len(heading.group(1))
-        if heading.group(2).casefold() == title.casefold():
-            depth = level
-        elif level <= depth:
-            depth = 0
+def _prose(text: str) -> Iterator[str]:
+    """The lines of each paragraph, list item and heading of `text`. A code block and a quote
+    say what another text says, so they give no line."""
+    quoted = 0
+    for token in commonmark_parser().parse(text):
+        if token.type == "blockquote_open":
+            quoted += 1
+        elif token.type == "blockquote_close":
+            quoted -= 1
+        elif token.type == "inline" and not quoted:
+            yield from token.content.splitlines()
 
 
 def false_premise(files: Mapping[str, str]) -> tuple[str, ...]:
-    """The lines of the Feasibility section of the proposal that find the premise false, masked,
-    each on one line and safe for a comment. Empty when the plan finds no such thing."""
+    """The verdict lines of the Feasibility section of the proposal that find the premise false,
+    masked, each safe for a comment. Empty when the plan writes no such line."""
     proposal = _plan_texts(files).get("proposal.md", "")
     found = (
-        safe_text(mask_secrets(line.strip().removeprefix("- ")))
-        for line in _section_lines(proposal, "Feasibility")
-        if _FALSE_PREMISE.search(line)
+        safe_text(mask_secrets(line.strip()))
+        for line in _prose(section_text(proposal, frozenset({"feasibility"})))
+        if _FALSE_VERDICT.match(line)
     )
     return tuple(line[:CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS] for line in found)
 
 
-def _says(text: str, number: int, words: str) -> bool:
-    """Whether a clause of `text` says one of `words` of `#<number>`."""
-    after = rf"#{number}\b[^.;#\n]{{0,40}}?(?<!not )\b(?:{words})\b"
-    before = rf"(?<!not )\b(?:{words})\b[^.;#\n]{{0,30}}?#{number}\b"
-    return re.search(f"{after}|{before}", text, re.IGNORECASE) is not None
+def _own_links(line: str, repo: str) -> str:
+    """`line` with each link to an issue or a pull request of `repo` as its number. A link to one
+    of another repository becomes a number of that repository, which is not read."""
+
+    def number(found: re.Match[str]) -> str:
+        own = found["repo"].casefold() == repo.casefold()
+        return f"#{found['number']}" if own else f"{found['repo']}#{found['number']}"
+
+    def link(found: re.Match[str]) -> str:
+        item = _ITEM_URL.match(found[2])
+        return number(item) if item else found[1]
+
+    return _ITEM_URL.sub(number, _MARKDOWN_LINK.sub(link, line))
 
 
-def _calls_tracker(text: str, number: int) -> bool:
-    """Whether `text` calls `#<number>` the item that tracks or records a thing."""
-    after = rf"#{number}\b[^.;#\n]{{0,30}}?\b(?:tracks|records (?:the|it))\b"
-    before = rf"\b(?:tracked (?:in|by)|tracker|follow-up(?: issue)?)(?: is|:)?\s+#{number}\b"
-    return re.search(f"{after}|{before}", text, re.IGNORECASE) is not None
+def _without_others(line: str, repo: str) -> str:
+    """The claims of `line`: no quoted span, no code span, and no number of another repository."""
+    own = {repo.casefold(), repo.rsplit("/", 1)[-1].casefold(), "pr", "issue"}
+    return _FOREIGN.sub(
+        lambda found: found[0] if found["prefix"].casefold() in own else "",
+        _QUOTED.sub("", line),
+    )
 
 
-def _citation_finding(text: str, found: IssueView) -> str | None:
-    """The finding of the citations of `found` in the plan text `text`, or None."""
+def _claimed(clause: str, pattern: re.Pattern[str]) -> Iterator[int]:
+    """The numbers that a claim of `pattern` in `clause` names. A negated claim names none."""
+    for found in pattern.finditer(clause):
+        if _NEGATION.search(clause[: found.start()]):
+            continue
+        named = next(group for group in found.groups() if group)
+        yield from referenced_issue_numbers(named)
+
+
+def _clauses(text: str, repo: str) -> list[str]:
+    """The clauses of the prose of `text`, with each own link as its number."""
+    return [
+        clause
+        for line in _prose(text)
+        for clause in _CLAUSE_END.split(_own_links(line, repo))
+        if clause
+    ]
+
+
+def _claims(files: Mapping[str, str], repo: str) -> tuple[set[int], set[int]]:
+    """The numbers that the plan claims, and those that it says track work."""
+    claimed: set[int] = set()
+    tracking: set[int] = set()
+    for text in _plan_texts(files).values():
+        for clause in (_without_others(c, repo) for c in _clauses(text, repo)):
+            claimed.update(_claimed(clause, _CLAIM))
+            tracking.update(_claimed(clause, _TRACKS))
+        section = _clauses(section_text(text, _DEPENDENCIES), repo)[1:]
+        if section and _NO_DEPENDENCY.match(section[0]):
+            continue
+        for clause in section:
+            if not re.search(r"\bnot (?:wait|depend|blocked)", clause, re.IGNORECASE):
+                claimed.update(referenced_issue_numbers(_without_others(clause, repo)))
+    return claimed, tracking
+
+
+def _says(clauses: list[str], number: int, words: re.Pattern[str]) -> bool:
+    """Whether a clause that names `#<number>` says one of `words`."""
+    named = re.compile(rf"(?<![\w/#])#{number}\b")
+    return any(named.search(clause) and words.search(clause) for clause in clauses)
+
+
+def _citation_finding(clauses: list[str], found: IssueView, *, tracks: bool) -> str | None:
+    """The finding of the claim of `found` in a plan of `clauses`, or None."""
     if found.state != "closed":
         return None
     number = found.number
     unmerged = found.is_pull_request and found.merged_at is None
     if unmerged or (not found.is_pull_request and found.state_reason in _NOT_DONE):
-        if _says(text, number, _DEAD_WORDS):
+        if _says(clauses, number, _DEAD_WORDS):
             return None
         state = "a pull request closed with no merge" if unmerged else "closed as not done"
         return MESSAGES.roadmap.stage_plan_cites_dead.format(number=number, state=state)
-    if _calls_tracker(text, number) and not _says(text, number, _DONE_WORDS):
+    if tracks and not found.is_pull_request and not _says(clauses, number, _DONE_WORDS):
         return MESSAGES.roadmap.stage_plan_cites_closed_tracker.format(number=number)
     return None
 
 
 def citation_findings(
-    files: Mapping[str, str], *, item: int, read: Callable[[int], IssueView]
+    files: Mapping[str, str], *, repo: str, item: int, read: Callable[[int], IssueView]
 ) -> list[str]:
-    """The findings of the issues and pull requests that the plan of item `item` cites, with one
-    `read` for each cited number. A number that names nothing gives no finding. A failed read
+    """The findings of the issues and pull requests of `repo` that the plan of item `item` claims,
+    with one `read` for each number. A number that names nothing gives no finding. A failed read
     raises as `read` does."""
-    text = "\n".join(_plan_texts(files).values())
+    claimed, tracking = _claims(files, repo)
+    clauses = [c for text in _plan_texts(files).values() for c in _clauses(text, repo)]
     findings: list[str] = []
-    for number in referenced_issue_numbers(text, exclude=item):
+    for number in sorted((claimed | tracking) - {item}):
         try:
             found = read(number)
         except GitHubNotFoundError:
             continue
-        if finding := _citation_finding(text, found):
+        if finding := _citation_finding(clauses, found, tracks=number in tracking):
             findings.append(finding)
     return findings
 
@@ -244,25 +355,56 @@ def _parsed_command(text: str) -> str | None:
     return next(filter(_is_outside, commands), None)
 
 
-def _is_sample(source: str) -> bool:
-    """Whether `source` is a link or a capture command. A test of the repository is neither."""
-    if _LINK.search(source):
-        return True
-    return any(
-        " " in command.strip() and "tests/" not in command for command in _CODE_SPAN.findall(source)
+def _built(text: str) -> str:
+    """`text` without the lines of its sections that say what the plan does not build."""
+    rejected = set(section_text(text, _NOT_BUILT).splitlines())
+    return "\n".join(line for line in text.splitlines() if line not in rejected)
+
+
+def _words(command: str) -> list[str]:
+    """The words of `command`, each program path as its name."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        words = command.split()
+    return [word if word.startswith("-") else word.rsplit("/", 1)[-1] for word in words]
+
+
+def _is_capture(command: str, parsed: str | None) -> bool:
+    """Whether `command` can capture the sample: a command of the tool that `parsed` names, or
+    with no such command one with an option or a pipe. A command that reads a test of the
+    repository and one of a program that the project owns capture nothing."""
+    words = _words(command)
+    if len(words) < 2 or "tests/" in command or _program(command) in _OWN_PROGRAMS:
+        return False
+    if parsed is not None:
+        return _program(parsed).rsplit("/", 1)[-1] in words
+    return any(word.startswith("-") or word in {"|", ">"} for word in words)
+
+
+def _is_sample(source: str, parsed: str | None, repo: str) -> bool:
+    """Whether `source` gives a capture command or the link of a schema. A link into the
+    repository and the link of an issue or a pull request are no schema."""
+    links = (
+        link
+        for link in _LINK.findall(source)
+        if repo.casefold() not in link.casefold() and not _ITEM_URL.match(link)
     )
+    if any(links):
+        return True
+    return any(_is_capture(command, parsed) for command in _CODE_SPAN.findall(source))
 
 
-def sample_findings(files: Mapping[str, str]) -> list[str]:
-    """The findings of the sample of the outside output that the plan parses (#10321)."""
+def sample_findings(files: Mapping[str, str], *, repo: str) -> list[str]:
+    """The findings of the sample of the outside output that the plan of `repo` parses (#10321)."""
     text = "\n".join(_plan_texts(files).values())
+    command = _parsed_command("\n".join(map(_built, _plan_texts(files).values())))
     sources = _SAMPLE_SOURCE.findall(text)
     findings = [
         MESSAGES.roadmap.stage_plan_sample_refused.format(source=safe_text(mask_secrets(source)))
         for source in sources
-        if not _is_sample(source)
+        if not _is_sample(source, command, repo)
     ]
-    command = _parsed_command(text)
     if command is not None and not sources:
         findings.append(
             MESSAGES.roadmap.stage_plan_sample_missing.format(command=mask_secrets(command))

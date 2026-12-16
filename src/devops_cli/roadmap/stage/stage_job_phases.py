@@ -61,6 +61,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
     CONST_ROADMAP_STAGE_GITHUB_DIR,
     CONST_ROADMAP_STAGE_PLAN_PATCH_FILE,
+    CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS,
     publish_token_permissions,
 )
 from devops_cli.config.settings import RoadmapStageConfig, load_settings
@@ -122,6 +123,7 @@ from devops_cli.roadmap.stage.stage import (
     job_time_decision,
     openspec_tool,
     parse_filters,
+    plan_body_hash,
     plan_defects,
     read_stage_round,
 )
@@ -157,7 +159,7 @@ from devops_cli.roadmap.stage.stage_plan_checks import (
 from devops_cli.roadmap.stage.stage_probe import blocked_by, probe_premise
 from devops_cli.roadmap.stage.stage_rejected import reasons_of
 from devops_cli.roadmap.stage.stage_validate import validate_change
-from devops_cli.roadmap.stores.store import PremiseRecordKey, RoadmapStore, StageRecordKey
+from devops_cli.roadmap.stores.store import Item, PremiseRecordKey, RoadmapStore, StageRecordKey
 from devops_cli.roadmap.time_budget import TimeBudget
 from devops_cli.security.sanitizer import find_secret, mask_secrets
 
@@ -240,6 +242,7 @@ class StageAgentInput(_Model):
     engine: StageEngine = StageEngine.CODER
     attempt: int | None = None
     alert: AlertFacts | None = None
+    refused: str | None = None
 
 
 def _write_state(folders: RunFolders, state: StageState) -> None:
@@ -338,6 +341,18 @@ def _alert_of(repo: str, clone: Path, sha: str, target: StageTarget) -> AlertFac
         return None
     client = get_github_session().client
     return alert_facts(client, clone, sha, repo=repo, number=target.item.number, name=name)
+
+
+def _refused_plan(item: Item) -> str | None:
+    """The findings that refused the last plan of `item`, or None. They hold for the body that
+    that plan came from."""
+    record = item.job_record
+    if record.get(StageRecordKey.FAILED_CLASS) != FailureClass.PLAN_DEFECT.value or record.get(
+        StageRecordKey.PLAN_DEFECTS_BODY
+    ) != plan_body_hash(item):
+        return None
+    detail = record.get(StageRecordKey.FAILED_DETAIL) or ""
+    return detail[:CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS] or None
 
 
 def _rejected_reason(store: RoadmapStore, plan: StagePlan, target: StageTarget) -> str | None:
@@ -482,6 +497,7 @@ class _Prepare:
                 engine=self.engine,
                 attempt=self.attempt,
                 alert=reads.alert,
+                refused=_refused_plan(target.item),
             ),
         )
         _write_state(
@@ -658,6 +674,8 @@ def stage_task(inputs: StageAgentInput, github: Path, warnings: tuple[str, ...])
                 changes="\n".join(inputs.alert.changes) or texts.stage_agent_task_alert_no_change,
             )
         )
+    if inputs.refused is not None:
+        parts.append(texts.stage_agent_task_refused.format(findings=inputs.refused))
     parts.extend(warnings)
     return "\n\n".join(parts)
 
@@ -1223,11 +1241,13 @@ class _Publish:
     def check_text(self, files: Mapping[str, str], findings: _Findings) -> None:
         """Add the findings of the text of the plan: its samples, the cause of an alert, and the
         state on GitHub of each item that it cites (`stage_plan_checks`)."""
-        findings.plan.extend(sample_findings(files))
+        findings.plan.extend(sample_findings(files, repo=self.state.repo))
         findings.plan.extend(cause_findings(files, self.target.item.body))
         try:
             read = partial(get_github_session().client.get_issue, self.state.repo)
-            findings.plan.extend(citation_findings(files, item=self.state.item, read=read))
+            findings.plan.extend(
+                citation_findings(files, repo=self.state.repo, item=self.state.item, read=read)
+            )
         except GitHubOperationError as exc:
             findings.ci_infra.append(mask_secrets(str(exc)))
 

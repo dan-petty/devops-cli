@@ -4,7 +4,8 @@
 plan that builds on closed or unmerged work, a plan that parses the output of an outside tool with
 no sample of its own, and a plan of an alert issue that names no cause. `prepare` gives the agent
 the merged changes that name the alert of the issue. The fixtures are the lines of the closed plan
-pull requests #10228, #10288, #10290, #10293 and #10298.
+pull requests #10228, #10288, #10290, #10293 and #10298, and the plan lines that a review found
+refused in error.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -71,6 +72,9 @@ FEASIBILITY_10056 = (
     "- **The alert of the issue no longer exists in this tree.** "
     "`git grep -n RoadmapServiceRoundsTicket3d -- k8s/` finds no line. #10066 replaced the four "
     "hand-rendered alerts with `sloth generate` output.\n"
+)
+VERDICT_10056 = (
+    "**Premise verdict:** false. The alert of the issue no longer exists: #10066 replaced it."
 )
 # The first head of the plan of #10230 (pull request #10288): #10053 closed as not planned.
 DESIGN_10230 = (
@@ -201,11 +205,11 @@ def _refusal(store: InMemoryRoadmapStore, run: StageJobRun, repo: StageRepo, num
 @pytest.mark.parametrize(
     "proposal",
     [
-        FEASIBILITY_10056,
-        "## Feasibility\n\n**Premise false:** #10066 replaced the alert of the issue.\n",
-        "## Feasibility\n\n- The premise of the issue is false: no code defines the ticket.\n",
+        f"{FEASIBILITY_10056}\n{VERDICT_10056}\n",
+        "## Feasibility\n\n- Premise verdict: false - no code defines the ticket.\n",
+        "## Feasibility\n\n```sh\n# a probe\ngit grep ticket\n```\n\n**Premise verdict: false**\n",
     ],
-    ids=["replaced-alert", "marker", "sentence"],
+    ids=["plan-10228", "list-item", "after-a-code-block"],
 )
 def test_a_plan_that_finds_the_premise_false_returns_the_item_and_opens_no_pull_request(
     store: InMemoryRoadmapStore,
@@ -219,28 +223,69 @@ def test_a_plan_that_finds_the_premise_false_returns_the_item_and_opens_no_pull_
     item = store.item(number)
     assert item is not None
     comments = "\n".join(comment.body for comment in store.comments_on(number))
-    evidence = proposal.strip().splitlines()[-1].lstrip("- ")[:40]
     assert (run.exit_code, item.status, _opened_pulls(github_api), _branches(gate_repo)) == (
         StageJobExit.RESULT,
         "New",
         0,
         ["main"],
     )
-    assert evidence in comments
+    assert "Premise verdict" in comments
     assert _record(store, number)[RefineRecordKey.NEXT_STEP] == "edit"
 
 
-def test_a_plan_that_confirms_its_premise_is_pushed(
-    store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path
+@pytest.mark.parametrize(
+    "proposal",
+    [
+        "## Feasibility\n\n**Premise verdict:** holds. So no premise of the issue is false.\n",
+        '## Feasibility\n\nThe agent said "the premise is false" in its first message.\n',
+        "## Feasibility\n\n- Rejected: the premise is wrong and the job needs no change.\n",
+        "## Feasibility\n\nThe README.md premise is false, so the plan edits no README line.\n",
+        "## Feasibility\n\n- The alert is replaced by a recording rule in this change.\n",
+        f"{FEASIBILITY_10056}",
+        "## Feasibility\n\n```\nPremise verdict: false\n```\n\nPremise verdict: holds\n",
+        "## Feasibility\n\n> Premise verdict: false\n\nPremise verdict: holds\n",
+        "## What Changes\n\nPremise verdict: false\n",
+    ],
+    ids=[
+        "no-premise-is-false",
+        "quoted-message",
+        "rejected-alternative",
+        "side-detail",
+        "replaced-by-this-change",
+        "prose-with-no-verdict",
+        "code-block",
+        "quote",
+        "other-section",
+    ],
+)
+def test_a_plan_whose_prose_speaks_of_a_premise_is_pushed(
+    store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path, proposal: str
 ) -> None:
-    proposal = (
-        "## Feasibility\n\nThe premise is confirmed: `keep` drops the last comment. No "
-        "replacement of the function exists.\n"
-    )
-
     run, _ = _publish(store, gate_repo, tmp_path, {"proposal.md": proposal})
 
     assert (run.exit_code, _branches(gate_repo)) == (StageJobExit.RESULT, [BRANCH, "main"])
+
+
+def test_a_plan_of_only_a_proposal_with_a_false_verdict_returns_the_item(
+    store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path
+) -> None:
+    now = datetime.now(UTC)
+    folders, number = prepare_run(store, gate_repo, tmp_path, now=now, body=BODY)
+    hand_over(
+        folders,
+        {
+            f"{PHASE_ROOT}/.openspec.yaml": (
+                f"schema: spec-driven\ncreated: {now.date().isoformat()}\nskip_specs: true\n"
+            ),
+            f"{PHASE_ROOT}/proposal.md": f"## Feasibility\n\n{VERDICT_10056}\n",
+        },
+    )
+
+    run = publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now)
+
+    item = store.item(number)
+    assert item is not None
+    assert (run.exit_code, item.status) == (StageJobExit.RESULT, "New")
 
 
 @pytest.mark.parametrize(
@@ -249,8 +294,26 @@ def test_a_plan_that_confirms_its_premise_is_pushed(
         (DESIGN_10230, 10053, {"reason": "not_planned"}),
         ("The change builds on plan pull request #10224.\n", 10224, {"pull": {"merged_at": None}}),
         (DESIGN_10254, 10043, {"reason": "completed"}),
+        ("## Dependencies\n\n- #10053: the watch.\n", 10053, {"reason": "not_planned"}),
+        ("**Blocked by:** #10053\n", 10053, {"reason": "duplicate"}),
+        ("This change depends on #9001 and #10053.\n", 10053, {"reason": "not_planned"}),
+        (
+            f"It builds on [#10224](https://github.com/{STAGE_REPO}/pull/10224).\n",
+            10224,
+            {"pull": {"merged_at": None}},
+        ),
+        ("The tracker #10053 holds the decision.\n", 10053, {"reason": "not_planned"}),
     ],
-    ids=["not-planned", "unmerged-pull", "closed-tracker"],
+    ids=[
+        "not-planned",
+        "unmerged-pull",
+        "closed-tracker",
+        "dependencies-section",
+        "blocked-by",
+        "second-of-a-list",
+        "own-link",
+        "tracker-closed-as-not-planned",
+    ],
 )
 def test_a_plan_that_builds_on_closed_work_is_a_plan_defect_that_names_it(
     store: InMemoryRoadmapStore,
@@ -261,6 +324,7 @@ def test_a_plan_that_builds_on_closed_work_is_a_plan_defect_that_names_it(
     cited: int,
     answer: dict[str, Any],
 ) -> None:
+    _route_item(github_api, 9001, state="open", reason=None)
     _route_item(github_api, cited, **answer)
 
     run, number = _publish(store, gate_repo, tmp_path, {"design.md": design})
@@ -268,29 +332,122 @@ def test_a_plan_that_builds_on_closed_work_is_a_plan_defect_that_names_it(
     assert f"#{cited}" in _refusal(store, run, gate_repo, number)
 
 
-def test_a_plan_that_names_the_state_of_closed_work_is_pushed_after_one_read_of_each_item(
+@pytest.mark.parametrize(
+    "design",
+    [
+        "#10053 and #10043 are both closed as not planned.\n",
+        "Closed as not planned: #10053, #10043.\n",
+        "#10053 named this first, and #10043 (v0.3.1) added the record.\n",
+        "PR #10224 was not merged. #10053 records the decision.\n",
+        '`Depends on #10053` is the form of a line. The issue said "tracked in #10053".\n',
+        "This change does not depend on #10053 and does not wait for #10043.\n",
+        "```\nDepends on #10053\n```\n",
+        "> Blocked by #10053\n",
+        "It depends on dan-petty/homelab#294 and #10053.\n",
+        "Tracked in [#294](https://github.com/dan-petty/homelab/issues/294).\n",
+        "#10053 is the parent of this work.\n",
+        "## Dependencies\n\nNone. Step 5 removes the series that #10053 reads.\n",
+    ],
+    ids=[
+        "both-closed",
+        "closed-list",
+        "history",
+        "history-of-a-pull",
+        "quoted",
+        "negated",
+        "code-block",
+        "quote",
+        "other-repository",
+        "link-of-another-repository",
+        "parent",
+        "section-that-says-none",
+    ],
+)
+def test_a_plan_that_cites_history_is_pushed_with_no_read(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    design: str,
+) -> None:
+    for number in (10053, 10043, 10224):
+        _route_item(github_api, number, reason="not_planned")
+
+    run, _ = _publish(store, gate_repo, tmp_path, {"design.md": design})
+
+    assert run.exit_code is StageJobExit.RESULT, run
+    assert [_reads(github_api, n) for n in (294, 10053, 10043, 10224)] == [0] * 4
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "#10053 is closed as not planned.",
+        "#9001 and #10053 are both closed as not planned.",
+        "Closed as not planned: #9001, #10053.",
+        f"[#10053](https://github.com/{STAGE_REPO}/issues/10053) is closed.",
+        "#10053 (v0.3.1) is closed.",
+        "#10053 was not merged.",
+    ],
+)
+def test_a_dependency_that_the_plan_says_is_closed_is_pushed_after_one_read(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    statement: str,
+) -> None:
+    _route_item(github_api, 10053, reason="not_planned")
+    design = f"## Dependencies\n\n- {statement}\n"
+    _route_item(github_api, 9001, state="open", reason=None)
+
+    run, _ = _publish(
+        store, gate_repo, tmp_path, {"design.md": design, "tasks.md": "Depends on #10053.\n"}
+    )
+
+    assert run.exit_code is StageJobExit.RESULT, run
+    assert _reads(github_api, 10053) == 1
+
+
+def test_a_completed_dependency_and_an_open_tracker_are_pushed(
     store: InMemoryRoadmapStore,
     gate_repo: StageRepo,
     github_api: GitHubApiFake,
     tmp_path: Path,
 ) -> None:
-    design = (
-        "#10053 closed as not planned, so this change builds the watch. #10053 named it first.\n"
-        "#10043 is closed. #10273 tracks the cause. #9034 added the spend record.\n"
-        "The change builds on the merged pull request #10266.\n"
-    )
-    _route_item(github_api, 10053, reason="not_planned")
-    _route_item(github_api, 10043)
     _route_item(github_api, 10273, state="open", reason=None)
-    _route_item(github_api, 9034)
     _route_item(github_api, 10266, pull={"merged_at": "2026-12-01T00:00:00Z"})
-
-    run, _ = _publish(
-        store, gate_repo, tmp_path, {"design.md": design, "proposal.md": "See #10053.\n"}
+    _route_item(github_api, 9034)
+    _route_item(github_api, 772)
+    design = (
+        "#10273 tracks the cause. It builds on #10266 and depends on #9034. The tracker #772 "
+        "named the decision.\n"
     )
 
-    assert (run.exit_code, _branches(gate_repo)) == (StageJobExit.RESULT, [BRANCH, "main"])
-    assert [_reads(github_api, n) for n in (10053, 10043, 10273, 9034, 10266)] == [1] * 5
+    run, _ = _publish(store, gate_repo, tmp_path, {"design.md": design})
+
+    assert run.exit_code is StageJobExit.RESULT, run
+    assert [_reads(github_api, n) for n in (10273, 10266, 9034, 772)] == [1] * 4
+
+
+def test_the_next_run_holds_the_findings_of_the_refused_plan(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    _route_item(github_api, 10053, reason="not_planned")
+    _, number = _publish(store, gate_repo, tmp_path, {"design.md": DESIGN_10230})
+    folders = RunFolders(tmp_path / "next").make()
+
+    later = datetime.now(UTC) + timedelta(days=2)
+
+    prepare_stage_job(
+        store, folders, repo=STAGE_REPO, item=number, source=gate_repo.clone, now=later
+    )
+
+    task = stage_task(_inputs(folders), Path("/run/roadmap/work/github"), ())
+    assert "The plan cites #10053" in task
 
 
 def test_a_failed_read_of_a_cited_item_is_ci_infra(
@@ -313,8 +470,24 @@ def test_a_failed_read_of_a_cited_item_is_ci_infra(
 
 @pytest.mark.parametrize(
     "source",
-    ["", f"Sample source: {KILO_EVENT_TEST}\n", "Sample source: the shape of the event.\n"],
-    ids=["none", "a-test-of-the-repository", "no-capture-and-no-link"],
+    [
+        "",
+        f"Sample source: {KILO_EVENT_TEST}\n",
+        "Sample source: the shape of the event.\n",
+        "Sample source: `the shape of the event`.\n",
+        "Sample source: `git log --oneline`.\n",
+        f"Sample source: https://github.com/{STAGE_REPO}/blob/main/tests/test_kilo.py\n",
+        "Sample source: https://github.com/Kilo-Org/kilocode/issues/5\n",
+    ],
+    ids=[
+        "none",
+        "a-test-of-the-repository",
+        "no-capture-and-no-link",
+        "text-in-backticks",
+        "command-of-another-program",
+        "link-into-the-repository",
+        "link-of-an-issue",
+    ],
 )
 def test_a_plan_that_parses_outside_output_with_no_sample_of_its_own_is_a_plan_defect(
     store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path, source: str
@@ -331,8 +504,21 @@ def test_a_plan_that_parses_outside_output_with_no_sample_of_its_own_is_a_plan_d
         f"{DESIGN_10289}**Sample source:** https://example.com/kilo/events.schema.json\n",
         "The adapter parses the report of `uv run devops scan all --format json`.\n",
         "- Verification: `$ ruff check --output-format json` passes and the parser test passes.\n",
+        "The test fixtures of `kubectl get pods -o json` move to the fixture folder.\n",
+        f"{DESIGN_10289}Sample source: `docker run example/kilo kilo run --format json`.\n",
+        "## Rejected alternatives\n\n- Parse `ruff check --output-format json` for the figure.\n",
+        "## Existing Tool Considered\n\n`kubectl version -o json` gives a version to parse. No.\n",
     ],
-    ids=["capture-command", "schema-link", "own-tool", "verification-only"],
+    ids=[
+        "capture-command",
+        "schema-link",
+        "own-tool",
+        "verification-only",
+        "fixtures-and-no-parse",
+        "capture-in-a-container",
+        "rejected-alternative",
+        "tool-that-was-not-chosen",
+    ],
 )
 def test_a_plan_with_a_sample_or_no_outside_output_is_pushed(
     store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path, design: str
@@ -344,8 +530,16 @@ def test_a_plan_with_a_sample_or_no_outside_output_is_pushed(
 
 @pytest.mark.parametrize(
     "plan",
-    [PLAN_10283, f"{PLAN_10283}\nCause: unknown\n"],
-    ids=["no-cause", "unknown-cause"],
+    [
+        PLAN_10283,
+        f"{PLAN_10283}\nCause: unknown\n",
+        f"{PLAN_10283}\n**Cause:** unknown\n",
+        f"{PLAN_10283}\n**Cause:** n/a\n",
+        f"{PLAN_10283}\n- **Cause:** none\n",
+        f"{PLAN_10283}\n**Cause**: `unknown`.\n",
+        f"{PLAN_10283}\nCause: not yet known, see the log.\n",
+    ],
+    ids=["no-cause", "unknown", "bold-unknown", "bold-n-a", "list-none", "code", "not-known"],
 )
 def test_a_plan_of_an_alert_issue_that_names_no_cause_is_a_plan_defect(
     store: InMemoryRoadmapStore,
@@ -369,6 +563,20 @@ def test_a_plan_of_an_alert_issue_that_names_its_cause_is_pushed(
 ) -> None:
     _route_item(github_api, 1, state="open", reason=None)
     plan = f"{PLAN_10283}\n**Cause:** the repository setting `enabled` drifted from the stack.\n"
+
+    run, _ = _publish(store, gate_repo, tmp_path, {"proposal.md": plan}, body=ALERT_BODY)
+
+    assert run.exit_code is StageJobExit.RESULT, run
+
+
+def test_a_cause_that_starts_with_the_word_unknown_is_a_cause(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    plan = f"{PLAN_10283}\n**Cause:** unknown field `drift` fails the parse of the manifest.\n"
 
     run, _ = _publish(store, gate_repo, tmp_path, {"proposal.md": plan}, body=ALERT_BODY)
 
