@@ -49,7 +49,7 @@ item.
   Whether a row takes an item is the row filter question that `_is_parked` owns (#9202), and the
   `ROADMAP_PARKED_ITEMS` gauge already sends that count.
 - **Import `effort_filter` at the top of `metrics.py`.** `metrics.py` already imports `stage.stage`
-  at the top (`metrics.py:65`), and `implement.py` imports neither `github.metrics` nor
+  at the top (`metrics.py:69`), and `implement.py` imports neither `github.metrics` nor
   `roadmap.run`; `uv run --no-sync python -c "import devops_cli.roadmap.implement.implement as i; import devops_cli.github.metrics as m; print('imports ok', callable(i.effort_filter), callable(m._is_parked))"`
   printed `imports ok True True`.
 - **Name the effort set in the instrument descriptions and regenerate docs.** The descriptions
@@ -68,7 +68,7 @@ item.
 
 - **Change the alert rule predicate.** The rule reads `devops_cli_roadmap_stalled_items` only
   (`prometheus-rules-values.yaml:480`), and the Service already excludes filter-parked items from
-  that gauge (`metrics.py:862-876`). A rule over `devops_cli_roadmap_parked_items`, such as an
+  that gauge (`metrics.py:866-876`). A rule over `devops_cli_roadmap_parked_items`, such as an
   `unless`, would drop a phase that holds both a parked and a genuine stalled item, because both
   gauges carry only `repo` and `phase`. The "Fix the alert rule predicate" option of the Proposed
   design cannot separate the two kinds in the phase that the rule sees.
