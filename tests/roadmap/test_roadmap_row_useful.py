@@ -81,11 +81,29 @@ def _mark(
 
 
 def _row_points(otlp: FakeCollector, row: str) -> list[tuple[dict[str, str], float]]:
+    """The points of `row` that count an item: each point but the zero that starts a series."""
     return [
         (attributes, value)
         for attributes, value in otlp.points(COUNTER)
-        if attributes.get("row") == row
+        if attributes.get("row") == row and value != 0
     ]
+
+
+def _started(otlp: FakeCollector) -> set[tuple[str, str]]:
+    """The `row` and `useful` of each series that a zero point started."""
+    return {
+        (attributes["row"], attributes["useful"])
+        for attributes, value in otlp.points(COUNTER)
+        if value == 0
+    }
+
+
+def _counted(otlp: FakeCollector) -> list[tuple[dict[str, str], float]]:
+    return [point for point in otlp.points(COUNTER) if point[1] != 0]
+
+
+def _zero_series(row: str) -> set[tuple[str, str]]:
+    return {(row, "true"), (row, "false")}
 
 
 def test_the_registry_declares_the_row_useful_counter_and_not_the_resolve_one() -> None:
@@ -95,6 +113,35 @@ def test_the_registry_declares_the_row_useful_counter_and_not_the_resolve_one() 
     assert ROADMAP_ROW_USEFUL_TOTAL.kind.value == "counter"
     assert ROADMAP_ROW_USEFUL_TOTAL.unit == "1"
     assert "devops_cli_roadmap_resolve_useful_total" not in by_name
+
+
+@pytest.mark.parametrize("write", [True, False], ids=["live", "plan"])
+@pytest.mark.parametrize("row", list(UsefulRow))
+def test_a_row_run_with_no_due_item_starts_both_series_at_zero(
+    otlp: FakeCollector, row: UsefulRow, write: bool
+) -> None:
+    """The alert rules and pint read the series before a row counts its first item, and the rows
+    run in plan mode until a person sets `on` (#10049)."""
+    store, _ = _store()
+
+    assert measure_useful(store, now=NOW, write=write, row=row) is None
+
+    assert _started(otlp) == _zero_series(row.value)
+    assert _counted(otlp) == []
+
+
+def test_a_plan_measure_of_a_due_item_counts_nothing(otlp: FakeCollector) -> None:
+    store, _ = _store()
+    number = store.seed_issue("feat(cli): answered", labels=("status/new", "priority/p2-medium"))
+    item = store.item(number)
+    assert item is not None
+    store.set_marks(item, {ResolveRecordKey.ANSWERED_AT: (NOW - timedelta(days=7)).isoformat()})
+
+    assert measure_useful(store, now=NOW, write=False) == 0.0
+
+    assert _mark(store, number, ResolveRecordKey.USEFUL) is None
+    assert _started(otlp) == _zero_series("resolve")
+    assert _counted(otlp) == []
 
 
 def test_a_due_answered_item_gets_one_resolve_count(otlp: FakeCollector) -> None:
@@ -109,6 +156,7 @@ def test_a_due_answered_item_gets_one_resolve_count(otlp: FakeCollector) -> None
     assert share == 0.0
     assert _mark(store, number, ResolveRecordKey.USEFUL) == "false"
     assert _row_points(otlp, "resolve") == [({"row": "resolve", "useful": "false"}, 1.0)]
+    assert _started(otlp) == _zero_series("resolve")
 
 
 def test_a_part_that_gets_status_ready_after_two_days_makes_the_split_item_useful(
@@ -221,7 +269,7 @@ def test_the_split_measure_leaves_an_answered_item_to_the_resolve_measure(
 
     assert measure_useful(store, now=NOW, write=True, row=UsefulRow.SPLIT) is None
     assert _mark(store, number, ResolveRecordKey.USEFUL) is None
-    assert otlp.points(COUNTER) == []
+    assert _counted(otlp) == []
 
 
 def test_the_split_row_with_plan_writes_no_mark_and_counts_nothing(
@@ -236,7 +284,8 @@ def test_the_split_row_with_plan_writes_no_mark_and_counts_nothing(
     run_split(store, repo=REPO, source=tmp_path, plan_only=True, now=NOW)
 
     assert _mark(store, number, SplitRecordKey.USEFUL) is None
-    assert otlp.points(COUNTER) == []
+    assert _counted(otlp) == []
+    assert _started(otlp) == _zero_series("split")
 
 
 def test_the_split_row_with_writes_marks_a_due_split_item(

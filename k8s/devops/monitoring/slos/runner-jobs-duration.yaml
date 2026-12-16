@@ -7,6 +7,10 @@
 # `kube_job_status_completion_time` is its end, or 0 while the Job has no end. A Job whose object is
 # gone has no series, so the two counts read the Jobs that still exist in the window. An implement
 # Job is named `devops-cli-implement-*` since #5739, and a manual runner Job `devops-cli-runner-*`.
+#
+# Between runner Jobs the two selectors find no series. The `or vector(1)` of the total then counts
+# one valid event with no error event, so the error ratio reads 0 and each recording keeps a sample
+# (#10049). With `or vector(0)` the ratio is 0 / 0, which is NaN.
 version: "prometheus/v1"
 service: runner-jobs
 slos:
@@ -17,7 +21,8 @@ slos:
       `devops-cli-runner-*`) that ends in under 3,600 s, over the 28-day window. Only the runner
       Jobs that end count: kube-state-metrics shows a Job while its object exists, and a Job with no
       end is not in the SLI, so a Job that a drain, a kill or the deadline of the cluster leaves
-      with no end adds no event to either side.
+      with no end adds no event to either side. A window with no completed runner Job counts one
+      valid event with no error event, so its error ratio is 0.
     sli:
       events:
         error_query: >-
@@ -27,5 +32,6 @@ slos:
           or vector(0)
         total_query: >-
           count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[{{.window}}])) > 0)
+          or vector(1)
     alerting:
       name: RunnerJobsDuration

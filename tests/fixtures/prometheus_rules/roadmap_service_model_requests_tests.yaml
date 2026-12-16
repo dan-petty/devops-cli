@@ -1,0 +1,152 @@
+# promtool rule unit tests of the alert RoadmapServiceModelRequestsHigh of the alert group
+# roadmap-service in k8s/devops/monitoring/prometheus-rules-values.yaml (#10217). The alert fires
+# above 3 times the median hourly count of the model requests of the last 7 days, and above the
+# floor of 352, for 30 minutes. The cache answers no model, so a cached request does not count.
+#
+# The rule reads 7 days of samples, so a case spans more than 168 hours. At the 1-minute interval of
+# roadmap_service_tests.yaml such a case takes more rounds than MAX_PROMTOOL_ROUNDS allows, so
+# these cases evaluate once an hour. tests/prometheus/test_k8s_monitoring_alerting.py writes the
+# group to the file that `rule_files` names, beside a copy of this file.
+rule_files:
+  - roadmap-service.rules.yaml
+
+evaluation_interval: 1h
+
+tests:
+  - name: A steady 200 model requests an hour stays quiet, and the limit is 600
+    interval: 15m
+    input_series:
+      # Cached answers and the requests of a workstation do not count.
+      - series: 'devops_cli_ai_requests_total{job="roadmap-service", operation="chat", cached="false"}'
+        values: '0+50x800'
+      - series: 'devops_cli_ai_requests_total{job="roadmap-service", operation="chat", cached="true"}'
+        values: '0+150x800'
+      - series: 'devops_cli_ai_requests_total{job="devops-cli", operation="chat", cached="false"}'
+        values: '0+250x800'
+    promql_expr_test:
+      - expr: 'clamp_min(3 * quantile_over_time(0.5, (sum((last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h]) unless last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h] offset 1h)) or increase(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])))[7d:1h]), 352)'
+        eval_time: 190h
+        exp_samples:
+          - labels: '{}'
+            value: 600
+    alert_rule_test:
+      - eval_time: 190h
+        alertname: RoadmapServiceModelRequestsHigh
+        exp_alerts: []
+
+  - name: A burst of 700 an hour after 7 days at 168 fires, and the limit is 504
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_ai_requests_total{job="roadmap-service", operation="chat", cached="false"}'
+        values: '0+42x672 28224+175x24'
+    promql_expr_test:
+      - expr: 'clamp_min(3 * quantile_over_time(0.5, (sum((last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h]) unless last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h] offset 1h)) or increase(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])))[7d:1h]), 352)'
+        eval_time: 170h
+        exp_samples:
+          - labels: '{}'
+            value: 504
+    alert_rule_test:
+      - eval_time: 169h
+        alertname: RoadmapServiceModelRequestsHigh
+        exp_alerts: []
+      - eval_time: 170h
+        alertname: RoadmapServiceModelRequestsHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The roadmap Service sent 700 model requests in the last hour"
+              description: "The roadmap Service sent more model requests in one hour than 3 times the median hourly count of the last 7 days, at least 352. A request that the cache answered does not count (docs/CLUSTER.md, Roadmap service)."
+
+  - name: A baseline of 0 stays quiet at 200 an hour under the floor of 352
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_ai_requests_total{job="roadmap-service", operation="chat", cached="false"}'
+        values: '0x672 0+50x24'
+    alert_rule_test:
+      - eval_time: 173h
+        alertname: RoadmapServiceModelRequestsHigh
+        exp_alerts: []
+
+  - name: A baseline of 0 fires at 400 an hour above the floor of 352
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_ai_requests_total{job="roadmap-service", operation="chat", cached="false"}'
+        values: '0x672 0+100x24'
+    alert_rule_test:
+      - eval_time: 168h
+        alertname: RoadmapServiceModelRequestsHigh
+        exp_alerts: []
+      - eval_time: 173h
+        alertname: RoadmapServiceModelRequestsHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The roadmap Service sent 400 model requests in the last hour"
+              description: "The roadmap Service sent more model requests in one hour than 3 times the median hourly count of the last 7 days, at least 352. A request that the cache answered does not count (docs/CLUSTER.md, Roadmap service)."
+
+  - name: A model request stream that starts in the hour
+    interval: 15m
+    input_series:
+      # The first sample of a new series counts as requests of the hour (#2505).
+      - series: 'devops_cli_ai_requests_total{job="roadmap-service", operation="chat", cached="false"}'
+        values: '0+42x672 28224+42x24'
+      - series: 'devops_cli_ai_requests_total{job="roadmap-service", operation="embed", cached="false"}'
+        values: '_x672 0+100x24'
+    alert_rule_test:
+      - eval_time: 169h
+        alertname: RoadmapServiceModelRequestsHigh
+        exp_alerts: []
+      - eval_time: 170h
+        alertname: RoadmapServiceModelRequestsHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The roadmap Service sent 568 model requests in the last hour"
+              description: "The roadmap Service sent more model requests in one hour than 3 times the median hourly count of the last 7 days, at least 352. A request that the cache answered does not count (docs/CLUSTER.md, Roadmap service)."
+
+  - name: The model requests of the stage Jobs count with the requests of the Service
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_ai_requests_total{job="roadmap-service", operation="chat", cached="false"}'
+        values: '0+30x672 20160+100x24'
+      - series: 'devops_cli_ai_requests_total{job="roadmap-stage", instance="roadmap-stage", operation="chat", cached="false"}'
+        values: '0+12x672 8064+75x24'
+    alert_rule_test:
+      - eval_time: 169h
+        alertname: RoadmapServiceModelRequestsHigh
+        exp_alerts: []
+      - eval_time: 170h
+        alertname: RoadmapServiceModelRequestsHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The roadmap Service sent 700 model requests in the last hour"
+              description: "The roadmap Service sent more model requests in one hour than 3 times the median hourly count of the last 7 days, at least 352. A request that the cache answered does not count (docs/CLUSTER.md, Roadmap service)."
+
+  - name: A burst more than 7 days back stays out of the median, which is 480
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_ai_requests_total{job="roadmap-service", operation="chat", cached="false"}'
+        values: '0+180x16 2880+40x680 30080+180x12'
+    promql_expr_test:
+      - expr: 'clamp_min(3 * quantile_over_time(0.5, (sum((last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h]) unless last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h] offset 1h)) or increase(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])))[7d:1h]), 352)'
+        eval_time: 177h
+        exp_samples:
+          - labels: '{}'
+            value: 480
+    alert_rule_test:
+      - eval_time: 174h
+        alertname: RoadmapServiceModelRequestsHigh
+        exp_alerts: []
+      - eval_time: 177h
+        alertname: RoadmapServiceModelRequestsHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The roadmap Service sent 720 model requests in the last hour"
+              description: "The roadmap Service sent more model requests in one hour than 3 times the median hourly count of the last 7 days, at least 352. A request that the cache answered does not count (docs/CLUSTER.md, Roadmap service)."

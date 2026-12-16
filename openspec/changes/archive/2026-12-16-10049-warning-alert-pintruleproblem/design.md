@@ -10,7 +10,7 @@ The repository's own pint hook cannot see this: it runs `pint --offline lint` (`
 
 **Goals:**
 
-- Give `devops_cli_roadmap_row_useful_total` a series at the start of a live `resolve` or `split` row run, with no series for a plan run.
+- Give `devops_cli_roadmap_row_useful_total` a series in each `resolve` or `split` row run, in `plan` mode too, with no series for a `--dry-run`.
 - Give the `runner-jobs-duration` error ratio a sample of the value 0 in a window with no completed runner Job, without changing the ratio of a window that holds completed Jobs.
 - Prove the empty window offline with the promtool fixture of the SLO.
 - Keep the markers of the existing promtool cases and the alerts of the SLO.
@@ -27,7 +27,9 @@ The repository's own pint hook cannot see this: it runs `pint --offline lint` (`
 
 `measure_useful` is the one helper that emits the counter, and it emits it only inside the loop over the items whose 7 days ended and only when `write` is true (`src/devops_cli/roadmap/resolve_measure.py:253`); it returns `None` before the loop when no item is due (`:244`). The live paths all pass `write` true and the plan paths pass it false: `publish_resolve` passes `write=effective_mode == "on"` (`src/devops_cli/roadmap/resolve_phases.py:764`), `run_resolve` passes `write=not plan_only` (`src/devops_cli/roadmap/resolve.py:704`), `run_split` passes `write=True` under `if not plan_only` (`src/devops_cli/roadmap/split/split.py:679`), and the roadmap job passes `write=not effective_plan` (`src/devops_cli/commands/roadmap_jobs.py:569`).
 
-`measure_useful` calls `prime_counter(ROADMAP_ROW_USEFUL_TOTAL, [{"row": row.value, "useful": "true"}, {"row": row.value, "useful": "false"}])` as its first statement when `write` is true, so the two zero children exist before the loop that can count an item, and they exist in a run whose due list is empty. No caller gets its own call, so a fifth caller cannot miss it. `prime_counter` emits 0 and flushes (`src/devops_cli/telemetry/instruments.py:1336`), so the sample reaches the collector before the first increment.
+`start_useful_count(row)` calls `prime_counter(ROADMAP_ROW_USEFUL_TOTAL, [{"row": row.value, "useful": "true"}, {"row": row.value, "useful": "false"}])`. `measure_useful` calls it as its first statement, for each value of `write`, so the two zero children exist before the loop that can count an item, and they exist in a run whose due list is empty. `run_split` calls `measure_useful` only in a live run, so its plan run calls `start_useful_count` itself. `prime_counter` emits 0 and flushes (`src/devops_cli/telemetry/instruments.py:1336`), so the sample reaches the collector before the first increment.
+
+Both rows run in `plan` mode (`roadmap.resolve.mode` and `roadmap.split.mode`), so a prime in live runs only never runs (live Prometheus, 2026-12-16: no series of the counter in 30 days). A row is a CronWorkflow, so its series is present only around each run. pint 0.90.0 reports a series that is sometimes present with the severity `warning` (`internal/checks/promql_series.go`, case 8), and `PintRuleProblem` fires for `bug` and `fatal` only.
 
 The module docstring of `src/devops_cli/roadmap/resolve_measure.py:12-14` gains the zero start. The instrument text of `ROADMAP_ROW_USEFUL_TOTAL` (`src/devops_cli/telemetry/instruments.py:600`) already says "At most 4 series: 2 rows and 2 values of useful", which the prime keeps true, so `docs/TELEMETRY.md` needs no regeneration.
 
@@ -53,6 +55,9 @@ The fixture gains one case with no input series that reads the `slo:sli_error:ra
 
 ## Rejected alternatives
 
+- **Prime in live runs only, as the first plan said.** Both rows run in `plan` mode, so no run primes and the pint finding stays. A zero sample counts no item and changes no item, so a plan run can send it.
+- **Set the rows to `on`.** The mode is an operator decision with its own gate (the gold set for `resolve`, ADR 0049 for `split`).
+
 - **`or vector(0)` on `total_query`.** The ratio becomes `0 / 0`, and promtool 3.17.0 reports `got: "NaN"` for `slo:sli_error:ratio_rate5m` in the empty-window case, not the 0 that #10049 asks for; the same branch also makes `slo:sli_error:ratio_rate4w` and `slo:period_burn_rate:ratio` NaN for the whole quiet window.
 - **An `ignoreLabelsValue` entry for `slo:sli_error:ratio_rate*` in the homelab pint configuration.** The recording names are shared by every Sloth SLO of the product: `record: slo:sli_error:ratio_rate5m` sits at `k8s/devops/monitoring/prometheus-rules-values.yaml:1380`, `:1557`, `:1734` and `:1911` for four different SLOs, so the entry would quiet the other three SLOs as well, and it would leave the recordings without a sample. The configuration file is also outside this checkout.
 - **An `ignoreMetrics` entry for `devops_cli_roadmap_row_useful_total`.** Both alerts that read the counter need 20 counted rows (`k8s/devops/monitoring/prometheus-rules-values.yaml:918` and `:935`), and `sum(increase(...[14d]))` of a missing series stays empty, so the entry would hide a rule that can never fire instead of fixing it.
@@ -69,7 +74,7 @@ The fixture gains one case with no input series that reads the `slo:sli_error:ra
 
 ## Migration Plan
 
-Deploy the image that carries the change, then the next live `resolve` and `split` row runs prime the counter and the next evaluation of the regenerated groups records the zero ratio. Rollback is `git revert` of the pull request; the recorded zero samples age out of Prometheus.
+Deploy the image that carries the change, then the next `resolve` and `split` row runs prime the counter and the next evaluation of the regenerated groups records the zero ratio. Rollback is `git revert` of the pull request; the recorded zero samples age out of Prometheus.
 
 ## Open Questions
 

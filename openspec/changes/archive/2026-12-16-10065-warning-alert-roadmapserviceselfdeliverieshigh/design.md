@@ -20,6 +20,13 @@ The write count of the Service is the expression of `RoadmapServiceGitHubWritesH
 of `increase()` alone on the existing first-flush fixture `_x12 250+10x11` at 115 minutes gave
 120, not 360, so a plain `increase()` undercounts the first hour of a new write stream.
 
+## Correction of the delivery
+
+The review of the pull request (2026-12-16) found two faults of the plan.
+
+- The plan said that a loop through another bot or workflow raises the ratio. That is false. The outcome `self` counts only the deliveries that the App bot sent, so the deliveries of the other bot are not counted, and the ratio of such a loop stays at 1 to 2. A high ratio means deliveries of the App bot with no counted write: a writer that the counter does not see, events that fan out, or redeliveries. Only `RoadmapServiceGitHubWritesHigh` watches a loop, above 300 writes of the Service and the stage Jobs in an hour. A loop of 150 to 300 writes an hour, which the fixed line of 150 saw, raises no alert.
+- The plan counted the writes of `roadmap-service` and `roadmap-stage`. The other roadmap Jobs write as the App too, and their deliveries are `self`. The write count reads `job=~"roadmap-service|roadmap-.+"`. In the 7 days to 2026-12-16, with at least 50 writes, the highest ratio was 3.95 with the two jobs and 2.59 with each roadmap Job (5-minute steps).
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -52,16 +59,16 @@ of `increase()` alone on the existing first-flush fixture `_x12 250+10x11` at 11
   sum(increase(devops_cli_service_webhook_deliveries_total{job="roadmap-service", outcome="self"}[1h]))
   /
   sum(
-  (last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
-  unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
-  or increase(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+  (last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+  unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
+  or increase(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
   )
   ) > 4
   and on ()
   sum(
-  (last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
-  unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
-  or increase(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+  (last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+  unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
+  or increase(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-.+", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
   ) >= 50
   ```
 
@@ -79,11 +86,10 @@ of `increase()` alone on the existing first-flush fixture `_x12 250+10x11` at 11
   above 4, the 50-write floor, the 30-minute hold and ends with
   `(docs/CLUSTER.md, Roadmap service)` as the runbook requirement asks. The comment above the
   rule explains the healthy baseline and why the write floor exists.
-- **Keep the runbook action.** The action in `docs/CLUSTER.md:187` already tells the reader to
-  find the repository in the `outcome` `self` log lines and the bot or workflow that writes
-  after the Service, then remove that repository from the App installation while the loop runs
-  (#7038). A ratio above 4 still means that loop, so only the "Fires when" and "For" cells
-  change. `k8s/README.md:379` changes in the same way so the Alerting table stays correct.
+- **Move the loop action to the writes alert.** A high ratio does not mean a loop, so the row of
+  this alert asks for the redeliveries and for the writer that the counter does not see. The
+  removal of the repository from the App installation (#7038) is in the row of
+  `RoadmapServiceGitHubWritesHigh`.
 - **Keep the fixture and rule in the existing files.** The `promtool` fixture
   `tests/fixtures/prometheus_rules/roadmap_service_activity_tests.yaml` already runs in
   `test_promtool_accepts_every_alert_rule`, and the `pint` hook validates the rule file. No new
@@ -103,9 +109,8 @@ of `increase()` alone on the existing first-flush fixture `_x12 250+10x11` at 11
   hour and a stable ratio; no source gives a count above busy periods. The absolute count follows
   the work load, and `RoadmapServiceGitHubWritesHigh` already watches the writes above 300 an
   hour. Raising the fixed count still fires on healthy traffic and does not distinguish a loop.
-- **Remove the alert, its tests and its runbook rows.** `docs/CLUSTER.md:187` gives an action for
-  a loop, and the loop through another bot or workflow is real. A ratio above 4 with at least 50
-  writes is a detector for that loop through the deliveries that remain dispatched.
+- **Remove the alert, its tests and its runbook rows.** A ratio above 4 with at least 50 writes
+  still shows deliveries of the App bot that no counted write explains.
 - **Use a plain `increase()` for the write denominator.** A `promtool test rules` probe of
   `increase()` on `_x12 250+10x11` at 115 minutes printed 120, not 360, so a series that starts
   in the hour loses its first flush and the ratio would falsely rise. Reusing the write rule's
@@ -121,7 +126,7 @@ of `increase()` alone on the existing first-flush fixture `_x12 250+10x11` at 11
   finds the repository in the `outcome` `self` log lines. A per-repository ratio would need a new
   recording rule or a label on the alert, which is outside this issue.
 - **[`for: 30m` delays the alert.]** → This is intentional to suppress a short burst; the writes
-  alert still fires immediately above 300 writes an hour, and the runbook names the loop.
+  alert still fires immediately above 300 writes an hour.
 - **[A series that starts in the hour has no offset sample, so the write count uses its last
   value until a full hour of samples exists.]** → This is the existing `#2505` behavior of
   `RoadmapServiceGitHubWritesHigh`, and the 50-write floor keeps the early window quiet until the

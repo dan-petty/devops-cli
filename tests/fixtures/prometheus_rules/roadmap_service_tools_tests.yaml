@@ -1,7 +1,7 @@
 # promtool rule unit tests of the alert group roadmap-service-tools in
 # k8s/devops/monitoring/prometheus-rules-values.yaml (#3240). RoadmapServiceToolUnused fires for a
-# tool of a toolset when the tool had no call in 7 days, its series is older than 7 days, and the
-# Service made plan runs of the same row and toolset in the same 7 days. Each plan run adds 0 to the
+# tool of a toolset when no row called the tool in 7 days, its series is older than 7 days, and the
+# Service made plan runs with the same toolset in the same 7 days. Each plan run adds 0 to the
 # call counter for every tool of its toolset, so a tool that no run calls keeps a series. The plan
 # runs are the observations of the native histogram of the calls per run.
 #
@@ -36,14 +36,13 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              row: stage
               toolset: base
               tool: repo_map
             exp_annotations:
               summary: "Tool repo_map of the toolset base had no call in 7 days"
-              description: "No run of the row stage called the tool repo_map of the toolset base in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+              description: "No row called the tool repo_map of the toolset base in 7 days, and the Service made runs with that toolset in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, which gives the calls of each row, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
 
-  - name: A tool of the implement Job fires with its own row
+  - name: A tool of the implement Job fires with no row label
     interval: 1h
     input_series:
       # The implement Job sends its telemetry as job="roadmap-implement" (#9200).
@@ -59,14 +58,13 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              row: implement
               toolset: coder
               tool: shell
             exp_annotations:
               summary: "Tool shell of the toolset coder had no call in 7 days"
-              description: "No run of the row implement called the tool shell of the toolset coder in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+              description: "No row called the tool shell of the toolset coder in 7 days, and the Service made runs with that toolset in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, which gives the calls of each row, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
 
-  - name: A tool of the fix-checks Job fires with its own row
+  - name: A tool of the fix-checks Job fires with no row label
     interval: 1h
     input_series:
       # The fix-checks Job sends its telemetry as job="roadmap-fix-checks" (#9200).
@@ -82,12 +80,11 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              row: fix_checks
               toolset: coder
               tool: shell
             exp_annotations:
               summary: "Tool shell of the toolset coder had no call in 7 days"
-              description: "No run of the row fix_checks called the tool shell of the toolset coder in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+              description: "No row called the tool shell of the toolset coder in 7 days, and the Service made runs with that toolset in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, which gives the calls of each row, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
 
   - name: RoadmapToolErrorsRise fires on a 3 times rise with 60 calls
     interval: 1h
@@ -201,12 +198,33 @@ tests:
         alertname: RoadmapServiceToolUnused
         exp_alerts: []
 
-  - name: A tool of the row implement fires with its own row
+  - name: A tool that one row calls and another row does not call stays quiet
     interval: 1h
     input_series:
-      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-service", instance="roadmap-service", row="implement", toolset="base", tool="repo_map", outcome="ok"}'
+      # fix_checks edits files that exist, so it never writes a file; the stage row does (#10048).
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-stage", instance="roadmap-stage-stage", row="stage", toolset="coder", tool="write_file", outcome="ok"}'
+        values: '0+1x400'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-fix-checks", instance="roadmap-fix-checks-fix_checks", row="fix_checks", toolset="coder", tool="write_file", outcome="ok"}'
         values: '0x400'
-      - series: 'devops_cli_roadmap_tool_calls_per_run{job="roadmap-service", instance="roadmap-service", row="implement", toolset="base"}'
+      - series: 'devops_cli_roadmap_tool_calls_per_run{job="roadmap-stage", instance="roadmap-stage-stage", row="stage", toolset="coder"}'
+        values: '{{schema:0 sum:0 count:1 buckets:[1]}}+{{schema:0 sum:3 count:1 buckets:[1]}}x400'
+      - series: 'devops_cli_roadmap_tool_calls_per_run{job="roadmap-fix-checks", instance="roadmap-fix-checks-fix_checks", row="fix_checks", toolset="coder"}'
+        values: '{{schema:0 sum:0 count:1 buckets:[1]}}+{{schema:0 sum:3 count:1 buckets:[1]}}x400'
+    alert_rule_test:
+      - eval_time: 390h
+        alertname: RoadmapServiceToolUnused
+        exp_alerts: []
+
+  - name: A tool that no row calls fires once
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-stage", instance="roadmap-stage-stage", row="stage", toolset="coder", tool="write_file", outcome="ok"}'
+        values: '0x400'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-fix-checks", instance="roadmap-fix-checks-fix_checks", row="fix_checks", toolset="coder", tool="write_file", outcome="ok"}'
+        values: '0x400'
+      - series: 'devops_cli_roadmap_tool_calls_per_run{job="roadmap-stage", instance="roadmap-stage-stage", row="stage", toolset="coder"}'
+        values: '{{schema:0 sum:0 count:1 buckets:[1]}}+{{schema:0 sum:3 count:1 buckets:[1]}}x400'
+      - series: 'devops_cli_roadmap_tool_calls_per_run{job="roadmap-fix-checks", instance="roadmap-fix-checks-fix_checks", row="fix_checks", toolset="coder"}'
         values: '{{schema:0 sum:0 count:1 buckets:[1]}}+{{schema:0 sum:3 count:1 buckets:[1]}}x400'
     alert_rule_test:
       - eval_time: 390h
@@ -214,12 +232,47 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              row: implement
-              toolset: base
-              tool: repo_map
+              toolset: coder
+              tool: write_file
             exp_annotations:
-              summary: "Tool repo_map of the toolset base had no call in 7 days"
-              description: "No run of the row implement called the tool repo_map of the toolset base in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+              summary: "Tool write_file of the toolset coder had no call in 7 days"
+              description: "No row called the tool write_file of the toolset coder in 7 days, and the Service made runs with that toolset in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, which gives the calls of each row, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+
+  - name: A call of an alternatives Job counts beside a Service series with no call
+    interval: 1h
+    input_series:
+      # The alternatives row runs in Jobs with job="roadmap-alternatives" (#10048).
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-service", instance="roadmap-service-alternatives", row="alternatives", toolset="alternatives", tool="pypi_package", outcome="ok"}'
+        values: '0x400'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-alternatives", instance="roadmap-alternatives-alternatives", row="alternatives", toolset="alternatives", tool="pypi_package", outcome="ok"}'
+        values: '0+1x400'
+      - series: 'devops_cli_roadmap_tool_calls_per_run{job="roadmap-service", instance="roadmap-service-alternatives", row="alternatives", toolset="alternatives"}'
+        values: '{{schema:0 sum:0 count:1 buckets:[1]}}+{{schema:0 sum:3 count:1 buckets:[1]}}x400'
+      - series: 'devops_cli_roadmap_tool_calls_per_run{job="roadmap-alternatives", instance="roadmap-alternatives-alternatives", row="alternatives", toolset="alternatives"}'
+        values: '{{schema:0 sum:0 count:1 buckets:[1]}}+{{schema:0 sum:3 count:1 buckets:[1]}}x400'
+    alert_rule_test:
+      - eval_time: 390h
+        alertname: RoadmapServiceToolUnused
+        exp_alerts: []
+
+  - name: A tool that no alternatives Job calls fires
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-alternatives", instance="roadmap-alternatives-alternatives", row="alternatives", toolset="alternatives", tool="pypi_package", outcome="ok"}'
+        values: '0x400'
+      - series: 'devops_cli_roadmap_tool_calls_per_run{job="roadmap-alternatives", instance="roadmap-alternatives-alternatives", row="alternatives", toolset="alternatives"}'
+        values: '{{schema:0 sum:0 count:1 buckets:[1]}}+{{schema:0 sum:3 count:1 buckets:[1]}}x400'
+    alert_rule_test:
+      - eval_time: 390h
+        alertname: RoadmapServiceToolUnused
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              toolset: alternatives
+              tool: pypi_package
+            exp_annotations:
+              summary: "Tool pypi_package of the toolset alternatives had no call in 7 days"
+              description: "No row called the tool pypi_package of the toolset alternatives in 7 days, and the Service made runs with that toolset in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, which gives the calls of each row, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
 
   - name: A series of another job stays quiet
     interval: 1h
@@ -249,12 +302,11 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              row: stage
               toolset: base
               tool: repo_map
             exp_annotations:
               summary: "Tool repo_map of the toolset base had no call in 7 days"
-              description: "No run of the row stage called the tool repo_map of the toolset base in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+              description: "No row called the tool repo_map of the toolset base in 7 days, and the Service made runs with that toolset in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, which gives the calls of each row, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
 
 
   - name: RoadmapToolErrorsRise stays quiet at 3 refused calls in 312 calls

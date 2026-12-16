@@ -101,15 +101,78 @@ tests:
         alertname: RoadmapServiceGitHubWritesHigh
         exp_alerts: []
 
-  - name: More than 150 deliveries of the Service's own writes in an hour fire; other outcomes and jobs do not count
+  - name: 180 own deliveries in an hour with no write series stay quiet
     interval: 1m
     input_series:
       - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="self"}'
         values: '0+3x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceSelfDeliveriesHigh
+        exp_alerts: []
+
+  - name: 1.2 own deliveries for each write stay quiet at 300 deliveries an hour
+    interval: 6m
+    input_series:
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="self"}'
+        values: '0+30x20'
+      - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="POST", repo="example/app", row="refine"}'
+        values: '0+25x20'
       - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="ignored"}'
-        values: '0+10x90'
-      - series: 'devops_cli_service_webhook_deliveries_total{job="kubernetes-pods", provider="github", event="issues", outcome="self"}'
-        values: '0+10x90'
+        values: '0+1000x20'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceSelfDeliveriesHigh
+        exp_alerts: []
+
+  - name: 5 own deliveries for each write fire after 30 minutes; other outcomes and jobs do not count
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="self"}'
+        values: '0+5x120'
+      - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="POST", repo="example/app", row="refine"}'
+        values: '0+1x120'
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="ignored"}'
+        values: '0+100x120'
+      - series: 'devops_cli_service_webhook_deliveries_total{job="devops-cli", provider="github", event="issues", outcome="self"}'
+        values: '0+100x120'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: RoadmapServiceSelfDeliveriesHigh
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: RoadmapServiceSelfDeliveriesHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The roadmap Service got 5.0 deliveries of its own writes for each GitHub write in the last hour"
+              description: "The roadmap Service got more than 4 webhook deliveries of its own writes for each GitHub write in the last hour, while it made at least 50 GitHub writes in that hour, for 30 minutes (docs/CLUSTER.md, Roadmap service)."
+
+  - name: The writes of each roadmap Job count, so 2.5 own deliveries for each write stay quiet
+    interval: 1m
+    input_series:
+      # A write of a row Job comes back to the Service as a delivery of the App bot too (#10065).
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="self"}'
+        values: '0+5x120'
+      - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="POST", repo="example/app", row="refine"}'
+        values: '0+1x120'
+      - series: 'devops_cli_github_requests_total{job="roadmap-implement", resource="core", method="POST", repo="example/app", row="implement"}'
+        values: '0+1x120'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceSelfDeliveriesHigh
+        exp_alerts: []
+
+  - name: The write floor counts each roadmap Job, so 5 own deliveries for each of 60 writes fire
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="self"}'
+        values: '0+5x120'
+      - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="POST", repo="example/app", row="refine"}'
+        values: '0+0.5x120'
+      - series: 'devops_cli_github_requests_total{job="roadmap-fix-checks", resource="core", method="POST", repo="example/app", row="fix_checks"}'
+        values: '0+0.5x120'
     alert_rule_test:
       - eval_time: 90m
         alertname: RoadmapServiceSelfDeliveriesHigh
@@ -117,18 +180,19 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "The roadmap Service got 180 deliveries of its own writes in the last hour"
-              description: "The roadmap Service got more than 150 webhook deliveries of its own writes in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: "The roadmap Service got 5.0 deliveries of its own writes for each GitHub write in the last hour"
+              description: "The roadmap Service got more than 4 webhook deliveries of its own writes for each GitHub write in the last hour, while it made at least 50 GitHub writes in that hour, for 30 minutes (docs/CLUSTER.md, Roadmap service)."
 
-  - name: 120 deliveries of the Service's own writes in an hour stay quiet
-    interval: 1m
+  - name: More than 4 own deliveries for each write with fewer than 50 writes stay quiet
+    interval: 2m
     input_series:
+      # 300 deliveries and 30 writes an hour: the ratio is 10, and a small count of writes proves no loop.
       - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="issues", outcome="self"}'
-        values: '0+2x90'
-      - series: 'devops_cli_service_webhook_deliveries_total{job="devops-cli", provider="github", event="issues", outcome="self"}'
-        values: '0+10x90'
+        values: '0+10x60'
+      - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="POST", repo="example/app", row="refine"}'
+        values: '0+1x60'
     alert_rule_test:
-      - eval_time: 90m
+      - eval_time: 100m
         alertname: RoadmapServiceSelfDeliveriesHigh
         exp_alerts: []
 

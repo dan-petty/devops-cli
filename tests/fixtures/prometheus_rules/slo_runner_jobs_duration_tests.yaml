@@ -242,3 +242,24 @@ tests:
             exp_annotations:
               summary: "runner-jobs duration SLO error budget burn rate is over expected."
               title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
+
+  # Between runner Jobs kube-state-metrics has no series of one. The recordings keep a sample of 0,
+  # so pint and the 4-week recording find their series (#10049).
+  - name: No runner Job completed in the window, so the ratio is 0 and no alert fires
+    interval: 1m
+    input_series: []
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate5m{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 10m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate5m{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="5m"}'
+            value: 0
+      - expr: slo:sli_error:ratio_rate4w{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 10m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate4w{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="4w"}'
+            value: 0
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RunnerJobsDuration
+        exp_alerts: []

@@ -108,7 +108,7 @@ Each description in the group SHALL end with `(docs/CLUSTER.md, Roadmap service)
 - **THEN** `RoadmapServiceUnavailable` stays quiet
 
 ### Requirement: A high request volume warns
-`RoadmapServiceGitHubRequestsHigh` SHALL fire when `service:devops_cli_service_budget_requests_per_limit:ratio` of the group `roadmap-service-recording` is above 0.9, and its summary SHALL give the share of the hourly GitHub budget that the Service used, as a percentage. `RoadmapServiceModelRequestsHigh` SHALL fire above 352 model requests in 1 hour that the cache did not answer, SHALL count the first value of a new series, and SHALL NOT count a series from before the hour.
+`RoadmapServiceGitHubRequestsHigh` SHALL fire when `service:devops_cli_service_budget_requests_per_limit:ratio` of the group `roadmap-service-recording` is above 0.9, and its summary SHALL give the share of the hourly GitHub budget that the Service used, as a percentage. `RoadmapServiceModelRequestsHigh` SHALL fire above 3 times the median hourly count of the last 7 days, and above 352, after 30 minutes, counting the first value of a new series and not a series from before the hour.
 
 #### Scenario: 600 GitHub requests in an hour
 - **WHEN** `promtool test rules` evaluates the recorded budget ratio at 1.2
@@ -134,12 +134,36 @@ Each description in the group SHALL end with `(docs/CLUSTER.md, Roadmap service)
 - **WHEN** `promtool test rules` evaluates the recorded budget ratio at 0.4, with no sample before the hour
 - **THEN** `RoadmapServiceGitHubRequestsHigh` stays quiet
 
+#### Scenario: A steady volume at the baseline
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of a stream of 200 model requests an hour that the cache did not answer, for 190 hours
+- **THEN** `RoadmapServiceModelRequestsHigh` stays quiet, and the limit of the rule is 600
+
+#### Scenario: A burst above 3 times the median of the last 7 days
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of 168 model requests an hour for 7 days that rise to 700 an hour
+- **THEN** `RoadmapServiceModelRequestsHigh` stays quiet at the 169th hour and fires at the 170th hour, the summary gives 700, and the limit of the rule is 504
+
+#### Scenario: A baseline of 0 stays quiet under the floor
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of 0 model requests an hour for 7 days that then send 200 an hour
+- **THEN** `RoadmapServiceModelRequestsHigh` stays quiet at the 173rd hour
+
+#### Scenario: A baseline of 0 fires above the floor
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of 0 model requests an hour for 7 days that then send 400 an hour
+- **THEN** `RoadmapServiceModelRequestsHigh` fires at the 173rd hour, and the summary gives 400
+
 #### Scenario: A model request stream that starts in the hour
-- **WHEN** `promtool test rules` evaluates a new stream of model requests that the cache did not answer, whose first sample is 250 and that grows to 415, beside the same stream of cached answers
-- **THEN** `RoadmapServiceModelRequestsHigh` fires, and the summary gives 415
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of a stream of 168 model requests an hour for 7 days, beside a series of another operation that starts at the 168th hour with 400 requests an hour
+- **THEN** `RoadmapServiceModelRequestsHigh` stays quiet at the 169th hour and fires at the 170th hour, and the summary gives 568
+
+#### Scenario: The model requests of the stage Jobs count with those of the Service
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of the Service at 120 and the stage Jobs at 48 model requests an hour for 7 days, that then send 400 and 300 an hour
+- **THEN** `RoadmapServiceModelRequestsHigh` stays quiet at the 169th hour and fires at the 170th hour, and the summary gives 700
+
+#### Scenario: A burst more than 7 days back stays out of the median
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of 720 model requests an hour for the first 4 hours, 160 an hour for the next 170 hours, and 720 an hour again
+- **THEN** `RoadmapServiceModelRequestsHigh` stays quiet at the 174th hour and fires at the 177th hour, the summary gives 720, and the limit of the rule is 480
 
 #### Scenario: Cached model answers
-- **WHEN** the Service sent 300 model requests and the cache answered 600 more in an hour
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of 200 model requests an hour that the cache did not answer, for 190 hours, beside a stream of 600 cached answers an hour and a stream of 250 requests an hour of the job `devops-cli`
 - **THEN** `RoadmapServiceModelRequestsHigh` stays quiet
 
 #### Scenario: 600 GitHub requests in an hour, 480 of them answered 304
@@ -188,7 +212,8 @@ The rule group `roadmap-service-activity` in `k8s/devops/monitoring/prometheus-r
 - **THEN** each `devops_cli_` selector uses `job="roadmap-service"`
 
 ### Requirement: A burst of writes or of own deliveries warns
-`RoadmapServiceGitHubWritesHigh` SHALL fire above 300 REST writes of the Service in 1 hour: requests with the method `POST`, `PUT`, `PATCH` or `DELETE`. It SHALL name each method that the request classifier calls a REST write, and SHALL NOT count a request whose series has no `method` label. `RoadmapServiceSelfDeliveriesHigh` SHALL fire above 150 deliveries with the outcome `self` in 1 hour. Both SHALL count the first value of a series that starts in the hour.
+
+`RoadmapServiceGitHubWritesHigh` SHALL fire above 300 `POST`, `PUT`, `PATCH` and `DELETE` REST requests of the Service in 1 hour. `RoadmapServiceSelfDeliveriesHigh` SHALL fire after 30 minutes above 4 `self` deliveries for each write of `roadmap-service` and the `roadmap-` Jobs, at 50 writes or more. It SHALL NOT be read as a loop guard: another bot's deliveries are not `self`. Both SHALL count the first value of a series that starts in the hour.
 
 #### Scenario: 360 writes in an hour
 - **WHEN** `promtool test rules` evaluates REST POST and PATCH requests of the Service that add up to 360 in an hour, beside GET, GraphQL and workstation requests
@@ -207,8 +232,28 @@ The rule group `roadmap-service-activity` in `k8s/devops/monitoring/prometheus-r
 - **THEN** `RoadmapServiceGitHubWritesHigh` matches each method of `CONST_GH_MUTATION_HTTP_METHODS` and no other
 
 #### Scenario: 180 deliveries of the Service's own writes
-- **WHEN** `promtool test rules` evaluates 180 deliveries with the outcome `self` in an hour
-- **THEN** `RoadmapServiceSelfDeliveriesHigh` fires, and the summary gives 180
+- **WHEN** `promtool test rules` evaluates 180 self deliveries in an hour with no write series
+- **THEN** `RoadmapServiceSelfDeliveriesHigh` stays quiet
+
+#### Scenario: A ratio of 1.2 at 250 writes an hour
+- **WHEN** `promtool test rules` evaluates 300 self deliveries and 250 writes in an hour (ratio 1.2)
+- **THEN** `RoadmapServiceSelfDeliveriesHigh` stays quiet
+
+#### Scenario: A ratio of 5 fires after 30 minutes
+- **WHEN** `promtool test rules` evaluates 300 self deliveries and 60 writes in an hour (ratio 5), quiet at 60 minutes
+- **THEN** `RoadmapServiceSelfDeliveriesHigh` fires at 90 minutes, and the summary gives 5.0
+
+#### Scenario: The writes of a roadmap Job count
+- **WHEN** `promtool test rules` evaluates 300 self deliveries, 60 writes of `roadmap-service` and 60 writes of `roadmap-implement` in an hour (ratio 2.5)
+- **THEN** `RoadmapServiceSelfDeliveriesHigh` stays quiet
+
+#### Scenario: The write floor counts each roadmap Job
+- **WHEN** `promtool test rules` evaluates 300 self deliveries, 30 writes of `roadmap-service` and 30 writes of `roadmap-fix-checks` in an hour (ratio 5)
+- **THEN** `RoadmapServiceSelfDeliveriesHigh` fires at 90 minutes, and the summary gives 5.0
+
+#### Scenario: A ratio above 4 with fewer than 50 writes
+- **WHEN** `promtool test rules` evaluates 300 self deliveries and 30 writes in an hour (ratio 10)
+- **THEN** `RoadmapServiceSelfDeliveriesHigh` stays quiet
 
 ### Requirement: A refused web search warns
 `RoadmapServiceWebSearchRefused` SHALL fire, by `backend` and `result`, when a search provider of the Service got HTTP 402 or 429 in the last hour in `devops_cli_web_searches_total`, also when its series started in the hour. The summary and the description SHALL name the provider.
@@ -265,22 +310,30 @@ The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rule
 - **THEN** the alert stays quiet
 
 ### Requirement: The planner tools have their own alert group
-The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alerts `RoadmapServiceToolUnused` and `RoadmapToolErrorsRise`. The selectors of `RoadmapServiceToolUnused` SHALL match the jobs `roadmap-service`, `roadmap-stage`, `roadmap-implement` and `roadmap-fix-checks`. Its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name the alert.
+The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alerts `RoadmapServiceToolUnused` and `RoadmapToolErrorsRise`. The selectors of `RoadmapServiceToolUnused` SHALL match the job `roadmap-service` and each `roadmap-` Job, with `job=~"roadmap-service|roadmap-.+"`. Its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name the alert.
 
 #### Scenario: The selectors of the group
 - **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
-- **THEN** each selector of `RoadmapServiceToolUnused` matches the four jobs
+- **THEN** each selector of `RoadmapServiceToolUnused` matches `roadmap-service` and each `roadmap-` Job
 
 #### Scenario: The README section
 - **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
 - **THEN** the description points to the section, and the section names the alert
 
 ### Requirement: A tool that no run called in 7 days warns
-`RoadmapServiceToolUnused` SHALL fire, by `row`, `tool` and `toolset`, when the calls of the tool in 7 days, of all outcomes, are 0, the series of the tool has a sample in the 7 days before that window, and a Job of the jobs `roadmap-service`, `roadmap-stage`, `roadmap-implement` and `roadmap-fix-checks` made runs of the same `row` and `toolset` in the 7 days. The summary SHALL name the tool and the toolset.
+`RoadmapServiceToolUnused` SHALL fire, by `tool` and `toolset`, when the calls of the tool in 7 days, of all outcomes and of all rows, are 0, the series of the tool has a sample in the 7 days before that window, and a Job of the job `roadmap-service` or of a `roadmap-` Job made runs with the same `toolset` in the 7 days. The summary SHALL name the tool and the toolset.
 
 #### Scenario: A tool is not called while runs happen
 - **WHEN** `promtool test rules` evaluates a counter that stays at 0 for `repo_map`, a counter that grows for `read_file`, and a histogram of calls per run that grows, all of the same `toolset`
 - **THEN** the alert fires for `repo_map` and not for `read_file`
+
+#### Scenario: One row calls the tool and another row does not
+- **WHEN** `promtool test rules` evaluates `write_file` with calls of the row `stage` and no call of the row `fix_checks`
+- **THEN** the alert stays quiet
+
+#### Scenario: No row calls the tool
+- **WHEN** `promtool test rules` evaluates `write_file` with no call of the rows `stage` and `fix_checks`, and runs of both rows
+- **THEN** one alert fires, with no `row` label
 
 #### Scenario: No run happened
 - **WHEN** `promtool test rules` evaluates a counter that stays at 0 for one tool and a histogram of calls per run that does not grow
@@ -296,7 +349,7 @@ The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rule
 
 #### Scenario: The same tool in the row implement
 - **WHEN** `promtool test rules` evaluates the series of a tool and of its runs with `row` `implement`, and the tool has no call
-- **THEN** the alert fires with `row` `implement`
+- **THEN** the alert fires with no `row` label
 
 #### Scenario: No run series exists
 - **WHEN** `promtool test rules` evaluates a counter that stays at 0 for one tool, and no series of calls per run exists
@@ -313,6 +366,10 @@ The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rule
 #### Scenario: A tool of the implement and fix-checks Jobs
 - **WHEN** `promtool test rules` evaluates a counter that stays at 0 for one tool and a histogram of calls per run that grows, with `job="roadmap-implement"` and then with `job="roadmap-fix-checks"`
 - **THEN** the alert fires for each of the two Jobs
+
+#### Scenario: A call of an alternatives Job
+- **WHEN** `promtool test rules` evaluates a counter at 0 of the job `roadmap-service` and a counter of the job `roadmap-alternatives` that grows, for one tool
+- **THEN** the alert stays quiet for that tool
 
 ### Requirement: No alternatives search with unchecked items warns
 `RoadmapServiceAlternativesNotSearching` SHALL fire, by `repo`, after 1 hour in which the last value of `devops_cli_roadmap_alternatives_unchecked_items` in 7 days is above 0 and the Service has sent no web search in 3 days, of any `backend` and `result`, also when no search series exists. The count of searches SHALL add the first value of a series that starts in the 3 days. The summary SHALL name the repository and the count of items.
