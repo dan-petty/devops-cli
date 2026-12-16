@@ -282,20 +282,28 @@ serverFiles:
               summary: 'The stage Jobs sent {{ printf "%.0f" $value }} GitHub requests in the last hour'
               description: "The stage Jobs sent more than 90% of the shared hourly GitHub request budget (service.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
           # A request that the cache answered does not go to a model. The stage Jobs (job
-          # roadmap-stage, #4559) plan with the same models, so their requests count.
+          # roadmap-stage, #4559) plan with the same models, so their requests count. The limit is
+          # 3 times the median hourly count of the last 7 days, and the floor of 352 holds where
+          # that median is small or zero, so the line follows the load of the installation (#10217).
           - alert: RoadmapServiceModelRequestsHigh
             expr: >-
               sum(
               (last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])
               unless last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h] offset 1h))
               or increase(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])
-              ) > 352
-            for: 0m
+              ) > clamp_min(3 * quantile_over_time(0.5,
+              (sum(
+              (last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])
+              unless last_over_time(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h] offset 1h))
+              or increase(devops_cli_ai_requests_total{job=~"roadmap-service|roadmap-stage", cached!="true"}[1h])
+              ))[7d:1h]
+              ), 352)
+            for: 30m
             labels:
               severity: warning
             annotations:
               summary: 'The roadmap Service sent {{ printf "%.0f" $value }} model requests in the last hour'
-              description: "The roadmap Service sent more than 352 model requests in one hour (docs/CLUSTER.md, Roadmap service)."
+              description: "The roadmap Service sent more model requests in one hour than 3 times the median hourly count of the last 7 days, at least 352. A request that the cache answered does not count (docs/CLUSTER.md, Roadmap service)."
           # The Service keeps three records on its volume: the budget, the halt and the failure ledger.
           # A write error is one log line, and the Service goes on with memory only (#2474). The gauge is
           # 1 after a write error and 0 after the next good write, by record (#4048). The rule waits 15
@@ -420,17 +428,34 @@ serverFiles:
             annotations:
               summary: 'The roadmap Service sent {{ printf "%.0f" $value }} GitHub writes in the last hour'
               description: "The roadmap Service sent more than 300 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
-          # A delivery of the App bot's own write counts as outcome self. Each write of the Service
-          # can come back as one delivery, so many of them can be another bot or workflow that
-          # answers each write of the Service.
+          # A delivery of the App bot's own write counts as outcome self. A write comes back as one
+          # or two deliveries, so the count of these follows the work load: the ratio to the writes
+          # of the same hour, p95 2.3 in 7 days, shows another bot or workflow that answers each
+          # write of the Service (#10065). Under 50 writes an hour a few deliveries move the ratio,
+          # so the rule stays quiet there. The write count is that of RoadmapServiceGitHubWritesHigh.
           - alert: RoadmapServiceSelfDeliveriesHigh
-            expr: sum(increase(devops_cli_service_webhook_deliveries_total{job="roadmap-service", outcome="self"}[1h])) > 150
-            for: 0m
+            expr: >-
+              (
+              sum(increase(devops_cli_service_webhook_deliveries_total{job="roadmap-service", outcome="self"}[1h]))
+              /
+              sum(
+              (last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+              unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
+              or increase(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+              )
+              ) > 4
+              and on ()
+              sum(
+              (last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+              unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
+              or increase(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
+              ) >= 50
+            for: 30m
             labels:
               severity: warning
             annotations:
-              summary: 'The roadmap Service got {{ printf "%.0f" $value }} deliveries of its own writes in the last hour'
-              description: "The roadmap Service got more than 150 webhook deliveries of its own writes in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: 'The roadmap Service got {{ printf "%.1f" $value }} deliveries of its own writes for each GitHub write in the last hour'
+              description: "The roadmap Service got more than 4 webhook deliveries of its own writes for each GitHub write in the last hour, while it made at least 50 GitHub writes in that hour, for 30 minutes (docs/CLUSTER.md, Roadmap service)."
           # A provider answers 402 when its account has no credits and 429 at its rate limit. The
           # search goes on to the next provider, so the alert warns before the chain is spent. The
           # planner of a stage Job (job roadmap-stage, #4559) searches too.
@@ -496,26 +521,28 @@ serverFiles:
               description: "Issue {{ $labels.issue }} of {{ $labels.repo }} has held more than one branch on origin for 1 hour. Run git ls-remote --heads origin on the repository and read the two branches. The cleanup row deletes the orphan, rejected and App-only ones (docs/CLUSTER.md, Roadmap service)."
       # The tools of the jobs that run a toolset and that no run called (#3240). Each run adds 0 to the call
       # counter for every tool of its toolset, so a tool has a series before a run calls it, and
-      # the rule needs no list of tool names. The call count of 7 days sums the outcomes of a tool.
-      # A series that is younger than 7 days has no sample before the window, so it stays quiet: a
-      # new tool gets 7 days. The runs are the observations of the native histogram of the
-      # calls per run, of the same row and toolset. A tool that leaves the toolset keeps its alert
-      # until its series leaves the 7 days.
+      # the rule needs no list of tool names. The call count of 7 days sums the outcomes and the
+      # rows of a tool: the rows share a toolset, and a row can have no use for one of its tools
+      # (#10048). The dashboard keeps the calls of each row. The selectors match each roadmap Job,
+      # so a call of any row counts. A series that is younger than 7 days has no sample before the
+      # window, so it stays quiet: a new tool gets 7 days. The runs are the observations of the
+      # native histogram of the calls per run, of the same toolset. A tool that leaves the toolset
+      # keeps its alert until its series leaves the 7 days.
       - name: roadmap-service-tools
         rules:
           - alert: RoadmapServiceToolUnused
             expr: >-
-              sum by (row, tool, toolset) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-stage|roadmap-implement|roadmap-fix-checks"}[7d])) == 0
-              and on (row, tool, toolset)
-              count by (row, tool, toolset) (count_over_time(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-stage|roadmap-implement|roadmap-fix-checks"}[7d] offset 7d)) > 0
-              and on (row, toolset)
-              sum by (row, toolset) (histogram_count(increase(devops_cli_roadmap_tool_calls_per_run{job=~"roadmap-service|roadmap-stage|roadmap-implement|roadmap-fix-checks"}[7d]))) > 0
+              sum by (tool, toolset) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+"}[7d])) == 0
+              and on (tool, toolset)
+              count by (tool, toolset) (count_over_time(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+"}[7d] offset 7d)) > 0
+              and on (toolset)
+              sum by (toolset) (histogram_count(increase(devops_cli_roadmap_tool_calls_per_run{job=~"roadmap-service|roadmap-.+"}[7d]))) > 0
             for: 0m
             labels:
               severity: warning
             annotations:
               summary: "Tool {{ $labels.tool }} of the toolset {{ $labels.toolset }} had no call in 7 days"
-              description: "No run of the row {{ $labels.row }} called the tool {{ $labels.tool }} of the toolset {{ $labels.toolset }} in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+              description: "No row called the tool {{ $labels.tool }} of the toolset {{ $labels.toolset }} in 7 days, and the Service made runs with that toolset in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, which gives the calls of each row, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
           # A rise of 2 times the 7-day ratio needs an absolute floor: a row that refuses 3 calls
           # of 313 doubles a ratio of 0.48 % and needs no action (#9201). The 24 hours need at
           # least 10 errors and a ratio of at least 0.05 beside the 50 calls, and the condition
@@ -1912,7 +1939,7 @@ serverFiles:
           expr: |
             (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m])) > 0))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m])) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs
@@ -1922,7 +1949,7 @@ serverFiles:
           expr: |
             (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m])) > 0))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m])) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs
@@ -1932,7 +1959,7 @@ serverFiles:
           expr: |
             (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h])) > 0))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h])) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs
@@ -1942,7 +1969,7 @@ serverFiles:
           expr: |
             (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h])) > 0))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h])) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs
@@ -1952,7 +1979,7 @@ serverFiles:
           expr: |
             (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h])) > 0))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h])) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs
@@ -1962,7 +1989,7 @@ serverFiles:
           expr: |
             (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d])) > 0))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d])) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs
@@ -1972,7 +1999,7 @@ serverFiles:
           expr: |
             (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d])) > 0))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d])) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs

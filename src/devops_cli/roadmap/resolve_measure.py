@@ -12,6 +12,9 @@ closes, within 7 days of `split.filed_at`. A live run marks each item once, afte
 counts it in `devops_cli_roadmap_row_useful_total` with the label `row`; the share of a row is its
 useful count over all of its counts. One helper, `measure_useful`, holds the window and the
 marking for the two rows.
+
+Each run of a row starts both series of the row at zero, in `plan` mode too, so the alert rules
+read a series before the row counts its first item (`start_useful_count`, #10049).
 """
 
 from __future__ import annotations
@@ -43,7 +46,7 @@ from devops_cli.roadmap.stores.store import (
     family_prefix,
     field_label,
 )
-from devops_cli.telemetry.instruments import ROADMAP_ROW_USEFUL_TOTAL, emit
+from devops_cli.telemetry.instruments import ROADMAP_ROW_USEFUL_TOTAL, emit, prime_counter
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.stores.store import Change, Item, RoadmapStore
@@ -222,6 +225,15 @@ def _acted_at(item: Item, key: ResolveRecordKey | SplitRecordKey) -> datetime | 
     return datetime.fromisoformat(raw) if raw else None
 
 
+def start_useful_count(row: UsefulRow) -> None:
+    """Start the useful and not-useful series of `row` at zero. A `plan` run starts them too: a
+    zero counts no item."""
+    prime_counter(
+        ROADMAP_ROW_USEFUL_TOTAL,
+        [{"row": row.value, "useful": useful} for useful in ("true", "false")],
+    )
+
+
 def measure_useful(
     store: RoadmapStore,
     *,
@@ -232,6 +244,7 @@ def measure_useful(
     """The useful share of the items of `row` whose 7 days ended and that hold no mark yet, or
     None when no item is due. With `write`, each item gets its mark and one count with the label
     `row`."""
+    start_useful_count(row)
     measure = _ROW_MEASURES[row]
     window = timedelta(days=CONST_ROADMAP_USEFUL_DAYS)
     due = [
@@ -261,5 +274,6 @@ __all__ = [
     "gold_score_path",
     "live_run_problem",
     "measure_useful",
+    "start_useful_count",
     "useful_share",
 ]

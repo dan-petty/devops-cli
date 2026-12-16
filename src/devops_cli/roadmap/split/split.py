@@ -30,7 +30,7 @@ from devops_cli.roadmap.intake.intake import (
     Subject,
     apply_intake,
 )
-from devops_cli.roadmap.resolve_measure import UsefulRow, measure_useful
+from devops_cli.roadmap.resolve_measure import UsefulRow, measure_useful, start_useful_count
 from devops_cli.roadmap.stores.store import (
     ClaimRecordKey,
     CommentJob,
@@ -673,9 +673,11 @@ def run_split(
         )
         entries.append(entry)
         processed += 1
-    # A plan run reads no change, writes no mark and counts nothing; a live run measures the split
-    # items whose 7 days ended (#8307).
-    if not plan_only:
+    # A plan run reads no change, writes no mark and counts nothing, and it starts the series at
+    # zero (#10049); a live run measures the split items whose 7 days ended (#8307).
+    if plan_only:
+        start_useful_count(UsefulRow.SPLIT)
+    else:
         measure_useful(store, row=UsefulRow.SPLIT, now=at, write=True)
     return SplitResult(
         repo=repo,
