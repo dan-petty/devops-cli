@@ -6,7 +6,7 @@ The text checks of a stage plan from #10331 guessed from prose (#10358). They re
 
 ## What Changes
 
-- The false-premise check reads one verdict line, `Premise verdict: holds` or `Premise verdict: false`, in the Feasibility section. Only `false` returns the item.
+- The false-premise check reads one verdict line, `Premise verdict: holds` or `Premise verdict: false`, in the Feasibility section. Only `false` returns the item. A proposal with no verdict line, or with another value, is refused.
 - The citation check reads only the numbers of a dependency claim or a tracker claim. Another citation is history.
 - The task of the next run of a refused plan holds its findings.
 - The cause check refuses `unknown`, `n/a` and `none`, bold or not.
@@ -20,7 +20,7 @@ The text checks of a stage plan from #10331 guessed from prose (#10358). They re
 ## Impact
 
 - `publish` of the stage job makes one GitHub read for each claimed number, and none for another citation.
-- A plan with no verdict line is judged as `holds`.
+- A plan with no verdict line costs one more plan run.
 
 ## Feasibility
 

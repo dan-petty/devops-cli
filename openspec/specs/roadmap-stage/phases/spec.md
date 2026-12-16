@@ -339,7 +339,7 @@ The stage coder prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL na
 - **THEN** `publish` records `ci_infra`, pushes no branch and exits 75
 
 ### Requirement: A plan that finds its premise false returns the item
-`publish` SHALL return the item to New, open no plan pull request and record `refine.next_step` as `edit` when a line of the `## Feasibility` section of the proposal is the verdict `Premise verdict: false`. It SHALL read the premise from no other text, and a code block or a quote is no verdict. The comment SHALL hold that line with each secret masked. The stage prompt SHALL ask for one line `Premise verdict: holds` or `Premise verdict: false`.
+`publish` SHALL return the item to New, open no plan pull request and record `refine.next_step` as `edit` when a line of the `## Feasibility` section of the proposal is the verdict `Premise verdict: false`, with any text after it. It SHALL read the premise from no other text, and a code block or a quote is no verdict. The comment SHALL hold that line with each secret masked. The stage prompt SHALL ask for one line `Premise verdict: holds` or `Premise verdict: false`.
 
 #### Scenario: A plan that says the alert of the issue no longer exists
 - **WHEN** the Feasibility section holds `**Premise verdict:** false. The alert of the issue no longer exists.`
@@ -350,7 +350,7 @@ The stage coder prompt `src/devops_cli/ai/tasks/roadmap_stage_coder.md` SHALL na
 - **THEN** `publish` pushes the branch of the plan
 
 #### Scenario: Prose speaks of a false premise
-- **WHEN** the verdict is `holds`, or there is no verdict line, and the section says `The alert is replaced by a recording rule in this change.`
+- **WHEN** the verdict is `holds` and the section says `The alert is replaced by a recording rule in this change.`
 - **THEN** `publish` pushes the branch of the plan
 
 #### Scenario: A change with only a proposal
@@ -443,7 +443,7 @@ A Kilo run that the stage deadline stops SHALL record one spend ledger entry for
 - **THEN** the spend ledger holds the record of that event and the attempt ends as `timeout` with the request, tool call and token counts of that event
 
 ### Requirement: A claim of a cited item is an explicit statement
-A dependency claim SHALL be a number after `depends on`, `builds on`, `blocked by`, `waits for` or `assumes the build of`, one in `after #N merges`, or one in a `## Dependencies` section that does not start with `None`. A number after `tracker` or `tracked in`, or before `tracks`, SHALL be a claim too, and the plan says that it tracks work after `tracked in` or before `tracks`. A code block, a quote, a quoted or code span, a negated claim and a number of another repository SHALL be no claim.
+A claim SHALL be a number after `depends on`, `builds on`, `blocked by`, `waits for`, `assumes the build of` or `tracker`, in `after #N merges` or in a `## Dependencies` section not starting `None`. The plan says that an item tracks work with `tracked in`, `open tracker`, `cause tracker is`, `#N tracks` or `#N is the open tracker`. A code block, a quote, a quoted or code span, a negated claim and another repository's number SHALL be no claim.
 
 #### Scenario: A citation of history
 - **WHEN** a plan says `#10053 named this first`, and #10053 is closed as not planned
@@ -474,3 +474,10 @@ When the last plan of an item was refused as `plan_defect` and the body of the i
 #### Scenario: A link into the repository
 - **WHEN** the line holds only a link to a file of the repository
 - **THEN** `publish` records `plan_defect`
+
+### Requirement: A proposal states its premise verdict
+`publish` SHALL refuse as `plan_defect`, and SHALL NOT return, the plan of a proposal whose `## Feasibility` section holds no line `Premise verdict:`, or a line whose value is neither `holds` nor `false`.
+
+#### Scenario: A proposal with no verdict line
+- **WHEN** the Feasibility section holds prose and no verdict line
+- **THEN** `publish` records `plan_defect` that names the line, pushes no branch and leaves the item Ready

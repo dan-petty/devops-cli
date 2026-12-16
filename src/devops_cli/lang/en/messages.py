@@ -4250,6 +4250,10 @@ class RoadmapMessages:
         "The line `Sample source: {source}` gives no capture command and no schema link. A test "
         "of the repository is no source."
     )
+    stage_plan_no_verdict: str = (
+        "The `## Feasibility` section of the proposal needs a line `Premise verdict: holds` or "
+        "`Premise verdict: false`, and each such line has one of these 2 values."
+    )
     stage_plan_no_cause: str = (
         "The issue reports the alert `{alert}`, and the plan has no line `Cause:` that names the "
         "cause that the change fixes."

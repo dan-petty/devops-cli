@@ -155,6 +155,7 @@ from devops_cli.roadmap.stage.stage_plan_checks import (
     citation_findings,
     false_premise,
     sample_findings,
+    verdict_findings,
 )
 from devops_cli.roadmap.stage.stage_probe import blocked_by, probe_premise
 from devops_cli.roadmap.stage.stage_rejected import reasons_of
@@ -1239,8 +1240,9 @@ class _Publish:
         findings.raise_any()
 
     def check_text(self, files: Mapping[str, str], findings: _Findings) -> None:
-        """Add the findings of the text of the plan: its samples, the cause of an alert, and the
-        state on GitHub of each item that it cites (`stage_plan_checks`)."""
+        """Add the findings of the text of the plan: its verdict line, its samples, the cause of an
+        alert, and the state on GitHub of each item that it claims (`stage_plan_checks`)."""
+        findings.plan.extend(verdict_findings(files))
         findings.plan.extend(sample_findings(files, repo=self.state.repo))
         findings.plan.extend(cause_findings(files, self.target.item.body))
         try:

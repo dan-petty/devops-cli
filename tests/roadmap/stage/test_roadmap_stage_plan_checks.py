@@ -170,10 +170,16 @@ def _publish(
     extra: dict[str, str],
     *,
     body: str = BODY,
+    proposal: str | None = None,
 ) -> tuple[StageJobRun, int]:
+    """Publish the neutral plan with `extra` at the end of its files, or with `proposal` in place
+    of its proposal."""
     now = datetime.now(UTC)
     folders, number = prepare_run(store, repo, tmp_path, now=now, body=body)
-    hand_over(folders, _with(extra)(now))
+    files = _with(extra)(now)
+    if proposal is not None:
+        files[f"{PHASE_ROOT}/proposal.md"] = proposal
+    hand_over(folders, files)
     return publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now), number
 
 
@@ -208,8 +214,12 @@ def _refusal(store: InMemoryRoadmapStore, run: StageJobRun, repo: StageRepo, num
         f"{FEASIBILITY_10056}\n{VERDICT_10056}\n",
         "## Feasibility\n\n- Premise verdict: false - no code defines the ticket.\n",
         "## Feasibility\n\n```sh\n# a probe\ngit grep ticket\n```\n\n**Premise verdict: false**\n",
+        "## Feasibility\n\n**Premise verdict:** false because #10066 replaced the alert.\n",
+        "## Feasibility\n\nPremise verdict: false since the merge of the fix.\n",
+        "## Feasibility\n\nPremise verdict: false! The function is gone.\n",
+        "## Feasibility\n\nPremise verdict: false/gone\n",
     ],
-    ids=["plan-10228", "list-item", "after-a-code-block"],
+    ids=["plan-10228", "list-item", "after-a-code-block", "because", "since", "mark", "slash"],
 )
 def test_a_plan_that_finds_the_premise_false_returns_the_item_and_opens_no_pull_request(
     store: InMemoryRoadmapStore,
@@ -266,6 +276,42 @@ def test_a_plan_whose_prose_speaks_of_a_premise_is_pushed(
     assert (run.exit_code, _branches(gate_repo)) == (StageJobExit.RESULT, [BRANCH, "main"])
 
 
+@pytest.mark.parametrize(
+    "feasibility",
+    [
+        "",
+        FEASIBILITY_10056,
+        "## Feasibility\n\n```\nPremise verdict: holds\n```\n",
+        "## Feasibility\n\n> Premise verdict: holds\n",
+        "## What Changes\n\nPremise verdict: false\n",
+        "## Feasibility\n\n**Premise verdict:** unclear\n",
+        "## Feasibility\n\n**Premise verdict:**\n",
+        "## Feasibility\n\nPremise verdict: holds\n\nPremise verdict: partly\n",
+    ],
+    ids=[
+        "no-section",
+        "prose-only",
+        "code-block",
+        "quote",
+        "other-section",
+        "another-value",
+        "no-value",
+        "one-good-one-bad",
+    ],
+)
+def test_a_proposal_with_no_clear_verdict_is_a_plan_defect_and_keeps_the_item(
+    store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path, feasibility: str
+) -> None:
+    proposal = f"## Why\n\nThe job drops the last comment of a thread.\n\n{feasibility}"
+
+    run, number = _publish(store, gate_repo, tmp_path, {}, proposal=proposal)
+
+    item = store.item(number)
+    assert item is not None
+    assert "Premise verdict" in _refusal(store, run, gate_repo, number)
+    assert item.status == "Ready"
+
+
 def test_a_plan_of_only_a_proposal_with_a_false_verdict_returns_the_item(
     store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path
 ) -> None:
@@ -303,6 +349,9 @@ def test_a_plan_of_only_a_proposal_with_a_false_verdict_returns_the_item(
             {"pull": {"merged_at": None}},
         ),
         ("The tracker #10053 holds the decision.\n", 10053, {"reason": "not_planned"}),
+        ("The cause tracker is #10043.\n", 10043, {"reason": "completed"}),
+        ("#10043 is the open tracker of the cause.\n", 10043, {"reason": "completed"}),
+        ("The open tracker #10043 holds the cause.\n", 10043, {"reason": "completed"}),
     ],
     ids=[
         "not-planned",
@@ -313,6 +362,9 @@ def test_a_plan_of_only_a_proposal_with_a_false_verdict_returns_the_item(
         "second-of-a-list",
         "own-link",
         "tracker-closed-as-not-planned",
+        "cause-tracker-is",
+        "is-the-open-tracker",
+        "the-open-tracker",
     ],
 )
 def test_a_plan_that_builds_on_closed_work_is_a_plan_defect_that_names_it(
@@ -347,6 +399,16 @@ def test_a_plan_that_builds_on_closed_work_is_a_plan_defect_that_names_it(
         "Tracked in [#294](https://github.com/dan-petty/homelab/issues/294).\n",
         "#10053 is the parent of this work.\n",
         "## Dependencies\n\nNone. Step 5 removes the series that #10053 reads.\n",
+        "The log said `failed. Depends on #10053` at the start.\n",
+        'The issue said "It failed! Blocked by #10053" in a comment.\n',
+        "## Dependencies\n\nThe run printed `ok; #10053` once.\n",
+        "## Dependencies\n\nNone, but #10053 reads the series.\n",
+        "## Dependencies\n\nNone - #10053 is background.\n",
+        "## Dependencies\n\nNo dependency. #10053 reads the series.\n",
+        "Nothing in this change depends on #10053.\n",
+        "## Dependencies\n\nNothing in this change depends on #10053.\n",
+        "This was previously blocked by #10053.\n",
+        "## Dependencies\n\nIt was previously blocked by #10053.\n",
     ],
     ids=[
         "both-closed",
@@ -361,6 +423,16 @@ def test_a_plan_that_builds_on_closed_work_is_a_plan_defect_that_names_it(
         "link-of-another-repository",
         "parent",
         "section-that-says-none",
+        "code-span-with-a-period",
+        "quote-with-a-mark",
+        "code-span-in-the-section",
+        "none-comma",
+        "none-dash",
+        "no-dependency",
+        "nothing-depends",
+        "nothing-depends-in-the-section",
+        "previously",
+        "previously-in-the-section",
     ],
 )
 def test_a_plan_that_cites_history_is_pushed_with_no_read(
@@ -476,6 +548,7 @@ def test_a_failed_read_of_a_cited_item_is_ci_infra(
         "Sample source: the shape of the event.\n",
         "Sample source: `the shape of the event`.\n",
         "Sample source: `git log --oneline`.\n",
+        "Sample source: `kilo run < tests/fixtures/kilo.jsonl`.\n",
         f"Sample source: https://github.com/{STAGE_REPO}/blob/main/tests/test_kilo.py\n",
         "Sample source: https://github.com/Kilo-Org/kilocode/issues/5\n",
     ],
@@ -485,6 +558,7 @@ def test_a_failed_read_of_a_cited_item_is_ci_infra(
         "no-capture-and-no-link",
         "text-in-backticks",
         "command-of-another-program",
+        "command-that-reads-a-test",
         "link-into-the-repository",
         "link-of-an-issue",
     ],
@@ -508,6 +582,8 @@ def test_a_plan_that_parses_outside_output_with_no_sample_of_its_own_is_a_plan_d
         f"{DESIGN_10289}Sample source: `docker run example/kilo kilo run --format json`.\n",
         "## Rejected alternatives\n\n- Parse `ruff check --output-format json` for the figure.\n",
         "## Existing Tool Considered\n\n`kubectl version -o json` gives a version to parse. No.\n",
+        f"{DESIGN_10289}Sample source: `kilo run --format json > tests/fixtures/kilo.jsonl`.\n",
+        f"{DESIGN_10289}Sample source: `kilo run --format json | tee tests/fixtures/kilo.jsonl`.\n",
     ],
     ids=[
         "capture-command",
@@ -518,6 +594,8 @@ def test_a_plan_that_parses_outside_output_with_no_sample_of_its_own_is_a_plan_d
         "capture-in-a-container",
         "rejected-alternative",
         "tool-that-was-not-chosen",
+        "redirect-into-the-tests",
+        "tee-into-the-tests",
     ],
 )
 def test_a_plan_with_a_sample_or_no_outside_output_is_pushed(

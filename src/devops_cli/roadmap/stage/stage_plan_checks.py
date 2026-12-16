@@ -46,12 +46,12 @@ _GIT_OPERATION: Final[str] = "roadmap.stage.alert"
 
 # The start of a line: a list marker, a quote or an emphasis before its first word.
 _LEAD: Final[str] = r"^[\s>*_-]*"
-# The verdict line of the Feasibility section that finds the premise false. The text is that of a
-# paragraph or a list item, so it has no list marker.
-_FALSE_VERDICT: Final[re.Pattern[str]] = re.compile(
-    r"^[*_]*Premise verdict[*_]*\s*:[*_`\s]*false(?=[*_`]*\s*(?:$|[.,;:(\u2013\u2014-]))",
-    re.IGNORECASE,
+# The verdict line of the Feasibility section, with its value. The text is that of a paragraph or a
+# list item, so it has no list marker.
+_VERDICT: Final[re.Pattern[str]] = re.compile(
+    r"^[*_]*Premise verdict[*_]*\s*:[*_`\s]*(?P<value>[a-z]*)", re.IGNORECASE
 )
+_VERDICT_VALUES: Final[frozenset[str]] = frozenset({"holds", "false"})
 
 # A claim of an item: the plan depends on it, or names it as a tracker. Work that did not happen
 # breaks such a claim. Each takes a list of numbers, such as `depends on #1 and pull request #2`.
@@ -68,17 +68,26 @@ _CLAIM: Final[re.Pattern[str]] = re.compile(
 )
 # A claim that an item tracks work that is still to do. A completed issue also breaks it.
 _TRACKS: Final[re.Pattern[str]] = re.compile(
-    rf"\btracked\s+(?:in|by)[*_\s]*(?P<list>{_LIST})|(?P<subject>#\d+)\s+tracks\b",
+    rf"\b(?:tracked\s+(?:in|by)|cause\s+tracker\s+is|open\s+tracker)[*_\s]*(?P<list>{_LIST})"
+    rf"|(?P<subject>#\d+)\s+(?:tracks|is\s+the\s+open\s+tracker)\b",
     re.IGNORECASE,
 )
+# The words before a claim that unsay it, and a line of a Dependencies section that claims nothing.
 _NEGATION: Final[re.Pattern[str]] = re.compile(
-    r"(?:\b(?:not|never|no longer|nothing)\b|n't)\s+(?:\w+\s+){0,2}$", re.IGNORECASE
+    r"(?:\b(?:not|never|no longer|previously)\b|n't)\s+(?:\w+\s+){0,2}$"
+    r"|\bnothing\b(?:\s+\w+){0,4}\s+$",
+    re.IGNORECASE,
+)
+_NOT_CLAIMED: Final[re.Pattern[str]] = re.compile(
+    r"\bnot (?:wait|depend|blocked)|\bpreviously blocked\b"
+    r"|\bnothing\b(?:\s+\w+){0,4}\s+(?:depends|waits|is blocked)\b",
+    re.IGNORECASE,
 )
 # The heading of the section where each number is a dependency.
 _DEPENDENCIES: Final[frozenset[str]] = frozenset({"dependencies"})
 # The first line of a section that lists no dependency. What follows it is background.
 _NO_DEPENDENCY: Final[re.Pattern[str]] = re.compile(
-    r"^[*_]*None\b[*_]*\s*(?:[.:;(]|$)", re.IGNORECASE
+    r"^[*_]*(?:None|No dependenc(?:y|ies))\b[*_]*\s*(?:[.,:;(\u2013\u2014-]|$)", re.IGNORECASE
 )
 
 # The reasons of a closed issue that say that its work did not happen.
@@ -122,6 +131,8 @@ _NOT_BUILT: Final[frozenset[str]] = frozenset(
         "alternatives rejected",
     }
 )
+# The file that a capture command writes: a redirect or `tee`. It is no input of the command.
+_WRITTEN: Final[re.Pattern[str]] = re.compile(r"(?:>>?|\|\s*tee(?:\s+-a)?\s)\s*[^\s|]+")
 _PARSES: Final[re.Pattern[str]] = re.compile(r"\b(?:pars|decod)\w*", re.IGNORECASE)
 # The lines of a plan that run a command and do not say what the code reads.
 _COMMAND_LINE: Final[re.Pattern[str]] = re.compile(
@@ -210,16 +221,30 @@ def _prose(text: str) -> Iterator[str]:
             yield from token.content.splitlines()
 
 
-def false_premise(files: Mapping[str, str]) -> tuple[str, ...]:
-    """The verdict lines of the Feasibility section of the proposal that find the premise false,
-    masked, each safe for a comment. Empty when the plan writes no such line."""
+def _verdicts(files: Mapping[str, str]) -> list[tuple[str, str]]:
+    """Each verdict line of the Feasibility section of the proposal, with its value."""
     proposal = _plan_texts(files).get("proposal.md", "")
-    found = (
-        safe_text(mask_secrets(line.strip()))
-        for line in _prose(section_text(proposal, frozenset({"feasibility"})))
-        if _FALSE_VERDICT.match(line)
-    )
+    lines = _prose(section_text(proposal, frozenset({"feasibility"})))
+    return [
+        (line.strip(), found["value"].casefold())
+        for line in lines
+        if (found := _VERDICT.match(line))
+    ]
+
+
+def false_premise(files: Mapping[str, str]) -> tuple[str, ...]:
+    """The verdict lines that find the premise false, masked, each safe for a comment. Empty when
+    the plan writes no such line: nothing else returns an item."""
+    found = (safe_text(mask_secrets(line)) for line, value in _verdicts(files) if value == "false")
     return tuple(line[:CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS] for line in found)
+
+
+def verdict_findings(files: Mapping[str, str]) -> list[str]:
+    """The finding of a proposal with no verdict line, or with a line that has another value."""
+    values = {value for _, value in _verdicts(files)}
+    if values and values <= _VERDICT_VALUES:
+        return []
+    return [MESSAGES.roadmap.stage_plan_no_verdict]
 
 
 def _own_links(line: str, repo: str) -> str:
@@ -255,14 +280,13 @@ def _claimed(clause: str, pattern: re.Pattern[str]) -> Iterator[int]:
         yield from referenced_issue_numbers(named)
 
 
-def _clauses(text: str, repo: str) -> list[str]:
-    """The clauses of the prose of `text`, with each own link as its number."""
-    return [
-        clause
-        for line in _prose(text)
-        for clause in _CLAUSE_END.split(_own_links(line, repo))
-        if clause
-    ]
+def _clauses(text: str, repo: str, *, claims: bool = False) -> list[str]:
+    """The clauses of the prose of `text`, with each own link as its number. With `claims`, a line
+    loses what claims nothing before its split, so a span that holds a clause end stays whole."""
+    lines = (_own_links(line, repo) for line in _prose(text))
+    if claims:
+        lines = (_without_others(line, repo) for line in lines)
+    return [clause for line in lines for clause in _CLAUSE_END.split(line) if clause]
 
 
 def _claims(files: Mapping[str, str], repo: str) -> tuple[set[int], set[int]]:
@@ -270,15 +294,15 @@ def _claims(files: Mapping[str, str], repo: str) -> tuple[set[int], set[int]]:
     claimed: set[int] = set()
     tracking: set[int] = set()
     for text in _plan_texts(files).values():
-        for clause in (_without_others(c, repo) for c in _clauses(text, repo)):
+        for clause in _clauses(text, repo, claims=True):
             claimed.update(_claimed(clause, _CLAIM))
             tracking.update(_claimed(clause, _TRACKS))
-        section = _clauses(section_text(text, _DEPENDENCIES), repo)[1:]
+        section = _clauses(section_text(text, _DEPENDENCIES), repo, claims=True)[1:]
         if section and _NO_DEPENDENCY.match(section[0]):
             continue
         for clause in section:
-            if not re.search(r"\bnot (?:wait|depend|blocked)", clause, re.IGNORECASE):
-                claimed.update(referenced_issue_numbers(_without_others(clause, repo)))
+            if not _NOT_CLAIMED.search(clause):
+                claimed.update(referenced_issue_numbers(clause))
     return claimed, tracking
 
 
@@ -375,7 +399,8 @@ def _is_capture(command: str, parsed: str | None) -> bool:
     with no such command one with an option or a pipe. A command that reads a test of the
     repository and one of a program that the project owns capture nothing."""
     words = _words(command)
-    if len(words) < 2 or "tests/" in command or _program(command) in _OWN_PROGRAMS:
+    read = _WRITTEN.sub("", command)
+    if len(words) < 2 or "tests/" in read or _program(command) in _OWN_PROGRAMS:
         return False
     if parsed is not None:
         return _program(parsed).rsplit("/", 1)[-1] in words
@@ -428,4 +453,5 @@ __all__ = [
     "citation_findings",
     "false_premise",
     "sample_findings",
+    "verdict_findings",
 ]
