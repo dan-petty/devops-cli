@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.371.6](https://github.com/dan-petty/devops-cli/compare/v0.371.5...v0.371.6) (2026-12-16)
+
+
+### Bug Fixes
+
+* **k8s:** find why Argo pods end late after their script ([4d3d2d3](https://github.com/dan-petty/devops-cli/commit/4d3d2d37743449ed3b5fcd01b88b6a280b4408d6))
+* **k8s:** find why Argo pods end late after their script ([#10226](https://github.com/dan-petty/devops-cli/issues/10226)) ([4d3d2d3](https://github.com/dan-petty/devops-cli/commit/4d3d2d37743449ed3b5fcd01b88b6a280b4408d6))
+* **test:** keep one event loop thread in the intake router test ([#10315](https://github.com/dan-petty/devops-cli/issues/10315)) ([038ab41](https://github.com/dan-petty/devops-cli/commit/038ab41382b0e409c64a588565b163306ef547b1))
+
 ## [0.371.5](https://github.com/dan-petty/devops-cli/compare/v0.371.4...v0.371.5) (2026-12-16)
 
 
