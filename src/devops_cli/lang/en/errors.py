@@ -673,6 +673,17 @@ class TfErrorMessages:
     converge_drift_remains: str = (
         "The apply is done, but the drift check still reports a difference: {detail}"
     )
+    converge_ruleset_changed: str = (
+        "The apply changed {count} ruleset field(s) that the plan did not change: {fields}. The "
+        "command cannot prevent the change, so it stopped after the apply. The answer of GitHub "
+        "before the apply is in the backup file of each field. Fix the field in the root, or wait "
+        "for a provider release that models it, then run the command again."
+    )
+    converge_ruleset_unnamed: str = (
+        "The plan updates the ruleset {address}, but it names no {field}, so the command cannot "
+        "read the ruleset before the apply. It stopped before the apply and changed nothing. "
+        "Check the plan of the root, then run the command again."
+    )
     converge_plan_review_args: str = (
         "Pass both --plan-file and --reviewed-sha256 together to apply a reviewed plan."
     )

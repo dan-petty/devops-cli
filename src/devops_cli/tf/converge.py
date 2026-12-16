@@ -32,6 +32,7 @@ import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
 import yaml
@@ -79,6 +80,25 @@ _BINARY: Final[str] = "tofu"
 _NO_PROMPT: Final[tuple[str, ...]] = ("-input=false",)
 # The plan actions that change no resource and no state, so the plan list prints no line for them.
 _UNCHANGED_ACTIONS: Final[frozenset[str]] = frozenset({"no-op", "read"})
+_RULESET_TYPE: Final[str] = "github_repository_ruleset"
+# The ruleset field that GitHub writes on each write, so the compare of the two answers skips it.
+_RULESET_SNAPSHOT_SKIP: Final[frozenset[str]] = frozenset({"updated_at"})
+# The names of the API that the plan writes in another form, in API-name to plan-name form: a rule
+# type, and a parameter of a rule. A plain name match would stop the run on an approved change.
+_PLAN_RULE_NAMES: Final[Mapping[str, str]] = MappingProxyType(
+    {"code_scanning": "required_code_scanning"}
+)
+_PLAN_PARAMETER_NAMES: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "required_status_checks": "required_check",
+        "code_scanning_tools": "required_code_scanning_tool",
+    }
+)
+# The module key of the address of a resource: `module.repository["<repo>"].<type>.<name>`.
+_MODULE_REPOSITORY: Final = re.compile(r'module\.repository\["([^"]+)"\]')
+# What a value of a compare is when its ruleset holds no such field, and how the error shows it.
+_ABSENT: Final = object()
+_ABSENT_TEXT: Final[str] = "absent"
 
 
 @dataclass(frozen=True)
@@ -129,6 +149,30 @@ class RepoMove:
     moved: tuple[str, ...] = ()
     skipped: str = ""
     backup: Path | None = None
+
+
+@dataclass(frozen=True)
+class RulesetUpdate:
+    """One `github_repository_ruleset` that a saved plan updates: its repository, the name and the
+    target that GitHub holds before the apply, the plan address and the planned change."""
+
+    repo: str
+    name: str
+    target: str
+    address: str
+    change: PlannedChange
+
+
+@dataclass(frozen=True)
+class RulesetSnapshot:
+    """The answer of GitHub for one updated ruleset before the apply, and the file that holds it."""
+
+    repo: str
+    name: str
+    ruleset_id: int
+    update: RulesetUpdate
+    body: Mapping[str, Any]
+    path: Path
 
 
 @dataclass(frozen=True)
@@ -406,6 +450,229 @@ def move_rules(session: GitHubSession, owner: str, repo: str, backup_dir: Path) 
             step="move",
         )
     return RepoMove(repo, moved=types, backup=backup)
+
+
+# =============================================================================
+# The snapshot of the updated rulesets
+# =============================================================================
+
+
+def _plan_text(plans: Sequence[Any], key: str) -> str:
+    """The first non-empty text that `key` holds in `plans`, or an empty text."""
+    for plan in plans:
+        value = plan.get(key) if isinstance(plan, Mapping) else None
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def _ruleset_update(address: str, change: PlannedChange) -> RulesetUpdate:
+    """The repository, the name and the target of an updated ruleset. The repository comes from the
+    plan, or else from the module key of the address. A guessed repository would read the wrong
+    ruleset, so a plan that names none of them stops the run before the apply."""
+    repo = _plan_text((change.after, change.before), "repository")
+    if not repo and (found := _MODULE_REPOSITORY.search(address)):
+        repo = found.group(1)
+    name = _plan_text((change.before, change.after), "name")
+    target = _plan_text((change.before, change.after), "target")
+    for field_name, value in (("repository", repo), ("name", name), ("target", target)):
+        if not value:
+            raise TFConvergeError(
+                ERRORS.tf.converge_ruleset_unnamed.format(address=address, field=field_name),
+                step="ruleset",
+            )
+    return RulesetUpdate(repo=repo, name=name, target=target, address=address, change=change)
+
+
+def planned_ruleset_updates(counts: PlanCounts) -> tuple[RulesetUpdate, ...]:
+    """Each `github_repository_ruleset` with an `update` action in the plan, in plan order. A
+    create has no state before the apply, and a replace holds a delete, which `refused_resources`
+    refuses before any apply."""
+    return tuple(
+        _ruleset_update(address, change)
+        for address, change in counts.details.items()
+        if (counts.types.get(address) or _resource_type(address)) == _RULESET_TYPE
+        and "update" in change.actions
+    )
+
+
+def _write_json(path: Path, body: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(body, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _file_part(text: str) -> str:
+    """`text` as one part of a file name: a character outside letters, digits, `.`, `_` and `-`
+    becomes `_`, so a ruleset name cannot leave the backup folder."""
+    return re.sub(r"[^\w.-]", "_", text)
+
+
+def snapshot_rulesets(
+    session: GitHubSession, owner: str, updates: Iterable[RulesetUpdate], folder: Path
+) -> tuple[RulesetSnapshot, ...]:
+    """GET each updated ruleset before the apply and save the answer in `folder`.
+
+    The listing of a repository is read once, and the ruleset is found in it by its name and its
+    target, as `move_rules` finds `main`. A ruleset that the listing does not hold is left out. A
+    plan with no update makes no request and writes no file.
+    """
+    listings: dict[str, list[Mapping[str, Any]]] = {}
+    snapshots: list[RulesetSnapshot] = []
+    for update in updates:
+        base = f"/repos/{owner}/{update.repo}/rulesets"
+        if update.repo not in listings:
+            listings[update.repo] = list(session.paginate(base))
+        summary = next(
+            (
+                r
+                for r in listings[update.repo]
+                if r.get("name") == update.name and r.get("target") == update.target
+            ),
+            None,
+        )
+        if summary is None:
+            continue
+        body = session.rest("GET", f"{base}/{summary['id']}")
+        path = folder / (
+            f"{_file_part(update.repo)}-ruleset-{_file_part(update.name)}-{summary['id']}-before.json"
+        )
+        _write_json(path, body)
+        snapshots.append(
+            RulesetSnapshot(
+                repo=update.repo,
+                name=update.name,
+                ruleset_id=int(summary["id"]),
+                update=update,
+                body=body,
+                path=path,
+            )
+        )
+    return tuple(snapshots)
+
+
+def _rules_by_type(ruleset: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    return {str(rule.get("type")): rule for rule in ruleset.get("rules") or []}
+
+
+def ruleset_differences(
+    before: Mapping[str, Any], after: Mapping[str, Any]
+) -> list[tuple[str, Any, Any]]:
+    """The `(path, before, after)` of each value that differs between two answers of GitHub for one
+    ruleset, in name order. A value is one top-level field, or one `parameters` entry of a rule,
+    keyed by the rule `type`: a list or a mapping is not split further. A rule that one side
+    lacks is one value. `updated_at` is skipped, because GitHub writes it on each write. A value
+    that one side lacks is `_ABSENT`."""
+    found: list[tuple[str, Any, Any]] = []
+    for key in sorted((before.keys() | after.keys()) - _RULESET_SNAPSHOT_SKIP - {"rules"}):
+        was, now = before.get(key, _ABSENT), after.get(key, _ABSENT)
+        if was != now:
+            found.append((key, was, now))
+    was_rules, now_rules = _rules_by_type(before), _rules_by_type(after)
+    for rule_type in sorted(was_rules.keys() | now_rules.keys()):
+        was_rule, now_rule = was_rules.get(rule_type), now_rules.get(rule_type)
+        if was_rule is None or now_rule is None:
+            found.append(
+                (
+                    f"rules.{rule_type}",
+                    _ABSENT if was_rule is None else was_rule,
+                    _ABSENT if now_rule is None else now_rule,
+                )
+            )
+            continue
+        was_params, now_params = was_rule.get("parameters") or {}, now_rule.get("parameters") or {}
+        for param in sorted(was_params.keys() | now_params.keys()):
+            was, now = was_params.get(param, _ABSENT), now_params.get(param, _ABSENT)
+            if was != now:
+                found.append((f"rules.{rule_type}.parameters.{param}", was, now))
+    return found
+
+
+def _plan_rule(plan: Any, plan_type: str) -> Any:
+    """The value of the rule `plan_type` in the one `rules` block of a plan side."""
+    blocks = plan.get("rules") if isinstance(plan, Mapping) else None
+    first = blocks[0] if isinstance(blocks, list) and blocks else None
+    return first.get(plan_type) if isinstance(first, Mapping) else None
+
+
+def _plan_parameter(plan: Any, plan_type: str, plan_param: str) -> Any:
+    """The value of one parameter of a rule in a plan side. The plan holds each rule type as a list
+    of one block."""
+    block = _plan_rule(plan, plan_type)
+    if isinstance(block, list):
+        block = block[0] if block else None
+    return block.get(plan_param) if isinstance(block, Mapping) else None
+
+
+def _plan_reader(path: str) -> Callable[[Any], Any] | None:
+    """The reader of one side of the plan at the place of an API path, or `None` for a path of
+    another form than a top-level field, `rules.<type>` and `rules.<type>.parameters.<param>`. The
+    names of the alias tables turn the API names into the plan names."""
+    parts = path.split(".")
+    if len(parts) == 1:
+        return lambda plan: _plan_value(plan, path)
+    if parts[0] != "rules":
+        return None
+    plan_type = _PLAN_RULE_NAMES.get(parts[1], parts[1])
+    if len(parts) == 2:
+        return lambda plan: _plan_rule(plan, plan_type)
+    if len(parts) == 4 and parts[2] == "parameters":
+        plan_param = _PLAN_PARAMETER_NAMES.get(parts[3], parts[3])
+        return lambda plan: _plan_parameter(plan, plan_type, plan_param)
+    return None
+
+
+def _plan_changes_path(change: PlannedChange, path: str) -> bool:
+    """Whether the plan `before` and `after` differ at the place of an API path. A path that the
+    plan has no place for is no change of the plan, so the run reports it."""
+    read = _plan_reader(path)
+    return read is not None and bool(read(change.before) != read(change.after))
+
+
+def _plan_value(plan: Any, key: str) -> Any:
+    return plan.get(key) if isinstance(plan, Mapping) else None
+
+
+def _after_file(before_file: Path) -> Path:
+    """The file of the answer after the apply, beside the file of the answer before it."""
+    return before_file.with_name(before_file.name.removesuffix("-before.json") + "-after.json")
+
+
+def _field_text(value: Any) -> str:
+    return _ABSENT_TEXT if value is _ABSENT else json.dumps(value, sort_keys=True)
+
+
+def check_ruleset_snapshots(
+    session: GitHubSession, owner: str, snapshots: Iterable[RulesetSnapshot]
+) -> None:
+    """GET each snapshotted ruleset after the apply, save the answer beside the first one and stop
+    when a field changed that the plan did not change. One error lists each such field of each
+    ruleset, so the next one needs no second run. The apply is done: the check cannot prevent the
+    change, and the file of the answer before it holds the old value."""
+    problems: list[str] = []
+    for snapshot in snapshots:
+        after = session.rest(
+            "GET", f"/repos/{owner}/{snapshot.repo}/rulesets/{snapshot.ruleset_id}"
+        )
+        _write_json(_after_file(snapshot.path), after)
+        problems.extend(
+            MESSAGES.tf.converge_ruleset_field.format(
+                repo=snapshot.repo,
+                name=snapshot.name,
+                path=path,
+                before=_field_text(was),
+                after=_field_text(now),
+                backup=snapshot.path,
+            )
+            for path, was, now in ruleset_differences(snapshot.body, after)
+            if not _plan_changes_path(snapshot.update.change, path)
+        )
+    if problems:
+        raise TFConvergeError(
+            ERRORS.tf.converge_ruleset_changed.format(
+                count=len(problems), fields="; ".join(problems)
+            ),
+            step="ruleset",
+        )
 
 
 # =============================================================================
@@ -755,14 +1022,34 @@ def backup_folder() -> Path:
     return user_data_root() / CONST_TF_CONVERGE_BACKUP_DIR
 
 
+def _apply_with_ruleset_check(
+    context: ConvergeContext, plan: CheckedPlan, session: GitHubSession, folder: Path
+) -> None:
+    """Apply the checked plan between the two ruleset reads. Before the apply, the run saves each
+    ruleset that the plan updates. After it, the run stops when a field of such a ruleset changed
+    that the plan did not change (#9822)."""
+    snapshots = snapshot_rulesets(
+        session, context.owner, planned_ruleset_updates(plan.counts), folder
+    )
+    apply_checked_plan(context, plan)
+    check_ruleset_snapshots(session, context.owner, snapshots)
+
+
 def _apply_reviewed_plan(
-    context: ConvergeContext, verified_plan: Path, actual_sha: str
+    context: ConvergeContext,
+    verified_plan: Path,
+    actual_sha: str,
+    session: GitHubSession,
+    folder: Path,
 ) -> ConvergeResult:
-    """Init, re-verify counts, apply `verified_plan`, and confirm zero remaining drift."""
+    """Init, re-verify counts, apply `verified_plan` with the ruleset snapshot, and confirm zero
+    remaining drift."""
     _tofu(context, "init", build_tf_init_cmd(_BINARY, extra_args=_NO_PROMPT))
     counts = _show_and_check_counts(context, verified_plan)
     print_info(MESSAGES.tf.converge_counts_ok, prefix=False)
-    apply_checked_plan(context, CheckedPlan(file=verified_plan, counts=counts))
+    _apply_with_ruleset_check(
+        context, CheckedPlan(file=verified_plan, counts=counts), session, folder
+    )
     require_no_drift(context)
     print_success(MESSAGES.tf.converge_done.format(root=context.root))
     return ConvergeResult(
@@ -800,9 +1087,9 @@ def converge(
         requires_plan_review=context.requires_plan_review,
     )
     print_info(MESSAGES.tf.converge_header.format(root=context.root), prefix=False)
-    if verified_plan is not None:
-        return _apply_reviewed_plan(context, verified_plan, actual_sha)
     folder = backup_dir or backup_folder()
+    if verified_plan is not None:
+        return _apply_reviewed_plan(context, verified_plan, actual_sha, session, folder)
     moves = tuple(
         _report(move_rules(session, context.owner, repo, folder)) for repo in context.repositories
     )

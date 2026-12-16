@@ -7,7 +7,7 @@ Kind: behavior. Reads: `src/devops_cli/tf/converge.py`, `src/devops_cli/lang/en/
 `src/devops_cli/tf/converge.py`, `src/devops_cli/lang/en/errors.py`,
 `src/devops_cli/lang/en/messages.py`, `tests/tf/test_converge.py`.
 
-- [ ] 1.1 Add the failing tests `test_ruleset_snapshot_reports_a_field_that_the_plan_does_not_change`,
+- [x] 1.1 Add the failing tests `test_ruleset_snapshot_reports_a_field_that_the_plan_does_not_change`,
   `test_ruleset_snapshot_accepts_a_field_that_the_plan_changes`,
   `test_ruleset_snapshot_maps_the_required_check_alias`, `test_ruleset_snapshot_ignores_updated_at`,
   `test_ruleset_snapshot_writes_the_before_answer_to_the_backup_folder` and
@@ -18,7 +18,7 @@ Kind: behavior. Reads: `src/devops_cli/tf/converge.py`, `src/devops_cli/lang/en/
   holds the live ruleset. The apply call mutates the held live body between the two GETs through
   the `side_effect` of its `ProcessAnswer`.
   Verification: `$ uv run pytest -n 4 tests/tf/test_converge.py -k ruleset_snapshot`
-- [ ] 1.2 Add `planned_ruleset_updates`, `snapshot_rulesets`, `check_ruleset_snapshots`,
+- [x] 1.2 Add `planned_ruleset_updates`, `snapshot_rulesets`, `check_ruleset_snapshots`,
   `ruleset_differences`, `_plan_changes_path`, the `RulesetUpdate` and `RulesetSnapshot`
   dataclasses, `_RULESET_SNAPSHOT_SKIP`, `_PLAN_RULE_NAMES` and `_PLAN_PARAMETER_NAMES` to
   `src/devops_cli/tf/converge.py`. Add `converge_ruleset_changed` to `TfErrorMessages` in
@@ -27,7 +27,7 @@ Kind: behavior. Reads: `src/devops_cli/tf/converge.py`, `src/devops_cli/lang/en/
   check after it in `_apply_reviewed_plan`, and pass `session` and the backup folder from `converge`
   to that function.
   Verification: `$ uv run pytest -n 4 tests/tf/test_converge.py -k ruleset_snapshot`
-- [ ] 1.3 Regenerate the command reference after the change of `src/devops_cli/lang/en/errors.py`
+- [x] 1.3 Regenerate the command reference after the change of `src/devops_cli/lang/en/errors.py`
   and `src/devops_cli/lang/en/messages.py`. The new strings are not part of the help of a command,
   so the command writes the same pages, and the group runs it as the rules of the repository ask.
   Verification: `$ uv run devops docs generate && uv run devops docs check`
