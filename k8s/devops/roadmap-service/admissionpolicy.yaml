@@ -149,18 +149,22 @@ spec:
     # The containers of a `containerSet` run at the same time. `agent` writes the run folder that
     # holds /run/roadmap/state, and `publish` mounts the state volume there while `agent` runs. So
     # `agent` mounts its own volume there, read only: the kernel then refuses the rename of that
-    # folder (#10284, ADR 0061).
+    # folder (#10284, ADR 0061). Argo appends the `volumeMounts` of the `containerSet` to each of
+    # its containers, so those name no `state` volume either.
     - expression: >-
         object.kind != "WorkflowTemplate" ||
         !has(object.spec.templates) ||
         object.spec.templates.all(t,
-        !has(t.containerSet) || !has(t.containerSet.containers) ||
+        !has(t.containerSet) ||
+        (!has(t.containerSet.volumeMounts) ||
+        t.containerSet.volumeMounts.all(m, m.name != "state")) &&
+        (!has(t.containerSet.containers) ||
         t.containerSet.containers.all(c,
         c.name != "agent" || (has(c.volumeMounts) &&
         c.volumeMounts.all(m, m.name != "state") &&
         c.volumeMounts.exists(m, m.mountPath == "/run/roadmap/state" &&
-        has(m.readOnly) && m.readOnly))))
-      message: The agent container of a roadmap-* WorkflowTemplate containerSet must not mount the volume state and must mount its own volume read only at /run/roadmap/state.
+        has(m.readOnly) && m.readOnly)))))
+      message: The agent container of a roadmap-* WorkflowTemplate containerSet must not mount the volume state and must mount its own volume read only at /run/roadmap/state, and containerSet.volumeMounts must not name the volume state.
       reason: Forbidden
     - expression: >-
         object.kind != "Job" ||

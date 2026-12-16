@@ -169,8 +169,9 @@ def test_admission_policy_refuses_a_container_set_agent_that_can_replace_the_sta
     """`agent` writes the run folder that holds the mount point of the state folder. In a
     `containerSet` the container of `publish` mounts the state volume while `agent` still runs, so
     `agent` could rename that folder and write its own state file (ADR 0061). Its own read-only
-    mount there makes the rename fail, and `roadmap-service-jobs` refuses a template without it
-    (#10284)."""
+    mount there makes the rename fail, and `roadmap-service-jobs` refuses a template without it.
+    Argo appends the `volumeMounts` of the `containerSet` to each container, so the policy refuses
+    the state volume there too (#10284)."""
     import copy
 
     import celpy
@@ -199,13 +200,17 @@ def test_admission_policy_refuses_a_container_set_agent_that_can_replace_the_sta
         mounts = _set_agent(doc)["volumeMounts"]
         return next(m for m in mounts if m["mountPath"] == "/run/roadmap/state")
 
-    missing, writable, shared = (copy.deepcopy(stage) for _ in range(3))
+    missing, writable, shared, set_wide = (copy.deepcopy(stage) for _ in range(4))
     _set_agent(missing)["volumeMounts"].remove(_state_mount(missing))
     _state_mount(writable)["readOnly"] = False
     _state_mount(shared)["name"] = "state"
+    set_wide["spec"]["templates"][0]["containerSet"]["volumeMounts"] = [
+        {"name": "state", "mountPath": "/run/state"}
+    ]
 
-    assert [_admits(doc) for doc in (stage, missing, writable, shared)] == [
+    assert [_admits(doc) for doc in (stage, missing, writable, shared, set_wide)] == [
         True,
+        False,
         False,
         False,
         False,

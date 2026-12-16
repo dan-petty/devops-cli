@@ -384,10 +384,10 @@ The `agent` container of `WorkflowTemplate` `roadmap-stage` (`k8s/devops/workflo
 - **THEN** the `agent` container sets both `requests.memory` and `limits.memory` to `21Gi`
 
 ### Requirement: The agent of the stage pod cannot replace the state folder
-The containers of a `containerSet` run at the same time, and `publish` mounts the state volume on a mount point in the run folder that `agent` writes. `agent` SHALL mount its own empty volume read only at `/run/roadmap/state` and SHALL NOT mount the volume `state`, and ValidatingAdmissionPolicy `roadmap-service-jobs` SHALL refuse a `roadmap-*` WorkflowTemplate whose `containerSet` container `agent` does not.
+`publish` mounts the state volume in the run folder that `agent` writes, while `agent` runs. `agent` SHALL mount its own empty volume read only at `/run/roadmap/state` and SHALL NOT mount the volume `state`. ValidatingAdmissionPolicy `roadmap-service-jobs` SHALL refuse a `roadmap-*` WorkflowTemplate that breaks this rule, also through `containerSet.volumeMounts`, which Argo appends to each container.
 
 #### Scenario: An agent container without the read-only mount
-- **WHEN** `tests/k8s/test_devops_jobs_llm_key.py::test_admission_policy_refuses_a_container_set_agent_that_can_replace_the_state_folder` evaluates the policy on the stage template and on copies in which the mount of `agent` is missing, is writable or is of the volume `state`
+- **WHEN** `tests/k8s/test_devops_jobs_llm_key.py::test_admission_policy_refuses_a_container_set_agent_that_can_replace_the_state_folder` evaluates the policy on the stage template and on copies in which the mount of `agent` is missing, is writable or is of the volume `state`, or in which the `containerSet.volumeMounts` name the volume `state`
 - **THEN** the policy admits the stage template and refuses each copy
 
 ### Requirement: A main container that never ran its command gives no exit code
