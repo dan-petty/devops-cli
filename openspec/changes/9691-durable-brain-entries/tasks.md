@@ -4,14 +4,16 @@
 
 Kind: behavior. Reads: `src/devops_cli/config/settings.py` (`RoadmapBrainConfig`), `tests/roadmap/test_roadmap_limit_classes.py`.
 Changes: `src/devops_cli/config/defaults.py`, `src/devops_cli/config/settings.py`,
-`tests/config/test_roadmap_brain_caps.py`, `tests/roadmap/test_roadmap_limit_classes.py`.
+`tests/config/test_roadmap_brain_caps.py`, `tests/roadmap/test_roadmap_limit_classes.py`,
+`tests/security/test_config_declarations.py`, `docs/CONFIGURATION.md`, `docs/ENV_VARS.md`.
 
-- [ ] 1.1 Add the failing tests in `tests/config/test_roadmap_brain_caps.py`. They assert that each of the 21 settings
+- [x] 1.1 Add the failing tests in `tests/config/test_roadmap_brain_caps.py`. They assert that each of the 21 settings
   `roadmap.brain.*` of the caps and the sizes has the default of the budget in decision 4 of #9643, that a value above
   the default is refused (the ceiling equals the default), and that a lower value loads.
   Verification: `$ uv run pytest -n 2 tests/config/test_roadmap_brain_caps.py`
-- [ ] 1.2 Add the `DEFAULT_ROADMAP_BRAIN_*` constants and the 21 settings fields, give each constant a row in
-  `tests/roadmap/test_roadmap_limit_classes.py`, and remove `CONST_ROADMAP_BRAIN_DECLINED_RETENTION_DAYS`.
+- [x] 1.2 Add the `DEFAULT_ROADMAP_BRAIN_*` constants and the 21 settings fields, give each constant a row in
+  `tests/roadmap/test_roadmap_limit_classes.py`, declare the variables in `tests/security/test_config_declarations.py`,
+  and regenerate `docs/CONFIGURATION.md` and `docs/ENV_VARS.md`.
   Verification: `$ uv run pytest -n 2 tests/config/test_roadmap_brain_caps.py tests/roadmap/test_roadmap_limit_classes.py tests/security/test_config_declarations.py`
 
 ## 2. A watch over several keys, the fake and the contract (behavior)
@@ -66,7 +68,8 @@ Changes: `src/devops_cli/roadmap/brain_store.py`, `src/devops_cli/roadmap/brain_
   Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_store.py tests/roadmap/test_brain_proposals.py tests/roadmap/test_roadmap_brain_daily.py -k "writer or accept or link or expire or canary or merge or caller"`
 - [ ] 4.2 Add `write_entries`, `check_links`, `expire_entries` and `write_canary` to `brain_store.py`. Rewrite
   `brain_proposals.py` around the pending and entries hashes (delete the 45-day `EXPIRE`, `propose_entry`, the
-  `brain-proposal` and `brain-insight` writes and the old id). Rewrite `_delete_stale_keys` and
+  `brain-proposal` and `brain-insight` writes and the old id) and delete
+  `CONST_ROADMAP_BRAIN_DECLINED_RETENTION_DAYS`. Rewrite `_delete_stale_keys` and
   `_merge_insights_by_jaccard` on the validity fields, and call `write_canary` from `run_repair`.
   Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_store.py tests/roadmap/test_brain_proposals.py tests/roadmap/test_roadmap_brain_daily.py && ! git grep -n "getpass\|_hash_write\|propose_entry" -- src/devops_cli/roadmap src/devops_cli/commands/brain.py`
 

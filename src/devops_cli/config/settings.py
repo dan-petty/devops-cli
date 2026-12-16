@@ -143,8 +143,29 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES,
     DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS,
     DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
+    DEFAULT_ROADMAP_BRAIN_DENY_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_DIGEST,
+    DEFAULT_ROADMAP_BRAIN_ENTRIES_BYTES_MAX,
+    DEFAULT_ROADMAP_BRAIN_ENTRIES_OWNER_BYTES_MAX,
+    DEFAULT_ROADMAP_BRAIN_ENTRIES_OWNER_MAX,
+    DEFAULT_ROADMAP_BRAIN_ENTRIES_REPO_BYTES_MAX,
+    DEFAULT_ROADMAP_BRAIN_ENTRIES_REPO_MAX,
+    DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES,
+    DEFAULT_ROADMAP_BRAIN_JOB_PER_DAY,
+    DEFAULT_ROADMAP_BRAIN_JOB_PER_RUN,
+    DEFAULT_ROADMAP_BRAIN_JOBDIGEST_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_MODE,
+    DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_BYTES_MAX,
+    DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_MAX,
+    DEFAULT_ROADMAP_BRAIN_PENDING_JOB_BYTES_MAX,
+    DEFAULT_ROADMAP_BRAIN_PENDING_JOB_MAX,
+    DEFAULT_ROADMAP_BRAIN_PENDING_JOB_SCOPE_BYTES_MAX,
+    DEFAULT_ROADMAP_BRAIN_PENDING_WS_BYTES_MAX,
+    DEFAULT_ROADMAP_BRAIN_PENDING_WS_MAX,
+    DEFAULT_ROADMAP_BRAIN_PENDING_WS_SCOPE_BYTES_MAX,
+    DEFAULT_ROADMAP_BRAIN_TOTAL_BYTES_MAX,
+    DEFAULT_ROADMAP_BRAIN_VARIANT_MAX_BYTES,
+    DEFAULT_ROADMAP_BRAIN_WS_PER_DAY,
     DEFAULT_ROADMAP_DECISIONS,
     DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
     DEFAULT_ROADMAP_DOCS_AUDIT_PROSE_CLAIM_LIMIT,
@@ -2059,6 +2080,12 @@ class AlternativesConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     )
 
 
+def _brain_cap(default: int, description: str) -> Any:
+    """The field of one hard cap of the brain writes (#9691, ADR 0048): the default is the budget,
+    and the ceiling is the default, so a setting lowers the cap and never raises it."""
+    return Field(description=description, default=default, ge=1, le=default)
+
+
 class RoadmapBrainConfig(BaseModel):
     """What the roadmap jobs read of the project brain (ADR 0071 item 1, ADR 0072 item 6)."""
 
@@ -2085,6 +2112,90 @@ class RoadmapBrainConfig(BaseModel):
     url_hosts: Annotated[list[str], Variable()] = Field(
         description="Hostnames that a URL in a brain entry may cite without triggering the `action` mark or job refusal in the brain privacy gate (#9687). Empty by default",
         default_factory=list,
+    )
+    entry_max_bytes: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES,
+        "The most bytes of the body of one brain entry or proposal. A larger body is refused with the rule `schema` (#9691)",
+    )
+    variant_max_bytes: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_VARIANT_MAX_BYTES,
+        "The most bytes of the body of one variant of a job topic. A larger body is refused with the rule `schema` (#9691)",
+    )
+    ws_per_day: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_WS_PER_DAY,
+        "The most brain proposals that one workstation client sends in a day (a moving window of `limits`). A proposal over the cap is refused with the rule `cap:rate` (#9691)",
+    )
+    job_per_day: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_JOB_PER_DAY,
+        "The most brain proposals that the jobs of one repository send in a day. A proposal over the cap is refused with the rule `cap:rate` (#9691)",
+    )
+    job_per_run: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_JOB_PER_RUN,
+        "The most brain proposals that one job run sends. A proposal over the cap is refused with the rule `cap:rate` (#9691)",
+    )
+    pending_ws_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_PENDING_WS_MAX,
+        "The most pending workstation proposals in the hash of one scope (`HLEN`). A proposal over the cap is refused with the rule `cap:pending_count` (#9691)",
+    )
+    pending_job_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_PENDING_JOB_MAX,
+        "The most pending job proposals in the hash of one scope (`HLEN`). A proposal over the cap is refused with the rule `cap:pending_count` (#9691)",
+    )
+    pending_curator_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_MAX,
+        "The most pending curator proposals in the hash of one scope (`HLEN`). A proposal over the cap is refused with the rule `cap:pending_count` (#9691)",
+    )
+    entries_owner_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_ENTRIES_OWNER_MAX,
+        "The most durable entries in the hash of the owner scope (`HLEN`). The writer function gives `refused_cap` for an entry over the cap (#9691)",
+    )
+    entries_repo_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_ENTRIES_REPO_MAX,
+        "The most durable entries in the hash of one repository scope (`HLEN`). The writer function gives `refused_cap` for an entry over the cap (#9691)",
+    )
+    entries_bytes_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_ENTRIES_BYTES_MAX,
+        "The most bytes of all durable entries (`MEMORY USAGE <key> SAMPLES 0`, summed over the scopes of `service.repos` and the owner scope) (#9691)",
+    )
+    entries_owner_bytes_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_ENTRIES_OWNER_BYTES_MAX,
+        "The most bytes of the hash of durable entries of the owner scope (#9691)",
+    )
+    entries_repo_bytes_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_ENTRIES_REPO_BYTES_MAX,
+        "The most bytes of the hash of durable entries of one repository scope (#9691)",
+    )
+    pending_ws_bytes_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_PENDING_WS_BYTES_MAX,
+        "The most bytes of all pending workstation proposals, summed over the scopes (#9691)",
+    )
+    pending_ws_scope_bytes_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_PENDING_WS_SCOPE_BYTES_MAX,
+        "The most bytes of the pending workstation proposals of one scope (#9691)",
+    )
+    pending_job_bytes_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_PENDING_JOB_BYTES_MAX,
+        "The most bytes of all pending job proposals, summed over the scopes (#9691)",
+    )
+    pending_job_scope_bytes_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_PENDING_JOB_SCOPE_BYTES_MAX,
+        "The most bytes of the pending job proposals of one scope (#9691)",
+    )
+    pending_curator_bytes_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_BYTES_MAX,
+        "The most bytes of all pending curator proposals, summed over the scopes (#9691)",
+    )
+    deny_bytes_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_DENY_BYTES_MAX,
+        "The most bytes of all brain deny hashes, summed over the scopes (#9691)",
+    )
+    jobdigest_bytes_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_JOBDIGEST_BYTES_MAX,
+        "The most bytes of all job digests, summed over the repositories (#9691)",
+    )
+    total_bytes_max: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_TOTAL_BYTES_MAX,
+        "The most bytes of all brain hashes that the caps measure. A write that takes the sum over it is refused with the rule `cap:total` (#9691)",
     )
 
 
