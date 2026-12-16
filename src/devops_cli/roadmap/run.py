@@ -2697,7 +2697,7 @@ def service_jobs(
     own snapshot file, which only its worker writes (#4854). The lanes of a repository share one
     parsed snapshot in the process, so a lane parses and writes the listing only when it changed
     (#8211). Only the
-    lane of `intake` reads the open work of the repository for `idle` after its round: each lane
+    lane that holds `intake` reads the open work of the repository for `idle` after its round: each lane
     runs a round for each trigger, so one read gives the state that a read in each lane gave, at
     one request in place of one for each lane (#6012). With a `waker`, a lane wakes the lanes whose
     rows declare an internal key, after the row of the lane checked a P0 or a P1 item (#9817)."""
