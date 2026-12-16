@@ -1,0 +1,67 @@
+# Fixtures of the rule SentenceLength and of the key TokenIgnores of .vale.ini (#10247).
+# Run them at the repository root with `vale test .vale`.
+#
+# A case with a `rule` key runs that rule alone. A case with no `rule` key is a project case: Vale
+# lints it with .vale.ini, so it reads TokenIgnores.
+
+# A hyphenated compound counts as one word.
+- name: a hyphenated compound counts as one word
+  about: The sentence of docs/VISION.md line 11. It has 25 words, and the old token counted 28.
+  rule: SentenceLength.yml
+  input: |
+    Offload token-intensive sub-agent tasks (code exploration, AST symbol mapping) to local open-weight models ("Big decides, small types, big checks") toward an unmeasured token savings target.
+  absent: STE.SentenceLength
+
+- name: a sentence of 26 words with hyphenated compounds gives an alert for 26 words
+  about: The control of the case above. The count is exact, so the alert keeps its place.
+  rule: SentenceLength.yml
+  input: |
+    Read the well-known state of the open-source tool, write the result to the shared report file, and stop the long-running job before the next run starts.
+  want: |
+    1:1:STE.SentenceLength:Use at most 25 words in a sentence (26 words).
+
+# A bold run-in heading is no part of the sentence that follows it.
+- name: the run-in heading of docs/VISION.md line 17 is no part of its sentence
+  about: The heading and the sentence have 26 words. The sentence has 15 words and 2 code spans.
+  input: |
+    **Pre-1.0 Alpha Velocity & Post-1.0 SemVer Change Management**: Until at least release `1.0.0`, `devops-cli` is active alpha software with no intention of maintaining backwards compatibility.
+  absent: STE.SentenceLength
+
+- name: a run-in heading at the start of a paragraph is no part of the sentence
+  about: The heading has 12 words and the sentence has 15 words, so they join to 27 words.
+  input: |
+    **Alpha velocity and semantic version change management policy for every single release**: The agent runs each check on the page before it opens the draft pull request.
+  absent: STE.SentenceLength
+
+- name: a run-in heading in a list item is no part of the sentence
+  input: |
+    - **Alpha velocity and semantic version change management policy for every single release**: The agent runs each check on the page before it opens the draft pull request.
+    - **Second item**: The agent stops.
+  absent: STE.SentenceLength
+
+- name: a run-in heading in a numbered item is no part of the sentence
+  input: |
+    1. **Alpha velocity and semantic version change management policy for every single release**: The agent runs each check on the page before it opens the draft pull request.
+  absent: STE.SentenceLength
+
+- name: a run-in heading in a quotation is no part of the sentence
+  input: |
+    > **Alpha velocity and semantic version change management policy for every single release**: The agent runs each check on the page before it opens the draft pull request.
+  absent: STE.SentenceLength
+
+- name: a run-in heading with the colon inside the bold run is no part of the sentence
+  input: |
+    **Alpha velocity and semantic version change management policy for every single release:** The agent runs each check on the page before it opens the draft pull request.
+  absent: STE.SentenceLength
+
+- name: a sentence of 26 words after a run-in heading gives an alert for 26 words
+  about: The control of the cases above. The sentence keeps its own words, and the heading adds none.
+  input: |
+    **Alpha velocity and semantic version change management policy for every single release**: The agent runs each check on the page before it opens the pull request, and it reports each failure to the person who owns the page.
+  contains: (26 words)
+
+- name: a bold phrase with a colon inside a sentence counts
+  about: The anchor of the pattern. The bold phrase is no run-in heading, so its words count.
+  input: |
+    Run **the full check suite**: the agent reads each page of the tree, runs each check on it, and writes each failure to the shared report.
+  contains: (26 words)

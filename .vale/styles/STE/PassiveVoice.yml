@@ -4,3 +4,9 @@ level: suggestion
 ignorecase: true
 tokens:
   - '\b(?:am|is|are|was|were|be|been|being)\s+(?:\w+ed|done|made|given|taken|shown|found|known|seen|written|built|kept|sent|held)\b'
+# The Item states of CONTEXT.md that end in `ed`. The match is case-sensitive: the same words in
+# lower case stay passive verbs.
+exceptions:
+  - Staged
+  - Planned
+  - Blocked

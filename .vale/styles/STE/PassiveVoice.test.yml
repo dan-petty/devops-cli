@@ -1,0 +1,30 @@
+# Fixtures of the rule PassiveVoice (#10247). Run them at the repository root with `vale test .vale`.
+# A case with a `rule` key runs that rule alone.
+
+# An Item state name is no passive verb. CONTEXT.md defines Staged, Planned and Blocked.
+- name: Staged and Planned are Item states
+  about: The sentence of docs/ROADMAP_WORKFLOW.md line 308.
+  rule: PassiveVoice.yml
+  input: |
+    The Item must be Staged or Planned, and nobody may hold its claim.
+  absent: STE.PassiveVoice
+
+- name: Blocked is an Item state
+  rule: PassiveVoice.yml
+  input: |
+    The Item is Blocked until the stop clears.
+  absent: STE.PassiveVoice
+
+# The same words in lower case, and any other passive verb, keep their alert.
+- name: a passive verb in lower case gives an alert
+  about: The control of the cases above. The exceptions list is case-sensitive.
+  rule: PassiveVoice.yml
+  input: |
+    The branch must be staged by the agent.
+  contains: STE.PassiveVoice
+
+- name: another passive verb gives an alert
+  rule: PassiveVoice.yml
+  input: |
+    The report was written by the agent.
+  contains: STE.PassiveVoice
