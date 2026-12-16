@@ -29,6 +29,7 @@ None.
 
 - `src/devops_cli/roadmap/stores/store.py`: add the record key.
 - `src/devops_cli/roadmap/refine/refine.py`: write and clear the key in the failure marks.
+- `src/devops_cli/roadmap/repair.py`: add the key to `_REFINE_BLOCK`, so repair clears it.
 - `docs/roadmap/refine.md`: document the key and its values.
 - Tests under `tests/roadmap/refine/`: job failure records, result lines, failed model call records and the form check after a timeout.
 - No API, dependency, manifest or configuration change.
@@ -37,7 +38,7 @@ None.
 
 Confirmed against the repository at `ce1565227d6b33e909d2827dff51c3484377a8f2`:
 
-- `RefineRecordKey` in `src/devops_cli/roadmap/stores/store.py:180` holds `FAILED_CLASS = "refine.failed_class"` at `store.py:210` and no `FAILURE_CLASS`.
+- `RefineRecordKey` in `src/devops_cli/roadmap/stores/store.py:157` holds `FAILED_CLASS = "refine.failed_class"` at `store.py:210` and no `FAILURE_CLASS`.
 - `_failure_marks` in `src/devops_cli/roadmap/refine/refine.py:7048` clears `refine.failed_at`, `refine.failed_step` and `refine.failed_class` through `_clear_failed_marks` at `refine.py:6980`, and its failure branch at `refine.py:7092` writes `refine.tries`, `refine.failed_check`, `refine.failure` and `refine.rules` only.
 - `_failed_check_line` at `refine.py:7507` computes `form_check` or `None` for the result line only. `log_job_result` writes `class=` at `src/devops_cli/roadmap/job_result.py:599` with `none` when the class is `None`.
 - The premise holds: a failed job after a working model call has a class on its result line and no class in its job record.
