@@ -23,7 +23,7 @@ The premise was confirmed against command output on 2026-12-16, at `origin/main`
 - `uv run devops brain status --help` fails with `No such command 'status'`. #9694, #9696 and #9697 are open, so the documents name that command in plain text. `devops docs check` resolves each `devops` code span against the live command tree and reports `unknown command 'status' under 'devops brain'` (probe of `collect_markdown_argv_references`).
 - `echo '<harmless text>' | uv run devops brain gate --stdin --origin workstation --json` prints `"public_allowed": false`. `load_private_rules` in `src/devops_cli/roadmap/brain_gate.py` returns `public_allowed` false while `roadmap.brain.private_rules_path` names no file. This workstation has no such file.
 
-The backlog run (Part A of the issue) is not built here. Its filter is not complete: the gate refuses public promotion on this workstation, and no gate rule finds personal profile data in a note. The issue says that such a note stays local, and only a reader can decide that. So no note text reaches a GitHub issue, a comment, a pull request or a file of this change. The run stays with an agent whose gate passes, in the `Pending an agent:` bullet of `tasks.md`.
+The backlog run (Part A of the issue) is not built here. Its filter is not complete: the gate refuses public promotion on this workstation, and no gate rule finds personal profile data in a note. The issue says that such a note stays local, and only a reader can decide that. So no note text reaches a GitHub issue, a comment, a pull request or a file of this change. The run moved to issue #10270 and stays with an agent whose gate passes. This change keeps no bullet for it.
 
 ## Existing Tool Considered
 
