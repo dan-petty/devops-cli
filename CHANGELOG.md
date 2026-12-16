@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.372.4](https://github.com/dan-petty/devops-cli/compare/v0.372.3...v0.372.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* **roadmap:** record Kilo spend, try later search hits, expire Jobs ([#10344](https://github.com/dan-petty/devops-cli/issues/10344)) ([a050c4c](https://github.com/dan-petty/devops-cli/commit/a050c4cfe06a06c2592f1bbef3c982142b1eb1fc)), closes [#10254](https://github.com/dan-petty/devops-cli/issues/10254) [#10289](https://github.com/dan-petty/devops-cli/issues/10289)
+
 ## [0.372.3](https://github.com/dan-petty/devops-cli/compare/v0.372.2...v0.372.3) (2026-12-16)
 
 
