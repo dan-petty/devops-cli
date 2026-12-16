@@ -69,24 +69,24 @@ Kind: behavior. Reads: `src/devops_cli/tf/converge.py`, `src/devops_cli/commands
 `docs/commands/tf.md`, `tests/tf/test_converge.py`. Changes: `src/devops_cli/tf/converge.py`,
 `src/devops_cli/commands/tf.py`, `docs/commands/tf.md`, `tests/tf/test_converge.py`.
 
-- [ ] 4.1 Add the failing test `test_ruleset_snapshot_names_the_step_in_the_help` to
+- [x] 4.1 Add the failing test `test_ruleset_snapshot_names_the_step_in_the_help` to
   `tests/tf/test_converge.py`. It invokes `devops tf converge --help` via `CliRunner` and checks
   `converge_mod.__doc__` so both name the ruleset snapshot step.
   Verification: `$ uv run pytest -n 4 tests/tf/test_converge.py -k ruleset_snapshot_names_the_step_in_the_help`
-- [ ] 4.2 Add the snapshot step to the module docstring of `src/devops_cli/tf/converge.py` and to
+- [x] 4.2 Add the snapshot step to the module docstring of `src/devops_cli/tf/converge.py` and to
   the docstring of `tf_converge` in `src/devops_cli/commands/tf.py`.
   Verification: `$ uv run pytest -n 4 tests/tf/test_converge.py -k ruleset_snapshot_names_the_step_in_the_help`
-- [ ] 4.3 Run `uv run devops docs generate` and keep the regenerated `docs/commands/tf.md`, which
+- [x] 4.3 Run `uv run devops docs generate` and keep the regenerated `docs/commands/tf.md`, which
   holds the new sentence of the help.
   Verification: `$ uv run devops docs generate && uv run devops docs check`
 
 ## 5. Repository checks (verification)
 
-- [ ] 5.1 Run the test file of the command.
+- [x] 5.1 Run the test file of the command.
   Verification: `$ uv run pytest -n 4 tests/tf/test_converge.py`
-- [ ] 5.2 Run the strict OpenSpec validation of the change.
+- [x] 5.2 Run the strict OpenSpec validation of the change.
   Verification: `$ uv run devops openspec validate 9822-report-ruleset-fields-that-converge-changes --strict`
-- [ ] 5.3 Run the lint target of the repository.
+- [x] 5.3 Run the lint target of the repository.
   Verification: `$ make lint`
 
 ## Workflow follow-up

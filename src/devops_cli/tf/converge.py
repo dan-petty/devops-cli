@@ -16,8 +16,14 @@ to run twice:
 3. `tofu init`, `tofu plan -out` of a plan file that this run makes, and a check of the counts of
    the plan: 0 to destroy, 0 replaces, and `create`/`update` changes only for resource types in
    `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES`.
-4. `tofu apply` of that saved plan, only after the check passed, and a drift check that must find
-   no difference.
+4. The ruleset snapshot: before the apply, a GET of each `github_repository_ruleset` that the plan
+   updates, saved in the backup folder. After the apply, a GET of each again, and a stop when a field
+   changed that the plan did not change (#9822). The provider cannot hold each field of a ruleset
+   (integrations/terraform-provider-github#3768), so neither the plan nor the drift check shows
+   such a change. The check runs after the apply and cannot prevent the change: the backup file
+   holds the old value.
+5. `tofu apply` of that saved plan, only after the check passed and the snapshot was saved, and a
+   drift check that must find no difference. The ruleset check runs before the drift check.
 
 The REST calls of the move go through the GitHub session of the process, inside this module only.
 The guard of `devops gh api` for an agent stays as it is, and `devops tf apply` keeps its refusal.

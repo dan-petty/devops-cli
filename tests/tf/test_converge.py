@@ -15,6 +15,7 @@ import httpx2
 import pytest
 from typer.testing import CliRunner
 
+import devops_cli.tf.converge as converge_mod
 from devops_cli.commands.tf import app
 from devops_cli.config import constants
 from devops_cli.config.constants import CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES
@@ -2092,3 +2093,12 @@ def test_ruleset_snapshot_is_listed_in_the_dry_run(
         ]
         assert all("update" in request.condition for _, request in found)
     assert github_api.sent == []
+
+
+def test_ruleset_snapshot_names_the_step_in_the_help() -> None:
+    result = runner.invoke(app, ["converge", "--help"])
+
+    help_text = " ".join(result.output.replace("│", " ").split())
+    assert result.exit_code == 0, result.output
+    assert "ruleset snapshot" in help_text
+    assert "ruleset snapshot" in (converge_mod.__doc__ or "")
