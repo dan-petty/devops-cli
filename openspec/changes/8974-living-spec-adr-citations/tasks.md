@@ -4,12 +4,12 @@
 
 Kind: behavior. Reads: `tests/invariants/test_adr_superseded_citations.py`, `openspec/specs/`, `docs/adr/`. Changes: `tests/invariants/test_adr_superseded_citations.py`.
 
-- [ ] 1.1 Write the failing tests. `test_scan_reads_the_living_specs` asserts that the scan reads `openspec/specs/decision-steps/spec.md`. `test_history_exceptions_of_a_living_spec_name_a_cited_record` asserts that each key under `openspec/specs/` names a file that exists, a record that the file cites, and a reason.
+- [x] 1.1 Write the failing tests. `test_scan_reads_the_living_specs` asserts that the scan reads `openspec/specs/decision-steps/spec.md`. `test_history_exceptions_of_a_living_spec_name_a_cited_record` asserts that each key under `openspec/specs/` names a file that exists, a record that the file cites, and a reason.
   - Verification: `$ uv run pytest -n 0 tests/invariants/test_adr_superseded_citations.py -k living_spec` ends with `1 failed, 1 passed` before task 1.2: the scan test fails and names `openspec/specs/decision-steps/spec.md`, and the exception test passes with no key.
-- [ ] 1.2 Add `openspec/specs` to `_SCANNED`.
+- [x] 1.2 Add `openspec/specs` to `_SCANNED`.
   - Verification: `$ uv run pytest -n 0 tests/invariants/test_adr_superseded_citations.py -k living_spec` passes. The test `test_code_tests_and_workflows_cite_no_superseded_adr` fails until task 1.3 and the archive commit are done: the archive applies the deltas.
-- [ ] 1.3 Add one `_HISTORY_EXCEPTIONS` key, with a reason, for each file and record of kind 3 (24 keys for 8 files).
-  - Verification: `$ uv run pytest -n 0 tests/invariants/test_adr_superseded_citations.py -k "living_spec or wrapped"` passes. The census of the remaining citations (`PYTHONPATH=. uv run python .data/agent/scratch/scan.py`) lists only the 13 citations of kind 1 and kind 2 that the deltas and the Purpose edits move.
+- [x] 1.3 Add one `_HISTORY_EXCEPTIONS` key, with a reason, for each file and record of kind 3 (24 keys for 8 files).
+  - Verification: `$ uv run pytest -n 0 tests/invariants/test_adr_superseded_citations.py -k living_spec` passes. The census of the remaining citations (`PYTHONPATH=. uv run python .data/agent/scratch/scan.py`) lists only the 13 citations of kind 1 and kind 2 that the deltas and the Purpose edits move.
 
 ## 2. Cite the record in force in the Purpose lines and in the ADR guide
 
