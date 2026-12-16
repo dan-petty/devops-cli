@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.370.6](https://github.com/dan-petty/devops-cli/compare/v0.370.5...v0.370.6) (2026-12-16)
+
+
+### Bug Fixes
+
+* **monitoring:** clear a failed repos-drift Job after one hour ([#10232](https://github.com/dan-petty/devops-cli/issues/10232)) ([1437d48](https://github.com/dan-petty/devops-cli/commit/1437d4828a90c6cb8cfc4c7d63ad150f9cb94eca))
+
 ## [0.370.5](https://github.com/dan-petty/devops-cli/compare/v0.370.4...v0.370.5) (2026-12-15)
 
 
