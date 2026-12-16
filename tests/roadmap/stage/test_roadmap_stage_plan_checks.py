@@ -1,22 +1,25 @@
-"""The checks of the text of a plan of the stage Job (#10317, #10318, #10321).
+"""The checks of the text of a plan of the stage Job (#10317, #10318, #10319, #10321).
 
 `publish` returns an item whose plan finds the premise false, with no pull request. It refuses a
 plan that builds on closed or unmerged work, a plan that parses the output of an outside tool with
-no sample of its own, and a plan of an alert issue that names no cause. `prepare` gives the agent
-the merged changes that name the alert of the issue. The fixtures are the lines of the closed plan
-pull requests #10228, #10288, #10290, #10293 and #10298, and the plan lines that a review found
-refused in error.
+no sample of its own, and a plan of an alert issue that names no cause. `prepare` reads the firing
+state of the alert from Alertmanager and the merged changes that name it: the stage input holds
+both, and a quiet alert with a merged fix closes the issue. The fixtures are the lines of the
+closed plan pull requests #10228, #10288, #10290, #10293 and #10298, the plan lines that a review
+found refused in error, and the alert issues #10283, #10274 and #10056.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import httpx2
 import pytest
 
 from devops_cli.config.constants import CONST_ROADMAP_PHASE_INPUT_FILE
@@ -30,7 +33,13 @@ from devops_cli.roadmap.stage.stage_job_phases import (
     publish_stage_job,
     stage_task,
 )
-from devops_cli.roadmap.stores.store import RefineRecordKey, StageRecordKey
+from devops_cli.roadmap.stores.store import (
+    CloseReason,
+    GitHubState,
+    ItemField,
+    RefineRecordKey,
+    StageRecordKey,
+)
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_stage import (
@@ -58,6 +67,7 @@ BRANCH = "fix/1-the-job-drops-a-comment"
 PULLS = f"/repos/{STAGE_REPO}/pulls"
 ISSUES = f"/repos/{STAGE_REPO}/issues"
 BODY = "The job drops the last comment of a thread."
+ALERT_NAME = "GitHubSettingsDriftFailed"
 ALERT_BODY = (
     "### Incident Trigger (warning_alert)\n\n"
     "Warning alert `GitHubSettingsDriftFailed` active for 23 min (>= 15 min).\n\n"
@@ -65,6 +75,24 @@ ALERT_BODY = (
     "<!-- devops-incident-class -->\n"
     "<!-- devops-incident-class: warning:GitHubSettingsDriftFailed:ns=argo-workflows -->"
 )
+# The incident issue #10274, whose alert `KubePodPhaseFailed` the plan of #10291 would silence.
+ALERT_BODY_10274 = (
+    "### Incident Trigger (critical_alert)\n\n"
+    "Critical alert `KubePodPhaseFailed` active for 22 min.\n\n"
+    "Labels: {'alertname': 'KubePodPhaseFailed', 'severity': 'critical', 'namespace': 'devops'}\n\n"
+    "<!-- devops-incident-class -->\n"
+    "<!-- devops-incident-class: critical:KubePodPhaseFailed:ns=devops -->"
+)
+# The incident issue #10056, whose alert `RoadmapServiceRoundsTicket3d` #10066 had replaced.
+ALERT_BODY_10056 = (
+    "### Incident Trigger (warning_alert)\n\n"
+    "Warning alert `RoadmapServiceRoundsTicket3d` active for 18 min (>= 15 min).\n\n"
+    "Labels: {'alertname': 'RoadmapServiceRoundsTicket3d', 'severity': 'warning'}\n\n"
+    "<!-- devops-incident-class -->\n"
+    "<!-- devops-incident-class: warning:RoadmapServiceRoundsTicket3d:ns=devops -->"
+)
+_AM_URL = "http://alertmanager.example.com:9093"
+DRIFT_FIX = "fix(monitoring): exit 0 on drift (#10240)"
 # The Feasibility section of the plan of #10056 (pull request #10228).
 FEASIBILITY_10056 = (
     "## Feasibility\n\n"
@@ -148,6 +176,66 @@ def _route_item(
 def _reads(api: GitHubApiFake, number: int) -> int:
     path = f"/repos/{STAGE_REPO}/issues/{number}"
     return sum(1 for r in api.sent if r.method == "GET" and r.url.path == path)
+
+
+def _alertmanager(
+    config: Callable[..., Path],
+    github_api: GitHubApiFake,
+    *,
+    firing: bool,
+    suppressed: str | None = None,
+) -> None:
+    """Set `roadmap.incident.alertmanager_url` and serve an Alertmanager whose alert of
+    `ALERT_NAME` fires, or that holds no alert. With `suppressed` (`silenced` or `inhibited`), the
+    alert is in that state, so a query that sets that filter to false does not list it. The
+    always-firing `Watchdog` alert is in each answer."""
+    config(roadmap={"incident": {"alertmanager_url": _AM_URL}})
+
+    def serve(request: httpx2.Request) -> httpx2.Response | None:
+        if not str(request.url).startswith(f"{_AM_URL}/api/v2/"):
+            return None
+        if request.url.path != "/api/v2/alerts":
+            return httpx2.Response(200, json=[])
+        hidden = suppressed is not None and request.url.params.get(suppressed) == "false"
+        names = ["Watchdog", ALERT_NAME] if firing and not hidden else ["Watchdog"]
+        alerts = [{"labels": {"alertname": name}} for name in names]
+        return httpx2.Response(200, json=alerts)
+
+    github_api.serve(serve)
+
+
+def _answer_alertmanager(
+    config: Callable[..., Path], github_api: GitHubApiFake, reply: str
+) -> None:
+    """Set `roadmap.incident.alertmanager_url` and answer each request with status 200 and
+    `reply`."""
+    config(roadmap={"incident": {"alertmanager_url": _AM_URL}})
+
+    def serve(request: httpx2.Request) -> httpx2.Response | None:
+        if not str(request.url).startswith(_AM_URL):
+            return None
+        return httpx2.Response(200, text=reply)
+
+    github_api.serve(serve)
+
+
+def _refuse_alertmanager(config: Callable[..., Path], github_api: GitHubApiFake) -> None:
+    """Set `roadmap.incident.alertmanager_url` and refuse each connection to it."""
+    config(roadmap={"incident": {"alertmanager_url": _AM_URL}})
+
+    def refuse(request: httpx2.Request) -> httpx2.Response | None:
+        if not str(request.url).startswith(_AM_URL):
+            return None
+        raise httpx2.ConnectError("Connection refused", request=request)
+
+    github_api.serve(refuse)
+
+
+def _drift_fix(repo: StageRepo, subject: str = DRIFT_FIX, *, names: str = ALERT_NAME) -> None:
+    """Commit on the default branch of `repo` a merged change whose message holds `names`."""
+    repo.git("commit", "-q", "--allow-empty", "-m", f"{subject}\n\n{names} fired.")
+    repo.git("commit", "-q", "--allow-empty", "-m", "fix(ci): an unrelated change (#10241)")
+    repo.git("push", "-q", "origin", "main")
 
 
 def _with(extra: dict[str, str]) -> Callable[[datetime], dict[str, str]]:
@@ -619,16 +707,24 @@ def test_a_plan_with_a_sample_or_no_outside_output_is_pushed(
     ],
     ids=["no-cause", "unknown", "bold-unknown", "bold-n-a", "list-none", "code", "not-known"],
 )
+@pytest.mark.parametrize(
+    "body",
+    [ALERT_BODY, ALERT_BODY_10274, ALERT_BODY_10056],
+    ids=["10283", "10274", "10056"],
+)
 def test_a_plan_of_an_alert_issue_that_names_no_cause_is_a_plan_defect(
     store: InMemoryRoadmapStore,
     gate_repo: StageRepo,
     github_api: GitHubApiFake,
     tmp_path: Path,
+    config: Callable[..., Path],
     plan: str,
+    body: str,
 ) -> None:
     _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=True)
 
-    run, number = _publish(store, gate_repo, tmp_path, {"proposal.md": plan}, body=ALERT_BODY)
+    run, number = _publish(store, gate_repo, tmp_path, {"proposal.md": plan}, body=body)
 
     assert "Cause:" in _refusal(store, run, gate_repo, number)
 
@@ -638,8 +734,10 @@ def test_a_plan_of_an_alert_issue_that_names_its_cause_is_pushed(
     gate_repo: StageRepo,
     github_api: GitHubApiFake,
     tmp_path: Path,
+    config: Callable[..., Path],
 ) -> None:
     _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=True)
     plan = f"{PLAN_10283}\n**Cause:** the repository setting `enabled` drifted from the stack.\n"
 
     run, _ = _publish(store, gate_repo, tmp_path, {"proposal.md": plan}, body=ALERT_BODY)
@@ -652,8 +750,10 @@ def test_a_cause_that_starts_with_the_word_unknown_is_a_cause(
     gate_repo: StageRepo,
     github_api: GitHubApiFake,
     tmp_path: Path,
+    config: Callable[..., Path],
 ) -> None:
     _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=True)
     plan = f"{PLAN_10283}\n**Cause:** unknown field `drift` fails the parse of the manifest.\n"
 
     run, _ = _publish(store, gate_repo, tmp_path, {"proposal.md": plan}, body=ALERT_BODY)
@@ -671,25 +771,223 @@ def test_the_task_of_an_alert_issue_holds_the_merged_changes_that_name_the_alert
     gate_repo: StageRepo,
     github_api: GitHubApiFake,
     tmp_path: Path,
+    config: Callable[..., Path],
 ) -> None:
-    gate_repo.git(
-        "commit",
-        "-q",
-        "--allow-empty",
-        "-m",
-        "fix(monitoring): exit 0 on drift (#10240)\n\nGitHubSettingsDriftFailed fired on drift.",
-    )
-    gate_repo.git("commit", "-q", "--allow-empty", "-m", "fix(ci): an unrelated change (#10241)")
-    gate_repo.git("push", "-q", "origin", "main")
+    _drift_fix(gate_repo)
     _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=True)
 
     folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
 
     task = stage_task(_inputs(folders), Path("/run/roadmap/work/github"), ())
     assert "GitHubSettingsDriftFailed` since 2026-01-01" in task
-    assert "fix(monitoring): exit 0 on drift (#10240)" in task
+    assert DRIFT_FIX in task
     assert "(#10241)" not in task
-    assert "no live alert" in task
+    assert "reported the alert as firing" in task
+
+
+def test_the_stage_input_of_a_firing_alert_holds_true_and_the_merged_changes(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _drift_fix(gate_repo)
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=True)
+
+    folders, _ = prepare_run(store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY)
+
+    alert = _inputs(folders).alert
+    assert alert is not None
+    assert (alert.name, alert.firing) == (ALERT_NAME, True)
+    assert len(alert.changes) == 1
+    assert alert.changes[0].endswith(DRIFT_FIX)
+
+
+def test_the_stage_input_of_a_quiet_alert_with_no_merged_fix_holds_false_and_starts_the_agent(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=False)
+
+    folders, number = prepare_run(
+        store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY
+    )
+
+    alert = _inputs(folders).alert
+    assert alert is not None
+    assert (alert.name, alert.firing, alert.changes) == (ALERT_NAME, False, ())
+    item = store.item(number)
+    assert item is not None
+    assert item.state is GitHubState.OPEN
+
+
+@pytest.mark.parametrize("suppressed", ["silenced", "inhibited"])
+def test_a_suppressed_alert_fires_and_closes_no_issue(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+    suppressed: str,
+) -> None:
+    _drift_fix(gate_repo)
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=True, suppressed=suppressed)
+
+    folders, number = prepare_run(
+        store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY
+    )
+
+    alert = _inputs(folders).alert
+    assert alert is not None
+    assert alert.firing is True
+    item = store.item(number)
+    assert item is not None
+    assert item.state is GitHubState.OPEN
+
+
+@pytest.mark.parametrize(
+    ("subject", "names"),
+    [
+        ("docs(spec): plan #10283 warning alert drift", ALERT_NAME),
+        (DRIFT_FIX, f"{ALERT_NAME}V2"),
+    ],
+    ids=["not-a-fix", "another-alert"],
+)
+def test_a_quiet_alert_with_no_merged_fix_of_its_own_stays_open(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+    subject: str,
+    names: str,
+) -> None:
+    _drift_fix(gate_repo, subject, names=names)
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=False)
+
+    folders, number = prepare_run(
+        store, gate_repo, tmp_path, now=datetime.now(UTC), body=ALERT_BODY
+    )
+
+    task = stage_task(_inputs(folders), Path("/run/roadmap/work/github"), ())
+    assert "reported the alert as not firing" in task
+    item = store.item(number)
+    assert item is not None
+    assert item.state is GitHubState.OPEN
+
+
+@pytest.mark.parametrize("case", ["reopened", "quoted-body"])
+def test_a_quiet_alert_closes_no_issue_that_a_person_reopened_or_that_quotes_an_incident(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+    case: str,
+) -> None:
+    _drift_fix(gate_repo)
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=False)
+    body = (
+        ALERT_BODY if case == "reopened" else f"The incident job writes this body:\n\n{ALERT_BODY}"
+    )
+    number = seed_stageable(store, body=body)
+    if case == "reopened":
+        store.close_by_hand(number, CloseReason.COMPLETED)
+        store.reopen_issue(number)
+        reopened = store.item(number)
+        assert reopened is not None
+        store.set_field(reopened, ItemField.STATUS, "Ready")
+    folders = RunFolders(tmp_path / "run").make()
+
+    run = prepare_stage_job(
+        store, folders, repo=STAGE_REPO, item=number, source=gate_repo.clone, now=datetime.now(UTC)
+    )
+
+    assert run is None
+    item = store.item(number)
+    assert item is not None
+    assert item.state is GitHubState.OPEN
+
+
+def test_a_quiet_alert_with_a_merged_fix_closes_the_issue_and_plans_nothing(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+) -> None:
+    _drift_fix(gate_repo)
+    _route_item(github_api, 1, state="open", reason=None)
+    _alertmanager(config, github_api, firing=False)
+    folders = RunFolders(tmp_path / "run").make()
+    number = seed_stageable(store, body=ALERT_BODY)
+
+    run = prepare_stage_job(
+        store, folders, repo=STAGE_REPO, item=number, source=gate_repo.clone, now=datetime.now(UTC)
+    )
+
+    item = store.item(number)
+    comment = "\n".join(entry.body for entry in store.comments_on(number))
+    assert run is not None
+    assert run.exit_code is StageJobExit.RESULT
+    assert item is not None
+    assert (item.state, item.state_reason) == (
+        GitHubState.CLOSED,
+        CloseReason.COMPLETED.value,
+    )
+    assert ALERT_NAME in comment
+    assert DRIFT_FIX in comment
+    assert (folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).exists() is False
+    assert (_branches(gate_repo), _opened_pulls(github_api)) == (["main"], 0)
+
+
+@pytest.mark.parametrize("reason", ["refused", "unset-url", "not-json", "no-watchdog"])
+def test_an_alertmanager_read_that_fails_ends_the_item_as_ci_infra_with_no_agent(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
+    caplog: pytest.LogCaptureFixture,
+    reason: str,
+) -> None:
+    _route_item(github_api, 1, state="open", reason=None)
+    if reason == "unset-url":
+        config(roadmap={"incident": {"alertmanager_url": None}})
+    elif reason == "refused":
+        _refuse_alertmanager(config, github_api)
+    else:
+        reply = "<html>sign in</html>" if reason == "not-json" else "[]"
+        _answer_alertmanager(config, github_api, reply)
+    folders = RunFolders(tmp_path / "run").make()
+    number = seed_stageable(store, body=ALERT_BODY)
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        run = prepare_stage_job(
+            store,
+            folders,
+            repo=STAGE_REPO,
+            item=number,
+            source=gate_repo.clone,
+            now=datetime.now(UTC),
+        )
+
+    assert run is not None
+    assert run.exit_code is StageJobExit.EVICTED
+    assert f"class={FailureClass.CI_INFRA.value} " in caplog.text
+    assert json.loads((folders.state / "state.json").read_text(encoding="utf-8"))["ended"] is True
+    assert (folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).exists() is False
+    assert (_branches(gate_repo), _opened_pulls(github_api)) == (["main"], 0)
 
 
 def test_the_task_of_another_issue_holds_no_alert(
@@ -702,9 +1000,14 @@ def test_the_task_of_another_issue_holds_no_alert(
 
 
 def test_a_failed_read_of_the_filing_time_of_an_alert_issue_fails_the_item_as_ci_infra(
-    store: InMemoryRoadmapStore, gate_repo: StageRepo, github_api: GitHubApiFake, tmp_path: Path
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Callable[..., Path],
 ) -> None:
     _route_item(github_api, 1, status=403)
+    _alertmanager(config, github_api, firing=True)
     folders = RunFolders(tmp_path / "run").make()
     number = seed_stageable(store, body=ALERT_BODY)
 

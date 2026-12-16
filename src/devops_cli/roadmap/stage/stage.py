@@ -179,6 +179,7 @@ from devops_cli.roadmap.stores.comment_registry import classify_comment_job
 from devops_cli.roadmap.stores.store import (
     STAGE_PLAN_KEYS,
     STAGE_REMOVAL_KEYS,
+    CloseReason,
     CommentJob,
     CommentKind,
     CommentTarget,
@@ -791,6 +792,17 @@ class FalsePremise:
 
 
 @dataclass(frozen=True)
+class QuietAlert:
+    """An alert issue whose alert is not firing and that a merged fix names (#10319). The job
+    closes it as completed with a comment, and plans no change for it. `changes` are the merged
+    fixes since the issue was filed that name the alert."""
+
+    target: StageTarget
+    alert: str
+    changes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class StageAttempt:
     """The counts of one item that a round tried (#4845): the plan calls that the attempt made to
     the model, the input and output tokens of the runs, and the seconds of the plan. An attempt
@@ -946,6 +958,7 @@ class StagePlan:
     unmatched: tuple[LeftOut, ...] = ()
     blocked: tuple[Blocked, ...] = ()
     premise: tuple[FalsePremise, ...] = ()
+    closed: tuple[QuietAlert, ...] = ()
     rejections: tuple[Rejection, ...] = ()
     missing: tuple[str, ...] = ()
     attempts: tuple[StageAttempt, ...] = ()
@@ -1479,6 +1492,7 @@ class StageApplied:
     returned: tuple[int, ...] = ()
     rejected: tuple[int, ...] = ()
     pulls: tuple[tuple[int, int], ...] = ()
+    closed: tuple[int, ...] = ()
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -1798,6 +1812,23 @@ def _return_premise(store: RoadmapStore, premise: FalsePremise, *, repo: str = "
     )
 
 
+def _close_quiet_alert(store: RoadmapStore, quiet: QuietAlert) -> None:
+    """Close the alert issue `quiet` as completed, with the merged fixes that name the alert
+    since the issue was filed (#10319). The job plans no change for it."""
+    texts = MESSAGES.roadmap
+    changes = "\n".join(f"- {safe_text(mask_secrets(change))}" for change in quiet.changes)
+    comment = f"{CONST_ROADMAP_STAGE_COMMENT_MARKER}\n\n" + texts.stage_closed_quiet_alert.format(
+        alert=quiet.alert, changes=changes
+    )
+    store.close(quiet.target.item.number, CloseReason.COMPLETED, comment=comment)
+    logger.info(
+        texts.stage_closed_quiet_alert_log,
+        quiet.target.item.number,
+        quiet.alert,
+        len(quiet.changes),
+    )
+
+
 def _record_failures(
     store: RoadmapStore,
     failures: Sequence[StageFailure],
@@ -1950,17 +1981,19 @@ class StageWriter:
         self._returned: list[int] = []
         self._staged: list[int] = []
         self._failed: list[StageFailure] = []
+        self._closed: list[int] = []
         self._pulls: dict[int, int] = {}
 
     def applied(self) -> StageApplied:
         """What the round wrote so far."""
         return StageApplied(
-            tuple(self._staged),
-            tuple(self._failed),
-            tuple(self._removed),
-            tuple(self._returned),
-            tuple(self._rejected),
-            tuple(sorted(self._pulls.items())),
+            staged=tuple(self._staged),
+            failed=tuple(self._failed),
+            removed=tuple(self._removed),
+            returned=tuple(self._returned),
+            rejected=tuple(self._rejected),
+            pulls=tuple(sorted(self._pulls.items())),
+            closed=tuple(self._closed),
         )
 
     def begin(self, plan: StagePlan, selected: Collection[int]) -> None:
@@ -2038,11 +2071,12 @@ class StageWriter:
     def settle(
         self,
         target: StageTarget,
-        result: StagedChange | Blocked | FalsePremise | StageFailure,
+        result: StagedChange | Blocked | FalsePremise | QuietAlert | StageFailure,
     ) -> None:
         """Write the result of one selected item: its rejection, if a person rejected its plan,
         then the branch and the draft pull request of a change, the return
-        for open blockers, the return for a false premise, or the record of a failure."""
+        for open blockers, the return for a false premise, the close of a quiet alert that a merged
+        fix names, or the record of a failure."""
         with self._recording((result,) if isinstance(result, StageFailure) else ()):
             try:
                 self._settle(target.item, result)
@@ -2052,7 +2086,7 @@ class StageWriter:
     def _settle(
         self,
         item: Item,
-        result: StagedChange | Blocked | FalsePremise | StageFailure,
+        result: StagedChange | Blocked | FalsePremise | QuietAlert | StageFailure,
     ) -> None:
         store, source = self._store, self._source
         if (rejection := self._rejections.pop(item.number, None)) is not None:
@@ -2086,6 +2120,12 @@ class StageWriter:
             write_each(
                 [(item, partial(_return_premise, store, result, repo=self._repo))],
                 self._returned,
+                self._failed,
+            )
+        elif isinstance(result, QuietAlert):
+            write_each(
+                [(item, partial(_close_quiet_alert, store, result))],
+                self._closed,
                 self._failed,
             )
 
@@ -2135,6 +2175,7 @@ def stage_results(plan: StagePlan, applied: StageApplied) -> dict[int, StageResu
     results |= dict.fromkeys(applied.staged, StageResult.STAGED)
     results |= dict.fromkeys(applied.returned, StageResult.SKIPPED)
     results |= dict.fromkeys(applied.rejected, StageResult.SKIPPED)
+    results |= dict.fromkeys(applied.closed, StageResult.SKIPPED)
     results |= {
         failure.number: StageResult.DEGENERATE if failure.degenerate else StageResult.FAILED
         for failure in (*plan.failed, *applied.failed)
@@ -2144,10 +2185,12 @@ def stage_results(plan: StagePlan, applied: StageApplied) -> dict[int, StageResu
 
 def skipped_reasons(plan: StagePlan, applied: StageApplied) -> dict[int, tuple[LeftOutKind, str]]:
     """The kind and the text of the reason of each item that `stage_results` counts as skipped
-    (#4521): the reason of the selection, or the write that returned or rejected the item."""
+    (#4521): the reason of the selection, or the write that returned, rejected or closed the
+    item."""
     reasons = {left.number: (left.kind, left.reason) for left in plan.left_out}
     reasons |= {number: (LeftOutKind.RETURNED, "") for number in applied.returned}
     reasons |= {number: (LeftOutKind.REJECTED, "") for number in applied.rejected}
+    reasons |= {number: (LeftOutKind.CLOSED, "") for number in applied.closed}
     return {
         number: reasons.get(number, (LeftOutKind.OTHER, ""))
         for number, result in stage_results(plan, applied).items()
@@ -2163,10 +2206,7 @@ def _result_metadata(
     for item in plan.left_out:
         if item.title:
             titles[item.number] = item.title
-    for blocked in plan.blocked:
-        titles[blocked.target.item.number] = blocked.target.item.title
-    for premise in plan.premise:
-        titles[premise.target.item.number] = premise.target.item.title
+    titles |= _settled_titles(plan)
     for rejection in plan.rejections:
         titles[rejection.number] = rejection.item.title
     for removal in plan.removals:
@@ -2180,6 +2220,15 @@ def _result_metadata(
         titles[number] = change.target.item.title
         buckets[number] = plan_size(change.files).bucket
     return titles, buckets
+
+
+def _settled_titles(plan: StagePlan) -> dict[int, str]:
+    """The titles of the items that the plan blocked, returned for a premise or closed: each of
+    them names its target."""
+    items = [blocked.target.item for blocked in plan.blocked]
+    items += [premise.target.item for premise in plan.premise]
+    items += [closed.target.item for closed in plan.closed]
+    return {item.number: item.title for item in items}
 
 
 def emit_stage_results(
@@ -2434,13 +2483,22 @@ def render_stage_plan(plan: StagePlan) -> str:
         ).format(number=p.target.item.number, title=p.target.item.title)
         for p in plan.premise
     ]
+    closed = [
+        texts.stage_closed_line.format(
+            number=c.target.item.number, title=c.target.item.title, alert=c.alert
+        )
+        for c in plan.closed
+    ]
     lines += _section(texts.stage_heading_returned, returned)
+    lines += _section(texts.stage_heading_closed, closed)
     lines += _section(texts.stage_heading_rejected, rejected)
     lines += _section(texts.stage_heading_failed, failed)
     lines += _section(texts.stage_heading_removals, removals)
     lines += _section(texts.stage_heading_kept, kept)
     lines += _section(texts.stage_heading_resets, resets)
-    if not (ready or left or failed or removals or kept or returned or rejected or resets):
+    if not (
+        ready or left or failed or removals or kept or returned or closed or rejected or resets
+    ):
         lines += ["", texts.stage_nothing]
     return "\n".join(lines)
 
@@ -2471,6 +2529,7 @@ __all__ = [
     "LeftOut",
     "PlanPush",
     "PlannedQueue",
+    "QuietAlert",
     "Rejection",
     "Removal",
     "StageApplied",

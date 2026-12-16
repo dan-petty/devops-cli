@@ -153,6 +153,38 @@ spec:
         - protocol: TCP
           port: 8333
 ---
+# Lets the pods of WorkflowTemplate roadmap-stage reach Alertmanager in namespace monitoring on TCP
+# 9093 (#10319). `prepare` of the stage job reads the firing state of an alert issue there, and a
+# failed read ends the item as `ci_infra` with no plan. This policy adds to
+# `devops-default-perimeter-egress`, which also selects the pods and gives them no port 9093. The
+# ingress policy of namespace monitoring in dan-petty/homelab admits roadmap-stage pods to
+# Alertmanager (dan-petty/homelab#1575). The policy selects the whole pod, so the `agent`
+# container reaches the Alertmanager API too, which needs no credential (SECURITY.md).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: roadmap-stage-alertmanager-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: roadmap-stage
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alertmanager
+      ports:
+        - protocol: TCP
+          port: 9093
+---
 # Pods carrying label valkey-client: "true" (roadmap-service, stage/runner Jobs, the roadmap
 # WorkflowTemplates and the scheduled grade-check and project-review runs) reach valkey-roadmap on
 # TCP 6379 in namespace devops for the shared state, the request windows and the maintenance pause

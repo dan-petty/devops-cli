@@ -2329,7 +2329,7 @@ class RoadmapIncidentConfig(RowCadenceConfig):
         DEFAULT_ROADMAP_INCIDENT_INTERVAL_MINUTES
     )
     alertmanager_url: Annotated[ServiceUrlStr | None, Variable()] = Field(
-        description="Base URL of Alertmanager API v2, whose active alerts and silences `devops roadmap step incident` reads",
+        description="Base URL of Alertmanager API v2, whose active alerts and silences `devops roadmap step incident` reads. `prepare` of the stage job also reads the firing state of an alert issue here, so the stage pod needs TCP 9093 egress to Alertmanager and the monitoring ingress policy must admit its labels (#10319). When this setting or the read fails, the stage job ends the item as `ci_infra` and plans no change",
         default=None,
     )
     env_tree_repo: Annotated[str | None, Variable()] = Field(

@@ -27,9 +27,11 @@
 # Argo fills from the parameters. The workflow-level `podMetadata` holds only the fixed ones. The
 # NetworkPolicies select the pod by `app.kubernetes.io/name: devops-cli-job`,
 # `app.kubernetes.io/component: roadmap-stage` and the label `workflows.argoproj.io/workflow`,
-# which Argo sets. Its egress is that of `devops-default-perimeter-egress`, and no phase of the
-# stage job calls SearXNG, so no egress policy of namespace devops selects the pod by its
-# component for that port.
+# which Argo sets. Its egress is that of `devops-default-perimeter-egress` and
+# `roadmap-stage-alertmanager-egress`, which admits Alertmanager on TCP 9093 to the pod, for
+# `prepare` (#10319). The `agent` container shares that egress (SECURITY.md),
+# and no phase of the stage job calls SearXNG, so no egress policy of namespace devops selects the
+# pod by its component for that port.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:

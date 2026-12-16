@@ -318,7 +318,9 @@ data:
       usage_errors:
         mode: plan
       # CronJob roadmap-incident polls Alertmanager in namespace monitoring on port 9093, outside the
-      # rounds of the Service (#5477, #9469).
+      # rounds of the Service (#5477, #9469). The pods of WorkflowTemplate roadmap-stage read the
+      # firing state of an alert issue on that port too (#10319), through the policy
+      # roadmap-stage-alertmanager-egress of networkpolicy.yaml.
       incident:
         alertmanager_url: http://prometheus-alertmanager.monitoring.svc.cluster.local:9093
         env_tree_repo: dan-petty/homelab

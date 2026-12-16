@@ -11,8 +11,8 @@ plan files with these checks. Each reads an explicit statement and guesses nothi
 - A plan that parses the output of an outside tool names its sample in a `Sample source:` line.
 - A plan of an alert issue names the cause that it fixes in a `Cause:` line.
 
-`prepare` reads the merged changes that name the alert of the issue (`alert_facts`). It reads no
-live alert: the stage pod has no path to the Alertmanager.
+`prepare` reads the merged changes that name the alert of the issue (`alert_facts`) and the firing
+state of the alert at Alertmanager (`alert_firing`).
 """
 
 from __future__ import annotations
@@ -21,17 +21,25 @@ import re
 import shlex
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 from devops_cli.config.constants import (
+    CONST_DEFECT_TITLE_PATTERN,
+    CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS,
     CONST_ROADMAP_STAGE_ALERT_MAX_CHANGES,
     CONST_ROADMAP_STAGE_REFUSED_PROBLEM_MAX_CHARS,
 )
+from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.git import GitHubNotFoundError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import git
+from devops_cli.roadmap.incident import (
+    INCIDENT_BODY_HEADING,
+    fetch_alertmanager_alerts,
+    require_watchdog,
+)
 from devops_cli.roadmap.markdown import commonmark_parser
 from devops_cli.roadmap.stage.stage_change import safe_text
 from devops_cli.roadmap.stage.stage_github_snapshot import referenced_issue_numbers
@@ -43,6 +51,7 @@ if TYPE_CHECKING:
 
 _PLAN_TEXT_FILES: Final[tuple[str, ...]] = ("proposal.md", "design.md", "tasks.md")
 _GIT_OPERATION: Final[str] = "roadmap.stage.alert"
+_ALERTMANAGER_URL_SETTING: Final[str] = "roadmap.incident.alertmanager_url"
 
 # The start of a line: a list marker, a quote or an emphasis before its first word.
 _LEAD: Final[str] = r"^[\s>*_-]*"
@@ -160,13 +169,15 @@ _CAUSE: Final[re.Pattern[str]] = re.compile(
 
 class AlertFacts(BaseModel):
     """What `prepare` knows of the alert of an incident issue: its name, the time the issue was
-    filed, and the merged changes of the default branch that name it since then."""
+    filed, the merged changes of the default branch that name it since then, and whether
+    Alertmanager reports the alert as firing."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str
     filed: AwareDatetime | None = None
     changes: tuple[str, ...] = ()
+    firing: bool
 
 
 def alert_name(body: str) -> str | None:
@@ -177,12 +188,50 @@ def alert_name(body: str) -> str | None:
     return found.group(1) if found else None
 
 
+def alert_firing(alertmanager_url: str | None, name: str) -> bool:
+    """Whether Alertmanager lists an alert named `name` (#10319). A silenced or inhibited alert
+    fires too: a silence hides the signal and leaves the cause. An alert that is not in the list is
+    quiet only when the list holds `Watchdog`. A failed request or a list without it raises
+    `ServiceRequestError`, and an unset `alertmanager_url` raises `ConfigurationError` naming the
+    setting."""
+    if not alertmanager_url:
+        raise ConfigurationError(
+            f"Set {_ALERTMANAGER_URL_SETTING}: the stage job reads the firing state of an alert "
+            "issue from Alertmanager.",
+            key=_ALERTMANAGER_URL_SETTING,
+        )
+    alerts = fetch_alertmanager_alerts(
+        alertmanager_url, timeout=CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS
+    )
+    if any(_alertname_of(alert) == name for alert in alerts):
+        return True
+    require_watchdog(alerts)
+    return False
+
+
+def _alertname_of(alert: Mapping[str, Any]) -> str | None:
+    """The label `alertname` of an Alertmanager alert, or None when it holds none."""
+    labels = alert.get("labels")
+    if not isinstance(labels, Mapping):
+        return None
+    found = labels.get("alertname")
+    return found if isinstance(found, str) else None
+
+
 def alert_facts(
-    client: GitHubClient, clone: Path, sha: str, *, repo: str, number: int, name: str
+    client: GitHubClient,
+    clone: Path,
+    sha: str,
+    *,
+    repo: str,
+    number: int,
+    name: str,
+    firing: bool,
 ) -> AlertFacts:
     """The facts of alert `name` of item `number`: the filing time from GitHub, and each commit of
-    `sha` since then whose message names the alert. A squash commit takes the body of its pull
-    request, so these are the merged pull requests that name it."""
+    `sha` since then whose message names the alert, as a whole word. A squash commit takes the body of its pull
+    request, so these are the merged pull requests that name it. `firing` is the live state of the
+    alert at Alertmanager."""
     filed = client.get_issue(repo, number).created_at
     since = [] if filed is None else [f"--since={filed.isoformat()}"]
     listed = git(
@@ -190,13 +239,28 @@ def alert_facts(
         "log",
         sha,
         *since,
-        "--fixed-strings",
-        f"--grep={name}",
+        "--extended-regexp",
+        f"--grep=(^|[^A-Za-z0-9_]){name}([^A-Za-z0-9_]|$)",
         f"--max-count={CONST_ROADMAP_STAGE_ALERT_MAX_CHANGES}",
         "--format=%h %as %s",
         operation=_GIT_OPERATION,
     )
-    return AlertFacts(name=name, filed=filed, changes=tuple(listed.splitlines()))
+    return AlertFacts(name=name, filed=filed, changes=tuple(listed.splitlines()), firing=firing)
+
+
+def is_incident_body(body: str) -> bool:
+    """Whether `body` is the text that the incident job writes, and not a text that quotes it."""
+    return body.lstrip().startswith(INCIDENT_BODY_HEADING)
+
+
+def merged_fixes(changes: tuple[str, ...]) -> tuple[str, ...]:
+    """The changes of `AlertFacts.changes` whose subject has the Conventional Commit type `fix`.
+    A plan, a document or a test that names the alert fixes no cause."""
+    return tuple(
+        change
+        for change in changes
+        if re.match(CONST_DEFECT_TITLE_PATTERN, change.split(" ", 2)[-1])
+    )
 
 
 def _plan_texts(files: Mapping[str, str]) -> dict[str, str]:
@@ -448,10 +512,13 @@ def cause_findings(files: Mapping[str, str], body: str) -> list[str]:
 __all__ = [
     "AlertFacts",
     "alert_facts",
+    "alert_firing",
     "alert_name",
     "cause_findings",
     "citation_findings",
     "false_premise",
+    "is_incident_body",
+    "merged_fixes",
     "sample_findings",
     "verdict_findings",
 ]
