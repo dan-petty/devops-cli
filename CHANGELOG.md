@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.371.0](https://github.com/dan-petty/devops-cli/compare/v0.370.6...v0.371.0) (2026-12-16)
+
+
+### Features
+
+* **pr:** the merge check counts clean review records by lens ([#10245](https://github.com/dan-petty/devops-cli/issues/10245)) ([42a222d](https://github.com/dan-petty/devops-cli/commit/42a222d9ce1d30a8c9c9269b02320bee093adafd)), closes [#9906](https://github.com/dan-petty/devops-cli/issues/9906)
+* **roadmap:** run intake and scoped intake in their own pods ([#10248](https://github.com/dan-petty/devops-cli/issues/10248)) ([ee480af](https://github.com/dan-petty/devops-cli/commit/ee480af2ed179f6f5cca14d81fe437672c6a20fd)), closes [#4567](https://github.com/dan-petty/devops-cli/issues/4567)
+
+
+### Bug Fixes
+
+* **monitoring:** parked items ignore the implement effort filter ([#10249](https://github.com/dan-petty/devops-cli/issues/10249)) ([bb30a91](https://github.com/dan-petty/devops-cli/commit/bb30a91ea1fa9bd9afbaa4996e93cc84674fe66a))
+* **monitoring:** project-review survives an Alertmanager outage ([#10240](https://github.com/dan-petty/devops-cli/issues/10240)) ([c8d9167](https://github.com/dan-petty/devops-cli/commit/c8d9167cc1f9867752ea5850b0c887c30284b386))
+* **roadmap:** send the AI API key from the review judge ([#10242](https://github.com/dan-petty/devops-cli/issues/10242)) ([71426f7](https://github.com/dan-petty/devops-cli/commit/71426f7ea7d9fa1610e7d75786ffd54d35c76b6a))
+* **terraform:** report ruleset fields changed outside the plan ([#10243](https://github.com/dan-petty/devops-cli/issues/10243)) ([36d0cd0](https://github.com/dan-petty/devops-cli/commit/36d0cd0637c15a0c41f9338e25eabf0e7a17855a)), closes [#9822](https://github.com/dan-petty/devops-cli/issues/9822)
+
 ## [0.370.6](https://github.com/dan-petty/devops-cli/compare/v0.370.5...v0.370.6) (2026-12-16)
 
 
