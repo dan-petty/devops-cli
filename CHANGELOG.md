@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.372.0](https://github.com/dan-petty/devops-cli/compare/v0.371.8...v0.372.0) (2026-12-16)
+
+
+### Features
+
+* **roadmap:** rerank brain search hits with the gateway cross-encoder ([#10334](https://github.com/dan-petty/devops-cli/issues/10334)) ([42bbb31](https://github.com/dan-petty/devops-cli/commit/42bbb31112206345ffee6b434248f13580d42fac)), closes [#10244](https://github.com/dan-petty/devops-cli/issues/10244)
+
+
+### Bug Fixes
+
+* **monitoring:** open incidents for Sloth page alerts with 20 events ([#10329](https://github.com/dan-petty/devops-cli/issues/10329)) ([81473b8](https://github.com/dan-petty/devops-cli/commit/81473b84d8e0ee7fdf303d2d3602932f0f150594)), closes [#10320](https://github.com/dan-petty/devops-cli/issues/10320)
+
 ## [0.371.8](https://github.com/dan-petty/devops-cli/compare/v0.371.7...v0.371.8) (2026-12-16)
 
 
