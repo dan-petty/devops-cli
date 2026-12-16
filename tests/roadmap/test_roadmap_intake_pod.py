@@ -414,18 +414,17 @@ def test_router_creates_the_unit_off_the_event_loop(
             "issue": {"number": 56, "title": "Bug", "body": "Fix it"},
         }
     ).encode()
-    client = TestClient(app)
-    reply = client.post(
-        "/webhooks/github", content=payload, headers=_signed_headers(payload, "d-thread")
-    )
+    # The `with` block keeps one portal, and so one event loop thread, alive for the whole test.
+    # Without it, each request starts its own loop thread that ends with the request, and Python
+    # can give the id of an ended thread to the next one: the worker and a later loop thread then
+    # share an id (#10314).
+    with TestClient(app) as client:
+        reply = client.post(
+            "/webhooks/github", content=payload, headers=_signed_headers(payload, "d-thread")
+        )
+        loop_ident = client.get("/loop-thread").json()["ident"]
 
-    assert (
-        reply.status_code,
-        created_on != [] and created_on[0] != client.get("/loop-thread").json()["ident"],
-    ) == (
-        202,
-        True,
-    )
+    assert (reply.status_code, created_on != [] and created_on[0] != loop_ident) == (202, True)
 
 
 def test_intake_step_cli_executes_and_maps_exit_codes_and_batch_guards(
