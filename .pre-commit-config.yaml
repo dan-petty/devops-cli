@@ -207,9 +207,10 @@ repos:
         stages: [manual]
 
       # The fixtures of the Vale rules (`.vale/styles/STE/*.test.yml`) run when a commit changes a
-      # rule, a fixture or `.vale.ini`, which the fixtures read (#10264). The `OpenSpec` CI job runs
-      # this hook over the files of its change, so `Static Analysis`, whose host has no `vale`,
-      # skips it.
+      # rule, a fixture or `.vale.ini`, which the fixtures read (#10264). pre-commit passes no
+      # deleted file, so a commit that only deletes one skips the hook. The `OpenSpec` CI job runs
+      # this hook over all files for such a change too, so `Static Analysis`, whose host has no
+      # `vale`, skips it.
       - id: vale-test
         name: vale test (fixtures of the STE rules)
         entry: vale test .vale

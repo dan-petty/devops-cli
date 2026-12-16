@@ -218,7 +218,7 @@ CI is the authoritative gate ([ADR 0043](adr/0043-required-checks-and-main-rules
 10. `openspec-validate` and `openspec-archived`: `openspec validate --all --strict` and `openspec validate --archived`, run from `PATH` locally and inside the devtools image in the `OpenSpec` CI job (#8137).
 11. `devcontainer-validate`, `kube-linter`, `hadolint`: the devcontainer files, the product base `k8s/devops` and the Dockerfiles.
 12. The hygiene hooks of `pre-commit-hooks`, `check-jsonschema`, `gitleaks` and `commitizen`.
-13. `vale-test`: `vale test .vale`, the fixtures of the Vale rules, for a change of `.vale/` or `.vale.ini`. It runs from `PATH` locally and in the `OpenSpec` CI job (#10264).
+13. `vale-test`: `vale test .vale`, the fixtures of the Vale rules, for a change of `.vale/` or `.vale.ini`. It runs from `PATH` locally and in the `OpenSpec` CI job, which also runs it for a change that only deletes such a file (#10264).
 `make test-bwrap` runs the tests marked `bwrap` of the two contract suites of the sandbox (`pytest -m bwrap -n 0 --timeout=60`) in the real sandbox. It runs where the host can make the sandbox of a review: in the devcontainer, and in `Static Analysis` on its GitHub-hosted runner, with no install. On a host that cannot, it starts no test and shows as skipped with the cause. The branch gate on the cluster cannot run it: a restricted pod gives no user namespace, so the gate names the check in its summary as not run.
 
 #### Where a Check Runs

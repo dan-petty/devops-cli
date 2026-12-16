@@ -10,8 +10,9 @@ defects of #10247 could return unseen.
 
 - `.pre-commit-config.yaml` gets the hook `vale-test` with the entry `vale test .vale`. It runs when
   a changed file is under `.vale/` or is `.vale.ini`, in the stages `pre-commit` and `manual`.
-- The `OpenSpec` job of `.github/workflows/ci.yml` runs the same hook over the files of the change.
-  It checks out 2 commits, so the first parent of the commit gives the change.
+- The `OpenSpec` job of `.github/workflows/ci.yml` runs the same hook over all files when the change
+  touches `.vale/` or `.vale.ini`, also for a deletion. It checks out 2 commits, so the first parent
+  of the commit gives the change.
 - `Static Analysis` skips `vale-test` in `make lint`, because its host has no `vale`.
 - The branch gate runs the hook in the group `lint-rest`, over all files. Only comments change in
   `k8s/devops/configmap-branch-gate.yaml`.
@@ -35,8 +36,9 @@ None. The requirement `The rules carry fixtures` of `docs-ste-style` stays as it
 
 - A commit that changes a rule, a fixture or `.vale.ini` needs `vale` on `PATH`. The devtools image
   holds it.
-- The `OpenSpec` job does the start of `pre-commit` on each run, also when the hook is skipped. A
-  start with an empty cache took 4.3 s in the devcontainer.
+- A commit that only deletes such a file skips the hook. CI finds the failure.
+- For a change that touches neither path, the step of the `OpenSpec` job runs `git diff` only, and
+  starts no `pre-commit`.
 - No path under `src/` changes, apart from one document of the knowledge base. No dependency
   changes.
 
