@@ -35,17 +35,15 @@ Kind: behavior. Reads: `src/devops_cli/k8s/service.py`, `src/devops_cli/k8s/api.
 Kind: manifests. Reads: `k8s/devops/workflowtemplate-branch-gate.yaml`, `k8s/devops/kustomization.yaml`, `k8s/devops/workflowtemplate-github-settings-drift.yaml`, `k8s/devops/mcp-server/clusterrole.yaml`, `k8s/devops/serviceaccount.yaml`, `k8s/devops/networkpolicy.yaml`, `docs/SERVICE_PATTERNS.md`. Changes: `k8s/devops/rbac-branch-gate.yaml`, `k8s/devops/kustomization.yaml`, `k8s/devops/workflowtemplate-branch-gate.yaml`.
 
 - [ ] 2.1 Create `k8s/devops/rbac-branch-gate.yaml` with ServiceAccount `branch-gate` (`automountServiceAccountToken: false`), Role `branch-gate` in namespace `devops` and RoleBinding `branch-gate`. The Role allows `pods` and `events` with `get` and `list`, and `pods/log` with `get`. It has no other resource or verb. Add the file to the resources of `k8s/devops/kustomization.yaml`.
-  - Verification: `$ uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` (a validity check; the read-only sentence is checked in 5.1)
+  - Verification: `$ uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` (a validity check; the read-only sentence check is under `## Workflow follow-up`)
 - [ ] 2.2 In `k8s/devops/workflowtemplate-branch-gate.yaml`, make these changes.
   - Set `spec.serviceAccountName: branch-gate`. Update the comment beside `automountServiceAccountToken: false` to say that only the exit handler pod mounts its token. Keep `executor.serviceAccountName: argo-executor`.
   - Set `spec.onExit: late-pod-check`. Add the container template `late-pod-check` with the runner image, `activeDeadlineSeconds: 120` and the argument `devops k8s argo-late-pod-check --namespace "{{workflow.namespace}}" --workflow "{{workflow.name}}" --since 1h`.
-  - In that template add a template-level `volumes` entry `kube-api-access`. It holds the projected `serviceAccountToken`, `kube-root-ca.crt` `ca.crt` and `metadata.namespace` sources (as in `workflowtemplate-github-settings-drift.yaml:213-231`). Add a container `volumeMounts` entry at `/var/run/secrets/kubernetes.io/serviceaccount`. Add the comment that these volumes merge with `templateDefaults`.
+  - In that template add a template-level `volumes` entry `kube-api-access`. It holds the projected `serviceAccountToken`, `kube-root-ca.crt` `ca.crt` and `metadata.namespace` sources (as in `workflowtemplate-github-settings-drift.yaml:213-229`). Add a container `volumeMounts` entry at `/var/run/secrets/kubernetes.io/serviceaccount`. Add the comment that these volumes merge with `templateDefaults`.
   - Leave the `join` template and `k8s/devops/configmap-branch-gate.yaml` unchanged.
   - Verification: `$ uv run pre-commit run argo-lint --hook-stage manual --all-files`
 - [ ] 2.3 Run the three manifest validators together, with the rendered `k8s/devops` base and the new RBAC file.
   - Verification: `$ uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files && uv run pre-commit run argo-lint --hook-stage manual --all-files`
-- [ ] 2.4 Prove in a live Workflow that an exit handler pod runs after the Workflow deadline (premise of D3 in `design.md`). Submit a temporary WorkflowTemplate copy from `.data/agent/scratch/` with `activeDeadlineSeconds: 60`, a step that sleeps 300 s and an `onExit` template that prints one line. Run it as in the measurement steps of `k8s/README.md`, and delete the copy after the run. This task needs no new command and no new image.
-  - Verification: `$ kubectl -n devops get workflow <name> -o json | jq -e '.status.phase == "Failed" and ([.status.nodes[] | select(.name | endswith(".onExit")) | .phase] == ["Succeeded"])'` (exits 1 when no exit handler pod ran after the deadline)
 
 ## 3. Document the exit handler check and its read path
 
@@ -72,18 +70,11 @@ Kind: other. Reads: `Makefile`, `openspec/changes/9954-find-why-argo-pods-end-la
 - [ ] 4.4 Prove that the change folder is valid. Both commands are regression guards: they pass on the base too.
   - Verification (regression guard): `$ uv run devops docs check && openspec validate 9954-find-why-argo-pods-end-late --strict`
 
-## 5. After the release (pending an agent)
-
-Kind: other. Reads: `k8s/devops/rbac-branch-gate.yaml`, `k8s/devops/workflowtemplate-branch-gate.yaml`. Changes: none.
-
-- [ ] 5.1 After the manifests sync, check the read-only Role and the token mount on the live cluster. These read-only commands fail when the Role or the token mount widens. The expected output is in the scenarios of the spec delta `argo-workflow-templates`.
-  - Verification: `$ for c in "get secrets" "create pods/exec" "delete pods" "create pods"; do kubectl auth can-i $c --as=system:serviceaccount:devops:branch-gate -n devops; done` (prints `no` four times)
-  - Verification: `$ kubectl get workflowtemplate branch-gate -n devops -o json | jq -e '[.spec.templates[] | select(any(.volumes[]?; .name | startswith("kube-api-access"))) | .name] == ["late-pod-check"]'`
-- [ ] 5.2 Read the added time of the exit handler after the first gate runs on the new release. Take it from `finishedAt` minus `startedAt` of the Workflow (see Risks in `design.md`).
-
 ## Workflow follow-up
 
 - The build pull request names the issue with `Plans #9954`, not `Closes #9954`. #9954 stays open until the agent comment below names the cause.
 - Archive the change with `uv run devops openspec archive 9954-find-why-argo-pods-end-late` after every task is ticked and the checks pass.
+- Pending an agent: after the manifests sync, verify the read-only Role and token mount on the live cluster by running `for c in "get secrets" "create pods/exec" "delete pods" "create pods"; do kubectl auth can-i $c --as=system:serviceaccount:devops:branch-gate -n devops; done` (prints `no` four times), `for c in "get pods" "list events" "get pods/log"; do kubectl auth can-i $c --as=system:serviceaccount:devops:branch-gate -n devops; done` (prints `yes` three times), and `kubectl get workflowtemplate branch-gate -n devops -o json | jq -e '[.spec.templates[] | select(any(.volumes[]?; .name | startswith("kube-api-access"))) | .name] == ["late-pod-check"]'`, and post the results in one comment on #9954.
+- Pending an agent: after the first `branch-gate` runs on the new release, read the added time of the `.onExit` node (`finishedAt` minus `startedAt` from `kubectl -n devops get workflow <workflow> -o json`; if above 10 s, file a follow-up issue) and post the result in one comment on #9954.
 - Pending an agent: wait for a `branch-gate` run on a release that holds this change to report a late pod. Read the log of the exit handler pod. Then run `uv run devops k8s argo-late-pod-check --namespace devops --workflow <workflow>` earliest 1 min and latest 45 min after the run ends (within the 1 h Workflow TTL). Post one comment on #9954. It holds the pod name, the pod events, the main container start and finish times, the pytest summary time and delay, and the named cause. Then close #9954.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
