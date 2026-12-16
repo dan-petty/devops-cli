@@ -1,7 +1,7 @@
 # decision-workflows Specification
 
 ## Purpose
-A decision point is a named place in a Service workflow where the workflow picks one outcome of a closed set. This capability fixes the unit: the registry of points, the resolver chain (a rule, then a decision model, then the current behavior), the settings that switch a point, the records that join a decision with its outcome, and the one metric. The rules come from ADR 0020. They build on the rules of a decision step in `decision-steps` (ADR 0019).
+A decision point is a named place in a Service workflow where the workflow picks one outcome of a closed set. This capability fixes the unit: the registry of points, the resolver chain (a rule, then a decision model, then the current behavior), the settings that switch a point, the records that join a decision with its outcome, and the one metric. The rules come from ADR 0044. They build on the rules of a decision step in `decision-steps`.
 
 ## Requirements
 
@@ -100,7 +100,7 @@ The counter `devops_cli_decision_point_total` SHALL count the decisions with the
 The record of a decision point SHALL give, before the point is built, its question set, its evidence fields, its baseline rule, its label source and its success bar. The bar SHALL be checked against the oracle of the labelled data, and a bar above the oracle SHALL NOT be set.
 
 #### Scenario: The catalogue is complete
-- **WHEN** a reviewer reads the catalogue of ADR 0020
+- **WHEN** a reviewer reads the catalogue in `docs/roadmap/decision-points.md`
 - **THEN** each point that is built or planned has the five items above
 
 ### Requirement: The two settings of the decision points have variables

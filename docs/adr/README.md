@@ -75,7 +75,7 @@ The notes and the Status sections that the records held before 2026-11-12 are in
 - After the third amendment of a record, the next change supersedes the record.
 - When the body of a record contradicts the code, the next change supersedes the record.
 - A count, a path or a command in the body of a record that is out of date gets a `Status History` line of the form `YYYY-MM-DD: Fact out of date: <what> (#N).` The body stays as it is.
-- Code, tests, manifests, skills, and docs cite the record in force. The pull request that supersedes a record moves the citations of the old record in `src/`, `tests/`, `.github/`, `k8s/devops`, `k8s/README.md`, `docs/` (outside `docs/adr/`), root `*.md` files, and `.agents/skills` (including `.conf` files). The archived OpenSpec changes and `CHANGELOG.md` are history, and they keep their citations.
+- Code, tests, manifests, skills, and docs cite the record in force. The pull request that supersedes a record moves the citations of the old record in `src/`, `tests/`, `.github/`, `k8s/devops`, `k8s/README.md`, `docs/` (outside `docs/adr/`), `openspec/specs/`, root `*.md` files, and `.agents/skills` (including `.conf` files). The archived OpenSpec changes and `CHANGELOG.md` are history, and they keep their citations. A living spec keeps a citation that is a scenario input or a record of a past event. That citation needs an entry in `_HISTORY_EXCEPTIONS` of `tests/invariants/test_adr_superseded_citations.py` with the file, the record and a reason.
 - A sweep that renames a term does not change `docs/adr/`.
 
 ## Length

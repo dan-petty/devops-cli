@@ -1,7 +1,7 @@
 # research-store Specification
 
 ## Purpose
-Keeps the text of each fetched web page in the research Qdrant collection, as ADR 0028 defines it, so a later research round finds the page again without a new search, an expired page goes, and a page with an injection pattern never reaches the agent.
+Keeps the text of each fetched web page in the research Qdrant collection, as ADR 0066 defines it, so a later research round finds the page again without a new search, an expired page goes, and a page with an injection pattern never reaches the agent.
 
 ## Requirements
 
@@ -101,17 +101,6 @@ The collectors SHALL enforce a host allow-list constructed from configured sourc
 - **WHEN** a caller requests ingestion of a URL whose host is not in the configured allow-list
 - **THEN** the collector refuses the URL and makes zero network or browser requests
 
-### Requirement: Bounded notice feed ingestion
-The JSON and RSS/Atom feed collectors SHALL fetch feeds via `public_api_client` within a configured byte limit (refusing redirects and oversized responses), pass only raw bytes to `feedparser.parse` for RSS/Atom, and upsert each item as a `PageText` through `ResearchStore.upsert`.
-
-#### Scenario: JSON and RSS feed items upsert with ADR 0028 payload and expiry
-- **WHEN** JSON and RSS/Atom feeds return valid items
-- **THEN** each item is stored in `ResearchStore` with the six ADR 0028 payload fields, `question` set to the source `id`, and expiry equal to fetch time plus 30 days
-
-#### Scenario: Feed response exceeding byte cap is rejected
-- **WHEN** a feed response exceeds `DEFAULT_RESEARCH_INGEST_MAX_BYTES`
-- **THEN** reading fails before full buffering and no points are upserted for that response
-
 ### Requirement: CSAF repository advisory ingestion
 The CSAF git collector SHALL clone or pull repositories using git helpers into a store directory from `resolve_store_path(...)` outside the repository tree, parse CSAF JSON documents with a Pydantic model, and upsert advisories through `ResearchStore.upsert`.
 
@@ -160,3 +149,14 @@ The `notice:kubernetes-cve-feed` entry in `.devops/research-sources.toml` SHALL 
 #### Scenario: Dry-run plans the canonical Kubernetes CVE feed URL
 - **WHEN** `devops research ingest --dry-run` runs on the repository
 - **THEN** the plan lists `GET https://kubernetes.io/docs/reference/issues-security/official-cve-feed/index.json`
+
+### Requirement: Notice feeds ingest within a byte limit
+The JSON and RSS/Atom feed collectors SHALL fetch feeds via `public_api_client` within a configured byte limit (refusing redirects and oversized responses), pass only raw bytes to `feedparser.parse` for RSS/Atom, and upsert each item as a `PageText` through `ResearchStore.upsert`.
+
+#### Scenario: JSON and RSS feed items upsert with ADR 0066 payload and expiry
+- **WHEN** JSON and RSS/Atom feeds return valid items
+- **THEN** each item is stored in `ResearchStore` with the six ADR 0066 payload fields, `question` set to the source `id`, and expiry equal to fetch time plus 30 days
+
+#### Scenario: Feed response exceeding byte cap is rejected
+- **WHEN** a feed response exceeds `DEFAULT_RESEARCH_INGEST_MAX_BYTES`
+- **THEN** reading fails before full buffering and no points are upserted for that response

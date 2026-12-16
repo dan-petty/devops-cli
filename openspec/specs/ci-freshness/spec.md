@@ -90,16 +90,16 @@ The CI workflow MUST hold no Dependency Freshness job.
 - **WHEN** `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files` runs on the pull request.
 - **THEN** The command passes, and the workflow run on the pull request lists no `Dependency Freshness` job and no `dependency-freshness` job id.
 
-### Requirement: Schedule comment and ADR updated
-The CI workflow MUST hold no schedule trigger and no schedule comment. ADR 0014 MUST no longer name the removed Dependency Freshness job, and ADR 0014 MUST name the homelab Renovate instance as the source of the freshness metric.
-
-#### Scenario: Schedule comment and ADR after removal
-- **WHEN** `uv run pre-commit run actionlint --hook-stage manual --all-files`, `uv run pre-commit run zizmor --hook-stage manual --all-files`, and `uv run pre-commit run docs-check --hook-stage manual --all-files` run.
-- **THEN** The command passes, `ci.yml` holds no schedule comment, and ADR 0014 holds no `Dependency Freshness` sentence and names the homelab Renovate instance.
-
 ### Requirement: Runs without a checkout
 The `devops telemetry freshness` command MUST run in a folder outside any git work tree, because it reads only the report file.
 
 #### Scenario: Report read in a home folder
 - **WHEN** The command runs with `--report` naming a valid Renovate report, and the current directory is outside any git work tree.
 - **THEN** The command exits 0, prints no message about a git work tree, and the test OTLP sink receives the `devops_cli_dependencies_tracked` gauge of the report.
+
+### Requirement: Schedule comment removed
+The CI workflow MUST hold no schedule trigger and no schedule comment.
+
+#### Scenario: Schedule comment after removal
+- **WHEN** `uv run pre-commit run actionlint --hook-stage manual --all-files`, `uv run pre-commit run zizmor --hook-stage manual --all-files`, and `uv run pre-commit run docs-check --hook-stage manual --all-files` run.
+- **THEN** The command passes, and `ci.yml` holds no schedule comment.
