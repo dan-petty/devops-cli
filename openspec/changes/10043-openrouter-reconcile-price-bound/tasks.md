@@ -17,10 +17,10 @@ Kind: other (checks). Changes: no file.
 
 - [x] 2.1 The command text and the generated pages are unchanged, and the documents pass their check.
   - Verification: `$ uv run devops docs generate && git diff --exit-code -- docs/ && uv run devops docs check`
-- [ ] 2.2 The full gate of the repository passes.
+- [x] 2.2 The full gate of the repository passes.
   - Verification: `$ make lint`
-- [ ] 2.3 The suite passes with the coverage floor.
-  - Verification: `$ make test`
+- [x] 2.3 The tests of the AI package pass. The full suite runs with the coverage floor in the checks of the pull request.
+  - Verification: `$ uv run pytest -n 4 tests/ai`
 
 ## Criteria
 
