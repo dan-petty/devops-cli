@@ -601,6 +601,36 @@ devops k8s check [OPTIONS]
 
 ---
 
+## `devops k8s argo-late-pod-check`
+
+**Find each pod of an Argo Workflow whose `main` container ended more than 20 s after the last
+pytest summary line of its log. It compares the time of the last summary line of the
+timestamped log with `finishedAt` of the `main` container, and prints the pod name, the start
+and finish times, the summary time, the delay and the pod events. Give pod JSON, event JSON and
+a log file for a check of one pod with no cluster read. Without those options, it reads the
+pods with the label `workflows.argoproj.io/workflow=<workflow>`, their events and their
+timestamped `main` logs. Exits 1 on a late pod or a failed cluster read, and 0 when it finds no
+late pod.**
+
+```bash
+devops k8s argo-late-pod-check [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--pod-json` | `path` | - | Pod JSON file of one pod, a Pod or a one-item PodList, for a check that reads no cluster. Give it together with --events-json and --log-file. |
+| `--events-json` | `path` | - | Event JSON file for the pod of --pod-json, an EventList or a list of Event objects. |
+| `--log-file` | `path` | - | File of the timestamped main container log of the pod of --pod-json. |
+| `--namespace`, `-n` | `string` | `default` | Kubernetes namespace. |
+| `--workflow` | `string` | - | Name of the Argo Workflow whose pods to check. The command lists the pods with the label workflows.argoproj.io/workflow=\<workflow\>. Give it when no fixture option is given. |
+| `--since` | `string` | `1h` | Go duration of the window before now, such as 1h. The command checks only pods whose main container ended inside the window. |
+| `--context` | `string` | - | Kubernetes cluster context name. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
 ## `devops k8s browser-check`
 
 **Check the browser server in the cluster. The command runs the checks in a Job of namespace

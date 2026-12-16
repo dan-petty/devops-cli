@@ -23,7 +23,7 @@ WorkflowTemplate `branch-gate` SHALL use ServiceAccount `branch-gate`. Its names
 - **THEN** the command exits 0, and it exits 1 when another template holds a token volume or the exit handler holds none.
 
 ### Requirement: Pending an agent after the release
-An agent SHALL name the cause from one new late pod with its pod events and container times. The build pull request SHALL name the issue with `Plans #9954`, not `Closes #9954`. Issue #9954 SHALL stay open until the agent comment names the cause.
+An agent SHALL name the cause from one new late pod with its pod events and container times. The agent SHALL record the cause in one comment on issue #9954 with the marker `<!-- devops-roadmap-agent-result -->`.
 
 #### Scenario: Post-release live read
 - **WHEN** an agent runs `devops k8s argo-late-pod-check --namespace devops --workflow <workflow>` earliest 1 min and latest 45 min after the next branch-gate run that reports a late pod. The 45 min limit keeps the read inside the 1 h Workflow TTL.

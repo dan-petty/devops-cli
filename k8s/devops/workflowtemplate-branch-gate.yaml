@@ -28,7 +28,14 @@
 # NOT RUN or FAIL, never as a pass. A pod that fails keeps its artifacts: the wait container uploads
 # them anyway.
 #
-# The pods hold no Kubernetes token. Only prep reads a Secret: the read-only Gitea token in
+# The exit handler late-pod-check runs after the DAG, also after the Workflow deadline, and before
+# the Workflow completes. It runs `devops k8s argo-late-pod-check` and fails the Workflow when a
+# pod ended more than 20 s after its last pytest summary (#9954). A failed Workflow keeps its pods
+# for the 1 h TTL, so the post-release read finds them.
+#
+# The pods mount no account token, with one exception: only the exit handler pod mounts its token
+# (ServiceAccount branch-gate, namespaced read-only Role branch-gate of rbac-branch-gate.yaml).
+# Only prep reads a Secret: the read-only Gitea token in
 # Secret branch-gate-gitea, key token (k8s/README.md, Branch Gate). The token goes to git in the
 # environment of the process, so it is in no argument, no .git/config, no artifact and no log.
 # NetworkPolicy branch-gate-gitea-egress gives the pods TCP 3000 to Gitea, and the peer rule of
@@ -48,6 +55,9 @@ metadata:
     app.kubernetes.io/part-of: devops-cli-stack
 spec:
   entrypoint: gate
+  # The exit handler runs after the entry node ends, also after the Workflow deadline, and before
+  # the Workflow completes. A failed exit handler fails the Workflow.
+  onExit: late-pod-check
   arguments:
     parameters:
       # The commit to check. A parameter with no value is required.
@@ -67,8 +77,10 @@ spec:
   synchronization:
     mutexes:
       - name: branch-gate
-  serviceAccountName: devops-cli
-  # The pods mount no account token. The executor writes the task results through the API server
+  serviceAccountName: branch-gate
+  # The pods mount no account token. Only the exit handler pod late-pod-check mounts its projected
+  # token, from its own volume (k8s/devops/rbac-branch-gate.yaml gives ServiceAccount branch-gate
+  # its namespaced read-only Role). The executor writes the task results through the API server
   # with the account argo-executor, which the environment repository makes with its Role.
   automountServiceAccountToken: false
   executor:
@@ -467,11 +479,12 @@ spec:
             cpu: "4"
             memory: 6Gi
 
-    # The last pod. It runs the checks of the job `Tests & Coverage` that follow the shards: the floor
-    # of the whole tree, and the changed-line coverage of the commit against origin/<base-ref>.
-    # `coverage report` and the changed-line step read the combined data and write no shared file, so
-    # they run side by side. Then it prints the summary of the whole run, and its exit status is the
-    # status of the gate. When prep or a shard failed, the coverage steps do not run, and the join
+    # The last pod of the DAG. It runs the checks of the job `Tests & Coverage` that follow the shards:
+    # the floor of the whole tree, and the changed-line coverage of the commit against
+    # origin/<base-ref>. `coverage report` and the changed-line step read the combined data and write
+    # no shared file, so they run side by side. Then it prints the summary of the whole run, and its
+    # exit status fails the gate when a group failed. The exit handler late-pod-check fails the gate
+    # when a pod ended late. When prep or a shard failed, the coverage steps do not run, and the join
     # reports itself as NOT RUN.
     - name: join
       inputs:
@@ -544,3 +557,48 @@ spec:
           limits:
             cpu: "2"
             memory: 4Gi
+
+    # The exit handler (#9954). It runs `devops k8s argo-late-pod-check` for this Workflow after the
+    # DAG ends, also when the Workflow deadline has passed, and before the Workflow completes and
+    # `podGC` can delete its pods. The command compares the last pytest summary of each timestamped
+    # `main` log with the finish time of its `main` container, prints the late pods with their
+    # events, and exits 1 on a late pod or a failed read. So a late pod fails the Workflow, and the
+    # failed Workflow keeps its pods for the post-release read.
+    - name: late-pod-check
+      activeDeadlineSeconds: 120
+      # These volumes merge with templateDefaults, so the pod keeps the work, home, tmp and lib
+      # volumes of the defaults. Only this template mounts a token.
+      volumes:
+        - name: kube-api-access
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
+      container:
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+        args:
+          - |
+            devops k8s argo-late-pod-check --namespace "{{workflow.namespace}}" --workflow "{{workflow.name}}" --since 1h
+        volumeMounts:
+          - name: kube-api-access
+            mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+            readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 512Mi

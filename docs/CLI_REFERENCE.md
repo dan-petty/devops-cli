@@ -151,6 +151,14 @@ read. Exits 1 too when the tree holds no Application, or the renders name no ima
 `image-pins` runs the check of the folder `k8s/devops` on a pull request that changes it. |
 |  | `devops k8s catalog [OPTIONS]` | Generate or check the Kubernetes service catalog from rendered Argo CD Applications, catalog.toml, Sloth SLO specs (devops/monitoring/slos and k8s/devops/monitoring/slos), service dashboards, and UI annotations. |
 |  | `devops k8s check [OPTIONS]` | Check an environment tree against declared devops_cli_ metrics, failure taxonomy, dashboard promtool cases, and cluster-secrets.toml rows. |
+|  | `devops k8s argo-late-pod-check [OPTIONS]` | Find each pod of an Argo Workflow whose `main` container ended more than 20 s after the last
+pytest summary line of its log. It compares the time of the last summary line of the
+timestamped log with `finishedAt` of the `main` container, and prints the pod name, the start
+and finish times, the summary time, the delay and the pod events. Give pod JSON, event JSON and
+a log file for a check of one pod with no cluster read. Without those options, it reads the
+pods with the label `workflows.argoproj.io/workflow=<workflow>`, their events and their
+timestamped `main` logs. Exits 1 on a late pod or a failed cluster read, and 0 when it finds no
+late pod. |
 |  | `devops k8s browser-check [OPTIONS]` | Check the browser server in the cluster. The command runs the checks in a Job of namespace
 devops whose pod carries the label browser-client, because the port-forward of the browser pod
 fails under RuntimeClass gvisor. The server must load a public page. It must reach no internal

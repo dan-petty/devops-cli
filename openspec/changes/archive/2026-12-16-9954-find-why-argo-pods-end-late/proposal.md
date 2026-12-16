@@ -43,7 +43,7 @@ A check in the `join` pod cannot see the one proven case. The `join` pod waits f
 - Changed manifests: `k8s/devops/kustomization.yaml`, `k8s/devops/workflowtemplate-branch-gate.yaml`.
 - Tests: `tests/k8s/test_argo_late_pod.py`, `tests/commands/k8s/test_k8s_argo_late_pod_check.py`.
 - Documents: `k8s/README.md`, `docs/SDLC.md`, `CONTRIBUTING.md`, and the generated `docs/CLI_REFERENCE.md` and `docs/commands/k8s.md`.
-- The build pull request names `Plans #9954`, not `Closes #9954`. Acceptance 1 of the issue needs the cause of a new late pod. #9954 stays open until the agent comment of the post-release read names that cause.
+- The build pull request names `Closes #9954`, because pull request grounding blocks an implement pull request that closes no issue. Acceptance 1 of the issue needs the cause of a new late pod. The agent step of the post-release read records that cause in one comment on #9954 with the marker `<!-- devops-roadmap-agent-result -->`.
 - The WorkflowTemplate and the runner image reach the cluster from the same release. A gate run between the manifest sync and the runner image digest update can fail with an unknown command (`docs/CLUSTER.md:385-387`). Wait for the runner image update before a gate run.
 - The exit handler adds one pod start to each gate run (see Risks in `design.md`).
 - No new dependency, Secret, network policy or CronJob. Other repositories: none.

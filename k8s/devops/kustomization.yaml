@@ -35,6 +35,7 @@ sortOptions:
 resources:
 - priorityclasses.yaml
 - serviceaccount.yaml
+- rbac-branch-gate.yaml
 - infra-apply-rbac.yaml
 - configmap.yaml
 - configmap-sandbox.yaml

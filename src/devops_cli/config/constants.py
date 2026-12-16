@@ -3013,6 +3013,9 @@ CONST_ARGO_POD_NAME_V1: Final[str] = "v1"
 CONST_ARGO_POD_NAME_V2: Final[str] = "v2"
 CONST_ARGO_SKIPPED_PHASES: Final[frozenset[str]] = frozenset({"Skipped", "Omitted"})
 CONST_ARGO_DEFAULT_LOG_CONTAINER: Final[str] = "main"
+# A pod is late when its main container ends more than this many seconds after its last pytest
+# summary (#9954). The shard copies coverage and writes its result after `make test` returns.
+CONST_ARGO_LATE_POD_THRESHOLD_SECONDS: Final[int] = 20
 
 CONST_FNV_OFFSET_BASIS_32: Final[int] = 2166136261
 CONST_FNV_PRIME_32: Final[int] = 16777619
