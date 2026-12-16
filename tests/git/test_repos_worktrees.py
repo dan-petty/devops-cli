@@ -225,11 +225,6 @@ class WorktreeRepoState:
             wt_info["head"] = hashlib.sha1(seed, usedforsecurity=False).hexdigest()
         return ProcessAnswer(returncode=0)
 
-    def _handle_merge_base(self, sub_argv: list[str]) -> ProcessAnswer:
-        origin_main = self.remotes.get("refs/remotes/origin/main")
-        tip = sub_argv[2] if len(sub_argv) > 2 and sub_argv[1] == "--is-ancestor" else ""
-        return ProcessAnswer(returncode=0 if (origin_main and tip == origin_main) else 1)
-
     def _handle_call(self, call: ProcessCall) -> ProcessAnswer:
         argv = call.argv
         repo_dir = self.repo_dir
@@ -252,7 +247,6 @@ class WorktreeRepoState:
             "ls-files": lambda: self._refusal(repo_dir) or ProcessAnswer(stdout=""),
             "worktree": lambda: self._handle_worktree(sub_argv),
             "commit": lambda: self._handle_commit(repo_dir),
-            "merge-base": lambda: self._handle_merge_base(sub_argv),
         }
         handler = dispatch.get(cmd)
         return handler() if handler is not None else ProcessAnswer(returncode=0)
