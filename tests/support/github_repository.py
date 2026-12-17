@@ -279,6 +279,12 @@ def rendered_files(*, release_flow: bool, scopes: str = "") -> dict[str, str]:
         }
 
 
+def git_blob_sha(text: str) -> str:
+    """The object ID that git gives a file that holds `text`."""
+    data = text.encode()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+
+
 def _folder_entries(files: dict[str, str], path: str) -> list[dict[str, str]]:
     """The direct children of the folder `path` of `files`, as the contents endpoint lists them:
     one item for each file or folder, and no item for a path that holds none."""
@@ -314,6 +320,8 @@ class RepositoryState:
     exists: bool = True
     private: bool = False
     rulesets_forbidden: bool = False
+    # How many entries the recursive tree read gives before GitHub cuts it off; None gives each.
+    tree_limit: int | None = None
     payload: dict[str, Any] = field(default_factory=dict)
     vulnerability_alerts: bool = False
     private_reporting: bool | int = False
@@ -899,21 +907,24 @@ class RepositoryState:
 
     def _read_tree(self, found: re.Match[str], *_: Any) -> httpx2.Response:
         key = found["sha"].removeprefix("tree-")
-        if key not in self.commits:
+        files = self.commits.get(key)
+        # GitHub answers 404 for a commit that holds no file, as for one that it does not know.
+        if not files:
             return github_json({"message": "Not Found"}, status=404)
+        folders = {
+            "/".join(parts[:end])
+            for parts in (path.split("/") for path in files)
+            for end in range(1, len(parts))
+        }
+        entries = [
+            {"path": path, "type": "blob", "sha": git_blob_sha(text)}
+            for path, text in files.items()
+        ] + [{"path": path, "type": "tree", "sha": f"tree-of-{path}"} for path in folders]
+        entries.sort(key=lambda entry: entry["path"])
+        if self.tree_limit is not None:
+            entries = entries[: self.tree_limit]
         return github_json(
-            {
-                "sha": found["sha"],
-                "tree": [
-                    {
-                        "path": path,
-                        "type": "blob",
-                        "sha": hashlib.sha256(text.encode()).hexdigest(),
-                    }
-                    for path, text in sorted(self.commits[key].items())
-                ],
-                "truncated": False,
-            }
+            {"sha": found["sha"], "tree": entries, "truncated": self.tree_limit is not None}
         )
 
     def _tree(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:

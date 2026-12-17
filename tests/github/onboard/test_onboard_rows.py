@@ -1156,19 +1156,20 @@ def test_a_folder_at_a_template_path_is_held_whatever_the_path(
 def test_the_files_that_the_repository_lacks_are_read_at_the_default_head(
     onboard_github: OnboardHarness,
 ) -> None:
-    """The read of each file and the base of the tree use one commit: a file that main gains
-    between the two reads must not be written over."""
+    """The comparison of the files and the base of the tree use one commit: a file that main gains
+    between the two must not be written over."""
     state = onboard_github.state
     head = state.refs["main"]
 
     _run(onboard_github, confirm=True, only=frozenset({9}), release_type="simple")
 
-    refs = {
-        request.url.params.get("ref")
+    prefix = f"/repos/{REPO}/git/trees/"
+    compared = [
+        request.url.path.removeprefix(prefix)
         for request in onboard_github.api.sent
-        if request.method == "GET" and request.url.path.endswith("/contents/.github/CODEOWNERS")
-    }
-    assert refs == {head}
+        if request.method == "GET" and request.url.path.startswith(prefix)
+    ]
+    assert compared == [head]
 
 
 def test_a_bot_template_pull_request_requests_the_repository_owner(
@@ -3276,3 +3277,66 @@ def test_person_steps_stay_with_a_person(onboard_github: OnboardHarness, config:
     assert any("gh auth refresh" in t for t in person_texts)
     assert any("Free plan" in t for t in person_texts)
     assert "webhook" in webhook_url_step().text.lower()
+
+
+def _reads_at(harness: OnboardHarness, ref: str) -> list[str]:
+    """Each path of REPO that a contents request read at the commit `ref`."""
+    prefix = f"/repos/{REPO}/contents/"
+    return [
+        request.url.path.removeprefix(prefix)
+        for request in harness.api.sent
+        if request.url.path.startswith(prefix) and request.url.params.get("ref") == ref
+    ]
+
+
+def test_row_9_compares_the_template_files_with_one_tree_read(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A read of each file waits for its turn on the request ledger, so a plan of each repository
+    of the project review passed its time limit (#10497)."""
+    _onboarded(onboard_github, config)
+    head = onboard_github.state.refs["main"]
+    tree = onboard_github.state.commits[head]
+    tree["AGENTS.md"] = "our own guide\n"
+    del tree["CLAUDE.md"]
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github)
+
+    row = _row(report, 9)
+    assert row.changes == ("add CLAUDE.md",), render_report(report)
+    assert any("AGENTS.md" in item for item in report.kept), render_report(report)
+    assert "AGENTS.md" not in _reads_at(onboard_github, head)
+    assert (
+        sum(
+            request.url.path == f"/repos/{REPO}/git/trees/{head}"
+            for request in onboard_github.api.sent
+        )
+        == 1
+    )
+
+
+def test_row_9_reads_the_path_that_a_cut_tree_does_not_name(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    _onboarded(onboard_github, config)
+    head = onboard_github.state.refs["main"]
+    onboard_github.state.tree_limit = 1
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github)
+
+    assert _row(report, 9).state is P, render_report(report)
+    assert "AGENTS.md" in _reads_at(onboard_github, head)
+
+
+def test_row_9_lists_each_file_for_a_default_branch_whose_commit_holds_none(
+    onboard_github: OnboardHarness,
+) -> None:
+    onboard_github.state.commits[onboard_github.state.refs["main"]] = {}
+
+    report = _run(onboard_github)
+
+    row = _row(report, 9)
+    assert row.state is RowState.PENDING, render_report(report)
+    assert "add AGENTS.md" in row.changes

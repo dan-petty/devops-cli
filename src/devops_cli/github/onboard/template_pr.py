@@ -19,6 +19,7 @@ not merge a pull request that adds no file to the default branch.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import sys
 from collections.abc import Iterable, Mapping
@@ -68,19 +69,37 @@ _READY_MUTATION: Final[str] = (
 )
 
 
-def _file_states(
-    session: GitHubSession, repo: str, files: dict[str, str], ref: str
-) -> tuple[list[str], list[str]]:
-    """The files that `ref` lacks, and the files that it holds with other text.
+def _blob_sha(text: str) -> str:
+    """The object ID that git gives a file that holds `text`."""
+    data = text.encode()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
 
-    Only a 404 means that `ref` lacks a path: a link, a folder or a file that reads as no text is
-    the repository's own and counts as other text.
+
+def _file_states(
+    session: GitHubSession, repo: str, files: dict[str, str], ref: str | None
+) -> tuple[list[str], list[str]]:
+    """The files that `ref` lacks, and the files that it holds with other text. A branch with no
+    commit (`ref` is None) lacks each file.
+
+    One tree read answers for each file: a read of each file waits for its turn on the request
+    ledger (#10497). A link, a folder or a submodule at a path has another object ID than the
+    file, so it counts as other text.
     """
+    if ref is None:
+        return list(files), []
+    tree = session.client.tree_at(repo, ref)
+    held = {entry.path: entry.sha for entry in tree.tree}
     missing: list[str] = []
     kept: list[str] = []
     for path, text in files.items():
-        live = session.client.get_file_at(repo, path, ref)
-        if live is None and not session.client.path_exists_at(repo, path, ref):
+        if path in held:
+            if held[path] != _blob_sha(text):
+                kept.append(path)
+        # A cut tree does not say that `ref` lacks a path, so ask for that path.
+        elif not tree.truncated or (
+            (live := session.client.get_file_at(repo, path, ref)) is None
+            and not session.client.path_exists_at(repo, path, ref)
+        ):
             missing.append(path)
         elif live != text:
             kept.append(path)
@@ -291,7 +310,9 @@ def _template_changes(
         return tuple(f"add {path}" for path in missing)
     stale: list[str] = []
     if missing:
-        absent, branch_differing = _file_states(session, repo, baseline.files, TEMPLATE_BRANCH)
+        absent, branch_differing = _file_states(
+            session, repo, baseline.files, str(pull["head"]["sha"])
+        )
         stale = sorted({*absent, *branch_differing})
     extra = (
         _pull_files(session, repo, default_head, str(pull["head"]["sha"]))
@@ -494,9 +515,7 @@ def template_row(
     # One commit for the reads and for the base of the tree: a file that the default branch gains
     # in between must not be written over.
     default_head = _branch_sha(session, repo, ctx.default_branch)
-    missing, differing = _file_states(
-        session, repo, baseline.files, default_head or ctx.default_branch
-    )
+    missing, differing = _file_states(session, repo, baseline.files, default_head)
     removed = removed_paths(session, repo, missing, default_head)
     missing = [path for path in missing if path not in removed]
     baseline = replace(
