@@ -801,6 +801,107 @@ devops roadmap review due [OPTIONS]
 
 ---
 
+## `devops roadmap service`
+
+**Read the state of the roadmap Service from its read-only API: health, items, runs and budgets. The commands read service.api.url, else they forward a local port to the Service with kubectl port-forward. Each request carries the credential service.api.cli_token.**
+
+```bash
+devops roadmap service COMMAND [ARGS]...
+```
+
+### `devops roadmap service status`
+
+**Show the health of the Service: halts, GraphQL holds, limits, schedules.**
+
+```bash
+devops roadmap service status [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+| `--dry-run` | `boolean` | - | Make no request: print the method, the URL and the header names of the requests. |
+
+### `devops roadmap service items`
+
+**List one page of the open items of a repository.**
+
+```bash
+devops roadmap service items [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--limit` | `integer` | - | Number of entries of one page (default: 50). |
+| `--cursor` | `string` | - | Cursor of the next page, as the page before it gave it. |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+| `--dry-run` | `boolean` | - | Make no request: print the method, the URL and the header names of the requests. |
+
+### `devops roadmap service item`
+
+**Show one item of a repository.**
+
+```bash
+devops roadmap service item [OPTIONS] <number>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<number>` | `integer` | Yes | The issue number of the item. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+| `--dry-run` | `boolean` | - | Make no request: print the method, the URL and the header names of the requests. |
+
+### `devops roadmap service runs`
+
+**List one page of the runs of the Service Jobs, newest first.**
+
+```bash
+devops roadmap service runs [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Only the runs of this repository as owner/name. |
+| `--item` | `integer` | - | Only the runs of this issue number. |
+| `--row` | `string` | - | Only the runs of this row, such as stage. |
+| `--since` | `string` | - | Only the runs that started at or after this ISO 8601 time. |
+| `--limit` | `integer` | - | Number of entries of one page (default: 50). |
+| `--cursor` | `string` | - | Cursor of the next page, as the page before it gave it. |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+| `--dry-run` | `boolean` | - | Make no request: print the method, the URL and the header names of the requests. |
+
+### `devops roadmap service budgets`
+
+**Show the request windows, GraphQL hold and halt of each installation.**
+
+```bash
+devops roadmap service budgets [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+| `--dry-run` | `boolean` | - | Make no request: print the method, the URL and the header names of the requests. |
+
+---
+
 ## `devops roadmap step`
 
 **Run one step of a roadmap job by hand, the same way the Service runs it. Each step has one purpose. Details: docs/roadmap/stage.md.**

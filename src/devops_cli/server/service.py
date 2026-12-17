@@ -46,6 +46,7 @@ from devops_cli.ai.client import network
 from devops_cli.config.constants import (
     CONST_POD_NAME_ENV,
     CONST_POD_NAMESPACE_ENV,
+    CONST_ROADMAP_API_OPENAPI_PATH,
     CONST_SERVICE_JOB_PROBE_SECONDS,
     CONST_SERVICE_LANE_DEFAULT,
     CONST_SERVICE_LANE_IMPLEMENT_DEADLINE,
@@ -1646,7 +1647,7 @@ def create_service_app(
         version="1.0.0",
         docs_url=None,
         redoc_url=None,
-        openapi_url="/api/v1/roadmap/openapi.json",
+        openapi_url=CONST_ROADMAP_API_OPENAPI_PATH,
         lifespan=lifespan,
         telemetry=_service_telemetry_config(tracer_provider),
     )

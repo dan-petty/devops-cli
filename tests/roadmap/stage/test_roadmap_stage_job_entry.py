@@ -501,6 +501,10 @@ def test_prepare_exits_0_on_an_end_that_fails_and_publish_exits_with_its_code(
     """Argo reads only the exit code of the main container, which runs `publish`, and it retries
     only 75. So `prepare` records its end in the state file and exits 0, and `publish` does no
     work and exits with the recorded code (#6594)."""
+    from devops_cli.core import process_hardening
+
+    # The kernel call would leave this worker process unreadable for the tests that follow.
+    monkeypatch.setattr(process_hardening, "deny_environment_reads", lambda: None)
     get_github_rate_limiter().update_quota(
         "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
     )
