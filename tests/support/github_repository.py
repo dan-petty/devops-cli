@@ -20,7 +20,7 @@ import re
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -195,9 +195,14 @@ def _answers(argv: tuple[str, ...]) -> dict[str, Any]:
 
 
 def render_template(
-    argv: tuple[str, ...], *, extra: dict[str, Any] | None = None, drop: tuple[str, ...] = ()
+    argv: tuple[str, ...],
+    *,
+    extra: dict[str, Any] | None = None,
+    drop: tuple[str, ...] = (),
+    more: Mapping[str, str] | None = None,
 ) -> None:
-    """Write what `copier copy` renders into the folder of the last argument of `argv`."""
+    """Write what `copier copy` renders, and the files of `more`, into the folder of the last
+    argument of `argv`."""
     dest = Path(argv[-1])
     answers = _answers(argv)
     ref = argv[argv.index("--vcs-ref") + 1]
@@ -219,6 +224,7 @@ def render_template(
     }
     if release_flow and answers.get("release_type") == "simple":
         files["version.txt"] = "0.0.0\n"
+    files.update(more or {})
     for path, text in files.items():
         target = dest / path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -235,13 +241,14 @@ def serve_template(
     extra: dict[str, Any] | None = None,
     fails: bool = False,
     drop: tuple[str, ...] = (),
+    more: Mapping[str, str] | None = None,
 ) -> None:
     """Answer each `copier copy` child with the render of `render_template`."""
 
     def render(call: ProcessCall) -> subprocess.CompletedProcess[str]:
         if fails:
             return subprocess.CompletedProcess(list(call.argv), 1, "", "template not found")
-        render_template(call.argv, extra=extra, drop=drop)
+        render_template(call.argv, extra=extra, drop=drop, more=more)
         return subprocess.CompletedProcess(list(call.argv), 0, "", "")
 
     processes.answer(_is_copier, ProcessAnswer(side_effect=render))

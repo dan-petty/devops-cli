@@ -80,7 +80,7 @@ def _file_states(
     return missing, kept
 
 
-def _removed_paths(
+def removed_paths(
     session: GitHubSession, repo: str, paths: list[str], ref: str | None
 ) -> dict[str, str]:
     """Map each path of `paths` that a commit in the history of `ref` deleted to that commit.
@@ -391,7 +391,7 @@ def template_row(
     missing, differing = _file_states(
         session, repo, baseline.files, default_head or ctx.default_branch
     )
-    removed = _removed_paths(session, repo, missing, default_head)
+    removed = removed_paths(session, repo, missing, default_head)
     missing = [path for path in missing if path not in removed]
     baseline = replace(baseline, files={path: baseline.files[path] for path in missing})
     pull = open_pull(session, repo, ctx.options.repo.owner)
@@ -540,4 +540,4 @@ def ready_row(
     )
 
 
-__all__ = ["TEMPLATE_PULL_TITLE", "open_pull", "ready_row", "template_row"]
+__all__ = ["TEMPLATE_PULL_TITLE", "open_pull", "ready_row", "removed_paths", "template_row"]

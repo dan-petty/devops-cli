@@ -21,7 +21,13 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import quote
 
-from devops_cli.config.constants import CONST_GITHUB_USER_AGENT, CONST_URL_GITHUB_API_BASE
+import yaml
+
+from devops_cli.config.constants import (
+    CONST_GITHUB_USER_AGENT,
+    CONST_GITHUB_WORKFLOWS_DIR,
+    CONST_URL_GITHUB_API_BASE,
+)
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.git import GitHubNotFoundError
 from devops_cli.github.onboard.baseline import read_repository_settings
@@ -44,6 +50,7 @@ from devops_cli.github.onboard.model import (
     held_differences,
 )
 from devops_cli.github.onboard.ruleset_merge import merge_live_ruleset
+from devops_cli.github.onboard.template_pr import removed_paths
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
@@ -898,6 +905,46 @@ def _with_required_checks(
     return result, tuple(sorted(set(dropped)))
 
 
+def _reports(workflow: str, check: str) -> bool:
+    """Whether a job of the workflow text `workflow` gives the check run `check`: the name of the
+    job, else its ID, and for a job that calls a reusable workflow, `<name> / <called job>`."""
+    jobs = (yaml.safe_load(workflow) or {}).get("jobs") or {}
+    for job_id, job in jobs.items():
+        name = str(job.get("name") or job_id)
+        if check.startswith(f"{name} / ") if "uses" in job else check == name:
+            return True
+    return False
+
+
+def _unreported_checks(
+    session: GitHubSession, ctx: RowContext, baseline: Baseline, ruleset: dict[str, Any]
+) -> dict[str, str]:
+    """Each required check of the baseline ruleset `ruleset` that the repository cannot report,
+    with the reason: each rendered workflow that reports it is one that a commit removed from the
+    default branch, so row 9 does not write it either (#9161, #10416)."""
+    reasons: dict[str, str] = {}
+    for entry in _check_entries(ruleset):
+        check = str(entry.get("context"))
+        workflows = [
+            path
+            for path, text in baseline.files.items()
+            if path.startswith(CONST_GITHUB_WORKFLOWS_DIR) and _reports(text, check)
+        ]
+        missing = [
+            path
+            for path in workflows
+            if not session.client.path_exists_at(ctx.repo, path, ctx.default_branch)
+        ]
+        if not missing or len(missing) < len(workflows):
+            continue
+        removed = removed_paths(session, ctx.repo, missing, ctx.default_branch)
+        if len(removed) == len(missing):
+            reasons[check] = ", ".join(
+                f"commit {sha[:7]} removed {path}" for path, sha in removed.items()
+            )
+    return reasons
+
+
 def _rule_index(ruleset: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
     """Rules of `ruleset` keyed by their `type`."""
     if not ruleset:
@@ -1052,13 +1099,15 @@ def ruleset_row(
     session: GitHubSession, writer: RouteWriter, ctx: RowContext, baseline: Baseline
 ) -> Row:
     """Row 10: each ruleset of the baseline, with the required checks of D3 and of the
-    `github/repository.yaml` that the repository holds on its default branch (#7423). The write
-    body keeps each live rule, each live required check and each live value that is stricter than
-    the baseline value, and it names each kept setting in a warning line (#7326). A live required
-    check that only a skipped check run gave, or that is the leg of a job that ended `success`,
-    leaves the set, and the change line names it after `; dropped` (#7318). A key that the reply
-    does not hold, such as `bypass_actors` for a token without write access to the ruleset, is
-    unknown: with no other difference the row is `not readable` (#6875)."""
+    `github/repository.yaml` that the repository holds on its default branch (#7423). The baseline
+    adds no check of a workflow that a commit removed from that branch, and a warning line names
+    each such check that no other source requires (#10416). The write body keeps each live rule,
+    each live required check and each live value that is stricter than the baseline value, and it
+    names each kept setting in a warning line (#7326). A live required check that only a skipped
+    check run gave, or that is the leg of a job that ended `success`, leaves the set, and the
+    change line names it after `; dropped` (#7318). A key that the reply does not hold, such as
+    `bypass_actors` for a token without write access to the ruleset, is unknown: with no other
+    difference the row is `not readable` (#6875)."""
     if ctx.plan_limited:
         step = PersonStep("Rulesets need a public repository or a paid plan.", DOC_RULESETS)
         return Row(10, "Ruleset", RowState.SKIPPED, reason=_D2_REASON, steps=(step,))
@@ -1073,16 +1122,24 @@ def ruleset_row(
         )
         live = session.rest("GET", f"/repos/{ctx.repo}/rulesets/{match['id']}") if match else None
         own_ruleset = own_rulesets.get(ruleset.get("name"))
+        unreported = _unreported_checks(session, ctx, baseline, ruleset)
+        wanted = _without_checks(ruleset, tuple(unreported)) or ruleset
         kept_live, dropped = _kept_live_ruleset(
-            live, own_ruleset, ruleset, ctx.successful_checks, ctx.skipped_checks
+            live, own_ruleset, wanted, ctx.successful_checks, ctx.skipped_checks
         )
         merged, kept = merge_live_ruleset(
-            ruleset, kept_live, _REQUIRED_CHECKS_RULE, frozenset(_own_check_parameters(own_ruleset))
+            wanted, kept_live, _REQUIRED_CHECKS_RULE, frozenset(_own_check_parameters(own_ruleset))
         )
         desired, _ = _with_required_checks(
             merged, own_ruleset, kept_live, ctx.successful_checks, ctx.skipped_checks
         )
+        required = {str(entry.get("context")) for entry in _check_entries(desired)}
         warnings.extend(f"ruleset {ruleset.get('name')}: {line}" for line in kept)
+        warnings.extend(
+            f"ruleset {ruleset.get('name')}: leaves out {check}: {reason}"
+            for check, reason in unreported.items()
+            if check not in required
+        )
         diff: dict[str, Any] | None = None
         if match is None or live is None:
             writer.rest("ruleset-create", f"/repos/{ctx.repo}/rulesets", desired)

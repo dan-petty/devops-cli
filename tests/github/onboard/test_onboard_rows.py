@@ -1517,6 +1517,84 @@ def _live_rule(harness: OnboardHarness, kind: str) -> dict[str, Any]:
     return next(rule for rule in harness.state.rulesets[0]["rules"] if rule["type"] == kind)
 
 
+# Workflows of the render, each with the check that its one job reports: a job that calls a
+# reusable workflow reports `<job> / <called job>`, and a job with no name reports its ID.
+_TITLE_WORKFLOW = ".github/workflows/pr-title.yml"
+_LINT_WORKFLOW = ".github/workflows/lint.yml"
+_RENDERED_WORKFLOWS = {
+    _TITLE_WORKFLOW: (
+        "on: pull_request\njobs:\n  pr-title:\n    name: PR title\n"
+        "    uses: example-org/templates/.github/workflows/pr-title.yml@v1\n"
+    ),
+    _LINT_WORKFLOW: "on: pull_request\njobs:\n  Lint:\n    runs-on: ubuntu-latest\n",
+}
+
+
+def _serve_workflow_checks(harness: OnboardHarness) -> None:
+    """A template that renders `_RENDERED_WORKFLOWS` and requires their checks and `K8s`, which
+    no rendered workflow reports."""
+    ruleset = copy.deepcopy(RULESET)
+    ruleset["rules"][2]["parameters"]["required_status_checks"] = [
+        {"context": name, "integration_id": _ACTIONS} for name in ("K8s", "Lint", CHECK_NAME)
+    ]
+    serve_template(harness.processes, extra={"rulesets": [ruleset]}, more=_RENDERED_WORKFLOWS)
+
+
+def test_row_10_leaves_out_a_baseline_check_of_a_removed_workflow(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A repository that removed the workflow of a baseline check reports no such check, so a
+    ruleset that requires it blocks each pull request (#10416)."""
+    _onboarded(onboard_github, config)
+    _serve_workflow_checks(onboard_github)
+    onboard_github.state.rulesets = []
+    _remove_on_main(onboard_github, _TITLE_WORKFLOW, _LINT_WORKFLOW)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    assert _required_checks(onboard_github) == ["K8s"], render_report(report)
+    assert _row(report, 10).warnings == (
+        f"ruleset main: leaves out Lint: commit cgone removed {_LINT_WORKFLOW}",
+        f"ruleset main: leaves out {CHECK_NAME}: commit cgone removed {_TITLE_WORKFLOW}",
+    ), render_report(report)
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["held", "never-held"])
+def test_row_10_requires_a_baseline_check_of_a_workflow_that_no_commit_removed(
+    onboard_github: OnboardHarness, config: Any, held: bool
+) -> None:
+    """A held workflow reports its check, and row 9 writes a workflow that no commit ever held."""
+    _onboarded(onboard_github, config)
+    _serve_workflow_checks(onboard_github)
+    state = onboard_github.state
+    state.rulesets = []
+    if held:
+        state.commits[state.refs["main"]].update(_RENDERED_WORKFLOWS)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    assert _required_checks(onboard_github) == ["K8s", "Lint", CHECK_NAME], render_report(report)
+    assert _row(report, 10).warnings == (), render_report(report)
+
+
+def test_row_10_keeps_a_check_of_a_removed_workflow_that_another_source_requires(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The live ruleset requires CHECK_NAME and the repository file requires `Lint`: the baseline
+    is the only source that leaves them out."""
+    _onboarded(onboard_github, config)
+    _serve_workflow_checks(onboard_github)
+    _remove_on_main(onboard_github, _TITLE_WORKFLOW, _LINT_WORKFLOW)
+    _declare_checks(onboard_github, ["Lint"])
+
+    report = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    assert _required_checks(onboard_github) == ["K8s", "Lint", CHECK_NAME], render_report(report)
+    assert not any("leaves out" in line for line in _row(report, 10).warnings), render_report(
+        report
+    )
+
+
 def test_a_stricter_live_ruleset_keeps_its_rule_and_names_it(
     onboard_github: OnboardHarness, config: Any
 ) -> None:
