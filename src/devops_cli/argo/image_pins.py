@@ -1,10 +1,10 @@
 """The images an Argo CD Application pins to a digest, and whether each tag still names it (#1997).
 
-Argo CD Image Updater keeps the `devops` Application on the digest that `service:latest` names by
-writing `<image>:<tag>@<digest>` into `spec.source.kustomize.images`. When it stops, the
-Application stays on an old digest and no condition says so. The check reads each pin with a tag
-and a digest, asks the image's registry which digest the tag names now, and reports each pin that
-differs or that the registry does not give.
+An Application can pin `<image>:<tag>@<digest>` in `spec.source.kustomize.images`, as Application
+`devops` does with the pins that git holds and Renovate moves. When a tag moves or a writer of the
+pins stops, the Application stays on the old digest and no condition says so. The check reads each
+pin with a tag and a digest, asks the image's registry which digest the tag names now, and reports
+each pin that differs or that the registry does not give.
 """
 
 from __future__ import annotations

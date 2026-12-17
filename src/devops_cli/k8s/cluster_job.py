@@ -538,8 +538,8 @@ def phase_containers(pod_spec: dict[str, Any]) -> tuple[str, ...]:
 
 def image_digest(cronjob: dict[str, Any], template: JobTemplate) -> str | None:
     """The digest in the image of the template's container in `cronjob`: the text after the `@`,
-    as `sha256:<hex>`, or None when the image names no digest. Image Updater writes the digest
-    there, and a Job made from `cronjob` runs it. On the phases, the container is `agent`: the
+    as `sha256:<hex>`, or None when the image names no digest. The deploy pins the digest there,
+    and a Job made from `cronjob` runs it. On the phases, the container is `agent`: the
     admission policy gives the three containers one image. Raises ClusterJobError when the
     CronJob has no such container."""
     pod_spec = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]

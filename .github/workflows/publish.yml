@@ -366,7 +366,7 @@ jobs:
   # The service, runner and mcp-server images of the release, one call of
   # release-image.yml for each (#6407). A call builds its image one time and pushes it by digest,
   # then smoke-tests and scans that digest, and only then attests it and tags it with the release
-  # tag and latest. Image Updater rolls the cluster onto the digest of latest (#1486, #2667, #4324).
+  # tag and latest. Git pins the release tag and the digest, and Renovate moves them (#4324, #7390).
   # Each image promotes on its own: a failed job of one call stops no job of another call, but it
   # stops the publication of the release (job assets). The mcp-server package is public, so the pod
   # pulls it with no credential (see the pull request of #4324).

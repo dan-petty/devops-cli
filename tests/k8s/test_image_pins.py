@@ -1298,8 +1298,8 @@ def test_a_kustomization_folder_renders_in_place_of_the_applications(
 def test_managed_names_a_repository_whose_tag_the_deploy_sets(
     tmp_path: Path, web: WebFake, cli: Callable[..., Any]
 ) -> None:
-    """The product base names its own images with no tag, because Image Updater of the infra repo
-    sets them. The folder holds no `ImageUpdater` object, so `--managed` names such a repository:
+    """The product base names its own images with no tag, because the Application of the
+    environment repository pins them. The folder holds no `ImageUpdater` object, so `--managed` names such a repository:
     the command does not refuse or resolve its images, and it names the repository (#5131)."""
     _product_files(tmp_path, _SERVICE)
     base = tmp_path / "k8s" / "devops"
