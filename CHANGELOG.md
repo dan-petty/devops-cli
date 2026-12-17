@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.374.0](https://github.com/dan-petty/devops-cli/compare/v0.373.4...v0.374.0) (2026-12-17)
+
+
+### Features
+
+* **grafana:** read the pods, units and specs of each service table ([#10407](https://github.com/dan-petty/devops-cli/issues/10407)) ([978893e](https://github.com/dan-petty/devops-cli/commit/978893e7867b201157c162dbe69be4fbae7ed866))
+
+
+### Bug Fixes
+
+* **repos:** check the release environment at each template ref ([#10401](https://github.com/dan-petty/devops-cli/issues/10401)) ([ef1456d](https://github.com/dan-petty/devops-cli/commit/ef1456d5a72f701f41e017d5b2db5581becbcf2d)), closes [#10384](https://github.com/dan-petty/devops-cli/issues/10384)
+
 ## [0.373.4](https://github.com/dan-petty/devops-cli/compare/v0.373.3...v0.373.4) (2026-12-17)
 
 
