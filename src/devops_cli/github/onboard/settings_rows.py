@@ -21,11 +21,8 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import quote
 
-import yaml
-
 from devops_cli.config.constants import (
     CONST_GITHUB_USER_AGENT,
-    CONST_GITHUB_WORKFLOWS_DIR,
     CONST_URL_GITHUB_API_BASE,
 )
 from devops_cli.exceptions import DevOpsCLIError
@@ -50,7 +47,7 @@ from devops_cli.github.onboard.model import (
     held_differences,
 )
 from devops_cli.github.onboard.ruleset_merge import merge_live_ruleset
-from devops_cli.github.onboard.template_pr import removed_paths
+from devops_cli.github.onboard.template_pr import drop_empty_check_rules, unreported_checks
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
@@ -65,6 +62,10 @@ _SERVICE_APP_PREFIX: Final[str] = "SERVICE_APP_"
 # The roadmap jobs read the issues of each repository, so the command turns them on.
 _ROADMAP_REPOSITORY: Final[dict[str, Any]] = {"has_issues": True}
 _CODE_QUALITY_STATE: Final[dict[str, str]] = {"state": "configured"}
+_CODE_QUALITY_RULE: Final[str] = "code_quality"
+_NO_CODE_QUALITY_REASON: Final[str] = (
+    "GitHub answers 404: the plan of the account has no Code Quality"
+)
 # The setting that gives the value of each variable that the baseline names.
 _VARIABLE_SETTINGS: Final[dict[str, str]] = {
     "RELEASE_APP_CLIENT_ID": "github.release_app_client_id"
@@ -441,15 +442,9 @@ def security_row(
 def code_quality_row(session: GitHubSession, writer: RouteWriter, ctx: RowContext) -> Row:
     """Row 4: Code Quality, which GitHub gives only on a Team or Enterprise plan."""
     path = f"/repos/{ctx.repo}/code-quality/setup"
-    try:
-        live = session.rest("GET", path)
-    except GitHubNotFoundError:
-        return Row(
-            4,
-            "Code Quality",
-            RowState.NOT_AVAILABLE,
-            reason="GitHub answers 404: the plan of the account has no Code Quality",
-        )
+    live = _read_or_none(session, path)
+    if live is None:
+        return Row(4, "Code Quality", RowState.NOT_AVAILABLE, reason=_NO_CODE_QUALITY_REASON)
     if differences(_CODE_QUALITY_STATE, live) is None:
         return Row(4, "Code Quality", RowState.PRESENT)
     writer.rest("code-quality", path, dict(_CODE_QUALITY_STATE))
@@ -905,46 +900,6 @@ def _with_required_checks(
     return result, tuple(sorted(set(dropped)))
 
 
-def _reports(workflow: str, check: str) -> bool:
-    """Whether a job of the workflow text `workflow` gives the check run `check`: the name of the
-    job, else its ID, and for a job that calls a reusable workflow, `<name> / <called job>`."""
-    jobs = (yaml.safe_load(workflow) or {}).get("jobs") or {}
-    for job_id, job in jobs.items():
-        name = str(job.get("name") or job_id)
-        if check.startswith(f"{name} / ") if "uses" in job else check == name:
-            return True
-    return False
-
-
-def _unreported_checks(
-    session: GitHubSession, ctx: RowContext, baseline: Baseline, ruleset: dict[str, Any]
-) -> dict[str, str]:
-    """Each required check of the baseline ruleset `ruleset` that the repository cannot report,
-    with the reason: each rendered workflow that reports it is one that a commit removed from the
-    default branch, so row 9 does not write it either (#9161, #10416)."""
-    reasons: dict[str, str] = {}
-    for entry in _check_entries(ruleset):
-        check = str(entry.get("context"))
-        workflows = [
-            path
-            for path, text in baseline.files.items()
-            if path.startswith(CONST_GITHUB_WORKFLOWS_DIR) and _reports(text, check)
-        ]
-        missing = [
-            path
-            for path in workflows
-            if not session.client.path_exists_at(ctx.repo, path, ctx.default_branch)
-        ]
-        if not missing or len(missing) < len(workflows):
-            continue
-        removed = removed_paths(session, ctx.repo, missing, ctx.default_branch)
-        if len(removed) == len(missing):
-            reasons[check] = ", ".join(
-                f"commit {sha[:7]} removed {path}" for path, sha in removed.items()
-            )
-    return reasons
-
-
 def _unreported_lines(
     unreported: Mapping[str, str], required: set[str], successful: tuple[str, ...]
 ) -> list[str]:
@@ -1111,6 +1066,34 @@ def _ruleset_change_lines(
     return lines or [f"ruleset {name}: {line}" for line in change_lines(diff)]
 
 
+def _available_rulesets(
+    session: GitHubSession, ctx: RowContext, baseline: Baseline
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The rulesets of `baseline` without a rule that needs a feature the repository does not
+    have, and the warning line of each rule left out. A `code_quality` rule needs Code Quality,
+    which row 4 reads in the same way (#10423)."""
+    rulesets = list(baseline.settings.get("rulesets") or [])
+    holds = [
+        ruleset
+        for ruleset in rulesets
+        if any(rule.get("type") == _CODE_QUALITY_RULE for rule in ruleset.get("rules") or [])
+    ]
+    if not holds or _read_or_none(session, f"/repos/{ctx.repo}/code-quality/setup") is not None:
+        return rulesets, []
+    warnings = [
+        f"ruleset {ruleset.get('name')}: the baseline adds no {_CODE_QUALITY_RULE}: {_NO_CODE_QUALITY_REASON}"
+        for ruleset in holds
+    ]
+    without = [
+        {
+            **ruleset,
+            "rules": [r for r in ruleset.get("rules") or [] if r.get("type") != _CODE_QUALITY_RULE],
+        }
+        for ruleset in rulesets
+    ]
+    return without, warnings
+
+
 def ruleset_row(
     session: GitHubSession, writer: RouteWriter, ctx: RowContext, baseline: Baseline
 ) -> Row:
@@ -1130,15 +1113,21 @@ def ruleset_row(
     own = read_repository_settings(session, ctx.repo, ctx.default_branch, baseline) or {}
     own_rulesets = {item.get("name"): item for item in own.get("rulesets") or []}
     changes: list[str] = []
-    warnings: list[str] = []
+    rulesets, warnings = _available_rulesets(session, ctx, baseline)
     unread: list[str] = []
-    for ruleset in baseline.settings.get("rulesets") or []:
+    for ruleset in rulesets:
         match = next(
             (item for item in ctx.rulesets or [] if item.get("name") == ruleset.get("name")), None
         )
         live = session.rest("GET", f"/repos/{ctx.repo}/rulesets/{match['id']}") if match else None
         own_ruleset = own_rulesets.get(ruleset.get("name"))
-        unreported = _unreported_checks(session, ctx, baseline, ruleset)
+        unreported = unreported_checks(
+            session,
+            ctx.repo,
+            ctx.default_branch,
+            baseline.files,
+            [str(entry.get("context")) for entry in _check_entries(ruleset)],
+        )
         wanted = _without_checks(ruleset, tuple(unreported)) or ruleset
         kept_live, dropped = _kept_live_ruleset(
             live, own_ruleset, wanted, ctx.successful_checks, ctx.skipped_checks
@@ -1149,6 +1138,8 @@ def ruleset_row(
         desired, _ = _with_required_checks(
             merged, own_ruleset, kept_live, ctx.successful_checks, ctx.skipped_checks
         )
+        if unreported:
+            drop_empty_check_rules(desired)
         required = {str(entry.get("context")) for entry in _check_entries(desired)}
         warnings.extend(f"ruleset {ruleset.get('name')}: {line}" for line in kept)
         warnings.extend(

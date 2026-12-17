@@ -765,3 +765,22 @@ Row 10 SHALL NOT add a required check of the baseline ruleset when a commit remo
 #### Scenario: A dry run of the ruleset row
 - **WHEN** `--dry-run --only 10` runs
 - **THEN** the reads list the contents of each rendered workflow that reports a baseline check, and the commit history of each missing one
+
+### Requirement: Row 9 writes no required check of a removed workflow
+When row 9 adds `github/repository.yaml`, the file SHALL hold no required check whose each rendered
+workflow a commit removed from the default branch. When the removal leaves no required check, row 9
+and row 10 SHALL write no required checks rule.
+
+#### Scenario: The repository removed the title workflow
+- **WHEN** the default branch lacks `github/repository.yaml`, and a merged commit removed
+  `.github/workflows/pr-title.yml`
+- **THEN** the settings file on the template branch requires no `PR title / Semantic PR title`
+
+### Requirement: Row 10 requires no result of a feature that the plan lacks
+When `GET /repos/<repo>/code-quality/setup` answers 404, row 10 SHALL add no `code_quality` rule
+of the baseline, and it SHALL write a warning line that says so.
+
+#### Scenario: The plan has no Code Quality
+- **WHEN** the baseline ruleset holds a `code_quality` rule, the live ruleset equals the rest of
+  the baseline and GitHub answers 404 for the Code Quality setup
+- **THEN** row 10 is `present`, and it warns that the baseline adds no `code_quality`

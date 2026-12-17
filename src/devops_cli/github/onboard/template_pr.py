@@ -20,12 +20,19 @@ not merge a pull request that adds no file to the default branch.
 from __future__ import annotations
 
 import logging
+import sys
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
+from io import StringIO
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlencode
 
+import yaml
+
+from devops_cli.config.constants import CONST_GITHUB_WORKFLOWS_DIR
 from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, read_pr_checks
 from devops_cli.github.client import missing_pull_reviewers
+from devops_cli.github.onboard.baseline import SETTINGS_FILE
 from devops_cli.github.onboard.model import DOC_MERGE, PersonStep, Row, RowContext, RowState
 from devops_cli.github.onboard.routes import TEMPLATE_BRANCH
 from devops_cli.github.rate_limiter import run_gh
@@ -100,6 +107,105 @@ def removed_paths(
                 "%s: skip %s, commit %s removed it from the default branch", repo, path, sha
             )
     return removed
+
+
+def _reports(workflow: str, check: str) -> bool:
+    """Whether a job of the workflow text `workflow` reports the check `check`: the name of the
+    job, else its ID, and for a job that calls a reusable workflow, `<name> / <called job>`."""
+    jobs = (yaml.safe_load(workflow) or {}).get("jobs") or {}
+    for job_id, job in jobs.items():
+        name = str(job.get("name") or job_id)
+        if check.startswith(f"{name} / ") if "uses" in job else check == name:
+            return True
+    return False
+
+
+def unreported_checks(
+    session: GitHubSession,
+    repo: str,
+    ref: str | None,
+    files: Mapping[str, str],
+    checks: Iterable[str],
+) -> dict[str, str]:
+    """Each check of `checks` that the repository cannot report, with the reason: each workflow of
+    the rendered `files` that reports it is one that a commit removed from `ref`, the default
+    branch, so row 9 does not write it either (#9161, #10416)."""
+    reasons: dict[str, str] = {}
+    if ref is None:
+        return reasons
+    for check in checks:
+        workflows = [
+            path
+            for path, text in files.items()
+            if path.startswith(CONST_GITHUB_WORKFLOWS_DIR) and _reports(text, check)
+        ]
+        missing = [path for path in workflows if not session.client.path_exists_at(repo, path, ref)]
+        if not missing or len(missing) < len(workflows):
+            continue
+        removed = removed_paths(session, repo, missing, ref)
+        if len(removed) == len(missing):
+            reasons[check] = ", ".join(
+                f"commit {sha[:7]} removed {path}" for path, sha in removed.items()
+            )
+    return reasons
+
+
+def drop_empty_check_rules(ruleset: dict[str, Any]) -> None:
+    """Remove from `ruleset` each required checks rule that requires no check: the removal of an
+    unreported check can leave such a rule, and it has no effect (#10427)."""
+    rules = ruleset.get("rules") or []
+    for index in reversed(range(len(rules))):
+        rule = rules[index]
+        if rule["type"] == "required_status_checks" and not (rule.get("parameters") or {}).get(
+            "required_status_checks"
+        ):
+            del rules[index]
+
+
+def _files_to_write(
+    session: GitHubSession, repo: str, ref: str | None, baseline: Baseline, paths: list[str]
+) -> dict[str, str]:
+    """The text of each file of `paths` that row 9 adds."""
+    files = {path: baseline.files[path] for path in paths}
+    if SETTINGS_FILE in files:
+        files[SETTINGS_FILE] = _settings_to_write(session, repo, ref, baseline)
+    return files
+
+
+def _settings_to_write(
+    session: GitHubSession, repo: str, ref: str | None, baseline: Baseline
+) -> str:
+    """The text of the settings file that row 9 adds: the render, without each required check that
+    the repository cannot report. A ruleset that requires such a check blocks each pull request
+    after `--confirm` applies the file (#10427). The comments of the render stay."""
+    from ruamel.yaml import YAML
+
+    text = baseline.files[SETTINGS_FILE]
+    editor = YAML()
+    editor.preserve_quotes = True
+    editor.width = sys.maxsize
+    editor.indent(mapping=2, sequence=4, offset=2)
+    settings = editor.load(text)
+    rulesets = settings.get("rulesets") or []
+    required = [
+        (rule.get("parameters") or {}).get("required_status_checks") or []
+        for ruleset in rulesets
+        for rule in ruleset.get("rules") or ()
+        if rule["type"] == "required_status_checks"
+    ]
+    checks = [str(entry["context"]) for entries in required for entry in entries]
+    unreported = unreported_checks(session, repo, ref, baseline.files, checks)
+    if not unreported:
+        return text
+    for entries in required:
+        for index in reversed(range(len(entries))):
+            if entries[index]["context"] in unreported:
+                del entries[index]
+    for ruleset in rulesets:
+        drop_empty_check_rules(ruleset)
+    out = StringIO()
+    editor.dump(settings, out)
+    return out.getvalue()
 
 
 def open_pull(session: GitHubSession, repo: str, owner: str) -> dict[str, Any] | None:
@@ -393,7 +499,9 @@ def template_row(
     )
     removed = removed_paths(session, repo, missing, default_head)
     missing = [path for path in missing if path not in removed]
-    baseline = replace(baseline, files={path: baseline.files[path] for path in missing})
+    baseline = replace(
+        baseline, files=_files_to_write(session, repo, default_head, baseline, missing)
+    )
     pull = open_pull(session, repo, ctx.options.repo.owner)
     changes = _template_changes(session, repo, default_head, baseline, missing, pull)
     ctx.template_adds_nothing = not missing
