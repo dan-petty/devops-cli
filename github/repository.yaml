@@ -42,15 +42,17 @@ rulesets:
           require_last_push_approval: false
           required_approving_review_count: 0
           required_review_thread_resolution: false
-      # Each check of the answer required_checks, and the title check of
-      # .github/workflows/pr-title.yml, which reports on each pull request into main. Integration
-      # 15368 is GitHub Actions: only a job of a workflow can report the check. The command also
-      # adds each check that reported on the template pull request (devops-cli#6773, decision D3).
+      # Each check of the answer required_checks, and the title check of this repository: the job
+      # `Semantic PR title` of .github/workflows/pr-checks.yml, which reports on each pull request
+      # into main and replaced .github/workflows/pr-title.yml of the template (devops-cli#10416).
+      # Integration 15368 is GitHub Actions: only a job of a workflow can report the check. The
+      # command also adds each check that reported on the template pull request (devops-cli#6773,
+      # decision D3).
       - type: required_status_checks
         parameters:
           do_not_enforce_on_create: true
           required_status_checks:
-            - context: PR title / Semantic PR title
+            - context: Semantic PR title
               integration_id: 15368
           strict_required_status_checks_policy: false
       - type: code_scanning
