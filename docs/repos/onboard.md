@@ -51,9 +51,9 @@ Row 9 does not update a file that it finds. The render is at `_commit` of `.copi
 
 A required check that no workflow reports blocks each pull request into the default branch. So row 10 does not add a check of the baseline ruleset when a merged commit removed each rendered workflow that reports it, such as the title workflow of the template in a repository that checks its titles in a workflow of its own (#10416). A rendered workflow under `.github/workflows/` reports a check through a job of that name, or of that ID when the job has no name. A job that calls a reusable workflow reports `<job> / <called job>`. A line that starts with ` ! ` names each such check, with the commit and the file. It starts with `leaves out` for a check that the row does not require.
 
-Row 9 follows the same rule when it adds `github/repository.yaml`: the file that it writes holds no required check of a removed workflow, so `--confirm` does not require the check after the merge (#10427). The rest of the render, and its comments, stay.
-
 The rule changes only what the baseline adds. A check stays required when the live ruleset, the `github/repository.yaml` of the default branch or a check run of the template pull request requires it. A `github/repository.yaml` that the repository held before the removal is often the render, which requires the check of the removed workflow. The line then starts with `requires`: if no other workflow reports the check, remove it from `github/repository.yaml` and from the ruleset. A check that a successful check run reported gets no line. A repository that reports the check from another workflow names it in its `github/repository.yaml`. The row adds the checks of a workflow that the repository holds, and of one that no commit ever held, which row 9 writes.
+
+Row 9 follows the same rule when it adds `github/repository.yaml`: the file that it writes holds no required check of a removed workflow, so `--confirm` does not require the check after the merge (#10427). The rest of the render, and its comments, stay. When no required check remains, neither row writes the required checks rule.
 
 ## The template repository
 

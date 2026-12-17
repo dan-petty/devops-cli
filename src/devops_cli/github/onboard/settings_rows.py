@@ -47,7 +47,7 @@ from devops_cli.github.onboard.model import (
     held_differences,
 )
 from devops_cli.github.onboard.ruleset_merge import merge_live_ruleset
-from devops_cli.github.onboard.template_pr import unreported_checks
+from devops_cli.github.onboard.template_pr import drop_empty_check_rules, unreported_checks
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
@@ -1112,6 +1112,8 @@ def ruleset_row(
         desired, _ = _with_required_checks(
             merged, own_ruleset, kept_live, ctx.successful_checks, ctx.skipped_checks
         )
+        if unreported:
+            drop_empty_check_rules(desired)
         required = {str(entry.get("context")) for entry in _check_entries(desired)}
         warnings.extend(f"ruleset {ruleset.get('name')}: {line}" for line in kept)
         warnings.extend(

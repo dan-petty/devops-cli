@@ -150,6 +150,18 @@ def unreported_checks(
     return reasons
 
 
+def drop_empty_check_rules(ruleset: dict[str, Any]) -> None:
+    """Remove from `ruleset` each required checks rule that requires no check: the removal of an
+    unreported check can leave such a rule, and it has no effect (#10427)."""
+    rules = ruleset.get("rules") or []
+    for index in reversed(range(len(rules))):
+        rule = rules[index]
+        if rule["type"] == "required_status_checks" and not (rule.get("parameters") or {}).get(
+            "required_status_checks"
+        ):
+            del rules[index]
+
+
 def _files_to_write(
     session: GitHubSession, repo: str, ref: str | None, baseline: Baseline, paths: list[str]
 ) -> dict[str, str]:
@@ -174,9 +186,10 @@ def _settings_to_write(
     editor.width = sys.maxsize
     editor.indent(mapping=2, sequence=4, offset=2)
     settings = editor.load(text)
+    rulesets = settings.get("rulesets") or []
     required = [
-        rule["parameters"]["required_status_checks"]
-        for ruleset in settings.get("rulesets") or ()
+        (rule.get("parameters") or {}).get("required_status_checks") or []
+        for ruleset in rulesets
         for rule in ruleset.get("rules") or ()
         if rule["type"] == "required_status_checks"
     ]
@@ -188,6 +201,8 @@ def _settings_to_write(
         for index in reversed(range(len(entries))):
             if entries[index]["context"] in unreported:
                 del entries[index]
+    for ruleset in rulesets:
+        drop_empty_check_rules(ruleset)
     out = StringIO()
     editor.dump(settings, out)
     return out.getvalue()

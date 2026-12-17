@@ -1530,12 +1530,14 @@ _RENDERED_WORKFLOWS = {
 }
 
 
-def _serve_workflow_checks(harness: OnboardHarness) -> dict[str, Any]:
-    """A template that renders `_RENDERED_WORKFLOWS` and requires their checks and `K8s`, which
-    no rendered workflow reports."""
+def _serve_workflow_checks(
+    harness: OnboardHarness, checks: tuple[str, ...] = ("K8s", "Lint", CHECK_NAME)
+) -> dict[str, Any]:
+    """A template that renders `_RENDERED_WORKFLOWS` and requires `checks`: by default their
+    checks and `K8s`, which no rendered workflow reports."""
     ruleset = copy.deepcopy(RULESET)
     ruleset["rules"][2]["parameters"]["required_status_checks"] = [
-        {"context": name, "integration_id": _ACTIONS} for name in ("K8s", "Lint", CHECK_NAME)
+        {"context": name, "integration_id": _ACTIONS} for name in checks
     ]
     serve_template(harness.processes, extra={"rulesets": [ruleset]}, more=_RENDERED_WORKFLOWS)
     return ruleset
@@ -1652,6 +1654,32 @@ def test_row_9_writes_no_required_check_of_a_removed_workflow_into_the_settings_
         if rule["type"] == "required_status_checks"
         for entry in rule["parameters"]["required_status_checks"]
     ] == ["K8s", "Lint"]
+
+
+def test_rows_9_and_10_write_no_checks_rule_that_requires_no_check(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The title check is the only required check of the template by default, and a rule with an
+    empty list requires nothing, so neither row writes one (#10427)."""
+    _onboarded(onboard_github, config)
+    _serve_workflow_checks(onboard_github, checks=(CHECK_NAME,))
+    state = onboard_github.state
+    state.rulesets = []
+    # The checks of the template pull request ended, and none of them adds a required check.
+    state.check_runs = [{"name": "Docs", "status": "completed", "conclusion": "skipped"}]
+    _remove_on_main(onboard_github, _TITLE_WORKFLOW)
+    for files in state.commits.values():
+        files.pop(_SETTINGS_FILE, None)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9, 10}))
+
+    written = yaml.safe_load(state.commits[state.refs[TEMPLATE_BRANCH]][_SETTINGS_FILE])
+    types = [
+        [rule["type"] for rule in ruleset["rules"]]
+        for ruleset in (*written["rulesets"], *state.rulesets)
+    ]
+    checked = [rules for rules in types if "required_status_checks" in rules]
+    assert (len(types), checked) == (2, []), render_report(report)
 
 
 def test_row_10_names_no_removed_check_that_a_check_run_reports(
