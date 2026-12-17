@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+import time_machine
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 
 from devops_cli.ai.client.models import AIClientError
@@ -234,13 +235,16 @@ def test_a_hanging_stage_model_call_ends_in_timeout_with_one_request(
     records the interrupted request (#8522)."""
     from devops_cli.config.constants import CONST_ROADMAP_PHASE_INPUT_FILE
 
-    folders = _prepared(store, stage_repo, tmp_path, now=datetime.now(UTC))
+    now = datetime.now(UTC)
+    folders = _prepared(store, stage_repo, tmp_path, now=now)
     input_path = folders.work / CONST_ROADMAP_PHASE_INPUT_FILE
     data = json.loads(input_path.read_text(encoding="utf-8"))
-    data["deadline"] = (datetime.now(UTC) + timedelta(milliseconds=150)).isoformat()
+    data["deadline"] = (now + timedelta(seconds=2)).isoformat()
     input_path.write_text(json.dumps(data), encoding="utf-8")
 
-    outcome = _agent(folders, ModelScript(Hang()))
+    # The wall clock stands still, so the setup of the phase takes no part of the deadline (#10394).
+    with time_machine.travel(now, tick=False):
+        outcome = _agent(folders, ModelScript(Hang()))
 
     assert outcome is not None
     assert (outcome.end, outcome.requests) == (StageEnd.TIMEOUT, 1)
