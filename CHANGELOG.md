@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.373.4](https://github.com/dan-petty/devops-cli/compare/v0.373.3...v0.373.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **service:** start the preview stack with an empty repos list ([#10388](https://github.com/dan-petty/devops-cli/issues/10388)) ([ab6b2b6](https://github.com/dan-petty/devops-cli/commit/ab6b2b63f3d544c08b049813c98c8edaade49d0a)), closes [#10354](https://github.com/dan-petty/devops-cli/issues/10354)
+
 ## [0.373.3](https://github.com/dan-petty/devops-cli/compare/v0.373.2...v0.373.3) (2026-12-16)
 
 
