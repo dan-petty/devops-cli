@@ -13,4 +13,5 @@
 ## Post-merge checks
 
 - Pending an agent: after the Argo CD sync, run `kubectl get cm devops-cli-config -n devops -o yaml` and confirm that `roadmap.docs_audit.mode` is `on`.
+- Pending an agent: after the first weekly run in mode `on`, confirm that the run filed the planned issues.
 - Pending an agent: after 2 runs in mode `on`, confirm that no repository has a duplicate finding issue.

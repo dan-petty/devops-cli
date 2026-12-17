@@ -188,13 +188,16 @@ def matches_docs_globs(paths: Sequence[str]) -> bool:
 
 
 def docs_audit_unit(repo: str) -> RunnerUnit:
-    """Return the runner Job unit for a scoped `docs-audit` run of `repo` (#5159, #9523)."""
+    """Return the runner Job unit for a scoped `docs-audit` run of `repo` (#5159, #9523).
+
+    The args hold no `--confirm`, so the push Job writes nothing. Filing a finding needs the
+    intake model, and the container `publish` holds no model key (#10418)."""
     ref = RepoRef(repo)
     return RunnerUnit(
         row=ServiceRow.DOCS_AUDIT,
         repo=ref,
         item=0,
-        args=("roadmap", "step", "docs-audit", "--repo", repo, "--confirm"),
+        args=("roadmap", "step", "docs-audit", "--repo", repo),
         size=runner_size(ServiceRow.DOCS_AUDIT),
         name=ref.unit_name(ServiceRow.DOCS_AUDIT, _PUSH_INPUT_KEY),
         deadline=7200,

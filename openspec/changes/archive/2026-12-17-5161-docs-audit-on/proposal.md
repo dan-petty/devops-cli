@@ -14,7 +14,7 @@ The scheduled docs-audit row runs in mode `plan`, so it files no finding issue. 
 
 ## Impact
 
-The weekly CronWorkflow and the docs push webhook file at most 3 finding issues for each repository in one run.
+The weekly CronWorkflow files at most 3 finding issues for each repository in one run, and at most 10 in 7 days. It also edits its issues, and it closes an issue after 2 runs with no finding. The docs push Job writes nothing (#10418).
 
 ## Feasibility
 
