@@ -15,11 +15,11 @@ The docs push Job files its findings in its `publish` container, which holds no 
 
 ## Impact
 
-A finding of a docs push waits for the weekly run. Live behavior does not change today, because the row runs in mode `plan`.
+A finding of a docs push waits for the weekly run. A push Job wrote nothing before this change, and it writes nothing after it.
 
 ## Feasibility
 
-`k8s/devops/cronjob-runner.yaml` gives `DEVOPS_CLI_AI_API_KEY` only to the container `agent`. The admission policy of the roadmap Service refuses that key in another container. `_file_candidate` calls `build_intake_model()`.
+`k8s/devops/cronjob-runner.yaml` gives `DEVOPS_CLI_AI_API_KEY` only to the container `agent`. The admission policy of the roadmap Service refuses that key in another container. `_file_via_intake` calls `build_intake_model()`.
 
 ## Existing Tool Considered
 
