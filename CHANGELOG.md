@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.2](https://github.com/dan-petty/devops-cli/compare/v0.375.1...v0.375.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **ci:** cut the CPU cost of the adr-path-history hook ([#10406](https://github.com/dan-petty/devops-cli/issues/10406)) ([83c356e](https://github.com/dan-petty/devops-cli/commit/83c356e8b9125bced5dd63a4afc03e0bceb528e9)), closes [#10392](https://github.com/dan-petty/devops-cli/issues/10392)
+* **cli:** end what a child leaves before its folder is removed ([#10446](https://github.com/dan-petty/devops-cli/issues/10446)) ([709cc42](https://github.com/dan-petty/devops-cli/commit/709cc421686ee70aa63d18ddfc07b57cfe25126d))
+* **cli:** pr ready keeps the draft for a merge blocker ([#10408](https://github.com/dan-petty/devops-cli/issues/10408)) ([22c06df](https://github.com/dan-petty/devops-cli/commit/22c06df839dcad66cfad7a910e2e0aefb78a2844)), closes [#10395](https://github.com/dan-petty/devops-cli/issues/10395)
+* **monitoring:** leave gateway health checks out of SLO 3 and 4 ([#10468](https://github.com/dan-petty/devops-cli/issues/10468)) ([32ee4d7](https://github.com/dan-petty/devops-cli/commit/32ee4d7019a834e87ecc8f34d9b101198d5d1f66)), closes [#10464](https://github.com/dan-petty/devops-cli/issues/10464)
+* **repos:** onboard writes no check of a removed workflow ([#10459](https://github.com/dan-petty/devops-cli/issues/10459)) ([4ccbde0](https://github.com/dan-petty/devops-cli/commit/4ccbde074a13aafa0eb29e7ec1832309d9223fd9))
+* **repos:** the drift check no longer fails its Job on a drift ([#10436](https://github.com/dan-petty/devops-cli/issues/10436)) ([08e2a04](https://github.com/dan-petty/devops-cli/commit/08e2a04724a672e89749316aefbbf6ec8660c9d4)), closes [#10364](https://github.com/dan-petty/devops-cli/issues/10364)
+* **roadmap:** split the grade-check count that Loki refuses ([#10437](https://github.com/dan-petty/devops-cli/issues/10437)) ([518345f](https://github.com/dan-petty/devops-cli/commit/518345fc63de6bdee0325a621bbf9ef63765cd5a)), closes [#10435](https://github.com/dan-petty/devops-cli/issues/10435)
+
+
+### Code Refactoring
+
+* **k8s:** say that git pins the devops-cli image digests ([#10450](https://github.com/dan-petty/devops-cli/issues/10450)) ([bbe88e4](https://github.com/dan-petty/devops-cli/commit/bbe88e4d269846ba8a1f2b461fe1a916447c96eb))
+
 ## [0.375.1](https://github.com/dan-petty/devops-cli/compare/v0.375.0...v0.375.1) (2026-12-17)
 
 
