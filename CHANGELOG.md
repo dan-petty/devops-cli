@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.4](https://github.com/dan-petty/devops-cli/compare/v0.375.3...v0.375.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **roadmap:** read a CI job-time limit only from a sentence about a job ([#10495](https://github.com/dan-petty/devops-cli/issues/10495)) ([aff8c5e](https://github.com/dan-petty/devops-cli/commit/aff8c5eadba3498c93a6b962c392a9a7e7502082)), closes [#10491](https://github.com/dan-petty/devops-cli/issues/10491)
+
 ## [0.375.3](https://github.com/dan-petty/devops-cli/compare/v0.375.2...v0.375.3) (2026-12-17)
 
 
