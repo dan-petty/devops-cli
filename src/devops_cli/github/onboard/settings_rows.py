@@ -62,6 +62,10 @@ _SERVICE_APP_PREFIX: Final[str] = "SERVICE_APP_"
 # The roadmap jobs read the issues of each repository, so the command turns them on.
 _ROADMAP_REPOSITORY: Final[dict[str, Any]] = {"has_issues": True}
 _CODE_QUALITY_STATE: Final[dict[str, str]] = {"state": "configured"}
+_CODE_QUALITY_RULE: Final[str] = "code_quality"
+_NO_CODE_QUALITY_REASON: Final[str] = (
+    "GitHub answers 404: the plan of the account has no Code Quality"
+)
 # The setting that gives the value of each variable that the baseline names.
 _VARIABLE_SETTINGS: Final[dict[str, str]] = {
     "RELEASE_APP_CLIENT_ID": "github.release_app_client_id"
@@ -438,15 +442,9 @@ def security_row(
 def code_quality_row(session: GitHubSession, writer: RouteWriter, ctx: RowContext) -> Row:
     """Row 4: Code Quality, which GitHub gives only on a Team or Enterprise plan."""
     path = f"/repos/{ctx.repo}/code-quality/setup"
-    try:
-        live = session.rest("GET", path)
-    except GitHubNotFoundError:
-        return Row(
-            4,
-            "Code Quality",
-            RowState.NOT_AVAILABLE,
-            reason="GitHub answers 404: the plan of the account has no Code Quality",
-        )
+    live = _read_or_none(session, path)
+    if live is None:
+        return Row(4, "Code Quality", RowState.NOT_AVAILABLE, reason=_NO_CODE_QUALITY_REASON)
     if differences(_CODE_QUALITY_STATE, live) is None:
         return Row(4, "Code Quality", RowState.PRESENT)
     writer.rest("code-quality", path, dict(_CODE_QUALITY_STATE))
@@ -1068,6 +1066,34 @@ def _ruleset_change_lines(
     return lines or [f"ruleset {name}: {line}" for line in change_lines(diff)]
 
 
+def _available_rulesets(
+    session: GitHubSession, ctx: RowContext, baseline: Baseline
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The rulesets of `baseline` without a rule that needs a feature the repository does not
+    have, and the warning line of each rule left out. A `code_quality` rule needs Code Quality,
+    which row 4 reads in the same way (#10423)."""
+    rulesets = list(baseline.settings.get("rulesets") or [])
+    holds = [
+        ruleset
+        for ruleset in rulesets
+        if any(rule.get("type") == _CODE_QUALITY_RULE for rule in ruleset.get("rules") or [])
+    ]
+    if not holds or _read_or_none(session, f"/repos/{ctx.repo}/code-quality/setup") is not None:
+        return rulesets, []
+    warnings = [
+        f"ruleset {ruleset.get('name')}: leaves out {_CODE_QUALITY_RULE}: {_NO_CODE_QUALITY_REASON}"
+        for ruleset in holds
+    ]
+    without = [
+        {
+            **ruleset,
+            "rules": [r for r in ruleset.get("rules") or [] if r.get("type") != _CODE_QUALITY_RULE],
+        }
+        for ruleset in rulesets
+    ]
+    return without, warnings
+
+
 def ruleset_row(
     session: GitHubSession, writer: RouteWriter, ctx: RowContext, baseline: Baseline
 ) -> Row:
@@ -1087,9 +1113,9 @@ def ruleset_row(
     own = read_repository_settings(session, ctx.repo, ctx.default_branch, baseline) or {}
     own_rulesets = {item.get("name"): item for item in own.get("rulesets") or []}
     changes: list[str] = []
-    warnings: list[str] = []
+    rulesets, warnings = _available_rulesets(session, ctx, baseline)
     unread: list[str] = []
-    for ruleset in baseline.settings.get("rulesets") or []:
+    for ruleset in rulesets:
         match = next(
             (item for item in ctx.rulesets or [] if item.get("name") == ruleset.get("name")), None
         )

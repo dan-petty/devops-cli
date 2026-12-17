@@ -1912,6 +1912,31 @@ def test_a_repository_file_of_a_wrong_shape_makes_row_10_not_readable(
     assert onboard_github.writes() == []
 
 
+def test_row_10_leaves_out_code_quality_when_the_plan_has_no_code_quality(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """Row 4 reports that the plan has no Code Quality, so a ruleset cannot require its results,
+    and a repository without the rule is no drift (#10423)."""
+    _onboarded(onboard_github, config)
+    ruleset = copy.deepcopy(RULESET)
+    ruleset["rules"].append({"type": "code_quality", "parameters": {"severity": "errors"}})
+    serve_template(onboard_github.processes, extra={"rulesets": [ruleset]})
+    line = (
+        "ruleset main: leaves out code_quality: GitHub answers 404: the plan of the account has "
+        "no Code Quality"
+    )
+
+    planned = _row(_run(onboard_github, only=frozenset({10})), 10)
+    onboard_github.state.rulesets = []
+    _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    assert (planned.state, planned.changes) == (RowState.PRESENT, ())
+    assert line in planned.warnings, planned.warnings
+    assert [rule["type"] for rule in onboard_github.state.rulesets[0]["rules"]].count(
+        "code_quality"
+    ) == 0
+
+
 def test_row_10_names_each_added_rule_type_and_omits_matching_required_checks(
     onboard_github: OnboardHarness, config: Any
 ) -> None:
@@ -1936,6 +1961,7 @@ def test_row_10_names_each_added_rule_type_and_omits_matching_required_checks(
         ]
     )
     serve_template(onboard_github.processes, extra={"rulesets": [ruleset]})
+    onboard_github.state.code_quality = {"state": "configured"}
 
     planned = _run(onboard_github, only=frozenset({10}))
     plan_row = _row(planned, 10)

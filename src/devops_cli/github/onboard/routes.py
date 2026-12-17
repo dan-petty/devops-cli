@@ -381,6 +381,7 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (9, "gh pr checks <pull> --json name,state,bucket,workflow,link"),
     (10, "GET /repos/{repo}/contents/github/repository.yaml?ref=<default branch>"),
     (10, "GET /repos/{repo}/rulesets/{ruleset}"),
+    (10, "GET /repos/{repo}/code-quality/setup"),
     (
         10,
         "GET /repos/{repo}/contents/<each workflow that reports a baseline check>?ref=<default branch>",
