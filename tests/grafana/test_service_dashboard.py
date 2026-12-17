@@ -22,6 +22,7 @@ from coloraide import Color
 from pydantic import ValidationError
 
 from devops_cli.design import THEME_MODES, tokens
+from devops_cli.grafana.linter import lint_dashboard, load_dashboard
 from devops_cli.grafana.service_dashboard import (
     GRAFANA_COLOR_NAMES,
     ServiceSpec,
@@ -1484,7 +1485,13 @@ def test_a_pod_pattern_reads_the_workload_of_the_spec() -> None:
 
 @pytest.mark.parametrize(
     "changes",
-    [{"pods": 'a"}'}, {"pods": "a\\d+"}, {"pods": ""}, {"pods": "a-.*", "variables": True}],
+    [
+        {"pods": 'a"}'},
+        {"pods": "a\\d+"},
+        {"pods": ""},
+        {"pods": "a\n.*"},
+        {"pods": "a-.*", "variables": True},
+    ],
 )
 def test_a_pod_pattern_that_the_queries_cannot_hold_is_refused(changes: dict[str, Any]) -> None:
     """A quote or a backslash ends or escapes the PromQL string, and a spec with `variables`
@@ -1508,6 +1515,7 @@ def test_a_spec_with_a_mean_latency_reads_the_sum_and_the_count_of_the_histogram
     ]
     assert panel["fieldConfig"]["defaults"]["unit"] == "s"
     assert "histogram_quantile" not in json.dumps(dashboard)
+    assert lint_dashboard(load_dashboard(dashboard)).errors == []
 
 
 def test_a_mean_latency_of_a_metric_that_is_no_histogram_is_refused() -> None:
