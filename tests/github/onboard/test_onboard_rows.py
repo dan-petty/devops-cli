@@ -1629,6 +1629,31 @@ def test_row_10_names_a_removed_check_that_the_rendered_settings_file_requires(
     ), render_report(report)
 
 
+def test_row_9_writes_no_required_check_of_a_removed_workflow_into_the_settings_file(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The settings file that row 9 adds is what `--confirm` requires after the merge, so it holds
+    no check whose rendered workflow a commit removed (#10427)."""
+    _onboarded(onboard_github, config)
+    _serve_workflow_checks(onboard_github)
+    _remove_on_main(onboard_github, _TITLE_WORKFLOW)
+    state = onboard_github.state
+    for files in state.commits.values():
+        files.pop(_SETTINGS_FILE, None)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert _row(report, 9).state is RowState.APPLIED, render_report(report)
+    written = yaml.safe_load(state.commits[state.refs[TEMPLATE_BRANCH]][_SETTINGS_FILE])
+    assert [
+        entry["context"]
+        for ruleset in written["rulesets"]
+        for rule in ruleset["rules"]
+        if rule["type"] == "required_status_checks"
+        for entry in rule["parameters"]["required_status_checks"]
+    ] == ["K8s", "Lint"]
+
+
 def test_row_10_names_no_removed_check_that_a_check_run_reports(
     onboard_github: OnboardHarness, config: Any
 ) -> None:
