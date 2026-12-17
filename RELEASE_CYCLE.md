@@ -54,7 +54,7 @@ The repository has immutable releases, which `devops repos onboard` turns on: a 
 
 The `Build` job of an image builds the image one time and pushes it by digest, with no tag. The `Verify` job pulls that digest, runs [`.github/actions/image-smoke`](.github/actions/image-smoke/action.yml) (the same smoke definition that `image.yml` runs on [`smoke.Dockerfile`](smoke.Dockerfile) and [`.github/scripts/image-smoke.sh`](.github/scripts/image-smoke.sh)), and scans it. The `Attest & Tag` job attests the digest, puts the release tag and `latest` on it, and checks that each tag names that digest. It also copies the OCI index annotations onto the attestation referrers index `sha256-<digest>` so the GHCR package page shows them. Each image goes through its own three jobs of [`release-image.yml`](.github/workflows/release-image.yml), so a failed job of one image stops no job of another image. But a failed job of any image stops the publication: the release stays a draft ([A Release That Stays a Draft](#a-release-that-stays-a-draft)). A digest that fails `Verify` gets no tag, and Image Updater reads only `latest`, so that digest reaches no cluster.
 
-Argo CD Image Updater then moves the Service, the CronJob templates of the runner image and Deployment `mcp-server` onto the new image digests ([`docs/CLUSTER.md`](docs/CLUSTER.md#service-image-updates), Service Image Updates).
+Renovate of dan-petty/homelab then moves the pins of the Service, runner and MCP server images to the release, and Argo CD syncs them ([`docs/CLUSTER.md`](docs/CLUSTER.md#service-image-updates), Service Image Updates).
 
 ### Signer of Each Image
 
