@@ -110,7 +110,7 @@ class ServiceSpec(BaseModel):
     kind: WorkloadKind = "Deployment"
     # A pattern of the pod names in place of the pattern of `kind`, for pods that no kind names,
     # such as the pods of runner Jobs (#10458). It can name `$workload`. It goes into a PromQL
-    # string, so it holds no quote and no backslash.
+    # string, so it holds no quote, no backslash and no newline.
     pods: str | None = Field(default=None, pattern=r'^[^"\\\n]+$')
     # The service of `catalog.toml` that owns a workload that an operator makes. No render holds
     # such a workload, so the catalog cannot find its service (#10402).
