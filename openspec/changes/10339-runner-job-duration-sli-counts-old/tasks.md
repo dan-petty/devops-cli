@@ -17,13 +17,23 @@ Kind: behavior. Reads: `k8s/devops/monitoring/slos/runner-jobs-duration.yaml`, `
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py tests/prometheus/test_dashboard_queries.py`
   - Verification: `$ uv run pre-commit run pint --hook-stage manual --files k8s/devops/monitoring/prometheus-rules-values.yaml`
 
-## 2. Documents
+## 2. Runner Jobs panels read the period record
+
+Kind: behavior. Reads: `k8s/devops/dashboards/roadmap-pipeline.json`, `tests/fixtures/dashboard_queries/roadmap-pipeline.yaml`, `tests/prometheus/test_dashboard_queries.py`. Changes: `tests/fixtures/dashboard_queries/roadmap-pipeline.yaml`, `k8s/devops/dashboards/roadmap-pipeline.json`.
+
+- [ ] 2.1 In the group "runner Jobs: the tiles and charts read the series of the one runner Jobs SLO" of `tests/fixtures/dashboard_queries/roadmap-pipeline.yaml`, add the input series `slo:sli_error:ratio_rate4w{sloth_service="runner-jobs", sloth_slo="duration"}` with `values: "0.125x672"`. Set the `expr` of the cases of the three panels to the queries of 2.2. The SLI case expects 0.875, and the two budget cases expect 0.5.
+  - Verification: `$ uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py` (fails before 2.2: the `expr` of three cases is not the query of its target; passes after 2.2)
+- [ ] 2.2 In `k8s/devops/dashboards/roadmap-pipeline.json`, replace `max(avg_over_time((...ratio_rate1h... == ...ratio_rate1h...)[28d:1h]))` with `max(slo:sli_error:ratio_rate4w{sloth_service="runner-jobs", sloth_slo="duration"})` in the panels "Runner Jobs SLI: Jobs that end in time", "Runner Jobs error budget: left over 28 days" and "Runner Jobs error budget: left over the rolling 28 days". In the two tile descriptions, replace the sentences "The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour. An hour with no run adds no sample." with "The query reads the error ratio of the 28-day period: the slow Jobs that ended, divided by the Jobs that ended. An hour with no run does not change it."
+  - Verification: `$ uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py tests/grafana/test_grafana_dashboards.py tests/telemetry/test_telemetry_instruments.py`
+  - Verification: `$ uv run devops grafana dashboards lint k8s/devops/dashboards/roadmap-pipeline.json`
+
+## 3. Documents
 
 Kind: documents. Reads: `k8s/README.md`, `docs/CLUSTER.md`, `docs/guidelines/sre.md`, `k8s/devops/cronjob-roadmap-incident.yaml`, `src/devops_cli/roadmap/incident.py`, `tests/commands/test_roadmap_step_incident.py`. Changes: the same files.
 
-- [ ] 2.1 Update the sentence under the Service levels table in `k8s/README.md` at line 301 to state that each window counts only runner Jobs that ended in it, that is whose completion time is at or after the start of the window. Keep the row free of an objective and of a window, and keep the sentence that a window with no completed runner Job reads an error ratio of 0.
+- [ ] 3.1 Update the sentence under the Service levels table in `k8s/README.md` at line 301 to state that each window counts only runner Jobs that ended in it, that is whose completion time is at or after the start of the window. Keep the row free of an objective and of a window, and keep the sentence that a window with no completed runner Job reads an error ratio of 0.
   - Verification: `$ uv run pre-commit run --files k8s/README.md`
-- [ ] 2.2 Correct each text that says the `runner-jobs/duration` count holds each slow Job object that still exists. Each one states that the count holds only the slow Jobs that ended in the counted time.
+- [ ] 3.2 Correct each text that says the `runner-jobs/duration` count holds each slow Job object that still exists. Each one states that the count holds only the slow Jobs that ended in the counted time.
   - `docs/CLUSTER.md`, "Sloth page alerts": replace the sentence that starts "The SLI of `runner-jobs/duration` counts the slow Job objects".
   - `k8s/README.md`, "Alerting": replace the sentence that starts "For `runner-jobs/duration` that count".
   - `k8s/devops/cronjob-roadmap-incident.yaml`: replace the header comment sentence about `runner-jobs/duration`.
@@ -33,11 +43,11 @@ Kind: documents. Reads: `k8s/README.md`, `docs/CLUSTER.md`, `docs/guidelines/sre
   - Verification: `$ ! git grep -nE "slow Job( objects?)? that still|objects that still exist" -- src docs/CLUSTER.md docs/guidelines k8s tests/commands`
   - Verification: `$ uv run devops docs check`
 
-## 3. Integration checks
+## 4. Integration checks
 
 Kind: other. Reads: `openspec/changes/10339-runner-job-duration-sli-counts-old/.openspec.yaml`. Changes: none.
 
-- [ ] 3.1 Run the repository lint target, which runs the manual hooks including `sloth-render`, `pint`, `openspec-validate` and the markdown checks over all files.
+- [ ] 4.1 Run the repository lint target, which runs the manual hooks including `sloth-render`, `pint`, `openspec-validate` and the markdown checks over all files.
   - Verification: `$ make lint`
 
 ## Workflow follow-up

@@ -51,6 +51,19 @@ The comment at `k8s/devops/monitoring/slos/runner-jobs-duration.yaml:8` says the
 
 The incident step counts the failed events with the `error_query` of the spec (`_EventReads.count` in `src/devops_cli/roadmap/incident.py` puts the window in place of `{{.window}}`). After the filter, its count for `runner-jobs/duration` holds only the slow Jobs that ended in the last `burn_rate_hours`. #10347 added sentences that say the count holds each slow Job object that still exists. The plan corrects them in the same pull request. Proof: `git grep -nE "slow Job( objects?)? that still|objects that still exist, not only" -- src docs/CLUSTER.md docs/guidelines k8s tests/commands` lists them, and `openspec/specs/roadmap-incident/spec.md:329` holds the same statement.
 
+### Read the period record on the Runner Jobs SLI and budget panels
+
+The panels "Runner Jobs SLI: Jobs that end in time", "Runner Jobs error budget: left over 28 days" and "Runner Jobs error budget: left over the rolling 28 days" of `k8s/devops/dashboards/roadmap-pipeline.json` take `1 - max(avg_over_time((ratio_rate1h == ratio_rate1h)[28d:1h]))`, the mean of hourly ratios. `total_query` ends in `or vector(1)`, so an hour with no ended Job records 0 and not NaN. On the base rules a slow Job stays in each hourly ratio while its object exists. After the filter it stays in one hour or so, and each idle hour counts as a good sample. The three panels read the period record in place of the mean:
+
+- SLI: `1 - max(slo:sli_error:ratio_rate4w{sloth_service="runner-jobs", sloth_slo="duration"})`
+- Budget left, tile and chart: `1 - max(slo:sli_error:ratio_rate4w{...}) / max(slo:error_budget:ratio{...})`
+
+Since #10475 Sloth records `ratio_rate4w` from the events of the period, and not from the mean of the 5-minute ratios. With the filter it divides the slow Jobs that ended in 28 days by the Jobs that ended in 28 days, among the Jobs whose series Prometheus holds. The record is in `SLO_RECORD_NAMES`. The two tile descriptions drop the sentences about the mean and about an hour with no run. The two burn-rate panels keep their queries, because they read the current window.
+
+Proof: a `promtool test rules` case with one slow Job each day for 4 days, each object held 24 h, and the filtered rules. The panel expression over `[4d:1h]` reads 0.958, although each Job failed. `1 - max(ratio_rate4w)` reads 0.
+
+The `rounds` panels keep the mean of the hourly ratios, because this change does not change their records.
+
 ## Rejected alternatives
 
 - **Compare `timestamp(kube_job_status_completion_time)` with the window start.** Rejected because `timestamp()` returns the scrape time of the sample, not the completion time held in the gauge. Proof: with a series whose `kube_job_status_completion_time` value is 7200 sampled every minute, at `eval_time` 9h (32400 s) `timestamp(kube_job_status_completion_time)` is 32400 while the value is 7200, and `timestamp(...) >= time() - 1h` is true (32400 >= 28800) for a Job that ended 7 hours ago. Command: `promtool test rules` (3.17.0) with rules recording `max(timestamp(...))`, `max(kube_job_status_completion_time)` and the comparison; the expected values are 32400, 7200 and 1.
