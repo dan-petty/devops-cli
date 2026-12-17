@@ -82,3 +82,34 @@ tests:
       - eval_time: 90m
         alertname: LlmGatewayRequests
         exp_alerts: []
+
+  # LiteLLM counts each background health check as a request with this alias. No caller made it.
+  - name: 1 caller request of 10 fails among many good health checks, so both alerts fire
+    interval: 1m
+    input_series:
+      - series: 'litellm_proxy_failed_requests_metric_total{job="llm-gateway"}'
+        values: '0+1x90'
+      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway"}'
+        values: '0+10x90'
+      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway", api_key_alias="litellm-internal-health-check"}'
+        values: '0+990x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: LlmGatewayRequests
+        exp_alerts:
+          - exp_labels:
+              sloth_id: llm-gateway-requests
+              sloth_service: llm-gateway
+              sloth_slo: requests
+              sloth_severity: page
+            exp_annotations:
+              summary: "llm-gateway requests SLO error budget burn rate is over expected."
+              title: "(page) llm-gateway requests SLO error budget burn rate is too fast."
+          - exp_labels:
+              sloth_id: llm-gateway-requests
+              sloth_service: llm-gateway
+              sloth_slo: requests
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "llm-gateway requests SLO error budget burn rate is over expected."
+              title: "(ticket) llm-gateway requests SLO error budget burn rate is too fast."

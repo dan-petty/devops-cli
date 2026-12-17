@@ -1,5 +1,5 @@
 # SLO 3 of k8s/README.md (#4709, #7504): the requests of the LLM gateway that fail, over the 28-day
-# window. `src/devops_cli/prometheus/slo_render.py` runs `sloth generate` on this file and splices
+# window. A background health check of the gateway is not a request (#10464). `src/devops_cli/prometheus/slo_render.py` runs `sloth generate` on this file and splices
 # the Sloth groups under `serverFiles.devops_cli_alerting_rules.yml` of
 # `k8s/devops/monitoring/prometheus-rules-values.yaml`, which the Prometheus server loads.
 version: "prometheus/v1"
@@ -12,7 +12,7 @@ slos:
       fails is an error event, and each request is a valid event.
     sli:
       events:
-        error_query: sum(increase(litellm_proxy_failed_requests_metric_total[{{.window}}])) or vector(0)
-        total_query: sum(increase(litellm_proxy_total_requests_metric_total[{{.window}}]))
+        error_query: sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[{{.window}}])) or vector(0)
+        total_query: sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[{{.window}}]))
     alerting:
       name: LlmGatewayRequests

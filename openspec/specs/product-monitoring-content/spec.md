@@ -241,3 +241,12 @@ The SLO 2 row of the Service levels table of `k8s/README.md` and the sentence un
 #### Scenario: The SLO 2 text matches the SLI
 - **WHEN** no runner Job completed in the window and the SLI holds the error ratio of 0
 - **THEN** the SLO 2 row and the sentence under the Service levels table do not claim that the ratio holds only the runner Jobs that ended
+
+### Requirement: Gateway SLOs count no health check
+Each selector of the Sloth specs of SLO 3 and SLO 4 SHALL leave out the series whose `api_key_alias`
+is `litellm-internal-health-check`. No caller makes these requests.
+
+#### Scenario: Health checks do not hide a failing gateway
+- **WHEN** caller requests fail or end at 60 s or later above the objective, and many health checks
+  end well
+- **THEN** the burn rate alerts of the SLO fire
