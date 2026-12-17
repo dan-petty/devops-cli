@@ -705,9 +705,10 @@ def service_cluster_ip(namespace: str, service: str, context: str | None = None)
 
 
 def forward_argv(
-    service: str, namespace: str, remote_port: int, local_port: int, context: str | None
+    service: str, namespace: str, remote_port: int, local_port: int | str, context: str | None
 ) -> list[str]:
-    """The `kubectl port-forward` call of `forward_service`."""
+    """The `kubectl port-forward` call of `forward_service`; a dry run gives a placeholder as
+    `local_port`."""
     return kubectl_argv(
         "port-forward",
         f"svc/{service}",

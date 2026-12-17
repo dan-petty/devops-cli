@@ -1410,9 +1410,9 @@ serverFiles:
         rules:
         - record: slo:sli_error:ratio_rate5m
           expr: |
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[5m])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[5m])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[5m])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0", api_key_alias!="litellm-internal-health-check"}[5m])))
             /
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[5m])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[5m])))
           labels:
             sloth_id: llm-gateway-latency
             sloth_service: llm-gateway
@@ -1420,9 +1420,9 @@ serverFiles:
             sloth_window: 5m
         - record: slo:sli_error:ratio_rate30m
           expr: |
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[30m])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[30m])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[30m])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0", api_key_alias!="litellm-internal-health-check"}[30m])))
             /
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[30m])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[30m])))
           labels:
             sloth_id: llm-gateway-latency
             sloth_service: llm-gateway
@@ -1430,9 +1430,9 @@ serverFiles:
             sloth_window: 30m
         - record: slo:sli_error:ratio_rate1h
           expr: |
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1h])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[1h])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[1h])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0", api_key_alias!="litellm-internal-health-check"}[1h])))
             /
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1h])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[1h])))
           labels:
             sloth_id: llm-gateway-latency
             sloth_service: llm-gateway
@@ -1440,9 +1440,9 @@ serverFiles:
             sloth_window: 1h
         - record: slo:sli_error:ratio_rate2h
           expr: |
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[2h])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[2h])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[2h])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0", api_key_alias!="litellm-internal-health-check"}[2h])))
             /
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[2h])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[2h])))
           labels:
             sloth_id: llm-gateway-latency
             sloth_service: llm-gateway
@@ -1450,9 +1450,9 @@ serverFiles:
             sloth_window: 2h
         - record: slo:sli_error:ratio_rate6h
           expr: |
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[6h])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[6h])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[6h])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0", api_key_alias!="litellm-internal-health-check"}[6h])))
             /
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[6h])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[6h])))
           labels:
             sloth_id: llm-gateway-latency
             sloth_service: llm-gateway
@@ -1460,9 +1460,9 @@ serverFiles:
             sloth_window: 6h
         - record: slo:sli_error:ratio_rate1d
           expr: |
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1d])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[1d])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[1d])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0", api_key_alias!="litellm-internal-health-check"}[1d])))
             /
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1d])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[1d])))
           labels:
             sloth_id: llm-gateway-latency
             sloth_service: llm-gateway
@@ -1470,9 +1470,9 @@ serverFiles:
             sloth_window: 1d
         - record: slo:sli_error:ratio_rate3d
           expr: |
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[3d])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[3d])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[3d])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0", api_key_alias!="litellm-internal-health-check"}[3d])))
             /
-            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[3d])))
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[3d])))
           labels:
             sloth_id: llm-gateway-latency
             sloth_service: llm-gateway
@@ -1480,9 +1480,9 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"}[4w])
-            / ignoring (sloth_window)
-            count_over_time(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"}[4w])
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[4w])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0", api_key_alias!="litellm-internal-health-check"}[4w])))
+            /
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[4w])))
           labels:
             sloth_id: llm-gateway-latency
             sloth_service: llm-gateway
@@ -1587,9 +1587,9 @@ serverFiles:
         rules:
         - record: slo:sli_error:ratio_rate5m
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total[5m])) or vector(0))
+            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[5m])) or vector(0))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total[5m])))
+            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[5m])))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -1597,9 +1597,9 @@ serverFiles:
             sloth_window: 5m
         - record: slo:sli_error:ratio_rate30m
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total[30m])) or vector(0))
+            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[30m])) or vector(0))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total[30m])))
+            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[30m])))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -1607,9 +1607,9 @@ serverFiles:
             sloth_window: 30m
         - record: slo:sli_error:ratio_rate1h
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total[1h])) or vector(0))
+            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1h])) or vector(0))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total[1h])))
+            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1h])))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -1617,9 +1617,9 @@ serverFiles:
             sloth_window: 1h
         - record: slo:sli_error:ratio_rate2h
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total[2h])) or vector(0))
+            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[2h])) or vector(0))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total[2h])))
+            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[2h])))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -1627,9 +1627,9 @@ serverFiles:
             sloth_window: 2h
         - record: slo:sli_error:ratio_rate6h
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total[6h])) or vector(0))
+            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[6h])) or vector(0))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total[6h])))
+            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[6h])))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -1637,9 +1637,9 @@ serverFiles:
             sloth_window: 6h
         - record: slo:sli_error:ratio_rate1d
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total[1d])) or vector(0))
+            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1d])) or vector(0))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total[1d])))
+            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[1d])))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -1647,9 +1647,9 @@ serverFiles:
             sloth_window: 1d
         - record: slo:sli_error:ratio_rate3d
           expr: |
-            (sum(increase(litellm_proxy_failed_requests_metric_total[3d])) or vector(0))
+            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[3d])) or vector(0))
             /
-            (sum(increase(litellm_proxy_total_requests_metric_total[3d])))
+            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[3d])))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -1657,9 +1657,9 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"}[4w])
-            / ignoring (sloth_window)
-            count_over_time(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"}[4w])
+            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[4w])) or vector(0))
+            /
+            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[4w])))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -1834,9 +1834,9 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"}[4w])
-            / ignoring (sloth_window)
-            count_over_time(slo:sli_error:ratio_rate5m{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"}[4w])
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[4w])))
+            /
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[4w])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2011,9 +2011,9 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"}[4w])
-            / ignoring (sloth_window)
-            count_over_time(slo:sli_error:ratio_rate5m{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"}[4w])
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[4w])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[4w]))) >= 3600) or vector(0))
+            /
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[4w])) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs

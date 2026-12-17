@@ -87,7 +87,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: dan-petty/github-workflows/.github/workflows/python-dist.yml@983da4079df7426894933b14529d7f090b204918 # v0.22.2
+    uses: dan-petty/github-workflows/.github/workflows/python-dist.yml@5a6de193c590294855029d03a62d6e0e780a4ee7 # v0.22.4
     with:
       ref: ${{ inputs.sha }}
       tag: ${{ inputs.tag-name }}
@@ -116,7 +116,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
-          version: "0.13.16"
+          version: "0.13.17"
           python-version: "3.15"
 
       - name: Link the Weekly Project Review
@@ -366,7 +366,7 @@ jobs:
   # The service, runner and mcp-server images of the release, one call of
   # release-image.yml for each (#6407). A call builds its image one time and pushes it by digest,
   # then smoke-tests and scans that digest, and only then attests it and tags it with the release
-  # tag and latest. Image Updater rolls the cluster onto the digest of latest (#1486, #2667, #4324).
+  # tag and latest. Git pins the release tag and the digest, and Renovate moves them (#4324, #7390).
   # Each image promotes on its own: a failed job of one call stops no job of another call, but it
   # stops the publication of the release (job assets). The mcp-server package is public, so the pod
   # pulls it with no credential (see the pull request of #4324).

@@ -21,7 +21,10 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import quote
 
-from devops_cli.config.constants import CONST_GITHUB_USER_AGENT, CONST_URL_GITHUB_API_BASE
+from devops_cli.config.constants import (
+    CONST_GITHUB_USER_AGENT,
+    CONST_URL_GITHUB_API_BASE,
+)
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.git import GitHubNotFoundError
 from devops_cli.github.onboard.baseline import read_repository_settings
@@ -44,6 +47,7 @@ from devops_cli.github.onboard.model import (
     held_differences,
 )
 from devops_cli.github.onboard.ruleset_merge import merge_live_ruleset
+from devops_cli.github.onboard.template_pr import drop_empty_check_rules, unreported_checks
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
@@ -58,6 +62,10 @@ _SERVICE_APP_PREFIX: Final[str] = "SERVICE_APP_"
 # The roadmap jobs read the issues of each repository, so the command turns them on.
 _ROADMAP_REPOSITORY: Final[dict[str, Any]] = {"has_issues": True}
 _CODE_QUALITY_STATE: Final[dict[str, str]] = {"state": "configured"}
+_CODE_QUALITY_RULE: Final[str] = "code_quality"
+_NO_CODE_QUALITY_REASON: Final[str] = (
+    "GitHub answers 404: the plan of the account has no Code Quality"
+)
 # The setting that gives the value of each variable that the baseline names.
 _VARIABLE_SETTINGS: Final[dict[str, str]] = {
     "RELEASE_APP_CLIENT_ID": "github.release_app_client_id"
@@ -434,15 +442,9 @@ def security_row(
 def code_quality_row(session: GitHubSession, writer: RouteWriter, ctx: RowContext) -> Row:
     """Row 4: Code Quality, which GitHub gives only on a Team or Enterprise plan."""
     path = f"/repos/{ctx.repo}/code-quality/setup"
-    try:
-        live = session.rest("GET", path)
-    except GitHubNotFoundError:
-        return Row(
-            4,
-            "Code Quality",
-            RowState.NOT_AVAILABLE,
-            reason="GitHub answers 404: the plan of the account has no Code Quality",
-        )
+    live = _read_or_none(session, path)
+    if live is None:
+        return Row(4, "Code Quality", RowState.NOT_AVAILABLE, reason=_NO_CODE_QUALITY_REASON)
     if differences(_CODE_QUALITY_STATE, live) is None:
         return Row(4, "Code Quality", RowState.PRESENT)
     writer.rest("code-quality", path, dict(_CODE_QUALITY_STATE))
@@ -625,25 +627,49 @@ def _secret_present(session: GitHubSession, path: str) -> bool:
     return _read_or_none(session, path) is not None
 
 
-def _release_environment_fault(session: GitHubSession, repo: str) -> str | None:
-    """Why the environment `release` of `repo` may hold no release key, or None when only the
-    branch main deploys to it."""
-    base = _environment_path(repo, _RELEASE_ENVIRONMENT["name"])
+def _release_environment_fault(
+    session: GitHubSession, repo: str, name: str, *, planned: bool
+) -> str | None:
+    """Why the environment `name` of `repo` may hold no release key, or None when only the
+    branch main deploys to it. `planned` says that row 5 of a plan creates an absent one."""
+    base = _environment_path(repo, name)
     live = _read_or_none(session, base)
     if live is None:
-        return "the environment release does not exist"
+        return None if planned else f"the environment {name} does not exist"
     if live.get("deployment_branch_policy") == _CUSTOM_BRANCH_POLICIES:
         policies = session.paginate(
             f"{base}/deployment-branch-policies", iterable_key="branch_policies"
         )
         if [(item.get("name"), item.get("type")) for item in policies] == _MAIN_BRANCH_POLICIES:
             return None
-    return "the environment release does not limit deployment to the branch main"
+    return f"the environment {name} does not limit deployment to the branch main"
+
+
+def _release_key_fault(
+    session: GitHubSession,
+    ctx: RowContext,
+    baseline: Baseline,
+    environments: Sequence[Mapping[str, Any]],
+) -> str | None:
+    """The fault of the first of `environments` that gets the release key and may not hold it."""
+    only = ctx.options.only
+    # A plan writes nothing, and row 5 of a confirm creates each environment of the baseline.
+    planned = (
+        bool(_environments(baseline)) and not ctx.options.confirm and (only is None or 5 in only)
+    )
+    for environment in environments:
+        if _RELEASE_KEY_SECRET in (environment.get("secrets") or []):
+            fault = _release_environment_fault(
+                session, ctx.repo, environment["name"], planned=planned
+            )
+            if fault is not None:
+                return fault
+    return None
 
 
 def _unready_release_environment(repo: str, fault: str) -> Row:
-    """Row 6 of a release flow whose environment `release` is absent or open: the OpenTofu root
-    creates and protects it."""
+    """Row 6 of a release flow whose environment for the key is absent or open: the OpenTofu
+    root creates and protects `release`."""
     step = AgentStep(
         text=(
             f"Add `release.client_id` to the entry of {repo} in the OpenTofu root that holds its "
@@ -678,12 +704,11 @@ def release_secret_row(
     skipped = _no_release_flow(6, "Release secret", ctx, baseline)
     if skipped is not None:
         return skipped
-    environments = _environments(baseline)
-    if not environments:
-        fault = _release_environment_fault(session, ctx.repo)
-        if fault is not None:
-            return _unready_release_environment(ctx.repo, fault)
-        environments = [_RELEASE_ENVIRONMENT]
+    environments = _environments(baseline) or [_RELEASE_ENVIRONMENT]
+    # Each environment that gets the key passes before the first write (#10384).
+    fault = _release_key_fault(session, ctx, baseline, environments)
+    if fault is not None:
+        return _unready_release_environment(ctx.repo, fault)
     changes: list[str] = []
     steps: list[PersonStep] = []
     for environment in environments:
@@ -875,6 +900,22 @@ def _with_required_checks(
     return result, tuple(sorted(set(dropped)))
 
 
+def _unreported_lines(
+    unreported: Mapping[str, str], required: set[str], successful: tuple[str, ...]
+) -> list[str]:
+    """The warning line of each check of `unreported`: the desired ruleset leaves it out, or
+    another source keeps it `required`, such as a `github/repository.yaml` that is the render. A
+    check that a check run of `successful` reported gets no line."""
+    return [
+        f"requires {check}, which no rendered workflow reports: {reason}; if no other workflow "
+        "reports it, correct github/repository.yaml or the ruleset"
+        if check in required
+        else f"leaves out {check}: {reason}"
+        for check, reason in unreported.items()
+        if check not in successful
+    ]
+
+
 def _rule_index(ruleset: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
     """Rules of `ruleset` keyed by their `type`."""
     if not ruleset:
@@ -1025,41 +1066,86 @@ def _ruleset_change_lines(
     return lines or [f"ruleset {name}: {line}" for line in change_lines(diff)]
 
 
+def _available_rulesets(
+    session: GitHubSession, ctx: RowContext, baseline: Baseline
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The rulesets of `baseline` without a rule that needs a feature the repository does not
+    have, and the warning line of each rule left out. A `code_quality` rule needs Code Quality,
+    which row 4 reads in the same way (#10423)."""
+    rulesets = list(baseline.settings.get("rulesets") or [])
+    holds = [
+        ruleset
+        for ruleset in rulesets
+        if any(rule.get("type") == _CODE_QUALITY_RULE for rule in ruleset.get("rules") or [])
+    ]
+    if not holds or _read_or_none(session, f"/repos/{ctx.repo}/code-quality/setup") is not None:
+        return rulesets, []
+    warnings = [
+        f"ruleset {ruleset.get('name')}: the baseline adds no {_CODE_QUALITY_RULE}: {_NO_CODE_QUALITY_REASON}"
+        for ruleset in holds
+    ]
+    without = [
+        {
+            **ruleset,
+            "rules": [r for r in ruleset.get("rules") or [] if r.get("type") != _CODE_QUALITY_RULE],
+        }
+        for ruleset in rulesets
+    ]
+    return without, warnings
+
+
 def ruleset_row(
     session: GitHubSession, writer: RouteWriter, ctx: RowContext, baseline: Baseline
 ) -> Row:
     """Row 10: each ruleset of the baseline, with the required checks of D3 and of the
-    `github/repository.yaml` that the repository holds on its default branch (#7423). The write
-    body keeps each live rule, each live required check and each live value that is stricter than
-    the baseline value, and it names each kept setting in a warning line (#7326). A live required
-    check that only a skipped check run gave, or that is the leg of a job that ended `success`,
-    leaves the set, and the change line names it after `; dropped` (#7318). A key that the reply
-    does not hold, such as `bypass_actors` for a token without write access to the ruleset, is
-    unknown: with no other difference the row is `not readable` (#6875)."""
+    `github/repository.yaml` that the repository holds on its default branch (#7423). The baseline
+    adds no check of a workflow that a commit removed from that branch, and a warning line names
+    each such check, also one that another source still requires (#10416). The write body keeps each live rule,
+    each live required check and each live value that is stricter than the baseline value, and it
+    names each kept setting in a warning line (#7326). A live required check that only a skipped
+    check run gave, or that is the leg of a job that ended `success`, leaves the set, and the
+    change line names it after `; dropped` (#7318). A key that the reply does not hold, such as
+    `bypass_actors` for a token without write access to the ruleset, is unknown: with no other
+    difference the row is `not readable` (#6875)."""
     if ctx.plan_limited:
         step = PersonStep("Rulesets need a public repository or a paid plan.", DOC_RULESETS)
         return Row(10, "Ruleset", RowState.SKIPPED, reason=_D2_REASON, steps=(step,))
     own = read_repository_settings(session, ctx.repo, ctx.default_branch, baseline) or {}
     own_rulesets = {item.get("name"): item for item in own.get("rulesets") or []}
     changes: list[str] = []
-    warnings: list[str] = []
+    rulesets, warnings = _available_rulesets(session, ctx, baseline)
     unread: list[str] = []
-    for ruleset in baseline.settings.get("rulesets") or []:
+    for ruleset in rulesets:
         match = next(
             (item for item in ctx.rulesets or [] if item.get("name") == ruleset.get("name")), None
         )
         live = session.rest("GET", f"/repos/{ctx.repo}/rulesets/{match['id']}") if match else None
         own_ruleset = own_rulesets.get(ruleset.get("name"))
+        unreported = unreported_checks(
+            session,
+            ctx.repo,
+            ctx.default_branch,
+            baseline.files,
+            [str(entry.get("context")) for entry in _check_entries(ruleset)],
+        )
+        wanted = _without_checks(ruleset, tuple(unreported)) or ruleset
         kept_live, dropped = _kept_live_ruleset(
-            live, own_ruleset, ruleset, ctx.successful_checks, ctx.skipped_checks
+            live, own_ruleset, wanted, ctx.successful_checks, ctx.skipped_checks
         )
         merged, kept = merge_live_ruleset(
-            ruleset, kept_live, _REQUIRED_CHECKS_RULE, frozenset(_own_check_parameters(own_ruleset))
+            wanted, kept_live, _REQUIRED_CHECKS_RULE, frozenset(_own_check_parameters(own_ruleset))
         )
         desired, _ = _with_required_checks(
             merged, own_ruleset, kept_live, ctx.successful_checks, ctx.skipped_checks
         )
+        if unreported:
+            drop_empty_check_rules(desired)
+        required = {str(entry.get("context")) for entry in _check_entries(desired)}
         warnings.extend(f"ruleset {ruleset.get('name')}: {line}" for line in kept)
+        warnings.extend(
+            f"ruleset {ruleset.get('name')}: {line}"
+            for line in _unreported_lines(unreported, required, ctx.successful_checks)
+        )
         diff: dict[str, Any] | None = None
         if match is None or live is None:
             writer.rest("ruleset-create", f"/repos/{ctx.repo}/rulesets", desired)

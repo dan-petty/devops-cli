@@ -1,4 +1,4 @@
-"""Tests for merged branch deletion, ancestor detection, scratch aging, and root-file hook (#9999)."""
+"""Tests for merged branch deletion, scratch aging, and root-file hook (#9999)."""
 
 from __future__ import annotations
 
@@ -65,49 +65,6 @@ def _add_wt(repo: Path, path: Path, branch: str, *, extra_commit: bool = False) 
         _git(path, "add", ".")
         _git(path, "commit", "-m", f"commit on {branch}")
     return _git(path, "rev-parse", "HEAD")
-
-
-def test_prune_removes_ancestor_merged_worktree_and_branch_keeping_unmerged_and_dirty(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Merged ancestor worktree and branch go; unmerged and dirty worktrees and branches stay."""
-    repo, managed = _init_repo(tmp_path)
-    wt_merged = managed / "w-merged"
-    wt_unmerged = managed / "w-unmerged"
-    wt_dirty = managed / "w-dirty"
-
-    merged_tip = _add_wt(repo, wt_merged, "feat/1-merged", extra_commit=True)
-    # Advance origin/main so merged_tip is an ancestor of origin/main
-    _git(repo, "merge", "--ff-only", merged_tip)
-    _git(repo, "update-ref", "refs/remotes/origin/main", _git(repo, "rev-parse", "HEAD"))
-
-    _add_wt(repo, wt_unmerged, "feat/2-unmerged", extra_commit=True)
-    _add_wt(repo, wt_dirty, "feat/3-dirty", extra_commit=False)
-    (wt_dirty / "README.md").write_text("dirty\n", encoding="utf-8")
-
-    monkeypatch.setattr(
-        "devops_cli.git.worktree_inventory.merged_pull_of_commit",
-        lambda *_a, **_kw: None,
-    )
-    entries = inventory_worktrees(repo)
-    report = prune_worktrees(
-        repo,
-        entries,
-        repo="example-org/app",
-        managed_root=managed.resolve(),
-        confirm=True,
-    )
-
-    branches = _branches(repo)
-    assert (
-        report.removed_count,
-        wt_merged.exists(),
-        "feat/1-merged" in branches,
-        wt_unmerged.exists(),
-        "feat/2-unmerged" in branches,
-        wt_dirty.exists(),
-        "feat/3-dirty" in branches,
-    ) == (1, False, False, True, True, True, True)
 
 
 def test_prune_removes_squash_merged_worktree_and_branch_by_merged_pull(
@@ -325,17 +282,13 @@ def test_parse_scratch_max_age_and_directory_and_error_paths(
     """`parse_scratch_max_age`, directory removal, OSError reporting, and guard paths (#9999)."""
     from devops_cli.exceptions.validation import ValidationError
     from devops_cli.git import agent_scratch
-    from devops_cli.git.worktree_inventory import (
-        _delete_worktree_branch,
-        _is_ancestor_of_origin_main,
-    )
+    from devops_cli.git.worktree_inventory import _delete_worktree_branch
 
     with pytest.raises(ValidationError, match="Invalid --scratch-max-age"):
         agent_scratch.parse_scratch_max_age("bad")
     with pytest.raises(ValidationError, match="greater than zero"):
         agent_scratch.parse_scratch_max_age("0d")
 
-    assert _is_ancestor_of_origin_main(tmp_path, "") is False
     _delete_worktree_branch(tmp_path, None)
     _delete_worktree_branch(tmp_path, "refs/heads/main")
 

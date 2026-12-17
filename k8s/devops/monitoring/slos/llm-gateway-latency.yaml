@@ -17,8 +17,8 @@ slos:
     sli:
       events:
         error_query: >-
-          sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[{{.window}}]))
-          - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[{{.window}}]))
-        total_query: sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[{{.window}}]))
+          sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[{{.window}}]))
+          - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0", api_key_alias!="litellm-internal-health-check"}[{{.window}}]))
+        total_query: sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[{{.window}}]))
     alerting:
       name: LlmGatewayLatency

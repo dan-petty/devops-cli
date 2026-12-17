@@ -2,6 +2,85 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.4](https://github.com/dan-petty/devops-cli/compare/v0.375.3...v0.375.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **roadmap:** read a CI job-time limit only from a sentence about a job ([#10495](https://github.com/dan-petty/devops-cli/issues/10495)) ([aff8c5e](https://github.com/dan-petty/devops-cli/commit/aff8c5eadba3498c93a6b962c392a9a7e7502082)), closes [#10491](https://github.com/dan-petty/devops-cli/issues/10491)
+
+## [0.375.3](https://github.com/dan-petty/devops-cli/compare/v0.375.2...v0.375.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **monitoring:** record the SLO period ratio from events ([#10475](https://github.com/dan-petty/devops-cli/issues/10475)) ([8e2e876](https://github.com/dan-petty/devops-cli/commit/8e2e876464b4164d4cf9b3eb9659a7763bf3ad32)), closes [#10470](https://github.com/dan-petty/devops-cli/issues/10470)
+
+## [0.375.2](https://github.com/dan-petty/devops-cli/compare/v0.375.1...v0.375.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **ci:** cut the CPU cost of the adr-path-history hook ([#10406](https://github.com/dan-petty/devops-cli/issues/10406)) ([83c356e](https://github.com/dan-petty/devops-cli/commit/83c356e8b9125bced5dd63a4afc03e0bceb528e9)), closes [#10392](https://github.com/dan-petty/devops-cli/issues/10392)
+* **cli:** end what a child leaves before its folder is removed ([#10446](https://github.com/dan-petty/devops-cli/issues/10446)) ([709cc42](https://github.com/dan-petty/devops-cli/commit/709cc421686ee70aa63d18ddfc07b57cfe25126d))
+* **cli:** pr ready keeps the draft for a merge blocker ([#10408](https://github.com/dan-petty/devops-cli/issues/10408)) ([22c06df](https://github.com/dan-petty/devops-cli/commit/22c06df839dcad66cfad7a910e2e0aefb78a2844)), closes [#10395](https://github.com/dan-petty/devops-cli/issues/10395)
+* **monitoring:** leave gateway health checks out of SLO 3 and 4 ([#10468](https://github.com/dan-petty/devops-cli/issues/10468)) ([32ee4d7](https://github.com/dan-petty/devops-cli/commit/32ee4d7019a834e87ecc8f34d9b101198d5d1f66)), closes [#10464](https://github.com/dan-petty/devops-cli/issues/10464)
+* **repos:** onboard writes no check of a removed workflow ([#10459](https://github.com/dan-petty/devops-cli/issues/10459)) ([4ccbde0](https://github.com/dan-petty/devops-cli/commit/4ccbde074a13aafa0eb29e7ec1832309d9223fd9))
+* **repos:** the drift check no longer fails its Job on a drift ([#10436](https://github.com/dan-petty/devops-cli/issues/10436)) ([08e2a04](https://github.com/dan-petty/devops-cli/commit/08e2a04724a672e89749316aefbbf6ec8660c9d4)), closes [#10364](https://github.com/dan-petty/devops-cli/issues/10364)
+* **roadmap:** split the grade-check count that Loki refuses ([#10437](https://github.com/dan-petty/devops-cli/issues/10437)) ([518345f](https://github.com/dan-petty/devops-cli/commit/518345fc63de6bdee0325a621bbf9ef63765cd5a)), closes [#10435](https://github.com/dan-petty/devops-cli/issues/10435)
+
+
+### Code Refactoring
+
+* **k8s:** say that git pins the devops-cli image digests ([#10450](https://github.com/dan-petty/devops-cli/issues/10450)) ([bbe88e4](https://github.com/dan-petty/devops-cli/commit/bbe88e4d269846ba8a1f2b461fe1a916447c96eb))
+
+## [0.375.1](https://github.com/dan-petty/devops-cli/compare/v0.375.0...v0.375.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **deps:** update uv to v0.13.17 ([#10433](https://github.com/dan-petty/devops-cli/issues/10433)) ([27009b7](https://github.com/dan-petty/devops-cli/commit/27009b7b8682c4d865b5342cbd960bb7cede7741))
+
+## [0.375.0](https://github.com/dan-petty/devops-cli/compare/v0.374.0...v0.375.0) (2026-12-17)
+
+
+### Features
+
+* **roadmap:** read the Service state from the CLI ([#10417](https://github.com/dan-petty/devops-cli/issues/10417)) ([05ef138](https://github.com/dan-petty/devops-cli/commit/05ef138821431099cfd6e2f5bef082ad902426f5)), closes [#4595](https://github.com/dan-petty/devops-cli/issues/4595)
+
+
+### Bug Fixes
+
+* **repos:** onboard requires no check of a removed workflow ([#10422](https://github.com/dan-petty/devops-cli/issues/10422)) ([27a87d8](https://github.com/dan-petty/devops-cli/commit/27a87d823aae7d423676d9ffa1e9cb6964e81433)), closes [#10416](https://github.com/dan-petty/devops-cli/issues/10416)
+* **roadmap:** turn on docs-audit with read-only push Jobs ([#10415](https://github.com/dan-petty/devops-cli/issues/10415)) ([c34a071](https://github.com/dan-petty/devops-cli/commit/c34a071fe9802d9c69ab3e75aee86f15bbae41d7)), closes [#5161](https://github.com/dan-petty/devops-cli/issues/5161) [#10418](https://github.com/dan-petty/devops-cli/issues/10418)
+
+## [0.374.0](https://github.com/dan-petty/devops-cli/compare/v0.373.4...v0.374.0) (2026-12-17)
+
+
+### Features
+
+* **grafana:** read the pods, units and specs of each service table ([#10407](https://github.com/dan-petty/devops-cli/issues/10407)) ([978893e](https://github.com/dan-petty/devops-cli/commit/978893e7867b201157c162dbe69be4fbae7ed866))
+
+
+### Bug Fixes
+
+* **repos:** check the release environment at each template ref ([#10401](https://github.com/dan-petty/devops-cli/issues/10401)) ([ef1456d](https://github.com/dan-petty/devops-cli/commit/ef1456d5a72f701f41e017d5b2db5581becbcf2d)), closes [#10384](https://github.com/dan-petty/devops-cli/issues/10384)
+
+## [0.373.4](https://github.com/dan-petty/devops-cli/compare/v0.373.3...v0.373.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **service:** start the preview stack with an empty repos list ([#10388](https://github.com/dan-petty/devops-cli/issues/10388)) ([ab6b2b6](https://github.com/dan-petty/devops-cli/commit/ab6b2b63f3d544c08b049813c98c8edaade49d0a)), closes [#10354](https://github.com/dan-petty/devops-cli/issues/10354)
+
+## [0.373.3](https://github.com/dan-petty/devops-cli/compare/v0.373.2...v0.373.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **repos:** worktrees add keeps a new worktree of another session ([#10387](https://github.com/dan-petty/devops-cli/issues/10387)) ([1f657c0](https://github.com/dan-petty/devops-cli/commit/1f657c05deaf13e695c3bac7a7baffe018a52851)), closes [#10332](https://github.com/dan-petty/devops-cli/issues/10332)
+* **roadmap:** keep a Kilo model tag and record spend at a SIGTERM stop ([#10389](https://github.com/dan-petty/devops-cli/issues/10389)) ([b3708b8](https://github.com/dan-petty/devops-cli/commit/b3708b87e28a34dd84e875546ab6c8adb10c59c2)), closes [#10341](https://github.com/dan-petty/devops-cli/issues/10341) [#10355](https://github.com/dan-petty/devops-cli/issues/10355)
+
 ## [0.373.2](https://github.com/dan-petty/devops-cli/compare/v0.373.1...v0.373.2) (2026-12-16)
 
 

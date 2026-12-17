@@ -308,9 +308,9 @@ data:
       # sets `on`.
       split:
         mode: plan
-      # Scheduled docs-audit stays in `plan` pending #10067 and #10068 (#5161).
+      # Docs-audit turned on: each family with 5 or more findings reached 90% precision (#5161).
       docs_audit:
-        mode: plan
+        mode: "on"
       # Scheduled pages-health turned on after 2 passing plan runs (100% precision, #5161).
       pages_health:
         mode: "on"

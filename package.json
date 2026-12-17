@@ -9,7 +9,7 @@
     "@tailwindcss/vite": "4.3.5",
     "@vitejs/plugin-vue": "6.1.1",
     "chart.js": "4.6.3",
-    "style-dictionary": "5.8.0",
+    "style-dictionary": "5.8.1",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "vite": "8.4.4",
@@ -20,8 +20,8 @@
     "cross-spawn": "8.0.0",
     "tar": "8.1.9",
     "style-dictionary": {
-      "glob": "15.0.5",
-      "minimatch": "11.0.13"
+      "glob": "15.0.7",
+      "minimatch": "11.0.15"
     }
   }
 }

@@ -75,7 +75,7 @@ A spec with `variables` SHALL give the dashboard the single-value query variable
 - **THEN** the first has the variables `namespace` and `workload` with `multi` and `includeAll` false, and the second has no variable and no `$namespace` or `$workload`
 
 ### Requirement: The log row shows the warnings above all lines of the workload pods
-The log row of a service dashboard SHALL hold "Logs: warnings and errors" (`h8`) above "Logs: all lines" (`h12`), on the `loki` data source. The query of all lines SHALL be `{namespace="<namespace>"} | pod=~"<workload>-[a-z0-9]+-[a-z0-9]+"`, and the warnings query SHALL add `| detected_level=~"(?i)(warn|warning|error|err|critical|fatal|panic)"`.
+The log row of a service dashboard SHALL hold "Logs: warnings and errors" (`h8`) above "Logs: all lines" (`h12`), on the `loki` data source. The query of all lines SHALL be `{namespace="<namespace>"} | pod=~"<matcher>"` with the pod matcher of the kind of the workload, and the warnings query SHALL add `| detected_level=~"(?i)(warn|warning|error|err|critical|fatal|panic)"`.
 
 #### Scenario: The log row of a fixture build
 - **WHEN** the test reads the panels of the row "Logs" of the build of the namespace `shop` and the workload `cart`
@@ -238,3 +238,64 @@ Each visualisation panel that `src/devops_cli/grafana/service_dashboard.py` buil
 
 - **WHEN** `uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k test_every_generated_panel_states_its_empty_case` runs `test_every_generated_panel_states_its_empty_case` on the dashboard that `service_dashboard()` builds from the test spec with the field `repo` set
 - **THEN** the test passes, the report holds no warning, and each visualisation panel of the dashboard holds a non-empty `fieldConfig.defaults.noValue`
+
+### Requirement: The pod matcher follows the kind of the workload
+`ServiceSpec` SHALL take the field `kind`, `Deployment` by default, and each Saturation, Capacity and Logs query SHALL read the pods with the matcher of that kind. A suffix is 5 characters of `bcdfghjklmnpqrstvwxz2456789`.
+
+| Kind | Pod name |
+| --- | --- |
+| `Deployment` | `<workload>-<hash>-<suffix>` |
+| `StatefulSet`, `Cluster` (CloudNativePG) | `<workload>-<number>` |
+| `DaemonSet`, `Job` | `<workload>-<suffix>` |
+| `CronJob` | `<workload>-<number>-<suffix>` |
+
+#### Scenario: The pods of each kind
+- **WHEN** `uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k reads_exactly_the_pods` builds the dashboard of each kind and applies its matcher to a list of pods of one namespace
+- **THEN** each dashboard has one matcher, and it matches the pods of its workload and no other pod
+
+#### Scenario: A Deployment next to its database cluster
+- **WHEN** the workload is the Deployment `llm-gateway` and the namespace holds the pods `llm-gateway-db-1` and `llm-gateway-db-2`
+- **THEN** the matcher reads no database pod
+
+### Requirement: A spec with variables takes only Deployments
+A spec with `variables` and another `kind` than `Deployment` SHALL be refused, because its variables list Deployments.
+
+#### Scenario: Variables with a StatefulSet
+- **WHEN** a spec sets `variables` and `kind = "StatefulSet"`
+- **THEN** validation fails with a message that names `kind`
+
+### Requirement: The latency panel shows seconds for a histogram of another unit
+`ServiceSpec` SHALL take the field `latency_unit` with the values `s` (default), `ms` and `us`, the unit of the buckets of `latency`. Each latency query SHALL divide its quantile into seconds, and the latency panel SHALL keep the unit `s`.
+
+#### Scenario: A histogram of microseconds
+- **WHEN** `uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k histogram_of_another_unit` builds a spec with `latency_unit = "us"`
+- **THEN** each latency query divides its quantile by 1000000 and the panel has the unit `s`
+
+### Requirement: A table of another repository reads a Sloth spec of the product
+The package of devops-cli SHALL ship the Sloth specs of `k8s/devops/monitoring/slos`. A relative `sloth_spec` under that folder that neither the folder of the spec file nor the current folder holds SHALL read the spec that the running release ships.
+
+#### Scenario: A table of an infra repository
+- **WHEN** `uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k sloth_spec_of_the_product` loads a table with `sloth_spec = "k8s/devops/monitoring/slos/llm-gateway-requests.yaml"` from a folder that holds no such file
+- **THEN** the spec has the objective of the shipped Sloth spec
+
+#### Scenario: A path that no folder holds
+- **WHEN** `sloth_spec` names a file that the running release does not ship, or a file outside `k8s/devops/monitoring/slos`, and no folder holds it
+- **THEN** validation fails with `sloth_spec file not found`
+
+### Requirement: A table can name its pods
+`ServiceSpec` SHALL take the optional field `pods`, a pattern of pod names. Each saturation,
+capacity and log query SHALL read the pods with this pattern in place of the pattern of `kind`. A
+pattern with a quote, a backslash or a newline, or with `variables`, SHALL be refused.
+
+#### Scenario: A table of runner Jobs
+- **WHEN** a spec sets `pods`
+- **THEN** each query that selects pods uses that pattern
+
+### Requirement: A table can show the mean latency
+`ServiceSpec` SHALL take the boolean field `latency_mean`, `false` by default. With `true`, the
+latency panel SHALL show the mean, the rate of the `_sum` over the rate of the `_count` of the
+histogram that `latency` names. A `latency` that names no `_bucket` series SHALL then be refused.
+
+#### Scenario: A sparse histogram
+- **WHEN** a spec sets `latency_mean` with a histogram in microseconds
+- **THEN** the latency panel has one query, the sum over the count in seconds

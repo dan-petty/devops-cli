@@ -58,6 +58,7 @@ from devops_cli.github.defect_classifier import (
 from devops_cli.github.error_classifier import names_rate_limit
 from devops_cli.github.merge_readiness import (
     READ_FAILURE_KINDS,
+    WAIT_KINDS,
     AdvisoryLevel,
     Blocker,
     BlockerKind,
@@ -1526,14 +1527,15 @@ def _handle_pr_ready_failure(stderr_text: str, number: int) -> None:
 
 
 def _validate_pr_ready(number: int, owner: str, repo_name: str, pr_data: dict[str, Any]) -> Draft:
-    """Hold `pr ready` to draft readiness, warn of each other blocker, and return the judged draft,
-    which `mark_ready` judges again before `gh pr ready` (#6123).
+    """Hold `pr ready` to draft readiness and to the merge-readiness verdict, and return the judged
+    draft, which `mark_ready` judges again before `gh pr ready` (#6123).
 
-    Ready for review says the work is done and its checks pass; the merge itself stays gated by
-    `check-readiness`, the required checks and a person. The pull request is a draft until this
-    command runs, so its draft state blocks nothing here. A head commit with no check, into a base
-    branch whose rules require no check, has nothing to wait for, so the checks are not judged
-    (#3767, #5408, #7508).
+    A ready pull request asks a person to merge it, and no required check runs each rule of the
+    verdict, so each blocker keeps the draft (#10395). The pull request is a draft until this
+    command runs, so its draft state blocks nothing here. GitHub's `blocked` state warns only: a
+    ruleset can require a review, which is asked for once the pull request is ready. A head commit
+    with no check, into a base branch whose rules require no check, has nothing to wait for, so
+    the checks are not judged (#3767, #5408, #7508).
     """
     verdict = assess_merge_readiness(
         pr_data, owner, repo_name, number, options=ReadinessOptions(allow_draft=True)
@@ -1561,9 +1563,15 @@ def _validate_pr_ready(number: int, owner: str, repo_name: str, pr_data: dict[st
         print_error(f"Cannot mark PR #{number} as ready for review: {readiness.reason}", safe=True)
         raise typer.Exit(8)
 
+    refused: list[BlockerKind] = []
     for blocker in verdict.blocking:
-        if not (no_ci and blocker.kind is BlockerKind.CHECKS_PENDING):
+        if blocker.kind is BlockerKind.BRANCH_PROTECTION:
             print_warning(f"Still blocks the merge: {blocker.text}")
+            continue
+        print_error(f"Cannot mark PR #{number} as ready for review: {blocker.text}", safe=True)
+        refused.append(blocker.kind)
+    if refused:
+        raise typer.Exit(8 if WAIT_KINDS.issuperset(refused) else 1)
     return draft
 
 
@@ -1617,13 +1625,16 @@ def ready_pr(
 ) -> None:
     """Mark a draft pull request as ready for review once draft readiness allows it.
 
-    It exits 1 for a refusal and 8 while a check runs. `gh pr checks` reads the checks. A head
-    commit with no check waits for one, unless the rules of the base branch require no check.
-    Then the command says so and marks the pull request ready. For an implement pull request, it
-    names each unticked task group. Every other blocker of the merge-readiness verdict prints as
-    a warning. Extra `gh pr ready` arguments (such as `--undo`) pass through to `gh pr ready`;
-    `--undo` converts a pull request back to draft without running readiness checks. It sets the
-    Status of the roadmap item the pull request closes to In Review.
+    It marks the pull request ready only when the merge-readiness verdict of `devops pr
+    check-readiness` names no blocker, the draft state apart. It exits 1 and names each blocker,
+    or exits 8 while a check runs or GitHub computes the mergeability. GitHub's `blocked` state
+    prints as a warning, since a required review comes after ready. `gh pr checks` reads the
+    checks. A head commit with no check waits for one, unless the rules of the base branch
+    require no check. Then the command says so and marks the pull request ready. For an implement
+    pull request, it names each unticked task group. Extra `gh pr ready` arguments (such as
+    `--undo`) pass through to `gh pr ready`; `--undo` converts a pull request back to draft
+    without running readiness checks. It sets the Status of the roadmap item the pull request
+    closes to In Review.
     """
     extra_args = list(ctx.args)
     _refuse_removed_ready_flags(extra_args)

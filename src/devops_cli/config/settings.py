@@ -1760,6 +1760,14 @@ class ServiceApiConfig(BaseModel):
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
+    url: Annotated[str, Variable()] = Field(
+        default="",
+        description=(
+            "Base URL of the roadmap Service read API for `devops roadmap service`; when empty, "
+            "each command forwards a local port to the Service with `kubectl port-forward`"
+        ),
+    )
+
     tokens: Annotated[dict[str, str], Variable()] = Field(
         default_factory=dict,
         description=(
@@ -4100,6 +4108,14 @@ def get_service_github_app_webhook_secret(settings: Settings) -> str | None:
 def get_mcp_token(settings: Settings) -> str | None:
     """Resolve the bearer token of the streamable HTTP transport of `devops mcp serve`."""
     return _resolve("mcp.token", settings)
+
+
+def get_service_api_cli_token(settings: Settings) -> str | None:
+    """Resolve the token with which `devops roadmap service` reads the Service API.
+
+    A stored value can keep the newline of a file. httpx refuses such a header value and its
+    error prints the value, so the token is stripped."""
+    return (_resolve("service.api.cli_token", settings) or "").strip() or None
 
 
 def get_store_access_key_id(settings: Settings | None = None) -> str | None:

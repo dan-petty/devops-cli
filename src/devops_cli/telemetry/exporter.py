@@ -21,12 +21,15 @@ import os
 import threading
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
-
-import httpx2
+from typing import TYPE_CHECKING, Protocol
 
 from devops_cli.config.defaults import DEFAULT_OTEL_HTTP_TIMEOUT_SECONDS
 from devops_cli.exceptions.telemetry import OtlpExportError, OtlpProtocolError
+
+# httpx2 loads at the first request. Each git child imports this module through the tracer, and a
+# process that exports nothing, such as a git hook, must not pay for an HTTP client (#10392).
+if TYPE_CHECKING:
+    import httpx2
 
 JSON_CONTENT_TYPE = "application/json"
 # The body of an OTLP/HTTP protobuf request, which the library span exporter sends.
@@ -112,6 +115,8 @@ class HttpOtlpExporter:
             return self._client
 
     def export(self, signal: OtlpSignal, body: bytes, content_type: str) -> None:
+        import httpx2
+
         try:
             response = self._shared_client().post(
                 f"{self.endpoint}{signal}", content=body, headers={"Content-Type": content_type}
@@ -124,6 +129,8 @@ class HttpOtlpExporter:
             raise OtlpExportError(status_failure(response.status_code))
 
     def probe(self, timeout: float) -> ProbeResult:
+        import httpx2
+
         try:
             with _collector_client(timeout) as client:
                 response = client.post(
@@ -165,6 +172,8 @@ class RefusedExporter:
 def _collector_client(read_timeout: float) -> httpx2.Client:
     """An egress-checked client for the collector, with a short connect and pool wait, so an
     absent collector costs the command at most a second."""
+    import httpx2
+
     from devops_cli.http.egress import EgressLevel
     from devops_cli.http.entry import http_client
 

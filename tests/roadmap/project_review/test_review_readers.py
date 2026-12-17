@@ -994,3 +994,15 @@ def test_read_listing_computes_pending_person_count_and_excludes_body(
     assert by_num[21]["pending_person_count"] == 0
     assert "body" not in by_num[20]
     assert "body" not in by_num[21]
+
+
+def test_the_gateway_slo_facts_count_no_health_check() -> None:
+    """The review shows one value for SLO 3 and SLO 4: its facts leave out the health checks of
+    the gateway, as the Sloth specs of the two SLOs do (#10464)."""
+    facts = {fact.id: fact for fact in load_catalog().facts}
+    queries = [facts[f"prometheus.gateway_{name}"].query for name in ("availability", "latency")]
+
+    for query in queries:
+        assert query.count("litellm_") == query.count(
+            'api_key_alias!="litellm-internal-health-check"'
+        ), query

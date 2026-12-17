@@ -172,15 +172,23 @@ Row 6 SHALL check by name each secret of each baseline environment, or, with non
 - **THEN** row 6 seals `RELEASE_APP_PRIVATE_KEY` into the environment `release`
 
 ### Requirement: A release environment that is not ready is an agent step
-With `release_flow` true and no environment in the baseline, row 6 SHALL seal only into an environment `release` with custom branch policies that are exactly `main` of type `branch`. Else, and when GitHub has no `release`, row 6 SHALL be `person`, SHALL write nothing, SHALL name the fault and SHALL give the agent step that applies the OpenTofu root, with its command, limit and review.
+With the release flow, row 6 SHALL seal the release key only into an environment whose custom branch policies are exactly `main` of type `branch`. Else, and with no such environment, row 6 SHALL be `person`, SHALL write nothing, SHALL name the fault and SHALL give the agent step that applies the OpenTofu root, with its command, limit and review. A plan that also runs row 5 SHALL leave row 6 `pending` for an absent environment of the baseline.
 
 #### Scenario: A repository with no release environment
-- **WHEN** the rendered file holds no `environments`, `release_flow` is true, GitHub has no environment `release` and `--confirm` runs
+- **WHEN** GitHub has no environment `release` and `--confirm --only 6` runs
 - **THEN** row 6 is `person`, its agent step names `devops tf converge`, and the run seals no secret
 
 #### Scenario: An environment that another branch can deploy to
-- **WHEN** the rendered file holds no `environments`, `release_flow` is true, `release` has no deployment branch policy or one that is not exactly `main`, and `--confirm --rotate-release-key` runs
+- **WHEN** `release` has no deployment branch policy or one that is not exactly `main`, and `--confirm --only 6 --rotate-release-key` runs
 - **THEN** row 6 is `person`, its reason says that the environment does not limit deployment to `main`, and the run seals no secret
+
+#### Scenario: The write of row 5 fails
+- **WHEN** the rendered file holds `environments`, `release` limits no branch and GitHub refuses the write of row 5 in a `--confirm` run
+- **THEN** row 5 is `failed`, row 6 is `person`, and the run seals no secret
+
+#### Scenario: A plan of a new repository
+- **WHEN** the rendered file holds `environments`, GitHub has no environment `release` and `--plan` runs rows 5 and 6
+- **THEN** row 6 is `pending` and names the secret that a confirm seals
 
 ### Requirement: The App check reads only
 Row 7 SHALL read `GET /repos/<repo>/installation` with the JWT of each App whose ID and key the configuration holds, and SHALL send no write. A 404 SHALL be a person step that names the App. With no configured App, the row SHALL be `not readable` with the reason.
@@ -290,11 +298,19 @@ The output SHALL end with each person step that stays for the repository, each w
 - **THEN** the last lines name `devops config set github.release_app_private_key` and the document of Actions secrets
 
 ### Requirement: The drift check reads every Service repository
-`devops repos onboard --all --plan` SHALL run the plan of each repository of `service.repos`, SHALL print each report, and SHALL exit 1 when any of them has a `pending`, `failed` or `not readable` row.
+`devops repos onboard --all --plan` SHALL run the plan of each repository of `service.repos`, SHALL print each report, and SHALL exit 1 when any of them has a `pending`, `failed` or `not readable` row. With `--exit-zero`, such a row SHALL not change the exit code, and an error that stops the run SHALL still exit non-zero. The command SHALL refuse `--exit-zero` without `--all`.
 
 #### Scenario: One repository drifts
 - **WHEN** `service.repos` holds two repositories and one of them allows merge commits
 - **THEN** both reports print, each request is a GET, and the command exits 1
+
+#### Scenario: A drift with --exit-zero
+- **WHEN** `--all --plan --exit-zero` runs and a repository allows merge commits
+- **THEN** the drift gauge counts the row and the command exits 0
+
+#### Scenario: --exit-zero without --all
+- **WHEN** `--plan --exit-zero` runs on one repository
+- **THEN** the command exits 2 and sends no request
 
 ### Requirement: The command is documented
 `docs/repos/onboard.md` SHALL give the command, its modes, its rows and the person steps, and the README SHALL link it.
@@ -525,7 +541,7 @@ Row 10 of `devops repos onboard` SHALL keep each rule of the live ruleset. For a
 - **THEN** the merged ruleset body holds `required_review_thread_resolution` set to `true`.
 
 ### Requirement: Row 10 keeps each live required check
-Row 10 SHALL keep each required check entry of the live ruleset. It SHALL add each required check of the baseline, of the settings file of the default branch, and of the checks that reported on the template pull request.
+Row 10 SHALL keep each required check entry of the live ruleset. It SHALL add each required check of the baseline, of the settings file of the default branch, and of the checks that reported on the template pull request. The check of the baseline excludes each check that the requirement "Row 10 leaves out a baseline check of a removed workflow" leaves out.
 
 #### Scenario: Live required checks rule kept
 - **WHEN** the live `main` ruleset holds a `required_status_checks` rule with the check `Lint` and `strict_required_status_checks_policy` set to `true`, the baseline holds no `required_status_checks` rule, and the settings file of the default branch sets no parameter of that rule
@@ -547,7 +563,7 @@ Row 10 SHALL compare each live parameter of the required checks rule with the ba
 - **THEN** the merged ruleset body sets `strict_required_status_checks_policy` to `false`, and the row sends one ruleset write.
 
 ### Requirement: Row 10 names each live setting that it keeps
-Row 10 SHALL write one warning line that names the rule and the parameter of each live rule and each live parameter that it keeps because the baseline does not hold it or holds a weaker value. It SHALL write no warning line for a required check, because its change line names each required check; a kept live parameter of the required checks rule gets a warning line as any other kept parameter. It SHALL exit 0.
+Row 10 SHALL write one warning line that names the rule and the parameter of each live rule and each live parameter that it keeps because the baseline does not hold it or holds a weaker value. It SHALL write no warning line for a required check that it keeps, because its change line names each required check; the line of a removed workflow is the one exception; a kept live parameter of the required checks rule gets a warning line as any other kept parameter. It SHALL exit 0.
 
 #### Scenario: Warning names the coverage rule
 - **WHEN** the live `main` ruleset holds the `code_coverage` rule with `minimum_coverage` set to 90 and the baseline holds no `code_coverage` rule
@@ -558,7 +574,7 @@ Row 10 SHALL write one warning line that names the rule and the parameter of eac
 - **THEN** the merged ruleset body holds the live parameter, and the output holds one warning line that names the rule and the parameter.
 
 #### Scenario: Equal rulesets give no warning
-- **WHEN** the live `main` ruleset equals the baseline ruleset
+- **WHEN** the live `main` ruleset equals the baseline ruleset, and no commit removed the workflow of a baseline check
 - **THEN** the output holds no warning line, the row is `present`, and the run sends no ruleset write.
 
 #### Scenario: The required checks rule takes no warning
@@ -566,7 +582,7 @@ Row 10 SHALL write one warning line that names the rule and the parameter of eac
 - **THEN** the merged ruleset body requires that check, no warning line names the required checks rule, and the row is `present`.
 
 ### Requirement: Row 10 adds each baseline rule and check that the live ruleset lacks
-Row 10 SHALL add each rule of the baseline ruleset, each parameter of a baseline rule, and each required check of the baseline that the live ruleset does not hold.
+Row 10 SHALL add each rule of the baseline ruleset, each parameter of a baseline rule, and each required check of the baseline that the live ruleset does not hold, except a check that the requirement "Row 10 leaves out a baseline check of a removed workflow" leaves out.
 
 #### Scenario: Baseline required check added
 - **WHEN** the baseline `main` ruleset requires the check `Lint` and the live ruleset does not require it
@@ -726,3 +742,53 @@ When the `copier` render fails, the baseline reason SHALL hold each output line 
 
 - **WHEN** a test in the same file gives the render a failed run whose output holds no `error:`, `fatal:` or `Command line:` line
 - **THEN** the baseline error message holds the last line, and `uv run pytest tests/github/onboard/test_onboard_baseline.py -q` passes
+
+### Requirement: Row 10 leaves out a baseline check of a removed workflow
+Row 10 SHALL NOT add a required check of the baseline ruleset when a commit removed from the default branch each rendered workflow that reports it. Each requirement that adds a baseline check has this exception. A check that another source requires SHALL stay required. One warning line SHALL name each such check, the commit and the file: `leaves out` for a check that the row does not require, else `requires`. A check that a check run reported SHALL get no line.
+
+#### Scenario: A removed title workflow
+- **WHEN** a commit removed `.github/workflows/pr-title.yml`, whose job `PR title` calls a reusable workflow, the baseline requires `PR title / Semantic PR title` and `K8s`, no other source requires a check, and `--confirm` runs
+- **THEN** the ruleset requires `K8s` and not `PR title / Semantic PR title`, and one warning line says that the row leaves out that check, with the commit and the file
+
+#### Scenario: A removed workflow with a job that has no name
+- **WHEN** a commit removed a rendered workflow whose job `Lint` has no name, and the baseline requires `Lint`
+- **THEN** the ruleset does not require `Lint` from the baseline
+
+#### Scenario: A workflow that the repository holds or never held
+- **WHEN** the default branch holds the rendered workflow of a baseline check, or no commit of it ever held that workflow, and `--confirm` runs
+- **THEN** the ruleset requires that check, and no warning line names it
+
+#### Scenario: Another source requires the check
+- **WHEN** a commit removed the workflows of two baseline checks, the live ruleset requires one and the `github/repository.yaml` of the default branch requires the other
+- **THEN** the ruleset requires both, and one warning line for each says that the row requires a check that no rendered workflow reports
+
+#### Scenario: The settings file is the render
+- **WHEN** a commit removed the workflow of a baseline check, and the `github/repository.yaml` of the default branch is the render, which requires that check
+- **THEN** the ruleset requires the check, and one warning line names it, the commit and the file
+
+#### Scenario: A check run reports the check
+- **WHEN** a commit removed the workflow of a baseline check, and a check run of the open template pull request of that name ended `success`
+- **THEN** the ruleset requires the check, and no warning line names it
+
+#### Scenario: A dry run of the ruleset row
+- **WHEN** `--dry-run --only 10` runs
+- **THEN** the reads list the contents of each rendered workflow that reports a baseline check, and the commit history of each missing one
+
+### Requirement: Row 9 writes no required check of a removed workflow
+When row 9 adds `github/repository.yaml`, the file SHALL hold no required check whose each rendered
+workflow a commit removed from the default branch. When the removal leaves no required check, row 9
+and row 10 SHALL write no required checks rule.
+
+#### Scenario: The repository removed the title workflow
+- **WHEN** the default branch lacks `github/repository.yaml`, and a merged commit removed
+  `.github/workflows/pr-title.yml`
+- **THEN** the settings file on the template branch requires no `PR title / Semantic PR title`
+
+### Requirement: Row 10 requires no result of a feature that the plan lacks
+When `GET /repos/<repo>/code-quality/setup` answers 404, row 10 SHALL add no `code_quality` rule
+of the baseline, and it SHALL write a warning line that says so.
+
+#### Scenario: The plan has no Code Quality
+- **WHEN** the baseline ruleset holds a `code_quality` rule, the live ruleset equals the rest of
+  the baseline and GitHub answers 404 for the Code Quality setup
+- **THEN** row 10 is `present`, and it warns that the baseline adds no `code_quality`

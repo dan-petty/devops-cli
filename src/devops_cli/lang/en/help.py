@@ -827,6 +827,10 @@ class ReposCommandHelp:
         "repositories."
     )
     onboard_only: str = "Run only these rows, as numbers separated by commas, such as 2,3,8."
+    onboard_exit_zero: str = (
+        "Exit 0 also when a row is off the baseline or not readable. Takes --all only: the drift "
+        "gauge holds the result."
+    )
 
 
 @dataclass(frozen=True)
@@ -2342,6 +2346,27 @@ class RoadmapCommandHelp:
     follow_lines: str = "Number of last lines of the log of the pod of the runner Job to print."
     follow_dry_run: str = (
         "Make no request: print the one read that a run makes, with a placeholder."
+    )
+    service_app: str = (
+        "Read the state of the roadmap Service from its read-only API: health, items, runs and "
+        "budgets. The commands read service.api.url, else they forward a local port to the "
+        "Service with kubectl port-forward. Each request carries the credential "
+        "service.api.cli_token."
+    )
+    service_status: str = "Show the health of the Service: halts, GraphQL holds, limits, schedules."
+    service_items: str = "List one page of the open items of a repository."
+    service_item: str = "Show one item of a repository."
+    service_item_arg: str = "The issue number of the item."
+    service_runs: str = "List one page of the runs of the Service Jobs, newest first."
+    service_budgets: str = "Show the request windows, GraphQL hold and halt of each installation."
+    service_runs_repo: str = "Only the runs of this repository as owner/name."
+    service_runs_item: str = "Only the runs of this issue number."
+    service_runs_row: str = "Only the runs of this row, such as stage."
+    service_runs_since: str = "Only the runs that started at or after this ISO 8601 time."
+    service_limit: str = "Number of entries of one page (default: 50)."
+    service_cursor: str = "Cursor of the next page, as the page before it gave it."
+    service_dry_run: str = (
+        "Make no request: print the method, the URL and the header names of the requests."
     )
     inbox: str = (
         "List what waits for an agent or a person in each repository of service.repos, or in the one that "

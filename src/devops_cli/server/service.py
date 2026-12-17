@@ -46,6 +46,7 @@ from devops_cli.ai.client import network
 from devops_cli.config.constants import (
     CONST_POD_NAME_ENV,
     CONST_POD_NAMESPACE_ENV,
+    CONST_ROADMAP_API_OPENAPI_PATH,
     CONST_SERVICE_JOB_PROBE_SECONDS,
     CONST_SERVICE_LANE_DEFAULT,
     CONST_SERVICE_LANE_IMPLEMENT_DEADLINE,
@@ -1646,7 +1647,7 @@ def create_service_app(
         version="1.0.0",
         docs_url=None,
         redoc_url=None,
-        openapi_url="/api/v1/roadmap/openapi.json",
+        openapi_url=CONST_ROADMAP_API_OPENAPI_PATH,
         lifespan=lifespan,
         telemetry=_service_telemetry_config(tracer_provider),
     )
@@ -1703,6 +1704,7 @@ def validate_service_mode(
     has_private_key: bool | None = None,
 ) -> str:
     """Validate options, target repositories, GitHub App credentials, and App webhook secret.
+    Preview mode runs no round, so it needs no repository and no credential (#10354).
 
     Returns the configured App webhook secret string.
     Raises ValueError when the configuration or options are invalid.
@@ -1713,12 +1715,12 @@ def validate_service_mode(
         raise ValidationError(
             "Service mode does not support multiple worker processes (--workers > 1)."
         )
+    if settings.service.preview:
+        return ""
     if not settings.service.repos:
         raise ValidationError(
             "Configuration error: service.repos must configure at least one target repository."
         )
-    if settings.service.preview:
-        return ""
 
     app_config = settings.service.github_app
     missing = [

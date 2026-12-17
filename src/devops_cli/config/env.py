@@ -25,6 +25,8 @@ ENV_AGENT_GRANT = "DEVOPS_CLI_AGENT_GRANT"
 # OpenTelemetry's own name for the collector. devops-cli reads it only when its configuration
 # names no `telemetry.endpoint`.
 ENV_OTEL_EXPORTER_OTLP_ENDPOINT = "OTEL_EXPORTER_OTLP_ENDPOINT"
+# OpenTelemetry's own switch that turns the SDK off for every signal (#10392).
+ENV_OTEL_SDK_DISABLED = "OTEL_SDK_DISABLED"
 # OpenTelemetry's own name for the milliseconds between two metric exports (#5916).
 ENV_OTEL_METRIC_EXPORT_INTERVAL = "OTEL_METRIC_EXPORT_INTERVAL"
 
@@ -172,6 +174,13 @@ CREDENTIALS: tuple[Credential, ...] = (
         "service.github_app.private_key",
         "PEM private key of the GitHub App (stored in OS keyring). A process whose environment "
         "holds it acts as the App",
+    ),
+    Credential(
+        "service.api.cli_token",
+        "Bearer token with which `devops roadmap service` reads the roadmap Service read API, the "
+        "token `cli` of `service.api.tokens`. `devops k8s push-secrets` writes it to Secret "
+        "devops/devops-cli (stored in OS keyring)",
+        keyring="roadmap_api_token_cli",
     ),
     Credential(
         "firecrawl.api_key",
@@ -385,6 +394,13 @@ def get_all_env_var_specs() -> list[EnvVarSpec]:
             False,
             "OpenTelemetry's standard collector variable, read only when `telemetry.endpoint` "
             f"is unset (default: {DEFAULT_OTEL_ENDPOINT})",
+        ),
+        EnvVarSpec(
+            ENV_OTEL_SDK_DISABLED,
+            None,
+            False,
+            "OpenTelemetry's standard switch: `true` turns telemetry off for every signal, and the "
+            "tracer of the process reads no settings (default: false)",
         ),
         EnvVarSpec(
             ENV_OTEL_METRIC_EXPORT_INTERVAL,

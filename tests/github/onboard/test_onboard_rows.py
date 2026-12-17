@@ -165,6 +165,7 @@ def test_a_plan_of_a_new_repository_sends_only_gets_and_names_each_change(
     assert _row(report, 2).state is RowState.PENDING
     assert "allow_merge_commit: False" in _row(report, 2).changes
     assert _row(report, 9).changes[0].startswith("add ")
+    assert _row(report, 6).state is RowState.PENDING
     assert onboard_github.calls("push-secrets") == []
 
 
@@ -321,6 +322,13 @@ def _release_environment(
     )
 
 
+@pytest.fixture(params=[False, True], ids=["opentofu-owns", "baseline-environments"])
+def environment_owner(request: pytest.FixtureRequest, onboard_github: OnboardHarness) -> None:
+    """Each template ref of row 6: one with no `environments`, and one that renders them."""
+    if not request.param:
+        _render_without_opentofu_keys(onboard_github)
+
+
 @pytest.mark.parametrize(
     ("held", "rotate"),
     [((), False), (("RELEASE_APP_PRIVATE_KEY",), True)],
@@ -355,11 +363,10 @@ def test_row_6_is_present_when_the_environment_holds_the_release_key(
     assert _states(report) == {6: P}, render_report(report)
 
 
+@pytest.mark.usefixtures("environment_owner")
 def test_row_6_gives_the_opentofu_step_when_the_release_environment_is_missing(
     onboard_github: OnboardHarness,
 ) -> None:
-    _render_without_opentofu_keys(onboard_github)
-
     report = _run(onboard_github, confirm=True, only=frozenset({6}))
 
     row = _row(report, 6)
@@ -387,6 +394,7 @@ def test_row_6_gives_the_opentofu_step_when_the_release_environment_is_missing(
     [((), False), (("RELEASE_APP_PRIVATE_KEY",), True)],
     ids=["missing", "rotate"],
 )
+@pytest.mark.usefixtures("environment_owner")
 def test_row_6_seals_no_key_into_an_environment_that_other_branches_reach(
     onboard_github: OnboardHarness,
     policy: dict[str, bool] | None,
@@ -394,7 +402,6 @@ def test_row_6_seals_no_key_into_an_environment_that_other_branches_reach(
     held: tuple[str, ...],
     rotate: bool,
 ) -> None:
-    _render_without_opentofu_keys(onboard_github)
     _release_environment(onboard_github, *held, policy=policy, policies=policies)
 
     report = _run(onboard_github, confirm=True, only=frozenset({6}), rotate_release_key=rotate)
@@ -405,6 +412,43 @@ def test_row_6_seals_no_key_into_an_environment_that_other_branches_reach(
     assert [step.command for step in row.agent_steps] == ["devops tf converge <root>"]
     assert onboard_github.calls("PUT") == []
     assert onboard_github.writes() == []
+
+
+def test_row_6_seals_no_key_when_the_write_of_row_5_fails(
+    onboard_github: OnboardHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _release_environment(onboard_github, policy=None, policies=())
+    refused = github_json({"message": "Validation Failed"}, status=422)
+    monkeypatch.setattr(onboard_github.state, "_put_environment", lambda *_: refused)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({5, 6}))
+
+    assert _states(report) == {5: RowState.FAILED, 6: RowState.PERSON}, render_report(report)
+    assert onboard_github.calls("PUT") == []
+
+
+def test_row_6_checks_each_environment_that_the_baseline_gives_the_release_key(
+    onboard_github: OnboardHarness,
+) -> None:
+    serve_template(
+        onboard_github.processes,
+        extra={"environments": [{"name": "publish", "secrets": ["RELEASE_APP_PRIVATE_KEY"]}]},
+    )
+    _release_environment(onboard_github)
+    onboard_github.state.environments["publish"] = Environment(deployment_branch_policy={})
+
+    report = _run(onboard_github, confirm=True, only=frozenset({6}))
+
+    assert _row(report, 6).state is RowState.PERSON, render_report(report)
+    assert "environment publish" in str(_row(report, 6).reason)
+    assert onboard_github.calls("PUT") == []
+
+
+def test_a_plan_of_only_row_6_waits_for_no_row_5(onboard_github: OnboardHarness) -> None:
+    report = _run(onboard_github, only=frozenset({6}))
+
+    assert _row(report, 6).state is RowState.PERSON, render_report(report)
+    assert "does not exist" in str(_row(report, 6).reason)
 
 
 def test_rows_5_and_6_skip_a_render_with_no_release_flow(onboard_github: OnboardHarness) -> None:
@@ -1473,6 +1517,190 @@ def _live_rule(harness: OnboardHarness, kind: str) -> dict[str, Any]:
     return next(rule for rule in harness.state.rulesets[0]["rules"] if rule["type"] == kind)
 
 
+# Workflows of the render, each with the check that its one job reports: a job that calls a
+# reusable workflow reports `<job> / <called job>`, and a job with no name reports its ID.
+_TITLE_WORKFLOW = ".github/workflows/pr-title.yml"
+_LINT_WORKFLOW = ".github/workflows/lint.yml"
+_RENDERED_WORKFLOWS = {
+    _TITLE_WORKFLOW: (
+        "on: pull_request\njobs:\n  pr-title:\n    name: PR title\n"
+        "    uses: example-org/templates/.github/workflows/pr-title.yml@v1\n"
+    ),
+    _LINT_WORKFLOW: "on: pull_request\njobs:\n  Lint:\n    runs-on: ubuntu-latest\n",
+}
+
+
+def _serve_workflow_checks(
+    harness: OnboardHarness, checks: tuple[str, ...] = ("K8s", "Lint", CHECK_NAME)
+) -> dict[str, Any]:
+    """A template that renders `_RENDERED_WORKFLOWS` and requires `checks`: by default their
+    checks and `K8s`, which no rendered workflow reports."""
+    ruleset = copy.deepcopy(RULESET)
+    ruleset["rules"][2]["parameters"]["required_status_checks"] = [
+        {"context": name, "integration_id": _ACTIONS} for name in checks
+    ]
+    serve_template(harness.processes, extra={"rulesets": [ruleset]}, more=_RENDERED_WORKFLOWS)
+    return ruleset
+
+
+def _still_required(check: str, workflow: str) -> str:
+    """The warning line of a check that stays required and whose rendered workflow a commit of
+    `_remove_on_main` removed."""
+    return (
+        f"ruleset main: requires {check}, which no rendered workflow reports: commit cgone removed "
+        f"{workflow}; if no other workflow reports it, correct github/repository.yaml or the ruleset"
+    )
+
+
+def test_row_10_leaves_out_a_baseline_check_of_a_removed_workflow(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A repository that removed the workflow of a baseline check reports no such check, so a
+    ruleset that requires it blocks each pull request (#10416)."""
+    _onboarded(onboard_github, config)
+    _serve_workflow_checks(onboard_github)
+    onboard_github.state.rulesets = []
+    _remove_on_main(onboard_github, _TITLE_WORKFLOW, _LINT_WORKFLOW)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    assert _required_checks(onboard_github) == ["K8s"], render_report(report)
+    assert _row(report, 10).warnings == (
+        f"ruleset main: leaves out Lint: commit cgone removed {_LINT_WORKFLOW}",
+        f"ruleset main: leaves out {CHECK_NAME}: commit cgone removed {_TITLE_WORKFLOW}",
+    ), render_report(report)
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["held", "never-held"])
+def test_row_10_requires_a_baseline_check_of_a_workflow_that_no_commit_removed(
+    onboard_github: OnboardHarness, config: Any, held: bool
+) -> None:
+    """A held workflow reports its check, and row 9 writes a workflow that no commit ever held."""
+    _onboarded(onboard_github, config)
+    _serve_workflow_checks(onboard_github)
+    state = onboard_github.state
+    state.rulesets = []
+    if held:
+        state.commits[state.refs["main"]].update(_RENDERED_WORKFLOWS)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    assert _required_checks(onboard_github) == ["K8s", "Lint", CHECK_NAME], render_report(report)
+    assert _row(report, 10).warnings == (), render_report(report)
+
+
+def test_row_10_keeps_a_check_of_a_removed_workflow_that_another_source_requires(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The live ruleset requires CHECK_NAME and the repository file requires `Lint`: the baseline
+    is the only source that leaves them out, and a line names each check that stays."""
+    _onboarded(onboard_github, config)
+    _serve_workflow_checks(onboard_github)
+    _remove_on_main(onboard_github, _TITLE_WORKFLOW, _LINT_WORKFLOW)
+    _declare_checks(onboard_github, ["Lint"])
+
+    report = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    assert _required_checks(onboard_github) == ["K8s", "Lint", CHECK_NAME], render_report(report)
+    assert _row(report, 10).warnings == (
+        _still_required("Lint", _LINT_WORKFLOW),
+        _still_required(CHECK_NAME, _TITLE_WORKFLOW),
+    ), render_report(report)
+
+
+def test_row_10_names_a_removed_check_that_the_rendered_settings_file_requires(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The `github/repository.yaml` of an onboarded repository is the render, which requires each
+    baseline check, so the check stays required and a line names it (#10416)."""
+    _onboarded(onboard_github, config)
+    ruleset = _serve_workflow_checks(onboard_github)
+    state = onboard_github.state
+    state.rulesets = []
+    _remove_on_main(onboard_github, _TITLE_WORKFLOW, _LINT_WORKFLOW)
+    state.commits[state.refs["main"]][_SETTINGS_FILE] = yaml.safe_dump(
+        baseline_settings(release_flow=True, extra={"rulesets": [ruleset]})
+    )
+
+    report = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    assert _required_checks(onboard_github) == ["K8s", "Lint", CHECK_NAME], render_report(report)
+    assert _row(report, 10).warnings == (
+        _still_required("Lint", _LINT_WORKFLOW),
+        _still_required(CHECK_NAME, _TITLE_WORKFLOW),
+    ), render_report(report)
+
+
+def test_row_9_writes_no_required_check_of_a_removed_workflow_into_the_settings_file(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The settings file that row 9 adds is what `--confirm` requires after the merge, so it holds
+    no check whose rendered workflow a commit removed (#10427)."""
+    _onboarded(onboard_github, config)
+    _serve_workflow_checks(onboard_github)
+    _remove_on_main(onboard_github, _TITLE_WORKFLOW)
+    state = onboard_github.state
+    for files in state.commits.values():
+        files.pop(_SETTINGS_FILE, None)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert _row(report, 9).state is RowState.APPLIED, render_report(report)
+    written = yaml.safe_load(state.commits[state.refs[TEMPLATE_BRANCH]][_SETTINGS_FILE])
+    assert [
+        entry["context"]
+        for ruleset in written["rulesets"]
+        for rule in ruleset["rules"]
+        if rule["type"] == "required_status_checks"
+        for entry in rule["parameters"]["required_status_checks"]
+    ] == ["K8s", "Lint"]
+
+
+def test_rows_9_and_10_write_no_checks_rule_that_requires_no_check(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The title check is the only required check of the template by default, and a rule with an
+    empty list requires nothing, so neither row writes one (#10427)."""
+    _onboarded(onboard_github, config)
+    _serve_workflow_checks(onboard_github, checks=(CHECK_NAME,))
+    state = onboard_github.state
+    state.rulesets = []
+    # The checks of the template pull request ended, and none of them adds a required check.
+    state.check_runs = [{"name": "Docs", "status": "completed", "conclusion": "skipped"}]
+    _remove_on_main(onboard_github, _TITLE_WORKFLOW)
+    for files in state.commits.values():
+        files.pop(_SETTINGS_FILE, None)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9, 10}))
+
+    written = yaml.safe_load(state.commits[state.refs[TEMPLATE_BRANCH]][_SETTINGS_FILE])
+    types = [
+        [rule["type"] for rule in ruleset["rules"]]
+        for ruleset in (*written["rulesets"], *state.rulesets)
+    ]
+    checked = [rules for rules in types if "required_status_checks" in rules]
+    assert (len(types), checked) == (2, []), render_report(report)
+
+
+def test_row_10_names_no_removed_check_that_a_check_run_reports(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A successful check run of the template pull request shows that another workflow reports
+    CHECK_NAME."""
+    _onboarded(onboard_github, config)
+    _serve_workflow_checks(onboard_github)
+    _remove_on_main(onboard_github, _TITLE_WORKFLOW)
+    _template_pull(onboard_github, state="open")
+    onboard_github.state.check_runs = [
+        {"name": CHECK_NAME, "status": "completed", "conclusion": "success"}
+    ]
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9, 10}))
+
+    assert CHECK_NAME in _required_checks(onboard_github), render_report(report)
+    assert not any(CHECK_NAME in line for line in _row(report, 10).warnings), render_report(report)
+
+
 def test_a_stricter_live_ruleset_keeps_its_rule_and_names_it(
     onboard_github: OnboardHarness, config: Any
 ) -> None:
@@ -1684,6 +1912,31 @@ def test_a_repository_file_of_a_wrong_shape_makes_row_10_not_readable(
     assert onboard_github.writes() == []
 
 
+def test_row_10_leaves_out_code_quality_when_the_plan_has_no_code_quality(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """Row 4 reports that the plan has no Code Quality, so the rule has no results to require,
+    and a repository without the rule is no drift (#10423)."""
+    _onboarded(onboard_github, config)
+    ruleset = copy.deepcopy(RULESET)
+    ruleset["rules"].append({"type": "code_quality", "parameters": {"severity": "errors"}})
+    serve_template(onboard_github.processes, extra={"rulesets": [ruleset]})
+    line = (
+        "ruleset main: the baseline adds no code_quality: GitHub answers 404: the plan of the "
+        "account has no Code Quality"
+    )
+
+    planned = _row(_run(onboard_github, only=frozenset({10})), 10)
+    onboard_github.state.rulesets = []
+    _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    assert (planned.state, planned.changes) == (RowState.PRESENT, ())
+    assert line in planned.warnings, planned.warnings
+    assert [rule["type"] for rule in onboard_github.state.rulesets[0]["rules"]].count(
+        "code_quality"
+    ) == 0
+
+
 def test_row_10_names_each_added_rule_type_and_omits_matching_required_checks(
     onboard_github: OnboardHarness, config: Any
 ) -> None:
@@ -1708,6 +1961,7 @@ def test_row_10_names_each_added_rule_type_and_omits_matching_required_checks(
         ]
     )
     serve_template(onboard_github.processes, extra={"rulesets": [ruleset]})
+    onboard_github.state.code_quality = {"state": "configured"}
 
     planned = _run(onboard_github, only=frozenset({10}))
     plan_row = _row(planned, 10)
@@ -1903,6 +2157,7 @@ def test_private_key_step_states_one_command_serves_later_repositories(
 ) -> None:
     """The private key step tells the user one command serves each later repository (#7305)."""
     del onboard_github.keyring.values["github_release_app_private_key"]
+    _release_environment(onboard_github)
 
     report = _run(onboard_github, only=frozenset({6}))
     text = render_report(report)

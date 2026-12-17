@@ -518,7 +518,7 @@ class ClusterJobs:
     @_one_error
     def deployment_digest(self, name: str, container: str) -> str | None:
         """The digest in the image of `container` of Deployment `name`: the text after the `@`,
-        as `sha256:<hex>`, or None when the image names no digest. Image Updater writes it there.
+        as `sha256:<hex>`, or None when the image names no digest. The deploy pins it there.
 
         Raises ClusterJobError when the Deployment is missing, has no such container, or the API
         refuses the read.

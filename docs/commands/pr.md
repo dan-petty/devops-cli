@@ -266,13 +266,16 @@ devops pr create [OPTIONS]
 
 Mark a draft pull request as ready for review once draft readiness allows it.
 
-It exits 1 for a refusal and 8 while a check runs. `gh pr checks` reads the checks. A head
-commit with no check waits for one, unless the rules of the base branch require no check.
-Then the command says so and marks the pull request ready. For an implement pull request, it
-names each unticked task group. Every other blocker of the merge-readiness verdict prints as
-a warning. Extra `gh pr ready` arguments (such as `--undo`) pass through to `gh pr ready`;
-`--undo` converts a pull request back to draft without running readiness checks. It sets the
-Status of the roadmap item the pull request closes to In Review.
+It marks the pull request ready only when the merge-readiness verdict of `devops pr
+check-readiness` names no blocker, the draft state apart. It exits 1 and names each blocker,
+or exits 8 while a check runs or GitHub computes the mergeability. GitHub's `blocked` state
+prints as a warning, since a required review comes after ready. `gh pr checks` reads the
+checks. A head commit with no check waits for one, unless the rules of the base branch
+require no check. Then the command says so and marks the pull request ready. For an implement
+pull request, it names each unticked task group. Extra `gh pr ready` arguments (such as
+`--undo`) pass through to `gh pr ready`; `--undo` converts a pull request back to draft
+without running readiness checks. It sets the Status of the roadmap item the pull request
+closes to In Review.
 
 ```bash
 devops pr ready [OPTIONS] <number>

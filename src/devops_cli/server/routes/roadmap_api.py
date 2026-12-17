@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from opentelemetry import trace
 from pydantic import BaseModel, Field
 
+from devops_cli.config.constants import CONST_ROADMAP_API_PREFIX
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.run_record import RunRecord
 from devops_cli.server.roadmap_reader import (
@@ -30,7 +31,7 @@ from devops_cli.server.roadmap_reader import (
 
 logger = logging.getLogger(__name__)
 
-_API_PREFIX: Final[str] = "/api/v1/roadmap"
+_API_PREFIX: Final[str] = CONST_ROADMAP_API_PREFIX
 _DEFAULT_LIMIT: Final[int] = 50
 _MAX_LIMIT: Final[int] = 100
 

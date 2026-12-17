@@ -786,10 +786,15 @@ def _github_pin(cmd: list[str], caller_env: dict[str, str] | None = None) -> _Gi
     So does a git child when the process acts as the GitHub App: the failed mint is the cause of
     its failure. A person's git child runs without a token, and the remote gives its own answer
     (#6671). git keeps a failed lookup of a person for the life of the process (#6691).
+
+    A git child whose caller keeps it to local repositories with `CONST_GIT_LOCAL_ONLY_ENV` can use
+    no token, so it gets none and starts no lookup (#10392).
     """
     client = _github_client_name(cmd)
     if client is None or is_dry_run():
         return None
+    if client == CONST_GIT_CLI and CONST_GIT_LOCAL_ONLY_ENV.items() <= (caller_env or {}).items():
+        return _GitHubPin()
     if client == CONST_GH_CLI and is_local_gh_command(cmd[1:]):
         given = {**os.environ, **(caller_env or {})}
         return _GitHubPin(
@@ -978,6 +983,29 @@ def _child_ended(child: Any) -> bool:
         return True
 
 
+def _processes_with_tmpdir(tmpdir: str) -> list[psutil.Process]:
+    """Each process that started with `tmpdir` as its `TMPDIR`, such as a process that a child
+    left. A process whose environment the user cannot read is not one of them."""
+    holders = []
+    for process in psutil.process_iter():
+        with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
+            if process.environ().get("TMPDIR") == tmpdir:
+                holders.append(process)
+    return holders
+
+
+def _remove_private_tmpdir(folder: tempfile.TemporaryDirectory[str]) -> None:
+    """Remove one private `TMPDIR` folder. A child can leave a process behind, as `kustomize` can
+    leave a `git`, and that process then writes while the folder goes away: the removal fails, or
+    the process makes the folder again (#10439). SIGKILL first stops each process that has the
+    folder as its `TMPDIR`, for up to `DEFAULT_SHELL_STOP_GRACE_SECONDS`."""
+    deadline = clock.monotonic() + DEFAULT_SHELL_STOP_GRACE_SECONDS
+    while (holders := _processes_with_tmpdir(folder.name)) and clock.monotonic() < deadline:
+        _signal_each(holders, signal.SIGKILL)
+        clock.sleep(DEFAULT_SHELL_STOP_POLL_SECONDS)
+    folder.cleanup()
+
+
 @contextlib.contextmanager
 def _private_tmpdir(enabled: bool) -> Iterator[str | None]:
     """A `TMPDIR` folder for one child in the temporary folder of the process, or None when
@@ -996,7 +1024,7 @@ def _private_tmpdir(enabled: bool) -> Iterator[str | None]:
         yield folder.name
     finally:
         try:
-            folder.cleanup()
+            _remove_private_tmpdir(folder)
         finally:
             _PRIVATE_TMPDIRS.pop(folder.name, None)
 
@@ -1010,7 +1038,7 @@ def _remove_private_tmpdirs() -> None:
     first_error: OSError | None = None
     for folder in _PRIVATE_TMPDIRS.copy().values():
         try:
-            folder.cleanup()
+            _remove_private_tmpdir(folder)
         except OSError as exc:
             if first_error is None:
                 first_error = exc

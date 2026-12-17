@@ -746,6 +746,7 @@ class RepoMessages:
         "--all checks the drift only: give --plan or --dry-run, not --confirm."
     )
     onboard_all_empty: str = "service.repos holds no repository to check."
+    onboard_exit_zero_needs_all: str = "--exit-zero needs --all."
     onboard_drift_line: str = (
         "Drift check of {repo}: {state} ({drift} rows off the baseline, {not_readable} rows not "
         "readable)"
@@ -2982,6 +2983,16 @@ class RoadmapMessages:
         "run reads the issue again and plans with that change."
     )
     item_value_unset: str = "unset"
+    # The reads of the Service API by `devops roadmap service` (#4595).
+    service_read_failed: str = "Could not read the Service state"
+    service_dry_run: str = "Dry run: no request is sent. A run sends these requests in order:"
+    service_dry_run_headers: str = "Headers of the read: {header}"
+    service_next_page: str = "Next page: --cursor {cursor}"
+    service_status_title: str = "Roadmap Service health, as of {as_of}"
+    service_items_title: str = "Open items of {repo}, as of {as_of}"
+    service_item_title: str = "Item {repo}#{number}, as of {as_of}"
+    service_runs_title: str = "Runs of the Service Jobs, newest first, as of {as_of}"
+    service_budgets_title: str = "Budgets of each installation, as of {as_of}"
     # The claim of an Item (#2910).
     claim_not_item: str = "#{number} is not an item of the roadmap."
     claim_held: str = (

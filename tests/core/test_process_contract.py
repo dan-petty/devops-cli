@@ -12,15 +12,18 @@ Tests the promises of the process runner edge:
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any
 
+import psutil  # noqa: TID251
 import pytest
 
 from devops_cli.config.constants import CONST_CHILD_TMPDIR_PREFIX, CONST_K8S_KUSTOMIZE_OFFLINE_ENV
@@ -750,6 +753,60 @@ def test_the_private_tmpdir_of_a_child_that_times_out_is_gone_after_the_call(
     ) == (5.0, [tmp_path], [])
 
 
+class _Holder:
+    """A process of a fake process table, with the `TMPDIR` that it started with."""
+
+    def __init__(self, tmpdir: str) -> None:
+        self.tmpdir, self.signals = tmpdir, []
+
+    def environ(self) -> dict[str, str]:
+        return {"TMPDIR": self.tmpdir}
+
+    def send_signal(self, sig: int) -> None:
+        self.signals.append(sig)
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_a_private_tmpdir_that_a_leftover_process_fills_is_removed_after_that_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: bool
+) -> None:
+    """A child can end and leave a process that still writes to its `TMPDIR`, as `kustomize` can
+    leave a `git`. The call stops that process and no other one before it removes the folder,
+    and it gives the exit code of the child. With no such process, the error of a removal stays
+    (#10439)."""
+    holders: list[_Holder] = []
+    left: list[tempfile.TemporaryDirectory[str]] = []
+    other = _Holder(str(tmp_path))
+    real_cleanup = tempfile.TemporaryDirectory.cleanup
+
+    def answer(args: Any, *, env: dict[str, str], **_call: Any) -> subprocess.CompletedProcess[str]:
+        holders.extend([_Holder(env["TMPDIR"])] if held else [])
+        return subprocess.CompletedProcess(args, 3, "", "broken")
+
+    def cleanup(folder: tempfile.TemporaryDirectory[str]) -> None:
+        assert all(holder.signals for holder in holders), "removed while a process writes"
+        if not held:
+            left.append(folder)
+            raise OSError(errno.ENOTEMPTY, "Directory not empty", folder.name)
+        real_cleanup(folder)
+
+    monkeypatch.setattr(subprocess, "Popen", popen_answering(answer))
+    monkeypatch.setattr(tempfile.TemporaryDirectory, "cleanup", cleanup)
+    monkeypatch.setattr(
+        psutil, "process_iter", lambda: [other, *(h for h in holders if not h.signals)]
+    )
+
+    if held:
+        done = run_subprocess(["kubectl", "kustomize", "app"], private_tmpdir=True, check=False)
+        assert (done.returncode, done.stderr, _private_folders(tmp_path)) == (3, "broken", [])
+        assert [holder.signals for holder in holders] == [[signal.SIGKILL]]
+    else:
+        with pytest.raises(OSError, match="Directory not empty"):
+            run_subprocess(["kubectl", "kustomize", "app"], private_tmpdir=True, check=False)
+        real_cleanup(left[-1])
+    assert other.signals == []
+
+
 def test_a_dry_run_with_a_private_tmpdir_makes_no_folder(tmp_path: Path) -> None:
     """A dry run plans a write with `private_tmpdir=True` and makes no folder (#9775)."""
     set_dry_run(True)
@@ -835,6 +892,63 @@ def test_a_failed_private_tmpdir_still_removes_the_other_folders_and_raises(
     finally:
         real_first_cleanup()
         second.cleanup()
+
+
+def test_the_stop_kills_the_holder_of_a_private_tmpdir_before_it_removes_the_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop of the recorded children does the same as a call that ends (#10439)."""
+    from devops_cli.core import process as process_module
+
+    folder = tempfile.TemporaryDirectory(dir=tmp_path)
+    holder = _Holder(folder.name)
+    monkeypatch.setattr(psutil, "process_iter", lambda: [] if holder.signals else [holder])
+    monkeypatch.setattr(process_module, "_PRIVATE_TMPDIRS", {folder.name: folder})
+
+    process_module._remove_private_tmpdirs()
+
+    assert (holder.signals, Path(folder.name).exists()) == ([signal.SIGKILL], False)
+
+
+# The child ends with an error and leaves a shell that makes and fills a folder below its `TMPDIR`
+# until something stops it.
+_LEFTOVER_CHILD = """
+import sys
+
+from devops_cli.core.process import run_subprocess
+
+script = (
+    '(while :; do mkdir -p "$TMPDIR/k" && touch "$TMPDIR/k/f"; done) >/dev/null 2>&1 & '
+    'echo $! > "$0"; until [ -e "$TMPDIR/k/f" ]; do :; done; echo broken >&2; exit 3'
+)
+done = run_subprocess(["sh", "-c", script, sys.argv[1]], private_tmpdir=True, check=False)
+print(done.returncode, done.stderr, end="")
+"""
+
+
+@pytest.mark.live("python", "sh")
+@pytest.mark.real_sleep
+def test_a_child_that_leaves_a_writing_grandchild_gives_its_error_and_no_folder_stays(
+    tmp_path: Path,
+) -> None:
+    """A fresh interpreter, which reads the process table of the host, runs the child (#10439)."""
+    pid_file = tmp_path / "pid"
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", _LEFTOVER_CHILD, str(pid_file)],
+            cwd=tmp_path,
+            env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert (done.stdout, _private_folders(tmp_path)) == ("3 broken\n", []), done.stderr
+    finally:
+        # A grandchild that the runner did not stop must not outlive the test.
+        if pid_file.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(pid_file.read_text(encoding="utf-8")), signal.SIGKILL)
 
 
 # The child reads one line of its standard input before it writes its `TMPDIR`. The runner writes

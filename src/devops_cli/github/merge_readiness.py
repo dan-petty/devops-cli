@@ -117,6 +117,8 @@ class BlockerKind(StrEnum):
 
 
 CHECK_FAILURE_KINDS = frozenset({BlockerKind.CHECKS_FAILING, BlockerKind.CHECKS_UNREAD})
+WAIT_KINDS = frozenset({BlockerKind.CHECKS_PENDING, BlockerKind.MERGEABILITY})
+"""The blockers that time alone can clear, so `pr ready` asks its caller to run it again."""
 READ_FAILURE_KINDS = frozenset(
     {
         BlockerKind.CHECKS_UNREAD,

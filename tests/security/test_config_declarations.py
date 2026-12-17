@@ -355,6 +355,7 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_CLOUDFLARE_ACCESS_ALLOW_POLICY_NAME",  # #5131
         "DEVOPS_CLI_CLOUDFLARE_ACCESS_BYPASS_POLICY_NAME",  # #5131
         "OTEL_METRIC_EXPORT_INTERVAL",  # #5916, OpenTelemetry's own variable, listed with no option
+        "OTEL_SDK_DISABLED",  # #10392, OpenTelemetry's own variable, listed with no option
         "DEVOPS_CLI_RENOVATE_GITHUB_APP_ID",  # #4897
         "DEVOPS_CLI_RENOVATE_GITHUB_APP_INSTALLATION_ID",  # #4897
         "DEVOPS_CLI_RENOVATE_GITHUB_APP_PRIVATE_KEY",  # #4897
@@ -445,6 +446,8 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_TOIL_MINUTES",  # #7350
         "DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH",  # #9687
         "DEVOPS_CLI_ROADMAP_BRAIN_URL_HOSTS",  # #9687
+        "DEVOPS_CLI_SERVICE_API_URL",  # #4595
+        "DEVOPS_CLI_SERVICE_API_CLI_TOKEN",  # #4595
     }
 )
 
@@ -494,6 +497,7 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "roadmap.state.sweep_password": "roadmap_state_sweep_password",  # #9468
     "roadmap.state.metrics_password": "roadmap_state_metrics_password",  # #9468
     "infra.ssh_private_key": "infra_ssh_private_key",  # #7428
+    "service.api.cli_token": "roadmap_api_token_cli",  # #4595
 }
 
 

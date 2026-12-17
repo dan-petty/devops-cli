@@ -1062,6 +1062,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "maximum prose-only claims evaluated per docs-audit run across rotating ISO weeks (#8648)",
     ),
+    "CONST_ROADMAP_SERVICE_PORT": (
+        "other",
+        "the port of Service roadmap-service, which `devops roadmap service` forwards (#4595)",
+    ),
 }
 
 

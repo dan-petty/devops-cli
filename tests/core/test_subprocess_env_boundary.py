@@ -15,6 +15,7 @@ import pytest
 from devops_cli.config.constants import (
     CONST_EXIT_FAILURE,
     CONST_GH_CLI,
+    CONST_GIT_LOCAL_ONLY_ENV,
     CONST_GIT_NONINTERACTIVE_ENV,
     CONST_GITHUB_APP_PRIVATE_KEY_ENV,
 )
@@ -975,6 +976,19 @@ def test_gh_and_git_children_get_only_the_pinned_token(
         ([CONST_GH_CLI, "pr", "view", "184"], pin_github_session, None),
         (["git", "push", "origin", "feat/184-example"], pin_github_session, None),
     ]
+
+
+def test_a_git_child_kept_to_local_repositories_gets_no_token_and_no_lookup(
+    monkeypatch: pytest.MonkeyPatch, unresolved_identity: None
+) -> None:
+    """A caller that keeps git to local repositories needs no token: the process runner starts no
+    `gh auth token`, and the child gets neither GH_TOKEN nor GITHUB_TOKEN (#10392)."""
+    monkeypatch.setenv("GH_TOKEN", "B")
+    monkeypatch.setenv("GITHUB_TOKEN", "C")
+    argv = ["git", "-C", "clone", "rev-parse", "--verify", "HEAD"]
+    with faked_children(side_effect=(children := _Children(_gh_answers()))):
+        run_subprocess(argv, env=dict(CONST_GIT_LOCAL_ONLY_ENV), isolate_env=False)
+    assert _child_envs(children) == [(argv, None, None)]
 
 
 @pytest.mark.parametrize("tail", [["fetch"], ["status"]], ids=["fetch", "status"])

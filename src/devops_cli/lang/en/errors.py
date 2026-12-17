@@ -146,6 +146,14 @@ class ConfigErrorMessages:
     implement_effort_repeated: str = (
         "The setting roadmap.implement.effort holds '{value}' twice. Give each effort once."
     )
+    service_api_token_missing: str = (
+        "The credential service.api.cli_token has no value. Run `devops config set "
+        "service.api.cli_token`, or `devops k8s push-secrets`, which makes the value."
+    )
+    service_api_unreachable: str = (
+        "No URL of the roadmap Service is set, and no port-forward to it works: {detail} Set "
+        "service.api.url (DEVOPS_CLI_SERVICE_API_URL)."
+    )
     service_repo_invalid: str = (
         "The setting service.repos holds '{value}'. That is not a GitHub repository as owner/name."
     )
@@ -457,6 +465,9 @@ class HTTPErrorMessages:
     hint_no_answer_address: str = (
         "The service did not answer: make sure that its address is correct and that its pod "
         "runs, then try again."
+    )
+    service_answer_invalid: str = (
+        "The answer of GET {path} does not fit the response model of the route: {detail}"
     )
 
 

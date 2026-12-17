@@ -3,7 +3,7 @@
 `service_dashboard` builds the classic dashboard JSON of one Kubernetes service from a
 `ServiceSpec` with the Grafana Foundation SDK: the row of the four SLO tiles, the burn rate and
 the error budget, the golden signals in the order of the SRE book (latency when `latency_panel` is
-true, traffic, errors, saturation), then the collapsed rows of capacity, logs and profiles. `make dashboards` runs this
+true, as quantiles or with `latency_mean` as the mean, traffic, errors, saturation), then the collapsed rows of capacity, logs and profiles. `make dashboards` runs this
 module on `k8s/monitoring/dashboards/services.toml`, which writes `<uid>.json` for each spec next
 to that file, and the dashboard sidecar provisions the files.
 
@@ -124,7 +124,29 @@ _EVEN_BURN: Final = Decimal(1)
 _QUANTILES: Final[tuple[tuple[str, str], ...]] = (("0.5", "p50"), ("0.95", "p95"), ("0.99", "p99"))
 # The Loki levels of the warnings panel: `detected_level` of `discover_log_levels`.
 _WARN_LEVELS: Final = "(?i)(warn|warning|error|err|critical|fatal|panic)"
-_PODS: Final = "$workload-[a-z0-9]+-[a-z0-9]+"
+# The characters of the suffix that Kubernetes generates for a name: no vowel and no 0, 1 or 3
+# (`alphanums` of k8s.io/apimachinery/pkg/util/rand).
+_SUFFIX_CHAR: Final = "[bcdfghjklmnpqrstvwxz2456789]"
+_POD_SUFFIX: Final = f"{_SUFFIX_CHAR}{{5}}"
+# The names of the pods of a workload of each kind: a Deployment adds the hash of its ReplicaSet,
+# a StatefulSet and a CloudNativePG Cluster add a number, and a CronJob adds the time of its Job.
+_PODS: Final[dict[str, str]] = {
+    "Deployment": f"$workload-{_SUFFIX_CHAR}+-{_POD_SUFFIX}",
+    "StatefulSet": "$workload-[0-9]+",
+    "DaemonSet": f"$workload-{_POD_SUFFIX}",
+    "Job": f"$workload-{_POD_SUFFIX}",
+    "CronJob": f"$workload-[0-9]+-{_POD_SUFFIX}",
+    "Cluster": "$workload-[0-9]+",
+}
+
+
+def _pods(spec: ServiceSpec) -> str:
+    """The pattern of the names of the pods of the workload."""
+    return spec.pods or _PODS[spec.kind]
+
+
+# What divides a latency of each unit into seconds.
+_PER_SECOND: Final[dict[str, str]] = {"s": "", "ms": " / 1000", "us": " / 1000000"}
 _STEP: Final = "$__rate_interval"
 # The Min step of the budget chart: each point reads the whole window.
 _BUDGET_STEP: Final = "15m"
@@ -254,7 +276,7 @@ _RESOURCES: Final[dict[str, _Resource]] = {
         axis="CPU (cores)",
     ),
 }
-_CONTAINERS: Final = f'namespace="$namespace", pod=~"{_PODS}", container!=""'
+_CONTAINERS: Final = 'namespace="$namespace", pod=~"$pods", container!=""'
 _RESOURCE_SERIES: Final = (
     'kube_pod_container_resource_{kind}{{namespace="$namespace", pod=~"{pods}", '
     'resource="{resource}"}}'
@@ -370,7 +392,19 @@ class _Queries:
         return _share(sums["failed_requests"], sums["requests"])
 
     def latency(self, quantile: str) -> str:
-        return f"histogram_quantile({quantile}, sum by (le) (rate({self._spec.latency}[{_STEP}])))"
+        buckets = f"sum by (le) (rate({self._spec.latency}[{_STEP}]))"
+        return f"histogram_quantile({quantile}, {buckets}){_PER_SECOND[self._spec.latency_unit]}"
+
+    def mean_latency(self) -> str:
+        """The sum of the latencies over their count, from the `_sum` and the `_count` of the
+        histogram that `latency` names."""
+        name, brace, matchers = self._spec.latency.partition("{")
+        base = name.removesuffix("_bucket")
+        total, count = (
+            self._sum("rate", f"{base}{suffix}{brace}{matchers}", _STEP)
+            for suffix in ("_sum", "_count")
+        )
+        return f"{total} / {count}{_PER_SECOND[self._spec.latency_unit]}"
 
     def traffic(self) -> str:
         if self._spec.valid_events is not None and "requests" not in self._spec.model_fields_set:
@@ -379,19 +413,25 @@ class _Queries:
 
     def resource_series(self, kind: str, resource: str) -> str:
         """The sum of the requests or the limits of `resource` of the workload's containers."""
-        selector = _RESOURCE_SERIES.format(kind=kind, pods=_PODS, resource=resource)
+        selector = _RESOURCE_SERIES.format(kind=kind, pods=_pods(self._spec), resource=resource)
         return f"sum({selector})"
+
+    def _use(self, resource: str) -> str:
+        """The series of the use of `resource` by each container of the workload."""
+        containers = Template(_CONTAINERS).safe_substitute(pods=_pods(self._spec))
+        return Template(_RESOURCES[resource].use).safe_substitute(containers=containers)
 
     def use(self, resource: str) -> str:
         """The use of `resource` by the workload's containers."""
-        use = Template(_RESOURCES[resource].use).safe_substitute(containers=_CONTAINERS)
-        return f"sum({use})"
+        return f"sum({self._use(resource)})"
 
     def saturation(self, resource: str) -> str:
         """The highest share of its limit of `resource` that a container of the workload uses."""
-        use = Template(_RESOURCES[resource].use).safe_substitute(containers=_CONTAINERS)
-        limits = _RESOURCE_SERIES.format(kind="limits", pods=_PODS, resource=resource)
-        return f"max(sum by (pod, container) ({use}) / sum by (pod, container) ({limits}))"
+        limits = _RESOURCE_SERIES.format(kind="limits", pods=_pods(self._spec), resource=resource)
+        return (
+            f"max(sum by (pod, container) ({self._use(resource)}) "
+            f"/ sum by (pod, container) ({limits}))"
+        )
 
 
 class _Ids:
@@ -784,31 +824,42 @@ def _budget_chart(spec: ServiceSpec, queries: _Queries) -> _Chart:
     )
 
 
+def _latency(spec: ServiceSpec, queries: _Queries) -> _Chart:
+    """The Latency chart: the three quantiles, or with `latency_mean` the mean."""
+    if spec.latency_mean:
+        return _Chart(
+            title="Latency: mean of successful requests",
+            description=(
+                "The mean time to answer a request, from the sum and the count of the latency "
+                "histogram. A mean does not show the slowest requests."
+            ),
+            unit="s",
+            axis="Latency (s)",
+            lines=(_single("Mean", queries.mean_latency()),),
+        )
+    return _Chart(
+        title="Latency: p50, p95 and p99 of successful requests",
+        description=(
+            "The quantiles of the time to answer a request that did not fail, from the "
+            "buckets of the latency histogram. A quantile is in its bucket, so it is "
+            "only as exact as the bucket bounds."
+        ),
+        unit="s",
+        axis="Latency (s)",
+        lines=tuple(
+            _series(index, name, queries.latency(quantile))
+            for index, (quantile, name) in enumerate(_QUANTILES)
+        ),
+    )
+
+
 def _golden_signals(spec: ServiceSpec, queries: _Queries) -> tuple[_Chart, ...]:
     """Latency (when `latency_panel` is true), traffic, errors and saturation (C12 d)."""
     saturation = tuple(
         _series(index, _RESOURCES[resource].title, queries.saturation(resource))
         for index, resource in enumerate(spec.saturation)
     )
-    charts: list[_Chart] = []
-    if spec.latency_panel:
-        latency = tuple(
-            _series(index, name, queries.latency(quantile))
-            for index, (quantile, name) in enumerate(_QUANTILES)
-        )
-        charts.append(
-            _Chart(
-                title="Latency: p50, p95 and p99 of successful requests",
-                description=(
-                    "The quantiles of the time to answer a request that did not fail, from the "
-                    "buckets of the latency histogram. A quantile is in its bucket, so it is "
-                    "only as exact as the bucket bounds."
-                ),
-                unit="s",
-                axis="Latency (s)",
-                lines=latency,
-            )
-        )
+    charts: list[_Chart] = [_latency(spec, queries)] if spec.latency_panel else []
     charts.extend(
         (
             _Chart(
@@ -911,9 +962,9 @@ def _log_panel(
     )
 
 
-def _logs(ids: _Ids) -> Iterator[Builder[Any]]:
+def _logs(spec: ServiceSpec, ids: _Ids) -> Iterator[Builder[Any]]:
     """The warnings and errors above all lines of the workload's pods (Loki)."""
-    stream = f'{{namespace="$namespace"}} | pod=~"{_PODS}"'
+    stream = f'{{namespace="$namespace"}} | pod=~"{_pods(spec)}"'
     panels = (
         (
             "Logs: warnings and errors",
@@ -1244,7 +1295,7 @@ def _builder(spec: ServiceSpec) -> dashboard_builders.Dashboard:
         ("Capacity", _capacity(spec, queries, ids))
     ]
     if spec.logs:
-        collapsed.append(("Logs", _logs(ids)))
+        collapsed.append(("Logs", _logs(spec, ids)))
     if spec.profiles:
         collapsed.append(("Profiles", _profiles(spec, ids)))
     row_y: int | None = None

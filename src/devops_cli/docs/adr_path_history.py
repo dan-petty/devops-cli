@@ -3,33 +3,47 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import os
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
-from markdown_it import MarkdownIt
-from mdit_py_plugins.front_matter import front_matter_plugin
-
-from devops_cli.config.constants import CONST_GIT_CLI, CONST_ROADMAP_ADR_DIRECTORY
+from devops_cli.config.constants import (
+    CONST_GIT_CLI,
+    CONST_GIT_LOCAL_ONLY_ENV,
+    CONST_ROADMAP_ADR_DIRECTORY,
+)
+from devops_cli.config.env import ENV_OTEL_SDK_DISABLED
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import find_repo_root
 
 if TYPE_CHECKING:
-    from devops_cli.docs.path_collector import TrackedTree
+    from markdown_it import MarkdownIt
+
+    from devops_cli.docs.tracked_paths import TrackedTree
 
 _FRONT_MATTER_TYPE: Final = "front_matter"
 _HISTORY_TITLE: Final = "status history"
-_MARKDOWN: Final = MarkdownIt("commonmark").use(front_matter_plugin)
+
+
+@functools.cache
+def _markdown() -> MarkdownIt:
+    """The parser of a record. A commit that deletes no path does not load it (#10392)."""
+    from markdown_it import MarkdownIt
+    from mdit_py_plugins.front_matter import front_matter_plugin
+
+    return MarkdownIt("commonmark").use(front_matter_plugin)
 
 
 def _run_git(root: Path, *args: str) -> str:
     proc = run_subprocess(
         [CONST_GIT_CLI, "-C", str(root), *args],
+        env=dict(CONST_GIT_LOCAL_ONLY_ENV),
         check=True,
         capture_output=True,
         text=True,
@@ -113,6 +127,7 @@ def _read_many_at(root: Path, specs: Sequence[str]) -> dict[str, str]:
         return {}
     proc = run_subprocess(
         [CONST_GIT_CLI, "-C", str(root), "cat-file", "--batch"],
+        env=dict(CONST_GIT_LOCAL_ONLY_ENV),
         input="\n".join(specs) + "\n",
         check=True,
         capture_output=True,
@@ -125,7 +140,7 @@ def _read_many_at(root: Path, specs: Sequence[str]) -> dict[str, str]:
 def _split_adr_sections(text: str) -> tuple[str, list[str]]:
     """Return `(body_text, history_lines)` excluding front matter and `## Status History`."""
     lines = text.splitlines()
-    tokens = _MARKDOWN.parse(text)
+    tokens = _markdown().parse(text)
     body_start = (
         tokens[0].map[1] if tokens and tokens[0].type == _FRONT_MATTER_TYPE and tokens[0].map else 0
     )
@@ -161,17 +176,42 @@ def _history_span(tokens: Sequence[object], total_lines: int) -> tuple[int, int]
     return start, end
 
 
-def _broken_paths(body_text: str, base_tree: TrackedTree, after_tree: TrackedTree) -> list[str]:
-    from devops_cli.docs.path_collector import inline_code_spans, missing_path_for_span
+def _breaker(base_tree: TrackedTree, after_tree: TrackedTree) -> Callable[[str, bool], str | None]:
+    """A reader that gives the path that a code span names at the base and no longer after, or None.
+    Records repeat their spans, so it keeps each answer."""
+    from devops_cli.docs.tracked_paths import missing_path_for_span
 
-    broken: set[str] = set()
-    for _, span, is_marked in inline_code_spans(body_text):
+    @functools.cache
+    def broken_by(span: str, is_marked: bool) -> str | None:
         after_missing = missing_path_for_span(after_tree, span, is_marked)
-        if after_missing is None:
-            continue
-        if missing_path_for_span(base_tree, span, is_marked) is None:
-            broken.add(after_missing)
-    return sorted(broken)
+        if after_missing is None or missing_path_for_span(base_tree, span, is_marked) is not None:
+            return None
+        return after_missing
+
+    return broken_by
+
+
+def _may_break(text: str, broken_by: Callable[[str, bool], str | None]) -> bool:
+    """Whether a code span of any line of `text` names a broken path. The body of a record holds
+    some of these lines, so a record with no such span needs no Markdown parse (#10392)."""
+    from devops_cli.docs.tracked_paths import INLINE_CODE_RE
+
+    return any(broken_by(span.strip(), False) for span in INLINE_CODE_RE.findall(text))
+
+
+def _broken_paths(body_text: str, broken_by: Callable[[str, bool], str | None]) -> list[str]:
+    from devops_cli.docs.tracked_paths import inline_code_spans
+
+    found = (broken_by(span, is_marked) for _, span, is_marked in inline_code_spans(body_text))
+    return sorted({path for path in found if path is not None})
+
+
+def _is_accepted_record(rel_path: str, text: str) -> bool:
+    """Whether the file `rel_path` holds `text` as an ADR with the status accepted."""
+    from devops_cli.roadmap.adr import AdrStatus, adr_of
+
+    adr = adr_of(rel_path, text)
+    return adr is not None and adr.front_matter.status is AdrStatus.ACCEPTED
 
 
 def adr_path_history_problems(
@@ -190,11 +230,10 @@ def adr_path_history_problems(
     if not _has_deleted_paths(resolved_root, base_rev):
         return []
 
-    # The path collector reads the settings, and the ADR reader the roadmap. A commit that deletes no
-    # path does not reach this point and loads neither, which keeps the hook inside its limit of 10 s
-    # on a busy host (#9305).
-    from devops_cli.docs.path_collector import tracked_tree_from_files
-    from devops_cli.roadmap.adr import AdrStatus, adr_of, number_of
+    # The check stays inside its limit of 10 s on a busy host (#9305, #10392): a commit that deletes
+    # no path stops above. The Markdown parser and the ADR reader load only for a record that names
+    # a broken path.
+    from devops_cli.docs.tracked_paths import tracked_tree_from_files
 
     base_ref = base_rev or "HEAD"
     base_tree = tracked_tree_from_files(_files_at(resolved_root, base_ref))
@@ -208,21 +247,21 @@ def adr_path_history_problems(
 
     adr_prefix = f"{CONST_ROADMAP_ADR_DIRECTORY}/"
     adr_paths = sorted(
-        path for path in after_files if path.startswith(adr_prefix) and number_of(path) is not None
+        path for path in after_files if path.startswith(adr_prefix) and path.endswith(".md")
     )
     after_prefix = "HEAD" if base_rev is not None else ""
     after_specs = [f"{after_prefix}:{rel_path}" for rel_path in adr_paths]
     after_blobs = _read_many_at(resolved_root, after_specs)
 
+    broken_by = _breaker(base_tree, after_tree)
     candidates: list[tuple[str, list[str], list[str]]] = []
     for rel_path, after_spec in zip(adr_paths, after_specs, strict=True):
         after_text = after_blobs.get(after_spec, "")
-        adr = adr_of(rel_path, after_text)
-        if adr is None or adr.front_matter.status is not AdrStatus.ACCEPTED:
+        if not _may_break(after_text, broken_by):
             continue
         body_text, after_history = _split_adr_sections(after_text)
-        broken = _broken_paths(body_text, base_tree, after_tree)
-        if broken:
+        broken = _broken_paths(body_text, broken_by)
+        if broken and _is_accepted_record(rel_path, after_text):
             candidates.append((rel_path, broken, after_history))
 
     if not candidates:
@@ -258,6 +297,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # The hook is a check of the local repository. A telemetry client would read the settings and
+    # export a span for each git child, which costs more than the check (#10392). A person can turn
+    # it on with `OTEL_SDK_DISABLED=false`.
+    os.environ.setdefault(ENV_OTEL_SDK_DISABLED, "true")
     raise SystemExit(main())
 
 __all__ = ["adr_path_history_problems", "main"]

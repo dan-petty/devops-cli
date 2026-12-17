@@ -12,6 +12,7 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
+from importlib import resources
 from pathlib import Path
 from string import Template
 from typing import Final, Literal, Self
@@ -23,12 +24,17 @@ from devops_cli.exceptions.validation import ValidationError
 from devops_cli.prometheus.slo_specs import SLO_WINDOW_DAYS, load_slo_spec
 
 type Resource = Literal["memory", "cpu"]
+type WorkloadKind = Literal["Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "Cluster"]
+type LatencyUnit = Literal["s", "ms", "us"]
 type ProfileType = Literal[
     "process_cpu:cpu:nanoseconds:cpu:nanoseconds", "memory:inuse_space:bytes:space:bytes"
 ]
 
 # The file of the specs.
 SPEC_FILE_NAME: Final = "services.toml"
+# The Sloth specs of the product, as a table names them, and the copy of them in the package.
+_PRODUCT_SLOS: Final = Path("k8s/devops/monitoring/slos")
+_PACKAGED_SLOS: Final = "data/slos"
 _PERCENT: Final = Decimal(100)
 # The Grafana variables that a selector of a spec can name.
 _VARIABLES: Final[frozenset[str]] = frozenset({"namespace", "workload"})
@@ -64,8 +70,16 @@ def label_matchers(text: str) -> list[Matcher]:
     return found
 
 
+def _product_slo_dir() -> Path:
+    """The folder of the Sloth specs that the running release ships: the copy in the package, else
+    the folder of the checkout that an editable install runs from."""
+    packaged = Path(str(resources.files("devops_cli").joinpath(_PACKAGED_SLOS)))
+    return packaged if packaged.is_dir() else Path(__file__).parents[3] / _PRODUCT_SLOS
+
+
 def _resolve_sloth_path(sloth_path: Path, info: ValidationInfo) -> Path:
-    """Resolve `sloth_path` relative to `spec_dir` context when present, else as given."""
+    """Resolve `sloth_path` relative to `spec_dir` context when present, else as given, else as a
+    spec of the product that the running release ships (#10399)."""
     if not sloth_path.is_absolute() and isinstance(info.context, Mapping):
         spec_dir = info.context.get("spec_dir")
         if isinstance(spec_dir, Path):
@@ -74,6 +88,10 @@ def _resolve_sloth_path(sloth_path: Path, info: ValidationInfo) -> Path:
                 return candidate
     if sloth_path.is_file():
         return sloth_path
+    if sloth_path.is_relative_to(_PRODUCT_SLOS):
+        shipped = _product_slo_dir() / sloth_path.relative_to(_PRODUCT_SLOS)
+        if shipped.is_file():
+            return shipped
     raise ValidationError(f"sloth_spec file not found: {sloth_path}")
 
 
@@ -88,6 +106,15 @@ class ServiceSpec(BaseModel):
     description: str
     namespace: str
     workload: str
+    # The kind of the workload, which gives the names of its pods (#10393).
+    kind: WorkloadKind = "Deployment"
+    # A pattern of the pod names in place of the pattern of `kind`, for pods that no kind names,
+    # such as the pods of runner Jobs (#10458). It can name `$workload`. It goes into a PromQL
+    # string, so it holds no quote, no backslash and no newline.
+    pods: str | None = Field(default=None, pattern=r'^[^"\\\n]+$')
+    # The service of `catalog.toml` that owns a workload that an operator makes. No render holds
+    # such a workload, so the catalog cannot find its service (#10402).
+    catalog_service: str | None = Field(default=None, min_length=1)
     variables: bool = False
     # The repository of the folder `dan-petty/<repo>` that holds the dashboard. With it, the tags
     # start with the repository and the dashboard links to the others of the folder by that tag
@@ -114,6 +141,11 @@ class ServiceSpec(BaseModel):
     )
     # Leave out the Latency panel and its latency queries when a workload has no latency histogram (#8873).
     latency_panel: bool = True
+    # Show the mean of the histogram of `latency` in place of its quantiles, for a histogram whose
+    # series leave out their empty buckets: a sum of such buckets gives a false quantile (#10457).
+    latency_mean: bool = False
+    # The unit of the buckets of `latency`. The panel shows seconds (#10397).
+    latency_unit: LatencyUnit = "s"
     slo_target: Decimal = Field(default=Decimal("0.999"), gt=0, lt=1)
     slo_window_days: int = Field(default=SLO_WINDOW_DAYS, gt=0)
     burn_rate_alerts: bool = False
@@ -154,6 +186,14 @@ class ServiceSpec(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _validate_mean_latency(self) -> Self:
+        """Refuse a `latency_mean` whose `latency` names no histogram: the mean reads the `_sum`
+        and the `_count` of the histogram of its `_bucket` series."""
+        if self.latency_mean and not self.latency.partition("{")[0].endswith("_bucket"):
+            raise ValueError("latency_mean needs a `latency` that names a `_bucket` series")
+        return self
+
+    @model_validator(mode="after")
     def _validate_variables(self) -> Self:
         """Refuse a spec with `variables` whose requests the recording rules cannot sum, or
         incompatible `burn_rate_alerts` settings."""
@@ -164,6 +204,15 @@ class ServiceSpec(BaseModel):
                 raise ValueError(f"burn_rate_alerts requires slo_window_days={SLO_WINDOW_DAYS}")
         if not self.variables:
             return self
+        if self.pods is not None:
+            raise ValueError(
+                "a spec with `variables` takes no `pods`: the queries read the pods of the "
+                "selected Deployment"
+            )
+        if self.kind != "Deployment":
+            raise ValueError(
+                "a spec with `variables` takes no `kind`: the variables list Deployments"
+            )
         if self.good_events is not None:
             raise ValueError(
                 "a spec with `variables` takes `requests` and `errors`: the template cannot sum "

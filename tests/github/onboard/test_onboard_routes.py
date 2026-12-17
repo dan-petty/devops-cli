@@ -127,3 +127,25 @@ def test_the_dry_run_lists_the_reads_of_the_environment_protection(tmp_path: Pat
     targets = [request.target for request in reads]
     assert environment in targets
     assert f"{environment}/deployment-branch-policies" in targets
+
+
+def test_the_dry_run_lists_the_reads_of_the_workflows_of_the_baseline_checks(
+    tmp_path: Path,
+) -> None:
+    """Row 10 reads each rendered workflow that reports a baseline check on the default branch,
+    and the history of each one that the branch lacks (#10416)."""
+    options = OnboardOptions(
+        repo=RepoRef(REPO), confirm=False, workdir=tmp_path, only=frozenset({10})
+    )
+
+    reads, _ = planned_requests(options, "example-org/templates")
+
+    targets = [request.target for request in reads]
+    assert (
+        f"GET /repos/{REPO}/contents/<each workflow that reports a baseline check>"
+        "?ref=<default branch>" in targets
+    )
+    assert (
+        f"GET /repos/{REPO}/commits?sha=<default branch>&path=<each missing one of them>&per_page=1"
+        in targets
+    )

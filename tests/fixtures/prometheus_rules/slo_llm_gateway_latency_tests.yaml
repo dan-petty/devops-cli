@@ -66,3 +66,54 @@ tests:
             exp_annotations:
               summary: "llm-gateway latency SLO error budget burn rate is over expected."
               title: "(ticket) llm-gateway latency SLO error budget burn rate is too fast."
+
+  # LiteLLM counts each background health check as a request with this alias. No caller made it.
+  - name: 8 caller requests of 10 are slow among many fast health checks, so both alerts fire
+    interval: 1m
+    input_series:
+      - series: 'litellm_request_total_latency_metric_bucket{job="llm-gateway", le="+Inf"}'
+        values: '0+10x100'
+      - series: 'litellm_request_total_latency_metric_bucket{job="llm-gateway", le="60.0"}'
+        values: '0+2x100'
+      - series: 'litellm_request_total_latency_metric_bucket{job="llm-gateway", le="+Inf", api_key_alias="litellm-internal-health-check"}'
+        values: '0+990x100'
+      - series: 'litellm_request_total_latency_metric_bucket{job="llm-gateway", le="60.0", api_key_alias="litellm-internal-health-check"}'
+        values: '0+990x100'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: LlmGatewayLatency
+        exp_alerts:
+          - exp_labels:
+              sloth_id: llm-gateway-latency
+              sloth_service: llm-gateway
+              sloth_slo: latency
+              sloth_severity: page
+            exp_annotations:
+              summary: "llm-gateway latency SLO error budget burn rate is over expected."
+              title: "(page) llm-gateway latency SLO error budget burn rate is too fast."
+          - exp_labels:
+              sloth_id: llm-gateway-latency
+              sloth_service: llm-gateway
+              sloth_slo: latency
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "llm-gateway latency SLO error budget burn rate is over expected."
+              title: "(ticket) llm-gateway latency SLO error budget burn rate is too fast."
+
+  # A 5-minute window with no caller request divides 0 by 0. The period record must count events,
+  # so that one idle window cannot make it NaN for 28 days (#10470).
+  - name: An idle window leaves the error ratio of the period a number
+    interval: 1m
+    input_series:
+      - series: 'litellm_request_total_latency_metric_bucket{job="llm-gateway", le="+Inf"}'
+        values: '0+10x30 300x30 310+10x30'
+      - series: 'litellm_request_total_latency_metric_bucket{job="llm-gateway", le="60.0"}'
+        values: '0+10x30 300x30 310+10x30'
+      - series: 'litellm_request_total_latency_metric_bucket{job="llm-gateway", le="+Inf", api_key_alias="litellm-internal-health-check"}'
+        values: '0+10x90'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate4w{sloth_id="llm-gateway-latency"}
+        eval_time: 90m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate4w{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency", sloth_window="4w"}'
+            value: 0

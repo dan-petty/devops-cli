@@ -4,19 +4,19 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.373.2"
+version = "0.375.4"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.15"
 dependencies = [
     "click==8.5.1",
-    "typer==0.29.3",
+    "typer==0.29.4",
     "rich==15.0.0",
     "pydantic==2.14.4",
     "cryptography==51.0.1",
     "httpx2==2.18.1",
     "keyring==25.7.0",
-    "PyYAML==6.0.4",
+    "PyYAML==6.0.5",
     "jinja2==3.1.6",
     "kubernetes==37.0.3",
     "docker==7.2.0",
@@ -40,7 +40,7 @@ dependencies = [
     "pydantic-ai-harness[coder]==0.81.0",
     "logfire[httpx]==6.2.0",
     "pynacl==1.6.2",
-    "anthropic==2.20.0",
+    "anthropic==2.22.0",
     "dnspython[idna]==2.9.2",
     "textual==8.2.8",
     "tree-sitter==0.27.0",
@@ -113,7 +113,7 @@ dev = [
     "rumdl==0.4.2",
     "mypy==2.4.1",
     "ty==1.4.0",
-    "types-PyYAML==6.0.12.20261206",
+    "types-PyYAML==6.0.12.20261217",
     "pytest-cov==7.1.0",
     {include-group = "coverage"},
     "pytest-xdist==3.9.0",
@@ -129,7 +129,7 @@ dev = [
     "ast-grep-cli==0.51.4",
     "time-machine==3.6.0",
     "fakeredis[valkey]==2.41.0",
-    "types-docker==7.2.0.20261204",
+    "types-docker==7.2.0.20261217",
     "coloraide==8.17.2",
     # Required by complexity_fact (#6380): declaring it in dev ensures plain `uv run` test
     # environments install lizard so review_window contract and review-facts suites stay reproducible.
@@ -138,8 +138,8 @@ dev = [
     # `cz check` in the job `Semantic PR title`, with `[tool.commitizen]`. The hooks of
     # .pre-commit-config.yaml run the same release.
     "commitizen==4.20.1",
-    "types-psutil==7.2.2.20261206",
-    "pytest-env==1.11.0",
+    "types-psutil==7.2.2.20261217",
+    "pytest-env==1.11.1",
     # Evaluates the CEL rules of the admission policy `roadmap-service-jobs` in the tests of the
     # sizes of the runner Jobs (#9813).
     "cel-python==0.5.0",
@@ -171,6 +171,7 @@ packages = ["src/devops_cli"]
 
 [tool.hatch.build.targets.wheel.force-include]
 ".gitleaks.toml" = "devops_cli/data/gitleaks.toml"
+"k8s/devops/monitoring/slos" = "devops_cli/data/slos"
 
 [tool.ruff]
 target-version = "py315"

@@ -342,6 +342,7 @@ and excessive permissions fail it, and every other finding is shown. |
 |  | `devops roadmap brain COMMAND [ARGS]...` | Keep the project brain healthy with repair, consolidate, evaluate, and daily runs. |
 |  | `devops roadmap eval COMMAND [ARGS]...` | Score the roadmap jobs. grades reads the live result lines of each job in Loki. Each other command runs a job's real code on committed cases with a chosen model. Each is on demand and no part of the test suite. |
 |  | `devops roadmap review COMMAND [ARGS]...` | Review a version range or a period of a repository: the facts of the window, each with its source, its query and the time of its read. |
+|  | `devops roadmap service COMMAND [ARGS]...` | Read the state of the roadmap Service from its read-only API: health, items, runs and budgets. The commands read service.api.url, else they forward a local port to the Service with kubectl port-forward. Each request carries the credential service.api.cli_token. |
 |  | `devops roadmap step COMMAND [ARGS]...` | Run one step of a roadmap job by hand, the same way the Service runs it. Each step has one purpose. Details: docs/roadmap/stage.md. |
 | [**pr**](commands/pr.md) | `devops pr list [OPTIONS]` | List pull requests with base targeting and review status. |
 |  | `devops pr view [OPTIONS] <number>` | View details of a pull request. |

@@ -585,9 +585,9 @@ def test_roadmap_docs_manifests_and_configmap_modes() -> None:
     steps = wt["spec"]["templates"][0]["steps"]
     assert steps[0][0]["template"] == "resolve-repos"
     assert steps[1][0]["withParam"] == "{{steps.resolve.outputs.result}}"
-    assert devops_cfg["roadmap"]["docs_audit"]["mode"] == "plan"
+    assert devops_cfg["roadmap"]["docs_audit"]["mode"] == "on"
     assert devops_cfg["roadmap"]["pages_health"]["mode"] == "on"
-    assert sandbox_cfg["roadmap"]["docs_audit"]["mode"] == "plan"
+    assert sandbox_cfg["roadmap"]["docs_audit"]["mode"] == "on"
     assert sandbox_cfg["roadmap"]["pages_health"]["mode"] == "on"
     assert pages_cw["spec"]["workflowSpec"]["workflowTemplateRef"]["name"] == "roadmap-docs"
     assert audit_cw["spec"]["workflowSpec"]["workflowTemplateRef"]["name"] == "roadmap-docs"

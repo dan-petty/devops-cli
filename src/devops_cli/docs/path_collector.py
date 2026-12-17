@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import fnmatch
 import re
 import shlex
-from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from types import UnionType
 from typing import Any, Union, get_args, get_origin
@@ -39,17 +36,18 @@ from devops_cli.docs.defects import (
     DocDefect,
 )
 from devops_cli.docs.inventory import documents_of_class, hand_written_documents
+from devops_cli.docs.tracked_paths import (
+    EXAMPLE_MARK_RE,
+    FENCE_PREFIXES,
+    INLINE_CODE_RE,
+    TARGET_MARK_RE,
+    TrackedTree,
+    inline_code_spans,
+    missing_path_for_span,
+    tracked_tree_from_files,
+)
 
 _SAME_NAME_MAX = 5
-_FENCE_PREFIXES = ("```", "~~~")
-_INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
-_TARGET_MARK_RE = re.compile(r"^[*_]\(target\b")
-# An illustrative span of a prompt document, which is an example and not a tracked path (#7652).
-_EXAMPLE_MARK_RE = re.compile(r"^[*_]\(example\b")
-_LINE_SUFFIX_RE = re.compile(r":\d+(?:-\d+)?$")
-_PLACEHOLDER_RE = re.compile(r"<[^>\n]+>")
-_PKG_PREFIX = "src/devops_cli/"
-_PKG_MIN_PARTS = 3
 _DEVOPS_ENV_VAR_RE = re.compile(r"(?<![A-Za-z0-9_<{$])(DEVOPS_CLI_[A-Z0-9_]+)\b")
 _DOTTED_TOKEN_RE = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$")
 _COMMAND_SPAN_RE = re.compile(r"^(?:uv\s+run\s+)?devops(?:\s+(.*)|$)")
@@ -84,52 +82,6 @@ _NON_SETTING_SUFFIXES = frozenset(
 )
 
 
-@dataclass(frozen=True, slots=True)
-class TrackedTree:
-    """Git-tracked path index built from one `git ls-files -z` invocation."""
-
-    files: frozenset[str]
-    dirs: frozenset[str]
-    top_entries: frozenset[str]
-    package_suffixes: Mapping[str, frozenset[str]]
-    known_extensions: frozenset[str]
-    by_basename: Mapping[str, tuple[str, ...]]
-
-
-def tracked_tree_from_files(files: Iterable[str]) -> TrackedTree:
-    """Build a `TrackedTree` from an iterable of repository-relative file paths."""
-    sorted_files = sorted(path for path in files if path)
-    dirs: set[str] = set()
-    pkg_exts: dict[str, set[str]] = defaultdict(set)
-    known_extensions: set[str] = set()
-    basenames: dict[str, list[str]] = defaultdict(list)
-
-    for rel in sorted_files:
-        posix = PurePosixPath(rel)
-        if posix.suffix:
-            known_extensions.add(posix.suffix)
-        basenames[posix.name].append(rel)
-        for parent in posix.parents:
-            parent_str = parent.as_posix()
-            if parent_str != ".":
-                dirs.add(f"{parent_str}/")
-        if rel.startswith(_PKG_PREFIX) and rel.count("/") >= _PKG_MIN_PARTS:
-            pkg = rel.split("/")[2]
-            if posix.suffix:
-                pkg_exts[pkg].add(posix.suffix)
-            elif pkg not in pkg_exts:
-                pkg_exts[pkg] = set()
-
-    return TrackedTree(
-        files=frozenset(sorted_files),
-        dirs=frozenset(dirs),
-        top_entries=frozenset(rel.split("/", 1)[0] for rel in sorted_files),
-        package_suffixes={pkg: frozenset(exts) for pkg, exts in pkg_exts.items()},
-        known_extensions=frozenset(known_extensions),
-        by_basename={name: tuple(paths) for name, paths in basenames.items()},
-    )
-
-
 def _tracked_tree(root: Path) -> TrackedTree:
     """Build a `TrackedTree` using one `git ls-files -z` call under `root`."""
     proc = run_subprocess(
@@ -140,111 +92,6 @@ def _tracked_tree(root: Path) -> TrackedTree:
         quiet=True,
     )
     return tracked_tree_from_files(proc.stdout.split("\0"))
-
-
-def _inline_code_spans(content: str) -> Iterator[tuple[int, str, bool]]:
-    """Yield `(line_no, span_text, is_marked)` for inline code spans outside fenced blocks. A span
-    is marked when a `(target)` or an `(example)` mark follows it."""
-    in_fence = False
-    fence_marker: str | None = None
-    for line_no, line in enumerate(content.splitlines(), 1):
-        stripped = line.strip()
-        if stripped.startswith(_FENCE_PREFIXES):
-            marker = stripped[:3]
-            if not in_fence:
-                in_fence, fence_marker = True, marker
-            elif marker == fence_marker:
-                in_fence, fence_marker = False, None
-            continue
-        if in_fence:
-            continue
-        for match in _INLINE_CODE_RE.finditer(line):
-            after = line[match.end() :].lstrip()
-            marked = _TARGET_MARK_RE.match(after) or _EXAMPLE_MARK_RE.match(after)
-            yield line_no, match.group(1).strip(), bool(marked)
-
-
-def _placeholder_exists(tree: TrackedTree, prefix: str, *, include_pkg: bool) -> bool:
-    """Whether any tracked file starts with `prefix` (or `src/devops_cli/<prefix>`)."""
-    prefixes = (prefix, f"{_PKG_PREFIX}{prefix}") if include_pkg else (prefix,)
-    return any(tracked.startswith(prefixes) for tracked in tree.files)
-
-
-def _path_matches(
-    tree: TrackedTree,
-    candidate: str,
-    *,
-    has_glob: bool,
-    has_slash: bool,
-    include_pkg: bool,
-) -> bool:
-    """Whether `candidate` (or `src/devops_cli/<candidate>`) resolves in `tree`."""
-    candidates = (candidate, f"{_PKG_PREFIX}{candidate}") if include_pkg else (candidate,)
-    if has_glob:
-        pool = tree.dirs if has_slash else (tree.files | tree.dirs)
-        return any(fnmatch.fnmatchcase(path, pat) for pat in candidates for path in pool)
-    if has_slash:
-        return any(path in tree.dirs for path in candidates)
-    return any(path in tree.files or f"{path}/" in tree.dirs for path in candidates)
-
-
-def _missing_path_for_span(tree: TrackedTree, span: str, is_marked: bool) -> str | None:
-    """Return the normalized missing path for `span`, or None if skipped or resolved."""
-    if is_marked or not span or any(ch.isspace() for ch in span) or "/" not in span:
-        return None
-    candidate = _LINE_SUFFIX_RE.sub("", span)
-    if ":" in candidate:
-        return None
-    placeholders = _PLACEHOLDER_RE.findall(candidate)
-    if len(placeholders) > 1:
-        return None
-    if placeholders:
-        return _missing_placeholder_path(tree, candidate)
-    has_glob = "*" in candidate or "?" in candidate
-    has_slash = candidate.endswith("/")
-    ext = PurePosixPath(candidate.rstrip("/")).suffix
-    if not has_glob and not has_slash and ext not in tree.known_extensions:
-        return None
-    return _missing_concrete_path(tree, candidate, ext=ext, has_glob=has_glob, has_slash=has_slash)
-
-
-def _missing_placeholder_path(tree: TrackedTree, candidate: str) -> str | None:
-    """Resolve text before `<placeholder>` against tracked top-level or package paths."""
-    prefix = candidate.split("<", 1)[0]
-    if not prefix:
-        return None
-    seg0 = prefix.split("/", 1)[0]
-    in_pkg = seg0 in tree.package_suffixes
-    if seg0 in tree.top_entries:
-        return None if _placeholder_exists(tree, prefix, include_pkg=in_pkg) else candidate
-    if in_pkg:
-        return None if _placeholder_exists(tree, prefix, include_pkg=True) else candidate
-    return None
-
-
-def _missing_concrete_path(
-    tree: TrackedTree,
-    candidate: str,
-    *,
-    ext: str,
-    has_glob: bool,
-    has_slash: bool,
-) -> str | None:
-    """Resolve concrete or glob path `candidate` against tracked top-level or package paths."""
-    seg0 = candidate.split("/", 1)[0]
-    in_top = seg0 in tree.top_entries
-    if in_top and _path_matches(
-        tree, candidate, has_glob=has_glob, has_slash=has_slash, include_pkg=False
-    ):
-        return None
-    if seg0 in tree.package_suffixes:
-        if ext and ext not in tree.package_suffixes[seg0]:
-            return candidate if in_top else None
-        ok = _path_matches(
-            tree, candidate, has_glob=has_glob, has_slash=has_slash, include_pkg=True
-        )
-        return None if ok else candidate
-    return candidate if in_top else None
 
 
 def _format_finding(rel_doc: str, line_no: int, missing: str, tree: TrackedTree) -> str:
@@ -274,10 +121,10 @@ def _split_span_tokens(span: str) -> list[str]:
 
 def _plain_tokens(text: str) -> Iterator[tuple[str, bool]]:
     """Yield `(token, is_marked)` for non-code-span words in `text`, skipping target/example."""
-    cleaned = _INLINE_CODE_RE.sub(lambda m: " " * len(m.group(0)), text)
+    cleaned = INLINE_CODE_RE.sub(lambda m: " " * len(m.group(0)), text)
     for match in re.finditer(r"\S+", cleaned):
         after = cleaned[match.end() :].lstrip()
-        marked = bool(_TARGET_MARK_RE.match(after) or _EXAMPLE_MARK_RE.match(after))
+        marked = bool(TARGET_MARK_RE.match(after) or EXAMPLE_MARK_RE.match(after))
         yield match.group(0), marked
 
 
@@ -294,7 +141,7 @@ def _check_path_token(tree: TrackedTree, raw_token: str, *, is_marked: bool) -> 
     token = _strip_token_punctuation(raw_token)
     if not token or url_scheme(token) in {"http", "https", None}:
         return None
-    return _missing_path_for_span(tree, token, is_marked)
+    return missing_path_for_span(tree, token, is_marked)
 
 
 def missing_paths_in_text(tree: TrackedTree, text: str) -> list[str]:
@@ -307,7 +154,7 @@ def missing_paths_in_text(tree: TrackedTree, text: str) -> list[str]:
             seen.add(found)
             missing.append(found)
 
-    for _line_no, span, is_marked in _inline_code_spans(text):
+    for _line_no, span, is_marked in inline_code_spans(text):
         if is_marked:
             continue
         if any(ch.isspace() for ch in span):
@@ -349,8 +196,8 @@ def check_documented_paths(root_dir: Path | None = None) -> list[DocDefect]:
     for doc in docs:
         rel_doc = doc.relative_to(resolved_root).as_posix()
         content = doc.read_text(encoding="utf-8")
-        for line_no, span, is_marked in _inline_code_spans(content):
-            missing = _missing_path_for_span(tree, span, is_marked)
+        for line_no, span, is_marked in inline_code_spans(content):
+            missing = missing_path_for_span(tree, span, is_marked)
             if missing is not None:
                 findings.append(
                     DocDefect(
@@ -388,7 +235,7 @@ def _doc_env_var_findings(rel_doc: str, text: str, known: frozenset[str]) -> Ite
     fence_marker: str | None = None
     for line_no, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
-        if stripped.startswith(_FENCE_PREFIXES):
+        if stripped.startswith(FENCE_PREFIXES):
             marker = stripped[:3]
             if not in_fence:
                 in_fence, fence_marker = True, marker
@@ -398,7 +245,7 @@ def _doc_env_var_findings(rel_doc: str, text: str, known: frozenset[str]) -> Ite
         segments = (
             [line]
             if in_fence
-            else [match.group(1).strip() for match in _INLINE_CODE_RE.finditer(line)]
+            else [match.group(1).strip() for match in INLINE_CODE_RE.finditer(line)]
         )
         for segment in segments:
             for var in _extract_env_candidates(segment):
@@ -469,7 +316,7 @@ def _iter_yaml_fence_blocks(lines: Sequence[str]) -> Iterator[tuple[int, str]]:
     i = 0
     while i < len(lines):
         stripped = lines[i].strip()
-        if not stripped.startswith(_FENCE_PREFIXES):
+        if not stripped.startswith(FENCE_PREFIXES):
             i += 1
             continue
         marker = stripped[:3]
@@ -540,7 +387,7 @@ def _doc_setting_findings(
     top_fields: frozenset[str],
     secrets: frozenset[str],
 ) -> Iterator[DocDefect]:
-    for line_no, span, is_marked in _inline_code_spans(text):
+    for line_no, span, is_marked in inline_code_spans(text):
         if is_marked or not _DOTTED_TOKEN_RE.match(span):
             continue
         first = span.split(".", 1)[0]
@@ -648,7 +495,7 @@ def _line_flag_findings(
     is_table = line.lstrip().startswith("|")
     segments = [line] if is_table else re.split(r"(?<=[.!?])\s+", line)
     for segment in segments:
-        spans = [(m.start(), m.group(1).strip()) for m in _INLINE_CODE_RE.finditer(segment)]
+        spans = [(m.start(), m.group(1).strip()) for m in INLINE_CODE_RE.finditer(segment)]
         cmd_resolutions = [
             resolved for _, span in spans if (resolved := _resolve_command_span(span)) is not None
         ]
@@ -688,7 +535,7 @@ def check_documented_flags(root_dir: Path | None = None) -> list[DocDefect]:
         fence_marker: str | None = None
         for line_no, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
             stripped = line.strip()
-            if stripped.startswith(_FENCE_PREFIXES):
+            if stripped.startswith(FENCE_PREFIXES):
                 marker = stripped[:3]
                 if not in_fence:
                     in_fence, fence_marker = True, marker
@@ -699,9 +546,6 @@ def check_documented_flags(root_dir: Path | None = None) -> list[DocDefect]:
                 findings.extend(_line_flag_findings(rel_doc, line_no, line, implied_cmd))
     return sorted(findings, key=lambda defect: defect.message)
 
-
-inline_code_spans = _inline_code_spans
-missing_path_for_span = _missing_path_for_span
 
 __all__ = [
     "TrackedTree",

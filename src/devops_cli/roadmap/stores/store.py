@@ -64,7 +64,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STATUS_BLOCKED,
     CONST_ROADMAP_STATUS_VALUES,
 )
-from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError
 from devops_cli.lang import MESSAGES
@@ -1527,6 +1526,10 @@ def roadmap_issues(issues: Iterable[IssueRecord]) -> list[IssueRecord]:
     again each run, so it is no work item (#6038). The onboarding issue is a status record that
     names no change, so it is no work item either (`is_onboarding_issue`, #8469). Every selection
     of the rows starts here: `select_items`, `select_candidates` and the listing of intake."""
+    # The settings load at the call: the ADR reader and each reader of a job record import this
+    # module, and need no settings (#10392).
+    from devops_cli.config.settings import load_settings
+
     skipped = frozenset(load_settings().roadmap.skip_authors)
     return [
         issue
@@ -1542,6 +1545,8 @@ def no_item_reason(issue: IssueRecord | None) -> str:
     `roadmap_issues`: the issue does not exist or is a pull request, its author is in
     `roadmap.skip_authors`, it is the onboarding issue of the Service, or it holds no Priority.
     The first reason that applies is the reason that the selection gives."""
+    from devops_cli.config.settings import load_settings
+
     texts = MESSAGES.roadmap
     if issue is None or issue.pull_request:
         return texts.item_left_missing

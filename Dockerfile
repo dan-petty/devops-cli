@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # check=error=true
-FROM ghcr.io/astral-sh/uv:0.13.16@sha256:492bbd8e3e2c99944a4c1d7b27710e89394d969552b744997797029223094c09 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.17@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 AS uv
 
 # The Node runtime that installs OpenSpec and runs it in the Service and MCP server images. Its major
 # version is the one of `.node-version`. These images are on trixie, and the Node package of sid
@@ -53,6 +53,7 @@ FROM deps AS builder
 
 COPY pyproject.toml uv.lock .gitleaks.toml ./
 COPY src/ ./src/
+COPY k8s/devops/monitoring/slos/ ./k8s/devops/monitoring/slos/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable --extra review --link-mode copy
 
@@ -133,6 +134,7 @@ FROM runner-deps AS runner-builder
 
 COPY pyproject.toml uv.lock .gitleaks.toml ./
 COPY src/ ./src/
+COPY k8s/devops/monitoring/slos/ ./k8s/devops/monitoring/slos/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable --extra review --link-mode copy
 

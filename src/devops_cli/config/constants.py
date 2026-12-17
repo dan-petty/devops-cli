@@ -443,6 +443,13 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("roadmap", "refine"), 300.0, False, False),
     # `--confirm` runs the jobs that write to GitHub (#3235).
     (("roadmap", "run"), 300.0, False, False),
+    # The reads of the Service read API (#4595). The bound holds the wait for a port-forward
+    # (30 s) and the retries of a read (20 s).
+    (("roadmap", "service", "status"), 60.0, True, True),
+    (("roadmap", "service", "items"), 60.0, True, True),
+    (("roadmap", "service", "item"), 60.0, True, True),
+    (("roadmap", "service", "runs"), 60.0, True, True),
+    (("roadmap", "service", "budgets"), 60.0, True, True),
     (("sandbox", "deploy"), 300.0, False, False),
     (("sandbox", "exec"), 300.0, False, False),
     (("sandbox", "network-policy"), 300.0, True, False),
@@ -4503,9 +4510,15 @@ CONST_ROADMAP_RELEASE_IMAGE_PREFIX: Final[str] = "ghcr.io/dan-petty/devops-cli"
 # the missing tag is a fault. 20 minutes is one 11-minute round of the row past the build and the
 # queue.
 CONST_ROADMAP_RELEASE_IMAGE_GRACE_MINUTES: Final[int] = 20
-# The Deployment of the Service and the container in it that run the Service image (#2917).
+# The Deployment of the Service and the container in it that run the Service image (#2917). The
+# Kubernetes Service of the Deployment has the same name.
 CONST_ROADMAP_SERVICE_DEPLOYMENT: Final[str] = "roadmap-service"
 CONST_ROADMAP_SERVICE_CONTAINER: Final[str] = "service"
+# The port of the Service, its read API under one prefix and the OpenAPI document of that API, which
+# needs no token (#4586, #4595).
+CONST_ROADMAP_SERVICE_PORT: Final[int] = 8000
+CONST_ROADMAP_API_PREFIX: Final[str] = "/api/v1/roadmap"
+CONST_ROADMAP_API_OPENAPI_PATH: Final[str] = f"{CONST_ROADMAP_API_PREFIX}/openapi.json"
 # The clone of `devops roadmap run` in the repository directory.
 CONST_ROADMAP_RUN_CLONE_DIRNAME: Final[str] = "clone"
 # The clone of the commands of the model rows when a person gives no `--source` (#2654).

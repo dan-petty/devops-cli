@@ -135,7 +135,7 @@ DIGEST_B = "sha256:" + "b" * 64
 
 
 def _roll(cluster: FakeCluster, digest: str | None) -> None:
-    """Image Updater puts `digest` into the image of the template, or takes it out."""
+    """The deploy puts `digest` into the image of the template, or takes it out."""
     cronjob = cluster.custom_objects.objects[CRONJOBS][0]
     (container,) = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][:1]
     container["image"] = "ghcr.io/example/runner:latest" + (f"@{digest}" if digest else "")
