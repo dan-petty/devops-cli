@@ -244,9 +244,18 @@ The SLO 2 row of the Service levels table of `k8s/README.md` and the sentence un
 
 ### Requirement: Gateway SLOs count no health check
 Each selector of the Sloth specs of SLO 3 and SLO 4 SHALL leave out the series whose `api_key_alias`
-is `litellm-internal-health-check`. No caller makes these requests.
+is `litellm-internal-health-check`. No caller makes these requests. The facts of the project review
+for SLO 3 and SLO 4 SHALL leave out the same series.
 
 #### Scenario: Health checks do not hide a failing gateway
 - **WHEN** caller requests fail or end at 60 s or later above the objective, and many health checks
   end well
 - **THEN** the burn rate alerts of the SLO fire
+
+### Requirement: The period record of an SLO counts events
+The renderer SHALL record `slo:sli_error:ratio_rate4w` of each Sloth SLO as the error events of the
+period over the events of the period. A 5-minute window with no event SHALL NOT change it.
+
+#### Scenario: An idle window leaves the ratio a number
+- **WHEN** the callers of the gateway send no request for 30 minutes, and then send requests again
+- **THEN** the 4-week error ratio of SLO 3 and SLO 4 is a number

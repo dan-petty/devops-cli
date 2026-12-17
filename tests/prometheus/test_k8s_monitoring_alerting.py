@@ -912,7 +912,8 @@ def test_slo_specs_and_burn_rate_modules_expose_sloth_records_and_dashboard_rows
 
 
 def test_sloth_generate_command_names_spec_period_and_output(tmp_path: Path) -> None:
-    """`sloth_generate_command` builds `sloth generate --default-slo-period 28d -i ... -o ...` (#7504)."""
+    """`sloth_generate_command` builds `sloth generate` with the 28-day period, and with the period
+    record that divides the events of the period (#7504, #10470)."""
     from devops_cli.prometheus.slo_render import sloth_generate_command
 
     spec = tmp_path / "roadmap-service-rounds.yaml"
@@ -924,6 +925,8 @@ def test_sloth_generate_command_names_spec_period_and_output(tmp_path: Path) -> 
         "generate",
         "--default-slo-period",
         "28d",
+        "--slo-plugins",
+        '{"id":"sloth.dev/core/sli_rules/v1","priority":0,"config":{"disableOptimized":true}}',
         "-i",
         str(spec),
         "-o",
