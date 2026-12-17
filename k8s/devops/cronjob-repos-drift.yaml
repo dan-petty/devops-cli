@@ -2,8 +2,9 @@
 # `devops repos onboard --all --plan` over each repository of `service.repos` in ConfigMap
 # devops-cli-config, and sets the gauge devops_cli_repos_drift_rows of each repository. The alerts of
 # the rule group `repos-drift` (k8s/devops/monitoring/prometheus-rules-values.yaml) read the gauge.
-# A plan sends GET requests only, and the command exits 1 on a row off the baseline or a row that
-# it could not read, so the Job then ends Failed: the gauge is the report.
+# A plan sends GET requests only. The gauge is the report: with `--exit-zero` a row off the baseline
+# or a row that the check could not read does not fail the Job, so a failed Job is a check that
+# broke (#10364).
 #
 # The pod acts as the GitHub App of the Service with one key of Secret devops-cli, the private key
 # of the App, and `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK` makes its installation token ask for
@@ -49,8 +50,7 @@ spec:
         app.kubernetes.io/component: repos-drift
         app.kubernetes.io/part-of: devops-cli-stack
     spec:
-      # A plan writes nothing, and exit 1 is the result of a drift, so no retry: the next night
-      # runs the check again.
+      # A check that broke waits for the next night, so no retry.
       backoffLimit: 0
       # A finished Job stays one hour, so the warning KubeCronJobJobFailed has time to fire (#10045).
       ttlSecondsAfterFinished: 3600
@@ -87,6 +87,7 @@ spec:
                 - --plan
                 - --only
                 - 0,1,2,3,4,5,6,7,8,9,10,11
+                - --exit-zero
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

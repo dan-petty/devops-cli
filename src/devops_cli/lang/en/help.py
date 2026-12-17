@@ -827,6 +827,10 @@ class ReposCommandHelp:
         "repositories."
     )
     onboard_only: str = "Run only these rows, as numbers separated by commas, such as 2,3,8."
+    onboard_exit_zero: str = (
+        "Exit 0 also when a row is off the baseline or not readable. Takes --all only: the drift "
+        "gauge holds the result."
+    )
 
 
 @dataclass(frozen=True)
