@@ -36,7 +36,7 @@ None.
 - No change to `src/devops_cli/tf/converge.py`: `refused_resources` reads `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` and keeps its delete rule.
 - No change to `src/devops_cli/commands/` or `src/devops_cli/lang/`, so no generated document changes.
 - No new dependency, setting or manifest.
-- No new App grant is necessary. On 2026-12-17 the start log of the live Deployment `roadmap-service` named `actions_variables: write` under the permissions that the Service installation grants and no Service token asks for. The public records `GET /apps/devops-cli-service` and `GET /apps/devops-settings-reader` hold `actions_variables` with `write` and `read`. The record of the reader App does not prove its installation grant; the plan run after the release does. `docs/CLUSTER.md` also states that the App of the owner holds read and write on each repository permission (ADR 0059).
+- No new App grant is necessary. On 2026-12-17 the start log of the live Deployment `roadmap-service` named `actions_variables: write` under the permissions that the Service installation grants and no Service token asks for. The public records `GET /apps/devops-cli-service` and `GET /apps/devops-settings-reader` hold `actions_variables` with `write` and `read`. The record of the reader App does not prove its installation grant. The installation grant of the reader App `devops-settings-reader` stays unproven until the reader credential step of dan-petty/devops-cli#5311 is done. No caller can use the reader App today, because `tf.github_reader.*` is not set. The drift Job uses the Service App, so its run proves the acceptance criterion. `docs/CLUSTER.md` also states that the App of the owner holds read and write on each repository permission (ADR 0059).
 
 ## Feasibility
 

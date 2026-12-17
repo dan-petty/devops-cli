@@ -38,6 +38,5 @@ Kind: other. Reads: `openspec/changes/10350-read-and-converge-the-actions-variab
 
 ## Workflow follow-up
 
-- Pending an agent: after the release that contains this change is deployed, run `devops tf plan tf/github/dan-petty-private` from a clean checkout of `main` of `dan-petty/homelab`, and post in one comment on the item the exit code and that the token mint of `devops-settings-reader` gave no HTTP 422 and the plan read `github_actions_variable` with no HTTP 403. On an HTTP 422, name in the comment the installation that lacks Variables read.
-- Pending an agent: after that release is deployed and dan-petty/homelab#1610 adds `tf/github/dan-petty-private` to `tf.stacks`, read the logs of the next run of CronWorkflow `devops/github-settings-drift`, and post in one comment on the item that the `plan-stack` step of the root read the variable with no HTTP 403.
+- Pending an agent: after the release that contains this change is deployed and dan-petty/homelab#1610 adds `tf/github/dan-petty-private` to `tf.stacks`, read the logs of the next run of CronWorkflow `devops/github-settings-drift`, and post in one comment on the item that the `plan-stack` step of the root read the variable with no HTTP 403.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
