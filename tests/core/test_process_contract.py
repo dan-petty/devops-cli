@@ -12,6 +12,7 @@ Tests the promises of the process runner edge:
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import signal
@@ -891,6 +892,63 @@ def test_a_failed_private_tmpdir_still_removes_the_other_folders_and_raises(
     finally:
         real_first_cleanup()
         second.cleanup()
+
+
+def test_the_stop_kills_the_holder_of_a_private_tmpdir_before_it_removes_the_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop of the recorded children does the same as a call that ends (#10439)."""
+    from devops_cli.core import process as process_module
+
+    folder = tempfile.TemporaryDirectory(dir=tmp_path)
+    holder = _Holder(folder.name)
+    monkeypatch.setattr(psutil, "process_iter", lambda: [] if holder.signals else [holder])
+    monkeypatch.setattr(process_module, "_PRIVATE_TMPDIRS", {folder.name: folder})
+
+    process_module._remove_private_tmpdirs()
+
+    assert (holder.signals, Path(folder.name).exists()) == ([signal.SIGKILL], False)
+
+
+# The child ends with an error and leaves a shell that makes and fills a folder below its `TMPDIR`
+# until something stops it.
+_LEFTOVER_CHILD = """
+import sys
+
+from devops_cli.core.process import run_subprocess
+
+script = (
+    '(while :; do mkdir -p "$TMPDIR/k" && touch "$TMPDIR/k/f"; done) >/dev/null 2>&1 & '
+    'echo $! > "$0"; until [ -e "$TMPDIR/k/f" ]; do :; done; echo broken >&2; exit 3'
+)
+done = run_subprocess(["sh", "-c", script, sys.argv[1]], private_tmpdir=True, check=False)
+print(done.returncode, done.stderr, end="")
+"""
+
+
+@pytest.mark.live("python", "sh")
+@pytest.mark.real_sleep
+def test_a_child_that_leaves_a_writing_grandchild_gives_its_error_and_no_folder_stays(
+    tmp_path: Path,
+) -> None:
+    """A fresh interpreter, which reads the process table of the host, runs the child (#10439)."""
+    pid_file = tmp_path / "pid"
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", _LEFTOVER_CHILD, str(pid_file)],
+            cwd=tmp_path,
+            env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert (done.stdout, _private_folders(tmp_path)) == ("3 broken\n", []), done.stderr
+    finally:
+        # A grandchild that the runner did not stop must not outlive the test.
+        if pid_file.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(pid_file.read_text(encoding="utf-8")), signal.SIGKILL)
 
 
 # The child reads one line of its standard input before it writes its `TMPDIR`. The runner writes

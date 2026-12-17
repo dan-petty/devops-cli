@@ -1135,6 +1135,8 @@ def isolate_process_table(
 
     if request.node.get_closest_marker("process_table") is None:
         monkeypatch.setattr(psutil, "PROCFS_PATH", str(_hermetic_floor_dir / "process_table"))
+        # psutil keeps each process of its last scan, also one of the host from an earlier test.
+        psutil.process_iter.cache_clear()
         yield
         return
     _PROCESS_TABLE_TEST[0] = True
