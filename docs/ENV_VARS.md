@@ -400,6 +400,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_WORKSPACE_FILE` | `workspace.file` | No | Path to VS Code workspace file |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | *None* | No | OpenTelemetry's standard collector variable, read only when `telemetry.endpoint` is unset (default: http://localhost:4318) |
 | `OTEL_METRIC_EXPORT_INTERVAL` | *None* | No | OpenTelemetry's standard interval of the metric export, in milliseconds: a process that runs on exports its metrics at this interval, and once more when it ends (default: 60000) |
+| `OTEL_SDK_DISABLED` | *None* | No | OpenTelemetry's standard switch: `true` turns telemetry off for every signal, and the tracer of the process reads no settings (default: false) |
 
 ## Usage Notes
 

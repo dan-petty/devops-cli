@@ -66,6 +66,24 @@ def test_telemetry_disabled() -> None:
     client.record_gauge("test_metric", 1.0)
 
 
+@pytest.mark.parametrize("value", ["true", "TRUE"])
+def test_otel_sdk_disabled_turns_the_tracer_off_and_reads_no_settings(
+    value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`OTEL_SDK_DISABLED=true`, the OpenTelemetry name, gives a tracer that is off and reads no
+    settings (#10392)."""
+    reads: list[str] = []
+    monkeypatch.setattr(
+        "devops_cli.config.settings.load_settings", lambda *args, **kwargs: reads.append("read")
+    )
+    monkeypatch.setenv("OTEL_SDK_DISABLED", value)
+    reset_tracer()
+
+    tracer = get_tracer()
+
+    assert (tracer.enabled, reads) == (False, [])
+
+
 def test_telemetry_span_and_metric() -> None:
     otlp = FakeCollector()
     client = otlp.client()

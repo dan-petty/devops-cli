@@ -131,6 +131,32 @@ def test_deletion_without_status_history_line_fails(
     assert "tests/old.py" in output
 
 
+@pytest.mark.parametrize(
+    ("path_line", "code"),
+    [
+        ("Uses `tests/o*.py`.", 1),
+        ("Uses `tests/old.py` *(target)*.", 0),
+        ("Uses no path.\n\n```text\n`tests/old.py`\n```", 0),
+    ],
+    ids=["glob", "target-mark", "fenced-block"],
+)
+def test_the_body_alone_decides_which_span_is_broken(
+    path_line: str,
+    code: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify a glob that matches nothing after the deletion fails, and a marked span or a span of
+    a fenced block does not."""
+    repo, _ = _init_repo(
+        tmp_path, _adr_text(path_line=path_line), {"tests/old.py": "x = 1\n", "tests/a.txt": "a\n"}
+    )
+    _git(repo, "rm", "-q", "tests/old.py")
+
+    assert _run_check(repo, monkeypatch, capsys)[0] == code
+
+
 def test_path_absent_at_base_passes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -220,21 +246,86 @@ def test_importing_the_hook_module_loads_no_generator_or_cli() -> None:
     assert _loaded_after("import devops_cli.docs.adr_path_history") == []
 
 
+_HOOK_WATCHED = (
+    "devops_cli.docs.generator",
+    "devops_cli.main",
+    "devops_cli.docs.path_collector",
+    "devops_cli.config.settings",
+    "devops_cli.roadmap.adr",
+    "markdown_it",
+    "httpx2",
+)
+
+
+def _run_hook(repo: Path, tmp_path: Path) -> tuple[int, list[str], bool]:
+    """Run the hook as pre-commit runs it, as `__main__` in a fresh interpreter, and return its exit
+    code, the `_HOOK_WATCHED` modules that it loaded and whether it started `gh`."""
+    marker = tmp_path / "gh-started"
+    stub = tmp_path / "bin" / "gh"
+    stub.parent.mkdir(exist_ok=True)
+    stub.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n", encoding="utf-8")
+    stub.chmod(0o755)
+    script = (
+        "import runpy, sys\n"
+        f"sys.argv = ['adr_path_history', '--root', {str(repo)!r}]\n"
+        "code = 0\n"
+        "try:\n"
+        "    runpy.run_module('devops_cli.docs.adr_path_history', run_name='__main__')\n"
+        "except SystemExit as stop:\n"
+        "    code = stop.code\n"
+        f"print((code, sorted(name for name in {_HOOK_WATCHED!r} if name in sys.modules)))\n"
+    )
+    dropped = {"GH_TOKEN", "GITHUB_TOKEN", "GITHUB_BASE_REF", "OTEL_SDK_DISABLED"}
+    env = {name: value for name, value in os.environ.items() if name not in dropped}
+    env["PATH"] = f"{stub.parent}{os.pathsep}{env['PATH']}"
+    env["PYTHONPATH"] = str(REPO_ROOT / "src")
+    proc = subprocess.run(
+        [sys.executable, "-P", "-c", script],
+        cwd=REPO_ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=_CHILD_TIMEOUT_SECONDS,
+    )
+    code, loaded = ast.literal_eval(proc.stdout.strip().splitlines()[-1])
+    return code, loaded, marker.exists()
+
+
 @pytest.mark.live("python")
-def test_a_commit_that_deletes_no_path_loads_no_heavy_module(tmp_path: Path) -> None:
-    """Verify the hook ends before it loads the path collector or the ADR reader when the staged
-    change deletes no path."""
+def test_the_hook_reads_no_settings_and_starts_no_gh_when_no_path_is_deleted(
+    tmp_path: Path,
+) -> None:
+    """Verify a run of the hook for a staged edit loads no settings, no telemetry exporter client
+    and no Markdown parser, and starts no `gh` (#10392)."""
     repo, adr_path = _init_repo(tmp_path, _adr_text(), {"tests/old.py": "x = 1\n"})
     adr_path.write_text(adr_path.read_text(encoding="utf-8") + "A note.\n", encoding="utf-8")
     _git(repo, "add", "-A")
-    code = (
-        "from pathlib import Path\n"
-        "from devops_cli.docs.adr_path_history import adr_path_history_problems\n"
-        f"assert adr_path_history_problems(Path({str(repo)!r})) == []\n"
-    )
-    # The first `run_subprocess` call loads the settings, so the early exit does not watch them.
-    watched = tuple(name for name in _HEAVY_MODULES if name != "devops_cli.config.settings")
-    assert _loaded_after(code, watched) == []
+
+    assert _run_hook(repo, tmp_path) == (0, [], False)
+
+
+@pytest.mark.live("python")
+def test_a_deletion_that_breaks_no_record_loads_no_adr_reader(tmp_path: Path) -> None:
+    """Verify a run of the hook for a deletion that no record names loads no settings, no path
+    collector, no Markdown parser, no ADR reader and no `gh` (#10392)."""
+    repo, _ = _init_repo(tmp_path, _adr_text(), {"tests/old.py": "x = 1\n", "notes.txt": "n\n"})
+    _git(repo, "rm", "-q", "notes.txt")
+
+    assert _run_hook(repo, tmp_path) == (0, [], False)
+
+
+@pytest.mark.live("python")
+def test_a_broken_path_fails_the_hook_with_no_settings_and_no_gh(tmp_path: Path) -> None:
+    """Verify a run of the hook still fails a deletion that breaks an accepted record, and reads no
+    settings to do it (#10392)."""
+    repo, _ = _init_repo(tmp_path, _adr_text(), {"tests/old.py": "x = 1\n"})
+    _git(repo, "rm", "-q", "tests/old.py")
+
+    code, loaded, gh_started = _run_hook(repo, tmp_path)
+
+    assert (code, "devops_cli.roadmap.adr" in loaded, gh_started) == (1, True, False)
+    assert "devops_cli.config.settings" not in loaded
 
 
 def test_the_docs_package_still_gives_its_generator_names() -> None:
