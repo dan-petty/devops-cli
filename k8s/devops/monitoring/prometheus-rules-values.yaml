@@ -1480,9 +1480,9 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"}[4w])
-            / ignoring (sloth_window)
-            count_over_time(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"}[4w])
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[4w])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0", api_key_alias!="litellm-internal-health-check"}[4w])))
+            /
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[4w])))
           labels:
             sloth_id: llm-gateway-latency
             sloth_service: llm-gateway
@@ -1657,9 +1657,9 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"}[4w])
-            / ignoring (sloth_window)
-            count_over_time(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"}[4w])
+            (sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[4w])) or vector(0))
+            /
+            (sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[4w])))
           labels:
             sloth_id: llm-gateway-requests
             sloth_service: llm-gateway
@@ -1834,9 +1834,9 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"}[4w])
-            / ignoring (sloth_window)
-            count_over_time(slo:sli_error:ratio_rate5m{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"}[4w])
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[4w])))
+            /
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[4w])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2011,9 +2011,9 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"}[4w])
-            / ignoring (sloth_window)
-            count_over_time(slo:sli_error:ratio_rate5m{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"}[4w])
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[4w])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[4w]))) >= 3600) or vector(0))
+            /
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[4w])) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs

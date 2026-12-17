@@ -487,8 +487,8 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      1 - sum(increase(litellm_proxy_failed_requests_metric_total[{range}])) /
-      sum(increase(litellm_proxy_total_requests_metric_total[{range}]))
+      1 - sum(increase(litellm_proxy_failed_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[{range}])) /
+      sum(increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[{range}]))
     shape: scalar
     unit: ratio
     definition: SLO 3 (SRE Q4). The gateway requests that did not fail.
@@ -496,8 +496,8 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[{range}])) /
-      sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[{range}]))
+      sum(increase(litellm_request_total_latency_metric_bucket{le="60.0", api_key_alias!="litellm-internal-health-check"}[{range}])) /
+      sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf", api_key_alias!="litellm-internal-health-check"}[{range}]))
     shape: scalar
     unit: ratio
     definition: SLO 4 (SRE Q5). The gateway requests that ended within 60 s.

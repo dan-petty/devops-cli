@@ -113,3 +113,19 @@ tests:
             exp_annotations:
               summary: "llm-gateway requests SLO error budget burn rate is over expected."
               title: "(ticket) llm-gateway requests SLO error budget burn rate is too fast."
+
+  # A 5-minute window with no caller request divides 0 by 0. The period record must count events,
+  # so that one idle window cannot make it NaN for 28 days (#10470).
+  - name: An idle window leaves the error ratio of the period a number
+    interval: 1m
+    input_series:
+      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway"}'
+        values: '0+10x30 300x30 310+10x30'
+      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway", api_key_alias="litellm-internal-health-check"}'
+        values: '0+10x90'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate4w{sloth_id="llm-gateway-requests"}
+        eval_time: 90m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate4w{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests", sloth_window="4w"}'
+            value: 0

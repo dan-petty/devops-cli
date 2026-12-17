@@ -22,6 +22,13 @@ DEFAULT_SLO_SPECS_DIR: Final = Path("k8s/devops/monitoring/slos")
 DEFAULT_SLO_VALUES_FILE: Final = Path("k8s/devops/monitoring/prometheus-rules-values.yaml")
 DEVTOOLS_IMAGE_REF: Final = "ghcr.io/dan-petty/devtools"
 _YAML_WIDTH: Final = 100
+# Sloth records the error ratio of the period as the mean of the 5-minute ratios by default. A
+# window with no event gives 0/0, and one such NaN makes the record NaN for the whole period. A
+# window with little traffic also weighs as much as a busy one. With this option the record divides
+# the events of the period (#10470).
+_EVENT_PERIOD_PLUGIN: Final = (
+    '{"id":"sloth.dev/core/sli_rules/v1","priority":0,"config":{"disableOptimized":true}}'
+)
 
 
 class _ValuesDumper(yaml.SafeDumper):
@@ -52,12 +59,14 @@ def sloth_generate_command(
     *,
     binary: str = "sloth",
 ) -> list[str]:
-    """Build the `sloth generate --default-slo-period 28d` command for one spec."""
+    """Build the `sloth generate` command for one spec: the 28-day period, computed from events."""
     return [
         binary,
         "generate",
         "--default-slo-period",
         f"{SLO_WINDOW_DAYS}d",
+        "--slo-plugins",
+        _EVENT_PERIOD_PLUGIN,
         "-i",
         str(spec_path),
         "-o",
