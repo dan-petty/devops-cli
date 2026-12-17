@@ -625,25 +625,49 @@ def _secret_present(session: GitHubSession, path: str) -> bool:
     return _read_or_none(session, path) is not None
 
 
-def _release_environment_fault(session: GitHubSession, repo: str) -> str | None:
-    """Why the environment `release` of `repo` may hold no release key, or None when only the
-    branch main deploys to it."""
-    base = _environment_path(repo, _RELEASE_ENVIRONMENT["name"])
+def _release_environment_fault(
+    session: GitHubSession, repo: str, name: str, *, planned: bool
+) -> str | None:
+    """Why the environment `name` of `repo` may hold no release key, or None when only the
+    branch main deploys to it. `planned` says that row 5 of a plan creates an absent one."""
+    base = _environment_path(repo, name)
     live = _read_or_none(session, base)
     if live is None:
-        return "the environment release does not exist"
+        return None if planned else f"the environment {name} does not exist"
     if live.get("deployment_branch_policy") == _CUSTOM_BRANCH_POLICIES:
         policies = session.paginate(
             f"{base}/deployment-branch-policies", iterable_key="branch_policies"
         )
         if [(item.get("name"), item.get("type")) for item in policies] == _MAIN_BRANCH_POLICIES:
             return None
-    return "the environment release does not limit deployment to the branch main"
+    return f"the environment {name} does not limit deployment to the branch main"
+
+
+def _release_key_fault(
+    session: GitHubSession,
+    ctx: RowContext,
+    baseline: Baseline,
+    environments: Sequence[Mapping[str, Any]],
+) -> str | None:
+    """The fault of the first of `environments` that gets the release key and may not hold it."""
+    only = ctx.options.only
+    # A plan writes nothing, and row 5 of a confirm creates each environment of the baseline.
+    planned = (
+        bool(_environments(baseline)) and not ctx.options.confirm and (only is None or 5 in only)
+    )
+    for environment in environments:
+        if _RELEASE_KEY_SECRET in (environment.get("secrets") or []):
+            fault = _release_environment_fault(
+                session, ctx.repo, environment["name"], planned=planned
+            )
+            if fault is not None:
+                return fault
+    return None
 
 
 def _unready_release_environment(repo: str, fault: str) -> Row:
-    """Row 6 of a release flow whose environment `release` is absent or open: the OpenTofu root
-    creates and protects it."""
+    """Row 6 of a release flow whose environment for the key is absent or open: the OpenTofu
+    root creates and protects `release`."""
     step = AgentStep(
         text=(
             f"Add `release.client_id` to the entry of {repo} in the OpenTofu root that holds its "
@@ -678,12 +702,11 @@ def release_secret_row(
     skipped = _no_release_flow(6, "Release secret", ctx, baseline)
     if skipped is not None:
         return skipped
-    environments = _environments(baseline)
-    if not environments:
-        fault = _release_environment_fault(session, ctx.repo)
-        if fault is not None:
-            return _unready_release_environment(ctx.repo, fault)
-        environments = [_RELEASE_ENVIRONMENT]
+    environments = _environments(baseline) or [_RELEASE_ENVIRONMENT]
+    # Each environment that gets the key passes before the first write (#10384).
+    fault = _release_key_fault(session, ctx, baseline, environments)
+    if fault is not None:
+        return _unready_release_environment(ctx.repo, fault)
     changes: list[str] = []
     steps: list[PersonStep] = []
     for environment in environments:
