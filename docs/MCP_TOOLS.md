@@ -102,7 +102,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`pr_edit`](#pr_edit) | `false` | Edit pull request base branch, title, body, or milestone. |
 | [`pr_list`](#pr_list) | `true` | List pull requests with base targeting and review status. |
 | [`pr_monitor`](#pr_monitor) | `true` | Wait until the checks of a PR settle, then name every blocker of its merge.  While a check runs or a Copilot review is active, it waits. Then it reports the blockers of the merge-readiness verdict and of its review gate (requested changes, Copilot's review, an approval of the head with --require-reviews). A merged or closed PR stops the wait at once. Exit 0: ready, or merged; 1: a check failed or could not be read; 2: another blocker, or closed without a merge; 3: the timeout passed first. |
-| [`pr_ready`](#pr_ready) | `false` | Mark a draft pull request as ready for review once draft readiness allows it.  It exits 1 for a refusal and 8 while a check runs. `gh pr checks` reads the checks. A head commit with no check waits for one, unless the rules of the base branch require no check. Then the command says so and marks the pull request ready. For an implement pull request, it names each unticked task group. Every other blocker of the merge-readiness verdict prints as a warning. Extra `gh pr ready` arguments (such as `--undo`) pass through to `gh pr ready`; `--undo` converts a pull request back to draft without running readiness checks. It sets the Status of the roadmap item the pull request closes to In Review. |
+| [`pr_ready`](#pr_ready) | `false` | Mark a draft pull request as ready for review once draft readiness allows it.  It marks the pull request ready only when the merge-readiness verdict of `devops pr check-readiness` names no blocker, the draft state apart. It exits 1 and names each blocker, or exits 8 while a check runs or GitHub computes the mergeability. GitHub's `blocked` state prints as a warning, since a required review comes after ready. `gh pr checks` reads the checks. A head commit with no check waits for one, unless the rules of the base branch require no check. Then the command says so and marks the pull request ready. For an implement pull request, it names each unticked task group. Extra `gh pr ready` arguments (such as `--undo`) pass through to `gh pr ready`; `--undo` converts a pull request back to draft without running readiness checks. It sets the Status of the roadmap item the pull request closes to In Review. |
 | [`pr_threads_list`](#pr_threads_list) | `true` | List PR review discussion threads, file locations, and comments. |
 | [`pr_threads_reply`](#pr_threads_reply) | `false` | Post an in-thread reply to a PR review discussion thread. |
 | [`pr_threads_resolve`](#pr_threads_resolve) | `false` | Programmatically mark one or more PR review discussion threads as resolved. |
@@ -1744,13 +1744,16 @@ closed without a merge; 3: the timeout passed first.
 
 Mark a draft pull request as ready for review once draft readiness allows it.
 
-It exits 1 for a refusal and 8 while a check runs. `gh pr checks` reads the checks. A head
-commit with no check waits for one, unless the rules of the base branch require no check.
-Then the command says so and marks the pull request ready. For an implement pull request, it
-names each unticked task group. Every other blocker of the merge-readiness verdict prints as
-a warning. Extra `gh pr ready` arguments (such as `--undo`) pass through to `gh pr ready`;
-`--undo` converts a pull request back to draft without running readiness checks. It sets the
-Status of the roadmap item the pull request closes to In Review.
+It marks the pull request ready only when the merge-readiness verdict of `devops pr
+check-readiness` names no blocker, the draft state apart. It exits 1 and names each blocker,
+or exits 8 while a check runs or GitHub computes the mergeability. GitHub's `blocked` state
+prints as a warning, since a required review comes after ready. `gh pr checks` reads the
+checks. A head commit with no check waits for one, unless the rules of the base branch
+require no check. Then the command says so and marks the pull request ready. For an implement
+pull request, it names each unticked task group. Extra `gh pr ready` arguments (such as
+`--undo`) pass through to `gh pr ready`; `--undo` converts a pull request back to draft
+without running readiness checks. It sets the Status of the roadmap item the pull request
+closes to In Review.
 
 **Annotations:** `readOnlyHint: false`
 

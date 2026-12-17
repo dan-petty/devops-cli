@@ -529,6 +529,9 @@ _SCENARIOS = {
     "checks-not-started": lambda g: _no_checks(g, True),
     "rules-unread": lambda g: _no_checks(g, None),
     "pre-merge-step": _pre_merge,
+    "conflict": lambda g: _set_draft_pull(g, mergeable=False, mergeable_state="dirty"),
+    "mergeability-unknown": lambda g: _set_draft_pull(g, mergeable=None, mergeable_state="unknown"),
+    "blocked": lambda g: _set_draft_pull(g, mergeable_state="blocked"),
 }
 
 
@@ -539,7 +542,11 @@ _SCENARIOS = {
         ("running-check", 8, False),
         ("failing-check", 1, False),
         ("checks-unread", 1, False),
-        ("unresolved-thread", 0, True),
+        ("unresolved-thread", 1, False),
+        ("pre-merge-step", 1, False),
+        ("conflict", 1, False),
+        ("mergeability-unknown", 8, False),
+        ("blocked", 0, True),
         ("no-ci", 0, True),
         ("checks-not-started", 8, False),
         ("rules-unread", 8, False),
@@ -548,10 +555,11 @@ _SCENARIOS = {
 def test_pr_ready_exits_on_the_checks_of_the_verdict(
     cli: Callable[..., Any], draft: _GitHub, scenario: str, code: int, marked: bool
 ) -> None:
-    """`pr ready` blocks only on the checks: 1 when one failed or could not be read, 8 while one
-    runs. A draft is what it marks ready, and an open thread is a warning. A head commit with no
-    check waits for one while the rules of the base branch require a check or cannot be read,
-    and is ready when they require none (#3767, #7508)."""
+    """`pr ready` marks a draft only with no merge blocker (#10395): 1 for a blocker, 8 while a
+    check runs or GitHub still computes the mergeability. GitHub's `blocked` state is a warning,
+    since the review that a ruleset requires comes after ready. A head commit with no check waits
+    for one while the rules of the base branch require a check or cannot be read, and is ready
+    when they require none (#3767, #7508)."""
     setup = _SCENARIOS[scenario]
     if setup is not None:
         setup(draft)
@@ -559,18 +567,23 @@ def test_pr_ready_exits_on_the_checks_of_the_verdict(
     assert (exit_code, _readied(draft)) == (code, marked), output
 
 
-def test_pr_ready_warns_of_a_step_before_the_merge_and_marks_the_draft(
+def test_pr_ready_names_every_merge_blocker_and_keeps_the_draft(
     cli: Callable[..., Any], draft: _GitHub
 ) -> None:
-    """A step before the merge is no check, so `pr ready` warns of it and marks the draft ready:
-    the pull request stays ready and unmerged with the step named (#8585)."""
+    """A pull request that closes 2 issues and archives the change of one stays a draft, and
+    each blocker prints, so one run shows all the work (#10395)."""
+    references = {"totalCount": 2, "nodes": [_ISSUE_704, {**_ISSUE_704, "number": 705}]}
+    closing = {"data": {"repository": {"pullRequest": {"closingIssuesReferences": references}}}}
+    draft.answer("closingIssuesReferences", ProcessAnswer(stdout=json.dumps(closing)))
+    _set_draft_pull(draft, body=f"{_BODY}\nCloses #705")
     _pre_merge(draft)
 
     exit_code, output = _ready(cli)
 
-    assert (exit_code, _readied(draft)) == (0, True), output
-    assert "Still blocks the merge:" in output
+    assert (exit_code, _readied(draft)) == (1, False), output
+    assert "for #705" in output
     assert "Run the live move" in output
+    assert output.count("Cannot mark PR #335 as ready for review:") == 2, output
 
 
 def test_pr_ready_says_that_a_repository_with_no_ci_has_nothing_to_wait_for(
@@ -632,6 +645,27 @@ def _set_draft_pull(draft: _GitHub, **overrides: Any) -> None:
     )
 
 
+def _ground_in_item_7(draft: _GitHub) -> None:
+    """The draft on branch `fix/7-x` closes Item #7 and names its change, so the item rules
+    pass."""
+    body = (
+        "Check the readiness of the pull request against the form of its body.\n\n"
+        "Closes #7\nChange: `openspec/changes/archive/2026-10-23-7-x/`"
+    )
+    references = {"totalCount": 1, "nodes": [{**_ISSUE_704, "number": 7}]}
+    closing = {"data": {"repository": {"pullRequest": {"closingIssuesReferences": references}}}}
+    draft.answer("closingIssuesReferences", ProcessAnswer(stdout=json.dumps(closing)))
+    _set_draft_pull(
+        draft,
+        body=body,
+        head={
+            "ref": "fix/7-x",
+            "sha": _HEAD,
+            "repo": {"full_name": _REPO, "default_branch": "main"},
+        },
+    )
+
+
 def test_pr_ready_refuses_implement_pull_request_with_unticked_task_group(
     cli: Callable[..., Any], draft: _GitHub, roadmap_store: InMemoryRoadmapStore
 ) -> None:
@@ -673,14 +707,7 @@ def test_pr_ready_marks_complete_implement_pull_request(
         body=with_record("", encode_job_record({}, {ImplementRecordKey.PR: "335"})),
         fields={ItemField.PRIORITY: "P2-Medium"},
     )
-    _set_draft_pull(
-        draft,
-        head={
-            "ref": "fix/7-x",
-            "sha": _HEAD,
-            "repo": {"full_name": _REPO, "default_branch": "main"},
-        },
-    )
+    _ground_in_item_7(draft)
     archived_tasks_path = "openspec/changes/archive/2026-10-23-7-x/tasks.md"
     draft.files({"filename": archived_tasks_path, "status": "added"})
     route_file(draft.api, _REPO, archived_tasks_path, _HEAD, _TASKS_TICKED)
@@ -702,32 +729,7 @@ def test_pr_ready_and_check_readiness_complete_compare_above_300_files(
         body=with_record("", encode_job_record({}, {ImplementRecordKey.PR: "335"})),
         fields={ItemField.PRIORITY: "P2-Medium"},
     )
-    body = (
-        "Check the readiness of the pull request against the form of its body.\n\n"
-        "Closes #7\nChange: `openspec/changes/archive/2026-10-23-7-x/`"
-    )
-    closing = {
-        "data": {
-            "repository": {
-                "pullRequest": {
-                    "closingIssuesReferences": {
-                        "totalCount": 1,
-                        "nodes": [{**_ISSUE_704, "number": 7}],
-                    }
-                }
-            }
-        }
-    }
-    draft.answer("closingIssuesReferences", ProcessAnswer(stdout=json.dumps(closing)))
-    _set_draft_pull(
-        draft,
-        body=body,
-        head={
-            "ref": "fix/7-x",
-            "sha": _HEAD,
-            "repo": {"full_name": _REPO, "default_branch": "main"},
-        },
-    )
+    _ground_in_item_7(draft)
     archived_tasks_path = "openspec/changes/archive/2026-10-23-7-x/tasks.md"
     draft.files(*[{"filename": f"src/m{n}.py", "status": "modified"} for n in range(300)])
     route_file(draft.api, _REPO, archived_tasks_path, _HEAD, _TASKS_TICKED)
@@ -975,11 +977,8 @@ def test_three_failed_reads_in_a_row_end_the_monitor_with_the_last_error(
     assert "502" in output, output
 
 
-def test_a_missing_priority_label_warns_and_pr_ready_still_marks_it(
-    cli: Callable[..., Any], draft: _GitHub
-) -> None:
-    """The item rules block the merge, not the review: agents set no priority label, and intake
-    labels the issue later."""
+def test_a_missing_priority_label_stops_pr_ready(cli: Callable[..., Any], draft: _GitHub) -> None:
+    """The item rules block the merge, so they hold the draft too (#10395)."""
     references = {"totalCount": 1, "nodes": [{**_ISSUE_704, "labels": {"nodes": []}}]}
     closing = {"data": {"repository": {"pullRequest": {"closingIssuesReferences": references}}}}
     draft.answer("closingIssuesReferences", ProcessAnswer(stdout=json.dumps(closing)))
@@ -987,9 +986,9 @@ def test_a_missing_priority_label_warns_and_pr_ready_still_marks_it(
     assert (
         exit_code,
         _readied(draft),
-        "Still blocks the merge: PR #335 is not grounded" in output,
+        "Cannot mark PR #335 as ready for review: PR #335 is not grounded" in output,
         "holds no priority label" in output,
-    ) == (0, True, True, True), output
+    ) == (1, False, True, True), output
 
 
 def test_pr_ready_stops_when_the_pull_request_cannot_be_read(
