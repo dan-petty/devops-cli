@@ -783,4 +783,4 @@ of the baseline, and it SHALL write a warning line that says so.
 #### Scenario: The plan has no Code Quality
 - **WHEN** the baseline ruleset holds a `code_quality` rule, the live ruleset equals the rest of
   the baseline and GitHub answers 404 for the Code Quality setup
-- **THEN** row 10 is `present`, and it warns that it leaves out `code_quality`
+- **THEN** row 10 is `present`, and it warns that the baseline adds no `code_quality`

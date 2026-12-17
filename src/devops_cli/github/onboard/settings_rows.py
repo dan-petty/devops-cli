@@ -1081,7 +1081,7 @@ def _available_rulesets(
     if not holds or _read_or_none(session, f"/repos/{ctx.repo}/code-quality/setup") is not None:
         return rulesets, []
     warnings = [
-        f"ruleset {ruleset.get('name')}: leaves out {_CODE_QUALITY_RULE}: {_NO_CODE_QUALITY_REASON}"
+        f"ruleset {ruleset.get('name')}: the baseline adds no {_CODE_QUALITY_RULE}: {_NO_CODE_QUALITY_REASON}"
         for ruleset in holds
     ]
     without = [
