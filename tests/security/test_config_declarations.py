@@ -355,6 +355,7 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_CLOUDFLARE_ACCESS_ALLOW_POLICY_NAME",  # #5131
         "DEVOPS_CLI_CLOUDFLARE_ACCESS_BYPASS_POLICY_NAME",  # #5131
         "OTEL_METRIC_EXPORT_INTERVAL",  # #5916, OpenTelemetry's own variable, listed with no option
+        "OTEL_SDK_DISABLED",  # #10392, OpenTelemetry's own variable, listed with no option
         "DEVOPS_CLI_RENOVATE_GITHUB_APP_ID",  # #4897
         "DEVOPS_CLI_RENOVATE_GITHUB_APP_INSTALLATION_ID",  # #4897
         "DEVOPS_CLI_RENOVATE_GITHUB_APP_PRIVATE_KEY",  # #4897
