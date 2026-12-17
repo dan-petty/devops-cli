@@ -144,6 +144,7 @@ class ServiceSpec(BaseModel):
     # Show the mean of the histogram of `latency` in place of its quantiles, for a histogram whose
     # series leave out their empty buckets: a sum of such buckets gives a false quantile (#10457).
     latency_mean: bool = False
+    latency_holds_failed: bool = False
     # The unit of the buckets of `latency`. The panel shows seconds (#10397).
     latency_unit: LatencyUnit = "s"
     slo_target: Decimal = Field(default=Decimal("0.999"), gt=0, lt=1)
