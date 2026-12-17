@@ -17,10 +17,12 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any
 
+import psutil  # noqa: TID251
 import pytest
 
 from devops_cli.config.constants import CONST_CHILD_TMPDIR_PREFIX, CONST_K8S_KUSTOMIZE_OFFLINE_ENV
@@ -748,6 +750,60 @@ def test_the_private_tmpdir_of_a_child_that_times_out_is_gone_after_the_call(
         [folder.parent for folder in seen],
         _private_folders(tmp_path),
     ) == (5.0, [tmp_path], [])
+
+
+class _Holder:
+    """A process of a fake process table, with the `TMPDIR` that it started with."""
+
+    def __init__(self, tmpdir: str) -> None:
+        self.tmpdir, self.signals = tmpdir, []
+
+    def environ(self) -> dict[str, str]:
+        return {"TMPDIR": self.tmpdir}
+
+    def send_signal(self, sig: int) -> None:
+        self.signals.append(sig)
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_a_private_tmpdir_that_a_leftover_process_fills_is_removed_after_that_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: bool
+) -> None:
+    """A child can end and leave a process that still writes to its `TMPDIR`, as `kustomize` can
+    leave a `git`. The call stops that process and no other one before it removes the folder,
+    and it gives the exit code of the child. With no such process, the error of a removal stays
+    (#10439)."""
+    holders: list[_Holder] = []
+    left: list[tempfile.TemporaryDirectory[str]] = []
+    other = _Holder(str(tmp_path))
+    real_cleanup = tempfile.TemporaryDirectory.cleanup
+
+    def answer(args: Any, *, env: dict[str, str], **_call: Any) -> subprocess.CompletedProcess[str]:
+        holders.extend([_Holder(env["TMPDIR"])] if held else [])
+        return subprocess.CompletedProcess(args, 3, "", "broken")
+
+    def cleanup(folder: tempfile.TemporaryDirectory[str]) -> None:
+        assert all(holder.signals for holder in holders), "removed while a process writes"
+        if not held:
+            left.append(folder)
+            raise OSError(errno.ENOTEMPTY, "Directory not empty", folder.name)
+        real_cleanup(folder)
+
+    monkeypatch.setattr(subprocess, "Popen", popen_answering(answer))
+    monkeypatch.setattr(tempfile.TemporaryDirectory, "cleanup", cleanup)
+    monkeypatch.setattr(
+        psutil, "process_iter", lambda: [other, *(h for h in holders if not h.signals)]
+    )
+
+    if held:
+        done = run_subprocess(["kubectl", "kustomize", "app"], private_tmpdir=True, check=False)
+        assert (done.returncode, done.stderr, _private_folders(tmp_path)) == (3, "broken", [])
+        assert [holder.signals for holder in holders] == [[signal.SIGKILL]]
+    else:
+        with pytest.raises(OSError, match="Directory not empty"):
+            run_subprocess(["kubectl", "kustomize", "app"], private_tmpdir=True, check=False)
+        real_cleanup(left[-1])
+    assert other.signals == []
 
 
 def test_a_dry_run_with_a_private_tmpdir_makes_no_folder(tmp_path: Path) -> None:
