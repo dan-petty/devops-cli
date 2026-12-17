@@ -1530,7 +1530,7 @@ _RENDERED_WORKFLOWS = {
 }
 
 
-def _serve_workflow_checks(harness: OnboardHarness) -> None:
+def _serve_workflow_checks(harness: OnboardHarness) -> dict[str, Any]:
     """A template that renders `_RENDERED_WORKFLOWS` and requires their checks and `K8s`, which
     no rendered workflow reports."""
     ruleset = copy.deepcopy(RULESET)
@@ -1538,6 +1538,16 @@ def _serve_workflow_checks(harness: OnboardHarness) -> None:
         {"context": name, "integration_id": _ACTIONS} for name in ("K8s", "Lint", CHECK_NAME)
     ]
     serve_template(harness.processes, extra={"rulesets": [ruleset]}, more=_RENDERED_WORKFLOWS)
+    return ruleset
+
+
+def _still_required(check: str, workflow: str) -> str:
+    """The warning line of a check that stays required and whose rendered workflow a commit of
+    `_remove_on_main` removed."""
+    return (
+        f"ruleset main: requires {check}, which no rendered workflow reports: commit cgone removed "
+        f"{workflow}; if no other workflow reports it, correct github/repository.yaml or the ruleset"
+    )
 
 
 def test_row_10_leaves_out_a_baseline_check_of_a_removed_workflow(
@@ -1581,7 +1591,7 @@ def test_row_10_keeps_a_check_of_a_removed_workflow_that_another_source_requires
     onboard_github: OnboardHarness, config: Any
 ) -> None:
     """The live ruleset requires CHECK_NAME and the repository file requires `Lint`: the baseline
-    is the only source that leaves them out."""
+    is the only source that leaves them out, and a line names each check that stays."""
     _onboarded(onboard_github, config)
     _serve_workflow_checks(onboard_github)
     _remove_on_main(onboard_github, _TITLE_WORKFLOW, _LINT_WORKFLOW)
@@ -1590,9 +1600,52 @@ def test_row_10_keeps_a_check_of_a_removed_workflow_that_another_source_requires
     report = _run(onboard_github, confirm=True, only=frozenset({10}))
 
     assert _required_checks(onboard_github) == ["K8s", "Lint", CHECK_NAME], render_report(report)
-    assert not any("leaves out" in line for line in _row(report, 10).warnings), render_report(
-        report
+    assert _row(report, 10).warnings == (
+        _still_required("Lint", _LINT_WORKFLOW),
+        _still_required(CHECK_NAME, _TITLE_WORKFLOW),
+    ), render_report(report)
+
+
+def test_row_10_names_a_removed_check_that_the_rendered_settings_file_requires(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The `github/repository.yaml` of an onboarded repository is the render, which requires each
+    baseline check, so the check stays required and a line names it (#10416)."""
+    _onboarded(onboard_github, config)
+    ruleset = _serve_workflow_checks(onboard_github)
+    state = onboard_github.state
+    state.rulesets = []
+    _remove_on_main(onboard_github, _TITLE_WORKFLOW, _LINT_WORKFLOW)
+    state.commits[state.refs["main"]][_SETTINGS_FILE] = yaml.safe_dump(
+        baseline_settings(release_flow=True, extra={"rulesets": [ruleset]})
     )
+
+    report = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    assert _required_checks(onboard_github) == ["K8s", "Lint", CHECK_NAME], render_report(report)
+    assert _row(report, 10).warnings == (
+        _still_required("Lint", _LINT_WORKFLOW),
+        _still_required(CHECK_NAME, _TITLE_WORKFLOW),
+    ), render_report(report)
+
+
+def test_row_10_names_no_removed_check_that_a_check_run_reports(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A successful check run of the template pull request shows that another workflow reports
+    CHECK_NAME."""
+    _onboarded(onboard_github, config)
+    _serve_workflow_checks(onboard_github)
+    _remove_on_main(onboard_github, _TITLE_WORKFLOW)
+    _template_pull(onboard_github, state="open")
+    onboard_github.state.check_runs = [
+        {"name": CHECK_NAME, "status": "completed", "conclusion": "success"}
+    ]
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9, 10}))
+
+    assert CHECK_NAME in _required_checks(onboard_github), render_report(report)
+    assert not any(CHECK_NAME in line for line in _row(report, 10).warnings), render_report(report)
 
 
 def test_a_stricter_live_ruleset_keeps_its_rule_and_names_it(

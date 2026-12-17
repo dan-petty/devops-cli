@@ -945,6 +945,22 @@ def _unreported_checks(
     return reasons
 
 
+def _unreported_lines(
+    unreported: Mapping[str, str], required: set[str], successful: tuple[str, ...]
+) -> list[str]:
+    """The warning line of each check of `unreported`: the desired ruleset leaves it out, or
+    another source keeps it `required`, such as a `github/repository.yaml` that is the render. A
+    check that a check run of `successful` reported gets no line."""
+    return [
+        f"requires {check}, which no rendered workflow reports: {reason}; if no other workflow "
+        "reports it, correct github/repository.yaml or the ruleset"
+        if check in required
+        else f"leaves out {check}: {reason}"
+        for check, reason in unreported.items()
+        if check not in successful
+    ]
+
+
 def _rule_index(ruleset: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
     """Rules of `ruleset` keyed by their `type`."""
     if not ruleset:
@@ -1101,7 +1117,7 @@ def ruleset_row(
     """Row 10: each ruleset of the baseline, with the required checks of D3 and of the
     `github/repository.yaml` that the repository holds on its default branch (#7423). The baseline
     adds no check of a workflow that a commit removed from that branch, and a warning line names
-    each such check that no other source requires (#10416). The write body keeps each live rule,
+    each such check, also one that another source still requires (#10416). The write body keeps each live rule,
     each live required check and each live value that is stricter than the baseline value, and it
     names each kept setting in a warning line (#7326). A live required check that only a skipped
     check run gave, or that is the leg of a job that ended `success`, leaves the set, and the
@@ -1136,9 +1152,8 @@ def ruleset_row(
         required = {str(entry.get("context")) for entry in _check_entries(desired)}
         warnings.extend(f"ruleset {ruleset.get('name')}: {line}" for line in kept)
         warnings.extend(
-            f"ruleset {ruleset.get('name')}: leaves out {check}: {reason}"
-            for check, reason in unreported.items()
-            if check not in required
+            f"ruleset {ruleset.get('name')}: {line}"
+            for line in _unreported_lines(unreported, required, ctx.successful_checks)
         )
         diff: dict[str, Any] | None = None
         if match is None or live is None:

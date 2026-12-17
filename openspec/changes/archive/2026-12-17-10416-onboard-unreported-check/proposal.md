@@ -4,7 +4,8 @@
 `devops repos onboard dan-petty/devops-cli --confirm` would add the required check `PR title / Semantic PR title` to the ruleset of `main` (#10416). No workflow of the repository reports it since commit 2156609 removed `.github/workflows/pr-title.yml`, so each pull request would stay blocked. Two sources require it: the render of the template at the ref of `.copier-answers.yml`, and `github/repository.yaml` of this repository.
 
 ## What Changes
-- Row 10 does not add a check of the baseline ruleset when a commit removed each rendered workflow that reports it, and a warning line names the check.
+- Row 10 does not add a check of the baseline ruleset when a commit removed each rendered workflow that reports it. A warning line names the check, also when another source still requires it.
+- The `--dry-run` read list names the two new reads of row 10.
 - `github/repository.yaml` requires `Semantic PR title`, the check of `.github/workflows/pr-checks.yml`.
 
 ## Capabilities

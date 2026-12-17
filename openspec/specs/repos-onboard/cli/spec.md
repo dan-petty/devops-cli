@@ -555,7 +555,7 @@ Row 10 SHALL compare each live parameter of the required checks rule with the ba
 - **THEN** the merged ruleset body sets `strict_required_status_checks_policy` to `false`, and the row sends one ruleset write.
 
 ### Requirement: Row 10 names each live setting that it keeps
-Row 10 SHALL write one warning line that names the rule and the parameter of each live rule and each live parameter that it keeps because the baseline does not hold it or holds a weaker value. It SHALL write no warning line for a required check, because its change line names each required check; a kept live parameter of the required checks rule gets a warning line as any other kept parameter. It SHALL exit 0.
+Row 10 SHALL write one warning line that names the rule and the parameter of each live rule and each live parameter that it keeps because the baseline does not hold it or holds a weaker value. It SHALL write no warning line for a required check that it keeps, because its change line names each required check; the line of a removed workflow is the one exception; a kept live parameter of the required checks rule gets a warning line as any other kept parameter. It SHALL exit 0.
 
 #### Scenario: Warning names the coverage rule
 - **WHEN** the live `main` ruleset holds the `code_coverage` rule with `minimum_coverage` set to 90 and the baseline holds no `code_coverage` rule
@@ -566,7 +566,7 @@ Row 10 SHALL write one warning line that names the rule and the parameter of eac
 - **THEN** the merged ruleset body holds the live parameter, and the output holds one warning line that names the rule and the parameter.
 
 #### Scenario: Equal rulesets give no warning
-- **WHEN** the live `main` ruleset equals the baseline ruleset
+- **WHEN** the live `main` ruleset equals the baseline ruleset, and no commit removed the workflow of a baseline check
 - **THEN** the output holds no warning line, the row is `present`, and the run sends no ruleset write.
 
 #### Scenario: The required checks rule takes no warning
@@ -736,11 +736,11 @@ When the `copier` render fails, the baseline reason SHALL hold each output line 
 - **THEN** the baseline error message holds the last line, and `uv run pytest tests/github/onboard/test_onboard_baseline.py -q` passes
 
 ### Requirement: Row 10 leaves out a baseline check of a removed workflow
-Row 10 SHALL NOT add a required check of the baseline ruleset when a commit removed from the default branch each rendered workflow that reports it, and SHALL write one warning line that names that check, the commit and the file. Each requirement that adds a check of the baseline has this exception. A check that the live ruleset, the `github/repository.yaml` of the default branch or a check run requires SHALL stay required.
+Row 10 SHALL NOT add a required check of the baseline ruleset when a commit removed from the default branch each rendered workflow that reports it. Each requirement that adds a baseline check has this exception. A check that another source requires SHALL stay required. One warning line SHALL name each such check, the commit and the file: `leaves out` for a check that the row does not require, else `requires`. A check that a check run reported SHALL get no line.
 
 #### Scenario: A removed title workflow
 - **WHEN** a commit removed `.github/workflows/pr-title.yml`, whose job `PR title` calls a reusable workflow, the baseline requires `PR title / Semantic PR title` and `K8s`, no other source requires a check, and `--confirm` runs
-- **THEN** the ruleset requires `K8s` and not `PR title / Semantic PR title`, and one warning line names that check, the commit and the file
+- **THEN** the ruleset requires `K8s` and not `PR title / Semantic PR title`, and one warning line says that the row leaves out that check, with the commit and the file
 
 #### Scenario: A removed workflow with a job that has no name
 - **WHEN** a commit removed a rendered workflow whose job `Lint` has no name, and the baseline requires `Lint`
@@ -752,4 +752,16 @@ Row 10 SHALL NOT add a required check of the baseline ruleset when a commit remo
 
 #### Scenario: Another source requires the check
 - **WHEN** a commit removed the workflows of two baseline checks, the live ruleset requires one and the `github/repository.yaml` of the default branch requires the other
-- **THEN** the ruleset requires both, and no warning line names a check that the row leaves out
+- **THEN** the ruleset requires both, and one warning line for each says that the row requires a check that no rendered workflow reports
+
+#### Scenario: The settings file is the render
+- **WHEN** a commit removed the workflow of a baseline check, and the `github/repository.yaml` of the default branch is the render, which requires that check
+- **THEN** the ruleset requires the check, and one warning line names it, the commit and the file
+
+#### Scenario: A check run reports the check
+- **WHEN** a commit removed the workflow of a baseline check, and a check run of the open template pull request of that name ended `success`
+- **THEN** the ruleset requires the check, and no warning line names it
+
+#### Scenario: A dry run of the ruleset row
+- **WHEN** `--dry-run --only 10` runs
+- **THEN** the reads list the contents of each rendered workflow that reports a baseline check, and the commit history of each missing one

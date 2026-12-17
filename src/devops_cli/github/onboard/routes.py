@@ -381,6 +381,14 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (9, "gh pr checks <pull> --json name,state,bucket,workflow,link"),
     (10, "GET /repos/{repo}/contents/github/repository.yaml?ref=<default branch>"),
     (10, "GET /repos/{repo}/rulesets/{ruleset}"),
+    (
+        10,
+        "GET /repos/{repo}/contents/<each workflow that reports a baseline check>?ref=<default branch>",
+    ),
+    (
+        10,
+        "GET /repos/{repo}/commits?sha=<default branch>&path=<each missing one of them>&per_page=1",
+    ),
     (11, "GET /repos/{template}"),
     (11, "GET /repos/{repo}/pulls/{pull}"),
     (12, "GET /app/hook/config (JWT of the Service App)"),
