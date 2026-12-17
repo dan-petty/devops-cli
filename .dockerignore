@@ -3,6 +3,8 @@
 !pyproject.toml
 !uv.lock
 !.gitleaks.toml
+!k8s/devops/monitoring/slos
+!k8s/devops/monitoring/slos/**
 !README.md
 !src
 !src/**

@@ -16,6 +16,7 @@ on:
       - .dockerignore
       - .trivyignore.yaml
       - .gitleaks.toml
+      - k8s/devops/monitoring/slos/**
       - python/copier.txt
       - .github/actions/image-scan/**
       - .github/actions/image-smoke/**
