@@ -18,11 +18,11 @@ Schedule daily `pages-health` and weekly `docs-audit` Argo Workflows per Service
 - **THEN** the lint exits 0, and `rg` prints the `--confirm` line of the args of the template `run-step`
 
 ### Requirement: Daily pages-health and weekly docs-audit CronWorkflows
-`k8s/devops/cronworkflow-roadmap-pages-health.yaml` and `k8s/devops/cronworkflow-roadmap-docs-audit.yaml` SHALL schedule `roadmap-docs` daily (`pages-health`) and weekly (`docs-audit`), while `k8s/devops/configmap.yaml` and `k8s/devops/configmap-sandbox.yaml` set `roadmap.pages_health.mode` to `on` and keep `roadmap.docs_audit.mode` in `plan`.
+`k8s/devops/cronworkflow-roadmap-pages-health.yaml` and `k8s/devops/cronworkflow-roadmap-docs-audit.yaml` SHALL schedule `roadmap-docs` daily (`pages-health`) and weekly (`docs-audit`), while `k8s/devops/configmap.yaml` and `k8s/devops/configmap-sandbox.yaml` set `roadmap.pages_health.mode` and `roadmap.docs_audit.mode` to `on`.
 
 #### Scenario: Manifests and ConfigMap mode defaults validate
 - **WHEN** `kubeconform`, `kube-linter`, and stack manifest tests run
-- **THEN** all exit 0, `roadmap.pages_health.mode` equals `on`, and `roadmap.docs_audit.mode` equals `plan`
+- **THEN** all exit 0, `roadmap.pages_health.mode` equals `on`, and `roadmap.docs_audit.mode` equals `on`
 
 ### Requirement: Docs push webhook launches one DOCS_AUDIT runner Job
 Default-branch `push` deliveries whose changed paths match `docs_audit.DOCS_AUDIT_GLOBS` SHALL launch one `devops-cli-runner` Job (`ServiceRow.DOCS_AUDIT`) whose step args end with `--confirm`, unless a Job of that repository already exists; source-only or non-default-branch pushes SHALL launch zero Jobs. The row mode decides whether the Job writes, so mode `plan` writes nothing with `--confirm`.
