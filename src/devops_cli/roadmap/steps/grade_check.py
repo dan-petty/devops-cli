@@ -519,7 +519,7 @@ def _sample_items_for_class(
         f"sum by (item) (count_over_time({RESULT_LINES} "
         f"| regexp `{ITEM_FIELDS}` "
         f'| roadmap_job="{job}" | repo="{repo}" | infra="false" | failure_class="{failure_class}" '
-        f"[{GradeWindow.D7.value}]))"
+        f"| keep item [{GradeWindow.D7.value}]))"
     )
     result = query_loki_metrics([expr], loki_url, at=_utc_stamp(end))[0]
     counts: dict[int, int] = {}
@@ -538,12 +538,20 @@ def _efficiency_per_success(
 
     tok_expr = _query_expr(GradeQueryKind.TOKENS_SUM, duration, repo_ref)
     sec_expr = _query_expr(GradeQueryKind.SECONDS_SUM, duration, repo_ref)
-    cnt_expr = _query_expr(GradeQueryKind.COUNTS, duration, repo_ref)
     stamp = _utc_stamp(end)
-    tok_res, sec_res, cnt_res = (
+    tok_res, sec_res = (
         query_loki_metrics([tok_expr], loki_url, at=stamp)[0],
         query_loki_metrics([sec_expr], loki_url, at=stamp)[0],
-        query_loki_metrics([cnt_expr], loki_url, at=stamp)[0],
+    )
+    # The counts keep the label `version`, so their series grow with each release (#10435).
+    cnt_res = _query_count_split(
+        GradeQueryKind.COUNTS,
+        int(GradeWindow(duration).span.total_seconds()),
+        repo_ref,
+        loki_url,
+        end=end,
+        duration_text=duration,
+        eval_at=stamp,
     )
     succ: dict[str, int] = {}
     for s in cnt_res.series:
