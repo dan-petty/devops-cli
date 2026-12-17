@@ -11,7 +11,7 @@ The issue reports live measurements from the cluster: 20 hours after the last co
 - `error_query` of `k8s/devops/monitoring/slos/runner-jobs-duration.yaml` compares the value of `kube_job_status_completion_time` with `time() - {{.window}}` before the duration subtraction, so each window counts only runner Jobs that ended at or after the start of the window.
 - `total_query` makes the same comparison and keeps its `> 0` guard, so the denominator counts only runner Jobs that ended in the window.
 - The comment and `description` of the Sloth spec and the SLO 2 sentence under the Service levels table in `k8s/README.md` state that a window counts only the Jobs that ended in it.
-- `tests/fixtures/prometheus_rules/slo_runner_jobs_duration_tests.yaml` gains promtool cases for one slow Job that ended 7 hours ago (no page alert), slow Jobs that ended in the last hour (page alert fires), and one old plus one recent slow Job (1 h ratio 1 and 5 m ratio 0).
+- `tests/fixtures/prometheus_rules/slo_runner_jobs_duration_tests.yaml` gains promtool cases for one slow Job that ended 7 hours ago (no page alert), slow Jobs that ended in the last 30 minutes (page alert fires), and one old plus one recent slow Job (1 h ratio 1 and 5 m ratio 0).
 - The texts that say the `runner-jobs/duration` error count holds each slow Job object that still exists say that it holds the slow Jobs that ended in the counted time: `docs/CLUSTER.md`, `k8s/README.md`, the header comment of `k8s/devops/cronjob-roadmap-incident.yaml`, the docstring of `_sloth_page_signal` in `src/devops_cli/roadmap/incident.py` and a test docstring in `tests/commands/test_roadmap_step_incident.py`.
 - `docs/guidelines/sre.md` loses its three sentences about an SLI that counts the objects that still exist, because `runner-jobs/duration` is the only Sloth spec that uses `_over_time` over an object gauge (`grep -n _over_time k8s/devops/monitoring/slos/*`).
 - Two existing cases of the same fixture get later completion times, so their Jobs stay inside the short windows that they test.
@@ -26,7 +26,7 @@ None.
 ### Modified Capabilities
 
 - `roadmap-incident`: the requirement "A Sloth page alert needs more than one failed event" says that the error count of `runner-jobs/duration` holds the slow Jobs that ended in the counted time, and no longer each slow Job object that still exists.
-- `product-monitoring-content`: the `runner-jobs-duration` SLI gains requirements that each window counts only runner Jobs whose completion time is at or after the start of the window in both `error_query` and `total_query`, that a slow Job that ended 7 hours ago fires no page alert, that slow Jobs that ended in the last hour still fire the page alert, and that the 1 h ratio stays 1 with one old and one recent slow Job.
+- `product-monitoring-content`: the `runner-jobs-duration` SLI gains requirements that each window counts only runner Jobs whose completion time is at or after the start of the window in both `error_query` and `total_query`, that a slow Job that ended 7 hours ago fires no page alert, that slow Jobs that ended in the last 30 minutes still fire the page alert, and that the 1 h ratio stays 1 with one old and one recent slow Job.
 
 ## Impact
 
@@ -39,6 +39,8 @@ None.
 - `k8s/devops/cronjob-roadmap-incident.yaml` (comment only)
 - `src/devops_cli/roadmap/incident.py` (docstring only)
 - `tests/commands/test_roadmap_step_incident.py` (docstring only)
+
+Issue #10339 asks that slow Jobs that ended in the last hour still fire the page alert. The plan says 30 minutes, because only the 30 m and 6 h pair of the page alert can fire at a 90 % objective (`design.md`, Risks).
 
 No source code behavior, workflow, tool, credential or cluster setting changes. The incident step runs the same code, and its error count changes because the query of the spec changes. The SLO objective, error budget, 3,600 s threshold, alert windows, alert thresholds and incident guard stay the same. The change fits one pull request.
 
