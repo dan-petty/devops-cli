@@ -165,6 +165,7 @@ def test_a_plan_of_a_new_repository_sends_only_gets_and_names_each_change(
     assert _row(report, 2).state is RowState.PENDING
     assert "allow_merge_commit: False" in _row(report, 2).changes
     assert _row(report, 9).changes[0].startswith("add ")
+    assert _row(report, 6).state is RowState.PENDING
     assert onboard_github.calls("push-secrets") == []
 
 
@@ -321,6 +322,13 @@ def _release_environment(
     )
 
 
+@pytest.fixture(params=[False, True], ids=["opentofu-owns", "baseline-environments"])
+def environment_owner(request: pytest.FixtureRequest, onboard_github: OnboardHarness) -> None:
+    """Each template ref of row 6: one with no `environments`, and one that renders them."""
+    if not request.param:
+        _render_without_opentofu_keys(onboard_github)
+
+
 @pytest.mark.parametrize(
     ("held", "rotate"),
     [((), False), (("RELEASE_APP_PRIVATE_KEY",), True)],
@@ -355,11 +363,10 @@ def test_row_6_is_present_when_the_environment_holds_the_release_key(
     assert _states(report) == {6: P}, render_report(report)
 
 
+@pytest.mark.usefixtures("environment_owner")
 def test_row_6_gives_the_opentofu_step_when_the_release_environment_is_missing(
     onboard_github: OnboardHarness,
 ) -> None:
-    _render_without_opentofu_keys(onboard_github)
-
     report = _run(onboard_github, confirm=True, only=frozenset({6}))
 
     row = _row(report, 6)
@@ -387,6 +394,7 @@ def test_row_6_gives_the_opentofu_step_when_the_release_environment_is_missing(
     [((), False), (("RELEASE_APP_PRIVATE_KEY",), True)],
     ids=["missing", "rotate"],
 )
+@pytest.mark.usefixtures("environment_owner")
 def test_row_6_seals_no_key_into_an_environment_that_other_branches_reach(
     onboard_github: OnboardHarness,
     policy: dict[str, bool] | None,
@@ -394,7 +402,6 @@ def test_row_6_seals_no_key_into_an_environment_that_other_branches_reach(
     held: tuple[str, ...],
     rotate: bool,
 ) -> None:
-    _render_without_opentofu_keys(onboard_github)
     _release_environment(onboard_github, *held, policy=policy, policies=policies)
 
     report = _run(onboard_github, confirm=True, only=frozenset({6}), rotate_release_key=rotate)
@@ -405,6 +412,43 @@ def test_row_6_seals_no_key_into_an_environment_that_other_branches_reach(
     assert [step.command for step in row.agent_steps] == ["devops tf converge <root>"]
     assert onboard_github.calls("PUT") == []
     assert onboard_github.writes() == []
+
+
+def test_row_6_seals_no_key_when_the_write_of_row_5_fails(
+    onboard_github: OnboardHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _release_environment(onboard_github, policy=None, policies=())
+    refused = github_json({"message": "Validation Failed"}, status=422)
+    monkeypatch.setattr(onboard_github.state, "_put_environment", lambda *_: refused)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({5, 6}))
+
+    assert _states(report) == {5: RowState.FAILED, 6: RowState.PERSON}, render_report(report)
+    assert onboard_github.calls("PUT") == []
+
+
+def test_row_6_checks_each_environment_that_the_baseline_gives_the_release_key(
+    onboard_github: OnboardHarness,
+) -> None:
+    serve_template(
+        onboard_github.processes,
+        extra={"environments": [{"name": "publish", "secrets": ["RELEASE_APP_PRIVATE_KEY"]}]},
+    )
+    _release_environment(onboard_github)
+    onboard_github.state.environments["publish"] = Environment(deployment_branch_policy={})
+
+    report = _run(onboard_github, confirm=True, only=frozenset({6}))
+
+    assert _row(report, 6).state is RowState.PERSON, render_report(report)
+    assert "environment publish" in str(_row(report, 6).reason)
+    assert onboard_github.calls("PUT") == []
+
+
+def test_a_plan_of_only_row_6_waits_for_no_row_5(onboard_github: OnboardHarness) -> None:
+    report = _run(onboard_github, only=frozenset({6}))
+
+    assert _row(report, 6).state is RowState.PERSON, render_report(report)
+    assert "does not exist" in str(_row(report, 6).reason)
 
 
 def test_rows_5_and_6_skip_a_render_with_no_release_flow(onboard_github: OnboardHarness) -> None:
@@ -1903,6 +1947,7 @@ def test_private_key_step_states_one_command_serves_later_repositories(
 ) -> None:
     """The private key step tells the user one command serves each later repository (#7305)."""
     del onboard_github.keyring.values["github_release_app_private_key"]
+    _release_environment(onboard_github)
 
     report = _run(onboard_github, only=frozenset({6}))
     text = render_report(report)
