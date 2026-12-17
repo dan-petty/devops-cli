@@ -42,6 +42,18 @@ def test_a_body_with_no_limit_needs_no_job_time_read() -> None:
     assert job_time_premise("The job drops the last comment.") is None
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "`NodeRebooted` stays true while node uptime is under 1800 seconds.",
+        "With `--timeout 2` the command ends in under 4 s.",
+        "The job `Tests` is slow. `NodeRebooted` stays true while uptime is under 1800 s.",
+    ],
+)
+def test_a_limit_that_states_no_job_is_not_a_job_time_limit(body: str) -> None:
+    assert job_time_premise(body) is None
+
+
 def test_a_mean_over_the_limit_is_a_failure_naming_the_evidence() -> None:
     failure = job_time_failure(JobTimePremise("Tests & Coverage", 300), _report(328, 328))
 
