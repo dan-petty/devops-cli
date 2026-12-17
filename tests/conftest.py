@@ -1085,7 +1085,9 @@ def _hermetic_floor_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Session temporary directory holding floor double files outside test tmp_path (#2165)."""
     floor_dir = tmp_path_factory.mktemp("hermetic_floor")
     (floor_dir / "tiktoken_cache").mkdir(parents=True, exist_ok=True)
-    (floor_dir / "process_table").mkdir()
+    # One entry with no file: a real table always has a process, and psutil raises IndexError on
+    # an empty one. A scan then finds no process (#10439).
+    (floor_dir / "process_table" / "1").mkdir(parents=True)
     return floor_dir
 
 
@@ -1123,7 +1125,7 @@ def isolate_tiktoken_cache(_hermetic_floor_dir: Path, monkeypatch: pytest.Monkey
 def isolate_process_table(
     request: pytest.FixtureRequest, _hermetic_floor_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[None]:
-    """Give psutil an empty process table, so the stop of a child tree in the process runner
+    """Give psutil a process table with no process, so the stop of a child tree in the runner
     reads no host /proc (#2165, #8401): it finds no descendant, and a faked child is no process.
     `PROCFS_PATH` is the root of the process table that psutil reads. A test of the process
     runner that needs the walk of a real child tree takes the `process_table` mark: psutil then
@@ -1133,6 +1135,8 @@ def isolate_process_table(
 
     if request.node.get_closest_marker("process_table") is None:
         monkeypatch.setattr(psutil, "PROCFS_PATH", str(_hermetic_floor_dir / "process_table"))
+        # psutil keeps each process of its last scan, also one of the host from an earlier test.
+        psutil.process_iter.cache_clear()
         yield
         return
     _PROCESS_TABLE_TEST[0] = True

@@ -978,6 +978,29 @@ def _child_ended(child: Any) -> bool:
         return True
 
 
+def _processes_with_tmpdir(tmpdir: str) -> list[psutil.Process]:
+    """Each process that started with `tmpdir` as its `TMPDIR`, such as a process that a child
+    left. A process whose environment the user cannot read is not one of them."""
+    holders = []
+    for process in psutil.process_iter():
+        with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
+            if process.environ().get("TMPDIR") == tmpdir:
+                holders.append(process)
+    return holders
+
+
+def _remove_private_tmpdir(folder: tempfile.TemporaryDirectory[str]) -> None:
+    """Remove one private `TMPDIR` folder. A child can leave a process behind, as `kustomize` can
+    leave a `git`, and that process then writes while the folder goes away: the removal fails, or
+    the process makes the folder again (#10439). SIGKILL first stops each process that has the
+    folder as its `TMPDIR`, for up to `DEFAULT_SHELL_STOP_GRACE_SECONDS`."""
+    deadline = clock.monotonic() + DEFAULT_SHELL_STOP_GRACE_SECONDS
+    while (holders := _processes_with_tmpdir(folder.name)) and clock.monotonic() < deadline:
+        _signal_each(holders, signal.SIGKILL)
+        clock.sleep(DEFAULT_SHELL_STOP_POLL_SECONDS)
+    folder.cleanup()
+
+
 @contextlib.contextmanager
 def _private_tmpdir(enabled: bool) -> Iterator[str | None]:
     """A `TMPDIR` folder for one child in the temporary folder of the process, or None when
@@ -996,7 +1019,7 @@ def _private_tmpdir(enabled: bool) -> Iterator[str | None]:
         yield folder.name
     finally:
         try:
-            folder.cleanup()
+            _remove_private_tmpdir(folder)
         finally:
             _PRIVATE_TMPDIRS.pop(folder.name, None)
 
@@ -1010,7 +1033,7 @@ def _remove_private_tmpdirs() -> None:
     first_error: OSError | None = None
     for folder in _PRIVATE_TMPDIRS.copy().values():
         try:
-            folder.cleanup()
+            _remove_private_tmpdir(folder)
         except OSError as exc:
             if first_error is None:
                 first_error = exc
