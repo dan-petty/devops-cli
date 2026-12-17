@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.3](https://github.com/dan-petty/devops-cli/compare/v0.375.2...v0.375.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **monitoring:** record the SLO period ratio from events ([#10475](https://github.com/dan-petty/devops-cli/issues/10475)) ([8e2e876](https://github.com/dan-petty/devops-cli/commit/8e2e876464b4164d4cf9b3eb9659a7763bf3ad32)), closes [#10470](https://github.com/dan-petty/devops-cli/issues/10470)
+
 ## [0.375.2](https://github.com/dan-petty/devops-cli/compare/v0.375.1...v0.375.2) (2026-12-17)
 
 
