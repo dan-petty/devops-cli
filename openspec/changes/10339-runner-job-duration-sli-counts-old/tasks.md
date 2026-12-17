@@ -19,10 +19,19 @@ Kind: behavior. Reads: `k8s/devops/monitoring/slos/runner-jobs-duration.yaml`, `
 
 ## 2. Documents
 
-Kind: documents. Reads: `k8s/README.md`. Changes: `k8s/README.md`.
+Kind: documents. Reads: `k8s/README.md`, `docs/CLUSTER.md`, `docs/guidelines/sre.md`, `k8s/devops/cronjob-roadmap-incident.yaml`, `src/devops_cli/roadmap/incident.py`, `tests/commands/test_roadmap_step_incident.py`. Changes: the same files.
 
-- [ ] 2.1 Update the sentence under the Service levels table in `k8s/README.md` at line 299 to state that each window counts only runner Jobs that ended in it, that is whose completion time is at or after the start of the window. Keep the row free of an objective and of a window, and keep the sentence that a window with no completed runner Job reads an error ratio of 0. Do not change `docs/CLUSTER.md`.
+- [ ] 2.1 Update the sentence under the Service levels table in `k8s/README.md` at line 301 to state that each window counts only runner Jobs that ended in it, that is whose completion time is at or after the start of the window. Keep the row free of an objective and of a window, and keep the sentence that a window with no completed runner Job reads an error ratio of 0.
   - Verification: `$ uv run pre-commit run --files k8s/README.md`
+- [ ] 2.2 Correct each text that says the `runner-jobs/duration` count holds each slow Job object that still exists. Each one states that the count holds only the slow Jobs that ended in the counted time.
+  - `docs/CLUSTER.md`, "Sloth page alerts": replace the sentence that starts "The SLI of `runner-jobs/duration` counts the slow Job objects".
+  - `k8s/README.md`, "Alerting": replace the sentence that starts "For `runner-jobs/duration` that count".
+  - `k8s/devops/cronjob-roadmap-incident.yaml`: replace the header comment sentence about `runner-jobs/duration`.
+  - `src/devops_cli/roadmap/incident.py`: replace the `runner-jobs/duration` sentence of the `_sloth_page_signal` docstring.
+  - `tests/commands/test_roadmap_step_incident.py`: remove the clause "one slow Job that still exists gives a ratio of 1 for as long as it exists" from the docstring of `test_step_files_nothing_when_one_event_failed_in_the_last_hour`.
+  - `docs/guidelines/sre.md`, "Sloth page alerts": remove the three sentences from "An SLI that counts the objects that still exist is not a counter" to "with no bad event in the last hour."
+  - Verification: `$ ! git grep -nE "slow Job( objects?)? that still|objects that still exist" -- src docs/CLUSTER.md docs/guidelines k8s tests/commands`
+  - Verification: `$ uv run devops docs check`
 
 ## 3. Integration checks
 
@@ -36,3 +45,4 @@ Kind: other. Reads: `openspec/changes/10339-runner-job-duration-sli-counts-old/.
 - The units that SLO 2 counts do not change here: #10492 holds the runner work that makes no Job of the counted pattern.
 - The copy of the two queries in `k8s/monitoring/dashboards/services.toml` of dan-petty/homelab does not change here: dan-petty/homelab#1722 holds it.
 - Pending an agent: after the release that carries this change is live, run `uv run devops prometheus rules list` and post in one comment on #10339 the rows of the groups `sloth-slo-sli-recordings-runner-jobs-duration`, `sloth-slo-alerts-runner-jobs-duration` and `sloth-slo-meta-recordings-runner-jobs-duration`, which must show every rule with health `ok` and no `err` row.
+- Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

@@ -45,7 +45,11 @@ The issue asks to filter the completion time to each window. It does not ask to 
 
 ### Update the spec comment, description and the SLO 2 sentence
 
-The comment at `k8s/devops/monitoring/slos/runner-jobs-duration.yaml:8` says the two counts read the Jobs that still exist in the window. After the filter that is wrong. The description at `:19-25` and the SLO 2 sentence at `k8s/README.md:299` say only that the runner Jobs that end count; they should say that each window counts only the Jobs that ended in it, that is whose completion time is at or after the start of the window. The sentence about a window with no completed runner Job and an error ratio of 0 stays true because `total_query` keeps `or vector(1)`.
+The comment at `k8s/devops/monitoring/slos/runner-jobs-duration.yaml:8` says the two counts read the Jobs that still exist in the window. After the filter that is wrong. The description at `:19-25` and the SLO 2 sentence at `k8s/README.md:301` say only that the runner Jobs that end count; they should say that each window counts only the Jobs that ended in it, that is whose completion time is at or after the start of the window. The sentence about a window with no completed runner Job and an error ratio of 0 stays true because `total_query` keeps `or vector(1)`.
+
+### Correct each text that describes the old count
+
+The incident step counts the failed events with the `error_query` of the spec (`_EventReads.count` in `src/devops_cli/roadmap/incident.py` puts the window in place of `{{.window}}`). After the filter, its count for `runner-jobs/duration` holds only the slow Jobs that ended in the last `burn_rate_hours`. #10347 added sentences that say the count holds each slow Job object that still exists. The plan corrects them in the same pull request. Proof: `git grep -nE "slow Job( objects?)? that still|objects that still exist, not only" -- src docs/CLUSTER.md docs/guidelines k8s tests/commands` lists them, and `openspec/specs/roadmap-incident/spec.md:329` holds the same statement.
 
 ## Rejected alternatives
 
