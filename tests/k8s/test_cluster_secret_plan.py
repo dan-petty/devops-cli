@@ -1021,6 +1021,7 @@ def test_the_command_and_the_push_read_one_row() -> None:
             "mcp.token",
             "qdrant.api_key",
             "qdrant.read_only_api_key",
+            "service.api.cli_token",
             "valkey.password",
         ),
     )

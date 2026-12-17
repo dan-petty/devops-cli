@@ -7,7 +7,7 @@
 - **`status`.** The subcommand reads the `health` route. It is the one route that gives the state of the Service as a whole.
 - **Address.** `service.api.url`, else `forward_service` on a port that the kernel chooses, else an error that names `service.api.url`. The client has no default URL. `service_base_url` refuses a value that is no HTTP URL.
 - **Liveness of the forward.** `forward_service` waits for `/api/v1/roadmap/openapi.json`, which needs no token. So a run with no configured URL sends one GET more than the read, and that GET carries no credential. `/healthz` answers 503 while the Service is unhealthy, which is when a person reads its state.
-- **Token.** The credential `service.api.cli_token` resolves through the provider chain. A read with no value ends before it opens a forward.
+- **Token.** The credential `service.api.cli_token` resolves through the provider chain. A read with no value ends before it opens a forward. The push table row of the token names the credential, so `devops config set service.api.cli_token --generate` takes the generator of that row.
 - **Repository.** `items` and `item` take `--repo`, else the origin of the checkout, as `roadmap explain` does. `runs` lists all repositories unless `--repo` names one.
 - **Pages.** A list subcommand prints one page. It takes `--limit` and `--cursor` and prints the cursor of the next page.
 - **Dry run.** The output lists the requests as a run sends them. With no URL it lists the port-forward, the liveness GET and the read, with a placeholder for the port. It reads no keyring.
