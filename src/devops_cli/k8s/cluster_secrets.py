@@ -335,6 +335,7 @@ class ClusterSecret:
 
 MCP_SERVER_ENV_NAME = "DEVOPS_CLI_MCP_TOKEN"
 _MCP_TOKEN = KeyringSource.for_credential("mcp.token")
+_ROADMAP_API_CLI_TOKEN = KeyringSource.for_credential("service.api.cli_token")
 _DEVOPS_CACHE_VALKEY_AUTH = KeyringSource(DEVOPS_CACHE_VALKEY_AUTH_KEY)
 _DEVOPS_CACHE_VALKEY_GENERATOR = SecretGenerator("hex", 32)
 _DEVOPS_CACHE_VALKEY_SWEEP = KeyringSource(DEVOPS_CACHE_VALKEY_SWEEP_KEY)
@@ -837,7 +838,7 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
             ),
             SecretEntry(
                 "ROADMAP_API_TOKEN_CLI",
-                KeyringSource(ROADMAP_API_CLI_AUTH_KEY),
+                _ROADMAP_API_CLI_TOKEN,
                 generator=SecretGenerator("urlsafe", 32),
             ),
             SecretEntry(
@@ -847,7 +848,7 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
                     inputs={
                         "grafana": KeyringSource(ROADMAP_API_GRAFANA_AUTH_KEY),
                         "startpage": KeyringSource(ROADMAP_API_STARTPAGE_AUTH_KEY),
-                        "cli": KeyringSource(ROADMAP_API_CLI_AUTH_KEY),
+                        "cli": _ROADMAP_API_CLI_TOKEN,
                     },
                 ),
             ),

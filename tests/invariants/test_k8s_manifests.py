@@ -73,10 +73,10 @@ def test_keyring_sources_are_managed_keys_or_declared_keyring_only() -> None:
                 # The passwords of the users router and sweep of valkey-roadmap (#4563).
                 "valkey_roadmap_router",
                 "valkey_roadmap_sweep",
-                # Read-only bearer tokens for the roadmap Service API (#4586, ADR 0029).
+                # Read-only bearer tokens for the roadmap Service API (#4586, ADR 0029). The
+                # token `cli` is the credential service.api.cli_token (#4595).
                 "roadmap_api_token_grafana",
                 "roadmap_api_token_startpage",
-                "roadmap_api_token_cli",
             }
         ),
     )

@@ -6233,6 +6233,234 @@
       "type": "object"
     }
   },
+  "roadmap_service_budgets": {
+    "description": "Show the request windows, GraphQL hold and halt of each installation.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Make no request: print the method, the URL and the header names of the requests.",
+          "type": "boolean"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Output findings or metrics as JSON.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "roadmap_service_item": {
+    "description": "Show one item of a repository.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Make no request: print the method, the URL and the header names of the requests.",
+          "type": "boolean"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Output findings or metrics as JSON.",
+          "type": "boolean"
+        },
+        "number": {
+          "description": "The issue number of the item.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Repository as owner/name (default: this checkout's origin)."
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "type": "object"
+    }
+  },
+  "roadmap_service_items": {
+    "description": "List one page of the open items of a repository.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cursor of the next page, as the page before it gave it."
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Make no request: print the method, the URL and the header names of the requests.",
+          "type": "boolean"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Output findings or metrics as JSON.",
+          "type": "boolean"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Number of entries of one page (default: 50)."
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Repository as owner/name (default: this checkout's origin)."
+        }
+      },
+      "type": "object"
+    }
+  },
+  "roadmap_service_runs": {
+    "description": "List one page of the runs of the Service Jobs, newest first.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cursor of the next page, as the page before it gave it."
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Make no request: print the method, the URL and the header names of the requests.",
+          "type": "boolean"
+        },
+        "item": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the runs of this issue number."
+        },
+        "json_output": {
+          "default": false,
+          "description": "Output findings or metrics as JSON.",
+          "type": "boolean"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Number of entries of one page (default: 50)."
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the runs of this repository as owner/name."
+        },
+        "row": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the runs of this row, such as stage."
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only the runs that started at or after this ISO 8601 time."
+        }
+      },
+      "type": "object"
+    }
+  },
+  "roadmap_service_status": {
+    "description": "Show the health of the Service: halts, GraphQL holds, limits, schedules.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Make no request: print the method, the URL and the header names of the requests.",
+          "type": "boolean"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Output findings or metrics as JSON.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  },
   "sandbox_deploy": {
     "description": "Deploy an isolated background container sandbox with security containment.",
     "input_schema": {

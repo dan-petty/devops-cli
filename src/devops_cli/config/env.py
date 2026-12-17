@@ -174,6 +174,13 @@ CREDENTIALS: tuple[Credential, ...] = (
         "holds it acts as the App",
     ),
     Credential(
+        "service.api.cli_token",
+        "Bearer token with which `devops roadmap service` reads the roadmap Service read API, the "
+        "token `cli` of `service.api.tokens`. `devops k8s push-secrets` writes it to Secret "
+        "devops/devops-cli (stored in OS keyring)",
+        keyring="roadmap_api_token_cli",
+    ),
+    Credential(
         "firecrawl.api_key",
         "API key for the Firecrawl web search API",
         aliases=("FIRECRAWL_API_KEY",),

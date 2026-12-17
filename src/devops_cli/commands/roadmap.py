@@ -55,6 +55,7 @@ from devops_cli.commands.roadmap_jobs import (
     stage_cmd,
 )
 from devops_cli.commands.roadmap_review import review_app
+from devops_cli.commands.roadmap_service import service_app
 from devops_cli.commands.roadmap_step import step_app
 from devops_cli.core.cli import new_typer
 from devops_cli.lang import HELP
@@ -63,6 +64,7 @@ app = new_typer(help=HELP.roadmap.app, no_args_is_help=True)
 app.add_typer(brain_app, name="brain", help=HELP.roadmap.brain_app)
 app.add_typer(eval_app, name="eval", help=HELP.roadmap.eval_app)
 app.add_typer(review_app, name="review", help=HELP.roadmap.review_app)
+app.add_typer(service_app, name="service", help=HELP.roadmap.service_app)
 app.add_typer(step_app, name="step", help=HELP.roadmap.step_app)
 
 app.command("intake", help=HELP.roadmap.intake)(intake_cmd)

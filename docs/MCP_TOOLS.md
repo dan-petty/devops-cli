@@ -124,6 +124,11 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`roadmap_intake`](#roadmap_intake) | `false` | Turn each open issue with no priority label into a roadmap item, or file a new candidate: intake sets the labels, adds a reason comment and names a possible duplicate for an agent to close. It writes nothing without --confirm. Details: docs/roadmap/intake.md. |
 | [`roadmap_refine`](#roadmap_refine) | `false` | Refine roadmap items to Ready: investigate open questions with tools that read the code and the documentation, then write the design, tasks and acceptance criteria to GitHub. Without --confirm, refine prints its plan only. Details: docs/roadmap/refine.md. |
 | [`roadmap_run`](#roadmap_run) | `false` | Run the roadmap jobs that are due, in order: metrics, then intake, refine and the alternatives check, and record each one's last success. Intake is due on an issue reopened or a new issue, and decides at most 5 candidates a run and keeps a record of those it left beside the schedule; refine is due every roadmap.refine.interval_minutes (7 by default), on a first run, in a round where intake placed a P0 or a P1 item, and after the alternatives check of a P0 or a P1 item; retitle runs in the sweep step; the alternatives check is due every roadmap.alternatives.interval_minutes (239 by default) and on a first run, and checks at most roadmap.alternatives.first_pass_limit items while an item has no check, the highest priority first and with no recheck, and roadmap.alternatives.limit items after. A row whose last round counted roadmap.\<row\>.backlog_threshold or more items in its queue is due every roadmap.\<row\>.backlog_interval_minutes. Without --confirm, or with --dry-run, prints the due list and runs nothing. |
+| [`roadmap_service_budgets`](#roadmap_service_budgets) | `true` | Show the request windows, GraphQL hold and halt of each installation. |
+| [`roadmap_service_item`](#roadmap_service_item) | `true` | Show one item of a repository. |
+| [`roadmap_service_items`](#roadmap_service_items) | `true` | List one page of the open items of a repository. |
+| [`roadmap_service_runs`](#roadmap_service_runs) | `true` | List one page of the runs of the Service Jobs, newest first. |
+| [`roadmap_service_status`](#roadmap_service_status) | `true` | Show the health of the Service: halts, GraphQL holds, limits, schedules. |
 | [`sandbox_deploy`](#sandbox_deploy) | `false` | Deploy an isolated background container sandbox with security containment. |
 | [`sandbox_exec`](#sandbox_exec) | `false` | Execute a command inside an active sandbox container. |
 | [`sandbox_network_policy`](#sandbox_network_policy) | `true` | Generate declarative Kubernetes NetworkPolicy YAML for workload sandbox isolation. |
@@ -2137,6 +2142,82 @@ Run the roadmap jobs that are due, in order: metrics, then intake, refine and th
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `dry_run` | `boolean` | No | `False` | Make no request: print the due list of jobs and the reason each is due, and run nothing. |
 | `confirm` | `boolean` | No | `False` | Execute the due roadmap jobs. Without it, run prints the due list only. |
+
+### `roadmap_service_budgets`
+
+Show the request windows, GraphQL hold and halt of each installation.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
+| `dry_run` | `boolean` | No | `False` | Make no request: print the method, the URL and the header names of the requests. |
+
+### `roadmap_service_item`
+
+Show one item of a repository.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `number` | `integer` | Yes | - | The issue number of the item. |
+| `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
+| `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
+| `dry_run` | `boolean` | No | `False` | Make no request: print the method, the URL and the header names of the requests. |
+
+### `roadmap_service_items`
+
+List one page of the open items of a repository.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
+| `limit` | `integer` | No | - | Number of entries of one page (default: 50). |
+| `cursor` | `string` | No | - | Cursor of the next page, as the page before it gave it. |
+| `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
+| `dry_run` | `boolean` | No | `False` | Make no request: print the method, the URL and the header names of the requests. |
+
+### `roadmap_service_runs`
+
+List one page of the runs of the Service Jobs, newest first.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `repo` | `string` | No | - | Only the runs of this repository as owner/name. |
+| `item` | `integer` | No | - | Only the runs of this issue number. |
+| `row` | `string` | No | - | Only the runs of this row, such as stage. |
+| `since` | `string` | No | - | Only the runs that started at or after this ISO 8601 time. |
+| `limit` | `integer` | No | - | Number of entries of one page (default: 50). |
+| `cursor` | `string` | No | - | Cursor of the next page, as the page before it gave it. |
+| `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
+| `dry_run` | `boolean` | No | `False` | Make no request: print the method, the URL and the header names of the requests. |
+
+### `roadmap_service_status`
+
+Show the health of the Service: halts, GraphQL holds, limits, schedules.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
+| `dry_run` | `boolean` | No | `False` | Make no request: print the method, the URL and the header names of the requests. |
 
 ### `sandbox_deploy`
 
