@@ -283,6 +283,20 @@ def test_a_refused_request_names_the_status(web: Any, token: str, configured: st
     assert token not in result.output
 
 
+def test_a_stored_token_with_a_newline_is_sent_stripped(
+    web: Any, keyring_store: FakeKeyring, configured: str
+) -> None:
+    """A token stored from a file can keep its newline. httpx refuses that header value and
+    prints the value, so the getter strips it."""
+    keyring_store.set_password("devops-cli", "roadmap_api_token_cli", f"{_TOKEN}\n")
+    web.respond("GET", f"{configured}{_PATHS['status']}", 401, {"message": "Unauthorized"})
+
+    result = _invoke("status")
+
+    assert web.sent[0].headers["Authorization"] == f"Bearer {_TOKEN}"
+    assert _TOKEN not in result.output
+
+
 def test_no_token_sends_no_request(
     web: Any, process_fake: ProcessFake, keyring_store: FakeKeyring, unconfigured: None
 ) -> None:

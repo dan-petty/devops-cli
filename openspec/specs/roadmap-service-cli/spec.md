@@ -70,7 +70,7 @@ The client SHALL send the value of the managed credential `service.api.cli_token
 - **THEN** the exit code is 1, the error text holds `service.api.cli_token`, and no request and no process call occur
 
 ### Requirement: Dry run of a read
-`--dry-run` MUST send no request and start no process. It SHALL print the method, the URL and the header names of the requests, with the bearer value masked. With an empty setting it SHALL print the port-forward before the read.
+`--dry-run` MUST send no request and start no port-forward and no `kubectl`. It SHALL print the method, the URL and the header names of the requests, with the bearer value masked. With an empty setting it SHALL print the port-forward before the read.
 
 #### Scenario: Dry run with a URL
 - **WHEN** a test runs a subcommand with `--dry-run`

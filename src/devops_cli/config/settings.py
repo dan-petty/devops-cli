@@ -4111,8 +4111,11 @@ def get_mcp_token(settings: Settings) -> str | None:
 
 
 def get_service_api_cli_token(settings: Settings) -> str | None:
-    """Resolve the token with which `devops roadmap service` reads the Service API."""
-    return _resolve("service.api.cli_token", settings)
+    """Resolve the token with which `devops roadmap service` reads the Service API.
+
+    A stored value can keep the newline of a file. httpx refuses such a header value and its
+    error prints the value, so the token is stripped."""
+    return (_resolve("service.api.cli_token", settings) or "").strip() or None
 
 
 def get_store_access_key_id(settings: Settings | None = None) -> str | None:
