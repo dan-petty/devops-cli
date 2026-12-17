@@ -23,7 +23,7 @@ None.
 - `src/devops_cli/roadmap/stage/stage_time.py`, the pattern `_JOB_TIME_LIMIT`.
 - `tests/roadmap/stage/test_roadmap_stage_time.py`.
 - `docs/ROADMAP_WORKFLOW.md`, the sentence of the premise check.
-- An item that states a job limit with no word "job", such as "`Tests & Coverage` stays under 300 s", gets no check now.
+- An item that states a job limit with no word "job" after the code span gets no check now, such as "`Tests & Coverage` stays under 300 s" or "the job `Tests & Coverage` stays under 300 s".
 
 ## Feasibility
 
