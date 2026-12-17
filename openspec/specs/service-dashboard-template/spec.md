@@ -281,3 +281,21 @@ The package of devops-cli SHALL ship the Sloth specs of `k8s/devops/monitoring/s
 #### Scenario: A path that no folder holds
 - **WHEN** `sloth_spec` names a file that the running release does not ship, or a file outside `k8s/devops/monitoring/slos`, and no folder holds it
 - **THEN** validation fails with `sloth_spec file not found`
+
+### Requirement: A table can name its pods
+`ServiceSpec` SHALL take the optional field `pods`, a pattern of pod names. Each saturation,
+capacity and log query SHALL read the pods with this pattern in place of the pattern of `kind`. A
+pattern with a quote or a backslash, or with `variables`, SHALL be refused.
+
+#### Scenario: A table of runner Jobs
+- **WHEN** a spec sets `pods`
+- **THEN** each query that selects pods uses that pattern
+
+### Requirement: A table can show the mean latency
+`ServiceSpec` SHALL take the boolean field `latency_mean`, `false` by default. With `true`, the
+latency panel SHALL show the mean, the rate of the `_sum` over the rate of the `_count` of the
+histogram that `latency` names. A `latency` that names no `_bucket` series SHALL then be refused.
+
+#### Scenario: A sparse histogram
+- **WHEN** a spec sets `latency_mean` with a histogram in microseconds
+- **THEN** the latency panel has one query, the sum over the count in seconds

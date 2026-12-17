@@ -1456,3 +1456,61 @@ def test_a_sloth_spec_that_no_folder_holds_is_refused(
 
     with pytest.raises(ValidationError, match="sloth_spec file not found"):
         _spec(sloth_spec=sloth_spec)
+
+
+def test_a_spec_that_names_its_pods_reads_them_in_each_pod_query() -> None:
+    """A runner Job is named `<workload>-<repository>-<number>-<hash>`, so no kind gives its pod
+    names. `pods` gives the pattern of the pod names to each saturation, capacity and log query
+    (#10458)."""
+    pattern = "devops-cli-(implement|fix-conflict)-.*"
+    dashboard = service_dashboard(_spec(kind="CronJob", workload="devops-cli-runner", pods=pattern))
+
+    exprs = [
+        target["expr"]
+        for panel in _panels(dashboard["panels"])
+        for target in panel.get("targets", [])
+        if "pod=~" in target.get("expr", "")
+    ]
+    matchers = {found for expr in exprs for found in re.findall(r'pod=~"([^"]*)"', expr)}
+    assert matchers == {pattern}, exprs
+
+
+def test_a_pod_pattern_reads_the_workload_of_the_spec() -> None:
+    """`$workload` in `pods` is the workload of the spec, as in each other query (#10458)."""
+    dashboard = service_dashboard(_spec(pods="$workload-.*"))
+
+    assert 'pod=~"cart-.*"' in json.dumps(dashboard).replace('\\"', '"')
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"pods": 'a"}'}, {"pods": "a\\d+"}, {"pods": ""}, {"pods": "a-.*", "variables": True}],
+)
+def test_a_pod_pattern_that_the_queries_cannot_hold_is_refused(changes: dict[str, Any]) -> None:
+    """A quote or a backslash ends or escapes the PromQL string, and a spec with `variables`
+    reads the pods of the selected Deployment (#10458)."""
+    with pytest.raises(ValidationError, match="pods"):
+        _spec(**changes)
+
+
+def test_a_spec_with_a_mean_latency_reads_the_sum_and_the_count_of_the_histogram() -> None:
+    """A histogram whose series leave out their empty buckets gives a false quantile. Its sum and
+    count give an exact mean (#10457)."""
+    selector = 'redis_commands_latencies_usec_bucket{namespace="$namespace", cmd!~"info|config.*"}'
+    dashboard = service_dashboard(_spec(latency=selector, latency_unit="us", latency_mean=True))
+    panel = _by_title(dashboard, "Latency: mean of successful requests")
+    matchers = '{namespace="shop", cmd!~"info|config.*"}'
+
+    assert [target["expr"] for target in panel["targets"]] == [
+        f"sum(rate(redis_commands_latencies_usec_sum{matchers}[$__rate_interval]))"
+        f" / sum(rate(redis_commands_latencies_usec_count{matchers}[$__rate_interval]))"
+        " / 1000000"
+    ]
+    assert panel["fieldConfig"]["defaults"]["unit"] == "s"
+    assert "histogram_quantile" not in json.dumps(dashboard)
+
+
+def test_a_mean_latency_of_a_metric_that_is_no_histogram_is_refused() -> None:
+    """The template finds the sum and the count by the `_bucket` name of the histogram (#10457)."""
+    with pytest.raises(ValidationError, match="_bucket"):
+        _spec(latency='request_seconds{namespace="shop"}', latency_mean=True)
