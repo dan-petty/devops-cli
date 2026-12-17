@@ -949,12 +949,50 @@ def _load_and_join_slos(
     return {k: tuple(v) for k, v in grouped.items()}, tuple(ordered)
 
 
+def _dashboard_owners(
+    spec: ServiceSpec,
+    specs_file: Path,
+    entries: tuple[CatalogServiceEntry, ...],
+    workload_owners: dict[tuple[str, str, str], set[str]],
+) -> set[str]:
+    """The catalog services of the dashboard `spec`: those that claim its rendered workload, else
+    its `catalog_service`, for a workload that an operator makes and no render holds (#10402)."""
+    refused = f"Dashboard '{spec.uid}' in {specs_file}"
+    target = f"'{spec.namespace}/{spec.workload}'"
+    owners: set[str] = set()
+    for (_app_name, ns, w_name), entry_owners in workload_owners.items():
+        if ns == spec.namespace and w_name == spec.workload:
+            owners.update(entry_owners)
+    named = spec.catalog_service
+    if named is None:
+        if owners:
+            return owners
+        raise CatalogError(
+            f"{refused} targets unknown workload {target}. For a workload that an operator "
+            "makes, set `catalog_service` to the service of catalog.toml that owns it."
+        )
+    if owners:
+        raise CatalogError(
+            f"{refused} sets `catalog_service` for the rendered workload {target}. "
+            "Remove the field: the catalog knows the service of this workload."
+        )
+    if named not in {entry.name for entry in entries}:
+        raise CatalogError(f"{refused} names unknown service '{named}' not in catalog.toml.")
+    namespaces = {ns for (_app, ns, _name), found in workload_owners.items() if named in found}
+    if spec.namespace not in namespaces:
+        raise CatalogError(
+            f"{refused} names service '{named}', which has no workload in the namespace "
+            f"'{spec.namespace}'."
+        )
+    return {named}
+
+
 def _load_and_join_dashboards(
     env: EnvironmentTree,
     entries: tuple[CatalogServiceEntry, ...],
     workload_owners: dict[tuple[str, str, str], set[str]],
 ) -> dict[str, tuple[DashboardSummary, ...]]:
-    """Load `monitoring/dashboards/services.toml` and join dashboards by `(namespace, workload)`."""
+    """Load `monitoring/dashboards/services.toml` and join each dashboard to its services."""
     specs_file = env.dashboards / DASHBOARD_SPEC_FILE
     grouped: dict[str, list[DashboardSummary]] = {e.name: [] for e in entries}
     if not specs_file.is_file():
@@ -962,15 +1000,7 @@ def _load_and_join_dashboards(
     specs: list[ServiceSpec] = load_dashboard_specs(specs_file)
 
     for spec in specs:
-        owners: set[str] = set()
-        for (_app_name, ns, w_name), entry_owners in workload_owners.items():
-            if ns == spec.namespace and w_name == spec.workload:
-                owners.update(entry_owners)
-        if not owners:
-            raise CatalogError(
-                f"Dashboard '{spec.uid}' in {specs_file} targets unknown workload "
-                f"'{spec.namespace}/{spec.workload}'."
-            )
+        owners = _dashboard_owners(spec, specs_file, entries, workload_owners)
         dash = DashboardSummary(
             uid=spec.uid,
             title=spec.title,

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from coloraide import Color
 from pydantic import ValidationError
 
@@ -549,7 +550,8 @@ def test_the_log_row_shows_the_warnings_above_all_lines_of_the_workload_pods() -
     levels that Loki detects. The pod is a filter after the stream selector, because a pod log
     carries `pod` as structured metadata (#1357)."""
     dashboard = service_dashboard(_spec())
-    pods = 'pod=~"cart-[a-z0-9]+-[a-z0-9]+"'
+    suffix = "[bcdfghjklmnpqrstvwxz2456789]"
+    pods = f'pod=~"cart-{suffix}+-{suffix}{{5}}"'
 
     assert [
         (
@@ -1359,3 +1361,98 @@ def test_service_dashboard_passes_unit_and_axis_title_rules() -> None:
         if "unit" in issue.message.lower() or "axis" in issue.message.lower()
     ]
     assert unit_or_axis == []
+
+
+# Pods of one namespace, by the workload that makes them. Kubernetes writes a generated suffix
+# with no vowel and no 0, 1 or 3.
+_PODS_OF: dict[tuple[str, str], tuple[str, ...]] = {
+    ("Deployment", "llm-gateway"): ("llm-gateway-7d9c8b6f5d-x2k4q",),
+    ("Deployment", "llm-gateway-db-pooler"): ("llm-gateway-db-pooler-7d9c8b6f5d-x2k4q",),
+    ("Cluster", "llm-gateway-db"): ("llm-gateway-db-1", "llm-gateway-db-2"),
+    ("Cluster", "llm-gateway-db-restore"): ("llm-gateway-db-restore-1",),
+    ("Job", "llm-gateway-db-1-initdb"): ("llm-gateway-db-1-initdb-x2k4q",),
+    ("Job", "migrate"): ("migrate-x2k4q",),
+    ("StatefulSet", "qdrant"): ("qdrant-0", "qdrant-12"),
+    ("Deployment", "qdrant-web"): ("qdrant-web-7d9c8b6f5d-x2k4q",),
+    ("DaemonSet", "llm-gateway-proxy"): ("llm-gateway-proxy-x2k4q",),
+    ("CronJob", "backup"): ("backup-29123456-x2k4q",),
+}
+
+
+@pytest.mark.parametrize(("kind", "workload"), sorted(_PODS_OF))
+def test_each_query_reads_exactly_the_pods_of_the_kind_of_the_workload(
+    kind: str, workload: str
+) -> None:
+    """The saturation, capacity and log queries take one pod matcher, which the kind of the
+    workload gives, and it matches no pod of another workload of the namespace (#10393)."""
+    dashboard = service_dashboard(_spec(workload=workload, kind=kind))
+    exprs = [
+        target["expr"]
+        for panel in _panels(dashboard["panels"])
+        for target in panel.get("targets", [])
+        if "expr" in target
+    ]
+
+    (pattern,) = {found for expr in exprs for found in re.findall(r'pod=~"([^"]*)"', expr)}
+    matched = {pod for pods in _PODS_OF.values() for pod in pods if re.fullmatch(pattern, pod)}
+
+    assert matched == set(_PODS_OF[kind, workload])
+
+
+def test_variables_of_a_workload_that_is_not_a_deployment_are_refused() -> None:
+    """The variables `namespace` and `workload` list Deployments, so a spec with variables takes
+    no other kind."""
+    with pytest.raises(ValidationError, match="kind"):
+        _spec(kind="StatefulSet", variables=True)
+
+
+@pytest.mark.parametrize(("unit", "divisor"), [("ms", " / 1000"), ("us", " / 1000000")])
+def test_a_histogram_of_another_unit_draws_the_latency_in_seconds(unit: str, divisor: str) -> None:
+    """A spec names the unit of its latency buckets, and each quantile is scaled to seconds, so
+    the panel keeps the one unit of a duration (#10397)."""
+    title = "Latency: p50, p95 and p99 of successful requests"
+    seconds = _by_title(service_dashboard(_spec()), title)
+
+    scaled = _by_title(service_dashboard(_spec(latency_unit=unit)), title)
+
+    assert scaled["fieldConfig"]["defaults"]["unit"] == "s"
+    assert [target["expr"] for target in scaled["targets"]] == [
+        target["expr"] + divisor for target in seconds["targets"]
+    ]
+
+
+PRODUCT_SLO = "k8s/devops/monitoring/slos/llm-gateway-requests.yaml"
+
+
+def test_a_table_of_an_infra_repository_reads_a_sloth_spec_of_the_product(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A table of another repository names a Sloth spec that devops-cli ships, and it loads from
+    any folder of that repository, which holds no such file (#10399)."""
+    spec_file = tmp_path / "k8s" / "monitoring" / "dashboards" / SPEC_FILE_NAME
+    spec_file.parent.mkdir(parents=True)
+    spec_file.write_text(
+        '[[service]]\nuid = "llm-gateway"\ntitle = "Gateway"\ndescription = "Golden signals"\n'
+        f'namespace = "llm"\nworkload = "llm-gateway"\nsloth_spec = "{PRODUCT_SLO}"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(spec_file.parent)
+
+    (spec,) = load_specs(spec_file)
+
+    (slo,) = yaml.safe_load((REPO_ROOT / PRODUCT_SLO).read_text(encoding="utf-8"))["slos"]
+    assert spec.slo_target == Decimal(str(slo["objective"])) / 100
+
+
+@pytest.mark.parametrize(
+    "sloth_spec",
+    ["k8s/devops/monitoring/slos/no-such-spec.yaml", "other/llm-gateway-requests.yaml"],
+)
+def test_a_sloth_spec_that_no_folder_holds_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sloth_spec: str
+) -> None:
+    """Only a path of the product base reads the specs that devops-cli ships."""
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(ValidationError, match="sloth_spec file not found"):
+        _spec(sloth_spec=sloth_spec)

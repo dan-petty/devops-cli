@@ -106,6 +106,7 @@ def _seed_base_fixture(
     catalog_toml: str | None = None,
     slo_service: str = "roadmap-service",
     dashboard_workload: str = "roadmap-service",
+    dashboard_service: str = "",
     chart_stream: str | None = None,
 ) -> Path:
     """Create a synthetic environment tree with kustomize + chart apps, SLO, and dashboard."""
@@ -194,7 +195,8 @@ def _seed_base_fixture(
     dashboards_dir.mkdir(parents=True)
     (dashboards_dir / "services.toml").write_text(
         f'[[service]]\nuid = "devops-roadmap-service"\ntitle = "Roadmap Service"\n'
-        f'description = "Golden signals"\nnamespace = "devops"\nworkload = "{dashboard_workload}"\n',
+        f'description = "Golden signals"\nnamespace = "devops"\nworkload = "{dashboard_workload}"\n'
+        + (f'catalog_service = "{dashboard_service}"\n' if dashboard_service else ""),
         encoding="utf-8",
     )
 
@@ -881,3 +883,50 @@ def test_catalog_dry_run_prints_exact_render_command_for_http_and_oci_charts(
         rendered_http == expected_http.split(),
         rendered_oci == expected_oci.split(),
     ) == (0, [], True, True, False, True, True)
+
+
+def test_a_dashboard_of_an_operator_workload_joins_the_catalog_service_that_it_names(
+    tmp_path: Path, process_fake: ProcessFake, cli: Callable[..., Any]
+) -> None:
+    """An operator makes its workload in the cluster, so no render holds it: the table names the
+    catalog service that owns it (#10402)."""
+    k8s_dir = _seed_base_fixture(
+        tmp_path, process_fake, dashboard_workload="seaweedfs-s3", dashboard_service="worker"
+    )
+
+    result = cli("k8s", "catalog", "--format", "json", "--k8s-dir", str(k8s_dir))
+
+    assert result.exit_code == 0, result.output
+    services = {row["name"]: row for row in json.loads(result.stdout)["services"]}
+    assert [found["workload"] for found in services["worker"]["dashboards"]] == ["seaweedfs-s3"]
+    assert services["roadmap-service"]["dashboards"] == []
+
+
+@pytest.mark.parametrize(
+    ("workload", "service", "named"),
+    [
+        ("seaweedfs-s3", "", "catalog_service"),
+        ("seaweedfs-s3", "ghost-service", "ghost-service"),
+        ("seaweedfs-s3", "metrics-store", "metrics-store"),
+        ("roadmap-service", "worker", "catalog_service"),
+    ],
+    ids=["no-service", "unknown-service", "other-namespace", "rendered-workload"],
+)
+def test_a_dashboard_that_names_a_wrong_catalog_service_is_refused(
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+    workload: str,
+    service: str,
+    named: str,
+) -> None:
+    """`catalog_service` names a service of `catalog.toml` with a workload in the namespace of the
+    table, and only for a workload that no render holds."""
+    k8s_dir = _seed_base_fixture(
+        tmp_path, process_fake, dashboard_workload=workload, dashboard_service=service
+    )
+
+    result = cli("k8s", "catalog", "--format", "json", "--k8s-dir", str(k8s_dir))
+
+    assert result.exit_code == 1
+    assert named in str(result.exception or "") + result.output

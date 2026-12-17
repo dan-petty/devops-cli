@@ -171,6 +171,7 @@ packages = ["src/devops_cli"]
 
 [tool.hatch.build.targets.wheel.force-include]
 ".gitleaks.toml" = "devops_cli/data/gitleaks.toml"
+"k8s/devops/monitoring/slos" = "devops_cli/data/slos"
 
 [tool.ruff]
 target-version = "py315"
