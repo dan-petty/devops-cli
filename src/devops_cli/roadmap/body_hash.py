@@ -40,7 +40,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Collection, Sequence
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
@@ -51,7 +51,12 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_END_MARKER,
     CONST_ROADMAP_REFINE_START_MARKER,
 )
-from devops_cli.roadmap.stores.store import Item, RefineRecordKey, ReviewRecordKey, StageRecordKey
+
+# The store loads at the call of the two functions that read a job record. The ADR reader imports
+# this module through `step_files`, and the pre-commit hook `adr-path-history` pays for each import
+# of the ADR reader (#10392).
+if TYPE_CHECKING:
+    from devops_cli.roadmap.stores.store import Item
 
 # The start and the end marker of the block of each job that writes a block in the body.
 _JOB_BLOCKS: Final[tuple[tuple[str, str], ...]] = (
@@ -450,6 +455,8 @@ def body_hashes(body: str) -> tuple[str, str | None]:
 
 def is_unchanged(item: Item, body: str) -> bool:
     """Whether `body` hashes as refine last recorded for `item`, outside the section and in it."""
+    from devops_cli.roadmap.stores.store import RefineRecordKey
+
     recorded = (
         item.job_record.get(RefineRecordKey.BODY_HASH),
         item.job_record.get(RefineRecordKey.SECTION_HASH),
@@ -460,6 +467,8 @@ def is_unchanged(item: Item, body: str) -> bool:
 def plan_older_than_text(item: Item) -> bool:
     """Whether `stage.text_hash` differs from the item body outside its refine block and
     `review.text` does not equal the current hash (#6024, #8959)."""
+    from devops_cli.roadmap.stores.store import ReviewRecordKey, StageRecordKey
+
     recorded = item.job_record.get(StageRecordKey.TEXT_HASH)
     if not recorded:
         return False

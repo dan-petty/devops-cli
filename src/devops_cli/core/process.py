@@ -786,10 +786,15 @@ def _github_pin(cmd: list[str], caller_env: dict[str, str] | None = None) -> _Gi
     So does a git child when the process acts as the GitHub App: the failed mint is the cause of
     its failure. A person's git child runs without a token, and the remote gives its own answer
     (#6671). git keeps a failed lookup of a person for the life of the process (#6691).
+
+    A git child whose caller keeps it to local repositories with `CONST_GIT_LOCAL_ONLY_ENV` can use
+    no token, so it gets none and starts no lookup (#10392).
     """
     client = _github_client_name(cmd)
     if client is None or is_dry_run():
         return None
+    if client == CONST_GIT_CLI and CONST_GIT_LOCAL_ONLY_ENV.items() <= (caller_env or {}).items():
+        return _GitHubPin()
     if client == CONST_GH_CLI and is_local_gh_command(cmd[1:]):
         given = {**os.environ, **(caller_env or {})}
         return _GitHubPin(

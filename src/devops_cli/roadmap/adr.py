@@ -29,7 +29,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import PurePosixPath
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import pydantic
 import yaml
@@ -47,9 +47,12 @@ from devops_cli.config.constants import (
 from devops_cli.exceptions.git import GitHubFileNotFoundError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.roadmap.body_hash import extract_section_and_outside
-from devops_cli.roadmap.inventory import project_of
 from devops_cli.roadmap.step_files import MARKDOWN, section_text
-from devops_cli.roadmap.stores.store import RoadmapStore
+
+# The store and the inventory load the settings, the shared cache and an HTTP client. A reader of
+# one record, such as the pre-commit hook `adr-path-history`, needs none of them (#10392).
+if TYPE_CHECKING:
+    from devops_cli.roadmap.stores.store import RoadmapStore
 
 logger = logging.getLogger(__name__)
 
@@ -617,6 +620,8 @@ def item_names_tool(
 ) -> bool:
     """Whether `title` or person text of `body` (outside alternatives and refine sections) names
     `tool_url` (by project slug or last path segment) or any explicit name in `tool_names` (#6443)."""
+    from devops_cli.roadmap.inventory import project_of
+
     outside, _ = extract_section_and_outside(
         body, CONST_ROADMAP_ALTERNATIVES_START_MARKER, CONST_ROADMAP_ALTERNATIVES_END_MARKER
     )

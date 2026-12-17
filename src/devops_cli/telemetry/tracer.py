@@ -970,7 +970,8 @@ class OTelTelemetryClient:
             "process.runtime.version": platform.python_version(),
             **vcs_res_attrs,
         }
-        k8s_ctx, _ = _detect_k8s_context()
+        # The context can come from the settings: a client that is off names no cluster.
+        k8s_ctx = _detect_k8s_context()[0] if enabled else None
         if k8s_ctx:
             self._base_resource_attrs["k8s.cluster.name"] = k8s_ctx
         # The resource holds no `process.command_line` and no `process.command_args`. They are
@@ -1712,6 +1713,18 @@ def otel_service_name() -> str:
     return os.getenv("OTEL_SERVICE_NAME", CONST_OTEL_SERVICE_NAME)
 
 
+# Why the exporter of a tracer that `OTEL_SDK_DISABLED` turned off sends nothing.
+_SDK_DISABLED_REASON = "OTEL_SDK_DISABLED is true"
+
+
+def _sdk_disabled() -> bool:
+    """Whether `OTEL_SDK_DISABLED` is `true`, in any case, as the OpenTelemetry specification reads
+    it. The tracer of the process is then off, and it reads no settings (#10392)."""
+    from devops_cli.config.env import ENV_OTEL_SDK_DISABLED
+
+    return os.getenv(ENV_OTEL_SDK_DISABLED, "").strip().lower() == "true"
+
+
 def get_tracer() -> OTelTelemetryClient:
     """Retrieve or lazily initialize the singleton OTelTelemetryClient instance."""
     global _GLOBAL_TRACER
@@ -1720,6 +1733,14 @@ def get_tracer() -> OTelTelemetryClient:
 
     with _GLOBAL_TRACER_LOCK:
         if _GLOBAL_TRACER is None:
+            if _INSTALLED_EXPORTER is None and _sdk_disabled():
+                # A refusing exporter: the HTTP one loads the HTTP client to build.
+                _GLOBAL_TRACER = OTelTelemetryClient(
+                    service_name=otel_service_name(),
+                    enabled=False,
+                    exporter=RefusedExporter(DEFAULT_OTEL_ENDPOINT, _SDK_DISABLED_REASON),
+                )
+                return _GLOBAL_TRACER
             telemetry = _resolve_telemetry_settings()
             exporter, enabled = _process_exporter(telemetry)
             _GLOBAL_TRACER = OTelTelemetryClient(
