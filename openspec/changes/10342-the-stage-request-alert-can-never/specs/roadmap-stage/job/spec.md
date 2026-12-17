@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The rules read the series of the stage Jobs
-Each rule of the roadmap Service on model requests, GitHub writes, throttles or web searches SHALL select `job=~"roadmap-service|roadmap-stage"`. `RoadmapServiceToolUnused` and the writes of `RoadmapServiceSelfDeliveriesHigh` SHALL select `job=~"roadmap-service|roadmap-.+"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone. `RoadmapStageGitHubRequestsHigh` SHALL compare each stage Job `instance` with `0.9 * max(devops_cli_service_budget_limit_requests{job="roadmap-service"})`.
+Each rule of the roadmap Service on model requests, GitHub writes, throttles or web searches SHALL select `job=~"roadmap-service|roadmap-stage"`. `RoadmapServiceToolUnused` and the writes of `RoadmapServiceSelfDeliveriesHigh` SHALL select `job=~"roadmap-service|roadmap-.+"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone. `RoadmapStageGitHubRequestsHigh` SHALL compare each stage Job `instance` with 90% of `devops_cli_service_budget_limit_requests{job="roadmap-service"}`.
 
 #### Scenario: A rule reads the series of a stage Job
 - **WHEN** `promtool test rules` evaluates 300 GitHub requests of the Service and 300 of a stage Job in an hour, with `devops_cli_service_budget_limit_requests{job="roadmap-service"}` of 500
@@ -25,9 +25,9 @@ Each rule of the roadmap Service on model requests, GitHub writes, throttles or 
 - **WHEN** `promtool test rules` runs the `RoadmapStageGitHubRequestsHigh` cases of `tests/fixtures/prometheus_rules/roadmap_service_tests.yaml`
 - **THEN** the command exits 0 and each case supplies `devops_cli_service_budget_limit_requests{job="roadmap-service"}` as its limit series and no `job="roadmap-stage"` limit series
 
-#### Scenario: The rule file passes the alert linter
-- **WHEN** `uv run pre-commit run pint --hook-stage manual --all-files` runs
-- **THEN** the command exits 0 and reports no `promql/series` finding for `RoadmapStageGitHubRequestsHigh`
+#### Scenario: The live rule linter finds the limit series
+- **WHEN** the deployed rule is checked with `uv run devops prometheus query 'pint_problem{name="RoadmapStageGitHubRequestsHigh"}'`
+- **THEN** no finding has the severity `bug` and no finding names `devops_cli_service_budget_limit_requests`
 
 #### Scenario: The unused-tool rule reads the Coder Jobs
 - **WHEN** a tool of the row `implement` has no call in 7 days and the Job `roadmap-implement` made runs in that time

@@ -32,6 +32,8 @@ See `proposal.md` for motivation. `RoadmapStageGitHubRequestsHigh` is at `k8s/de
 ## Risks / Trade-offs
 
 - A Service that is down reports no limit series, so the comparison is empty while the Service is down. The rule group comment at `k8s/devops/monitoring/prometheus-rules-values.yaml:254-255` already records that `RoadmapServiceUnavailable` covers a Service that is down.
+- The Service reads `service.github_requests_per_hour` at its start. After a change of the setting, the alert uses the new budget only when the Service starts again. Task 2.1 puts this in the alert row.
+- The `promql/series` warning for the intermittent stage request counter stays after this change.
 - The live `promql/series` check of pint needs the Prometheus server. The offline pint hook checks the rule form only. The post-merge check in `tasks.md` runs the live query.
 
 ## Open Questions
