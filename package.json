@@ -9,7 +9,7 @@
     "@tailwindcss/vite": "4.3.5",
     "@vitejs/plugin-vue": "6.1.1",
     "chart.js": "4.6.3",
-    "style-dictionary": "5.8.0",
+    "style-dictionary": "5.8.1",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "vite": "8.4.4",
