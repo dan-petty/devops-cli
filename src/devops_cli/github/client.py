@@ -807,9 +807,17 @@ class GitHubClient:
             ) from exc
 
     def tree_at(self, repo: str, commit: str) -> GitTree:
-        """Every path that GitHub holds at a commit, in one request."""
+        """Every path that GitHub holds at a commit, in one request.
+
+        GitHub answers 404 for a commit that holds no file, so a 404 names no path and, as a cut
+        tree, does not say that a path is absent.
+        """
         endpoint = _repo_path(repo, f"git/trees/{quote(commit, safe='')}?recursive=1")
-        return _read_as(GitTree, self._session.rest("GET", endpoint), path=endpoint)
+        try:
+            answer = self._session.rest("GET", endpoint)
+        except GitHubNotFoundError:
+            return GitTree(tree=[], truncated=True)
+        return _read_as(GitTree, answer, path=endpoint)
 
     def path_exists_at(self, repo: str, path: str, ref: str) -> bool:
         """Whether GitHub holds something at `path` at a commit: a folder, a link, or a file,

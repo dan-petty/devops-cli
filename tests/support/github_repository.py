@@ -907,9 +907,10 @@ class RepositoryState:
 
     def _read_tree(self, found: re.Match[str], *_: Any) -> httpx2.Response:
         key = found["sha"].removeprefix("tree-")
-        if key not in self.commits:
+        files = self.commits.get(key)
+        # GitHub answers 404 for a commit that holds no file, as for one that it does not know.
+        if not files:
             return github_json({"message": "Not Found"}, status=404)
-        files = self.commits[key]
         folders = {
             "/".join(parts[:end])
             for parts in (path.split("/") for path in files)

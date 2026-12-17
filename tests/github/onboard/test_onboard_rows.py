@@ -3328,3 +3328,15 @@ def test_row_9_reads_the_path_that_a_cut_tree_does_not_name(
 
     assert _row(report, 9).state is P, render_report(report)
     assert "AGENTS.md" in _reads_at(onboard_github, head)
+
+
+def test_row_9_lists_each_file_for_a_default_branch_whose_commit_holds_none(
+    onboard_github: OnboardHarness,
+) -> None:
+    onboard_github.state.commits[onboard_github.state.refs["main"]] = {}
+
+    report = _run(onboard_github)
+
+    row = _row(report, 9)
+    assert row.state is RowState.PENDING, render_report(report)
+    assert "add AGENTS.md" in row.changes
