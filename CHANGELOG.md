@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.5](https://github.com/dan-petty/devops-cli/compare/v0.375.4...v0.375.5) (2026-12-17)
+
+
+### Bug Fixes
+
+* **repos:** compare template files with one tree read ([#10504](https://github.com/dan-petty/devops-cli/issues/10504)) ([13b33b6](https://github.com/dan-petty/devops-cli/commit/13b33b656216ec4282bb71cce65a3de7ca63c7f4)), closes [#10497](https://github.com/dan-petty/devops-cli/issues/10497)
+
 ## [0.375.4](https://github.com/dan-petty/devops-cli/compare/v0.375.3...v0.375.4) (2026-12-17)
 
 
