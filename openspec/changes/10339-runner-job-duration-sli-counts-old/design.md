@@ -30,6 +30,15 @@ or vector(1)
 - The `or vector(0)` and `or vector(1)` fallbacks stay, so a window with no completed runner Job still records an error ratio of 0.
 - Proof: with the changed spec, `sloth generate --default-slo-period 28d` (sloth v0.16.0) writes `time() - 5m`, `time() - 30m`, `time() - 1h`, `time() - 2h`, `time() - 6h`, `time() - 1d`, `time() - 3d` and `time() - 4w`, and `promtool check rules` (promtool 3.17.0) exits 0. `promtool test rules` passes the three new cases on the changed groups, while on the base groups the 7-hour-old Job case fires the `page` and `ticket` alerts and the mixed case records `slo:sli_error:ratio_rate5m` 1 instead of 0.
 
+### Keep the two existing cases meaningful
+
+The filter removes a Job from a window that starts after its completion time. Two cases of `slo_runner_jobs_duration_tests.yaml` then pass without their Jobs in the windows that they test:
+
+- "Moderate burn (3 of 10 slow Jobs)" holds completion times 5000 and 1500 and reads the alerts at 175m (10500 s). No Job is in the 5 m, 30 m or 1 h window, so no page alert fires for each ratio, and the case no longer tests the page threshold. The case uses completion time 10400, start 6000 for the slow Jobs and start 9900 for the fast Jobs.
+- "Every runner Job of the window ends in under 3,600 s" reads the 1 h ratio at 90m (5400 s) with completion time 1500. No Job is in the window. The case uses start 4500 and completion time 5000.
+
+Proof: with these values `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` passes on the changed groups (promtool 3.17.0).
+
 ### Keep the SLO objective, threshold, alerting and incident guard unchanged
 
 The issue asks to filter the completion time to each window. It does not ask to change the 90 % objective, the 3,600 s threshold, the burn-rate alerting or the incident step. The filter removes old Jobs from the short windows that drive the page alert, so the alert and the incident guard now see only Jobs that ended in their window. Proof: the objective and threshold at `k8s/devops/monitoring/slos/runner-jobs-duration.yaml:18` and `:31` and the alerting block at `:36-38` are not changed by this plan.
@@ -51,6 +60,8 @@ The comment at `k8s/devops/monitoring/slos/runner-jobs-duration.yaml:8` says the
 - The completion time is a Unix timestamp in seconds, and `time() - {{.window}}` is evaluated at each rule evaluation. A Job whose completion time is exactly the start of the window counts in that window; a Job that ended one second earlier does not. This matches the requirement and avoids an extra scrape delay.
 - The filter only excludes Jobs that ended before the window start. A Job that ended inside the 1 d, 3 d or 4 w window still counts there, which is intended: those windows cover that time range. The page alert uses the 1 h and 6 h windows, so an old Job no longer drives it.
 - `time() - {{.window}}` uses a PromQL duration literal in arithmetic. Prometheus 3.x accepts it; promtool 3.17.0 of the devtools image accepts it and `promtool check rules` passes. The deployed Prometheus version is pinned by the environment repository, which is not in this checkout.
+
+- The filter does not change which Jobs the SLI counts. While no `devops-cli-(implement|runner)-*` Job ends, the SLI reads no event. #10492 holds that defect; the live cluster held no Job of this pattern on 2026-12-17 (`kubectl get jobs -n devops`).
 
 ## Open questions
 
