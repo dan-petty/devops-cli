@@ -1418,15 +1418,14 @@ def test_publish_refuses_groups_that_are_not_docs_audit_groups_of_the_repository
     ) == ("ROADMAP_IMPLEMENT_REFUSED", True, [])
 
 
-def test_the_push_job_passes_confirm_and_leaves_the_writes_to_the_row_mode() -> None:
-    """The push Job of a docs push gives `--confirm` to the step, as the CronWorkflow does, so the
-    row mode alone decides whether a run writes. Mode `plan` writes nothing with `--confirm`
-    (`test_plan_mode_writes_nothing_and_on_mode_reconciles_and_updates`) (#8889)."""
+def test_the_push_job_passes_no_confirm_so_it_writes_nothing() -> None:
+    """The push Job gives no `--confirm` to the step: the container `publish` holds no model key,
+    so it cannot file a finding. The weekly CronWorkflow files them (#10418)."""
     assert docs_audit_module is not None
 
     unit = docs_audit_module.docs_audit_unit(REPO)
 
-    assert unit.args == ("roadmap", "step", "docs-audit", "--repo", REPO, "--confirm")
+    assert unit.args == ("roadmap", "step", "docs-audit", "--repo", REPO)
 
 
 def test_the_phases_in_mode_off_clone_nothing_check_nothing_and_print_the_skip(
