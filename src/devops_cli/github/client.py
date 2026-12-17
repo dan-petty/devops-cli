@@ -545,6 +545,19 @@ _DISABLE_AUTO_MERGE_MUTATION: Final = (
 )
 
 
+class _TreeEntry(BaseModel):
+    path: str
+    sha: str
+
+
+class GitTree(BaseModel):
+    """A recursive tree read: the object ID of each file, folder, link and submodule by its path.
+    GitHub cuts a tree that is too large, so only a path that it names is known."""
+
+    tree: list[_TreeEntry]
+    truncated: bool = False
+
+
 def _read_as[M: BaseModel](model: type[M], answer: Any, *, path: str) -> M:
     """`answer` as a `model`, raising `GitHubUnreadError` naming `path` when it is none."""
     try:
@@ -792,6 +805,11 @@ class GitHubClient:
                 f"GitHub's answer to GET {endpoint[:CONST_MAX_ERROR_DETAIL_LENGTH]} is not base64",
                 details={"path": endpoint},
             ) from exc
+
+    def tree_at(self, repo: str, commit: str) -> GitTree:
+        """Every path that GitHub holds at a commit, in one request."""
+        endpoint = _repo_path(repo, f"git/trees/{quote(commit, safe='')}?recursive=1")
+        return _read_as(GitTree, self._session.rest("GET", endpoint), path=endpoint)
 
     def path_exists_at(self, repo: str, path: str, ref: str) -> bool:
         """Whether GitHub holds something at `path` at a commit: a folder, a link, or a file,
