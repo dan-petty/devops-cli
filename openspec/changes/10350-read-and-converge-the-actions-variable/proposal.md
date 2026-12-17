@@ -36,7 +36,7 @@ None.
 - No change to `src/devops_cli/tf/converge.py`: `refused_resources` reads `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` and keeps its delete rule.
 - No change to `src/devops_cli/commands/` or `src/devops_cli/lang/`, so no generated document changes.
 - No new dependency, setting or manifest.
-- Each GitHub App that mints with `CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS` (`devops-cli-service` and `devops-settings-reader`) needs the repository permission Variables read before the release is deployed. The start check of the Service App and the token mints fail with HTTP 422 when the installation does not grant it.
+- No new App grant is necessary. On 2026-12-17 the start log of the live Deployment `roadmap-service` named `actions_variables: write` under the permissions that the Service installation grants and no Service token asks for. The public records `GET /apps/devops-cli-service` and `GET /apps/devops-settings-reader` hold `actions_variables` with `write` and `read`. The record of the reader App does not prove its installation grant; the plan run after the release does. `docs/CLUSTER.md` also states that the App of the owner holds read and write on each repository permission (ADR 0059).
 
 ## Feasibility
 

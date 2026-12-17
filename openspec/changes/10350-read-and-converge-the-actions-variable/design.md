@@ -67,8 +67,8 @@ Add `"github_actions_variable"` to `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` in
 
 ## Risks / Trade-offs
 
-- [The Service App start check and every token mint with the read or drift set fail with HTTP 422 until the App installation grants Variables read.] → The `Workflow follow-up` of tasks.md has a `Pending a person` bullet to grant the permission to `devops-cli-service` and `devops-settings-reader` before the release is deployed.
-- [The offline tests prove the request body and the counts check, not the live GitHub 403.] → The `Workflow follow-up` has a `Pending an agent` bullet to run `devops tf drift` after the release deploy and `dan-petty/homelab#1610`.
+- [A token mint with the read or drift set fails with HTTP 422 when an installation does not grant Variables read.] → The Service installation grants `actions_variables: write` (start log of `roadmap-service`, 2026-12-17), so its start check passes. The public record of `devops-settings-reader` holds `actions_variables: read`. The `Pending an agent` bullet with `devops tf plan` proves the reader installation grant after the release.
+- [The offline tests prove the request body and the counts check, not the live GitHub 403.] → The `Workflow follow-up` has a `Pending an agent` bullet to read the run of CronWorkflow `devops/github-settings-drift` after the release deploy and `dan-petty/homelab#1610`. That run mints with the drift set.
 - [The allowed types appear in the spec, `SECURITY.md`, the ADR 0046 `Status History` and the converge constant.] → The spec delta, the documents and the constant change in the same pull request.
 
 ## Open Questions
