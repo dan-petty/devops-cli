@@ -121,6 +121,7 @@ _ALLOWED_TITLE_CAPITALS: Final[frozenset[str]] = frozenset(
         "NetworkPolicy",
         "Ollama",
         "OpenRouter",
+        "PCIe",
         "OpenSpec",
         "Pod",
         "Pods",
@@ -141,6 +142,10 @@ _ALLOWED_TITLE_CAPITALS: Final[frozenset[str]] = frozenset(
         "dB",
     }
 )
+
+
+# Product names whose later words are capitals only as part of the name (#10501).
+_ALLOWED_TITLE_NAMES: Final[tuple[str, ...]] = ("Cloudflare Tunnel",)
 
 
 def _issue(severity: str, message: str, panel: str = "") -> DashboardLintIssue:
@@ -703,6 +708,8 @@ def _check_overrides_design(panel: Panel) -> list[DashboardLintIssue]:
 def _unexpected_title_capitals(title: str) -> list[str]:
     """Return non-initial words in `title` that start with an uppercase letter outside the
     acronym, unit-symbol, and proper-name allowlist (#7358)."""
+    for name in _ALLOWED_TITLE_NAMES:
+        title = re.sub(rf"\b{re.escape(name)}\b", name.split()[0], title)
     bad: list[str] = []
     for word_index, raw_word in enumerate(title.split()):
         cleaned = raw_word.strip(_TITLE_EDGE_PUNCT)

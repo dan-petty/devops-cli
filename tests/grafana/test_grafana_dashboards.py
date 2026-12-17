@@ -1533,6 +1533,31 @@ def test_linter_warns_on_title_case_visualisation_panel_title() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("title", "warns"),
+    [
+        ("GPU PCIe throughput", False),
+        ("Cloudflare Tunnel request error ratio (%)", False),
+        ("Requests of the Tunnel", True),
+    ],
+)
+def test_linter_takes_an_acronym_and_a_product_name_in_a_panel_title(
+    title: str, warns: bool
+) -> None:
+    """`PCIe` and `Cloudflare Tunnel` are correct words, and `Tunnel` alone is none (#10501)."""
+    report = lint_dashboard(
+        load_dashboard(
+            {
+                "uid": "title-names",
+                "title": "Title names",
+                "panels": [{"id": 1, "type": "row", "title": title}],
+            }
+        )
+    )
+
+    assert any("Title Case" in issue.message for issue in report.warnings) is warns
+
+
 def test_linter_warns_on_title_case_row_panel_title() -> None:
     """A Title Case row panel title produces a warning naming the title (#7358)."""
     report = lint_dashboard(
