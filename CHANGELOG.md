@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.0](https://github.com/dan-petty/devops-cli/compare/v0.374.0...v0.375.0) (2026-12-17)
+
+
+### Features
+
+* **roadmap:** read the Service state from the CLI ([#10417](https://github.com/dan-petty/devops-cli/issues/10417)) ([05ef138](https://github.com/dan-petty/devops-cli/commit/05ef138821431099cfd6e2f5bef082ad902426f5)), closes [#4595](https://github.com/dan-petty/devops-cli/issues/4595)
+
+
+### Bug Fixes
+
+* **repos:** onboard requires no check of a removed workflow ([#10422](https://github.com/dan-petty/devops-cli/issues/10422)) ([27a87d8](https://github.com/dan-petty/devops-cli/commit/27a87d823aae7d423676d9ffa1e9cb6964e81433)), closes [#10416](https://github.com/dan-petty/devops-cli/issues/10416)
+* **roadmap:** turn on docs-audit with read-only push Jobs ([#10415](https://github.com/dan-petty/devops-cli/issues/10415)) ([c34a071](https://github.com/dan-petty/devops-cli/commit/c34a071fe9802d9c69ab3e75aee86f15bbae41d7)), closes [#5161](https://github.com/dan-petty/devops-cli/issues/5161) [#10418](https://github.com/dan-petty/devops-cli/issues/10418)
+
 ## [0.374.0](https://github.com/dan-petty/devops-cli/compare/v0.373.4...v0.374.0) (2026-12-17)
 
 
