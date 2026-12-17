@@ -503,6 +503,8 @@ def test_fetch_grade_histories_splits_each_count_that_loki_refuses(
             loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
     older_half = (NOW - timedelta(hours=84)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+    older_reads: list[str] = []
+
     def answer(request: Any) -> Any:
         expr = request.url.params.get("query", "")
         if "version, success, infra" in expr:
@@ -512,6 +514,7 @@ def test_fetch_grade_histories_splits_each_count_that_loki_refuses(
                     status=400,
                 )
             if request.url.params.get("time") == older_half:
+                older_reads.append(expr)
                 return github_json(
                     {"status": "success", "data": {"resultType": "vector", "result": []}}
                 )
@@ -522,6 +525,9 @@ def test_fetch_grade_histories_splits_each_count_that_loki_refuses(
     histories = grade_check_module.fetch_grade_histories(REPO, LOKI_URL, now=NOW)
 
     assert histories[0].tokens_per_success == 3000.0
+    # The window that ends at NOW: the snapshot of the day and the efficiency signal.
+    assert len(older_reads) == 2
+    assert all("[84h]" in expr for expr in older_reads)
     assert [q for q in loki.queries if q.startswith("sum by (item)")] == [
         q for q in loki.queries if q.startswith("sum by (item)") and "| keep item [7d]" in q
     ]
