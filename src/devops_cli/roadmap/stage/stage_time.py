@@ -16,10 +16,12 @@ from devops_cli.lang import MESSAGES
 if TYPE_CHECKING:
     from devops_cli.github.client import GitHubClient, JobRunTime
 
-# The check name in a code span, then a duration under a limit, as the acceptance criteria of an
-# item state it: "`Tests & Coverage` average job duration stays under 300 s".
+# The check name in a code span, then the word "job", then a duration under a limit, as the
+# acceptance criteria of an item state it: "`Tests & Coverage` average job duration stays under
+# 300 s". A sentence with no "job" states another limit, for example the time of a rule (#10491).
 _JOB_TIME_LIMIT: Final[re.Pattern[str]] = re.compile(
-    r"`(?P<check>[^`\n]+)`[^.\n]{0,80}?\bunder\s+(?P<limit>\d+)\s*(?:s|seconds?)\b",
+    r"`(?P<check>[^`\n]+)`[^.\n]{0,80}?\bjob\b[^.\n]{0,80}?"
+    r"\bunder\s+(?P<limit>\d+)\s*(?:s|seconds?)\b",
     re.IGNORECASE,
 )
 
