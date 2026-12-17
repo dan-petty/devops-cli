@@ -1,6 +1,6 @@
 # Scheduled check of the Playwright client and browser server release compatibility (#9555).
-# Runs `devops k8s browser-check --in-cluster` every 15 minutes using the same Service image that
-# Argo CD Image Updater moves for Deployment `roadmap-service`. A failed Job fires
+# Runs `devops k8s browser-check --in-cluster` every 15 minutes using the same Service image as
+# Deployment `roadmap-service`. A failed Job fires
 # `BrowserReleaseCheckFailing` within 30 minutes of a release mismatch in either direction.
 apiVersion: batch/v1
 kind: CronJob

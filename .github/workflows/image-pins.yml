@@ -48,8 +48,8 @@ env:
 jobs:
   # `devops k8s image-pins k8s/devops` renders the folder with kubectl and resolves each image once
   # with a HEAD request of its manifest (`tag_digest`), which Docker Hub does not count as a pull.
-  # The 3 images of devops-cli carry no tag in git, because Image Updater sets their digest, so
-  # --managed names them.
+  # The product base names the 3 images of devops-cli with no tag, because the Application of the
+  # environment repository pins them, so --managed names them.
   image-pins:
     name: Image Pins
     runs-on: ubuntu-26.04

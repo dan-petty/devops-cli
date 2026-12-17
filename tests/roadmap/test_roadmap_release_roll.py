@@ -49,7 +49,7 @@ def _registry() -> RegistryFake:
 
 
 def _roll(cluster: FakeCluster, service: str, runner: str) -> RolledDigests:
-    # Image Updater sets the digest on each container of the template, its init containers too.
+    # The deploy pins the digest on each container of the template, its init containers too.
     template = phase_cronjob_template(RUNNER_TEMPLATE, image=f"{PREFIX}/runner@{runner}")
     deployment: dict[str, Any] = {
         "metadata": {"name": "roadmap-service", "namespace": "devops"},

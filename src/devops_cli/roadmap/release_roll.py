@@ -1,9 +1,10 @@
 """Which release the cluster runs (#2917).
 
-Image Updater writes the digest of the Service image into Deployment `roadmap-service` and the
-digest of the runner image into CronJob `devops-cli-runner`. A release runs when the digests that
-the tags of the release name in the registry equal both of them. `latest` moves with each release,
-so a newer release that runs also means that an older one ran.
+Argo CD deploys the pins that git holds: Deployment `roadmap-service` names the digest of the
+Service image, and CronJob `devops-cli-runner` the digest of the runner image. A release runs when
+the digests that the tags of the release name in the registry equal both of them. A newer release
+holds the changes of each older one, so a newer release that runs also means that those changes
+run.
 """
 
 from __future__ import annotations

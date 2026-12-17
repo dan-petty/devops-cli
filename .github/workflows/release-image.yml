@@ -8,8 +8,8 @@ name: Release Image
 # 2. Verify pulls that digest, smoke-tests it and scans it. It can write no package and gets no
 #    OIDC token.
 # 3. Attest & Tag attests the digest, puts the release tag and `latest` on it, and checks that
-#    each tag names it. Image Updater reads only `latest`, so a digest that fails Verify gets no tag
-#    and reaches no cluster.
+#    each tag names it. A digest that fails Verify gets no tag, so no pin of a release tag names it
+#    and it reaches no cluster.
 # Verify and Attest & Tag state their conditions: each job that they need passed, and nobody
 # cancelled the run (publish.yml gives the reason).
 # To take a fix of a package outside the repository, re-run the Build job of the image: GitHub
