@@ -475,6 +475,59 @@ def test_fetch_grade_histories_reads_loki_streams_and_computes_baselines(
     assert stage.top_classes[0].sample_items == (100, 101)
 
 
+def test_fetch_grade_histories_splits_each_count_that_loki_refuses(
+    github_api: GitHubApiFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Each success count of the step splits its window on the series limit of Loki, the count of
+    the efficiency signal too, and the item samples keep only the label `item` (#10435)."""
+    from devops_cli.roadmap.failure import FailureClass
+    from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
+    from devops_cli.server.json_logs import JsonLogFormatter
+    from tests.support.fakes.loki import LokiFake
+    from tests.support.roadmap_job_grades import SERVICE_STREAM
+
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.job_result")
+    log_job_result(RoadmapJob.STAGE, REPO, 100, "staged", counts={"plan_calls": 1, "tokens": 2000})
+    log_job_result(
+        RoadmapJob.STAGE,
+        REPO,
+        101,
+        "failed",
+        failure=FailureClass.PLAN_DEFECT,
+        counts={"plan_calls": 1, "tokens": 1000},
+    )
+    loki = LokiFake()
+    for record in caplog.records:
+        if record.getMessage().startswith("roadmap job result:"):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    older_half = (NOW - timedelta(hours=84)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def answer(request: Any) -> Any:
+        expr = request.url.params.get("query", "")
+        if "version, success, infra" in expr:
+            if "[7d]" in expr:
+                return github_json(
+                    {"error": "maximum number of series (500) reached for a single query"},
+                    status=400,
+                )
+            if request.url.params.get("time") == older_half:
+                return github_json(
+                    {"status": "success", "data": {"resultType": "vector", "result": []}}
+                )
+        return loki._answer(request)
+
+    github_api.serve(answer)
+
+    histories = grade_check_module.fetch_grade_histories(REPO, LOKI_URL, now=NOW)
+
+    assert histories[0].tokens_per_success == 3000.0
+    assert [q for q in loki.queries if q.startswith("sum by (item)")] == [
+        q for q in loki.queries if q.startswith("sum by (item)") and "| keep item [7d]" in q
+    ]
+    assert histories[0].top_classes[0].sample_items == (101,)
+
+
 def test_grade_check_reads_recorded_prometheus_limit_and_efficiency(
     github_api: GitHubApiFake,
     caplog: pytest.LogCaptureFixture,
