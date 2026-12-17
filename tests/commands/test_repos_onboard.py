@@ -313,6 +313,34 @@ def test_a_row_that_is_not_readable_gives_its_own_state(
     ]
 
 
+def test_exit_zero_keeps_the_report_and_exits_0_on_drift(
+    cli: Callable[..., Any],
+    onboard_github: OnboardHarness,
+    config: Callable[..., Any],
+    otlp: FakeCollector,
+) -> None:
+    """The nightly Job passes `--exit-zero`: the gauge reports the drift, not the exit code."""
+    _onboarded(onboard_github, onboard_github.state)
+    onboard_github.state.payload["allow_merge_commit"] = True
+    config(service={"repos": [REPO]})
+
+    result = cli("repos", "onboard", "--all", "--plan", "--exit-zero")
+
+    assert result.exit_code == 0, result.output
+    assert _drift_points(otlp)[(REPO, "drift")] > 0
+    assert [line.split(" (")[0] for line in _state_lines(result.stdout)] == [
+        f"Drift check of {REPO}: drift"
+    ]
+
+
+def test_exit_zero_needs_all(cli: Callable[..., Any], onboard_github: OnboardHarness) -> None:
+    result = cli("repos", "onboard", REPO, "--plan", "--exit-zero")
+
+    assert result.exit_code == 2, result.output
+    assert "--exit-zero" in result.output
+    assert onboard_github.api.sent == []
+
+
 def test_one_repository_sets_no_drift_gauge(
     cli: Callable[..., Any],
     onboard_github: OnboardHarness,

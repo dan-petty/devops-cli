@@ -746,6 +746,7 @@ class RepoMessages:
         "--all checks the drift only: give --plan or --dry-run, not --confirm."
     )
     onboard_all_empty: str = "service.repos holds no repository to check."
+    onboard_exit_zero_needs_all: str = "--exit-zero needs --all."
     onboard_drift_line: str = (
         "Drift check of {repo}: {state} ({drift} rows off the baseline, {not_readable} rows not "
         "readable)"

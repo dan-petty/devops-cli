@@ -25,7 +25,7 @@ Run the command again at any time. On an onboarded repository it sends no write 
 
 ## Modes
 
-- `--plan` (the default) reads only: GET requests to the API, and the clone of the template by `copier`. It exits 1 when a row has a change to make, a failure or a read that failed.
+- `--plan` (the default) reads only: GET requests to the API, and the clone of the template by `copier`. It exits 1 when a row has a change to make, a failure or a read that failed. With `--all --exit-zero`, such a row does not change the exit code.
 - `--dry-run` sends no request and starts no program. It lists the reads of each row and each write route with its owner.
 - `--confirm` writes each difference. It exits 1 when a row has a failure or a read that failed.
 - `devops repos onboard --all --plan` checks each repository of `service.repos`: the drift check that the [nightly Job](#the-nightly-job) runs. After the reports it prints one line for each repository with its state: `drift`, `not readable` or `clean`. `--all` refuses `--confirm`.
@@ -117,7 +117,7 @@ The output ends with `Agent steps:` (for steps an agent can run, each with its c
 
 ## The nightly Job
 
-CronJob `repos-drift` (`k8s/devops/cronjob-repos-drift.yaml`, #6783) runs the drift check each night at 03:41 UTC in the runner image ([cluster](../CLUSTER.md#repository-drift)). It runs `devops repos onboard --all --plan --only 0,1,2,3,4,5,6,7,8,9,10,11`, the rows that its token can read:
+CronJob `repos-drift` (`k8s/devops/cronjob-repos-drift.yaml`, #6783) runs the drift check each night at 03:41 UTC in the runner image ([cluster](../CLUSTER.md#repository-drift)). It runs `devops repos onboard --all --plan --only 0,1,2,3,4,5,6,7,8,9,10,11 --exit-zero`, with the rows that its token can read:
 
 - Row 12 stays out: the CronJob runs `--only 0,1,2,3,4,5,6,7,8,9,10,11` on per-repository settings, and the Service round checks the account-wide App webhook config and events.
 - Row 13 stays out: with `--all`, `service.repos` holds each repository, so the row reads no live state.
@@ -131,7 +131,7 @@ The pod acts as the GitHub App of the Service, and `service.github_app.drift_che
 - `drift`: the rows that are `pending`, `failed`, `waiting`, `missing` or `invalid`, the rows off the baseline.
 - `not_readable`: the rows that are `not readable`. Such a row is its own state: it is no drift, and the repository is not clean.
 
-Each run sets both values, zero included, and a row that informs only does not count. The alerts `RepositorySettingsDrift`, `RepositorySettingsUnreadable` and `RepositoryDriftCheckStopped` read the gauge ([alerting](../../k8s/README.md#alerting)). The command exits 1 on a drift row or a not readable row, so the Job then ends `Failed`: the gauge is the report.
+Each run sets both values, zero included, and a row that informs only does not count. The alerts `RepositorySettingsDrift`, `RepositorySettingsUnreadable` and `RepositoryDriftCheckStopped` read the gauge ([alerting](../../k8s/README.md#alerting)). The gauge is the report: with `--exit-zero`, a drift row or a not readable row does not fail the Job. A `Failed` Job is a run that stopped with an error (#10364).
 
 The rows that read the baseline need the program `copier`. The runner image gets it from the devtools image (dan-petty/devtools pull request 43). Without it, these rows are `not readable` with step 10, which installs copier, and `RepositorySettingsUnreadable` fires for each repository.
 

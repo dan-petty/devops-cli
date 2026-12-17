@@ -1337,6 +1337,9 @@ def onboard(
         ),
     ] = None,
     only: Annotated[str | None, typer.Option("--only", help=HELP.repos.onboard_only)] = None,
+    exit_zero: Annotated[
+        bool, typer.Option("--exit-zero", help=HELP.repos.onboard_exit_zero)
+    ] = False,
 ) -> None:
     """Onboard one repository, or check the drift of each repository of service.repos.
 
@@ -1351,6 +1354,8 @@ def onboard(
         raise typer.BadParameter(MESSAGES.repos.onboard_modes_exclusive)
     if create and visibility is None:
         raise typer.BadParameter(MESSAGES.repos.onboard_create_visibility)
+    if exit_zero and not all_repos:
+        raise typer.BadParameter(MESSAGES.repos.onboard_exit_zero_needs_all)
     rows = _onboard_rows(only)
     targets = _onboard_targets(repo, all_repos=all_repos, confirm=confirm)
 
@@ -1382,5 +1387,5 @@ def onboard(
             render_request_plan(texts.onboard_plan_reads, reads)
             render_request_plan(texts.onboard_plan_writes, writes, [texts.onboard_plan_note])
         return
-    if _run_onboard_targets(targets, options_for, all_repos=all_repos):
+    if _run_onboard_targets(targets, options_for, all_repos=all_repos) and not exit_zero:
         raise typer.Exit(1)

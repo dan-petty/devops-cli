@@ -194,6 +194,7 @@ devops repos onboard [OPTIONS] <repo>
 | `--service` | `boolean` | - | The repository is a service: add the person step of its services entry. |
 | `--k8s-dir` | `path` | - | Path to the Kubernetes environment directory whose rendered overrides list Service repositories. |
 | `--only` | `string` | - | Run only these rows, as numbers separated by commas, such as 2,3,8. |
+| `--exit-zero` | `boolean` | - | Exit 0 also when a row is off the baseline or not readable. Takes --all only: the drift gauge holds the result. |
 
 ---
 
