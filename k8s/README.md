@@ -294,8 +294,8 @@ The [SRE guideline](../docs/guidelines/sre.md) sets how a project runs its servi
 | :--- | :--- | :--- | :--- | ---: | ---: |
 | 1 | Roadmap Service | Row runs with `result="success"` / row runs with `result` `success` or `error`, for each row and repository (`devops_cli_service_jobs_total`) | [`slos/roadmap-service-rounds.yaml`](devops/monitoring/slos/roadmap-service-rounds.yaml) | — | — |
 | 2 | Runner Jobs | Runner Jobs (`devops-cli-implement-*`, `devops-cli-runner-*`) that end in under 3,600 s / runner Jobs that end, and 1 when no runner Job ended | [`slos/runner-jobs-duration.yaml`](devops/monitoring/slos/runner-jobs-duration.yaml) | — | — |
-| 3 | LLM gateway | Gateway requests with no failure / gateway requests (`litellm_proxy_*_requests_metric_total`) | [`slos/llm-gateway-requests.yaml`](devops/monitoring/slos/llm-gateway-requests.yaml) | — | — |
-| 4 | LLM gateway | Gateway requests that end in under 60 s / gateway requests (`litellm_request_total_latency_metric_bucket`) | [`slos/llm-gateway-latency.yaml`](devops/monitoring/slos/llm-gateway-latency.yaml) | — | — |
+| 3 | LLM gateway | Gateway requests with no failure / gateway requests (`litellm_proxy_*_requests_metric_total`), without the background health checks | [`slos/llm-gateway-requests.yaml`](devops/monitoring/slos/llm-gateway-requests.yaml) | — | — |
+| 4 | LLM gateway | Gateway requests that end in under 60 s / gateway requests (`litellm_request_total_latency_metric_bucket`), without the background health checks | [`slos/llm-gateway-latency.yaml`](devops/monitoring/slos/llm-gateway-latency.yaml) | — | — |
 | 5 | Roadmap Service | Ingress requests with no 5xx answer / ingress requests (`traefik_service_requests_total`) | — | 99.9 % | 0.1 % of the requests |
 
 SLO 2 counts only the runner Jobs that end. kube-state-metrics shows a Job only while the Job object exists, and a failed Job has no completion time. A window with no completed runner Job reads an error ratio of 0.
