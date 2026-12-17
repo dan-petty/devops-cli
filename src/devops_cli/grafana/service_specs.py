@@ -108,6 +108,10 @@ class ServiceSpec(BaseModel):
     workload: str
     # The kind of the workload, which gives the names of its pods (#10393).
     kind: WorkloadKind = "Deployment"
+    # A pattern of the pod names in place of the pattern of `kind`, for pods that no kind names,
+    # such as the pods of runner Jobs (#10458). It can name `$workload`. It goes into a PromQL
+    # string, so it holds no quote, no backslash and no newline.
+    pods: str | None = Field(default=None, pattern=r'^[^"\\\n]+$')
     # The service of `catalog.toml` that owns a workload that an operator makes. No render holds
     # such a workload, so the catalog cannot find its service (#10402).
     catalog_service: str | None = Field(default=None, min_length=1)
@@ -137,6 +141,9 @@ class ServiceSpec(BaseModel):
     )
     # Leave out the Latency panel and its latency queries when a workload has no latency histogram (#8873).
     latency_panel: bool = True
+    # Show the mean of the histogram of `latency` in place of its quantiles, for a histogram whose
+    # series leave out their empty buckets: a sum of such buckets gives a false quantile (#10457).
+    latency_mean: bool = False
     # The unit of the buckets of `latency`. The panel shows seconds (#10397).
     latency_unit: LatencyUnit = "s"
     slo_target: Decimal = Field(default=Decimal("0.999"), gt=0, lt=1)
@@ -179,6 +186,14 @@ class ServiceSpec(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _validate_mean_latency(self) -> Self:
+        """Refuse a `latency_mean` whose `latency` names no histogram: the mean reads the `_sum`
+        and the `_count` of the histogram of its `_bucket` series."""
+        if self.latency_mean and not self.latency.partition("{")[0].endswith("_bucket"):
+            raise ValueError("latency_mean needs a `latency` that names a `_bucket` series")
+        return self
+
+    @model_validator(mode="after")
     def _validate_variables(self) -> Self:
         """Refuse a spec with `variables` whose requests the recording rules cannot sum, or
         incompatible `burn_rate_alerts` settings."""
@@ -189,6 +204,11 @@ class ServiceSpec(BaseModel):
                 raise ValueError(f"burn_rate_alerts requires slo_window_days={SLO_WINDOW_DAYS}")
         if not self.variables:
             return self
+        if self.pods is not None:
+            raise ValueError(
+                "a spec with `variables` takes no `pods`: the queries read the pods of the "
+                "selected Deployment"
+            )
         if self.kind != "Deployment":
             raise ValueError(
                 "a spec with `variables` takes no `kind`: the variables list Deployments"

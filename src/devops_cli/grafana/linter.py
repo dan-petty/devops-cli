@@ -264,6 +264,19 @@ def _has_ref_unit_override(panel: Panel, ref_id: str) -> bool:
     return False
 
 
+def _reads_a_count(expr: str) -> bool:
+    """True when `expr` reads a number of observations: `histogram_count`, or a `_count` series
+    whose `_sum` it does not read. A `_count` beside the `_sum` of the same metric is the divisor
+    of a mean, and a mean of durations is a duration (#10457)."""
+    from devops_cli.prometheus.promql import has_identifier, selectors
+
+    metrics = {sel.metric for sel in selectors(expr) if sel.metric is not None}
+    return has_identifier(expr, "histogram_count") or any(
+        name.endswith("_count") and f"{name.removesuffix('_count')}_sum" not in metrics
+        for name in metrics
+    )
+
+
 def _target_rule_issues(
     dashboard_uid: str, panel: Panel, query: Target, ref_id: str
 ) -> list[DashboardLintIssue]:
@@ -272,10 +285,8 @@ def _target_rule_issues(
         falls_back_to_constant,
         function_matrix_windows,
         grouping_labels,
-        has_identifier,
         has_unpinned_variable,
         positive_matched_labels,
-        selectors,
     )
 
     issues: list[DashboardLintIssue] = []
@@ -326,12 +337,9 @@ def _target_rule_issues(
             )
 
     panel_unit = (panel.field_config.defaults.unit if panel.field_config else "") or ""
-    reads_histogram_count = has_identifier(query.expr, "histogram_count") or any(
-        sel.metric is not None and sel.metric.endswith("_count") for sel in selectors(query.expr)
-    )
     if (
         panel_unit in _DURATION_UNITS
-        and reads_histogram_count
+        and _reads_a_count(query.expr)
         and not _has_ref_unit_override(panel, ref_id)
     ):
         issues.append(
