@@ -352,6 +352,7 @@ def test_the_metrics_row_counts_the_failed_deliveries_of_the_hooks_of_its_reposi
     deliveries = [
         {
             "id": idx + 1,
+            "guid": f"guid-{idx + 1}",
             "delivered_at": (NOW - timedelta(minutes=minutes)).isoformat(),
             "status_code": code,
             "repository_id": REPOSITORY_ID,

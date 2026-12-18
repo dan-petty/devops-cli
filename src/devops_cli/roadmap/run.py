@@ -1106,7 +1106,8 @@ def _run_metrics_adapter(
     directory that holds its `schedule.json`, so a new pod sends no label-event request for an
     Item whose `updated_at` the file holds, and it reads the label events of at most 20 Items a
     round (#3634). Then read the App webhook deliveries (`GET /app/hook/deliveries` with the App
-    JWT) that got no 2xx answer since its last read, into the Service's gauge (#5017, #6012,
+    JWT) that are unresolved, with no 2xx answer of the delivery or of a later attempt of its
+    `guid`, since its last read, into the Service's gauge (#5017, #6012,
     #7038). The repository and its traffic are read once an hour, and the list of deliveries once
     an interval for all repositories, and the list names the repository of a delivery by its id
     (#4118). A failed collection, a failed read of the App deliveries and a missing clone fail the

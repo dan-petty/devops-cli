@@ -2,8 +2,8 @@
 # k8s/devops/monitoring/prometheus-rules-values.yaml (#2476). RoadmapServiceWebhooksRejected fires
 # on a burst of rejected deliveries and stays quiet on a few. Accepted deliveries, and the rejected
 # deliveries of another job (a workstation as job="devops-cli"), are in each case, and the rule must
-# not count them. RoadmapServiceWebhookDeliveriesFailed fires when GitHub records more than 5 failed
-# deliveries of one repository in 15 minutes (#5017).
+# not count them. RoadmapServiceWebhookDeliveriesFailed fires when GitHub records more than 5 unresolved
+# failed deliveries of one repository in 15 minutes (#5017).
 #
 # tests/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files` names,
 # beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts each
@@ -83,7 +83,7 @@ tests:
         exp_alerts: []
 
   # RoadmapServiceWebhookDeliveriesFailed (#5017). The metrics row sets the gauge of each code to
-  # the deliveries of the last 15 minutes with no 2xx answer, and the scrape reads it each minute.
+  # the unresolved deliveries of the last 15 minutes, and the scrape reads it each minute.
   - name: More than 5 failed deliveries of one repository fire; 5, another repository and another job do not
     interval: 1m
     input_series:
@@ -112,7 +112,7 @@ tests:
               repo: example/app
             exp_annotations:
               summary: "GitHub could not deliver 6 webhook deliveries of example/app since the last read"
-              description: "More than 5 App webhook deliveries of example/app got no 2xx answer since the last read of the metrics row, as GitHub records them. The redeliver row retries failed App deliveries (#4560). A 403 with the header Server: cloudflare comes from the Cloudflare edge, which RoadmapServiceWebhooksRejected cannot see. Check Advanced > Recent Deliveries in the GitHub App settings (docs/CLUSTER.md, Roadmap service)."
+              description: "More than 5 unresolved App webhook deliveries of example/app got no 2xx answer since the last read of the metrics row, as GitHub records them. A delivery that a later 2xx attempt of the same guid resolved does not count, and the redeliver row retries failed App deliveries (#4560). A 403 with the header Server: cloudflare comes from the Cloudflare edge, which RoadmapServiceWebhooksRejected cannot see. Check Advanced > Recent Deliveries in the GitHub App settings (docs/CLUSTER.md, Roadmap service)."
 
   - name: A read that sets the code to 0 ends the alert
     interval: 1m
@@ -129,7 +129,7 @@ tests:
               repo: example/app
             exp_annotations:
               summary: "GitHub could not deliver 8 webhook deliveries of example/app since the last read"
-              description: "More than 5 App webhook deliveries of example/app got no 2xx answer since the last read of the metrics row, as GitHub records them. The redeliver row retries failed App deliveries (#4560). A 403 with the header Server: cloudflare comes from the Cloudflare edge, which RoadmapServiceWebhooksRejected cannot see. Check Advanced > Recent Deliveries in the GitHub App settings (docs/CLUSTER.md, Roadmap service)."
+              description: "More than 5 unresolved App webhook deliveries of example/app got no 2xx answer since the last read of the metrics row, as GitHub records them. A delivery that a later 2xx attempt of the same guid resolved does not count, and the redeliver row retries failed App deliveries (#4560). A 403 with the header Server: cloudflare comes from the Cloudflare edge, which RoadmapServiceWebhooksRejected cannot see. Check Advanced > Recent Deliveries in the GitHub App settings (docs/CLUSTER.md, Roadmap service)."
       - eval_time: 15m
         alertname: RoadmapServiceWebhookDeliveriesFailed
         exp_alerts: []

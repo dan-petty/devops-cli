@@ -64,14 +64,15 @@ class _AppHookDeliveriesFake:
         self.next_link_override: str | None = None
         self.requested: list[str] = []
 
-    def seed(self, *deliveries: tuple[int, float, int, str | None]) -> None:
-        """Seed `(delivery_id, minutes_ago, status_code, repo_full_name)` entries, newest first.
-        The list names the repository of a delivery by its id, and a delivery with no repository
-        has none."""
+    def seed(self, *deliveries: tuple[Any, ...]) -> None:
+        """Seed `(delivery_id, minutes_ago, status_code, repo_full_name[, guid])` entries, newest
+        first. The list names the repository of a delivery by its id, and a delivery with no
+        repository has none. A delivery with no `guid` gets one that no other delivery has."""
         self.items = [
             (
                 {
                     "id": did,
+                    "guid": guid[0] if guid else f"guid-{did}",
                     "delivered_at": (NOW - timedelta(minutes=mins))
                     .isoformat(timespec="milliseconds")
                     .replace("+00:00", "Z"),
@@ -80,7 +81,7 @@ class _AppHookDeliveriesFake:
                 },
                 repo,
             )
-            for did, mins, code, repo in deliveries
+            for did, mins, code, repo, *guid in deliveries
         ]
 
     def answer(self, request: httpx2.Request) -> httpx2.Response | None:
@@ -293,3 +294,57 @@ def test_a_repository_with_no_id_is_refused_before_any_read(
         report_delivery_failures(REPO, NOW, 0)
 
     assert app_deliveries.requested == []
+
+
+def test_the_documented_item_of_the_list_is_a_delivery(
+    app_deliveries: _AppHookDeliveriesFake,
+) -> None:
+    """The item that GitHub documents for `GET /app/hook/deliveries` validates, with its `guid`."""
+    app_deliveries.list_override = [
+        github_json(
+            [
+                {
+                    "id": 12345678,
+                    "guid": "0b989ba4-242f-11e5-81e1-c7b6966d2516",
+                    "delivered_at": (NOW - timedelta(minutes=1)).isoformat().replace("+00:00", "Z"),
+                    "redelivery": False,
+                    "duration": 0.27,
+                    "status": "OK",
+                    "status_code": 403,
+                    "event": "issues",
+                    "action": "opened",
+                    "installation_id": 123,
+                    "repository_id": REPO_ID,
+                    "throttled_at": None,
+                }
+            ]
+        )
+    ]
+
+    assert dict(report_delivery_failures(REPO, NOW, REPO_ID)) == {"403": 1}
+
+
+def test_a_failed_delivery_that_a_later_2xx_of_its_guid_resolved_is_not_counted(
+    app_deliveries: _AppHookDeliveriesFake,
+) -> None:
+    """The redelivery of g2 got 202, so only the failure of g1 counts."""
+    app_deliveries.seed(
+        (3, 1, 202, REPO, "g2"),
+        (2, 2, 403, REPO, "g2"),
+        (1, 3, 403, REPO, "g1"),
+    )
+
+    report_delivery_failures(REPO, NOW, REPO_ID)
+
+    assert _failures("403") == 1.0
+
+
+def test_a_failure_after_an_earlier_2xx_of_its_guid_is_counted(
+    app_deliveries: _AppHookDeliveriesFake,
+) -> None:
+    """A 202 of g1 that is older than its failure resolves nothing."""
+    app_deliveries.seed((2, 1, 502, REPO, "g1"), (1, 2, 202, REPO, "g1"))
+
+    report_delivery_failures(REPO, NOW, REPO_ID)
+
+    assert _failures("502") == 1.0

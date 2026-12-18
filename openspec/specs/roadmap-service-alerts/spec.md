@@ -462,7 +462,7 @@ The rule group `roadmap-service` SHALL hold the warning alert `RoadmapServiceMem
 - **THEN** the recorded series is absent and no alert counts it
 
 ### Requirement: The metrics row counts the failed deliveries of the hooks
-Each time the metrics row runs, it SHALL read the App-wide delivery list `GET /app/hook/deliveries` with the App JWT, match failed deliveries to repositories by `repository_id` without detail reads, follow `Link` up to 10 pages until a delivery is older than the window start (last good read or 15 minutes), and set `devops_cli_service_webhook_delivery_failures` by `repo` and `code`.
+Each time the metrics row runs, it SHALL read the App-wide delivery list `GET /app/hook/deliveries` with the App JWT, match failed deliveries to repositories by `repository_id` without detail reads, follow `Link` up to 10 pages until a delivery is older than the window start (last good read or 15 minutes), and set `devops_cli_service_webhook_delivery_failures` by `repo` and `code` to the unresolved failed deliveries.
 
 #### Scenario: Two refusals in the window
 - **WHEN** the first read of a process finds two 403 App deliveries of the last 15 minutes, one 202 answer and one 403 answer from before the 15 minutes
@@ -496,10 +496,10 @@ A code that the last read of the repository set and this read does not find SHAL
 - **THEN** the read raises `GitHubOperationError`, and the gauge keeps the value of the last read
 
 ### Requirement: Failed App deliveries warn
-The rule group `roadmap-service-webhooks` SHALL hold the warning alert `RoadmapServiceWebhookDeliveriesFailed`. It SHALL fire when `devops_cli_service_webhook_delivery_failures` of the job `roadmap-service`, added by `repo`, is more than 5. Its summary and its description SHALL name the repository, and its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`. It SHALL NOT count the series of another job.
+The rule group `roadmap-service-webhooks` SHALL hold the warning alert `RoadmapServiceWebhookDeliveriesFailed`. It SHALL fire when `devops_cli_service_webhook_delivery_failures` of the job `roadmap-service`, added by `repo`, is more than 5. Its summary and its description SHALL name the repository. Its description SHALL name the unresolved deliveries and the redeliver row, and SHALL end with `(docs/CLUSTER.md, Roadmap service)`. It SHALL NOT count the series of another job.
 
 #### Scenario: More than 5 failed deliveries of one repository
-- **WHEN** `promtool test rules` evaluates 5 failed App deliveries of one repository, then 6
+- **WHEN** `promtool test rules` evaluates 5 unresolved failed App deliveries of one repository, then 6
 - **THEN** `RoadmapServiceWebhookDeliveriesFailed` stays quiet at 5, and fires at 6 with the label `repo` of that repository
 
 #### Scenario: Another repository and another job
@@ -509,6 +509,10 @@ The rule group `roadmap-service-webhooks` SHALL hold the warning alert `RoadmapS
 #### Scenario: The refusals end
 - **WHEN** the gauge goes from 8 to 0
 - **THEN** `RoadmapServiceWebhookDeliveriesFailed` stops
+
+#### Scenario: The description names the unresolved deliveries and the redeliver row
+- **WHEN** `promtool test rules` evaluates 6 unresolved failed App deliveries of one repository
+- **THEN** `RoadmapServiceWebhookDeliveriesFailed` fires, and its annotation `description` holds `unresolved` and `redeliver`, and ends with `(docs/CLUSTER.md, Roadmap service)`
 
 ### Requirement: A spent provider key is critical
 `RoadmapProviderKeySpendLimit` SHALL be an alert of the group `roadmap-service` with critical severity and no wait. It SHALL fire for a `repo` while, for the job `roadmap-service` and the class `spend_limit`, `devops_cli_service_stage_jobs_total` with `result="failed"` or `devops_cli_service_implement_failures_total` increased in the last hour, or `devops_cli_service_job_suspended` is above 0.
@@ -582,3 +586,14 @@ The `roadmap-service` rule group in `k8s/devops/monitoring/prometheus-rules-valu
 #### Scenario: Held rollout pod fires at 6 minutes and ready or first-start pods stay quiet
 - **WHEN** `promtool test rules tests/fixtures/prometheus_rules/roadmap_start_gate_tests.yaml` and `uv run pre-commit run pint --hook-stage manual --all-files` run
 - **THEN** `RoadmapServiceStartGateHeld` is quiet at 4 minutes, fires at 6 minutes for the not-ready rollout pod with the start-gate log line and sentinel command in its description, stays quiet for ready pods and for a first start with zero available replicas, and passes `pint` with no problem
+
+### Requirement: The metrics row counts only unresolved failed deliveries
+The metrics row SHALL count a failed App webhook delivery in `devops_cli_service_webhook_delivery_failures` only when the App-wide list holds no delivery of the same `guid` at a newer position with a 2xx status code. A failed delivery whose `guid` has a 2xx answer at an older position only SHALL count.
+
+#### Scenario: A later 2xx answer resolves a failed delivery
+- **WHEN** the App-wide list of the window holds a failed 403 delivery of `example/app` with the `guid` `g1`, a failed 403 delivery of `example/app` with the `guid` `g2`, and a later 202 delivery with the `guid` `g2`
+- **THEN** `report_delivery_failures` sets the gauge `devops_cli_service_webhook_delivery_failures` of `example/app` and code `403` to 1, and returns `{"403": 1}`
+
+#### Scenario: A newer failure follows an earlier 2xx answer
+- **WHEN** the App-wide list of the window holds a 202 delivery of `example/app` with the `guid` `g1` and a later failed 502 delivery of `example/app` with the `guid` `g1`
+- **THEN** `report_delivery_failures` sets the gauge of `example/app` and code `502` to 1
