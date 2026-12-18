@@ -21,13 +21,13 @@
   "expected_paragraphs": [
     {
       "kind": "functional_change",
-      "text": "model-written (deepseek/deepseek-chat): The release added repository spend attribution and offline review HTML generation. [functional.change: 2; issues: #4578, #4720]",
+      "text": "The release added repository spend attribution and offline review HTML generation. [functional.change: 2; issues: #4578, #4720]",
       "source": "model",
       "model_name": "deepseek/deepseek-chat"
     },
     {
       "kind": "lead",
-      "text": "model-written (deepseek/deepseek-chat): Development in this window landed targeted roadmap capabilities. [listing.merged_prs: 12; issues: #4578]",
+      "text": "Development in this window landed targeted roadmap capabilities. [listing.merged_prs: 12; issues: #4578]",
       "source": "model",
       "model_name": "deepseek/deepseek-chat"
     }

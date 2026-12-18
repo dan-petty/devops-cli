@@ -50,6 +50,18 @@
   margin-right: 0.35rem;
   vertical-align: baseline;
 }
+.narrative-list {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.45rem;
+  line-height: 1.55;
+}
+.narrative-ref {
+  color: var(--text-muted, #6b7280);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
 .section-summary {
   margin: 0.25rem 0 1rem;
   font-weight: 400;
@@ -116,15 +128,24 @@
         </div>
       </section>
 
-      {% if narrative_paragraphs %}
-      <section class="report-narrative mb-6" aria-label="Narrative">
-        <div id="devops-openui-slot">
-          {% for para in narrative_paragraphs %}
-          <div class="card mb-2"><div class="card-body p-4"><p class="m-0 text-sm leading-relaxed">{{ para }}</p></div></div>
-          {% endfor %}
-        </div>
+      {% for section in narrative_sections %}
+      <section class="report-narrative mb-6" aria-label="{{ section.title }}">
+        <h2>{{ section.title }}</h2>
+        {% for item in section.entries %}
+        <div class="card mb-2"><div class="card-body p-4">
+          {% if item.statements %}
+          <ul class="narrative-list">
+            {% for stmt in item.statements %}
+            <li>{{ stmt.text }}{% if stmt.ref %} <span class="narrative-ref">{{ stmt.ref }}</span>{% endif %}</li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="m-0 text-sm leading-relaxed">{{ item.text }}</p>
+          {% endif %}
+        </div></div>
+        {% endfor %}
       </section>
-      {% endif %}
+      {% endfor %}
 
       <section class="kpi-grid" aria-label="Headline indicators">
         {% for kpi in kpis %}

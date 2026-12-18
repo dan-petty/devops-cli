@@ -29,6 +29,7 @@ from devops_cli.roadmap.project_review.figures import (
     ReviewFigure,
     figure_kind,
 )
+from devops_cli.roadmap.project_review.narrative import statement_parts
 from devops_cli.roadmap.project_review.presentation import (
     build_alerts_context,
     build_ci_cd_context,
@@ -57,6 +58,12 @@ from devops_cli.roadmap.project_review.summaries import (
 
 _TEMPLATES_DIR: Final[Path] = Path(__file__).with_name("templates")
 _TEMPLATE_NAME: Final[str] = "review.html.j2"
+# The order and the heading of each narrative on the page: the overview comes first.
+_NARRATIVE_SECTIONS: Final[tuple[tuple[str, str], ...]] = (
+    ("lead", "Overview"),
+    ("functional_change", "Functional changes"),
+    ("incident", "Reliability summary"),
+)
 _SOURCE_TO_ENTITY: Final[dict[str, str]] = {
     "github": "github",
     "github_runs": "github",
@@ -1179,6 +1186,7 @@ def render_review_page(
     }
     narrative_items: list[dict[str, Any]] = []
     if data.narrative is not None:
+        facts_by_id = {fact.id: fact for fact in data.facts}
         win_prefix = f"Window {data.window.id} "
         inc_prefix = f"Incident triggered: Incident detected in {data.window.id}: "
         inc_prefix_short = f"Incident detected in {data.window.id}: "
@@ -1205,9 +1213,21 @@ def render_review_page(
                     "source": para.source,
                     "model_name": para.model_name,
                     "text": text,
+                    "statements": [
+                        {"text": stmt_text, "ref": ref}
+                        for stmt_text, ref in (
+                            statement_parts(stmt, facts_by_id) for stmt in para.statements
+                        )
+                    ]
+                    if para.source == "model"
+                    else [],
                 }
             )
-    narrative_paragraphs = [item["text"] for item in narrative_items]
+    narrative_sections = [
+        {"title": title, "entries": [item for item in narrative_items if item["kind"] == kind]}
+        for kind, title in _NARRATIVE_SECTIONS
+        if any(item["kind"] == kind for item in narrative_items)
+    ]
     page_data_payload = {
         "summary_text": summary,
         "narratives": narrative_items,
@@ -1247,7 +1267,7 @@ def render_review_page(
             executive_highlights=executive_highlights,
             overview_summaries=overview_summaries,
             kpis=kpis,
-            narrative_paragraphs=narrative_paragraphs,
+            narrative_sections=narrative_sections,
             sre=sre_ctx,
             sre_charts=sre_charts,
             alerts=alerts_ctx,
