@@ -133,15 +133,15 @@ def test_every_job_type_that_the_code_sends_is_admitted() -> None:
 
 
 def test_each_unit_carries_the_row_of_its_job_type() -> None:
-    """The docs-audit and fix-conflict Jobs have their own smaller rows, and the other Jobs keep the
-    first row (#9813, #9828)."""
+    """The docs-audit, fix-conflict, review and infra-plan Jobs have their own smaller rows, and the
+    other Jobs keep the first row (#9813, #9828, #10535)."""
     units = probe_units(_settings(), NOW)
     assert {row: (unit.size.cpu, unit.size.memory) for row, unit in units.items()} == {
         ServiceRow.FIX_CHECKS: ("4", "23Gi"),
         ServiceRow.FIX_CONFLICT: ("1", "512Mi"),
-        ServiceRow.REVIEW: ("4", "23Gi"),
+        ServiceRow.REVIEW: ("1", "512Mi"),
         ServiceRow.DOCS_AUDIT: ("3", "6Gi"),
-        ServiceRow.INFRA_PLAN: ("4", "23Gi"),
+        ServiceRow.INFRA_PLAN: ("1", "1Gi"),
         ServiceRow.INFRA_APPLY: ("4", "23Gi"),
     }
 

@@ -191,7 +191,7 @@ The Service SHALL give the container `agent` of a runner Job the row of its job 
 
 #### Scenario: A Job of each job type
 - **WHEN** the Service builds the Job of each of the job types that run in a runner Job
-- **THEN** the implement, fix-checks, infra-plan and infra-apply Jobs request and limit 4 CPU and 23Gi, the docs-audit Job 3 CPU and 6Gi, and the fix-conflict Job 1 CPU and 512Mi
+- **THEN** the implement, fix-checks and infra-apply Jobs request and limit 4 CPU and 23Gi, the docs-audit Job 3 CPU and 6Gi, the infra-plan Job 1 CPU and 1Gi, and the fix-conflict and review Jobs 1 CPU and 512Mi
 
 #### Scenario: The row
 - **WHEN** a test reads the resources of the row of the table
