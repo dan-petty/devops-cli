@@ -581,11 +581,20 @@ class ClusterJobs:
         return tuple(_listed(job) for job in listed.get("items", []))
 
     @_one_error
-    def create_workflow(self, workflow: dict[str, Any], *, dry_run: bool = False) -> str:
+    def create_workflow(
+        self,
+        workflow: dict[str, Any],
+        *,
+        dry_run: bool = False,
+        created: Callable[[str], None] | None = None,
+    ) -> str:
         """Create the Workflow `workflow` (`cluster_job.stage_workflow`) and return its name.
 
         With `dry_run=True`, sends `dry_run="All"` so the API server runs admission without
         persisting the Workflow (#9493, #6594).
+
+        `created` gets the `metadata.uid` that the create response holds, once the Workflow
+        exists, as it does for `create` (#10601). It is not called for a dry run.
 
         Raises ClusterJobExistsError when a Workflow of the name exists (409), and ClusterJobError
         when the API refuses the create, such as the admission policy of the Service.
@@ -593,7 +602,7 @@ class ClusterJobs:
         name = str(workflow["metadata"]["name"])
         extra: dict[str, Any] = {"dry_run": "All"} if dry_run else {}
         try:
-            self._custom().create_namespaced_custom_object(
+            response = self._custom().create_namespaced_custom_object(
                 *_ARGO,
                 JOB_NAMESPACE,
                 "workflows",
@@ -609,6 +618,8 @@ class ClusterJobs:
             if status in _CREATE_REFUSED:
                 raise ClusterJobRefusedError(refused.message, status=status) from error
             raise refused from error
+        if created and not dry_run and (uid := ((response or {}).get("metadata") or {}).get("uid")):
+            created(str(uid))
         return name
 
     @_one_error

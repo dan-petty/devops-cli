@@ -98,6 +98,7 @@ from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_f
 from devops_cli.roadmap.job_launcher import is_service_poll_paused, model_slots, refusal_noted
 from devops_cli.roadmap.job_result import LINE_PREFIX, RoadmapJob, item_effort, log_job_result
 from devops_cli.roadmap.round_log import log_failed_item
+from devops_cli.roadmap.run_record import workflow_start_recorder
 from devops_cli.roadmap.stage.stage import (
     StageFailure,
     StagePlan,
@@ -341,15 +342,19 @@ def _submit(
         return None
     try:
         with refusal_noted(ServiceRow.STAGE, ref):
+            workflow = stage_workflow(
+                ref,
+                item.number,
+                name,
+                deadline=deadline,
+                branch=target.branch,
+                worktree=str(source),
+            )
             api.create_workflow(
-                stage_workflow(
-                    ref,
-                    item.number,
-                    name,
-                    deadline=deadline,
-                    branch=target.branch,
-                    worktree=str(source),
-                )
+                workflow,
+                created=workflow_start_recorder(
+                    workflow, repo=ref, row=ServiceRow.STAGE, item=item.number
+                ),
             )
     except ClusterJobExistsError:
         return "existed"

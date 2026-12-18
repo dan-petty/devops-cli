@@ -155,6 +155,7 @@ from devops_cli.roadmap.job_result import (
 from devops_cli.roadmap.plan_read import tasks_at, tree_files
 from devops_cli.roadmap.planned import PlannedChanges, read_planned_changes
 from devops_cli.roadmap.round_log import log_implement_attempt
+from devops_cli.roadmap.run_record import workflow_start_recorder
 from devops_cli.roadmap.stage.stage import StageFailure
 from devops_cli.roadmap.stage.stage_size import item_class_of, recorded_bucket
 from devops_cli.roadmap.status_sync import (
@@ -749,7 +750,12 @@ def _create(
     )
     try:
         with refusal_noted(ServiceRow.IMPLEMENT, ref):
-            jobs.create_workflow(workflow)
+            jobs.create_workflow(
+                workflow,
+                created=workflow_start_recorder(
+                    workflow, repo=ref, row=ServiceRow.IMPLEMENT, item=number
+                ),
+            )
     except ClusterJobError:
         service_release(
             store,

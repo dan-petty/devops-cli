@@ -8,8 +8,9 @@ Kubernetes deletes each Job 24 hours after its end, so the Service keeps a recor
   `runs:all` is `<owner>/<name>:<uid>`, because a read of all repositories needs the repository
   to find the record.
 
-The launch seam writes the start (`record_run_start`), and the recover row of the Service writes
-the end (`reconcile_runs`). A record holds numbers and names only: the counts come from the
+The launch seam writes the start (`record_run_start`), the Workflow submit writes it from the create
+response (`workflow_start_recorder`, #10601), and the recover row of the Service writes the end of
+Jobs and Workflows (`reconcile_runs`). A record holds numbers and names only: the counts come from the
 termination message of the last container of the Job (`roadmap.phases.run_counts`). Each write
 sets a TTL of 30 days on the record and on each index, and removes the index members older than
 30 days. A record is a cache key and no coordination key (ADR 0047): a write that fails is one
@@ -20,8 +21,10 @@ record.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from functools import partial
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -118,7 +121,7 @@ def record_run_start(
     row: ServiceRow,
     item: int | None,
     job: str,
-    deadline: int,
+    deadline: int | None,
     now: datetime | None = None,
 ) -> None:
     """Write the start of the run of Job `job`, whose uid is `run_id`. The item 0, which
@@ -135,14 +138,31 @@ def record_run_start(
         "job": job,
         "row": str(row),
         "started_at": moment.isoformat(),
-        "deadline_seconds": str(deadline),
     }
+    if deadline is not None:
+        fields["deadline_seconds"] = str(deadline)
     if item is not None:
         fields["item"] = str(item)
     try:
         _write(tier.client, repo, run_id, item, fields, moment=moment, start=True)
     except ValkeyError as error:
         logger.warning("The run of Job %s has no record in valkey-roadmap: %s", job, error)
+
+
+def workflow_start_recorder(
+    workflow: Mapping[str, Any], *, repo: RepoRef, row: ServiceRow, item: int | None
+) -> Callable[[str], None]:
+    """The `created` callback of `ClusterJobs.create_workflow` for `workflow`: it writes the start
+    of the run, whose id is the uid of the Workflow (ADR 0029, #10601)."""
+    deadline = (workflow.get("spec") or {}).get("activeDeadlineSeconds")
+    return partial(
+        record_run_start,
+        repo=repo,
+        row=row,
+        item=item,
+        job=str(workflow["metadata"]["name"]),
+        deadline=int(deadline) if deadline else None,
+    )
 
 
 def _records(client: ValkeyClient, keys: list[str]) -> list[RunRecord]:
@@ -194,6 +214,8 @@ def _end_fields(
     if job.state is JobState.RUNNING:
         return None
     fields = {"ended_at": (job.ended or moment).isoformat(), "state": job.state.value}
+    if job.workflow:
+        return fields
     if message := jobs.termination_message(job.name):
         try:
             counts = RunCounts.model_validate_json(message)
@@ -225,13 +247,12 @@ def _reconcile_repo(
     open_runs = [run for run in held if run.ended_at is None and not run.gone]
     if not open_runs:
         return
-    listed = jobs.list_jobs(
-        {
-            MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE,
-            OWNER_LABEL: ref.owner_label,
-            REPO_LABEL: ref.repo_label,
-        }
-    )
+    selector = {
+        MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE,
+        OWNER_LABEL: ref.owner_label,
+        REPO_LABEL: ref.repo_label,
+    }
+    listed = (*jobs.list_jobs(selector), *jobs.list_workflows(selector))
     by_uid = {job.uid: job for job in listed}
     moment = now or datetime.now(UTC)
     for run in open_runs:
@@ -257,4 +278,11 @@ def reconcile_runs(jobs: ClusterJobs, repo: str, now: datetime | None = None) ->
         logger.warning("The run records are not up to date after the row of %s: %s", repo, error)
 
 
-__all__ = ["RunRecord", "read_run", "read_runs", "reconcile_runs", "record_run_start"]
+__all__ = [
+    "RunRecord",
+    "read_run",
+    "read_runs",
+    "reconcile_runs",
+    "record_run_start",
+    "workflow_start_recorder",
+]

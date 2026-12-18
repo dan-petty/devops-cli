@@ -25,6 +25,7 @@ from devops_cli.k8s.cluster_job import (
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState
 from devops_cli.roadmap.job_launcher import is_service_poll_paused, refusal_noted
 from devops_cli.roadmap.pause import read_maintenance_pause
+from devops_cli.roadmap.run_record import workflow_start_recorder
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,13 @@ def submit_scoped_intake(
     api = jobs or ClusterJobs()
     try:
         with refusal_noted(ServiceRow.INTAKE, ref):
-            api.create_workflow(intake_workflow(ref, name, item=item))
+            workflow = intake_workflow(ref, name, item=item)
+            api.create_workflow(
+                workflow,
+                created=workflow_start_recorder(
+                    workflow, repo=ref, row=ServiceRow.INTAKE, item=item
+                ),
+            )
     except ClusterJobExistsError:
         return IntakeSubmitResult(existed=name)
     return IntakeSubmitResult(created=name)
@@ -93,7 +100,13 @@ def submit_batch_intake(
         deleted = name
     try:
         with refusal_noted(ServiceRow.INTAKE, ref):
-            api.create_workflow(intake_workflow(ref, name, item=None))
+            workflow = intake_workflow(ref, name, item=None)
+            api.create_workflow(
+                workflow,
+                created=workflow_start_recorder(
+                    workflow, repo=ref, row=ServiceRow.INTAKE, item=None
+                ),
+            )
     except ClusterJobExistsError:
         return IntakeSubmitResult(existed=name, deleted=deleted)
     return IntakeSubmitResult(created=name, deleted=deleted)
