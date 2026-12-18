@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.9](https://github.com/dan-petty/devops-cli/compare/v0.375.8...v0.375.9) (2026-12-18)
+
+
+### Bug Fixes
+
+* **k8s:** test the roadmap Service cases over 28 days ([#10522](https://github.com/dan-petty/devops-cli/issues/10522)) ([0cf76c5](https://github.com/dan-petty/devops-cli/commit/0cf76c50f7d7a3f93c917589b09c2e895cb4015b)), closes [#10519](https://github.com/dan-petty/devops-cli/issues/10519)
+* **roadmap:** stage an item with no ci.yml to check ([#10520](https://github.com/dan-petty/devops-cli/issues/10520)) ([87d246d](https://github.com/dan-petty/devops-cli/commit/87d246d521606d385cadd7d5c4ed8149fa90fb48)), closes [#10496](https://github.com/dan-petty/devops-cli/issues/10496)
+
 ## [0.375.8](https://github.com/dan-petty/devops-cli/compare/v0.375.7...v0.375.8) (2026-12-18)
 
 
