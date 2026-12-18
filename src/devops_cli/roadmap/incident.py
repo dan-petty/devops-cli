@@ -61,6 +61,7 @@ ALLOWED_ALERT_LABELS: Final[frozenset[str]] = frozenset(
         "slo",
         "node",
         "job",
+        "job_name",
         "component",
         "env",
         "tier",
@@ -114,6 +115,7 @@ class Alarm:
     number: int
     filed: bool
     commented: bool = False
+    body: str = ""
 
 
 def raise_incident_alarm(
@@ -168,13 +170,13 @@ def raise_incident_alarm(
                 ),
                 client=client,
             )
-            return Alarm(number=held.number, filed=False, commented=True)
-        return Alarm(number=held.number, filed=False, commented=False)
+            return Alarm(number=held.number, filed=False, commented=True, body=held.body or "")
+        return Alarm(number=held.number, filed=False, commented=False, body=held.body or "")
     assignable = _assignable_logins(
         client, repo, assignees, effect="the new incident issue opens without this assignee."
     )
     number = client.create_issue(repo, title=title, body=body, labels=labels, assignees=assignable)
-    return Alarm(number=number, filed=True)
+    return Alarm(number=number, filed=True, body=body)
 
 
 def _assignable_logins(
@@ -212,6 +214,7 @@ class IncidentSignal:
     episode_text: str = ""
     assign_commander: bool = True
     post_repeat_comment: bool = True
+    object_labels: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -477,6 +480,18 @@ def _ci_job_time_signal(
     )
 
 
+# The labels that the class key of a warning ticket holds or that every warning alert has. The
+# other allowlisted labels name the object of the alert (#10359).
+_WARNING_CLASS_LABELS: Final[frozenset[str]] = frozenset(
+    {"alertname", "severity", "namespace", "node"}
+)
+
+
+def _object_text(labels: Sequence[tuple[str, str]]) -> str:
+    """The object of a warning alert as text: `key=value` pairs, in key order."""
+    return ", ".join(f"{key}={value}" for key, value in labels)
+
+
 def _warning_alert_signal(
     alert: Mapping[str, Any],
     safe_labels: Mapping[str, str],
@@ -508,6 +523,11 @@ def _warning_alert_signal(
         detail_lines.append(f"Runbook: {ann_runbook}")
     detail_lines.append(f"Labels: {dict(safe_labels)}")
     episode, episode_text = _alert_episode(alert)
+    object_labels = tuple(
+        sorted(
+            (key, value) for key, value in safe_labels.items() if key not in _WARNING_CLASS_LABELS
+        )
+    )
     return IncidentSignal(
         incident_class="warning_alert",
         class_key=":".join(key_parts),
@@ -520,6 +540,7 @@ def _warning_alert_signal(
         episode_text=episode_text,
         assign_commander=False,
         post_repeat_comment=False,
+        object_labels=object_labels,
     )
 
 
@@ -1059,7 +1080,52 @@ def _publish_incident_signals(
             opened.append(alarm.number)
         elif alarm.commented:
             commented.append(alarm.number)
+        if _comment_new_warning_objects(gh_client, repo, signals, signal, class_marker, alarm):
+            if alarm.number not in commented and not alarm.filed:
+                commented.append(alarm.number)
     return opened, commented
+
+
+def _comment_new_warning_objects(
+    client: GitHubClient,
+    repo: str,
+    signals: Sequence[IncidentSignal],
+    newest: IncidentSignal,
+    class_marker: str,
+    alarm: Alarm,
+) -> bool:
+    """Write one event comment on the open warning ticket for each object of the class that its
+    body does not name (#10359). The facts of the comment are the class key and the object, so the
+    shared writer drops a repeat, also a repeat in a new episode of the object. Return whether the
+    job wrote a comment."""
+    if newest.post_repeat_comment:
+        return False
+    wrote = False
+    objects = {
+        signal.object_labels
+        for signal in signals
+        if signal.class_key == newest.class_key and signal.object_labels
+    }
+    for labels in sorted(objects):
+        if all(f"'{key}': '{value}'" in alarm.body for key, value in labels):
+            continue
+        text = _object_text(labels)
+        posted = post_client_job_comment(
+            repo,
+            alarm.number,
+            JobComment(
+                job=CommentJob.INCIDENT,
+                key=class_marker,
+                kind=CommentKind.EVENT,
+                body=sanitize_public_text(
+                    f"Incident trigger `{newest.class_key}` has a new object: {text}."
+                ),
+                facts={"class_key": newest.class_key, "object": text},
+            ),
+            client=client,
+        )
+        wrote = wrote or posted
+    return wrote
 
 
 def run_incident_job(
