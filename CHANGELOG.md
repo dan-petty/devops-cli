@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.19](https://github.com/dan-petty/devops-cli/compare/v0.375.18...v0.375.19) (2026-12-18)
+
+
+### Bug Fixes
+
+* RoadmapServiceRestarted names the termination reason ([#10584](https://github.com/dan-petty/devops-cli/issues/10584)) ([f948905](https://github.com/dan-petty/devops-cli/commit/f9489050c8059104152425d7720850bfb98c4d44)), closes [#10481](https://github.com/dan-petty/devops-cli/issues/10481)
+
+
+### Code Refactoring
+
+* **pr:** remove the unused --dispatch-ci option of pr update ([#10573](https://github.com/dan-petty/devops-cli/issues/10573)) ([3cc1e96](https://github.com/dan-petty/devops-cli/commit/3cc1e96494602bec631b25c9ff96eab00ebee01d))
+
 ## [0.375.18](https://github.com/dan-petty/devops-cli/compare/v0.375.17...v0.375.18) (2026-12-18)
 
 
