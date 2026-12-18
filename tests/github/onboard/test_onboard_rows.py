@@ -1938,6 +1938,149 @@ def test_row_10_leaves_out_code_quality_when_the_plan_has_no_code_quality(
     ) == 0
 
 
+_CODE_QUALITY: dict[str, Any] = {"type": "code_quality", "parameters": {"severity": "errors"}}
+_CODE_COVERAGE: dict[str, Any] = {
+    "type": "code_coverage",
+    "parameters": {"minimum_coverage": 80},
+}
+_CODE_SCANNING: dict[str, Any] = {
+    "type": "code_scanning",
+    "parameters": {
+        "code_scanning_tools": [{"tool": "CodeQL", "security_alerts_threshold": "high_or_higher"}]
+    },
+}
+
+
+def _serve_baseline_with_rules(harness: OnboardHarness, *rules: dict[str, Any]) -> None:
+    """Serve a template whose baseline ruleset `main` holds `rules` in addition to the default."""
+    ruleset = copy.deepcopy(RULESET)
+    ruleset["rules"].extend(copy.deepcopy(rule) for rule in rules)
+    serve_template(harness.processes, extra={"rulesets": [ruleset]})
+
+
+def _seed_quality_ruleset(
+    harness: OnboardHarness, rules: list[dict[str, Any]], **overrides: Any
+) -> None:
+    """Add a live ruleset `quality` of REPO that holds `rules` on the branches of `main`."""
+    quality = {
+        "id": 8,
+        "name": "quality",
+        "target": "branch",
+        "enforcement": "active",
+        "bypass_actors": [],
+        "conditions": copy.deepcopy(RULESET["conditions"]),
+        "rules": copy.deepcopy(rules),
+    }
+    quality.update(overrides)
+    harness.state.rulesets.append(quality)
+
+
+def test_row_10_treats_code_quality_in_quality_as_present(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """An active `quality` ruleset that holds `code_quality` for the branches of `main` with no
+    bypass actor makes row 10 plan no change to `main` (#10467)."""
+    _onboarded(onboard_github, config)
+    onboard_github.state.code_quality = {"state": "configured"}
+    _serve_baseline_with_rules(onboard_github, _CODE_QUALITY)
+    _seed_quality_ruleset(onboard_github, [_CODE_QUALITY])
+
+    planned = _run(onboard_github, only=frozenset({10}))
+    confirmed = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    assert (_row(planned, 10).state, _row(planned, 10).changes) == (P, ()), render_report(planned)
+    assert (_row(confirmed, 10).state, _row(confirmed, 10).changes) == (P, ()), render_report(
+        confirmed
+    )
+    assert onboard_github.writes() == []
+
+
+def test_row_10_adds_code_quality_when_quality_lacks_it(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """An active `quality` ruleset that lacks `code_quality` gives no presence for the rule."""
+    _onboarded(onboard_github, config)
+    onboard_github.state.code_quality = {"state": "configured"}
+    _serve_baseline_with_rules(onboard_github, _CODE_QUALITY)
+    _seed_quality_ruleset(onboard_github, [{"type": "deletion"}])
+
+    planned = _run(onboard_github, only=frozenset({10}))
+    confirmed = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    plan_row = _row(planned, 10)
+    apply_row = _row(confirmed, 10)
+    assert plan_row.state is RowState.PENDING, render_report(planned)
+    assert any(line.startswith("ruleset main: rules.code_quality.") for line in plan_row.changes), (
+        plan_row.changes
+    )
+    assert apply_row.state is RowState.APPLIED
+    assert onboard_github.writes() == ["PUT /repos/example-org/app/rulesets/7"]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"enforcement": "disabled"},
+        {"bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole"}]},
+        {"conditions": {"ref_name": {"include": ["refs/heads/release"], "exclude": []}}},
+    ],
+    ids=["inactive", "bypass-actor", "different-branches"],
+)
+def test_row_10_refuses_a_quality_ruleset_that_does_not_qualify(
+    onboard_github: OnboardHarness, config: Any, overrides: dict[str, Any]
+) -> None:
+    """An inactive `quality` ruleset, another branch set or a bypass actor does not hold the rule."""
+    _onboarded(onboard_github, config)
+    onboard_github.state.code_quality = {"state": "configured"}
+    _serve_baseline_with_rules(onboard_github, _CODE_QUALITY)
+    _seed_quality_ruleset(onboard_github, [_CODE_QUALITY], **overrides)
+
+    report = _run(onboard_github, only=frozenset({10}))
+
+    row = _row(report, 10)
+    assert row.state is RowState.PENDING, render_report(report)
+    assert any(line.startswith("ruleset main: rules.code_quality.") for line in row.changes), (
+        row.changes
+    )
+
+
+def test_row_10_treats_code_coverage_in_quality_as_present(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """`devops tf converge` also moves `code_coverage`, so row 10 checks `quality` for it."""
+    _onboarded(onboard_github, config)
+    _serve_baseline_with_rules(onboard_github, _CODE_COVERAGE)
+    _seed_quality_ruleset(onboard_github, [_CODE_COVERAGE])
+
+    planned = _run(onboard_github, only=frozenset({10}))
+    confirmed = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    assert (_row(planned, 10).state, _row(planned, 10).changes) == (P, ()), render_report(planned)
+    assert (_row(confirmed, 10).state, _row(confirmed, 10).changes) == (P, ()), render_report(
+        confirmed
+    )
+    assert onboard_github.writes() == []
+
+
+def test_row_10_keeps_the_behavior_of_a_rule_that_is_not_moved(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A rule outside `CONST_TF_CONVERGE_MOVED_RULES` still goes to `main`."""
+    _onboarded(onboard_github, config)
+    onboard_github.state.code_quality = {"state": "configured"}
+    _serve_baseline_with_rules(onboard_github, _CODE_QUALITY, _CODE_SCANNING)
+    _seed_quality_ruleset(onboard_github, [_CODE_QUALITY])
+
+    report = _run(onboard_github, only=frozenset({10}))
+
+    row = _row(report, 10)
+    assert row.state is RowState.PENDING, render_report(report)
+    assert any(line.startswith("ruleset main: rules.code_scanning.") for line in row.changes), (
+        row.changes
+    )
+    assert not any("code_quality" in line for line in row.changes), row.changes
+
+
 def test_row_10_names_each_added_rule_type_and_omits_matching_required_checks(
     onboard_github: OnboardHarness, config: Any
 ) -> None:

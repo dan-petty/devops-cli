@@ -23,6 +23,9 @@ from urllib.parse import quote
 
 from devops_cli.config.constants import (
     CONST_GITHUB_USER_AGENT,
+    CONST_TF_CONVERGE_MAIN_RULESET,
+    CONST_TF_CONVERGE_MOVED_RULES,
+    CONST_TF_CONVERGE_QUALITY_RULESET,
     CONST_URL_GITHUB_API_BASE,
 )
 from devops_cli.exceptions import DevOpsCLIError
@@ -52,6 +55,7 @@ from devops_cli.github.onboard.template_pr import (
     drop_empty_check_rules,
     unreported_checks,
 )
+from devops_cli.tf.converge import quality_problems
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
@@ -1105,6 +1109,41 @@ def _available_rulesets(
     return without, warnings
 
 
+def _read_quality_ruleset(session: GitHubSession, ctx: RowContext) -> Any | None:
+    """The live ruleset `quality` of the repository, or None when the listing lacks it or the GET
+    answers 404. `devops tf converge` moves the rules of `CONST_TF_CONVERGE_MOVED_RULES` there."""
+    match = next(
+        (
+            item
+            for item in ctx.rulesets or []
+            if item.get("name") == CONST_TF_CONVERGE_QUALITY_RULESET
+        ),
+        None,
+    )
+    if match is None:
+        return None
+    return _read_or_none(session, f"/repos/{ctx.repo}/rulesets/{match['id']}")
+
+
+def _drop_moved_rules(
+    desired: dict[str, Any], quality: Mapping[str, Any] | None, baseline_main: Mapping[str, Any]
+) -> None:
+    """Remove from `desired` each rule that `devops tf converge` moves to a ruleset `quality` that
+    holds it in force for the branches of the baseline `main` ruleset with no bypass actor (#10467)."""
+    if quality is None:
+        return
+    moved = {
+        str(rule["type"])
+        for rule in baseline_main.get("rules") or []
+        if rule.get("type") in CONST_TF_CONVERGE_MOVED_RULES
+        and not quality_problems(quality, baseline_main, [rule])
+    }
+    if moved:
+        desired["rules"] = [
+            rule for rule in desired.get("rules") or [] if rule.get("type") not in moved
+        ]
+
+
 def ruleset_row(
     session: GitHubSession,
     writer: RouteWriter,
@@ -1123,7 +1162,9 @@ def ruleset_row(
     check run gave, or that is the leg of a job that ended `success`, leaves the set, and the
     change line names it after `; dropped` (#7318). A key that the reply does not hold, such as
     `bypass_actors` for a token without write access to the ruleset, is unknown: with no other
-    difference the row is `not readable` (#6875)."""
+    difference the row is `not readable` (#6875). A rule of `CONST_TF_CONVERGE_MOVED_RULES` that
+    the active ruleset `quality` holds for the same branches with no bypass actor is present, and
+    the row plans no change to `main` for it (#10467)."""
     if ctx.plan_limited:
         step = PersonStep("Rulesets need a public repository or a paid plan.", DOC_RULESETS)
         return Row(10, "Ruleset", RowState.SKIPPED, reason=_D2_REASON, steps=(step,))
@@ -1132,6 +1173,7 @@ def ruleset_row(
     changes: list[str] = []
     rulesets, warnings = _available_rulesets(session, ctx, baseline)
     unread: list[str] = []
+    quality = _read_quality_ruleset(session, ctx)
     for ruleset in rulesets:
         match = next(
             (item for item in ctx.rulesets or [] if item.get("name") == ruleset.get("name")), None
@@ -1158,6 +1200,8 @@ def ruleset_row(
         )
         if unreported:
             drop_empty_check_rules(desired)
+        if ruleset.get("name") == CONST_TF_CONVERGE_MAIN_RULESET:
+            _drop_moved_rules(desired, quality, ruleset)
         required = {str(entry.get("context")) for entry in _check_entries(desired)}
         warnings.extend(f"ruleset {ruleset.get('name')}: {line}" for line in kept)
         warnings.extend(

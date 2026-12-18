@@ -378,7 +378,7 @@ def _parameters(rule: Mapping[str, Any]) -> Any:
     return rule.get("parameters") or {}
 
 
-def _quality_problems(
+def quality_problems(
     quality: Mapping[str, Any], main: Mapping[str, Any], rules: Sequence[Mapping[str, Any]]
 ) -> list[str]:
     """What an existing `quality` lacks to take over `rules` from `main` with no gap: each rule type
@@ -429,7 +429,7 @@ def move_rules(session: GitHubSession, owner: str, repo: str, backup_dir: Path) 
     types = tuple(str(rule["type"]) for rule in rules)
     existing = _named(listing, CONST_TF_CONVERGE_QUALITY_RULESET)
     if existing is not None:
-        problems = _quality_problems(session.rest("GET", f"{base}/{existing['id']}"), main, rules)
+        problems = quality_problems(session.rest("GET", f"{base}/{existing['id']}"), main, rules)
         if problems:
             raise TFConvergeError(
                 ERRORS.tf.converge_quality_incomplete.format(
