@@ -36,6 +36,7 @@ from devops_cli.roadmap.alternatives import (
 from devops_cli.roadmap.brain_sync import sync_alternatives_round
 from devops_cli.roadmap.job_launcher import is_service_poll_paused, refusal_noted
 from devops_cli.roadmap.refine.refine import web_search_of
+from devops_cli.roadmap.run_record import workflow_start_recorder
 from devops_cli.roadmap.stores.store import Item, RoadmapStore
 
 logger = logging.getLogger(__name__)
@@ -117,7 +118,13 @@ def run_alternatives_round(
             deleted.append(name)
         try:
             with refusal_noted(ServiceRow.ALTERNATIVES, ref):
-                api.create_workflow(alternatives_workflow(ref, item.number, name))
+                workflow = alternatives_workflow(ref, item.number, name)
+                api.create_workflow(
+                    workflow,
+                    created=workflow_start_recorder(
+                        workflow, repo=ref, row=ServiceRow.ALTERNATIVES, item=item.number
+                    ),
+                )
         except ClusterJobExistsError:
             existed.append(name)
             continue

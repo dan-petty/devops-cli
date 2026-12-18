@@ -331,3 +331,48 @@ def test_with_no_valkey_of_the_roadmap_there_is_no_record(
     reconcile_runs(ClusterJobs(), REPO)
 
     assert (name, FakeValkey(server=valkey_server).keys("*")) == (JOB, [])
+
+
+WORKFLOWS = ("argoproj.io", "v1alpha1", "workflows")
+
+
+def test_a_scoped_intake_workflow_writes_the_start_record(
+    jobs: FakeCluster, store: FakeValkey
+) -> None:
+    """The create response of a Workflow holds its uid, which is the run id (ADR 0029, #10601)."""
+    from devops_cli.roadmap.intake_submit import submit_scoped_intake
+
+    submit_scoped_intake(REPO, 42)
+
+    record = store.hgetall(RECORD)
+    record.pop("started_at")
+    assert record["run_id"] == "8f3c"
+    assert (record["row"], record["item"], record["repo"]) == ("intake", "42", REPO)
+    assert [store.zscore(index, member) is not None for index, member in MEMBERS.items()] == [
+        True
+    ] * 3
+
+
+def test_a_workflow_that_ended_gets_its_end_and_a_gone_workflow_is_marked(
+    jobs: FakeCluster, store: FakeValkey
+) -> None:
+    """The reconcile step lists the Workflows of the row: it writes the end time and the phase
+    of a Workflow that ended, and `gone` for one that left the cluster (#10601)."""
+    from devops_cli.roadmap.intake_submit import submit_scoped_intake
+
+    submit_scoped_intake(REPO, 42)
+    workflow = jobs.custom_objects.objects[WORKFLOWS][0]
+    workflow["status"] = {"phase": "Succeeded", "finishedAt": ENDED}
+
+    reconcile_runs(ClusterJobs(), REPO)
+    ended = store.hgetall(RECORD)
+
+    jobs.custom_objects.objects[WORKFLOWS].clear()
+    store.hdel(RECORD, "ended_at", "state")
+    reconcile_runs(ClusterJobs(), REPO)
+
+    assert (ended["state"], ended["ended_at"], store.hget(RECORD, "gone")) == (
+        "succeeded",
+        ENDED,
+        "true",
+    )
