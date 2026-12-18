@@ -154,7 +154,8 @@ _HOURS_PER_DAY: Final = 24
 _PERCENT: Final = Decimal(100)
 _NBSP: Final = "\u00a0"
 _TIMES: Final = "\u00d7"
-_TAGS: Final[tuple[str, ...]] = ("sre", "service", "generated")
+_GENERATED_TAG: Final = "generated"
+_TAGS: Final[tuple[str, ...]] = ("sre", "service", _GENERATED_TAG)
 _PROFILE_TITLES: Final[dict[str, str]] = {
     "process_cpu:cpu:nanoseconds:cpu:nanoseconds": "Profiles: CPU time",
     "memory:inuse_space:bytes:space:bytes": "Profiles: memory in use",
@@ -1401,13 +1402,43 @@ def write_dashboards(spec_file: Path) -> list[Path]:
     return written
 
 
+def _has_generated_tag(path: Path) -> bool:
+    """True when the dashboard JSON file at `path` has the `generated` tag."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, UnicodeDecodeError, json.JSONDecodeError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    tags = data.get("tags")
+    return isinstance(tags, list) and _GENERATED_TAG in tags
+
+
+def _is_generated_file(path: Path) -> bool:
+    """True when `path` is a rule file or a dashboard JSON file with the `generated` tag."""
+    if path.name.endswith(RULES_SUFFIX):
+        return True
+    return path.name.endswith(DASHBOARD_SUFFIX) and _has_generated_tag(path)
+
+
 def check_dashboards(spec_file: Path) -> list[Path]:
-    """Return paths whose committed content is missing or differs from generated output."""
+    """Return drifted expected paths and orphan generated files in the spec folder.
+
+    Orphan generated files are generated files in the folder of `spec_file` that no
+    `[[service]]` table of `spec_file` produces, in sorted path order.
+    """
+    outputs = expected_outputs(spec_file)
     drifted: list[Path] = []
-    for path, expected in expected_outputs(spec_file):
+    for path, expected in outputs:
         if not path.is_file() or path.read_text(encoding="utf-8") != expected:
             drifted.append(path)
-    return drifted
+    expected_paths = {path for path, _ in outputs}
+    orphans = [
+        path
+        for path in sorted(spec_file.parent.iterdir())
+        if path.is_file() and path not in expected_paths and _is_generated_file(path)
+    ]
+    return drifted + orphans
 
 
 def main(argv: Sequence[str] | None = None) -> None:
