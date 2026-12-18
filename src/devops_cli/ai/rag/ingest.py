@@ -383,7 +383,7 @@ def _build_default_indexer(settings: Settings, rag_dir: Path) -> WorkspaceIndexe
 def _is_transient_failure(exc: Exception) -> bool:
     """Whether a repository failed with a typed transient error, which a later run gets past: an
     embedding fault that sets `is_transient`, a Qdrant failure with a transient cause, such as a
-    cut connection or a 429, 502, 503 or 504 answer, a GitHub answer that could not be read, or a
+    cut connection or a 429, 500, 502, 503 or 504 answer, a GitHub answer that could not be read, or a
     rate limit. Each other error, such as a configuration fault, fails the next run again (#9373).
     """
     if isinstance(exc, EmbeddingsError):

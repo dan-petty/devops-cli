@@ -1128,7 +1128,7 @@ def _qdrant_write_failure(*, status: int | None = None, drops: int = 0) -> Qdran
         (lambda: _qdrant_write_failure(drops=3), CONST_EXIT_TEMPFAIL),
         (lambda: _qdrant_write_failure(status=400), CONST_EXIT_FAILURE),
         (lambda: _qdrant_write_failure(status=401), CONST_EXIT_FAILURE),
-        (lambda: _qdrant_write_failure(status=500), CONST_EXIT_FAILURE),
+        (lambda: _qdrant_write_failure(status=500), CONST_EXIT_TEMPFAIL),
         (lambda: QdrantClientError("Set payload failed"), CONST_EXIT_FAILURE),
     ],
     ids=[
@@ -1653,7 +1653,7 @@ def test_a_read_of_the_project_state_that_fails_raises_whatever_the_answer_says(
     """The status decides, not the words of the answer. A 400 that says "not found" and a 500 that
     holds "404" are failed reads, so none of them reads as a project with no stored state."""
     with serving_qdrant() as served:
-        served.error_statuses = [status]
+        served.error_statuses = [status] * (3 if status == 500 else 1)
         served.error_body = body
         indexer = WorkspaceIndexer(
             qdrant=QdrantClient(served.url, timeout=5.0),
@@ -1674,7 +1674,7 @@ def test_a_repository_pass_whose_state_read_fails_with_a_text_of_not_found_fails
     """A pass that took the failed read for an empty state would skip the early flip of the
     visibility of a repository that turned private, and end with no trace (#9636)."""
     with serving_qdrant() as served:
-        served.error_statuses = [status]
+        served.error_statuses = [status] * (3 if status == 500 else 1)
         served.error_body = body
         indexer = WorkspaceIndexer(
             qdrant=QdrantClient(served.url, timeout=5.0),
@@ -1842,7 +1842,7 @@ def test_a_write_that_the_server_refuses_raises_whatever_the_answer_says(
             cache_dir=tmp_path,
         )
         client.ensure_collection("devops_rag", 4)
-        served.error_statuses = [status]
+        served.error_statuses = [status] * (3 if status == 500 else 1)
         served.error_body = body
 
         with pytest.raises(

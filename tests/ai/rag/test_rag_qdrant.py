@@ -371,7 +371,7 @@ def test_qdrant_set_payload_decides_on_the_status_and_not_on_the_words_of_the_an
     with serving_qdrant() as served:
         client = QdrantClient(served.url, timeout=5.0)
         client.ensure_collection("any_col", 2)
-        served.error_statuses = [status]
+        served.error_statuses = [status] * (3 if status == 500 else 1)
         served.error_body = body
 
         with pytest.raises(QdrantClientError, match="Set payload failed") as raised:
@@ -393,7 +393,7 @@ def test_qdrant_set_payload_error_status_raises_qdrant_client_error(clock: Clock
     with serving_qdrant() as served:
         client = QdrantClient(served.url, timeout=5.0)
         client.ensure_collection("any_col", 2)
-        served.error_statuses = [500]
+        served.error_statuses = [500] * 3
         with pytest.raises(QdrantClientError) as exc_info:
             client.set_payload(
                 "any_col", {"visibility": "public"}, filter_payload={"file_path": "a.py"}
@@ -732,7 +732,7 @@ def test_the_status_alone_tells_a_missing_collection_from_another_failure(
 ) -> None:
     """An answer whose text says "not found" and "404" is no missing collection with another status."""
     with serving_qdrant() as served:
-        served.error_statuses = [status]
+        served.error_statuses = [status] * (3 if status == 500 else 1)
         served.error_body = "Not found: Collection `devops_rag` doesn't exist! (404)"
         client = QdrantClient(served.url, timeout=5.0)
 
@@ -784,7 +784,7 @@ def test_a_scroll_decides_on_the_status_and_not_on_the_words_of_the_answer(
     with serving_qdrant() as served:
         client = QdrantClient(served.url, timeout=5.0)
         client.ensure_collection("any_col", 2)
-        served.error_statuses = [status] * 2
+        served.error_statuses = [status] * 6
         served.error_body = body
 
         with pytest.raises(QdrantClientError, match="Scroll failed in 'any_col'") as points:
@@ -818,7 +818,7 @@ def test_a_read_of_a_missing_collection_decides_on_the_status_and_not_on_the_wor
     says nothing about the store, so it gives no missing result."""
     with serving_qdrant() as served:
         client = QdrantClient(served.url, timeout=5.0)
-        served.error_statuses = [status] * 3
+        served.error_statuses = [status] * 9
         served.error_body = body
 
         with pytest.raises(QdrantClientError, match="Count failed in 'missing'"):
