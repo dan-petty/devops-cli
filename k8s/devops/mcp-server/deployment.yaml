@@ -181,7 +181,7 @@ spec:
               ephemeral-storage: 256Mi
             limits:
               cpu: "2"
-              memory: 1536Mi
+              memory: 1350Mi
               ephemeral-storage: 1Gi
       volumes:
         - name: tmp

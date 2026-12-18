@@ -90,11 +90,11 @@ spec:
           resources:
             requests:
               cpu: 10m
-              memory: 16Mi
+              memory: 11Mi
               ephemeral-storage: 32Mi
             limits:
               cpu: 100m
-              memory: 64Mi
+              memory: 35Mi
               ephemeral-storage: 64Mi
       volumes:
         - name: config
