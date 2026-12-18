@@ -2965,9 +2965,11 @@ CONST_TF_CONVERGE_MAIN_RULESET: Final[str] = "main"
 # apply after a merge (ADR 0046). Any delete, replace, or other resource type stops the run.
 CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES: Final[frozenset[str]] = frozenset(
     {
+        "github_actions_environment_variable",
         "github_actions_variable",
         "github_repository",
         "github_repository_environment",
+        "github_repository_environment_deployment_policy",
         "github_repository_ruleset",
         "github_repository_vulnerability_alerts",
         "github_workflow_repository_permissions",
