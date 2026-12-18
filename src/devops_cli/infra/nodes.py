@@ -13,10 +13,13 @@ process runner with a request bound below its process bound:
   Only a person passes `--force` to a node command, which then goes to the drain check too.
   Its bound is `infra.drain_timeout_seconds`, or the longest grace period of a pod that it evicts
   and a margin, when that is longer (`kubectl get pods --field-selector spec.nodeName=<node>`).
-- **Down during the apply**: the workloads of the pods that the drain evicts and that mount a
-  claim whose PersistentVolume only the node can mount (`kubectl get pvc` and `kubectl get pv`,
-  node affinity on `kubernetes.io/hostname`). They cannot start on another node, so they are down
-  until the node is uncordoned. The apply names them; it does not stop for them.
+- **Down during the apply**: the workloads of the pods that the drain evicts and that cannot start
+  on another node: the pod mounts a claim whose PersistentVolume only the node can mount
+  (`kubectl get pvc` and `kubectl get pv`, node affinity on `kubernetes.io/hostname`), or its node
+  constraints (`spec.nodeSelector`, required node affinity, or the `scheduling.nodeSelector` of its
+  RuntimeClass) match that node and no other node (`kubectl get nodes` and
+  `kubectl get runtimeclasses.node.k8s.io`). They are down until the node is uncordoned. The apply
+  names them; it does not stop for them.
 - **Cordon**: `kubectl cordon <node>`. The node takes no new pod while a unit restarts, and no pod
   is evicted: a k3s restart stops only the k3s process, so it keeps the containers.
 - **Uncordon**: `kubectl uncordon <node>`.
@@ -146,6 +149,7 @@ def pods_args(node: str) -> tuple[str, ...]:
 
 CLAIMS_ARGS: Final[tuple[str, ...]] = ("get", "pvc", "--all-namespaces", "-o", "json")
 VOLUMES_ARGS: Final[tuple[str, ...]] = ("get", "pv", "-o", "json")
+RUNTIMECLASSES_ARGS: Final[tuple[str, ...]] = ("get", "runtimeclasses.node.k8s.io", "-o", "json")
 CNPG_CLUSTERS_ARGS: Final[tuple[str, ...]] = (
     "get",
     "clusters.postgresql.cnpg.io",
@@ -188,6 +192,12 @@ def cnpg_patch_args(
 
 _HOSTNAME_LABEL: Final[str] = "kubernetes.io/hostname"
 _IN: Final[str] = "In"
+_NOT_IN: Final[str] = "NotIn"
+_EXISTS: Final[str] = "Exists"
+_DOES_NOT_EXIST: Final[str] = "DoesNotExist"
+_GT: Final[str] = "Gt"
+_LT: Final[str] = "Lt"
+_FIELD_NODE_NAME: Final[str] = "metadata.name"
 _POD_TEMPLATE_HASH: Final[str] = "pod-template-hash"
 _REPLICA_SET: Final[str] = "ReplicaSet"
 _DEPLOYMENT: Final[str] = "Deployment"
@@ -209,6 +219,154 @@ def is_pinned(volume: Mapping[str, Any], node: str) -> bool:
     )
 
 
+def _text_pairs(value: Mapping[str, Any] | None) -> dict[str, str]:
+    """A key-value map of a Kubernetes object, as strings."""
+    return {str(key): str(item) for key, item in (value or {}).items()}
+
+
+def _metadata_name(item: Mapping[str, Any]) -> str:
+    """The `metadata.name` of a Kubernetes object."""
+    return str((item.get("metadata") or {}).get("name") or "")
+
+
+def _node_labels(node: Mapping[str, Any]) -> dict[str, str]:
+    """The labels of a node of `kubectl get nodes -o json`."""
+    return _text_pairs((node.get("metadata") or {}).get("labels"))
+
+
+def _matches_in(values: tuple[str, ...], label: str | None) -> bool:
+    """Whether the node label `label` is one of `values`."""
+    return label is not None and label in values
+
+
+def _matches_not_in(values: tuple[str, ...], label: str | None) -> bool:
+    """Whether the node has no such label, or its label is none of `values`."""
+    return label is None or label not in values
+
+
+def _matches_exists(values: tuple[str, ...], label: str | None) -> bool:
+    """Whether the node has the label, whatever its value."""
+    return label is not None
+
+
+def _matches_does_not_exist(values: tuple[str, ...], label: str | None) -> bool:
+    """Whether the node has no such label."""
+    return label is None
+
+
+def _number_pair(values: tuple[str, ...], label: str | None) -> tuple[int, int] | None:
+    """The integer node label and the one integer value, or none when either does not parse."""
+    if label is None or len(values) != 1:
+        return None
+    try:
+        return int(label), int(values[0])
+    except ValueError:
+        return None
+
+
+def _matches_greater(values: tuple[str, ...], label: str | None) -> bool:
+    """Whether the integer node label is greater than the one integer value."""
+    pair = _number_pair(values, label)
+    return pair is not None and pair[0] > pair[1]
+
+
+def _matches_less(values: tuple[str, ...], label: str | None) -> bool:
+    """Whether the integer node label is less than the one integer value."""
+    pair = _number_pair(values, label)
+    return pair is not None and pair[0] < pair[1]
+
+
+# The node selector operators of Kubernetes, and the test of each against one node label.
+_SELECTOR_OPERATORS: Final[dict[str, Callable[[tuple[str, ...], str | None], bool]]] = {
+    _IN: _matches_in,
+    _NOT_IN: _matches_not_in,
+    _EXISTS: _matches_exists,
+    _DOES_NOT_EXIST: _matches_does_not_exist,
+    _GT: _matches_greater,
+    _LT: _matches_less,
+}
+
+
+def _requirement_matches(requirement: Mapping[str, Any], labels: Mapping[str, str]) -> bool:
+    """Whether one node selector requirement matches the labels of a node; an unknown operator
+    matches no node."""
+    operator = _SELECTOR_OPERATORS.get(str(requirement.get("operator") or ""))
+    if operator is None:
+        return False
+    values = tuple(str(value) for value in requirement.get("values") or ())
+    return operator(values, labels.get(str(requirement.get("key") or "")))
+
+
+def _field_matches(requirement: Mapping[str, Any], node: Mapping[str, Any]) -> bool:
+    """Whether one `matchFields` requirement matches the node: `metadata.name` is the only field
+    that Kubernetes documents for node affinity, so another key matches no node."""
+    if requirement.get("key") != _FIELD_NODE_NAME:
+        return False
+    return _requirement_matches(requirement, {_FIELD_NODE_NAME: _metadata_name(node)})
+
+
+def _term_matches(term: Mapping[str, Any], node: Mapping[str, Any]) -> bool:
+    """Whether one node selector term matches the node: it has at least one requirement, and each
+    expression and each field requirement matches. An empty term matches no node."""
+    expressions = tuple(term.get("matchExpressions") or ())
+    fields = tuple(term.get("matchFields") or ())
+    if not expressions and not fields:
+        return False
+    labels = _node_labels(node)
+    return all(_requirement_matches(item, labels) for item in expressions) and all(
+        _field_matches(item, node) for item in fields
+    )
+
+
+def _pod_node_selector(
+    pod: Mapping[str, Any], runtimeclasses: Mapping[str, Mapping[str, Any]]
+) -> dict[str, str]:
+    """The `spec.nodeSelector` of the pod, merged with the `scheduling.nodeSelector` of its
+    RuntimeClass; a missing RuntimeClass or an empty selector adds no constraint."""
+    spec = pod.get("spec") or {}
+    selector = _text_pairs(spec.get("nodeSelector"))
+    name = spec.get("runtimeClassName")
+    runtime_class = runtimeclasses.get(str(name)) if name else None
+    scheduling = (runtime_class or {}).get("scheduling") or {}
+    selector.update(_text_pairs(scheduling.get("nodeSelector")))
+    return selector
+
+
+def _required_terms(pod: Mapping[str, Any]) -> tuple[Mapping[str, Any], ...]:
+    """The required node affinity terms of the pod; none when it has no required node affinity."""
+    affinity = ((pod.get("spec") or {}).get("affinity") or {}).get("nodeAffinity") or {}
+    required = affinity.get("requiredDuringSchedulingIgnoredDuringExecution") or {}
+    return tuple(required.get("nodeSelectorTerms") or ())
+
+
+def _pod_matches(
+    node: Mapping[str, Any], selector: Mapping[str, str], terms: tuple[Mapping[str, Any], ...]
+) -> bool:
+    """Whether the node satisfies the pod node selector and one of its required terms."""
+    labels = _node_labels(node)
+    if any(labels.get(key) != value for key, value in selector.items()):
+        return False
+    return not terms or any(_term_matches(term, node) for term in terms)
+
+
+def selector_pinned(
+    pod: Mapping[str, Any],
+    nodes: Iterable[Mapping[str, Any]],
+    runtimeclasses: Iterable[Mapping[str, Any]],
+    node: str,
+) -> bool:
+    """Whether the node constraints of `pod` (its `spec.nodeSelector`, its required node affinity
+    and the `scheduling.nodeSelector` of its RuntimeClass) match `node` and no other node. A pod
+    with no constraint is not pinned."""
+    by_name = {_metadata_name(item): item for item in runtimeclasses}
+    selector = _pod_node_selector(pod, by_name)
+    terms = _required_terms(pod)
+    if not selector and not terms:
+        return False
+    matched = {_metadata_name(item) for item in nodes if _pod_matches(item, selector, terms)}
+    return matched == {node}
+
+
 def workload(pod: Mapping[str, Any]) -> str:
     """The workload of a pod as `<namespace>/<name> (<kind>)`: the Deployment of a pod of a
     ReplicaSet, else the owner of the pod, else the pod."""
@@ -224,17 +382,30 @@ def workload(pod: Mapping[str, Any]) -> str:
     return f"{namespace}/{name} ({kind})"
 
 
+def _mounts_pinned_volume(
+    pod: Mapping[str, Any], pinned: frozenset[Any], bound: Mapping[tuple[Any, Any], Any]
+) -> bool:
+    """Whether `pod` mounts a claim of `bound` that is bound to a volume of `pinned`."""
+    namespace = (pod.get("metadata") or {}).get("namespace")
+    for mount in (pod.get("spec") or {}).get("volumes") or ():
+        claim = (mount.get("persistentVolumeClaim") or {}).get("claimName")
+        if claim and bound.get((namespace, claim)) in pinned:
+            return True
+    return False
+
+
 def pinned_workloads(
     pods: Iterable[Mapping[str, Any]],
     claims: Iterable[Mapping[str, Any]],
     volumes: Iterable[Mapping[str, Any]],
+    nodes: Iterable[Mapping[str, Any]],
+    runtimeclasses: Iterable[Mapping[str, Any]],
     node: str,
 ) -> tuple[str, ...]:
-    """The workloads of the `pods` that a drain evicts and that mount a claim whose volume only
-    `node` can mount, sorted."""
-    pinned = {
-        (volume.get("metadata") or {}).get("name") for volume in volumes if is_pinned(volume, node)
-    }
+    """The workloads of the `pods` that a drain evicts and that cannot start on another node: the
+    pod mounts a claim whose volume only `node` can mount, or its node constraints match `node` and
+    no other node. Sorted."""
+    pinned = frozenset(_metadata_name(volume) for volume in volumes if is_pinned(volume, node))
     bound = {
         (
             (claim.get("metadata") or {}).get("namespace"),
@@ -242,15 +413,16 @@ def pinned_workloads(
         ): (claim.get("spec") or {}).get("volumeName")
         for claim in claims
     }
+    node_items = tuple(nodes)
+    runtimeclass_items = tuple(runtimeclasses)
     found = set()
     for pod in pods:
         if not is_evicted(pod):
             continue
-        namespace = (pod.get("metadata") or {}).get("namespace")
-        for mount in (pod.get("spec") or {}).get("volumes") or ():
-            claim = (mount.get("persistentVolumeClaim") or {}).get("claimName")
-            if claim and bound.get((namespace, claim)) in pinned:
-                found.add(workload(pod))
+        if selector_pinned(pod, node_items, runtimeclass_items, node) or _mounts_pinned_volume(
+            pod, pinned, bound
+        ):
+            found.add(workload(pod))
     return tuple(sorted(found))
 
 
@@ -338,6 +510,11 @@ class Read:
 
     document: dict[str, Any] | None
     problem: str | None
+
+
+def _items(read: Read) -> list[dict[str, Any]]:
+    """The items of a list read; none when the read gave none."""
+    return list((read.document or {}).get("items") or ())
 
 
 @dataclass(frozen=True)
@@ -466,21 +643,26 @@ class Cluster:
     def pods(self, node: str) -> list[dict[str, Any]]:
         """The pods of `node`; none when the read fails, and the drain says why."""
         read = self._kubectl(pods_args(node), DEFAULT_INFRA_KUBECTL_TIMEOUT_SECONDS)
-        return list((read.document or {}).get("items") or ())
+        return _items(read)
 
     def down_during_apply(self, node: str, pods: Iterable[Mapping[str, Any]]) -> tuple[str, ...]:
-        """The workloads of the pods of `node` that the drain evicts and that mount a volume that
-        only `node` can mount: they cannot start on another node, so they are down until the node
-        is uncordoned. A read that fails gives one line that says so."""
+        """The workloads of the pods of `node` that the drain evicts and that cannot start on
+        another node, because their pod mounts a volume that only `node` can mount or because its
+        node constraints match `node` and no other node: they are down until the node is
+        uncordoned. A read that fails gives one line that says so."""
         claims = self._kubectl(CLAIMS_ARGS, DEFAULT_INFRA_KUBECTL_TIMEOUT_SECONDS)
         volumes = self._kubectl(VOLUMES_ARGS, DEFAULT_INFRA_KUBECTL_TIMEOUT_SECONDS)
-        problem = claims.problem or volumes.problem
+        nodes = self._kubectl(GET_NODES_ARGS, DEFAULT_INFRA_KUBECTL_TIMEOUT_SECONDS)
+        runtimeclasses = self._kubectl(RUNTIMECLASSES_ARGS, DEFAULT_INFRA_KUBECTL_TIMEOUT_SECONDS)
+        problem = claims.problem or volumes.problem or nodes.problem or runtimeclasses.problem
         if problem is not None:
             return (MESSAGES.infra.apply_pinned_unread.format(problem=problem),)
         return pinned_workloads(
             pods,
-            (claims.document or {}).get("items") or (),
-            (volumes.document or {}).get("items") or (),
+            _items(claims),
+            _items(volumes),
+            _items(nodes),
+            _items(runtimeclasses),
             node,
         )
 
@@ -815,6 +997,7 @@ __all__ = [
     "CRITICAL_ALERTS_QUERY",
     "GET_NODES_ARGS",
     "KUBECTL",
+    "RUNTIMECLASSES_ARGS",
     "VOLUMES_ARGS",
     "Alerts",
     "Cluster",
@@ -837,6 +1020,7 @@ __all__ = [
     "parse_node",
     "pinned_workloads",
     "pods_args",
+    "selector_pinned",
     "uncordon_args",
     "workload",
     "yaml_has_cnpg_window",

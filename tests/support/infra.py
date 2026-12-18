@@ -507,6 +507,21 @@ def _pinned_pod(node: str, app: str) -> dict[str, Any]:
     }
 
 
+def selector_pod(app: str, node_selector: dict[str, str]) -> dict[str, Any]:
+    """A running pod of the Deployment `app` in `apps` that only a node with the labels
+    `node_selector` can run, and that mounts no volume."""
+    return {
+        "metadata": {
+            "namespace": "apps",
+            "name": f"{app}-5d9c8b7f6c-abcde",
+            "labels": {"pod-template-hash": "5d9c8b7f6c"},
+            "ownerReferences": [{"kind": "ReplicaSet", "name": f"{app}-5d9c8b7f6c"}],
+        },
+        "spec": {"nodeSelector": dict(node_selector)},
+        "status": {"phase": "Running"},
+    }
+
+
 def _local_volume(node: str, app: str) -> dict[str, Any]:
     """The local PersistentVolume `pv-<app>`, which only `node` can mount."""
     term = {
@@ -603,6 +618,12 @@ class FakeCluster:
     graces: dict[str, int] = field(default_factory=dict)
     # The Deployment on each node whose pod mounts a volume that only that node can mount.
     pinned: dict[str, str] = field(default_factory=dict)
+    # Other pods of each node, as `kubectl get pods -o json` prints them.
+    extra_pods: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    # The RuntimeClass objects of the cluster, by name.
+    runtimeclasses: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # The resource kinds of a `kubectl get` read that fail.
+    failing: set[str] = field(default_factory=set)
     # The CloudNativePG clusters in the Kubernetes cluster.
     cnpg_clusters: dict[str, FakeCNPGCluster] = field(default_factory=dict)
     # The Argo CD Application objects in the cluster.
@@ -636,6 +657,7 @@ class FakeCluster:
         pods = [_pod(name, self.graces[name])] if name in self.graces else []
         if name in self.pinned:
             pods.append(_pinned_pod(name, self.pinned[name]))
+        pods += list(self.extra_pods.get(name) or ())
         for c in self.cnpg_clusters.values():
             if c.node == name:
                 pods.append(c.primary_pod_item())
@@ -681,10 +703,18 @@ class FakeCluster:
         kind = args[1]
         if self.reads and kind in ("nodes", "node"):
             self.steps.append(" ".join(args[:3]) if kind == "node" else "get nodes")
+        if kind in self.failing:
+            return ProcessAnswer(returncode=1, stderr=f'error: the read of "{kind}" failed\n')
+        return self._read_kind(kind, args)
+
+    def _read_kind(self, kind: str, args: tuple[str, ...]) -> ProcessAnswer:
+        """The answer of a `kubectl get` read of `kind`."""
         if kind == "nodes":
             return ProcessAnswer(
                 stdout=json.dumps({"items": [node.item() for node in self.nodes.values()]})
             )
+        if kind == "runtimeclasses.node.k8s.io":
+            return ProcessAnswer(stdout=json.dumps({"items": list(self.runtimeclasses.values())}))
         if kind == "pods":
             return self._read_pods(args)
         if kind == "pvc":

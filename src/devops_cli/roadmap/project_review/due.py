@@ -106,6 +106,7 @@ def _due_weeks_for_repo(
     *,
     now_utc: datetime,
     lookback_days: int,
+    created_at: datetime | None = None,
 ) -> list[DueReview]:
     current_monday = _iso_monday(now_utc)
     default_bound = now_utc - timedelta(days=lookback_days)
@@ -117,7 +118,9 @@ def _due_weeks_for_repo(
     due: list[DueReview] = []
     while cursor < current_monday:
         week_id = _iso_week_id(cursor)
-        if week_id not in present_ids:
+        # A repository has no commit at the start of a week that GitHub made it in or after, so
+        # that week cannot run (#10558).
+        if week_id not in present_ids and (created_at is None or cursor >= created_at):
             due.append(DueReview(repo=repo, week_id=week_id, start=cursor, end=cursor + _WEEK))
         cursor += _WEEK
     return due
@@ -130,13 +133,23 @@ def select_due_weeks(
     read_index: Callable[[str], Sequence[Mapping[str, Any]]],
     limit: int | None = None,
     lookback_days: int = DEFAULT_PROJECT_REVIEW_LOOKBACK_DAYS,
+    created_at: Callable[[str], datetime | None] = lambda _repo: None,
 ) -> list[DueReview]:
-    """Select missing complete ISO weeks across `repos`, oldest first, capped at `limit`."""
+    """Select missing complete ISO weeks across `repos`, oldest first, capped at `limit`. A week
+    that starts before `created_at(repo)` is not due."""
     now_utc = now.astimezone(UTC)
     due: list[DueReview] = []
     for repo in repos:
         entries = read_index(repo)
-        due.extend(_due_weeks_for_repo(repo, entries, now_utc=now_utc, lookback_days=lookback_days))
+        due.extend(
+            _due_weeks_for_repo(
+                repo,
+                entries,
+                now_utc=now_utc,
+                lookback_days=lookback_days,
+                created_at=created_at(repo),
+            )
+        )
     due.sort(key=lambda item: (item.start, item.repo, item.week_id))
     return due[:limit] if limit is not None else due
 
@@ -156,11 +169,20 @@ def collect_due_reviews(
     client_store = store_client or build_client_from_settings(cfg)
     effective_limit = cfg.roadmap.project_review.due_limit if limit is None else limit
 
-    def _read(repo: str) -> list[dict[str, str]]:
-        is_private = client_gh.get_repo_private(repo)
-        return read_window_index(repo, store_client=client_store, is_private=is_private)
+    created: dict[str, datetime | None] = {}
 
-    return select_due_weeks(repos, now=now, read_index=_read, limit=effective_limit)
+    def _read(repo: str) -> list[dict[str, str]]:
+        facts = client_gh.get_repo_facts(repo)
+        created[repo] = facts.created_at
+        return read_window_index(repo, store_client=client_store, is_private=facts.private)
+
+    return select_due_weeks(
+        repos,
+        now=now,
+        read_index=_read,
+        limit=effective_limit,
+        created_at=lambda repo: created.get(repo),
+    )
 
 
 def _clone_full_history(repo: str, dest: Path, *, timeout_seconds: int) -> Path:

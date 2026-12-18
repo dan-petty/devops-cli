@@ -312,8 +312,12 @@ class _RepositoryName(BaseModel):
     full_name: str
 
 
-class _RepositoryVisibility(BaseModel):
+class RepositoryFacts(BaseModel):
+    """What one read of a repository gives that a caller needs: whether it is private and when
+    GitHub made it (#10558)."""
+
     private: bool = False
+    created_at: datetime | None = None
 
 
 class IssueView(BaseModel):
@@ -656,10 +660,14 @@ class GitHubClient:
             and (include_archived or not repo.archived)
         ]
 
+    def get_repo_facts(self, repo: str) -> RepositoryFacts:
+        """Whether `repo` is private and when GitHub made it (`GET /repos/{owner}/{name}`)."""
+        path = f"/repos/{quote(repo, safe='/')}"
+        return _read_as(RepositoryFacts, self._session.rest("GET", path), path=path)
+
     def get_repo_private(self, repo: str) -> bool:
         """Whether GitHub marks `repo` as private (`GET /repos/{owner}/{name}`)."""
-        path = f"/repos/{quote(repo, safe='/')}"
-        return _read_as(_RepositoryVisibility, self._session.rest("GET", path), path=path).private
+        return self.get_repo_facts(repo).private
 
     # ── Pull requests ─────────────────────────────────────────────────────────
 

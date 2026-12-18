@@ -7,6 +7,7 @@ import base64
 import json
 import subprocess
 import time
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
@@ -1275,3 +1276,22 @@ def test_a_refused_auto_merge_disable_raises_with_the_error(
         _client().disable_auto_merge("PR_kwDOA")
 
     assert "Could not resolve to a node" in str(raised.value)
+
+
+def test_one_read_of_a_repository_gives_its_visibility_and_its_creation_time(
+    github_api: GitHubApiFake,
+) -> None:
+    """The project review needs both to pick its weeks, so it reads the repository once (#10558)."""
+    github_api.route(
+        "GET",
+        "/repos/octocat/Hello-World",
+        github_json({"private": True, "created_at": "2026-11-27T22:46:51Z"}),
+    )
+    client = get_github_session().client
+
+    facts = client.get_repo_facts("octocat/Hello-World")
+
+    assert (facts.private, facts.created_at) == (
+        True,
+        datetime(2026, 11, 27, 22, 46, 51, tzinfo=UTC),
+    )

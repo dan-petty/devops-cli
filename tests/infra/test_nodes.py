@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import httpx2
 import pytest
@@ -27,6 +28,8 @@ from devops_cli.infra.nodes import (
     is_pinned,
     node_problems,
     parse_node,
+    pinned_workloads,
+    selector_pinned,
     yaml_has_cnpg_window,
 )
 from devops_cli.models.infra import NodeState
@@ -585,3 +588,286 @@ def test_drain_check_ignores_only_longhorn_instance_manager_and_stops_for_any_ot
     )
     other_error = nodes.drain_check("node-1")
     assert "NotFound" in (other_error or "")
+
+
+_GVISOR_LABEL = "node-restriction.kubernetes.io/gvisor"
+
+
+def _node(name: str, labels: dict[str, str] | None = None) -> dict[str, Any]:
+    """A node as `kubectl get nodes -o json` prints it."""
+    return {"metadata": {"name": name, "labels": labels or {}}}
+
+
+def _deployment_pod(name: str, **spec: Any) -> dict[str, Any]:
+    """A running pod of the Deployment `name` in `apps` with the `spec` given."""
+    return {
+        "metadata": {
+            "namespace": "apps",
+            "name": f"{name}-5d9c8b7f6c-abcde",
+            "labels": {"pod-template-hash": "5d9c8b7f6c"},
+            "ownerReferences": [{"kind": "ReplicaSet", "name": f"{name}-5d9c8b7f6c"}],
+        },
+        "spec": spec,
+        "status": {"phase": "Running"},
+    }
+
+
+def _gvisor_runtimeclass() -> dict[str, Any]:
+    """A RuntimeClass whose `scheduling.nodeSelector` selects the gVisor label."""
+    return {
+        "apiVersion": "node.k8s.io/v1",
+        "kind": "RuntimeClass",
+        "metadata": {"name": "gvisor"},
+        "scheduling": {"nodeSelector": {_GVISOR_LABEL: "true"}},
+    }
+
+
+def _local_volume(name: str, node: str) -> dict[str, Any]:
+    """The local PersistentVolume `name`, which only `node` can mount."""
+    term = {
+        "matchExpressions": [{"key": "kubernetes.io/hostname", "operator": "In", "values": [node]}]
+    }
+    return {
+        "metadata": {"name": name},
+        "spec": {"nodeAffinity": {"required": {"nodeSelectorTerms": [term]}}},
+    }
+
+
+def _claim(name: str, volume: str) -> dict[str, Any]:
+    """The claim `name` in `apps`, bound to the PersistentVolume `volume`."""
+    return {"metadata": {"namespace": "apps", "name": name}, "spec": {"volumeName": volume}}
+
+
+def test_a_node_selector_that_matches_one_node_names_the_workload() -> None:
+    nodes = [_node("node-3", {_GVISOR_LABEL: "true"}), _node("node-4")]
+    pod = _deployment_pod("gvisor-app", nodeSelector={_GVISOR_LABEL: "true"})
+
+    found = pinned_workloads([pod], (), (), nodes, (), "node-3")
+
+    assert found == ("apps/gvisor-app (Deployment)",)
+
+
+def test_a_node_selector_that_matches_two_nodes_does_not_name_the_workload() -> None:
+    nodes = [_node("node-3", {_GVISOR_LABEL: "true"}), _node("node-4", {_GVISOR_LABEL: "true"})]
+    pod = _deployment_pod("gvisor-app", nodeSelector={_GVISOR_LABEL: "true"})
+
+    assert pinned_workloads([pod], (), (), nodes, (), "node-3") == ()
+
+
+def test_a_required_node_affinity_that_matches_one_node_names_the_workload() -> None:
+    term = {"matchExpressions": [{"key": _GVISOR_LABEL, "operator": "In", "values": ["true"]}]}
+    pod = _deployment_pod(
+        "affine-app",
+        affinity={
+            "nodeAffinity": {
+                "requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [term]}
+            }
+        },
+    )
+    nodes = [_node("node-3", {_GVISOR_LABEL: "true"}), _node("node-4")]
+
+    found = pinned_workloads([pod], (), (), nodes, (), "node-3")
+
+    assert found == ("apps/affine-app (Deployment)",)
+
+
+def test_a_required_node_affinity_that_names_the_node_in_match_fields_names_the_workload() -> None:
+    term = {"matchFields": [{"key": "metadata.name", "operator": "In", "values": ["node-3"]}]}
+    pod = _deployment_pod(
+        "named-app",
+        affinity={
+            "nodeAffinity": {
+                "requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [term]}
+            }
+        },
+    )
+    nodes = [_node("node-3"), _node("node-4")]
+
+    found = pinned_workloads([pod], (), (), nodes, (), "node-3")
+
+    assert found == ("apps/named-app (Deployment)",)
+
+
+def test_a_runtimeclass_selector_that_matches_one_node_names_the_workload() -> None:
+    pod = _deployment_pod("gvisor-app", runtimeClassName="gvisor")
+    nodes = [_node("node-3", {_GVISOR_LABEL: "true"}), _node("node-4")]
+
+    found = pinned_workloads([pod], (), (), nodes, [_gvisor_runtimeclass()], "node-3")
+
+    assert found == ("apps/gvisor-app (Deployment)",)
+
+
+def test_a_runtimeclass_without_a_node_selector_adds_no_constraint() -> None:
+    runtimeclass = {"metadata": {"name": "runc"}, "scheduling": {"nodeSelector": {}}}
+    pod = _deployment_pod("plain-app", runtimeClassName="runc")
+    nodes = [_node("node-3"), _node("node-4")]
+
+    assert pinned_workloads([pod], (), (), nodes, [runtimeclass], "node-3") == ()
+
+
+def test_a_volume_that_only_the_node_can_mount_still_names_the_workload() -> None:
+    pod = _deployment_pod(
+        "local-app",
+        volumes=[{"name": "data", "persistentVolumeClaim": {"claimName": "data-local-app"}}],
+    )
+    nodes = [_node("node-3"), _node("node-4")]
+
+    found = pinned_workloads(
+        [pod],
+        [_claim("data-local-app", "pv-local-app")],
+        [_local_volume("pv-local-app", "node-3")],
+        nodes,
+        (),
+        "node-3",
+    )
+
+    assert found == ("apps/local-app (Deployment)",)
+
+
+def test_a_daemonset_pod_with_a_node_selector_is_not_named() -> None:
+    pod = _deployment_pod("agent", nodeSelector={_GVISOR_LABEL: "true"})
+    pod["metadata"]["ownerReferences"] = [{"kind": "DaemonSet", "name": "agent"}]
+    nodes = [_node("node-3", {_GVISOR_LABEL: "true"}), _node("node-4")]
+
+    assert pinned_workloads([pod], (), (), nodes, (), "node-3") == ()
+
+
+def test_a_pod_with_no_node_constraint_is_not_named() -> None:
+    nodes = [_node("node-3"), _node("node-4")]
+
+    assert pinned_workloads([_deployment_pod("free-app")], (), (), nodes, (), "node-3") == ()
+
+
+@pytest.mark.parametrize(
+    ("expression", "other_labels", "pinned"),
+    [
+        ({"key": "ssd", "operator": "In", "values": ["true"]}, {"ssd": "false"}, True),
+        ({"key": "disk", "operator": "In", "values": ["hdd"]}, {"disk": "ssd"}, False),
+        ({"key": "disk", "operator": "NotIn", "values": ["hdd"]}, {"disk": "hdd"}, True),
+        ({"key": "disk", "operator": "NotIn", "values": ["3"]}, {"disk": "3"}, False),
+        ({"key": "disk", "operator": "NotIn", "values": ["hdd"]}, {}, False),
+        ({"key": "disk", "operator": "Exists"}, {}, True),
+        ({"key": "missing", "operator": "Exists"}, {}, False),
+        ({"key": "missing", "operator": "DoesNotExist"}, {"missing": "x"}, True),
+        ({"key": "disk", "operator": "DoesNotExist"}, {}, False),
+        ({"key": "disk", "operator": "Gt", "values": ["2"]}, {"disk": "1"}, True),
+        ({"key": "disk", "operator": "Gt", "values": ["3"]}, {"disk": "1"}, False),
+        ({"key": "disk", "operator": "Lt", "values": ["4"]}, {"disk": "9"}, True),
+        ({"key": "disk", "operator": "Lt", "values": ["3"]}, {"disk": "9"}, False),
+        ({"key": "disk", "operator": "Gt", "values": ["x"]}, {"disk": "1"}, False),
+        ({"key": "ssd", "operator": "Gt", "values": ["2"]}, {}, False),
+        ({"key": "disk", "operator": "Matches", "values": ["3"]}, {"disk": "1"}, False),
+    ],
+)
+def test_a_node_affinity_operator_matches_the_labels_of_one_node(
+    expression: dict[str, Any], other_labels: dict[str, str], pinned: bool
+) -> None:
+    term = {"matchExpressions": [expression]}
+    pod = _deployment_pod(
+        "operator-app",
+        affinity={
+            "nodeAffinity": {
+                "requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [term]}
+            }
+        },
+    )
+    nodes = [_node("node-3", {"disk": "3", "ssd": "true"}), _node("node-4", other_labels)]
+
+    assert selector_pinned(pod, nodes, (), "node-3") is pinned
+
+
+def test_an_empty_node_affinity_term_matches_no_node() -> None:
+    pod = _deployment_pod(
+        "empty-app",
+        affinity={
+            "nodeAffinity": {
+                "requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [{}]}
+            }
+        },
+    )
+    nodes = [_node("node-3"), _node("node-4")]
+
+    assert pinned_workloads([pod], (), (), nodes, (), "node-3") == ()
+
+
+def test_a_match_fields_key_other_than_the_node_name_matches_no_node() -> None:
+    term = {"matchFields": [{"key": "metadata.labels", "operator": "In", "values": ["node-3"]}]}
+    pod = _deployment_pod(
+        "field-app",
+        affinity={
+            "nodeAffinity": {
+                "requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [term]}
+            }
+        },
+    )
+    nodes = [_node("node-3"), _node("node-4")]
+
+    assert pinned_workloads([pod], (), (), nodes, (), "node-3") == ()
+
+
+def test_node_affinity_terms_are_ored_and_their_expressions_are_anded() -> None:
+    gvisor = {"key": _GVISOR_LABEL, "operator": "In", "values": ["true"]}
+    other = {"key": "disk", "operator": "In", "values": ["ssd"]}
+    pod = _deployment_pod(
+        "two-app",
+        affinity={
+            "nodeAffinity": {
+                "requiredDuringSchedulingIgnoredDuringExecution": {
+                    "nodeSelectorTerms": [
+                        {"matchExpressions": [gvisor, other]},
+                        {"matchExpressions": [{"key": "pool", "operator": "In", "values": ["a"]}]},
+                    ]
+                }
+            }
+        },
+    )
+    nodes = [
+        _node("node-3", {_GVISOR_LABEL: "true"}),
+        _node("node-4", {"pool": "a"}),
+    ]
+
+    # The first term fails its second expression and the second term matches node-4 too.
+    assert pinned_workloads([pod], (), (), nodes, (), "node-3") == ()
+
+
+def test_down_during_apply_names_a_pod_whose_node_selector_matches_one_node(
+    cluster: FakeCluster,
+) -> None:
+    cluster.nodes["node-1"].labels = {_GVISOR_LABEL: "true"}
+    cluster.extra_pods["node-1"] = [
+        _deployment_pod("gvisor-app", nodeSelector={_GVISOR_LABEL: "true"})
+    ]
+    nodes = Cluster(KUBE_CONTEXT, load_settings())
+
+    found = nodes.down_during_apply("node-1", nodes.pods("node-1"))
+
+    assert found == ("apps/gvisor-app (Deployment)",)
+
+
+def test_down_during_apply_does_not_name_a_pod_whose_node_selector_matches_two_nodes(
+    cluster: FakeCluster,
+) -> None:
+    cluster.nodes["node-1"].labels = {_GVISOR_LABEL: "true"}
+    cluster.nodes["node-2"].labels = {_GVISOR_LABEL: "true"}
+    cluster.extra_pods["node-1"] = [
+        _deployment_pod("gvisor-app", nodeSelector={_GVISOR_LABEL: "true"})
+    ]
+    nodes = Cluster(KUBE_CONTEXT, load_settings())
+
+    found = nodes.down_during_apply("node-1", nodes.pods("node-1"))
+
+    assert found == ()
+
+
+@pytest.mark.parametrize("kind", ["nodes", "runtimeclasses.node.k8s.io", "pvc", "pv"])
+def test_down_during_apply_gives_one_problem_line_when_a_read_fails(
+    cluster: FakeCluster, kind: str
+) -> None:
+    cluster.failing.add(kind)
+    nodes = Cluster(KUBE_CONTEXT, load_settings())
+
+    found = nodes.down_during_apply("node-1", [])
+
+    assert len(found) == 1
+    assert found[0].startswith("not read: kubectl get ")
+    assert kind in found[0]

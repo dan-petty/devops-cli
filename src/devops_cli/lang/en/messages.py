@@ -1751,8 +1751,7 @@ class InfraMessages:
     apply_done: str = "Apply {id}: {result}, in {seconds:.0f} s. Audit record infra.apply."
     apply_folder: str = "Runner artifacts: {folder}"
     apply_down: str = (
-        "Down during the apply of {host}, because only its node can mount their volumes: "
-        "{workloads}"
+        "Down during the apply of {host}, because only its node can run them: {workloads}"
     )
     apply_down_window: str = "Down during the maintenance window of {host}: {clusters}"
     apply_cnpg_in_git: str = (
@@ -1803,7 +1802,7 @@ class InfraMessages:
     node_kernel: str = "Kernel of {host}: {kernels}"
     node_done: str = "Node {operation} {id}: {result}, in {seconds:.0f} s. Audit record {audit}."
     node_down: str = (
-        "Down while {host} is cordoned, because only its node can mount their volumes: {workloads}"
+        "Down while {host} is cordoned, because only its node can run them: {workloads}"
     )
     node_stopped: str = (
         "The run stopped: {reason}. The node stays as the step left it, cordoned after a drain. "

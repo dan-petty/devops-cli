@@ -146,6 +146,43 @@ spec:
         e.valueFrom.secretKeyRef.key == "api-key")))))))
       message: A roadmap-* WorkflowTemplate agent container must not use envFrom and must not read any Secret key except DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key).
       reason: Forbidden
+    # The model key of WorkflowTemplates `roadmap-implement` and `roadmap-stage` sits in the
+    # sidecar `gateway-proxy`, which is an init container with `restartPolicy: Always`, so no
+    # process of the `agent` container holds it (#10353). The Argo executor is process 1 of the
+    # container and keeps the variables of `agent` readable in /proc/1/environ. So in these two
+    # templates an env entry that names DEVOPS_CLI_AI_API_KEY or reads Secret devops-jobs-llm-key
+    # is legal only on the init container `gateway-proxy`, from key `api-key`, and a container of
+    # a `container` or a `containerSet` never holds it. The other roadmap-* templates keep the
+    # key on their own container.
+    - expression: >-
+        object.kind != "WorkflowTemplate" ||
+        !has(object.metadata.name) ||
+        !(object.metadata.name in ["roadmap-implement", "roadmap-stage"]) ||
+        !has(object.spec.templates) ||
+        object.spec.templates.all(t,
+        (!has(t.initContainers) || t.initContainers.all(c,
+        !has(c.env) || c.env.all(e,
+        (!(e.name == "DEVOPS_CLI_AI_API_KEY" ||
+        (has(e.valueFrom) && has(e.valueFrom.secretKeyRef) &&
+        e.valueFrom.secretKeyRef.name == "devops-jobs-llm-key")) || (
+        c.name == "gateway-proxy" &&
+        e.name == "DEVOPS_CLI_AI_API_KEY" &&
+        has(e.valueFrom) &&
+        has(e.valueFrom.secretKeyRef) && !has(e.valueFrom.fieldRef) &&
+        !has(e.valueFrom.configMapKeyRef) && !has(e.valueFrom.resourceFieldRef) &&
+        e.valueFrom.secretKeyRef.name == "devops-jobs-llm-key" &&
+        e.valueFrom.secretKeyRef.key == "api-key"))))) &&
+        (!has(t.container) || !has(t.container.env) || t.container.env.all(e,
+        e.name != "DEVOPS_CLI_AI_API_KEY" &&
+        !(has(e.valueFrom) && has(e.valueFrom.secretKeyRef) &&
+        e.valueFrom.secretKeyRef.name == "devops-jobs-llm-key"))) &&
+        (!has(t.containerSet) || !has(t.containerSet.containers) ||
+        t.containerSet.containers.all(c, !has(c.env) || c.env.all(e,
+        e.name != "DEVOPS_CLI_AI_API_KEY" &&
+        !(has(e.valueFrom) && has(e.valueFrom.secretKeyRef) &&
+        e.valueFrom.secretKeyRef.name == "devops-jobs-llm-key")))))
+      message: In WorkflowTemplates roadmap-implement and roadmap-stage, DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key) is permitted only on the gateway-proxy sidecar init container, and no container of a container or containerSet template may hold it.
+      reason: Forbidden
     # The containers of a `containerSet` run at the same time. `agent` writes the run folder that
     # holds /run/roadmap/state, and `publish` mounts the state volume there while `agent` runs. So
     # `agent` mounts its own volume there, read only: the kernel then refuses the rename of that

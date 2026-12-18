@@ -332,9 +332,10 @@ class HostApply(BaseModel):
     )
     down_during_apply: tuple[str, ...] = Field(
         default=(),
-        description="The workloads on the node that the drain evicts and that mount a volume that "
-        "only the node can mount, as <namespace>/<name> (<kind>): they are down until the node "
-        "is uncordoned",
+        description="The workloads on the node that the drain evicts and that cannot start on "
+        "another node, because their pod mounts a volume that only the node can mount or because "
+        "their node constraints match only the node, as <namespace>/<name> (<kind>): they are "
+        "down until the node is uncordoned",
     )
     down_during_window: tuple[str, ...] = Field(
         default=(),
@@ -456,9 +457,10 @@ class HostNodeRun(BaseModel):
     reason: str | None = Field(default=None, description="Why the step stopped the run")
     down_during_drain: tuple[str, ...] = Field(
         default=(),
-        description="The workloads on the node that the drain evicts and that mount a volume that "
-        "only the node can mount, as <namespace>/<name> (<kind>): they are down until the node "
-        "is uncordoned",
+        description="The workloads on the node that the drain evicts and that cannot start on "
+        "another node, because their pod mounts a volume that only the node can mount or because "
+        "their node constraints match only the node, as <namespace>/<name> (<kind>): they are "
+        "down until the node is uncordoned",
     )
     before: NodeState | None = Field(
         default=None, description="The node before the first change; none when it did not read"
