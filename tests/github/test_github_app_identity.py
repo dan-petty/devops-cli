@@ -65,6 +65,7 @@ ROADMAP_PERMISSIONS = {**JOB_PERMISSIONS, "administration": "read"}
 # the bypass actors of a ruleset only with Administration write (#6888).
 DRIFT_PERMISSIONS = {
     "actions": "read",
+    "actions_variables": "read",
     "administration": "write",
     "checks": "read",
     "contents": "write",

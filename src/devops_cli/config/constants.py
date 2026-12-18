@@ -1760,8 +1760,10 @@ CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
 }
 # A read set for an App token that must change nothing on GitHub, such as the reader App of the
 # tf/github stacks (#7172): read on each permission that a check of the repository settings uses.
+# The Variables permission reads the Actions variables of a tf/github root (#10350).
 CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
     "actions": "read",
+    "actions_variables": "read",
     "administration": "read",
     "checks": "read",
     "contents": "read",
@@ -2963,6 +2965,7 @@ CONST_TF_CONVERGE_MAIN_RULESET: Final[str] = "main"
 # apply after a merge (ADR 0046). Any delete, replace, or other resource type stops the run.
 CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES: Final[frozenset[str]] = frozenset(
     {
+        "github_actions_variable",
         "github_repository",
         "github_repository_environment",
         "github_repository_ruleset",

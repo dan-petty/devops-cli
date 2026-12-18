@@ -66,6 +66,7 @@ _SERVICE_PERMISSIONS = {
 # the template pull request and the issue.
 _ONBOARD_PERMISSIONS = {
     "actions": "read",
+    "actions_variables": "read",
     "administration": "write",
     "checks": "read",
     "contents": "write",

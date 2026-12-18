@@ -515,6 +515,59 @@ def test_counts_rule_allows_vulnerability_alerts_update_and_create_but_refuses_d
     ) == [f"destroy {address}"]
 
 
+VARIABLE_ADDRESS = 'module.repository["devops-cli"].github_actions_variable.client_id'
+
+
+def test_counts_rule_allows_actions_variable_update_but_refuses_delete() -> None:
+    """`github_actions_variable` permits create and update while deletes stay refused (#10350)."""
+    assert "github_actions_variable" in CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES
+    for action in (["create"], ["update"]):
+        counts = parse_plan_counts(
+            _plan_json((VARIABLE_ADDRESS, action, False, {"type": "github_actions_variable"}))
+        )
+        assert refused_resources(counts) == []
+        require_allowed_counts(counts)
+    updated = parse_plan_counts(
+        _plan_json((VARIABLE_ADDRESS, ["update"], False, {"type": "github_actions_variable"}))
+    )
+    assert updated.change == 1
+    deleted = parse_plan_counts(
+        _plan_json((VARIABLE_ADDRESS, ["delete"], False, {"type": "github_actions_variable"}))
+    )
+    assert refused_resources(deleted) == [f"destroy {VARIABLE_ADDRESS}"]
+    replaced = _plan_json(
+        (VARIABLE_ADDRESS, ["delete", "create"], False, {"type": "github_actions_variable"})
+    )
+    assert f"destroy {VARIABLE_ADDRESS}" in refused_resources(parse_plan_counts(replaced))
+
+
+def test_converge_applies_an_actions_variable_update(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    host.plan = _plan_json(
+        (VARIABLE_ADDRESS, ["update"], False, {"type": "github_actions_variable"})
+    )
+
+    result = run()
+
+    assert result.counts.change == 1
+    assert len(host.tofu("apply")) == 1
+
+
+def test_converge_refuses_an_actions_variable_delete(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    host.plan = _plan_json(
+        (VARIABLE_ADDRESS, ["delete"], False, {"type": "github_actions_variable"})
+    )
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert VARIABLE_ADDRESS in str(caught.value)
+    assert host.tofu("apply") == []
+
+
 @pytest.mark.parametrize(
     ("resource_type", "address"),
     [
