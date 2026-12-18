@@ -1660,6 +1660,69 @@ def test_alertmanager_mattermost_secret_plan_and_derived_url() -> None:
     assert url_source.inputs["hook"].option == "mattermost.alerts_hook"
 
 
+def _acl_row(*, value_prefix: str = "") -> ClusterSecret:
+    """A Secret whose `users.acl` is derived from the keyring password."""
+    acl = DerivedSource("user app on >{password}", {"password": KeyringSource(DB_KEY)})
+    return ClusterSecret(
+        "devops",
+        "example-acl",
+        "devops",
+        (SecretEntry("users.acl", acl, value_prefix=value_prefix),),
+    )
+
+
+def test_a_blocking_key_is_not_listed_as_removed(
+    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
+) -> None:
+    """A live key whose plan entry is in a blocking state is no removal: the push refuses the
+    Secret while a key differs, is missing or is invalid, so the plan shows the row state only
+    (#10383)."""
+    backend = _install(monkeypatch, cluster, keyring_store, values={DB_KEY: "db-value-0001"})
+    cluster.add_secret(
+        "devops", "example-acl", {"users.acl": "user app on >old-value"}, manager="devops-cli"
+    )
+    differs = plan_push([_acl_row()], PushOptions(context="test-ctx")).secrets[0]
+    backend.values.clear()
+    missing = plan_push([_acl_row()], PushOptions(context="test-ctx")).secrets[0]
+    backend.values[DB_KEY] = "db-value-0001"
+    invalid = plan_push([_acl_row(value_prefix="!")], PushOptions(context="test-ctx")).secrets[0]
+    lines = [secret_line(plan, preview=True) for plan in (differs, missing, invalid)]
+    assert (
+        [
+            (
+                plan.entries[0].state,
+                plan.removed_keys(),
+                "users.acl (no row) would remove" in line,
+            )
+            for plan, line in zip((differs, missing, invalid), lines, strict=True)
+        ]
+    ) == [
+        (EntryState.DIFFERS, (), False),
+        (EntryState.MISSING, (), False),
+        (EntryState.INVALID, (), False),
+    ], lines
+
+
+def test_a_key_with_no_row_stays_in_the_removed_keys(
+    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
+) -> None:
+    """A live key with no row in the table is still a removal (#10383)."""
+    _install(monkeypatch, cluster, keyring_store, values={DB_KEY: "db-value-0001"})
+    cluster.add_secret(
+        "devops",
+        "example-acl",
+        {"users.acl": "user app on >db-value-0001", "legacy": "old-value"},
+        manager="devops-cli",
+    )
+    plan = plan_push([_acl_row()], PushOptions(context="test-ctx")).secrets[0]
+    line = secret_line(plan, preview=True)
+    assert (
+        plan.removed_keys(),
+        "legacy (no row) would remove" in line,
+        "users.acl (no row)" in line,
+    ) == (("legacy",), True, False)
+
+
 def test_qdrant_research_token_secret_plan_uses_scoped_jwt_source() -> None:
     """`devops/qdrant-research-token` derives an HS256 JWT scoped to rw on `devops_research` (#4015)."""
     from devops_cli.k8s.cluster_secrets import OPTIONAL_FEATURE_SECRETS, QdrantJwtSource

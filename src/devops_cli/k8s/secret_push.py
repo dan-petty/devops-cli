@@ -168,10 +168,16 @@ class SecretPlan:
         }
 
     def removed_keys(self) -> tuple[str, ...]:
-        """Live keys that this push owns alone and no longer writes, in sorted order."""
+        """Live keys that this push owns alone and no longer writes, in sorted order.
+
+        A key whose entry is in a blocking state is no removal: `data()` leaves it out because
+        the push refuses the Secret while a key differs, is missing or is invalid (#10383)."""
         if self.live is None:
             return ()
-        return tuple(sorted(self.live.owned_keys - self.data().keys() - self.live.foreign_keys))
+        blocked = {plan.entry.key for plan in self.entries if plan.state in BLOCKING_STATES}
+        return tuple(
+            sorted(self.live.owned_keys - self.data().keys() - self.live.foreign_keys - blocked)
+        )
 
     def changed(self) -> bool:
         """Whether writing changes an existing Secret's data: a key added, changed or removed."""
