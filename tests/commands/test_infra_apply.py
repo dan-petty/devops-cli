@@ -38,6 +38,7 @@ from tests.support.infra import (
     is_check_run,
     limit_hosts,
     recorded_read,
+    selector_pod,
     site_events,
     terminal_events,
 )
@@ -49,6 +50,7 @@ NODE_2 = "node-2.example.com"
 NODE_3 = "node-3.example.com"
 NODE_4 = "node-4.example.com"
 _PR_COMMIT = "0123456789abcdef0123456789abcdef01234567"
+_GVISOR_LABEL = "node-restriction.kubernetes.io/gvisor"
 _LEFT_OUT = (
     "The health gate left out the critical alert NodeNotReady: its node node-5 is out of service"
 )
@@ -524,12 +526,36 @@ def test_the_workloads_that_only_the_node_can_run_are_named_and_audited(
 
     assert result.exit_code == 0, result.output
     assert (
-        f"Down during the apply of {NODE_3}, because only its node can mount their volumes: "
+        f"Down during the apply of {NODE_3}, because only its node can run them: "
         "apps/roadmap (Deployment)"
     ) in result.output
     log = resolve_data_path(load_settings().data.audit_log_path)
     [host] = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])["details"]["hosts"]
     assert host["down_during_apply"] == ["apps/roadmap (Deployment)"]
+
+
+def test_a_workload_that_a_node_selector_pins_to_the_node_is_named_and_audited(
+    lab: Lab, person_caller: None
+) -> None:
+    """A pod whose node selector matches the label of node-3 only is down while node-3 is
+    cordoned; the apply goes on and names its workload."""
+    from devops_cli.config.settings import load_settings
+    from devops_cli.core.repo import resolve_data_path
+
+    lab.cluster.nodes["node-3"].labels = {_GVISOR_LABEL: "true"}
+    lab.cluster.extra_pods["node-3"] = [selector_pod("gvisor-app", {_GVISOR_LABEL: "true"})]
+    plan = lab.plan(NODE_3)
+
+    result = lab.apply(plan)
+
+    assert result.exit_code == 0, result.output
+    assert (
+        f"Down during the apply of {NODE_3}, because only its node can run them: "
+        "apps/gvisor-app (Deployment)"
+    ) in result.output
+    log = resolve_data_path(load_settings().data.audit_log_path)
+    [host] = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])["details"]["hosts"]
+    assert host["down_during_apply"] == ["apps/gvisor-app (Deployment)"]
 
 
 def test_a_cluster_that_is_not_healthy_before_refuses_the_apply(
