@@ -40,6 +40,7 @@ class HookDelivery(BaseModel):
     the id of the repository of the event, or None for an event that has none, such as `ping`."""
 
     id: int
+    guid: str
     delivered_at: datetime
     status_code: int
     repository_id: int | None = None
@@ -149,14 +150,17 @@ def _listing(app: GitHubApp, repo: RepoRef, since: datetime, now: datetime) -> _
 
 
 def _failures_of(listing: _Listing, repo_id: int, since: datetime) -> Counter[str]:
-    """Failed deliveries of the repository `repo_id` at `since` or later, keyed by HTTP status."""
+    """Unresolved failed deliveries of the repository `repo_id` at `since` or later, keyed by HTTP
+    status. A failure is resolved when a delivery of the same `guid` at a newer position of the
+    list got a 2xx answer, as a redelivery does."""
     failed: Counter[str] = Counter()
+    resolved: set[str] = set()
     for delivery in listing.deliveries:
         if delivery.delivered_at < since:
             break
-        if delivery.repository_id != repo_id:
-            continue
-        if not HTTPStatus.OK <= delivery.status_code < HTTPStatus.MULTIPLE_CHOICES:
+        if HTTPStatus.OK <= delivery.status_code < HTTPStatus.MULTIPLE_CHOICES:
+            resolved.add(delivery.guid)
+        elif delivery.repository_id == repo_id and delivery.guid not in resolved:
             failed[str(delivery.status_code)] += 1
     return failed
 
