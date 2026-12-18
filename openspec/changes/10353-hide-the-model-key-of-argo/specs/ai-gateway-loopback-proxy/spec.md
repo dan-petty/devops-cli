@@ -45,6 +45,25 @@ ValidatingAdmissionPolicy `roadmap-service-jobs` SHALL admit the model key in Wo
 - **WHEN** an agent runs `kubectl apply --dry-run=server` on a copy of `k8s/devops/workflowtemplate-stage.yaml` that sets the model key on the `agent` container.
 - **THEN** The API server refuses the copy and names the policy.
 
+### Requirement: The Service reads the unit log, not the proxy log
+
+For a pod with a sidecar, which is an init container whose `restartPolicy` is `Always`, `log_tail` with no container name and `pod_end` SHALL leave out the sidecar. They SHALL read the containers of the unit only.
+
+#### Scenario: The agent works beside the running proxy
+
+- **WHEN** a unit pod has a running sidecar `gateway-proxy` and a running container `main` or `agent`, and `log_tail` reads the Workflow with no container name
+- **THEN** it returns the log of `main` or `agent`
+
+#### Scenario: The proxy ends with a failure status after the unit
+
+- **WHEN** `main` ended with exit status 1 and the sidecar ended with exit status 137
+- **THEN** `pod_end` gives exit status 1, and `log_tail` returns the log of `main`
+
+#### Scenario: The unit never started
+
+- **WHEN** only the sidecar of a unit pod has started
+- **THEN** `log_tail` returns an empty text and `pod_end` gives no exit status
+
 ### Requirement: Pending an agent after the release
 
 After the release (earliest start: the merge and the Argo CD sync of Application `devops`; latest start: 30 days after the merge), an agent MUST verify that the API server admits both updated WorkflowTemplates, that the rows `stage` and `implement` create their units, and that a stage unit reached the gateway through the proxy.

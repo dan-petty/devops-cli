@@ -13,7 +13,8 @@ Argo starts each main container of a `container` or `containerSet` template with
 - The `agent` container of both templates holds no `DEVOPS_CLI_AI_API_KEY` and sets `DEVOPS_CLI_AI_GATEWAY_URL=http://127.0.0.1:4100/v1`.
 - ValidatingAdmissionPolicy `roadmap-service-jobs` admits the model key in those two templates only on the `gateway-proxy` init container, from Secret `devops-jobs-llm-key`, key `api-key`.
 - `SECURITY.md`, `docs/CLUSTER.md` and the manifest tests state the new placement of the key.
-- No file under `src/` changes. The acceptance criterion of #10353 that the AI client sends no `Authorization` header is replaced: the client can send its placeholder `api-key-not-set`, and the proxy overwrites the header.
+- The log and the end that the Service reads from a unit pod come from the containers of the unit, never from a sidecar (`src/devops_cli/k8s/cluster_job_api.py`). Without this change, the running proxy is the first running container of the pod, so the Service would read the nginx log as the log of the unit.
+- The AI client does not change. The acceptance criterion of #10353 that the AI client sends no `Authorization` header is replaced: the client can send its placeholder `api-key-not-set`, and the proxy overwrites the header.
 - The other 7 `roadmap-*` WorkflowTemplates keep the key on their container: the issue names only `roadmap-implement` and `roadmap-stage`.
 - The change fits one pull request.
 
@@ -21,7 +22,7 @@ Argo starts each main container of a `container` or `containerSet` template with
 
 ### New Capabilities
 
-- `ai-gateway-loopback-proxy`: the loopback proxy that holds the model key of an agent pod, and the manifest and admission-policy limits of the two WorkflowTemplates.
+- `ai-gateway-loopback-proxy`: the loopback proxy that holds the model key of an agent pod, the manifest and admission-policy limits of the two WorkflowTemplates, and the rule that the Service reads the unit log, not the proxy log.
 
 ### Modified Capabilities
 
@@ -30,7 +31,8 @@ None.
 ## Impact
 
 - Manifests: `k8s/devops/configmap-gateway-proxy.yaml` (new), `k8s/devops/kustomization.yaml`, `k8s/devops/workflowtemplate-roadmap-implement.yaml`, `k8s/devops/workflowtemplate-stage.yaml`, `k8s/devops/roadmap-service/admissionpolicy.yaml`.
-- Tests: `tests/k8s/test_devops_jobs_llm_key.py`, `tests/k8s/test_k8s_cluster_job.py`.
+- Source: `src/devops_cli/k8s/cluster_job_api.py`. `log_tail` and `pod_end` leave out the sidecars of a pod. The stall deadline, the failure class and the reports of a unit read through them.
+- Tests: `tests/k8s/test_k8s_cluster_job_api.py`, `tests/k8s/test_devops_jobs_llm_key.py`, `tests/k8s/test_k8s_cluster_job.py`.
 - Documents: `SECURITY.md`, `docs/CLUSTER.md`.
 - No new dependency: the repository already runs the nginx image.
 - Each of the two pods gets one more container. Its READY total goes from `2/2` to `3/3` for `roadmap-implement` and from `3/3` to `4/4` for `roadmap-stage`, because Argo adds its `wait` container to each pod.
@@ -45,8 +47,10 @@ Checks of the plan run:
 
 - nginx `1.31.11-alpine`, with the configuration of the design, run by podman as uid 10001 with a read-only root: a `POST` with `Authorization: Bearer client-value` reached a stub upstream with the one header of the proxy key; a streamed reply of 3 s gave its first byte after 8 ms; the targets `http://other.example/v1` and `@other.example/v1` got HTTP 400; `nc -z 127.0.0.1 <port>` exited 0; the log held no key value.
 - The two templates with the sidecar pass `argo-lint`, `kubeconform`, `devops k8s lint k8s/devops` and `kubectl apply --dry-run=server` (server `v1.37.4+k3s1`), and the server keeps `restartPolicy: Always` on the init container.
-- With those templates, `uv run pytest` of `tests/k8s` and of the other test modules that name the templates gave 1319 passed and 1 failed. The failure is the key assertion that task 2.1 moves.
+- With those templates, `uv run pytest` of `tests/k8s` and of the other test modules that name the templates gave 1319 passed and 1 failed. The failure is the key assertion that task 3.1 moves.
 - The census of the key: `DEVOPS_CLI_AI_API_KEY` is in 13 WorkflowTemplate files and 15 templates, of which 9 files are `roadmap-*`. This change restricts 2 of them and leaves the other 7 (`roadmap-alternatives`, `roadmap-brain`, `roadmap-docs`, `roadmap-intake` with 2 templates, `roadmap-resolve`, `roadmap-split`, `roadmap-usage-errors`).
+
+- `_running_or_ended` (`src/devops_cli/k8s/cluster_job_api.py`) reads the init container statuses first and skips only `init` and `wait`. For a pod shape with a running sidecar `gateway-proxy` beside a running `main`, and beside a running `agent`, it returns `gateway-proxy`. So the change needs the source task.
 
 Not proven before the merge: the behavior of the Argo controller (`v4.1.7`) with the sidecar. The design records the live check.
 

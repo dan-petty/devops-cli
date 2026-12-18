@@ -64,7 +64,7 @@ http {
 }
 ```
 
-`proxy_buffering off` sends each event of a streamed reply at once, so the first-token timeout of the client keeps its meaning. `2400s` is `roadmap.implement.request_timeout_seconds` (`k8s/devops/configmap.yaml:352`), the longest model call of the two pods. `access_log off` keeps the pod log unchanged for each request, because the Service reads a changed pod log as progress of the unit (`docs/CLUSTER.md:96`).
+`proxy_buffering off` sends each event of a streamed reply at once, so the first-token timeout of the client keeps its meaning. `2400s` is `roadmap.implement.request_timeout_seconds` (`k8s/devops/configmap.yaml:352`), the longest model call of the two pods. `access_log off` keeps request lines out of the log of the sidecar. The progress of a unit comes from the log of the unit, not from this log (D5).
 
 ### D3: The client needs no change
 
@@ -73,6 +73,14 @@ The proxy sets `Authorization` on each request, so the header of the client has 
 ### D4: The admission policy limits the key of the two templates to the sidecar
 
 Add one validation to `roadmap-service-jobs` after the WorkflowTemplate agent rule, because `tests/k8s/test_devops_jobs_llm_key.py` picks the first validation that holds `object.kind != "WorkflowTemplate"`. For a WorkflowTemplate named `roadmap-implement` or `roadmap-stage`, an `env` entry that has the name `DEVOPS_CLI_AI_API_KEY` or reads Secret `devops-jobs-llm-key` is legal only on the entry `gateway-proxy` of `initContainers`, from key `api-key`. A container in `container` or `containerSet.containers` never holds it, whatever its name.
+
+### D5: The Service leaves out the sidecars when it reads a unit pod
+
+A native sidecar is an init container that keeps running. `_running_or_ended` returns the first running name in the order init containers, then app containers, so it would return `gateway-proxy` while `main` or `agent` works. Then `implement_deadline._digest` hashes the nginx log and the Service terminates a working unit as stalled after `roadmap.implement.deadline_stall_seconds`. The failure text, the exit status line and the result line of the unit are also lost.
+
+`_running_or_ended` and `_ended_by` take the pod and leave out each init container of `spec.init_containers` whose `restartPolicy` is `Always`, together with `init` and `wait` of Argo. `src/devops_cli/models/k8s.py` already holds this test (`_is_restartable`): make it public and reuse it. `log_tail` with a container name reads that container, as before.
+
+A pod whose sidecar never passes its startup probe has started no container of the unit, so it has an empty log and no container end. `_failure_of` (`src/devops_cli/roadmap/stage/stage_submit.py`) then classes a deadline end as `ci_infra`: the unit never ran.
 
 ## Security
 
@@ -84,6 +92,8 @@ A model command can still call `http://127.0.0.1:4100` and use the key against t
 - **Per-unit virtual keys with a budget and an expiry (LiteLLM).** The key stays in `/proc/1/environ` of the agent container (`docs/CLUSTER.md:106`).
 - **An upstream Argo option.** The 10 searches of the alternatives check of 2026-12-16 found none.
 - **A `containerSet` container for the proxy.** The pod ends only when each container of the set ends, and a proxy does not end by itself.
+- **Read the sidecar when no other container matches.** The nginx entrypoint and `error_log` write lines, and `_failure_of` reads a log that is not empty as proof that the unit ran (`ran = job is not None and _log_tail(api, job.name).strip()`). A unit that never started would get the class `timeout`, not `ci_infra`.
+- **Add `gateway-proxy` to `_ARGO_CONTAINERS`.** It selects by one name. The restart policy covers each sidecar.
 - **A Secret volume file in the agent container.** The model command runs as the same user and reads the file.
 - **The Service job probe gauge as the only post-release check.** The probe creates `Workflow` and `Job` objects (`src/devops_cli/roadmap/job_probe.py:11-16`), and the WorkflowTemplate rules of the policy match only `workflowtemplates` (`k8s/devops/roadmap-service/admissionpolicy.yaml:51-55`).
 
