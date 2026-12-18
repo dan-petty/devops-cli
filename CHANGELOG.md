@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.18](https://github.com/dan-petty/devops-cli/compare/v0.375.17...v0.375.18) (2026-12-18)
+
+
+### Bug Fixes
+
+* generate --check misses an orphan generated file ([#10565](https://github.com/dan-petty/devops-cli/issues/10565)) ([f3f4be2](https://github.com/dan-petty/devops-cli/commit/f3f4be2acf967f6ca0fb10519cb92ded214d99c8))
+* service SLI counts no first event of a new ([#10561](https://github.com/dan-petty/devops-cli/issues/10561)) ([ccabd33](https://github.com/dan-petty/devops-cli/commit/ccabd330f9e01555753e7f3c87a92343006c8810))
+
 ## [0.375.17](https://github.com/dan-petty/devops-cli/compare/v0.375.16...v0.375.17) (2026-12-18)
 
 
