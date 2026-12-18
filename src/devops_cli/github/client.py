@@ -42,6 +42,7 @@ from devops_cli.exceptions.git import (
     GitHubNotFoundError,
     GitHubOperationError,
     GitHubUnreadError,
+    GitHubWorkflowNotFoundError,
 )
 from devops_cli.github.issue_answer import (
     CurrentName,
@@ -1009,17 +1010,24 @@ class GitHubClient:
         listing = _repo_path(repo, f"actions/workflows/{quote(workflow, safe='')}/runs?{query}")
         times: dict[str, list[JobRunTime]] = {job: [] for job in jobs}
         runs = self._session.paginate(listing, iterable_key="workflow_runs")
-        for read, item in enumerate(runs, start=1):
-            run = _read_as(_WorkflowRunRef, item, path=listing)
-            run_jobs = self._run_jobs(repo, run.id)
-            for job, held in times.items():
-                took = self._job_run_time(run_jobs, run.id, job) if len(held) < count else None
-                if took is not None:
-                    held.append(took)
-            if read >= DEFAULT_CI_JOB_TIME_MAX_RUNS or all(
-                len(held) >= count for held in times.values()
-            ):
-                break
+        read = 0
+        try:
+            for read, item in enumerate(runs, start=1):
+                run = _read_as(_WorkflowRunRef, item, path=listing)
+                run_jobs = self._run_jobs(repo, run.id)
+                for job, held in times.items():
+                    took = self._job_run_time(run_jobs, run.id, job) if len(held) < count else None
+                    if took is not None:
+                        held.append(took)
+                if read >= DEFAULT_CI_JOB_TIME_MAX_RUNS or all(
+                    len(held) >= count for held in times.values()
+                ):
+                    break
+        except GitHubNotFoundError as exc:
+            # A 404 before the first run is the listing itself: there is no such workflow.
+            if read:
+                raise
+            raise GitHubWorkflowNotFoundError(repo, workflow) from exc
         return times
 
     def _run_jobs(self, repo: str, run_id: int) -> list[_JobTiming]:

@@ -238,6 +238,35 @@ def test_a_false_job_time_premise_returns_the_item_in_prepare(
     assert not (folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).exists()
 
 
+def test_a_job_time_limit_of_a_repository_with_no_ci_workflow_stages_the_item(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    folders: RunFolders,
+    github_api: GitHubApiFake,
+) -> None:
+    """A repository with no `ci.yml` answers 404 for its runs: the limit cannot be checked, and
+    each retry failed as `ci_infra` (#10496)."""
+    github_api.serve(
+        lambda request: (
+            github_json({"message": "Not Found"}, status=404)
+            if request.url.path.endswith("/actions/workflows/ci.yml/runs")
+            else None
+        )
+    )
+    body = (
+        "Keep the checks fast.\n\n## Acceptance criteria\n\n"
+        "- [ ] The `Tests & Coverage` average job duration stays under 300 s.\n"
+    )
+    number = seed_stageable(store, body=body)
+
+    _prepare(store, stage_repo, folders, number)
+
+    status, comments = _returned(store, number)
+    assert status == "Ready"
+    assert not any("ci_infra" in comment for comment in comments)
+    assert (folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).exists()
+
+
 def test_a_false_premise_of_the_body_returns_the_item_in_prepare(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, folders: RunFolders
 ) -> None:

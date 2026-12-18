@@ -109,6 +109,13 @@ In its phase `prepare`, before the phase `agent`, the stage job SHALL read the C
 - **WHEN** the job-time read fails twice
 - **THEN** the item stays Ready with the `ci_infra` failure and the job creates no branch and runs no agent
 
+### Requirement: A repository with no CI workflow has no job-time check
+When the repository of an item has no workflow `ci.yml`, the stage job SHALL stage the item as one whose limit it cannot check, and SHALL record no infrastructure failure.
+
+#### Scenario: A repository with no `ci.yml`
+- **WHEN** the body of an item states a job-time limit and GitHub answers 404 for the runs of `ci.yml`
+- **THEN** the item stays Ready and the job continues to the phase `agent`
+
 ### Requirement: A CI job-time limit names a job
 The stage job SHALL read a CI job-time limit only from a sentence that holds the check name in a code span, then the word "job", then "under" and a number of seconds.
 
