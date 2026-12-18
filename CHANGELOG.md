@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.13](https://github.com/dan-petty/devops-cli/compare/v0.375.12...v0.375.13) (2026-12-18)
+
+
+### Bug Fixes
+
+* converge the private root's Actions variable ([#10523](https://github.com/dan-petty/devops-cli/issues/10523)) ([1db2ad8](https://github.com/dan-petty/devops-cli/commit/1db2ad8476bda8ee8ebf3aff6a2bc18d6d4c4ed2))
+* **repos:** onboard row 10 does not read ruleset quality ([#10532](https://github.com/dan-petty/devops-cli/issues/10532)) ([d34a4df](https://github.com/dan-petty/devops-cli/commit/d34a4df4ceaafbc325c74b4da2cb87292f39b3fe))
+* **tf:** read and converge the Actions variable of the private root ([1db2ad8](https://github.com/dan-petty/devops-cli/commit/1db2ad8476bda8ee8ebf3aff6a2bc18d6d4c4ed2))
+
 ## [0.375.12](https://github.com/dan-petty/devops-cli/compare/v0.375.11...v0.375.12) (2026-12-18)
 
 
