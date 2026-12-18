@@ -1,0 +1,73 @@
+# Cases of the resource queries of the SRE template for a table of runner Jobs (#10493), which
+# tests/prometheus/test_dashboard_queries.py builds and evaluates with promtool. The test module
+# tells the format, and docs/TESTING.md tells how to add a case.
+#
+# A runner Job does its work in the init container `agent` (23 GiB limit, 16 GiB working set), and
+# container `publish` has a 2 GiB limit and a 1 GiB working set. The pod of an ended Job still
+# exists with container `publish` and is not running, so the queries count no part of it.
+spec:
+  uid: service-template-job
+  title: "Runner Jobs: saturation and capacity"
+  description: "The saturation and the capacity of the runner Jobs."
+  namespace: devops
+  workload: devops-cli-runner
+  slo_target: "0.99"
+  kind: CronJob
+  pods: "devops-cli-(implement|fix-checks)-.*"
+  logs: false
+tests:
+  - name: the saturation and the limit read the init container agent of a running runner Job
+    shape: snapshot_gauge
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_init_container_resource_limits{container="agent", namespace="devops", pod="devops-cli-implement-77-abcde", resource="memory", unit="byte"}'
+        values: "24696061952x10"
+      - series: 'kube_pod_init_container_resource_requests{container="agent", namespace="devops", pod="devops-cli-implement-77-abcde", resource="memory", unit="byte"}'
+        values: "6442450944x10"
+      - series: 'kube_pod_init_container_status_running{container="agent", namespace="devops", pod="devops-cli-implement-77-abcde"}'
+        values: "1x10"
+      - series: 'kube_pod_container_resource_limits{container="publish", namespace="devops", pod="devops-cli-implement-77-abcde", resource="memory", unit="byte"}'
+        values: "2147483648x10"
+      - series: 'kube_pod_container_resource_requests{container="publish", namespace="devops", pod="devops-cli-implement-77-abcde", resource="memory", unit="byte"}'
+        values: "1073741824x10"
+      - series: 'kube_pod_container_status_running{container="publish", namespace="devops", pod="devops-cli-implement-77-abcde"}'
+        values: "1x10"
+      - series: 'container_memory_working_set_bytes{container="agent", namespace="devops", pod="devops-cli-implement-77-abcde"}'
+        values: "17179869184x10"
+      - series: 'container_memory_working_set_bytes{container="publish", namespace="devops", pod="devops-cli-implement-77-abcde"}'
+        values: "1073741824x10"
+      - series: 'kube_pod_container_resource_limits{container="publish", namespace="devops", pod="devops-cli-fix-checks-78-fghij", resource="memory", unit="byte"}'
+        values: "2147483648x10"
+      - series: 'kube_pod_container_resource_requests{container="publish", namespace="devops", pod="devops-cli-fix-checks-78-fghij", resource="memory", unit="byte"}'
+        values: "1073741824x10"
+      - series: 'kube_pod_container_status_running{container="publish", namespace="devops", pod="devops-cli-fix-checks-78-fghij"}'
+        values: "0x10"
+    promql_expr_test:
+      - panel: 'Saturation: highest share of a container limit'
+        ref_id: A
+        expr: 'max(sum by (pod, container) (container_memory_working_set_bytes{namespace="devops", pod=~"devops-cli-(implement|fix-checks)-.*", container!=""}) / sum by (pod, container) (kube_pod_container_resource_limits{namespace="devops", pod=~"devops-cli-(implement|fix-checks)-.*", resource="memory"} and on (namespace, pod, container) (kube_pod_container_status_running == 1) or kube_pod_init_container_resource_limits{namespace="devops", pod=~"devops-cli-(implement|fix-checks)-.*", resource="memory"} and on (namespace, pod, container) (kube_pod_init_container_status_running == 1)))'
+        eval_time: 5m
+        exp_samples:
+          - labels: '{}'
+            value: 0.6956521739130435
+      - panel: 'Memory: use, request and limit'
+        ref_id: B
+        expr: 'sum(kube_pod_container_resource_requests{namespace="devops", pod=~"devops-cli-(implement|fix-checks)-.*", resource="memory"} and on (namespace, pod, container) (kube_pod_container_status_running == 1) or kube_pod_init_container_resource_requests{namespace="devops", pod=~"devops-cli-(implement|fix-checks)-.*", resource="memory"} and on (namespace, pod, container) (kube_pod_init_container_status_running == 1))'
+        eval_time: 5m
+        exp_samples:
+          - labels: '{}'
+            value: 7516192768
+      - panel: 'Memory: use, request and limit'
+        ref_id: C
+        expr: 'sum(kube_pod_container_resource_limits{namespace="devops", pod=~"devops-cli-(implement|fix-checks)-.*", resource="memory"} and on (namespace, pod, container) (kube_pod_container_status_running == 1) or kube_pod_init_container_resource_limits{namespace="devops", pod=~"devops-cli-(implement|fix-checks)-.*", resource="memory"} and on (namespace, pod, container) (kube_pod_init_container_status_running == 1))'
+        eval_time: 5m
+        exp_samples:
+          - labels: '{}'
+            value: 26843545600
+      - panel: 'Headroom: memory under the limit'
+        ref_id: A
+        expr: 'sum(kube_pod_container_resource_limits{namespace="devops", pod=~"devops-cli-(implement|fix-checks)-.*", resource="memory"} and on (namespace, pod, container) (kube_pod_container_status_running == 1) or kube_pod_init_container_resource_limits{namespace="devops", pod=~"devops-cli-(implement|fix-checks)-.*", resource="memory"} and on (namespace, pod, container) (kube_pod_init_container_status_running == 1)) - sum(container_memory_working_set_bytes{namespace="devops", pod=~"devops-cli-(implement|fix-checks)-.*", container!=""})'
+        eval_time: 5m
+        exp_samples:
+          - labels: '{}'
+            value: 8589934592

@@ -1500,6 +1500,77 @@ def test_a_pod_pattern_that_the_queries_cannot_hold_is_refused(changes: dict[str
         _spec(**changes)
 
 
+RUNNER_PODS = "devops-cli-(implement|fix-checks)-.*"
+
+
+def _runner_job() -> ServiceSpec:
+    """The spec of the table of the runner Jobs, whose work runs in the init container `agent`
+    (#10493)."""
+    return _spec(namespace="devops", workload="devops-cli-runner", kind="Job", pods=RUNNER_PODS)
+
+
+def _exprs(dashboard: dict[str, Any], title: str) -> dict[str, str]:
+    """The query of each target of the panel `title`, by its refId."""
+    return {target["refId"]: target["expr"] for target in _by_title(dashboard, title)["targets"]}
+
+
+def _resource_branches(kind: str, resource: str) -> tuple[str, str]:
+    """The regular and the init branch of the `kind` of `resource` of the runner Jobs (#10493)."""
+    selector = f'namespace="devops", pod=~"{RUNNER_PODS}", resource="{resource}"'
+    return (
+        f"kube_pod_container_resource_{kind}{{{selector}}} and on (namespace, pod, container) "
+        "(kube_pod_container_status_running == 1)",
+        f"kube_pod_init_container_resource_{kind}{{{selector}}} and on (namespace, pod, container) "
+        "(kube_pod_init_container_status_running == 1)",
+    )
+
+
+def test_each_resource_query_reads_the_running_containers_and_the_init_containers() -> None:
+    """A runner Job does its work in the init container `agent`, so each request, limit and
+    saturation query reads both kube-state-metrics families and keeps the containers that run
+    (#10493)."""
+    dashboard = service_dashboard(_runner_job())
+    queries = [
+        ("Saturation: highest share of a container limit", "A", "limits", "memory"),
+        ("Saturation: highest share of a container limit", "B", "limits", "cpu"),
+        ("Memory: use, request and limit", "B", "requests", "memory"),
+        ("Memory: use, request and limit", "C", "limits", "memory"),
+        ("CPU: use, request and limit", "B", "requests", "cpu"),
+        ("CPU: use, request and limit", "C", "limits", "cpu"),
+        ("Headroom: memory under the limit", "A", "limits", "memory"),
+        ("Headroom: CPU under the limit", "A", "limits", "cpu"),
+    ]
+
+    for title, ref_id, kind, resource in queries:
+        expr = _exprs(dashboard, title)[ref_id]
+        regular, init = _resource_branches(kind, resource)
+        assert regular in expr, (title, ref_id)
+        assert init in expr, (title, ref_id)
+        assert expr.index(regular) < expr.index(" or ") < expr.index(init), (title, ref_id)
+
+
+def test_saturation_limit_and_headroom_count_the_limits_of_the_running_containers() -> None:
+    """The saturation, the Limit line and the headroom tile count the limits of the regular and
+    the init containers that run, and the Request line counts their requests (#10493)."""
+    dashboard = service_dashboard(_runner_job())
+    containers = f'namespace="devops", pod=~"{RUNNER_PODS}", container!=""'
+    use = f"container_memory_working_set_bytes{{{containers}}}"
+    regular, init = _resource_branches("limits", "memory")
+    limits = f"{regular} or {init}"
+    requests_regular, requests_init = _resource_branches("requests", "memory")
+    requests = f"{requests_regular} or {requests_init}"
+    saturation = _exprs(dashboard, "Saturation: highest share of a container limit")
+    capacity = _exprs(dashboard, "Memory: use, request and limit")
+    headroom = _exprs(dashboard, "Headroom: memory under the limit")
+
+    assert saturation["A"] == (
+        f"max(sum by (pod, container) ({use}) / sum by (pod, container) ({limits}))"
+    )
+    assert capacity["C"] == f"sum({limits})"
+    assert capacity["B"] == f"sum({requests})"
+    assert headroom["A"] == f"sum({limits}) - sum({use})"
+
+
 def test_a_spec_with_a_mean_latency_reads_the_sum_and_the_count_of_the_histogram() -> None:
     """A histogram whose series leave out their empty buckets gives a false quantile. Its sum and
     count give an exact mean (#10457)."""
