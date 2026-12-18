@@ -2,7 +2,7 @@
 
 This study answers how the GitHub App `devops-cli-service` receives a mention in a comment and reviews a pull request (#6771, related to #6519). The Service acts from the cluster with the App key that it already holds, and no repository holds a key of the Service App. This page records the analysis and recommendations only; it makes no product change until the owner approves each part.
 
-## 1. Webhook events and job lanes
+## 1. webhook events and job lanes
 
 The webhook router in `src/devops_cli/server/routes/webhooks.py:407` ([ADR 0077](../adr/0077-the-router-creates-roadmap-units-from-github-deliveries.md)) subscribes `roadmap_consumer` to `CONST_ROADMAP_WEBHOOK_EVENTS` (`src/devops_cli/config/constants.py:4299`):
 
@@ -14,7 +14,7 @@ The webhook router in `src/devops_cli/server/routes/webhooks.py:407` ([ADR 0077]
 
 **Recommendation:** Keep the existing `pull_request`, `pull_request_review`, and `check_suite` subscriptions in the watch lane, add `pull_request_review_comment` (`action == "created"`) to `CONST_ROADMAP_COMMENT_WEBHOOK_EVENTS`, and extend `_refuses_comment` to admit `issue_comment` (`created`) on pull requests only when the body matches a closed mention command. Route accepted mentions and review triggers into the existing per-repository job lanes of #6519 ([ADR 0049](../adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md)) through `SCOPED_UPDATES` (`src/devops_cli/roadmap/run.py:1555`) so every trigger inherits lane serialization and metrics.
 
-## 2. Trusted actors, bot filters, and duplicate deliveries
+## 2. trusted actors, bot filters, and duplicate deliveries
 
 The trust boundary starts from `src/devops_cli/roadmap/trust.py:62` and `src/devops_cli/server/routes/webhooks.py:134`:
 
@@ -24,7 +24,7 @@ The trust boundary starts from `src/devops_cli/roadmap/trust.py:62` and `src/dev
 
 **Recommendation:** Require `author_association` in `CONST_ROADMAP_TRUSTED_AUTHORS` and non-bot `sender.login` for every mention, keep `_own_write_refusal`, and add a Valkey-backed `comment.id` deduplication key beside `DeliveryLRUCache`.
 
-## 3. Allowed mention commands and cost limits
+## 3. allowed mention commands and cost limits
 
 Today `implement: retry` is a closed command (`src/devops_cli/roadmap/stop_clear.py:7`) that clears an `implement.stopped` block only when posted by a trusted author after the stop comment. Free-form mention prose is unsafe even from trusted accounts because quoted text from third parties can appear inside a thread.
 
@@ -37,7 +37,7 @@ A closed mention command table keeps every action deterministic:
 
 **Recommendation:** Parse mentions against a strict closed command table (exact command prefix on its own line, ignoring quoted lines starting with `>`), reject all free-form prompts, and bound each item with comment-ID deduplication, a per-item cooldown, and existing job token budgets.
 
-## 4. Pull request reviews and release approval
+## 4. pull request reviews and release approval
 
 Current behavior:
 

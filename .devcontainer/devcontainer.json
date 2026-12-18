@@ -32,7 +32,7 @@
         "github.vscode-github-actions",
         "ms-vscode.makefile-tools",
         "golang.Go",
-        "DavidAnson.vscode-markdownlint",
+        "rvben.rumdl",
         "rust-lang.rust-analyzer",
         "firefox-devtools.vscode-firefox-debug",
         "kilocode.Kilo-Code",
@@ -59,13 +59,7 @@
           "editor.defaultFormatter": "charliermarsh.ruff"
         },
         "[markdown]": {
-          "editor.defaultFormatter": "DavidAnson.vscode-markdownlint"
-        },
-        "markdownlint.config": {
-          "default": true,
-          "MD013": false,
-          "MD024": false,
-          "MD033": false
+          "editor.defaultFormatter": "rvben.rumdl"
         },
         "[rust]": {
           "editor.defaultFormatter": "rust-lang.rust-analyzer"
@@ -88,7 +82,7 @@
         "github.vscode-github-actions",
         "ms-vscode.makefile-tools",
         "golang.Go",
-        "DavidAnson.vscode-markdownlint",
+        "rvben.rumdl",
         "rust-lang.rust-analyzer",
         "firefox-devtools.vscode-firefox-debug",
         "kilocode.Kilo-Code",
@@ -115,13 +109,7 @@
           "editor.defaultFormatter": "charliermarsh.ruff"
         },
         "[markdown]": {
-          "editor.defaultFormatter": "DavidAnson.vscode-markdownlint"
-        },
-        "markdownlint.config": {
-          "default": true,
-          "MD013": false,
-          "MD024": false,
-          "MD033": false
+          "editor.defaultFormatter": "rvben.rumdl"
         },
         "[rust]": {
           "editor.defaultFormatter": "rust-lang.rust-analyzer"

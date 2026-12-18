@@ -17,13 +17,13 @@ devops tf init [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--upgrade` | `boolean` | - | Upgrade modules and plugins. |
 | `--reconfigure` | `boolean` | - | Reconfigure backend, ignoring existing state. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -41,13 +41,13 @@ devops tf plan [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--var-file` | `path` | - | Path to variable definitions file. |
 | `--out` | `path` | - | Write generated plan to file. |
 | `--destroy` | `boolean` | - | Generate a plan to destroy all resources. |
@@ -66,13 +66,13 @@ devops tf apply [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--var-file` | `path` | - | Path to variable definitions file. |
 | `--plan-file` | `path` | - | Explicit plan file to apply. |
 | `--auto-approve` | `boolean` | - | Skip interactive confirmation prompts. |
@@ -91,13 +91,13 @@ devops tf destroy [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--var-file` | `path` | - | Path to variable definitions file. |
 | `--auto-approve` | `boolean` | - | Skip interactive confirmation prompts. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -115,13 +115,13 @@ devops tf output [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--raw`, `-r` | `boolean` | - | Output raw string without formatting or shell escapes. |
@@ -140,13 +140,13 @@ devops tf validate [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--no-color` | `boolean` | - | Disable color codes. |
 
 ---
@@ -162,13 +162,13 @@ devops tf fmt [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--check`, `-c` | `boolean` | - | Check formatting without writing files. |
 | `--recursive`, `-r` | `boolean` | `True` | Format subdirectories recursively. |
 
@@ -185,13 +185,13 @@ devops tf import [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -207,13 +207,13 @@ devops tf state [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -229,13 +229,13 @@ devops tf show [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -251,13 +251,13 @@ devops tf force-unlock [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -273,7 +273,7 @@ devops tf status <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 ---
@@ -289,13 +289,13 @@ devops tf graph [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--resource`, `-r` | `string` | - | Resource address to compute blast radius for, e.g. aws_vpc.main. |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -330,13 +330,13 @@ devops tf drift [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 
@@ -353,7 +353,7 @@ devops tf drift-stacks [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 
@@ -381,13 +381,13 @@ devops tf converge [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | Yes | A root that converge allows, for example tf/github/dan-petty or tf/github/dan-petty-private. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--plan-file` | `path` | - | Saved OpenTofu plan file from an earlier converge run to apply after review. |
 | `--reviewed-sha256` | `string` | - | Expected SHA-256 digest of the reviewed saved plan file. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -410,7 +410,7 @@ devops tf deploy-cloud [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--provider` | `string` | - | AI or cloud provider. |
 | `--auto-approve` | `boolean` | - | Skip interactive confirmation prompts. |
 | `--var-file` | `path` | - | Path to variable definitions file. |
@@ -429,13 +429,13 @@ devops tf lint [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--config`, `-c` | `path` | - | Path to .tflint.hcl config file. |
 | `--dry-run` | `boolean` | - | Simulate TFLint execution. |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
@@ -462,13 +462,13 @@ devops tf cost breakdown [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--mock` | `boolean` | - | Use deterministic mock cost output |
 | `--max-monthly-cost` | `float` | - | Maximum allowable monthly cost budget threshold |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
@@ -486,13 +486,13 @@ devops tf cost diff [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | No | Target directory containing OpenTofu configuration. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--compare-to`, `-c` | `string` | - | Path to baseline Infracost JSON file for comparison |
 | `--mock` | `boolean` | - | Use deterministic mock cost output |
 | `--max-monthly-cost` | `float` | - | Maximum allowable monthly cost budget threshold |

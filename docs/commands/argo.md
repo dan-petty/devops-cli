@@ -33,13 +33,13 @@ devops argo cd fleet sync [OPTIONS] <app_name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<app_name>` | `string` | Yes | Application name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--clusters`, `-c` | `string` | `dev,staging,prod` | Comma-separated list of target cluster names (e.g. dev,staging,prod) |
 | `--fleet` | `string` | `default-fleet` | Fleet identifier group name |
 | `--concurrency`, `-p` | `integer` | `3` | Maximum concurrent cluster synchronization workers |
@@ -68,7 +68,7 @@ devops argo cd gitops watch [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--path`, `-p` | `string` | - | Comma-separated paths or directories of manifests to monitor (default: the environment tree) |
 | `--app-name`, `-a` | `string` | - | Name of the ArgoCD Application to sync (default: the last of argocd.root_applications). |
 | `--debounce-ms` | `integer` | `500` | Debounce delay in milliseconds to aggregate rapid modifications |
@@ -93,7 +93,7 @@ devops argo cd gitops drift [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--path`, `-p` | `string` | - | Comma-separated paths or directories of manifests to inspect (default: the environment tree) |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
@@ -109,7 +109,7 @@ devops argo cd gitops sync [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--app-name`, `-a` | `string` | - | Name of the ArgoCD Application to sync (default: the last of argocd.root_applications). |
 | `--mode`, `-m` | `string` | `api` | Synchronization trigger mode ('api' or 'webhook') |
 | `--prune` | `boolean` | - | Allow deletion of resources omitted from the source repository. |
@@ -144,7 +144,7 @@ devops argo cd applications list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--watch`, `-w` | `boolean` | - | Watch application status changes live. |
 | `--interval`, `-i` | `float` | `3.0` | Auto-refresh polling interval in seconds. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -160,13 +160,13 @@ devops argo cd applications sync [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | Application name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--prune` | `boolean` | - | Allow deletion of resources omitted from the source repository. |
 | `--force` | `boolean` | - | Force execution ignoring non-blocking warnings. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -188,13 +188,13 @@ devops argo cd applications get [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | Application name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--watch`, `-w` | `boolean` | - | Watch application status changes live. |
 | `--interval`, `-i` | `float` | `3.0` | Auto-refresh polling interval in seconds. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -211,7 +211,7 @@ devops argo cd applications bootstrap-gitops [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--root-app`, `-f` | `path` | - | Path to root ArgoCD App-of-Apps manifest (default: argocd/bootstrap/bootstrap.yaml of the environment tree). |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -232,7 +232,7 @@ devops argo cd applications retire-helm-records [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--confirm` | `boolean` | - | Delete the records of each release that qualifies. Without it, the command prints the plan and deletes nothing. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
@@ -256,7 +256,7 @@ devops argo cd trial start [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--branch`, `-b` | `string` | - | The Gitea git branch to deploy. |
 | `--path`, `-p` | `string` | - | The directory path in the repository containing Kubernetes manifests. |
 | `--repo`, `-r` | `string` | `dan-petty/devops-cli` | The Gitea repository in owner/name format. |
@@ -275,13 +275,13 @@ devops argo cd trial end [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | The name for the trial application and namespace. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -296,7 +296,7 @@ devops argo cd trial list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -321,7 +321,7 @@ devops argo workflows list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -336,13 +336,13 @@ devops argo workflows submit [OPTIONS] <file>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<file>` | `path` | Yes | Workflow YAML file. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
 | `--wait`, `-w` | `boolean` | - | Wait for sync operation to finish. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -358,13 +358,13 @@ devops argo workflows logs [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | Workflow name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
 | `--container`, `-c` | `string` | `main` | Container to read logs from. |
 | `--follow`, `-f` | `boolean` | - | Stream workflow execution logs. |
@@ -391,7 +391,7 @@ devops argo rollouts list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -406,13 +406,13 @@ devops argo rollouts status [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | Rollout name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
 | `--watch`, `-w` | `boolean` | - | Watch application status changes live. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -428,13 +428,13 @@ devops argo rollouts promote [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | Rollout name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | `default` | Kubernetes namespace. |
 | `--full` | `boolean` | - | Skip all remaining steps and promote directly to full release |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -450,13 +450,13 @@ devops argo rollouts abort [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | Rollout name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | `default` | Kubernetes namespace. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -471,13 +471,13 @@ devops argo rollouts restart [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | Rollout name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | `default` | Kubernetes namespace. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -492,13 +492,13 @@ devops argo rollouts analyze [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | Rollout name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | `default` | Kubernetes namespace. |
 | `--error-rate-threshold`, `-e` | `float` | `1.0` | Maximum allowable HTTP 5xx error rate percentage before triggering automated rollback |
 | `--auto-abort` / `--no-auto-abort` | `boolean` | `True` | Automatically trigger rollout abort when metric analysis violates threshold |

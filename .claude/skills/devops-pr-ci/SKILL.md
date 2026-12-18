@@ -3,17 +3,17 @@ name: devops-pr-ci
 description: Run local quality gates and manage a pull request from draft to ready. Use when you verify changes or open, watch, or update a pull request.
 ---
 
-# Verify Changes and Manage a Pull Request
+# Verify changes and manage a pull request
 
 Do not run bare `gh` commands. The `pre-commit` hooks and the `devops pr` command enforce project gates and pace GitHub requests. The canonical pull request life cycle lives in [CONTRIBUTING.md](../../../CONTRIBUTING.md#pull-request-life-cycle).
 
-## Run Local Quality Gates
+## Run local quality gates
 
 1. Run `uv run pytest -n 4 <paths>` to run tests that cover your changed files.
 2. Run `uv run devops test fail-to-pass --base origin/main` to prove that a defect test fails before your fix.
 3. Run `make lint` to run every hook before you push.
 
-## Start, Rebase and Push
+## Start, rebase and push
 
 1. Run `uv run devops repos worktrees add <issue> --type <type> --slug <slug>` to start work. Its branch name passes the branch-name hook.
 2. Run `git fetch origin && git rebase origin/main` right before each push. The pre-push hook refuses a branch that does not hold `origin/main`.
@@ -21,7 +21,7 @@ Do not run bare `gh` commands. The `pre-commit` hooks and the `devops pr` comman
 4. On a rebase conflict in a generated document, run `git checkout --ours <file>` (in a rebase, "ours" is `main`). Then run `uv run devops docs generate`, `git add <file>` and `git rebase --continue`.
 5. Run `uv run devops pr update-branch <number>` only when a required check failed on the head and its fix is on `main`.
 
-## Run the Branch Gate Before You Push to GitHub
+## Run the branch gate before you push to GitHub
 
 The gate is in trial. Run it only when the owner asks, until 30 runs show a mean of 300 s or less ([CONTRIBUTING.md](../../../CONTRIBUTING.md#the-branch-gate)).
 
@@ -29,7 +29,7 @@ The gate is in trial. Run it only when the owner asks, until 30 runs show a mean
 2. Run `argo submit -n devops --from workflowtemplate/branch-gate -p sha=<sha> --wait`. Exit 0 means that every group passed. The summary at the end of the log gives the end of the log of each failed step.
 3. Run `git push origin <branch>` only when the gate passed. The gate does not run `make test-bwrap`, `Semantic PR title`, the security scan report, the gitleaks range scan or the GitHub-only rulesets ([CONTRIBUTING.md](../../../CONTRIBUTING.md#the-branch-gate)).
 
-## Open and Advance a Pull Request
+## Open and advance a pull request
 
 Follow the draft, monitoring, thread-resolution, ready, done, and final-report rules in [CONTRIBUTING.md](../../../CONTRIBUTING.md#pull-request-life-cycle):
 

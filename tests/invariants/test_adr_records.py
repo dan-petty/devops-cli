@@ -36,7 +36,7 @@ def test_the_index_of_the_readme_is_the_generated_index() -> None:
 
 def test_readme_names_adr_path_history_at_status_history_rule() -> None:
     page = README.read_text(encoding="utf-8")
-    _, _, tail = page.partition("## Status History\n")
+    _, _, tail = page.partition("## Status history\n")
     paragraph = next(part for part in tail.split("\n\n") if part.strip())
     assert "adr-path-history" in paragraph
 

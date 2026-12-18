@@ -215,7 +215,7 @@ def test_render_markdown_and_json(generator: DocGenerator, snapshot: SnapshotAss
     groups = [_dummy_group()]
 
     cli_md = generator.render_cli_reference_markdown(groups)
-    assert "# DevOps CLI Reference" in cli_md
+    assert "# DevOps CLI reference" in cli_md
 
     group_md = generator.render_command_group_markdown(groups[0])
     assert "# `devops dummy`" in group_md
@@ -228,7 +228,7 @@ def test_render_markdown_and_json(generator: DocGenerator, snapshot: SnapshotAss
         )
     ]
     mcp_md = generator.render_mcp_tools_markdown(tools)
-    assert "# FastMCP Tool Catalog" in mcp_md
+    assert "# FastMCP tool catalog" in mcp_md
     assert "### `test_tool`" in mcp_md
 
     assert {
@@ -313,8 +313,8 @@ def test_the_mcp_tool_catalog_links_each_tool_to_the_heading_id_that_github_writ
 def test_write_and_check_docs(generator: DocGenerator, tmp_path: Path) -> None:
     """Write and check docs using a two-entry fixture without introspection or argv checks."""
     fixture_docs = {
-        "CLI_REFERENCE.md": "# DevOps CLI Reference\n",
-        "ENV_VARS.md": "# Configuration Environment Variables\n",
+        "CLI_REFERENCE.md": "# DevOps CLI reference\n",
+        "ENV_VARS.md": "# Configuration environment variables\n",
     }
     written = generator.write_all_docs(tmp_path, docs=fixture_docs)
     ok, errors = generator.check_docs(tmp_path, docs=fixture_docs)
@@ -553,7 +553,7 @@ def test_doc_generator_introspect_single_group_untrusted_prefix_rejected(
 def test_doc_generator_configuration_docs(generator: DocGenerator) -> None:
     """Verify programmatic generation of CONFIGURATION.md from Pydantic settings."""
     content = generator.generate_configuration_docs()
-    assert "# DevOps CLI Configuration Reference" in content
+    assert "# DevOps CLI configuration reference" in content
     assert "SSH Configuration" in content or "ssh" in content.lower()
     assert "Telemetry Configuration" in content or "telemetry" in content.lower()
     assert "AI Configuration" in content or "ai" in content.lower()
@@ -600,7 +600,7 @@ def test_configuration_and_telemetry_docs_name_the_telemetry_variables_that_work
     telemetry = generator.generate_telemetry_docs()
     rows = {
         row.split(" | ")[0]: row
-        for row in configuration[configuration.index("## Telemetry & Metrics (`telemetry`)") :]
+        for row in configuration[configuration.index("## Telemetry & metrics (`telemetry`)") :]
         if row.startswith("| `")
     }
 
@@ -616,7 +616,7 @@ def test_configuration_and_telemetry_docs_name_the_telemetry_variables_that_work
 def test_doc_generator_error_catalog_docs(generator: DocGenerator) -> None:
     """Verify programmatic generation of ERRORS.md from DevOpsCLIError hierarchy."""
     content = generator.generate_error_catalog_docs()
-    assert "# DevOps CLI Exit Code & Error Catalog" in content
+    assert "# DevOps CLI exit code & error catalog" in content
     assert "VALIDATION_ERROR" in content or "CONFIGURATION_ERROR" in content
     assert "| Error Code | Exit Code | Domain | Description |" in content
     assert "SSRF_BLOCKED" in content or "CONFIGURATION_ERROR" in content
@@ -632,7 +632,7 @@ def test_error_catalog_lists_every_exit_status_constant(generator: DocGenerator)
         if name.startswith("CONST_EXIT_") and isinstance(value, int)
     }
     content = generator.generate_error_catalog_docs()
-    section = content.split("## Standard Process Exit Codes", 1)[1].split("\n---\n", 1)[0]
+    section = content.split("## Standard process exit codes", 1)[1].split("\n---\n", 1)[0]
     rows: dict[str, str] = {}
     for line in section.splitlines():
         if line.startswith("| `"):
@@ -650,7 +650,7 @@ def test_error_catalog_lists_every_exit_status_constant(generator: DocGenerator)
 def test_doc_generator_telemetry_docs(generator: DocGenerator) -> None:
     """Verify programmatic generation of TELEMETRY.md from OpenTelemetry & metrics."""
     content = generator.generate_telemetry_docs()
-    assert "# DevOps CLI Telemetry & Distributed Tracing Reference" in content
+    assert "# DevOps CLI telemetry & distributed tracing reference" in content
     assert "OpenTelemetry" in content
     assert "devops_cli_" in content
     assert "| Metric Name | Type | Unit | Description |" in content
@@ -666,7 +666,7 @@ def test_doc_generator_telemetry_docs(generator: DocGenerator) -> None:
     ) == (1, 1, 0)
     # The LLM span section names the GenAI conventions commit the snapshot pins (#588).
     pinned = load_genai_snapshot()["source"]["commit"]
-    assert ("## LLM Span Attributes" in content, f"`{pinned}`" in content) == (True, True)
+    assert ("## LLM span attributes" in content, f"`{pinned}`" in content) == (True, True)
 
 
 def test_telemetry_docs_name_the_linked_tracing_heading_without_an_ampersand(
@@ -675,7 +675,7 @@ def test_telemetry_docs_name_the_linked_tracing_heading_without_an_ampersand(
     """The heading that docs/ROADMAP_WORKFLOW.md links is the same anchor on GitHub and on the
     docs site, so it has no ampersand: GitHub gives `--` for it and the site gives `-` (#9502)."""
     content = generator.generate_telemetry_docs()
-    assert "\n## Distributed Tracing and W3C Context Propagation\n" in content
+    assert "\n## Distributed tracing and W3C context propagation\n" in content
     assert "Tracing & W3C" not in content
 
 
@@ -701,7 +701,7 @@ def test_telemetry_docs_state_metric_series_budget_and_failures_labels(
     """TELEMETRY.md states the five measured series budget values, 2026-12-06 source date, and
     `class`/`repo` labels on `devops_cli_service_implement_failures_total` (#8023)."""
     content = generator.generate_telemetry_docs()
-    assert "### Metric Series Budget" in content
+    assert "### Metric series budget" in content
     for token in (
         "2026-12-06",
         "100",
@@ -758,9 +758,9 @@ def test_doc_generator_knowledge_base_index(generator: DocGenerator) -> None:
 
     content = generator.generate_knowledge_base_index()
     in_source_tree = "src/devops_cli/" in Path(devops_cli.__file__).resolve().as_posix()
-    assert "# DevOps CLI Knowledge Base Catalog" in content
-    assert "Division 1: DevOps CLI Information" in content
-    assert "Division 2: Information Technology Domain-Specific" in content
+    assert "# DevOps CLI knowledge base catalog" in content
+    assert "Division 1: DevOps CLI information" in content
+    assert "Division 2: information technology domain-specific" in content
     assert "| `tasks` |" in content
     assert "| `tools` |" in content
     if in_source_tree:

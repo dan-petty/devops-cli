@@ -17,13 +17,13 @@ devops gh api [OPTIONS] <endpoint>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<endpoint>` | `string` | Yes | GitHub API endpoint (e.g. repos/:owner/:repo/issues) |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--method`, `-X` | `string` | - | HTTP method (GET, POST, PUT, DELETE, PATCH) |
 | `--paginate` | `boolean` | - | Read every result page via gh api --paginate |
 | `--slurp` | `boolean` | - | Concatenate all pages from --paginate into a single JSON array |
@@ -45,7 +45,7 @@ devops gh rate-limit [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -62,7 +62,7 @@ devops gh status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--org`, `-o` | `string` | - | Report status within an organization |
 | `--exclude`, `-e` | `string` | - | Exclude repositories in owner/name format |
 | `--json` | `string` | - | Output JSON with the specified fields |
@@ -83,7 +83,7 @@ devops gh app-token [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--app` | `choice (renovate|service)` | - | The GitHub App whose settings give the token. |
 | `--write` | `path` | - | The file that gets the token. The command replaces it, and the new file has mode 0600. |
 | `--row` | `choice (implement|stage|refine|alternatives|intake|sweep|metrics|brain|resolve|group|split|watch|fix-checks|fix-conflict|review|infra-plan|infra-apply|docs-audit)` | - | Service row whose token permission set to request (--app service only; default: read-only). |
@@ -103,7 +103,7 @@ devops gh app-suspend [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--owner` | `string` | - | GitHub owner login from service.github_app.installation_ids to target. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -120,7 +120,7 @@ devops gh app-unsuspend [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--owner` | `string` | - | GitHub owner login from service.github_app.installation_ids to target. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -137,7 +137,7 @@ devops gh metrics [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--limit` | `integer` | `10` | Number of recent releases to inspect |
 | `--ci-limit` | `integer` | `50` | Number of recent CI workflow runs to inspect |
 | `--milestone`, `-m` | `string` | - | Filter metrics to a specific milestone |
@@ -168,7 +168,7 @@ devops gh label list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--search`, `-S` | `string` | - | Search label names and descriptions |
 | `--sort` | `string` | - | Sort fetched labels: created or name |
@@ -190,7 +190,7 @@ devops gh label sync [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--file`, `-f` | `path` | `.github/labels.yml` | Path to declarative labels.yml file |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview label reconciliation without making changes |
@@ -206,7 +206,7 @@ devops gh label audit [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -231,7 +231,7 @@ devops gh milestones list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--state`, `-s` | `string` | `all` | Milestone state filter (open, closed or all) |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -247,13 +247,13 @@ devops gh milestones status [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | The milestone's exact title, or its number when no milestone has that title. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -268,13 +268,13 @@ devops gh milestones close [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | The milestone's exact title, or its number when no milestone has that title. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -289,13 +289,13 @@ devops gh milestones edit [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | The milestone's exact title, or its number when no milestone has that title. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--title`, `-t` | `string` | - | New milestone title |
 | `--description`, `-d` | `string` | - | New milestone description |
 | `--state`, `-s` | `string` | - | New state (open or closed) |
@@ -324,13 +324,13 @@ devops gh project link [OPTIONS] <project_number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<project_number>` | `integer` | Yes | GitHub Projects v2 board number |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -345,7 +345,7 @@ devops gh project list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--owner`, `-o` | `string` | - | Target user or organization |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -368,7 +368,7 @@ devops gh project workflows list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--project-number`, `-n` | `integer` | - | GitHub Projects v2 board number |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -396,7 +396,7 @@ devops gh pages status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -411,7 +411,7 @@ devops gh pages verify [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dir`, `-d` | `path` | `.` | Path to project root directory |
 
 ---
@@ -435,7 +435,7 @@ devops gh issue list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--state`, `-s` | `string` | `open` | Issue state: open, closed, all |
 | `--author`, `-A` | `string` | - | Filter by author login |
@@ -463,13 +463,13 @@ devops gh issue view [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Issue number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--comments`, `-c` | `boolean` | - | View issue comments |
 | `--json` | `string` | - | Output JSON with the specified fields |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
@@ -488,7 +488,7 @@ devops gh issue create [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--title`, `-t` | `string` | - | Issue title |
 | `--body`, `-b` | `string` | - | Issue description |
 | `--body-file`, `-F` | `string` | - | Read body text from file |
@@ -510,7 +510,7 @@ devops gh issue triage [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -525,7 +525,7 @@ devops gh issue status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json` | `string` | - | Output JSON with the specified fields |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
 | `--template`, `-t` | `string` | - | Format JSON output using a Go template |
@@ -543,13 +543,13 @@ devops gh issue edit [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Issue number to edit. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--title`, `-t` | `string` | - | New issue title. |
 | `--body`, `-b` | `string` | - | New issue body text. |
 | `--body-file`, `-F` | `string` | - | Read body text from file. |
@@ -573,13 +573,13 @@ devops gh issue close [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Number of the issue to close. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--reason`, `-r` | `choice (completed|not planned|duplicate)` | `completed` | Why the issue closes: 'completed' (default), 'not planned', or 'duplicate'. |
 | `--duplicate-of` | `string` | - | Issue number of the original in the same repository when --reason duplicate is used. |
 | `--comment`, `-c` | `string` | - | Optional closing comment text passed to gh issue close -c. |
@@ -598,13 +598,13 @@ devops gh issue reopen [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Number of the issue to reopen. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--comment`, `-c` | `string` | - | Optional comment to post when reopening the issue. |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -620,14 +620,14 @@ devops gh issue transfer [OPTIONS] <number> <destination_repo>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Number of the issue to transfer. |
 | `<destination_repo>` | `string` | Yes | Destination repository in OWNER/REPO format or URL. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -642,13 +642,13 @@ devops gh issue comment [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Number of the issue to comment on. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--body`, `-b` | `string` | - | Comment text to post. |
 | `--body-file`, `-F` | `string` | - | Read comment text from a file (or - for stdin). |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
@@ -675,7 +675,7 @@ devops gh run list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--limit`, `-L` | `integer` | - | Maximum number of workflow runs to fetch |
 | `--branch`, `-b` | `string` | - | Filter by branch |
 | `--workflow`, `-w` | `string` | - | Filter by workflow file or name |
@@ -696,13 +696,13 @@ devops gh run view [OPTIONS] <run_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<run_id>` | `integer` | Yes | Workflow run database ID. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--log-failed` | `boolean` | - | Display logs for failed jobs or steps in the workflow run. |
 | `--log` | `boolean` | - | Display full execution logs for the workflow run. |
 | `--job`, `-j` | `string` | - | Filter workflow run logs to a specific job ID. |
@@ -724,13 +724,13 @@ devops gh run download [OPTIONS] <run_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<run_id>` | `integer` | No | Workflow run database ID to download artifacts from. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--name`, `-n` | `string` | - | Download artifacts that match a given name. |
 | `--pattern`, `-p` | `string` | - | Download artifacts that match a glob pattern. |
 | `--dir`, `-D` | `string` | - | The directory to download artifacts into. |
@@ -758,7 +758,7 @@ devops gh secret sync [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--secret-names`, `-n` | `string` | - | Comma-separated list of secret names to synchronize. |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--env` | `string` | - | Put the secrets into this GitHub Actions environment of the repository, not into the repository secrets. |
@@ -778,7 +778,7 @@ devops gh secret list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--env`, `-e` | `string` | - | List secrets for an environment |
 | `--org`, `-o` | `string` | - | List secrets for an organization |
@@ -809,7 +809,7 @@ devops gh pr list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--state`, `-s` | `string` | `open` | Filter by state (open, closed, merged, all). |
 | `--limit`, `-L` | `integer` | `30` | Maximum number of items to return or display. |
 | `--author`, `-A` | `string` | - | Filter pull requests by author login. |
@@ -837,13 +837,13 @@ devops gh pr view [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--comments`, `-c` | `boolean` | - | View pull request comments. |
 | `--json` | `string` | - | Output JSON with the specified fields (comma-separated). |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression. |
@@ -861,7 +861,7 @@ devops gh pr status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json` | `string` | - | Output JSON with the specified fields (comma-separated). |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
@@ -878,13 +878,13 @@ devops gh pr checks [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json` | `string` | - | Output JSON with the specified fields (comma-separated). |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression. |
 | `--template`, `-t` | `string` | - | Format JSON output using a Go template. |
@@ -903,13 +903,13 @@ devops gh pr evidence [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--attribution` | `string` | - | A paragraph for the end of the comment. Repeat the option for more. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -933,13 +933,13 @@ devops gh pr monitor [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | No | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--interval`, `-i` | `integer` | `60` | Polling interval in seconds between check queries. |
 | `--timeout`, `-t` | `integer` | `600` | Maximum time in seconds to wait for checks and reviews. |
 | `--settle-timeout`, `-s` | `integer` | `60` | Grace period in seconds to allow Copilot review sessions to initialize. |
@@ -960,13 +960,13 @@ devops gh pr edit [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base`, `-B` | `string` | - | Change the base branch for this pull request. |
 | `--title`, `-t` | `string` | - | Set the new title. |
 | `--body`, `-b` | `string` | - | Set the new body. |
@@ -986,13 +986,13 @@ devops gh pr describe [OPTIONS] <issue>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<issue>` | `integer` | No | Number of the issue that the pull request closes; read from the active branch (\<type\>/\<issue\>-\<slug\>) when omitted. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--summary`, `-s` | `string` | - | Summary of the title: what the change does. The title, with the type and the scope, has at most 72 characters. The command never cuts it. |
 | `--why` | `string` | - | Text of the body: what the change does, and why. The section Why of the proposal when omitted. |
 | `--attribution` | `string` | - | A paragraph for the end of the body, after the Change line. Repeat the option for more. |
@@ -1024,7 +1024,7 @@ devops gh pr create [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--title`, `-t` | `string` | - | Title for the item or entity. |
 | `--body`, `-b` | `string` | - | Body or description text. |
 | `--body-file`, `-F` | `filename` | - | Read the body text from file (or - for stdin). |
@@ -1058,13 +1058,13 @@ devops gh pr ready [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1079,13 +1079,13 @@ devops gh pr diff [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--color` | `string` | `auto` | Whether to colorize diff (always, never, auto). |
 | `--name-only` | `boolean` | - | Display only names of changed files. |
@@ -1104,13 +1104,13 @@ devops gh pr close [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--comment`, `-c` | `string` | - | Comment text to include when closing the pull request. |
 | `--delete-branch`, `-d` | `boolean` | - | Delete remote topic branch upon closing. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
@@ -1127,13 +1127,13 @@ devops gh pr comment [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--body`, `-b` | `string` | - | Comment text to post. |
 | `--body-file`, `-F` | `string` | - | Read comment text from a file (or - for stdin). |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
@@ -1164,13 +1164,13 @@ devops gh pr check-readiness [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | No | PR number to verify (defaults to current branch PR) |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--allow-draft` | `boolean` | - | Report a draft pull request as ready; GitHub still refuses to merge one. |
 | `--allow-pending-checks` | `boolean` | - | Treat checks that are still running as acceptable rather than blocking. |
 | `--allow-blocked-state` | `boolean` | - | Allow mergeable_state 'blocked' (e.g. when executing within CI while checks/approvals are pending) |
@@ -1193,13 +1193,13 @@ devops gh pr merge-check [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | No | PR number to check (defaults to current branch PR) |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1214,13 +1214,13 @@ devops gh pr update-branch [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Number of the pull request to update. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--expected-head-sha` | `string` | - | Expected SHA of the pull request's HEAD ref for optimistic locking. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -1236,7 +1236,7 @@ devops gh pr hardening-report [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--pr` | `integer` | - | Audit a specific pull request by number. |
 | `--fail-on-missing` | `boolean` | - | Exit with non-zero exit code if hardening is missing on any audited defect pull request. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
@@ -1255,13 +1255,13 @@ devops gh pr review-record [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--head` | `string` | - | Commit SHA of the pull request head that was reviewed. |
 | `--verdict` | `string` | - | Review outcome: clean or defects. |
 | `--lens` | `string` | - | Review lens (persona name). |
@@ -1280,13 +1280,13 @@ devops gh pr review-records [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json` | `boolean` | - | Emit current-head and stale review records as JSON. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -1302,13 +1302,13 @@ devops gh pr merge [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--match-head-commit` | `string` | - | Expected pull request head commit SHA (required; passed to gh pr merge). |
 | `--review` | `string` | - | URL of the second-agent review comment on the pull request or a closed issue (required for agent callers). |
 | `--auto` | `boolean` | - | Enable GitHub auto-merge while required checks are pending. |
@@ -1334,13 +1334,13 @@ devops gh pr threads list [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--unresolved-only`, `-u` | `boolean` | - | Filter to display only unresolved review discussion threads. |
 | `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
@@ -1357,14 +1357,14 @@ devops gh pr threads reply [OPTIONS] <thread_id> <body>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<thread_id>` | `string` | Yes | Review thread GraphQL ID (e.g. PRRT_...). |
 | `<body>` | `string` | Yes | Reply message text to append directly to the review thread. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 #### `devops gh pr threads resolve`
@@ -1378,13 +1378,13 @@ devops gh pr threads resolve [OPTIONS] <thread_ids>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<thread_ids>` | `string` | Yes | One or more review thread GraphQL IDs to resolve. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--without-reply`, `-w` | `boolean` | - | Force resolution of review threads even if they lack a reply from someone other than the thread opener. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1399,13 +1399,13 @@ devops gh pr threads unresolve [OPTIONS] <thread_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<thread_id>` | `string` | Yes | Review thread GraphQL ID (e.g. PRRT_...). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 #### `devops gh pr threads resolve-all`
@@ -1419,13 +1419,13 @@ devops gh pr threads resolve-all [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--only-replied` / `--all` | `boolean` | `True` | Only resolve threads that have received a reply from someone other than the thread opener. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -1451,13 +1451,13 @@ devops gh repo view [OPTIONS] <repository>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repository>` | `string` | No | Repository in OWNER/REPO or URL format. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--branch`, `-b` | `string` | - | View a specific branch. |
 | `--json` | `string` | - | Output JSON with the specified fields |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
@@ -1475,13 +1475,13 @@ devops gh repo list [OPTIONS] <owner>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<owner>` | `string` | No | Owner or organization login. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--archived` | `boolean` | - | Show only archived repositories. |
 | `--no-archived` | `boolean` | - | Omit archived repositories. |
 | `--fork` | `boolean` | - | Show only forks. |
@@ -1506,13 +1506,13 @@ devops gh repo edit [OPTIONS] <repository>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repository>` | `string` | No | Repository in OWNER/REPO or URL format. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--description`, `-d` | `string` | - | Description of the repository. |
 | `--homepage` | `string` | - | Repository home page URL. |
 | `--default-branch` | `string` | - | Set the default branch name. |
@@ -1549,13 +1549,13 @@ devops gh repo archive [OPTIONS] <repository>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repository>` | `string` | No | Repository in OWNER/REPO or URL format. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--yes`, `-y` | `boolean` | - | Skip confirmation prompt. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1570,13 +1570,13 @@ devops gh repo unarchive [OPTIONS] <repository>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repository>` | `string` | No | Repository in OWNER/REPO or URL format. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--yes`, `-y` | `boolean` | - | Skip confirmation prompt. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1591,13 +1591,13 @@ devops gh repo rename [OPTIONS] <new_name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<new_name>` | `string` | No | New repository name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--yes`, `-y` | `boolean` | - | Skip confirmation prompt. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -1621,7 +1621,7 @@ devops gh repo autolink list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--json` | `string` | - | Output JSON with the specified fields |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
@@ -1639,13 +1639,13 @@ devops gh repo autolink view [OPTIONS] <autolink_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<autolink_id>` | `string` | Yes | Autolink ID. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--json` | `string` | - | Output JSON with the specified fields |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
@@ -1663,14 +1663,14 @@ devops gh repo autolink create [OPTIONS] <key_prefix> <url_template>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<key_prefix>` | `string` | Yes | Autolink key prefix. |
 | `<url_template>` | `string` | Yes | Autolink target URL template. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--numeric`, `-n` | `boolean` | - | Mark autolink as numeric. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -1686,13 +1686,13 @@ devops gh repo autolink delete [OPTIONS] <autolink_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<autolink_id>` | `string` | Yes | Autolink ID. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--yes` | `boolean` | - | Confirm deletion without prompting. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -1716,7 +1716,7 @@ devops gh repo deploy-key list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--json` | `string` | - | Output JSON with the specified fields |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression |
@@ -1734,13 +1734,13 @@ devops gh repo deploy-key add [OPTIONS] <key_file>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<key_file>` | `string` | Yes | Path to public key file. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--allow-write`, `-w` | `boolean` | - | Allow write access for the key. |
 | `--title`, `-t` | `string` | - | Title of the new key. |
@@ -1757,13 +1757,13 @@ devops gh repo deploy-key delete [OPTIONS] <key_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<key_id>` | `string` | Yes | Deploy key ID. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1788,7 +1788,7 @@ devops gh ruleset list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--limit`, `-L` | `integer` | - | Maximum number of rulesets to list. |
 | `--org`, `-o` | `string` | - | List organization-wide rulesets. |
 | `--parents`, `-p` / `--no-parents` | `boolean` | - | Include higher-level rulesets. |
@@ -1806,13 +1806,13 @@ devops gh ruleset view [OPTIONS] <ruleset_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<ruleset_id>` | `string` | No | Ruleset ID. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--org`, `-o` | `string` | - | Organization name for org-level ruleset. |
 | `--parents`, `-p` / `--no-parents` | `boolean` | - | Include higher-level rulesets. |
 | `--repo`, `-R` | `string` | - | Target repository |
@@ -1829,13 +1829,13 @@ devops gh ruleset check [OPTIONS] <branch>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<branch>` | `string` | No | Branch name to check. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--default` | `boolean` | - | Check rules on default branch. |
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -1861,7 +1861,7 @@ devops gh variable list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--env`, `-e` | `string` | - | List variables for an environment. |
 | `--org`, `-o` | `string` | - | List variables for an organization. |
 | `--repo`, `-R` | `string` | - | Target repository |
@@ -1881,13 +1881,13 @@ devops gh variable get [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | Variable name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--env`, `-e` | `string` | - | Get a variable for an environment. |
 | `--org`, `-o` | `string` | - | Get a variable for an organization. |
 | `--repo`, `-R` | `string` | - | Target repository |
@@ -1907,13 +1907,13 @@ devops gh variable set [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | Variable name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--body`, `-b` | `string` | - | Variable value. |
 | `--env`, `-e` | `string` | - | Set deployment environment variable. |
 | `--env-file`, `-f` | `string` | - | Load variables from a dotenv file. |
@@ -1934,13 +1934,13 @@ devops gh variable delete [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | Variable name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--env`, `-e` | `string` | - | Delete variable from an environment. |
 | `--org`, `-o` | `string` | - | Delete variable from an organization. |
 | `--repo`, `-R` | `string` | - | Target repository |
@@ -1967,7 +1967,7 @@ devops gh org list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--limit`, `-L` | `integer` | - | Maximum number of organizations. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

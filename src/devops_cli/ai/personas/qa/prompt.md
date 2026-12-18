@@ -1,4 +1,4 @@
-## QA Review Focus
+## QA review focus
 Evaluate changes against test engineering standards:
 - **Coverage & Edge Cases**: Critical execution paths, error branches, boundary conditions, and test suite completeness matching target project testing standards.
 - **Test Architecture & Organization**: Structured test organization aligned with the target project's framework (e.g. pytest, Jest, JUnit, Go testing); prevent arbitrary, temporary, or ungrounded test sprawl.

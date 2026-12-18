@@ -17,7 +17,7 @@ devops pr list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--state`, `-s` | `string` | `open` | Filter by state (open, closed, merged, all). |
 | `--limit`, `-L` | `integer` | `30` | Maximum number of items to return or display. |
 | `--author`, `-A` | `string` | - | Filter pull requests by author login. |
@@ -47,13 +47,13 @@ devops pr view [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--comments`, `-c` | `boolean` | - | View pull request comments. |
 | `--json` | `string` | - | Output JSON with the specified fields (comma-separated). |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression. |
@@ -73,7 +73,7 @@ devops pr status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json` | `string` | - | Output JSON with the specified fields (comma-separated). |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
@@ -92,13 +92,13 @@ devops pr checks [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json` | `string` | - | Output JSON with the specified fields (comma-separated). |
 | `--jq`, `-q` | `string` | - | Filter JSON output using a jq expression. |
 | `--template`, `-t` | `string` | - | Format JSON output using a Go template. |
@@ -119,13 +119,13 @@ devops pr evidence [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--attribution` | `string` | - | A paragraph for the end of the comment. Repeat the option for more. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -151,13 +151,13 @@ devops pr monitor [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | No | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--interval`, `-i` | `integer` | `60` | Polling interval in seconds between check queries. |
 | `--timeout`, `-t` | `integer` | `600` | Maximum time in seconds to wait for checks and reviews. |
 | `--settle-timeout`, `-s` | `integer` | `60` | Grace period in seconds to allow Copilot review sessions to initialize. |
@@ -180,13 +180,13 @@ devops pr edit [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base`, `-B` | `string` | - | Change the base branch for this pull request. |
 | `--title`, `-t` | `string` | - | Set the new title. |
 | `--body`, `-b` | `string` | - | Set the new body. |
@@ -208,13 +208,13 @@ devops pr describe [OPTIONS] <issue>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<issue>` | `integer` | No | Number of the issue that the pull request closes; read from the active branch (\<type\>/\<issue\>-\<slug\>) when omitted. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--summary`, `-s` | `string` | - | Summary of the title: what the change does. The title, with the type and the scope, has at most 72 characters. The command never cuts it. |
 | `--why` | `string` | - | Text of the body: what the change does, and why. The section Why of the proposal when omitted. |
 | `--attribution` | `string` | - | A paragraph for the end of the body, after the Change line. Repeat the option for more. |
@@ -248,7 +248,7 @@ devops pr create [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--title`, `-t` | `string` | - | Title for the item or entity. |
 | `--body`, `-b` | `string` | - | Body or description text. |
 | `--body-file`, `-F` | `filename` | - | Read the body text from file (or - for stdin). |
@@ -284,13 +284,13 @@ devops pr ready [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -307,13 +307,13 @@ devops pr diff [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--color` | `string` | `auto` | Whether to colorize diff (always, never, auto). |
 | `--name-only` | `boolean` | - | Display only names of changed files. |
@@ -334,13 +334,13 @@ devops pr close [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--comment`, `-c` | `string` | - | Comment text to include when closing the pull request. |
 | `--delete-branch`, `-d` | `boolean` | - | Delete remote topic branch upon closing. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
@@ -359,13 +359,13 @@ devops pr comment [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--body`, `-b` | `string` | - | Comment text to post. |
 | `--body-file`, `-F` | `string` | - | Read comment text from a file (or - for stdin). |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
@@ -398,13 +398,13 @@ devops pr check-readiness [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | No | PR number to verify (defaults to current branch PR) |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--allow-draft` | `boolean` | - | Report a draft pull request as ready; GitHub still refuses to merge one. |
 | `--allow-pending-checks` | `boolean` | - | Treat checks that are still running as acceptable rather than blocking. |
 | `--allow-blocked-state` | `boolean` | - | Allow mergeable_state 'blocked' (e.g. when executing within CI while checks/approvals are pending) |
@@ -429,13 +429,13 @@ devops pr merge-check [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | No | PR number to check (defaults to current branch PR) |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -452,13 +452,13 @@ devops pr update-branch [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Number of the pull request to update. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--expected-head-sha` | `string` | - | Expected SHA of the pull request's HEAD ref for optimistic locking. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -476,7 +476,7 @@ devops pr hardening-report [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--pr` | `integer` | - | Audit a specific pull request by number. |
 | `--fail-on-missing` | `boolean` | - | Exit with non-zero exit code if hardening is missing on any audited defect pull request. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
@@ -497,13 +497,13 @@ devops pr review-record [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--head` | `string` | - | Commit SHA of the pull request head that was reviewed. |
 | `--verdict` | `string` | - | Review outcome: clean or defects. |
 | `--lens` | `string` | - | Review lens (persona name). |
@@ -524,13 +524,13 @@ devops pr review-records [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json` | `boolean` | - | Emit current-head and stale review records as JSON. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -548,13 +548,13 @@ devops pr merge [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--match-head-commit` | `string` | - | Expected pull request head commit SHA (required; passed to gh pr merge). |
 | `--review` | `string` | - | URL of the second-agent review comment on the pull request or a closed issue (required for agent callers). |
 | `--auto` | `boolean` | - | Enable GitHub auto-merge while required checks are pending. |
@@ -582,13 +582,13 @@ devops pr threads list [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--unresolved-only`, `-u` | `boolean` | - | Filter to display only unresolved review discussion threads. |
 | `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
@@ -605,14 +605,14 @@ devops pr threads reply [OPTIONS] <thread_id> <body>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<thread_id>` | `string` | Yes | Review thread GraphQL ID (e.g. PRRT_...). |
 | `<body>` | `string` | Yes | Reply message text to append directly to the review thread. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops pr threads resolve`
@@ -626,13 +626,13 @@ devops pr threads resolve [OPTIONS] <thread_ids>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<thread_ids>` | `string` | Yes | One or more review thread GraphQL IDs to resolve. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--without-reply`, `-w` | `boolean` | - | Force resolution of review threads even if they lack a reply from someone other than the thread opener. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -647,13 +647,13 @@ devops pr threads unresolve [OPTIONS] <thread_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<thread_id>` | `string` | Yes | Review thread GraphQL ID (e.g. PRRT_...). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops pr threads resolve-all`
@@ -667,13 +667,13 @@ devops pr threads resolve-all [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--only-replied` / `--all` | `boolean` | `True` | Only resolve threads that have received a reply from someone other than the thread opener. |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |

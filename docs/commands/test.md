@@ -17,13 +17,13 @@ devops test run [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | Target test file or test directory. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--changed` | `boolean` | - | Run pytest --testmon to select tests from the data of the last run (not from main); writes no data with --cov (--testmon-nocollect) and deselects no test with -k (--testmon-noselect). |
 | `--cov` | `boolean` | - | Run with code coverage analysis. |
 | `--fail-fast`, `-x` | `boolean` | - | Stop immediately on the first test failure. |
@@ -45,13 +45,13 @@ devops test load [OPTIONS] <script_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<script_path>` | `path` | No | Path to k6 JavaScript test script or endpoint definition. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--vus`, `-u` | `integer` | `10` | Number of concurrent virtual users (VUs). |
 | `--duration`, `-d` | `string` | `30s` | Test execution duration (e.g. 30s, 1m). |
 | `--summary-export` | `path` | - | Path to export JSON summary metrics. |
@@ -70,19 +70,19 @@ devops test sandbox [OPTIONS] <command>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<command>` | `string` | Yes | Test command to execute inside container sandbox |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--image`, `-i` | `string` | `python:3.15-slim` | Docker container image to execute command within |
 | `--workspace`, `-w` | `path` | `.` | Workspace directory to bind mount |
 | `--memory`, `-m` | `string` | `2g` | Memory constraint limit (e.g. 2g, 512m) |
 | `--cpus`, `-c` | `float` | `2.0` | CPU quota limit |
-| `--network`, `-n` | `string` | `isolated` | Network mode: isolated | sandbox_namespace | public_whitelist | local_whitelist | bridge |
-| `--network-mode` | `string` | - | Multi-tier network mode: isolated | sandbox_namespace | public_whitelist | local_whitelist | bridge |
+| `--network`, `-n` | `string` | `isolated` | Network mode: isolated \| sandbox_namespace \| public_whitelist \| local_whitelist \| bridge |
+| `--network-mode` | `string` | - | Multi-tier network mode: isolated \| sandbox_namespace \| public_whitelist \| local_whitelist \| bridge |
 | `--public-whitelist` | `string` | - | Comma-separated public domains/IPs allowed for egress |
 | `--local-whitelist` | `string` | - | Comma-separated local URLs/IPs allowed for egress |
 | `--read-only` | `boolean` | - | Mount workspace as read-only |
@@ -103,13 +103,13 @@ devops test profile-memory [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `string` | No | Target workload: 'http-pool', 'fastmcp', or importable 'module:function'. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--iterations`, `-i` | `integer` | `10` | Number of iterations to execute during profiling. |
 | `--top`, `-t` | `integer` | `10` | Number of top memory allocation lines to display. |
 | `--max-peak-mb` | `float` | `50.0` | Maximum acceptable peak memory threshold in megabytes. |
@@ -132,7 +132,7 @@ devops test durations [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name. Default: the origin of the current checkout. |
 | `--workflow` | `string` | `ci.yml` | Workflow file that holds the job. |
 | `--branch`, `-b` | `string` | `main` | Branch whose push runs are read. |
@@ -152,7 +152,7 @@ devops test fail-to-pass [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base`, `-b` | `string` | `main` | Base git branch to diff against (default: main). |
 | `--head` | `string` | `HEAD` | Head git revision supplying the overlaid tests/ tree and the head replay tree. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |

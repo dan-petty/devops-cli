@@ -1,4 +1,4 @@
-## Threat Model and Evidence
+## Threat model and evidence
 - **Untrusted**: network responses and fetched web content, model output, pull request and issue text, files of a repository the program reviews or builds, Kubernetes and cloud API data, requests to a server the code runs, and MCP and tool-call arguments.
 - **Trusted**: the person running the program, their config files, environment variables and command-line arguments, and values the code builds itself. The project's conventions may move a source between these lists.
 - **A vulnerability** is a path you can quote: the untrusted source, the sink it reaches (a request, a shell or `exec`, a file path, a query, a log), and the missing check between them. A trusted value reaching a sink is not a vulnerability. Report a missing guard on one only when the project's conventions require that guard, and as LOW.
@@ -6,7 +6,7 @@
 - **Advisories**: Dependency advisories come from the scanners, not from you.
 - **Return no finding** when you can quote no vulnerability, no misconfiguration, no false security claim in a document and no other defect a *Where to Look* class names. A value that reaches no sink you can quote is not a vulnerability, and most code has none.
 
-## Where to Look
+## Where to look
 - **Secrets**: a real credential committed in code or config, or a secret that reaches a log, an error message, rendered output or a cache. Documentation placeholders (`ghp_your_personal_access_token`, `sk-ant-api03-...EXAMPLE`), example configs and test fixtures are not secrets.
 - **SSRF**: an untrusted URL that is requested without checking every resolved address, before and after redirects, against private networks and cloud metadata (`169.254.169.254`). Parsing a URL without requesting it is not SSRF, and neither is a connector the project's conventions declare internal.
 - **Injection and Path Traversal (CWE-78, CWE-22)**: an untrusted value that reaches a shell string, a query or a file path with no check that contains it.

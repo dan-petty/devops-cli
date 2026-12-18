@@ -35,7 +35,7 @@ def test_consolidated_markdown_report_clean_executive_summary() -> None:
         "The codebase demonstrates exceptional engineering quality" not in report_md,
         "0 reportable defects" in report_md,
         "No critical anti-patterns or recurring defect patterns identified" in report_md,
-        "✅ **No critical issues found during review.**" in report_md,
+        "**No critical issues found during review: Pass.**" in report_md,
     ) == (True, True, True, True, True, True, True)
 
 

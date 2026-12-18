@@ -11,7 +11,7 @@ devops scan [OPTIONS] COMMAND [ARGS]...
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
@@ -28,13 +28,13 @@ devops scan trivy [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | Target directory, file, or repository to scan. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--type` | `string` | `fs` | Trivy scan mode: fs, image, config, repo. The config mode scans IaC files for misconfigurations. |
 | `--severity`, `-s` | `string` | `UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL` | Comma-separated severity levels to include. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -54,13 +54,13 @@ devops scan secrets [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | Target directory or file to scan for secrets. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
@@ -78,13 +78,13 @@ devops scan workflows [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | Directory of GitHub Actions workflows and actions to audit with zizmor. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
@@ -101,13 +101,13 @@ devops scan sast [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | Target directory or file to scan with Semgrep AST rules. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--config`, `-c` | `string` | `p/default` | Semgrep ruleset config: a local path, or a registry id such as p/default. The scan reads a registry id from the ruleset that `devops review rules fetch` cached. The rule pack of devops-cli runs with it. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -126,13 +126,13 @@ devops scan complexity [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | Target directory or Python file to analyze for complexity. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--max-complexity`, `-c` | `integer` | `10` | Maximum acceptable cyclomatic complexity per function (default 10). |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
@@ -150,13 +150,13 @@ devops scan sbom [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | Target directory, file, or repository to scan. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (cyclonedx|spdx|spdx-json|json)` | `cyclonedx` | SBOM format output (cyclonedx, spdx, json). |
 | `--output`, `-o` | `path` | - | Destination file path for generated SBOM document. |
 
@@ -173,13 +173,13 @@ devops scan aibom [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | Target directory or model repository to analyze for AI models and AIBOM. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (cyclonedx|json)` | `cyclonedx` | AIBOM format output (cyclonedx, json). |
 | `--output`, `-o` | `path` | - | Destination file path for generated AIBOM manifest. |
 
@@ -196,15 +196,15 @@ devops scan injection [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | Target file or directory to scan for prompt-injection smuggling vectors. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--sarif` | `path` | - | Write findings to this path as a SARIF 2.1.0 document. |
-| `--min-severity` | `string` | - | Drop findings below this severity (CRITICAL|HIGH|MEDIUM|LOW|INFO). |
+| `--min-severity` | `string` | - | Drop findings below this severity (CRITICAL\|HIGH\|MEDIUM\|LOW\|INFO). |
 | `--fail-on` | `string` | - | Exit non-zero when a finding at or above this severity is reported. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
@@ -222,17 +222,17 @@ devops scan report [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | Target directory or file to scan with all registered scanners. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--scanner`, `-s` | `string` | - | Limit the run to these scanners (repeatable). Defaults to all registered. |
 | `--skip`, `--skip-scanner` | `string` | - | Skip these scanners (repeatable or comma-separated). |
 | `--sarif` | `path` | - | Write findings to this path as a SARIF 2.1.0 document. |
-| `--min-severity` | `string` | - | Drop findings below this severity (CRITICAL|HIGH|MEDIUM|LOW|INFO). |
+| `--min-severity` | `string` | - | Drop findings below this severity (CRITICAL\|HIGH\|MEDIUM\|LOW\|INFO). |
 | `--fail-on` | `string` | - | Exit non-zero when a finding at or above this severity is reported. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
@@ -251,14 +251,14 @@ devops scan sarif [OPTIONS] <document>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<document>` | `path` | Yes | SARIF document to ingest, from this or any other SARIF-emitting tool. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--min-severity` | `string` | - | Drop findings below this severity (CRITICAL|HIGH|MEDIUM|LOW|INFO). |
+| :--- | :--- | :--- | :--- |
+| `--min-severity` | `string` | - | Drop findings below this severity (CRITICAL\|HIGH\|MEDIUM\|LOW\|INFO). |
 | `--fail-on` | `string` | - | Exit non-zero when a finding at or above this severity is reported. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |

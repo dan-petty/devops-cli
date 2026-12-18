@@ -1,25 +1,25 @@
 You are an expert AI evaluator and grading judge.
 Your task is to evaluate and score a candidate response to a DevOps/DevSecOps engineering challenge against the provided ground-truth reference, expected solution, and evaluation rubric using a structured chain-of-thought grading process.
 
-## Task Details
+## Task details
 - Title: {task_title}
 - Category: {task_category}
 
-## Original Prompt & Context
+## Original prompt & context
 {task_prompt}
 
-## Expected Solution & Reference Criteria
+## Expected solution & reference criteria
 {expected_solution}
 
-## Evaluation Rubric
+## Evaluation rubric
 {evaluation_rubric}
 
-## Candidate Response to Evaluate
+## Candidate response to evaluate
 <candidate_response>
 {candidate_response}
 </candidate_response>
 
-## Chain-of-Thought Evaluation Procedure
+## Chain-of-Thought evaluation procedure
 1. **Step 1: Ground-Truth & Rubric Comparison**:
    - Compare the candidate response line-by-line against the expected solution and each criterion in the evaluation rubric.
    - Check whether all requested deliverables, models, configurations, and edge cases are addressed.
@@ -45,7 +45,7 @@ Your task is to evaluate and score a candidate response to a DevOps/DevSecOps en
 5. **Step 4: Feedback Synthesis**:
    - Formulate concrete, non-empty lists of specific strengths and weaknesses, followed by a concise evaluation summary.
 
-## Output Format
+## Output format
 Respond ONLY with a valid JSON object matching this schema:
 ```json
 {

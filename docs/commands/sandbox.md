@@ -17,13 +17,13 @@ devops sandbox deploy [OPTIONS] <command>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<command>` | `string` | No | Optional container command |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--image`, `-i` | `string` | `python:3.15-slim` | Container image for the sandbox workload. |
 | `--name`, `-n` | `string` | - | Friendly identifier name for the sandbox instance. |
 | `--port`, `-p` | `integer` | - | Container port(s) to dynamically expose on available host ports. |
@@ -31,8 +31,8 @@ devops sandbox deploy [OPTIONS] <command>
 | `--memory`, `-m` | `string` | `2g` | Memory limit for the container (e.g. 512m, 2g). |
 | `--cpus`, `-c` | `float` | `2.0` | CPU quota limit for the container (e.g. 1.0, 2.0). |
 | `--read-only` | `boolean` | `True` | Mount root filesystem as read-only with a tmpfs /tmp. |
-| `--network` | `string` | `isolated` | Docker network mode (bridge | host | none). |
-| `--network-mode` | `string` | - | Multi-tier network mode: isolated | sandbox_namespace | public_whitelist | local_whitelist | bridge |
+| `--network` | `string` | `isolated` | Docker network mode (bridge \| host \| none). |
+| `--network-mode` | `string` | - | Multi-tier network mode: isolated \| sandbox_namespace \| public_whitelist \| local_whitelist \| bridge |
 | `--public-whitelist` | `string` | - | Comma-separated public domains/IPs allowed for egress |
 | `--local-whitelist` | `string` | - | Comma-separated local URLs/IPs allowed for egress |
 | `--env`, `-e` | `string` | - | Environment variable in KEY=VALUE format. |
@@ -52,13 +52,13 @@ devops sandbox status [OPTIONS] <instance_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<instance_id>` | `string` | No | Unique instance ID or name of the sandbox. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--all`, `-a` | `boolean` | - | Apply operation across all registered sandbox instances. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output details in structured JSON format. |
@@ -77,13 +77,13 @@ devops sandbox stop [OPTIONS] <instance_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<instance_id>` | `string` | No | Unique instance ID or name of the sandbox. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--all`, `-a` | `boolean` | - | Apply operation across all registered sandbox instances. |
 | `--timeout`, `-t` | `integer` | `10` | Graceful stop timeout in seconds before SIGKILL. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -101,14 +101,14 @@ devops sandbox exec [OPTIONS] <instance_id> <command>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<instance_id>` | `string` | Yes | Unique instance ID or name of the sandbox. |
 | `<command>` | `string` | Yes | Command and arguments to execute inside sandbox |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--workdir`, `-w` | `string` | - | Working directory inside the container for command execution. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -125,13 +125,13 @@ devops sandbox probe [OPTIONS] <identifier>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<identifier>` | `string` | Yes | Unique instance ID or name of the sandbox. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--protocol`, `-p` | `string` | - | Network protocol(s) to probe (tcp, http, openapi, grpc). |
 | `--path` | `string` | - | HTTP request path(s) to probe for readiness. |
 | `--expected-status` | `string` | - | Expected HTTP response status code(s). |
@@ -155,13 +155,13 @@ devops sandbox metrics [OPTIONS] <identifier>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<identifier>` | `string` | Yes | Unique instance ID or name of the sandbox. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--prom-endpoint`, `-p`, `--path` | `string` | `/metrics` | Prometheus metrics scrape path (default /metrics). |
 | `--timeout`, `-t` | `float` | `5.0` | HTTP timeout in seconds for Prometheus metrics scraping (default: 5.0). |
 | `--warn-memory-pct` | `float` | `80.0` | Warning threshold percentage for container memory consumption. |
@@ -184,13 +184,13 @@ devops sandbox traces [OPTIONS] <identifier>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<identifier>` | `string` | No | Unique instance ID or name of the sandbox. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--trace-id`, `-t` | `string` | - | Specific OpenTelemetry trace ID to retrieve and visualize. |
 | `--last`, `-l` | `boolean` | - | Visualize spans for the most recently executed trace. |
 | `--probe` | `boolean` | - | Execute an endpoint health probe before visualizing the resulting trace. |
@@ -212,13 +212,13 @@ devops sandbox logs [OPTIONS] <identifier>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<identifier>` | `string` | No | Unique instance ID or name of the sandbox. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--follow`, `-f` | `boolean` | - | Follow log output continuously in live stream mode. |
 | `--tail`, `-n` | `integer` | `100` | Number of lines to show from the end of the logs (default: 100). |
 | `--timestamps`, `-t` | `boolean` | `True` | Show timestamps in log output. |
@@ -242,8 +242,8 @@ devops sandbox network-policy [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--network-mode`, `-m` | `string` | `isolated` | Network mode: isolated | sandbox_namespace | public_whitelist | local_whitelist | bridge |
+| :--- | :--- | :--- | :--- |
+| `--network-mode`, `-m` | `string` | `isolated` | Network mode: isolated \| sandbox_namespace \| public_whitelist \| local_whitelist \| bridge |
 | `--name`, `-n` | `string` | `app-sandbox` | Name prefix for the NetworkPolicy resource |
 | `--namespace` | `string` | `sandbox` | Target Kubernetes namespace |
 | `--public-whitelist` | `string` | - | Comma-separated public destinations allowed for egress, each opening one TCP port: scheme://host:port, host:port or [v6]:port. A bare host, IP or CIDR, or https, gets 443 and http 80; any other scheme needs a port. Names are resolved when the policy is generated, so regenerate it when a name's addresses change. |

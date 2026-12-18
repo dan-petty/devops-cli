@@ -17,7 +17,7 @@ devops roadmap intake [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--ref` | `string` | - | Branch, tag or commit to read .github/labels.yml at (default: the repository's default branch). |
 | `--issue` | `integer` | - | Only this issue (repeatable). |
@@ -45,7 +45,7 @@ devops roadmap intake-timing <path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<path>` | `path` | Yes | Path to the JSON lines file written by devops roadmap intake --timing-json. |
 
 ---
@@ -61,7 +61,7 @@ devops roadmap refine [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--source` | `path` | `.` | Path to the repository checkout (defaults to current directory). |
 | `--item` | `integer` | - | Specific issue number to refine instead of selecting by priority. Refine refines it when it is open and New or Ready, even when nothing changed since its last round, whoever opened it, and however many comments refine wrote on it. It does not refine an item whose title type the branch types do not list. |
@@ -82,7 +82,7 @@ devops roadmap alternatives [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--item` | `integer` | - | Specific issue number to check instead of selecting. Alternatives checks it when it is open, whoever opened it and whatever its status, even when its check is current. |
 | `--job-item` | `integer` | - | Issue number for a cluster alternatives pod. Checks the item only when the round selection returns it (with the round limits and no --item override). Without --source, makes a temporary depth-1 shallow clone at HEAD to read deployed inventory paths. |
@@ -107,7 +107,7 @@ devops roadmap resolve [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: each repository of service.repos; with --source, the origin of that checkout; with --item, the origin of the working folder). |
 | `--source` | `path` | - | Checkout of the repository whose HEAD the answer step reads (default: a shallow clone of each repository that has an eligible item, in the temporary folder, which the run removes). |
 | `--item` | `integer` | - | Specific issue number to resolve instead of selecting from the queue. |
@@ -131,7 +131,7 @@ devops roadmap split [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: each repository of service.repos; with --item, the origin of the working folder). |
 | `--source` | `path` | `.` | Checkout of the repository whose HEAD the split reads (default: the current directory). Its origin must be the target repository. |
 | `--item` | `integer` | - | Specific issue number to split instead of selecting from the queue. |
@@ -153,7 +153,7 @@ devops roadmap consolidate [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--ref` | `string` | - | Branch, tag or commit to check the cited paths and lines against (default: the default branch of origin). The plan records its commit. |
 | `--limit` | `integer` | - | Maximum number of shortlists to judge with the model in this run (default: 10). A shortlist that an earlier plan judged costs no call and does not count. |
@@ -175,7 +175,7 @@ devops roadmap stage [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--source` | `path` | - | Path to a clone of the repository at its default branch, for the phase prepare. Without it, the job clones the repository into its own model clone, updates it, and uses it. |
 | `--job-item` | `integer` | - | The one issue that this number names. The phase ends with the exit code of the Job (0 result, 1 non-retryable failure, 75 evicted or retryable failure, 143 deadline). The pod of a Job from the Service runs it. Details: docs/roadmap/stage.md. |
@@ -196,7 +196,7 @@ devops roadmap run [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--dry-run` | `boolean` | - | Make no request: print the due list of jobs and the reason each is due, and run nothing. |
 | `--confirm` | `boolean` | - | Execute the due roadmap jobs. Without it, run prints the due list only. |
@@ -214,7 +214,7 @@ devops roadmap implement [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--source` | `path` | - | Path to a git clone of the repository that the job plans from (default: the model clone). |
 | `--item` | `integer` | - | The issue number of the one item the job takes when it is Staged or Planned, ignoring the filter and the limit. |
@@ -243,13 +243,13 @@ devops roadmap explain [OPTIONS] <item>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<item>` | `integer` | Yes | The issue number to explain. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--source` | `path` | - | Path to a clone of the repository. Without it, the command uses the model clone. |
 | `--filter` | `string` | - | A label filter in the form family=value, for both jobs, over the families status, priority, type, value and effort. Repeat the option. Without it, each job uses its own default filter. |
@@ -269,13 +269,13 @@ devops roadmap follow [OPTIONS] <item>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<item>` | `integer` | Yes | The issue number of the item whose run to show. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--lines` | `integer` | `100` | Number of last lines of the log of the pod of the runner Job to print. |
 | `--dry-run` | `boolean` | - | Make no request: print the one read that a run makes, with a placeholder. |
@@ -293,7 +293,7 @@ devops roadmap inbox [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--kind` | `choice (plan|implement|release|blocked|refine|split|alternatives|failed|stage_retry|duplicate_flag|draft|claim|stalled|labels|queue|stale_change|digest|agent|person|owner)` | - | List only the lines of one class, such as refine, split, alternatives, failed, draft, digest or owner. The counts of every class stay complete. The class stalled lists the items that the alert RoadmapServiceItemStuck counts, and only --kind stalled reads it: the run reads the label events of each open item and the Jobs of the cluster. |
 | `--dry-run` | `boolean` | - | Make no request: print the reads that a run makes, in order, with placeholders. |
@@ -311,7 +311,7 @@ devops roadmap registries [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--path` | `path` | - | The checkout whose tests folder the audit reads (default: the repository root of the current folder). |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
@@ -329,7 +329,7 @@ devops roadmap repair [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--dry-run` | `boolean` | - | Make no request: print the requests that a run makes, in order, with placeholders. |
 | `--confirm` | `boolean` | - | Make the writes to GitHub: set the Status of a returned item to Ready, and strip the section and clear the refine block of a stub item. |
@@ -347,7 +347,7 @@ devops roadmap finding-issues [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--findings-file` | `path` | - | Path to a JSON file containing finding groups to reconcile. |
 | `--job` | `string` | - | Job name scoping which marked issues participate in clean-run closes. |
@@ -370,7 +370,7 @@ devops roadmap renovate-artifacts [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--dry-run` | `boolean` | - | Read open Renovate pull requests and print selected conflicts without filing or commenting. |
 
@@ -387,7 +387,7 @@ devops roadmap pause [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--until` | `string` | - | UTC ISO-8601 end time for the maintenance pause, e.g. 2026-11-27T18:00:00Z. |
 | `--dry-run` | `boolean` | - | Print the Valkey pause write plan without contacting Valkey. |
 
@@ -404,7 +404,7 @@ devops roadmap resume [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Print the Valkey resume unlink plan without contacting Valkey. |
 
 ---
@@ -420,7 +420,7 @@ devops roadmap halt [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--installation` | `integer` | - | The ID of the GitHub App installation (default: service.github_app.installation_ids). |
 | `--clear` | `boolean` | - | Delete the halt key. Without --confirm, print the plan only. |
 | `--confirm` | `boolean` | - | Make the delete in Valkey: rounds of the installation start again. |
@@ -439,13 +439,13 @@ devops roadmap return [OPTIONS] <item>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<item>` | `integer` | Yes | The issue or item number to return to New. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--comment`, `-c` | `string` | `` | Evidence comment explaining why the item cannot be built as specified. |
 | `--comment-file` | `path` | - | Path to file containing the evidence comment. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
@@ -465,13 +465,13 @@ devops roadmap claim [OPTIONS] <item>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<item>` | `integer` | Yes | The issue or item number to claim. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--as` | `choice (agent|human)` | - | Who claims the item: agent or human. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, in order, with placeholders for values a read gives. |
@@ -490,13 +490,13 @@ devops roadmap release [OPTIONS] <item>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<item>` | `integer` | Yes | The issue or item number to release. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, in order, with placeholders for values a read gives. |
 | `--confirm` | `boolean` | - | Make the write to GitHub: remove the owner label. |
@@ -522,7 +522,7 @@ devops roadmap brain daily [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
@@ -540,7 +540,7 @@ devops roadmap brain repair [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
@@ -557,7 +557,7 @@ devops roadmap brain consolidate [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
@@ -574,7 +574,7 @@ devops roadmap brain evaluate [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
@@ -601,7 +601,7 @@ devops roadmap eval intake [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--priority` | `boolean` | - | Score the Priority that intake sets for each of the 17 regression cases instead of running the duplicate evaluation. |
 | `--dry-run` | `boolean` | - | Make no request: list the cases and the intake call that a run makes for each. |
 
@@ -616,7 +616,7 @@ devops roadmap eval jev [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Make no request: print the number of calls that a run makes and the limit. |
 | `--max-calls` | `integer` | `160` | The most model calls that a run may make. A run that needs more stops before its first call. The default keeps the spend of a run under 1 USD. |
 | `--min-confidence` | `float` | `0.0` | The least confidence of a Jev choice or score answer that the run takes. A lower answer counts as no answer, as in intake, where the least is 0.60 and the triage model decides the proposal. The default 0 takes every answer, to measure what Jev knows. |
@@ -634,7 +634,7 @@ devops roadmap eval grades [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo` | `string` | - | Report only this repository (owner/name). Default: all repositories. |
 | `--window` | `choice (6h|24h|7d)` | `7d` | The window of the grade. The policy grade uses 7d; the trend columns always show 24h and 6h. |
 | `--loki-url` | `string` | - | The Loki to query. Without it, the loki.url setting. |
@@ -657,7 +657,7 @@ devops roadmap eval funnel [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--since` | `string` | - | Start date or ISO timestamp (UTC) for cohort status/ready label events. |
 | `--repo` | `string` | - | Report only this repository (owner/name). Default: repositories in service.repos. |
 | `--loki-url` | `string` | - | The Loki to query. Without it, the loki.url setting. |
@@ -675,7 +675,7 @@ devops roadmap eval resolve [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--source` | `path` | - | Checkout root holding tests/fixtures/roadmap_eval/resolve/gold_answers.json. |
 | `--replay` | `boolean` | - | Replay recorded replies from gold_answers.json with no model call. |
 | `--write-cuts` | `boolean` | - | Fit and write question_class_cuts.json from the gold set. |
@@ -692,7 +692,7 @@ devops roadmap eval alternatives [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--source` | `path` | - | Checkout root providing pyproject.toml dependencies and docs/adr/ records. |
 | `--cases-dir` | `path` | - | Directory holding alternatives eval YAML case files (defaults to packaged eval set). |
 | `--dry-run` | `boolean` | - | Make no model or web request: list the cases and their expected verdict and tool only. |
@@ -708,7 +708,7 @@ devops roadmap eval calibrate [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--cases` | `path` | - | Folder holding bar.json and one JSON case file per labelled failed attempt. |
 
 ---
@@ -732,7 +732,7 @@ devops roadmap review run [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--version` | `string` | - | Two version tags as A..B. The commits after A up to B, and the tags created after A up to B. |
 | `--since` | `string` | - | The start time, in ISO 8601, with --until. A time with no offset is in UTC. |
 | `--until` | `string` | - | The end time, in ISO 8601, with --since. A time with no offset is in UTC. |
@@ -757,7 +757,7 @@ devops roadmap review rebuild <data_file>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<data_file>` | `path` | Yes | Path to the saved data.json file to rebuild. |
 
 ### `devops roadmap review publish`
@@ -771,13 +771,13 @@ devops roadmap review publish [OPTIONS] <directory>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<directory>` | `path` | Yes | Path to the saved review folder containing data.json. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--replace` | `boolean` | - | Overwrite existing immutable objects when a published review window changed. |
 | `--dry-run` | `boolean` | - | Start no program and send no request: print the git commands that a run starts, then the shared reads, then each fact of the catalog with its reader kind and its query, with placeholders, or list each repository of service.repos with sections and conditions when no window is given. |
 
@@ -792,7 +792,7 @@ devops roadmap review due [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--run` | `boolean` | - | Clone target repositories and run each due review (up to roadmap.project_review.due_limit) with --publish --replace. |
 | `--window` | `string` | - | On-demand version range A..B to review for --repo instead of selecting due ISO weeks. |
 | `--repo`, `-R` | `string` | - | Target repository (owner/name) for --window or to scope due selection. |
@@ -820,7 +820,7 @@ devops roadmap service status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Make no request: print the method, the URL and the header names of the requests. |
 
@@ -835,7 +835,7 @@ devops roadmap service items [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--limit` | `integer` | - | Number of entries of one page (default: 50). |
 | `--cursor` | `string` | - | Cursor of the next page, as the page before it gave it. |
@@ -853,13 +853,13 @@ devops roadmap service item [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | The issue number of the item. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Make no request: print the method, the URL and the header names of the requests. |
@@ -875,7 +875,7 @@ devops roadmap service runs [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Only the runs of this repository as owner/name. |
 | `--item` | `integer` | - | Only the runs of this issue number. |
 | `--row` | `string` | - | Only the runs of this row, such as stage. |
@@ -896,7 +896,7 @@ devops roadmap service budgets [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Make no request: print the method, the URL and the header names of the requests. |
 
@@ -921,7 +921,7 @@ devops roadmap step cleanup [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Delete the branches and write the rejections. Without it, the step prints its plan and writes nothing. |
 | `--dry-run` | `boolean` | - | Make no request and write nothing. |
@@ -937,7 +937,7 @@ devops roadmap step docs-audit [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Reconcile finding issues when roadmap.docs_audit.mode is on. Without it, the step prints its plan and writes nothing. |
 | `--phase` | `choice (prepare|agent|publish)` | - | The phase of a runner Job, with --work: prepare (the clone, with no code of the clone), agent (the checks on the clone, with no GitHub call) or publish (the finding issues). Without it, one process runs the three. |
@@ -956,7 +956,7 @@ devops roadmap step fix-checks [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--pull`, `-p` | `integer` | - | Number of the pull request to repair. |
 | `--head` | `string` | - | Expected commit SHA of the pull request head. |
@@ -977,7 +977,7 @@ devops roadmap step fix-conflict [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--pull`, `-p` | `integer` | - | The pull request number to settle merge conflicts for. |
 | `--head` | `string` | - | Expected head SHA of the pull request. Refuses to run if remote head moved. |
@@ -997,7 +997,7 @@ devops roadmap step grade-check [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--all` | `boolean` | - | Run grade-check for each repository listed in service.repos. |
 | `--loki-url` | `string` | - | Override the Loki base URL used to query job result lines. |
@@ -1017,7 +1017,7 @@ devops roadmap step outcome-fit [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--all` | `boolean` | - | Run outcome-fit for each repository listed in service.repos. |
 | `--loki-url` | `string` | - | Override the Loki base URL used to query grade snapshots and decision records. |
@@ -1036,7 +1036,7 @@ devops roadmap step incident [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository of the incident issues, as owner/name (default: the first repository of service.repos). |
 | `--confirm` | `boolean` | - | Open and comment on incident issues when roadmap.incident.mode is on. Without it, the step prints the signals and writes nothing. |
 | `--dry-run` | `boolean` | - | Make no network request and write nothing. |
@@ -1053,7 +1053,7 @@ devops roadmap step infra-apply [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--pull`, `-p` | `integer` | - | Number of the merged pull request to apply. |
 | `--commit` | `string` | - | Merge commit SHA of the pull request to apply. |
@@ -1073,7 +1073,7 @@ devops roadmap step infra-plan [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--pull`, `-p` | `integer` | - | Number of the pull request to plan. |
 | `--head` | `string` | - | Commit SHA of the pull request head. |
@@ -1093,7 +1093,7 @@ devops roadmap step inherit [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Apply inherited priority labels and record marks. |
 | `--dry-run` | `boolean` | - | Make no write or network request and print planned raises. |
@@ -1109,7 +1109,7 @@ devops roadmap step intake [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--item` | `integer` | - | Issue number to triage as a scoped intake run. |
 | `--limit` | `integer` | `5` | Maximum candidates to decide in a batch intake pass. |
@@ -1126,7 +1126,7 @@ devops roadmap step open [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--item`, `-i` | `integer` | - | Number of the item to open or update a pull request for. |
 | `--head` | `string` | - | Branch to open the pull request from. |
@@ -1147,7 +1147,7 @@ devops roadmap step pages-health [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Reconcile finding issues when roadmap.pages_health.mode is on. Without it, the step prints its plan and writes nothing. |
 | `--dry-run` | `boolean` | - | Make no network request and write nothing. |
@@ -1164,7 +1164,7 @@ devops roadmap step premise [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Apply premise verdict marks and repair fixable items. |
 | `--dry-run` | `boolean` | - | Make no write and print planned premise verdicts. |
@@ -1180,7 +1180,7 @@ devops roadmap step ready [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--pull`, `-p` | `integer` | - | Number of the pull request to mark ready. |
 | `--head` | `string` | - | Expected commit SHA of the pull request head. |
@@ -1198,7 +1198,7 @@ devops roadmap step recover [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Clear stale check-outs and release owner/service claims. Without it, prints nothing and writes nothing. |
 | `--dry-run` | `boolean` | - | Send 0 HTTP requests and write no record. |
@@ -1214,7 +1214,7 @@ devops roadmap step retitle [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--item` | `integer` | - | Specific issue number to check instead of selecting open items. |
 | `--limit` | `integer` | - | Maximum number of items to check in one pass (default: 25). |
@@ -1232,7 +1232,7 @@ devops roadmap step review [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--pull`, `-p` | `integer` | - | Number of the pull request to review. |
 | `--head` | `string` | - | Expected commit SHA of the pull request head. |
@@ -1253,7 +1253,7 @@ devops roadmap step usage-errors [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--loki-url` | `string` | - | Override the Loki base URL used to query CLI usage-error records. |
 | `--confirm` | `boolean` | - | Reconcile finding issues when roadmap.usage_errors.mode is on. Without it, the step prints its plan and writes nothing. |
@@ -1271,7 +1271,7 @@ devops roadmap step watch [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--pull`, `-p` | `integer` | - | Number of the pull request to watch. |
 | `--head` | `string` | - | Expected commit SHA of the pull request head. |

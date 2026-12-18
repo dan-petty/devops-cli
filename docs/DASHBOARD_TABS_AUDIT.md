@@ -1,4 +1,4 @@
-# Dashboard Tabs Audit
+# Dashboard tabs audit
 
 This document audits five tabs of `devops dashboard` against open tools. The audited tabs are Kubernetes, Docker, Telemetry, Valkey and Logs. A path of `k8s/` outside `k8s/devops` in this audit is a path of dan-petty/homelab, which holds the environment of the cluster.
 
@@ -12,26 +12,26 @@ The completed `Kubernetes` and `Logs` tab audits (`#4263`) are in [the dashboard
 
 The open tool is lazydocker. No file in the repository pins lazydocker.
 
-### Gap Analysis
+### Gap analysis
 
 lazydocker covers containers, images, volumes and container statistics. The `DockerPanel` and `fetch_docker_status` provide a container table inside `devops dashboard`. lazydocker does not integrate into the unified status bar of `devops dashboard`. lazydocker provides superior container management and log inspection.
 
-### Deleted Code
+### Deleted code
 
 Replacing the Docker tab deletes the following lines:
 - `src/devops_cli/ui/widgets.py:564-660` (`DockerPanel`)
 - `src/devops_cli/ui/data_providers.py:360-524` (`fetch_docker_status`)
 - Test files `tests/ui/test_ui_docker_provider.py` and `tests/ui/test_ui_docker_inventory.py`
 
-### Configuration and Pin
+### Configuration and pin
 
 The repository does not pin lazydocker. A follow-up issue of the devtools repository adds it to the image. Default configuration connects to `/var/run/docker.sock`.
 
-### Request Cost
+### Request cost
 
 The `fetch_docker_status` provider queries the local Docker socket on every refresh cycle. lazydocker queries container states via Docker API events and poll loops.
 
-### Person-Run Steps
+### Person-Run steps
 
 1. Review the lazydocker release page at `https://github.com/jesseduffield/lazydocker/releases`.
 2. Start lazydocker in a terminal with active Docker containers.
@@ -41,26 +41,26 @@ The `fetch_docker_status` provider queries the local Docker socket on every refr
 
 The open tool is Grafana with committed dashboards. `grafana.yaml` in `dan-petty/homelab` pins the chart version.
 
-### Gap Analysis
+### Gap analysis
 
 The product dashboards are in `k8s/devops/dashboards/`, and the dashboards of the cluster are in `dan-petty/homelab`. The `TelemetryPanel` renders CPU and memory summaries in the terminal. Grafana dashboards cover every metric with rich graphs and query interfaces. Grafana does not render inside the terminal console.
 
-### Deleted Code
+### Deleted code
 
 Replacing the Telemetry tab deletes the following lines:
 - `src/devops_cli/ui/widgets.py:247-378` (`TelemetryPanel`)
 - `src/devops_cli/ui/data_providers.py:525-585` (`fetch_telemetry_status`)
 - Test files `tests/ui/test_ui_telemetry_panel.py`, `tests/ui/test_ui_telemetry_provider.py` and `tests/ui/test_ui_telemetry_source.py`
 
-### Configuration and Pin
+### Configuration and pin
 
 `grafana.yaml` in `dan-petty/homelab` pins the Grafana Helm chart. The values file resides at `grafana-values.yaml`.
 
-### Request Cost
+### Request cost
 
 The `fetch_telemetry_status` provider sends Prometheus queries at each refresh interval. Grafana queries Prometheus when a dashboard opens or refreshes.
 
-### Person-Run Steps
+### Person-Run steps
 
 1. Deploy the telemetry stack with `devops k8s deploy-stack --stack infra`.
 2. Forward the Grafana port to localhost.
@@ -71,11 +71,11 @@ The `fetch_telemetry_status` provider sends Prometheus queries at each refresh i
 
 The open tool is `valkey-cli` from the `valkey-tools` package. The `k8s/README.md` of dan-petty/homelab uses `valkey-cli` in its checks of the pods.
 
-### Gap Analysis
+### Gap analysis
 
 The Valkey tab displays server version, memory usage, connected clients and hit ratios. The `valkey-cli` tool is a command-line client and provides no terminal user interface. No open terminal user interface dashboard exists for Valkey. The Valkey tab stays because no open terminal tool covers its continuous visualization.
 
-### Deleted Code
+### Deleted code
 
 The tab stays in `devops dashboard`. If replaced in the future, deletion would touch:
 - `src/devops_cli/ui/data_providers.py:623-664` (`fetch_valkey_status`)
@@ -84,21 +84,21 @@ The tab stays in `devops dashboard`. If replaced in the future, deletion would t
 - `src/devops_cli/ui/projections.py:308-311` (`valkey_identities`)
 - Test file `tests/ui/test_ui_valkey_provider.py`
 
-### Configuration and Pin
+### Configuration and pin
 
 The `k8s/README.md` of dan-petty/homelab runs `valkey-cli` in the Valkey pods. Authentication uses the `VALKEY_PASSWORD` secret.
 
-### Request Cost
+### Request cost
 
 The `fetch_valkey_status` provider calls `INFO` and `DBSIZE` on the Valkey endpoint at each interval. `valkey-cli` executes one command per execution.
 
-### Person-Run Steps
+### Person-Run steps
 
 1. Connect to the cluster Valkey service with `kubectl -n llm exec -it svc/valkey -c valkey -- sh -c 'VALKEYCLI_AUTH="$VALKEY_PASSWORD" valkey-cli ping'`.
 2. Run `valkey-cli info` to view engine statistics.
 3. Confirm that no terminal graphical interface exists for Valkey.
 
-## Summary and Follow-up Issues
+## Summary and follow-up issues
 
 The table lists the audit decision for each tab.
 
@@ -110,11 +110,11 @@ The table lists the audit decision for each tab.
 | Valkey | valkey-cli | Keep | None (tab stays) |
 | Logs | Grafana Loki (chart 21.2.3) | Replace | Done: the tab is removed (#4263) |
 
-### Reason for Retaining Valkey Tab
+### Reason for retaining Valkey tab
 
 The Valkey tab stays because no open terminal user interface covers continuous cache monitoring. `valkey-cli` is a one-shot command-line client.
 
-### Follow-up Issue Commands
+### Follow-up issue commands
 
 File each follow-up that is not done with `devops roadmap intake`, as [AGENTS.md](../AGENTS.md) rule 11 says, after a search for an open issue:
 

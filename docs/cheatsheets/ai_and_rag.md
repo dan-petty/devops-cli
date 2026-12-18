@@ -1,8 +1,8 @@
-# AI and RAG Cheatsheet
+# AI and RAG cheatsheet
 
 This cheatsheet describes how to index and search code and documents with the `devops ai rag` commands.
 
-## Managed Repository Ingestion
+## Managed repository ingestion
 
 The command `devops ai rag ingest` indexes all git repositories configured in `service.repos`.
 
@@ -17,7 +17,7 @@ devops ai rag ingest --repo owner/repo-a --repo owner/repo-b
 devops ai rag ingest --dry-run
 ```
 
-### Ingestion Behavior
+### Ingestion behavior
 
 1. **Preconditions**:
    - `qdrant.url` must be set in configuration or environment.
@@ -36,7 +36,7 @@ devops ai rag ingest --dry-run
 > [!WARNING]
 > Do not index a local working tree under a managed repository name (`<owner>/<name>`). Use `devops ai rag ingest` for managed remote repositories and use `devops ai rag index` for your local workstation projects.
 
-## Visibility and Search Scoping
+## Visibility and search scoping
 
 All repositories, public and private, share the one collection `devops_rag`. The name is `<qdrant.collection_prefix>_rag`. Each point holds the `visibility` of its repository. The ingestion pass reads the visibility from GitHub and rewrites it when it changes. [RAG access](../../ARCHITECTURE.md#6b-rag-access) gives the design.
 
@@ -64,7 +64,7 @@ devops ai rag query "database connection pool" --project owner/some-repo
 
 The search has no score threshold and no collection option. A fused score has no absolute meaning, so `--top-k` sets the number of results. A second collection for a test uses `qdrant.collection_prefix`.
 
-## Common Commands
+## Common commands
 
 | Command | Purpose |
 | :--- | :--- |

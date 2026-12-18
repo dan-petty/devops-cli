@@ -1,4 +1,4 @@
-# devops-cli — Workstation DevOps CLI & Automated Code Review Platform
+# devops-cli — workstation DevOps CLI & automated code review platform
 
 [![CI Validation](https://github.com/dan-petty/devops-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/dan-petty/devops-cli/actions/workflows/ci.yml)
 [![Python 3.15+](https://img.shields.io/badge/python-3.15%2B-blue.svg)](https://www.python.org/downloads/)
@@ -12,7 +12,7 @@
 
 ---
 
-## SRE Engineering Tenets & Architectural Highlights
+## SRE engineering tenets & architectural highlights
 
 - **Zero-Plaintext Secret Architecture**: Sensitive tokens (`grafana.token`, `argocd.token`, `ai.api_key`) are stored exclusively in the OS Keyring via Python `keyring`. GitHub access is gh's own login: each process acts as the one identity `gh auth token` returns. Configuration files contain zero plaintext credentials.
 - **Active SSRF & Egress Guardrails**: Every HTTP client is built by `devops_cli.http.entry`, with the egress transport of `devops_cli.http.client`. Each client checks the address it dials, at the connect and on every redirect, against its egress level (public, loopback or private). A rebinding DNS answer cannot slip past a check made earlier. Kept pre-flight checks (Qdrant, kubectl manifest apply, container engine endpoint, config init wizard) call `vet_addresses` at their level. Cloud metadata endpoints are refused at every level.
@@ -22,7 +22,7 @@
 
 ---
 
-## Software Maturity, Lifecycle & Versioning Policy
+## Software maturity, lifecycle & versioning policy
 
 > [!IMPORTANT]
 > **Pre-1.0 Alpha Software Status**: `devops-cli` is active **alpha software** prior to release `1.0.0`. Until at least release `1.0.0`, there is **no intention of maintaining backwards compatibility**. The codebase is intentionally kept clean of legacy references, obsolete shims, and compatibility remnants at all times so that it can reach architectural maturity at a reasonable rate.
@@ -31,7 +31,7 @@
 
 ---
 
-## Architectural & Governance Documentation
+## Architectural & governance documentation
 
 - [**System Architecture & Technical Design (`ARCHITECTURE.md`)**](ARCHITECTURE.md) — Subsystem topologies, multi-agent sequence diagrams, and lifecycle hooks.
 - [**Release Cycle & Versioning Guide (`RELEASE_CYCLE.md`)**](RELEASE_CYCLE.md) — How release-please releases from `main`, and what a person does to release.
@@ -53,7 +53,7 @@
 
 ---
 
-## Quick Start & Dev Container Setup
+## Quick start & dev container setup
 
 ```bash
 # 1. Clone repository and open inside Dev Container
@@ -74,7 +74,7 @@ devops ai test
 make lint
 ```
 
-### Reusable Dev Container Package (GHCR)
+### Reusable dev container package (GHCR)
 
 Every release automatically builds and publishes a pre-packaged Dev Container image to the GitHub Container Registry (GHCR):
 
@@ -95,7 +95,7 @@ To use this pre-built image in any repository's `.devcontainer/devcontainer.json
 > [!TIP]
 > For advanced configuration, Dockerfile extensions, Codespaces setup, and CLI scaffolding, see the [**Complete Dev Container Usage Guide**](docs/DEVCONTAINER_USAGE.md).
 
-### Programmatic Python Usage Example
+### Programmatic Python usage example
 
 
 ```python
@@ -117,7 +117,7 @@ summary_data, report_md = orchestrator.generate_consolidated_report(payloads)
 
 ---
 
-## AI Assistant Personas
+## AI assistant personas
 
 Specialized personas available for interactive conversations via `devops ai chat --persona <name>`:
 
@@ -132,7 +132,7 @@ Each persona chats with its role, the chat task and its own prompt (`src/devops_
 
 ---
 
-## Local Workstation Model & Security Architecture
+## Local workstation model & security architecture
 
 1. **Local Workstation Timeouts**: High timeouts (`DEFAULT_HTTP_TIMEOUT_SECONDS = 3600.0` per LLM request, `DEFAULT_REVIEW_TIMEOUT_SECONDS = 1200.0` per review request, unless `ai.timeout` or `ai.tasks.<task>.timeout` sets one; `DEFAULT_SUBPROCESS_TIMEOUT_SECONDS = 1800.0`) support local LLM inference (CPU/GPU Ollama) and corporate proxies.
 2. **Key Material Mounting**: `${localEnv:HOME}/.ssh` is bind-mounted by design into `.devcontainer` for local SSH key generation and 90-day rotation.
@@ -143,13 +143,13 @@ Each persona chats with its role, the chat task and its own prompt (`src/devops_
 
 ---
 
-## Strategic Prioritization Matrix & Product Roadmap
+## Strategic prioritization matrix & product Roadmap
 
 The roadmap lives on GitHub: the issues are its items, their labels hold their Status, Priority, Value and Effort (`status/*`, `priority/*`, `value/*`, `effort/*`, [ADR 0042](docs/adr/0042-issues-labels-and-body-records-hold-roadmap-state.md)), and agents plan them into milestones ([Agent Steps](SECURITY.md#agent-steps)). No roadmap job reads or writes the [project board](https://github.com/dan-petty/devops-cli/projects); it is a view that filters by those labels and milestones. [`docs/VISION.md`](docs/VISION.md) holds the principles and themes.
 
 ---
 
-## Working Documentation
+## Working documentation
 
 - [AGENTS.md](AGENTS.md) — Single source of truth for AI agents.
 - [Knowledge Base](src/devops_cli/ai/knowledge_base/README.md) — Comprehensive technical manual for tools and operational tasks.
@@ -161,13 +161,13 @@ The roadmap lives on GitHub: the issues are its items, their labels hold their S
 
 ---
 
-## Onboard a Repository
+## Onboard a repository
 
 `devops repos onboard <owner>/<name> --confirm` onboards a GitHub repository in one run: it applies the settings baseline of the template repository, opens one pull request with the files of the template, and connects the Service. `--plan`, the default, reads only, and a second run on an onboarded repository writes nothing. The output ends with the steps that only a person can do. [`docs/repos/onboard.md`](docs/repos/onboard.md) gives the rows and the person steps. [`docs/repos/gitea-remotes.md`](docs/repos/gitea-remotes.md) gives the live verification runbook for homelab Gitea remotes.
 
 ---
 
-## Command Reference
+## Command reference
 
 [`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md) lists each command group with its summary, and the command matrix gives the usage and the purpose of each command. Each group has a page in `docs/commands/` with the full text of each command. `devops docs generate` writes these pages from the command tree, and `devops <group> --help` shows the same text. Shared GitHub request window settings (`service.github_requests_per_hour`, `service.github_content_requests_per_minute` and `service.github_content_requests_per_hour`), read-only roadmap API tokens (`service.api.tokens`, read from `DEVOPS_CLI_SERVICE_API_TOKENS`) and `roadmap.state.*` settings are documented in [`docs/ENV_VARS.md`](docs/ENV_VARS.md) and [`docs/CLUSTER.md`](docs/CLUSTER.md#valkey-roadmap).
 

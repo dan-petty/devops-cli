@@ -14,7 +14,7 @@ jobs:
     - run: ./deploy.sh staging
 ```
 
-### Remediation Steps:
+### Remediation steps:
 1. **Analyze Race Conditions**: Identify root causes of concurrent execution across push events, overlapping branches, and matrix builds.
 2. **Formulate Concurrency Key**: Define deterministic `concurrency.group` keys (e.g. `${{ github.workflow }}-${{ github.ref }}`) with `cancel-in-progress: true` to prevent concurrent colliding runs.
 3. **Enforce Least Privilege**: Add top-level `permissions: contents: read` or specific minimum required token scopes.

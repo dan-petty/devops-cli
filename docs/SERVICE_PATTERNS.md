@@ -28,7 +28,7 @@ This document is the project profile of the patterns (owner, 2026-11-13: a spec 
 | CT3 | A behavior that spans components gets an integration test or an end-to-end test. The test runs at the real edge, or at a fake that keeps the contract of the edge. Do not make unit tests that build the flow again with mocks. Examples are a webhook delivery that runs its scoped update, a Job in the cluster, a lease handover and a gateway failover. | Owner, 2026-11-16. [ADR 0056](adr/0056-tests-double-edges-and-ratchet-programs.md): tests double only process edges. | Code review. |
 | CT4 | A live check reads the running system after each rollout: a query, a command or the deliveries of a hook. | [Production readiness guideline](guidelines/production-readiness.md), REL-10 (the go-live check). | The [go-live check](CLUSTER.md#go-live-check) of the Service. |
 
-## 1. Ingress and webhooks
+## 1. ingress and webhooks
 
 **Table 2.** Ingress and webhooks.
 
@@ -43,7 +43,7 @@ This document is the project profile of the patterns (owner, 2026-11-13: a spec 
 | IN7 | An edge rule does not refuse a signed delivery. The rate limit of the route keeps one bucket for each client. The Access policy lists no source ranges of a sender. The signature, not the source address, authenticates the sender. | #5035 (the edge refused deliveries), #6050. [ADR 0077](adr/0077-the-router-creates-roadmap-units-from-github-deliveries.md). | Live check: the alert `RoadmapServiceWebhookDeliveriesFailed`. promtool checks the rule in CI. |
 | IN8 | Public traffic enters through an isolated Cloudflare ingress plane (`ingress-public`) managed in OpenTofu, with Traefik rate-limit, in-flight concurrency, and request-body-size middlewares. Remote OTLP telemetry uses Cloudflare Access Service Tokens, origin JWT verification, and an isolated `otel-ingest` collector with bearer-token authentication and attribute filtering. | Owner, 2026-12-10 (#9294). [ADR 0064](adr/0064-public-ingress-uses-an-isolated-cloudflare-plane.md). | `kubectl kustomize k8s/devops` with `kubeconform` and `kube-linter` (CI). Live perimeter probe (`dan-petty/homelab#1225`). |
 
-## 2. Workers, leases and singletons
+## 2. workers, leases and singletons
 
 **Table 3.** Workers, leases and singletons.
 
@@ -54,7 +54,7 @@ This document is the project profile of the patterns (owner, 2026-11-13: a spec 
 | WK3 | Each job has its own lane and its own limit of units in flight. No job waits for another job. An event wakes the lanes of the jobs that it makes due. | Owner, 2026-11-13 (#5553, #5555). [ADR 0049](adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md) (the semaphores). | `tests/server/test_server_service.py`: `test_a_webhook_runs_the_status_lane_while_the_model_lanes_round_is_blocked`. Events that wake lanes: #5555. |
 | WK4 | A job checks its item out when it starts and checks it in when it ends. A job that stops keeps a state that the next unit can continue. The poll frees the check-out of a job that is missing or failed. | Owner, 2026-11-13. [ARCHITECTURE.md](../ARCHITECTURE.md#7-service-work-and-shared-state), section 7.7 (Service tasks). | `tests/roadmap/stage/test_roadmap_stage_job_entry.py` and `tests/roadmap/test_checkout_recovery.py` (#5524). |
 
-## 3. Releases, probes and shutdown
+## 3. releases, probes and shutdown
 
 **Table 4.** Releases, probes and shutdown.
 
@@ -76,7 +76,7 @@ This document is the project profile of the patterns (owner, 2026-11-13: a spec 
 | JB3 | Only the router and the sweep create units. A unit starts no other unit, and no job writes a due mark: the next sweep creates the unit that `due_jobs` names. A service that creates pods has a ValidatingAdmissionPolicy that admits only the units of its templates. | [ADR 0049](adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md). [Production readiness guideline](guidelines/production-readiness.md), ACC-6. | The admission policy of `k8s/devops/roadmap-service/admissionpolicy.yaml`, which the cluster applies. The sweep: #4574. |
 | JB4 | Each Job sets a deadline, a retry limit and a time to live. Each Workflow sets a deadline, a pod garbage collection and a time to live. A retry rule retries only exit 75 and faults of the infrastructure, never a refusal of a model. | [Kubernetes guideline](guidelines/kubernetes.md#batch-jobs), Batch Jobs. [Agentic jobs guideline](guidelines/agentic-jobs.md#the-job-model), Retries. [Jobs](https://kubernetes.io/docs/concepts/workloads/controllers/job/); [Argo Workflows retries](https://argo-workflows.readthedocs.io/en/latest/retries/). | kube-linter `job-ttl-seconds-after-finished` for a Job that is not a template (the hook `kube-linter`). No check of the deadline and the retry limit yet. |
 
-## 5. State, cache and Valkey
+## 5. state, cache and Valkey
 
 **Table 6.** State, cache and Valkey.
 
@@ -88,7 +88,7 @@ This document is the project profile of the patterns (owner, 2026-11-13: a spec 
 | ST4 | A webhook event refreshes the cache of the GitHub state of its issue or pull request in the project brain. A job reads that cache before it reads GitHub. The poll repairs a lost event. | Owner, 2026-11-16 (#6013). [ADR 0071](adr/0071-the-check-reads-a-brain-digest-through-two-cache-tiers.md), item 3. | No check yet (#6013). |
 | ST5 | State on a `local-path` volume stops with its node. Keep on such a volume only state that has a durable copy on GitHub or a backup off the node. | [k8s/README.md](../k8s/README.md#service-levels), accepted exceptions. [ADR 0072](adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md), item 2. [Production readiness guideline](guidelines/production-readiness.md), Data, backups and recovery. | No check yet. The backups of the volumes: #4767. The gateway database: `k8s/README.md` of dan-petty/homelab, CloudNativePG Backup Plugin. The monthly restore test of `valkey-roadmap`: dan-petty/homelab#1401. |
 
-## 6. Calls, timeouts, retries and fallbacks
+## 6. calls, timeouts, retries and fallbacks
 
 **Table 7.** Calls, timeouts, retries and fallbacks.
 
@@ -99,7 +99,7 @@ This document is the project profile of the patterns (owner, 2026-11-13: a spec 
 | CL3 | The gateway routes each model group in an order of priority. A provider that stalls or goes offline gets a cooldown, and a health check gives it back its traffic. | Owner, 2026-11-16 (#5990). | Live check: `devops ai gateway failover <virtual_model>` (a simulation) and `devops ai gateway status`. |
 | CL4 | The design of each workload names each dependency and what the workload does when it fails: wait, degrade or stop. When `valkey-roadmap` does not answer, a coordination key fails closed: no round starts, the pod waits, exits 75 and the engine retries. A cache key falls back to the local tier. The router still takes deliveries. | [Production readiness guideline](guidelines/production-readiness.md), DEP-1. [ADR 0047](adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md). | `tests/valkey/test_valkey_cache_tier.py` (the cache). `tests/valkey/test_roadmap_state_tier.py` (a reader of `valkey-roadmap` has a miss while the store is down). `tests/roadmap/test_brain_sync.py` (a round ends and counts `fallback` while the store of the brain index is down). `tests/roadmap/test_shared_state.py` and `tests/server/test_service_shared_state.py` (each coordination key raises `SharedStateUnavailableError`, exit 75, after a wait of at most 60 seconds while the store is down, while the router answers 202 and the implement deadline lane runs). |
 
-## 7. Budgets and rate limits
+## 7. budgets and rate limits
 
 **Table 8.** Budgets and rate limits.
 
@@ -110,7 +110,7 @@ This document is the project profile of the patterns (owner, 2026-11-13: a spec 
 | BG3 | A client backs off with jitter on HTTP 429, and it obeys `Retry-After`. | [ARCHITECTURE.md](../ARCHITECTURE.md#5-http-connection-management--security), section 7.5. [Best practices for using the REST API](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api). | `tests/http/test_retry.py`: `test_a_get_is_sent_again_after_a_transient_status`. |
 | BG4 | Each container has a CPU request, a memory request and a memory limit. While a job is not reliable, give it generous limits of time, tokens, memory and attempts. First find a configuration that works, then tune the caps down from the measured use. | Owner, 2026-11-16: generous limits while the jobs are not reliable. Owner, 2026-11-13: traverse the settings to a configuration that works. [Kubernetes guideline](guidelines/kubernetes.md#principles), principle 3 and Requests, limits and QoS classes. | `trivy config` in the Security Scan step of CI. kube-linter `unset-cpu-requirements`, `unset-memory-requirements` (the hook `kube-linter`). The KRR report (#4992). |
 
-## 8. Configuration and secrets
+## 8. configuration and secrets
 
 **Table 9.** Configuration and secrets.
 
@@ -122,7 +122,7 @@ This document is the project profile of the patterns (owner, 2026-11-13: a spec 
 | CF4 | A secret comes only from a Secret reference (`secretKeyRef` or `envFrom`), never from the image, a ConfigMap or git. `devops k8s push-secrets` writes each platform Secret from the keyring. A service Secret comes from an `ExternalSecret` of the External Secrets Operator, and the service repository holds no `Secret` object. A person types each typed value, because an agent would see it, and merges the pull request that declares a `Password` generator. An agent pushes a platform Secret after its `--plan` and rotates a value that a generator makes, with the reviews of [Agent Steps](../SECURITY.md#agent-steps). | [SECURITY.md](../SECURITY.md), principle 1. [ADR 0033](adr/0033-service-secrets-come-from-external-secrets-operator.md). [AGENTS.md](../AGENTS.md). [Twelve-Factor III](https://12factor.net/config). | Gitleaks and `trivy config` in the Security Scan step of CI. |
 | CF5 | Order each change with its live part. A change that removes, renames or tightens a setting changes the live ConfigMap first. A new platform Secret or a new key of a platform Secret is in the cluster before the merge of the manifest that reads it. A sync wave puts each `ExternalSecret` of a service before the object that reads its Secret, so a generated value needs no push before the merge. A typed value of a service is in its store namespace before the merge. | [Production readiness guideline](guidelines/production-readiness.md), REL-8 and REL-9. #5193 and #6064: a merged reference to a missing key stopped a service. [ADR 0033](adr/0033-service-secrets-come-from-external-secrets-operator.md), section 4. | Live check: `devops k8s push-secrets --only <namespace>/<name> --plan` shows `unchanged`. `kubectl -n <namespace> get externalsecret <name>` shows `SecretSynced`. A check before the merge: #6064. |
 
-## 9. Security context and network
+## 9. security context and network
 
 **Table 10.** Security context and network.
 
@@ -134,7 +134,7 @@ This document is the project profile of the patterns (owner, 2026-11-13: a spec 
 | SC4 | Code that a model or a repository gives runs in a sandbox: a pod under gVisor (`runtimeClassName: gvisor`), or `bubblewrap` on a host. A dev resource or a sandbox gets only a narrow change of a control, with a compensating control and a record. | Owner, 2026-11-13 (#5447): full default controls, and narrow, compensated and recorded changes for dev resources and sandboxes. [SECURITY.md](../SECURITY.md), principle 6. | `make test-bwrap` checks the host sandbox. gVisor for the agent shell: #2695. |
 | SC5 | Each image is pinned. Git pins each devops-cli image of Application `devops` by tag and digest, and Argo CD Image Updater pins each image of a service repository by digest. Each third-party image names a tag and a digest. | [Production readiness guideline](guidelines/production-readiness.md), SEC-4. [Image Pins](CLUSTER.md#image-pins). | The CI job `image-pins` (`devops k8s image-pins`) refuses each non-cluster image with no `sha256` digest unless `--managed` or an `ImageUpdater` names it (#6067), or it is a chart default that the chart version fixes (#7963). |
 
-## 10. Telemetry and dashboards
+## 10. telemetry and dashboards
 
 **Table 11.** Telemetry and dashboards.
 
@@ -146,7 +146,7 @@ This document is the project profile of the patterns (owner, 2026-11-13: a spec 
 | TM4 | Each service with an SLO has a dashboard from the one service template. The dashboard shows the SLO row, the burn rate and the budget. Then it shows the golden signals: latency, traffic, errors and saturation. Each section starts with its error ratio. A panel has one unit and at most 3 series and "Other". Do not edit a generated dashboard. | Owner, 2026-11-12: one SRE style for the dashboards. [docs/DESIGN.md](DESIGN.md#chart-rules), C12 and C15. [SRE guideline](guidelines/sre.md#dashboards), Dashboards. [Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/). | `tests/grafana/test_service_dashboard.py`: `test_the_layout_puts_the_slo_row_the_golden_signals_and_the_collapsed_rows_in_order`, `test_no_time_series_draws_more_than_three_series_and_other`. The other dashboards: #4675. The services with no SLO or dashboard yet: #5475. |
 | TM5 | Prometheus scrapes each service, and Loki keeps its logs from stdout. Each cause alert has a runbook row. | [Production readiness guideline](guidelines/production-readiness.md), SLO-5. [SRE guideline](guidelines/sre.md#alerts-and-routing). [Twelve-Factor XI](https://12factor.net/logs). | promtool checks and tests the alert rules in CI. Live check: `up{job="<job>"}` is 1. |
 
-## 11. Dry runs
+## 11. dry runs
 
 **Table 12.** Dry runs.
 
@@ -155,7 +155,7 @@ This document is the project profile of the patterns (owner, 2026-11-13: a spec 
 | DR1 | A dry run sends no external request, a read included. It gives the requests that a real run would send, and a result of the same type as a real run. Each command declares its dry-run class. | Owner, 2026-10-04 (#412). [ARCHITECTURE.md](../ARCHITECTURE.md#1-declarative-cli-command-dispatch--opentelemetry-instrumentation), section 7.1. | `tests/invariants/test_dry_run_class_ratchet.py`. Each dry-run test uses `refuse_requests` (`tests/support/dry_run_requests.py`). |
 | DR2 | A job that is `off` sends no request to the cluster. A new job or a new decision point runs first in a mode that writes nothing to the system of record, and then `on`. | [Agentic jobs guideline](guidelines/agentic-jobs.md#the-job-model), The modes. | `tests/roadmap/test_roadmap_fix_checks_row.py`: `test_mode_off_sends_no_request_to_the_cluster`, `test_a_due_unit_in_mode_plan_gives_one_job_of_the_runner_template_with_no_confirm`. |
 
-## 12. Tools
+## 12. tools
 
 **Table 13.** Tools.
 

@@ -19,7 +19,7 @@ devops valkey ping [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--url` | `string` | - | Valkey URL to use in place of `valkey.url`, such as `valkey://localhost:6379/0` |
 
@@ -36,7 +36,7 @@ devops valkey info [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--section`, `-s` | `string` | - | Specific INFO section (server, memory, clients, stats) |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--url` | `string` | - | Valkey URL to use in place of `valkey.url`, such as `valkey://localhost:6379/0` |
@@ -54,7 +54,7 @@ devops valkey stats [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--url` | `string` | - | Valkey URL to use in place of `valkey.url`, such as `valkey://localhost:6379/0` |
 
@@ -71,13 +71,13 @@ devops valkey keys [OPTIONS] <pattern>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<pattern>` | `string` | No | Glob pattern to search for keys |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--url` | `string` | - | Valkey URL to use in place of `valkey.url`, such as `valkey://localhost:6379/0` |
 
@@ -94,13 +94,13 @@ devops valkey get [OPTIONS] <key>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<key>` | `string` | Yes | Key to retrieve |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--url` | `string` | - | Valkey URL to use in place of `valkey.url`, such as `valkey://localhost:6379/0` |
 
@@ -117,14 +117,14 @@ devops valkey set [OPTIONS] <key> <value>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<key>` | `string` | Yes | Key name to set |
 | `<value>` | `string` | Yes | Value to associate with key |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--ex` | `integer` | - | Expiration timeout in seconds |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--url` | `string` | - | Valkey URL to use in place of `valkey.url`, such as `valkey://localhost:6379/0` |
@@ -142,7 +142,7 @@ devops valkey flush [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--all`, `-a` | `boolean` | - | Flush all databases instead of just active one |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--url` | `string` | - | Valkey URL to use in place of `valkey.url`, such as `valkey://localhost:6379/0` |
@@ -160,7 +160,7 @@ devops valkey backup [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--url` | `string` | - | Valkey URL to use in place of `valkey.url`, such as `valkey://localhost:6379/0` |
 
@@ -177,13 +177,13 @@ devops valkey cli [OPTIONS] <command_args>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<command_args>` | `string` | No | Optional command and arguments to execute directly (e.g. PING or DBSIZE) |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--url` | `string` | - | Valkey URL to use in place of `valkey.url`, such as `valkey://localhost:6379/0` |
 

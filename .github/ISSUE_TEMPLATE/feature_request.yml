@@ -20,7 +20,7 @@ body:
   - type: textarea
     id: proposed-solution
     attributes:
-      label: Proposed Solution & Architectural Design
+      label: Proposed solution & architectural design
       description: Describe your proposed CLI subcommand, API contract, or architectural design.
       placeholder: |
         - Command signature: `devops ...`
@@ -32,7 +32,7 @@ body:
   - type: dropdown
     id: subsystem
     attributes:
-      label: Target Subsystem
+      label: Target subsystem
       description: Which area of the codebase does this proposal primarily affect?
       options:
         - "AI & Agentic Review Pipeline"
@@ -49,7 +49,7 @@ body:
   - type: textarea
     id: alternatives
     attributes:
-      label: Existing Tool Considered
+      label: Existing tool considered
       description: Which open tool or library covers this? If you propose to build instead, state the cost, which is the tokens to implement, maintain and fix until it matches the tool, plus the elapsed time.
       placeholder: Name the tool and what it lacks, or the cost of building.
     validations:
@@ -65,7 +65,7 @@ body:
   - type: checkboxes
     id: checklist
     attributes:
-      label: Standards Compliance
+      label: Standards compliance
       options:
         - label: I confirm this proposal aligns with AGENTS.md engineering principles (cyclomatic complexity <= 10, nesting <= 4 blocks, zero bare exceptions, tests that cover the changed lines).
           required: true

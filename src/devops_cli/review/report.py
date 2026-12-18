@@ -377,7 +377,7 @@ def _format_markdown_description(description: str) -> str:
 def _findings_table(reportable_findings: Sequence[SavedFinding]) -> list[str]:
     """Summary table of reportable findings."""
     if not reportable_findings:
-        return ["✅ **No critical issues found during review.**"]
+        return ["**No critical issues found during review: Pass.**"]
 
     lines = [
         "| Severity | Location | Title | Status | Producer |",
@@ -438,7 +438,7 @@ def _dependencies_table(all_deps: Sequence[DependencySpec]) -> list[str]:
     """External dependencies audit table."""
     lines = [f"## {_REPORT_DEPENDENCIES_SECTION} (OSV.dev)"]
     if not all_deps:
-        lines.extend(["✅ **No external dependencies declared in review scope.**", ""])
+        lines.extend(["**No external dependencies declared in review scope: Pass.**", ""])
         return lines
 
     lines.extend(
@@ -472,7 +472,7 @@ def _network_table(all_nets: Sequence[NetworkReference]) -> list[str]:
     if not sorted_md_nets:
         lines.extend(
             [
-                "✅ **No network endpoints or remote addresses referenced in review scope.**",
+                "**No network endpoints or remote addresses referenced in review scope: Pass.**",
                 "",
             ]
         )

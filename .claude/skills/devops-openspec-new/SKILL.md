@@ -3,7 +3,7 @@ name: devops-openspec-new
 description: Scaffold the OpenSpec change folder of an issue in project form. Use when you start planning an issue.
 ---
 
-# Scaffold an OpenSpec Change Folder
+# Scaffold an OpenSpec change folder
 
 Do not write change files by hand. The `devops openspec new` command creates the change folder in project form.
 

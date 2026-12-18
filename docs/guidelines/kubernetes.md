@@ -109,7 +109,7 @@ A runtime or a node setting changes every pod on a node. So it gets an A/B measu
 - **Disk.** An alert on the root filesystem fires before the line of T8, so an agent acts before the kubelet deletes images or evicts pods. It frees space with `devops infra plan`, then `devops infra apply` of that plan, 1 node at a time, and a second agent checks the free space after it ([Agent Steps](../../SECURITY.md#agent-steps)).
 - **Node-local volumes.** A volume of a node-local storage class keeps its pod on its node. Move the volume before the node goes out of service for a long time.
 
-### cgroups, process IDs and kubelet eviction
+### Cgroups, process IDs and kubelet eviction
 
 **Table 2.** The kubelet settings of this guideline, with the defaults of the [kubelet configuration](https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/).
 

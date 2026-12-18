@@ -17,7 +17,7 @@ _MAX_PHASE6_LINE_CHARS = 600
 
 def _sdlc_phase6_block(text: str) -> str:
     match = re.search(
-        r"^### Phase 6: Pull Request & Release Choreography\n(.*?)(?=\n### Phase 7:|\Z)",
+        r"^### Phase 6: pull request & Release choreography\n(.*?)(?=\n### Phase 7:|\Z)",
         text,
         flags=re.MULTILINE | re.DOTALL,
     )
@@ -29,7 +29,7 @@ def test_contributing_owns_pr_lifecycle_with_done_and_final_report_sentences() -
     """`CONTRIBUTING.md` holds the canonical PR life cycle with done and report sentences (#7226)."""
     contributing = (REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
 
-    assert "### Pull Request Life Cycle" in contributing
+    assert "### Pull request life cycle" in contributing
     lowered = contributing.lower()
     assert (
         "a pull request is done when it is ready, `devops pr monitor` exits 0, "

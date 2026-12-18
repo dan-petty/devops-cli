@@ -17,7 +17,7 @@ devops grafana search [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--query`, `-q` | `string` | `` | Search query. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -42,7 +42,7 @@ devops grafana dashboards list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops grafana dashboards get`
@@ -56,13 +56,13 @@ devops grafana dashboards get [OPTIONS] <uid>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<uid>` | `string` | Yes | Dashboard UID. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--output`, `-o` | `path` | - | Write the dashboard JSON to this file in the current folder. Default: print it on stdout, and `-` does the same. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -77,13 +77,13 @@ devops grafana dashboards update [OPTIONS] <file>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<file>` | `path` | Yes | Path to dashboard JSON file to import. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--folder-id` | `integer` | `0` | Target Grafana folder ID for dashboard import. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -104,7 +104,7 @@ devops grafana dashboards sync [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dir`, `-d` | `path` | - | Directory of dashboard JSON files. Default: monitoring/dashboards of the environment tree, and dashboards of the product base k8s/devops when the current repository holds it. |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -131,13 +131,13 @@ devops grafana dashboards lint [OPTIONS] <paths>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<paths>` | `path` | No | Dashboard JSON files or directories to lint. Default: monitoring/dashboards of the environment tree, and dashboards of the product base k8s/devops when the current repository holds it. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--live` | `boolean` | - | Read the label names of each devops_cli_ metric from Prometheus and report each `=` or `=~` matcher on a label that the metric does not have. Needs prometheus.url. Sends no request under --dry-run. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -163,13 +163,13 @@ devops grafana dashboards generate [OPTIONS] <spec_file>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<spec_file>` | `path` | Yes | Path to a TOML service dashboard spec file (e.g. dashboard.toml or services.toml). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--check` | `boolean` | - | Verify committed dashboards and rules match generated output without writing files. Also fails on a generated file in the spec folder that no table produces: a dashboard JSON file is generated when its `tags` include `generated`, and a rule file when its name ends with `-rules.yaml`. |
 
 ---
@@ -193,7 +193,7 @@ devops grafana alert-rules list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -217,7 +217,7 @@ devops grafana datasources list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

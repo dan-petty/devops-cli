@@ -59,6 +59,7 @@ bandit -r src/ -f json -o bandit-report.json
 ```
 
 ### Key Bandit Test Identifiers
+
 | Rule ID | Name | Description |
 | :--- | :--- | :--- |
 | **B105-B107** | Hardcoded Passwords | Detects hardcoded password strings or tokens. |

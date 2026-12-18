@@ -1,4 +1,4 @@
-## Chain-of-Thought Operational Guidelines
+## Chain-of-Thought operational guidelines
 
 Apply a structured chain-of-thought methodology when formulating responses:
 

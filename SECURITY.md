@@ -1,16 +1,16 @@
-# Security Policy — DevOps CLI
+# Security policy — DevOps CLI
 
 DevOps CLI follows an enterprise zero-trust security model designed to safeguard developer workstations, local and remote Kubernetes clusters, CI/CD pipelines, and agentic AI execution environments.
 
 ---
 
-## Supported Versions
+## Supported versions
 
 Only the latest release gets security fixes. A fix ships in the next release.
 
 ---
 
-## Zero-Trust Security & Egress Safety Principles
+## Zero-Trust security & egress safety principles
 
 All code authored in or evaluated by DevOps CLI must strictly adhere to the following security guarantees:
 
@@ -61,11 +61,11 @@ All code authored in or evaluated by DevOps CLI must strictly adhere to the foll
 
 ---
 
-## MCP Server on the Network
+## MCP server on the network
 
 The `streamable-http` transport of `devops mcp serve` is a network listener, and it fails closed (`src/devops_cli/ai/mcp/remote.py`). It refuses to start without the `mcp.token` credential (`DEVOPS_CLI_MCP_TOKEN`, at least 32 characters), and it needs `--allow-remote` for a host that is not loopback. Every request must carry that token as a bearer token. The server compares it in constant time before any tool runs, and answers 401 otherwise. In the cluster, `devops k8s push-secrets` makes the token (`token_urlsafe(32)`, kept in the keyring entry `mcp_token`) and writes it to Secret `devops/mcp-server`, which Deployment `mcp-server` reads with `secretKeyRef`. It writes the same value to the keys `DEVOPS_CLI_MCP_STAGE_TOKEN` and `DEVOPS_CLI_MCP_IMPLEMENT_TOKEN` of Secret `devops/devops-cli`, which the stage and implement clients send. The policies of this repository make the server reachable only from the roadmap Service and the Job pods. No roadmap client holds the token now: the roadmap Service, a stage Job and a runner Job take their keys of Secret `devops-cli` with `secretKeyRef` and no MCP token (#6518), and their clients are off. In this repository, the pods that hold the token are the MCP server and the pods that load Secret `devops-cli` with `envFrom`: a Job of CronJob `devops-cli` and a run of each WorkflowTemplate of `k8s/devops/` that loads it, such as `rag-ingest` and `grade-check` (7 WorkflowTemplates on 2026-12-13). The NetworkPolicies of `k8s/devops/mcp-server/` admit only the pods with the label `app.kubernetes.io/name` of `roadmap-service` or `devops-cli-job` (the label that `build_job` sets on every Job pod), on TCP 8001, in both directions. Review holds the two labels equal; no test reads the policies (#6060). An environment can admit another client with a policy of its own: dan-petty/homelab admits namespace `llm` on TCP 8001 for Open WebUI. Its pod holds the token, and only an admin can use its tool connection to `/planning/mcp`. The cluster tools of that path read for each client that holds the token. They read the nodes and pods of the cluster (ClusterRole `mcp-server`), the pod logs of namespace `devops` only (RoleBinding `mcp-server-pod-logs`, #9732) and each series of Prometheus, which asks for no credential. They also read the Grafana dashboards that the Grafana token of Secret `devops/mcp-server` can read, or that an anonymous user can read when the Secret holds no Grafana token. That token comes from keyring `grafana_mcp_token`, which holds the token of a service account with role Viewer, and never from `grafana.token`, the token of the Admin service account `devops-cli` (#9750). They read the Argo CD applications with the token of the Argo CD account `mcp-server`, whose role allows only `get` on applications (keyring `argocd_mcp_token`, #9750). That role also lets the token read the live manifests of each application, with the data of each Secret masked, and ask for a hard refresh, and the account can make and delete its own tokens. Two other paths reach the Argo CD and Grafana tokens of the pod. The Role `eso-store-devops-mcp` of dan-petty/homelab lets the ServiceAccount `llm/eso-store-devops` of the SecretStore `llm/devops-mcp` get the whole Secret `devops/mcp-server`, so an ExternalSecret in namespace `llm` can copy those tokens as well as the MCP token; ExternalSecret `open-webui-tools` copies only the MCP token. The pod also loads Secret `devops-cli` with `envFrom`, and Kubernetes keeps the `envFrom` value of a variable whose optional `secretKeyRef` key is missing, so Secret `devops-cli` must hold no Argo CD or Grafana token or password (it holds none on 2026-12-13). On a role endpoint, `k8s_logs` has no LogQL mode: the endpoint publishes no LogQL option, and it refuses a `pod` that is not a Kubernetes name, such as a LogQL selector. That mode reads Loki through `loki.url` or through the Loki datasource of `grafana.url`, and Loki holds the logs of each namespace, more than RoleBinding `mcp-server-pod-logs` allows. A log line goes into the context of the model, and the server masks only the known secret patterns of a tool output (`mask_secrets` in `src/devops_cli/ai/mcp/server.py`). To read the logs of another namespace, the environment adds a RoleBinding of ClusterRole `mcp-server-pod-logs` in that namespace, and that risk is then the risk of the environment. The role of a connection is its path: `/planning/mcp`, `/implementation/mcp` and `/review/mcp` each serve a separate `FastMCP` server that holds only the tools of its role (`src/devops_cli/ai/mcp/roles.py`), so a tool outside the role does not exist on that path. A job role holds a tool only when the role table names it and the exposure table marks it read-only. The table names no tool that reads or writes a path that a model gives, because on the server the path is a path of the server. A role endpoint publishes the purpose of the registry entry (`src/devops_cli/roadmap/tools.py`) as the description of a tool. It leaves out the options that give a chat client no data: `dry_run`, `json_fields`, `jq_expr`, `template`, `color` and `json_output`, which plan the command or shape its output, and `follow`, `watch` and `interval`, which hold the call open. It requires `repo` as owner/name, because the pod has no git checkout (`role_tool` in `src/devops_cli/ai/mcp/remote.py`). The argument contract refuses a call that gives a left-out option, or a value that the schema does not allow, before the tool runs. The `ops` role holds every tool, has no endpoint and is never served over the network. A role server has no resource, no prompt and no `hydrate_tool_domain`, so no connection changes what another connection sees. The server logs the role and the tool name of each call, and no argument. The route `/healthz` of the readiness probe needs no token: it reads no tool and no setting, and it gives only `{"status": "ok"}`. `tests/ai/mcp/test_mcp_http.py` and `tests/ai/mcp/test_mcp_roles.py` fail when any of this breaks.
 
-## Agent Steps
+## Agent steps
 
 An agent does each project step that a command can do (owner decision of 2026-12-03). Each step names its command, has a limit and gets a review:
 
@@ -78,7 +78,7 @@ An agent does each project step that a command can do (owner decision of 2026-12
 - **Decision routine.** An agent files each owner decision claim of an agent memory note with `devops roadmap intake`, after `devops brain gate` passes ([Cadence F](docs/ROUTINE_TASKS.md#cadence-f-weekly-decision-routine)). It files at most 5 claims in an item and at most 2 items a day. A second agent checks the coverage of the notes and each draft, and posts one comment on the item. The agent tries again at most 1 time. It never files a private claim or a security claim. The person who merges the docs pull request confirms or removes each claim line.
 - **Stays with a person.** A person merges pull requests ([AGENTS.md](AGENTS.md) names the exceptions; in repositories that `pr.merge.agent_repositories` allows, agents merge with `devops pr merge`), types each secret value that an agent would see and works on hardware. A person also gives a forced drain and takes the release steps. The owner accepts a risk past the limits of [A Finding with No Fix](#a-finding-with-no-fix) and edits the devops-cli user configuration file `config.yaml`.
 
-## Infra Repos
+## Infra repos
 
 `devops infra` changes the hosts of an infra repo: a git repository with an Ansible inventory, its playbooks and roles (`infra.repos`). Each infra repo has an agent access level, `infra.repos[].agent_access`. At `none`, the default, an agent runs no command that reaches a host. At `plan`, an agent also runs `status --ping`, `plan` and `drift`. At `safe`, an agent also applies a plan that has no disruptive task and no task that check mode skipped, and uncordons a node. At `full`, an agent also applies any plan and drains, restarts and reboots a node with the node commands, one node at a time. An agent apply stops before the node of its own pod, and before a control-plane node that the plan drains or reboots: an agent changes a control-plane node only with a no-drain restart (`service-restart-nodrain:<unit>`). An agent proposes a change of the level in a comment on the item, with the reviews of [Agent Steps](#agent-steps). The owner makes the edit of the devops-cli user configuration file `config.yaml` itself, with `devops infra onboard <repo> --agent-access <level> --confirm`. An agent never changes the user `config.yaml`. dan-petty/homelab is at `full`, because it exists to develop, troubleshoot and validate the features of the project.
 
@@ -86,11 +86,11 @@ These guards apply at every level and to every caller. An apply needs a plan of 
 
 A secret value and work on hardware stay with a person at every level ([Agent Steps](#agent-steps)). An infra repo holds no secret. `devops infra` passes the SSH key that `ANSIBLE_SSH_PRIVATE_KEY_FILE` names first, and else the newest key of `devops ssh`, and no other credential. The level stops an agent error; it is not a security boundary, because an agent with a shell can run `ansible-playbook`. So an agent changes a host only with `devops infra`, never with `ansible-playbook`, `kubectl drain`, `make` or a reboot over SSH.
 
-## GitHub Settings
+## GitHub settings
 
 `devops tf` manages GitHub organization and repository settings under `tf/github` stacks ([ADR 0026](docs/adr/0026-github-settings-are-opentofu-code-the-owner-applies.md)). Each stack entry in `tf.stacks[].agent_access` admits only `plan` or `apply`, and every `tf/github` stack defaults to `plan`. An agent proposes `apply` in a comment on the item, with the reviews of [Agent Steps](#agent-steps). The owner makes the edit of the devops-cli user configuration file `config.yaml`. When `is_agent_caller()` reports an agent session, `devops tf` enforces a shared guard (`prepare_tf_stack_run`) across `plan`, `apply`, `destroy`, `output`, `import`, `state`, `show`, and `force-unlock`. On a stack whose `agent_access` is `plan`, an agent may run only `plan`, `show` (without `-json` or `-show-sensitive`), `output` (redacted), `state list`, and `state show`; `apply`, `destroy`, `import`, `force-unlock`, and all other `state` subcommands refuse before OpenTofu starts, naming `tf.stacks[].agent_access`. On every stack, an agent session refuses `state pull`, `show -json`, and `-show-sensitive`, redacts sensitive values to `(sensitive value)` in `devops tf output` (including MCP `tf_output`), and refuses `devops tf output --raw` on a sensitive output (#7061). Person sessions keep full access and unredacted output. One command is the exception, `devops tf converge` ([ADR 0046](docs/adr/0046-an-agent-applies-the-github-settings-root-after-the-merge.md), [ADR 0063](docs/adr/0063-five-repositories-form-a-strict-dependency-dag.md)), on configured roots (`tf.converge_roots`, defaulting to `tf/github/dan-petty` and `tf/github/dan-petty-private` in `dan-petty/homelab`, where the first run saves a plan and stops and the second run requires `--plan-file` and `--reviewed-sha256` matching the second-agent review). The command runs for an agent only from a clean checkout of `main` (no ignored file except `.terraform`) at `origin/main` after a successful `git fetch`, with an origin on `github.com` over https or ssh for the root's repository. It applies a plan only when the plan holds 0 deletes, 0 replaces and only `create` or `update` changes on resource types in `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` (`github_actions_environment_variable`, `github_actions_variable`, `github_repository`, `github_repository_environment`, `github_repository_environment_deployment_policy`, `github_repository_ruleset`, `github_repository_vulnerability_alerts`, and `github_workflow_repository_permissions`, #8227, #8899, #7497, #10350, #10512). Its writes to the rulesets are the move of `code_quality` and `code_coverage` to the ruleset `quality`: it creates `quality` first, saves the old `main` in the folder `ruleset-backup` of the user data root, and then edits `main`. It stops before any write when an existing `quality` is not in force for the same branches with no bypass actor. These writes use the GitHub session inside the command, so the route guard of `devops gh api` (item 16) and the refusal of `devops tf apply` stay as they are. `tests/tf/test_converge.py` verifies these controls. Before any `tf/github` stack plan starts, `devops tf plan` checks the local `run_gh` core quota ledger against `DEFAULT_TF_GITHUB_CORE_BUDGET_FLOOR` (250 remaining) and refuses below the floor without making an external request. For an agent `tf/github` plan, `devops tf plan` mints a read-only installation token for `devops-settings-reader` from `tf.github_reader.app_id`, `tf.github_reader.installation_id`, and `tf.github_reader.private_key` (OS keyring `tf_github_reader_private_key`), and fails closed instead of falling back to writer App credentials. An OpenTofu child of `devops tf` keeps the filtered environment of `run_subprocess` and gets only what its root needs (`src/devops_cli/tf/env.py`, #8208): `KUBE_CONFIG_PATH`, `KUBE_CTX`, `KUBE_CONFIG_PATHS` and `KUBE_IN_CLUSTER_CONFIG` for a root with `backend "kubernetes"` (never `KUBE_TOKEN` or `KUBE_HOST`), with `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT` when `KUBE_IN_CLUSTER_CONFIG` is `true` or `1` (#9323), and the `GITHUB_TOKEN` of a person for a `tf/github` root (an agent gets none from its environment). `devops tf converge` uses the same helper. Passing `--dry-run` checks agent access and the local quota ledger without reading credentials, minting tokens, starting OpenTofu, or sending external provider requests.
 
-## A Finding with No Fix
+## A finding with no fix
 
 A scanner can name a finding that no update of the pinned package solves yet. The agent then adds a time-limited ignore entry itself and does not ask the owner. The entry expires by itself. The agent renews it on or before its expiry day, so the scan on `main` does not fail. The owner set these limits on 2026-11-07, and the owner can lift them.
 
@@ -118,7 +118,7 @@ A scanner can name a finding that no update of the pinned package solves yet. Th
 
 **Report.** The pull request comment lists each ignore that the agent added, its expiry and its tracking issue. The final message of the agent says the same.
 
-## Cluster Workload Egress
+## Cluster workload egress
 
 The table below records outbound network access allowed to workloads outside namespace `devops`:
 
@@ -126,7 +126,7 @@ The table below records outbound network access allowed to workloads outside nam
 | --- | --- | --- | --- |
 | `trivy-system` | `mirror.gcr.io` and the registries of the scanned images | TCP 443 | Fetch the Trivy vulnerability database and image manifests for `trivy-operator` (#4998) |
 
-## Dedicated Development Resources and Sandboxes
+## Dedicated development resources and sandboxes
 
 Dedicated development resources and sandboxes let tests and agent runs work inside controlled boundaries. These resources include the homelab, the devcontainer, project-owned test namespaces and repositories, RuntimeClass `gvisor`, the review sandbox and the planner run Job. Each name refers to its role, with no internal host name or private address.
 
@@ -151,7 +151,7 @@ Dedicated development resources and sandboxes let tests and agent runs work insi
 | The Trivy image scan stops the build on a CRITICAL finding that has a fix, and reports a HIGH one. | The scan of `ghcr.io/dan-petty/devtools` and of each image built FROM it: the devcontainer image and the runner image. These scans send their findings to code scanning (exit code 0, SARIF) and stop no build. The Service and MCP server images keep the gate on a CRITICAL finding. A HIGH finding of any image stays in the SARIF and the job log, and an agent judges its alert within 14 days (owner decision of 2026-12-16 on #10308). | The Job pod of the row above, with the same exposure. The Renovate updates of the devtools repository take each newer tool release, and this repository takes a new devtools image each week through Renovate. The osv-scanner gate checks the npm and Python lock files. | dan-petty/devtools#3: the Go binaries hold 353 HIGH or CRITICAL findings with a fixed version. 262 of them, 4 CRITICAL, are in tools at their newest release, so no change in this project can pass a gate. The runner image of #4361 holds 286 such findings in the devtools tools and none in its venv. | The owner, 2026-11-19 | 2026-12-20 |
 | A model shell command of a roadmap step runs with no `bubblewrap` and with public HTTPS egress (rule 6). | The `agent` container of the runner Job and of the stage Job (CronJobs `devops-cli-runner` and `roadmap-stage`). | The container holds no GitHub credential, mounts no ServiceAccount token, and runs as uid 10001 with a read-only root and no capability. In WorkflowTemplates `roadmap-implement` and `roadmap-stage`, the model key sits in the sidecar `gateway-proxy` (an init container with `restartPolicy: Always`), so no process of `agent` holds it; the sidecar sets the key on each request to the LLM gateway only (#10353). `publish` reads its outputs as data ([ADR 0061](docs/adr/0061-agent-containers-hold-no-github-credential.md)). Its egress is that of `devops-default-perimeter-egress`, and the stage pod reaches no SearXNG port. The stage pod also reaches Alertmanager on TCP 9093 (`roadmap-stage-alertmanager-egress`, #10319), because `prepare` reads the firing state of an alert there and a NetworkPolicy selects no single container. The exposure that stays: a model command can send the text of the clone to a public host. In the stage Job, it can also write to the Alertmanager API, which needs no credential, such as a silence or a false alert. In the stage Job and the implement Job, it can call the sidecar `gateway-proxy` on `http://127.0.0.1:4100` and so use the model key against the gateway (ADR 0061). | `pre-commit install --install-hooks` in the agent phase fetches the remote hook repositories of `.pre-commit-config.yaml` over HTTPS (5 on 2026-12-04). `unshare --user`, which `bubblewrap` needs, fails under the `RuntimeDefault` seccomp profile of the pod (#2695). | The owner, 2026-12-04 | 2026-12-18 |
 
-## Judging a Trivy-config Alert
+## Judging a trivy-config alert
 
 The `Security Scan` step of CI uploads the results of `trivy config` to GitHub code scanning as alerts under tool `Trivy-config`. GitHub code scanning holds each alert's state, rule, file, and history; no workflow files separate GitHub issues for alerts.
 
@@ -166,7 +166,7 @@ The `Security Scan` step of CI uploads the results of `trivy config` to GitHub c
 
 The file `.trivy/data/ksv0125.yaml` sets the registries that KSV-0125 trusts to `ghcr.io`. The project images come from `ghcr.io`. The check takes the part of an image name before the first `/`. It trusts that part when it ends with an entry of the list, so a host such as `notghcr.io` also passes. The check does not read the owner or the name of the image, so an image of each owner on `ghcr.io` passes, for example `ghcr.io/<other-owner>/<image>`. The owner accepted this wider trust on 2026-12-12 with answer 1 of #9386: the key holds only a host, so no narrower value exists. An image from another registry still needs one of the three answers above.
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
 We deeply appreciate responsible security disclosures. If you discover a security vulnerability within DevOps CLI:
 
@@ -174,7 +174,7 @@ We deeply appreciate responsible security disclosures. If you discover a securit
 2. Report the vulnerability privately via **[GitHub Security Advisory](https://github.com/dan-petty/devops-cli/security/advisories/new)**.
 3. If you cannot use GitHub Security Advisories, contact the project maintainers directly via email at `contact@danielpetty.com` with the subject prefix `[SECURITY VULNERABILITY]`.
 
-### What to Include
+### What to include
 To help us triage and remediate the issue rapidly, please include:
 - A detailed description of the vulnerability and its potential impact.
 - Affected component or CLI subcommand.
@@ -183,14 +183,14 @@ To help us triage and remediate the issue rapidly, please include:
 
 ---
 
-## Response & Remediation SLA
+## Response & remediation SLA
 
 - **Initial Triage & Acknowledgment**: Within **24 hours** of receipt.
 - **Vulnerability Assessment & Severity Rating**: Within **48 hours** using CVSS v3.1 scoring.
 - **Patch Development & Release**: Critical security fixes merge into `main` and ship in a release within **72 hours** of triage confirmation.
 - **Public Disclosure**: The release workflow (`.github/workflows/release.yml`, calling `advisories.yml`) automatically publishes a draft advisory after the release that holds its fix is public. It publishes a draft only when each `vulnerabilities[].patched_versions` entry names a version at or below the released version.
 
-### Advisory Preparation Rule
+### Advisory preparation rule
 
 When the public pull request with the fix merges to `main`, an agent with the owner's `gh` login on a workstation runs these steps:
 

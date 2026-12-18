@@ -2,20 +2,20 @@
 # name: test_render_markdown_and_json
   dict({
     'cli_md': '''
-      # DevOps CLI Reference
+      # DevOps CLI reference
       
       The command groups of `devops` and their commands. The page of each group in `commands/` holds the full text of each command: its usage, its arguments and its options.
       
-      ## Command Groups
+      ## Command groups
       
       | Command Group | Summary |
-      |---|---|
+      | :--- | :--- |
       | [`devops dummy`](commands/dummy.md) | Dummy summary |
       
-      ## Command Matrix
+      ## Command matrix
       
       | Command Group | Subcommand / Usage | Purpose & Features |
-      |---|---|---|
+      | :--- | :--- | :--- |
       | [**dummy**](commands/dummy.md) | `devops dummy run [OPTIONS]` | Run dummy |
   
     ''',
@@ -41,21 +41,21 @@
       **Options:**
       
       | Option / Flag | Type | Default | Description |
-      |---|---|---|---|
+      | :--- | :--- | :--- | :--- |
       | `--flag` | `boolean` | - | A flag |
       
       ---
   
     ''',
     'mcp_md': '''
-      # FastMCP Tool Catalog
+      # FastMCP tool catalog
       
       The `devops-cli` FastMCP server exposes DevOps automation and AI review capabilities to Model Context Protocol (MCP) clients and AI agents.
       
-      ## Available Tools
+      ## Available tools
       
       | Tool Name | `readOnlyHint` | Description |
-      |---|---|---|
+      | :--- | :--- | :--- |
       | [`test_tool`](#test_tool) | - | A test tool |
       
       ---
@@ -67,7 +67,7 @@
       **Parameters:**
       
       | Parameter | Type | Required | Default | Description |
-      |---|---|---|---|---|
+      | :--- | :--- | :--- | :--- | :--- |
       | `arg` | `string` | Yes | - | - |
   
     ''',

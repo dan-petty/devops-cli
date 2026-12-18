@@ -305,7 +305,7 @@ A pull request of the Service waits at G2 for an independent review with evidenc
 
 A pull request whose change holds a section that names a step before the merge does not merge while a task of that section is unticked, a `Pending` item of it stands or a step of it has no checkbox to record its run (#8585). The step runs first, or the pull request stays ready and unmerged with the step named. The command `devops pr check-readiness` names each unfinished step. The row `watch` turns off an armed auto-merge and keeps one comment that names each step.
 
-## The Staged rule
+## The staged rule
 
 An open Staged item takes one path per item head, never both (#5504, #5505):
 

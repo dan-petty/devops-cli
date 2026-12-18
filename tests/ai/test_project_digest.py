@@ -222,6 +222,6 @@ def test_the_project_digest_tool_and_the_index_section_name_the_same_sections() 
 
     generator = DocGenerator()
     kb_index = generator.generate_knowledge_base_index()
-    assert "## Project Digest" in kb_index
+    assert "## Project digest" in kb_index
     for section_name in tool_sections:
         assert f"`{section_name}`" in kb_index

@@ -1,8 +1,8 @@
-# Gateway Day Budgets
+# Gateway day budgets
 
 Every model call from `devops-cli` sends `x-litellm-tags` with `devops-cli`, and work inside a repository (`RepoRef`) also sends the repository `key` (`owner/name`) as a second tag. The LiteLLM gateway keeps spend and enforces budgets by tag.
 
-## Tag Budgets
+## Tag budgets
 
 Set two day budgets in the LiteLLM gateway config (`dan-petty/homelab`):
 
@@ -15,11 +15,11 @@ Set two day budgets in the LiteLLM gateway config (`dan-petty/homelab`):
    - `max_budget`: USD daily ceiling
    - `budget_duration: 1d`
 
-## Local Models and Repository Renames
+## Local models and repository renames
 
 - **Local models:** Configure `cost_per_second` on local model deployments in the gateway so local inference time counts toward the USD budget.
 - **Repository renames and owner moves:** A rename or owner move changes the `key` of `RepoRef` on subsequent calls. Move the tag budget to the new `<owner>/<name>` tag when a repository moves or is renamed.
 
-## Refusal Handling
+## Refusal handling
 
 When a tag budget is spent, the gateway replies with `budget_exceeded` (HTTP 422). `devops-cli` maps `budget_exceeded` to `AIKeySpendLimitError` (`FailureClass.SPEND_LIMIT`) with a wait: the active row or runner Job stops its own work without blocking the item, and later rounds resume after the budget resets at the end of its `1d` period.

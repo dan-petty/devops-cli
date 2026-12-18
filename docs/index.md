@@ -1,8 +1,8 @@
-# devops-cli Documentation
+# devops-cli documentation
 
 `devops-cli` is a Python command-line tool that automates workstation, GitHub, Kubernetes and code-review work for the repositories it manages.
 
-## Primary Guides
+## Primary guides
 
 - [CLI Reference](CLI_REFERENCE.md) — The index of the `devops` command groups and the command matrix, with a link to the page of each group.
 - [Configuration Reference](CONFIGURATION.md) — Configuration file hierarchy, settings, and validation rules.
@@ -19,7 +19,7 @@
 - [AI and RAG Cheatsheet](cheatsheets/ai_and_rag.md) — Managed repository ingestion and semantic search reference.
 - [Dashboard Tabs Audit](DASHBOARD_TABS_AUDIT.md) — Audit of five dashboard tabs against open terminal tools.
 
-## Architecture and Repository Governance
+## Architecture and repository governance
 
 The repository governance policies are root documents of the repository, and the site shows them in the Project tab:
 
@@ -29,11 +29,11 @@ The repository governance policies are root documents of the repository, and the
 - [Contributor Guidelines](../CONTRIBUTING.md)
 - [Source Repository](https://github.com/dan-petty/devops-cli)
 
-## Generated Reference Pages
+## Generated reference pages
 
 <!-- GENERATED_INDEX_START -->
 
-### Reference Pages
+### Reference pages
 
 - [`CLI_REFERENCE.md`](CLI_REFERENCE.md)
 - [`CONFIGURATION.md`](CONFIGURATION.md)
@@ -43,7 +43,7 @@ The repository governance policies are root documents of the repository, and the
 - [`MCP_TOOLS.md`](MCP_TOOLS.md)
 - [`TELEMETRY.md`](TELEMETRY.md)
 
-### Command Pages
+### Command pages
 
 All command group pages live in [`docs/commands/`](commands/):
 

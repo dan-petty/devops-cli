@@ -1,9 +1,45 @@
 [global]
-enable = ["MD038", "MD051", "MD057"]
+enable = [
+  "MD003",
+  "MD038",
+  "MD045",
+  "MD051",
+  "MD055",
+  "MD056",
+  "MD057",
+  "MD058",
+  "MD060",
+  "MD063",
+]
 exclude = [
   "docs/adr/[0-9][0-9][0-9][0-9]-*.md",
   "openspec/changes/**",
   "docs/agent/archive/**",
   "tests/fixtures/**",
   "node_modules/**",
+  "CHANGELOG.md",
 ]
+
+# One heading style: `#` marks (docs/DESIGN.md, row "README, docs, issues and pull requests").
+[MD003]
+style = "atx"
+
+# One table style: compact rows with `| :--- |` and `| ---: |` delimiter rows (T5, T8, T9).
+[MD060]
+enabled = true
+style = "compact"
+
+# Headings in sentence case. `ignore-words` holds the proper nouns and the project terms.
+[MD063]
+enabled = true
+style = "sentence-case"
+ignore-words = ["W3C", "DevOps", "devops-cli", "CLI", "LLM", "MCP", "SSH", "GitHub", "FastMCP", "Kubernetes", "Kubeconfig", "Python", "Pydantic", "Valkey", "Docker", "Jev", "Service", "Argo", "CD", "Google", "GKE", "Amazon", "EKS", "Azure", "AKS", "DevContainer", "Grafana", "Prometheus", "Loki", "Tempo", "Qdrant", "OpenSpec", "Renovate", "SeaweedFS", "Traefik", "Mattermost", "Gitea", "OpenTofu", "Ollama", "Claude", "Gemini", "Copilot", "Open", "WebUI", "Minikube", "Helm", "Pyroscope", "Longhorn", "OpenRouter", "Anthropic", "OpenAI", "Roadmap", "CronJob", "Workflow", "Workflows", "Job", "Jobs", "Item", "Items", "Brain", "Release", "Please", "Typer", "Pytest", "Ruff", "Mypy", "YAML", "JSON", "API", "ADR", "ADRs", "SDLC", "PR", "CI", "AI", "RAG", "STE", "OTLP", "SLO", "SLI"]
+
+# OpenSpec sets the form of its `Requirement:` and `Scenario:` headings, and `openspec validate`
+# checks them. The knowledge base keeps the names of the tools that it describes.
+[per-file-ignores]
+"openspec/specs/**" = ["MD063"]
+"src/devops_cli/ai/knowledge_base/**" = ["MD063"]
+"CLAUDE.md" = ["MD063"]
+"GEMINI.md" = ["MD063"]
+".github/copilot-instructions.md" = ["MD063"]

@@ -2,7 +2,7 @@
 
 The principles devops-cli is built on and the themes it is heading toward. This file is written by hand and carries no release numbers. The plans live in GitHub issues and milestones ([ADR 0042](adr/0042-issues-labels-and-body-records-hold-roadmap-state.md)). What merged to `main` ships when a person merges the release pull request ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)). A theme becomes work when someone opens an issue for it.
 
-## Core Vision & Design Principles
+## Core vision & design principles
 
 1. **Workstation-Native DevContainer First**: Native to local Dev Container workstation environments with Python 3.15+ runtime, `uv` virtual environments, and reproducible toolchains.
 2. **Zero-Plaintext Secret Isolation**: Mandatory OS Keyring integration (`keyring`) for tokens and credentials (`github`, `grafana`, `argocd`, `ai`), eliminating plaintext storage across files, logs, and artifacts.
@@ -30,16 +30,16 @@ The principles devops-cli is built on and the themes it is heading toward. This 
 - **Cloud-Native Mesh, Distributed Inference & Multi-Cluster Federation**
 - **Cloud Web Agent, Copilot Extension & Autonomous CI Self-Healing**
 
-## Major Visionary Themes
+## Major visionary themes
 
-### Enterprise Fleet Intelligence, Autonomous Distributed Swarms & Air-Gapped Sovereign Ops
+### Enterprise fleet intelligence, autonomous distributed swarms & Air-Gapped sovereign ops
 - **Multi-Agent Swarm Consensus Protocols**: Decentralized Byzantine-fault-tolerant and Raft-style consensus algorithms enabling heterogeneous subagent swarms to independently validate architecture proposals, patch candidates, and security policies without single-agent bias.
 - **Air-Gapped & Sovereign Enclave Operations**: Turnkey execution mode operating in strictly disconnected, classified, or air-gapped network enclaves. Enforces zero egress policies, local cryptographic hardware token signing (PKCS#11, YubiKey), and local air-gapped vector/model indexing.
 - **Enterprise Policy as Code & Semantic Commit Gates**: Integration with Open Policy Agent (OPA), Gatekeeper, and Kyverno for continuous semantic policy enforcement on every commit, PR, and Kubernetes manifest.
 - **Heterogeneous GPU & Accelerator Fleet Orchestration**: Dynamic workload dispatch and migration across heterogeneous hardware pools (NVIDIA CUDA, Apple Silicon Metal, AMD ROCm, Intel Gaudi), auto-tuning quantization ($4\text{-bit}$, $8\text{-bit}$, $16\text{-bit}$) and batch sizes per device architecture.
 - **Differential Privacy Federated Knowledge Mesh**: Secure, privacy-preserving cross-organization knowledge federation allowing multi-repo teams to share learned architectural patterns, defect remediations, and performance profiles without leaking intellectual property or proprietary source code.
 
-### Self-Evolving Autonomous Systems Engineering, Neurosymbolic Synthesis & Continuous Formal Verification
+### Self-Evolving autonomous systems engineering, neurosymbolic synthesis & continuous formal verification
 - **Neurosymbolic Program Synthesis & SMT Proof Verification**: Unifies large language model generative heuristics with rigorous Satisfiability Modulo Theories (SMT) solvers (Z3, CVC5) to mathematically prove the correctness, termination, and memory safety of generated critical-path algorithms.
 - **Continuous Evolutionary Codebase Mutator & Self-Optimization**: Autonomous background engine continuously applying genetic programming, AST mutations, and empirical benchmarks to discover optimal data structures, zero-allocation memory layouts, and algorithmic micro-optimizations.
 - **Full-Lifecycle Autonomous Product Engineering**: End-to-end autonomous discovery, specification, implementation, formal verification, canary deployment, and operational monitoring of complex software capabilities from high-level natural language intent to production stability.
