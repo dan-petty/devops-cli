@@ -42,7 +42,7 @@ A dry run sends no gauge.
 
 ## How to filter and count the lines
 
-The option `--kind <class>` keeps the lines of one class, for example `--kind split`. The counts at the top stay complete. An unknown class is a usage error that names the classes.
+The option `--kind <class>` keeps the lines of one class, for example `--kind split`. The class `stalled` is the exception: it holds the items that the alert `RoadmapServiceItemStuck` counts, and only `--kind stalled` reads it, because it needs the label events of each open item and the Jobs of the cluster. Each line has the number, the phase, the age and the filter that selects the item, and it names `devops roadmap explain <number>`. It uses the check of the metric `devops_cli_roadmap_stalled_items`, so the list and the count agree (#10590). The gauge `devops_cli_roadmap_inbox_items` does not count it. The counts at the top stay complete. An unknown class is a usage error that names the classes.
 
 ## Settings
 

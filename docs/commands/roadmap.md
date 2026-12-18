@@ -295,7 +295,7 @@ devops roadmap inbox [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--kind` | `choice (plan|implement|release|blocked|refine|split|alternatives|failed|stage_retry|duplicate_flag|draft|claim|labels|queue|stale_change|digest|agent|person|owner)` | - | List only the lines of one class, such as refine, split, alternatives, failed, draft, digest or owner. The counts of every class stay complete. |
+| `--kind` | `choice (plan|implement|release|blocked|refine|split|alternatives|failed|stage_retry|duplicate_flag|draft|claim|stalled|labels|queue|stale_change|digest|agent|person|owner)` | - | List only the lines of one class, such as refine, split, alternatives, failed, draft, digest or owner. The counts of every class stay complete. The class stalled lists the items that the alert RoadmapServiceItemStuck counts, and only --kind stalled reads it: the run reads the label events of each open item and the Jobs of the cluster. |
 | `--dry-run` | `boolean` | - | Make no request: print the reads that a run makes, in order, with placeholders. |
 
 ---

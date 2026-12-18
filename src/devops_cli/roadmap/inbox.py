@@ -61,6 +61,7 @@ from devops_cli.config.constants import (
 from devops_cli.exceptions.git import GitHubFileNotFoundError, GitHubNotAnIssueError
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.labels import diff_labels
+from devops_cli.github.metrics import StalledItem
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.lang import MESSAGES
 from devops_cli.output import format_duration
@@ -501,6 +502,31 @@ def _claim_lines(
     return lines
 
 
+def stalled_lines(stalled: Iterable[StalledItem], repo: str) -> list[InboxLine]:
+    """One line for each stalled item that the metric counts: its phase, its age and the filter
+    that selects it, which is why it is not parked (#10590)."""
+    texts = MESSAGES.roadmap
+    reasons = {
+        ("stage",): texts.inbox_subjects["stalled_stage"],
+        ("implement",): texts.inbox_subjects["stalled_implement"],
+        ("stage", "implement"): texts.inbox_subjects["stalled_both"],
+        (): texts.inbox_subjects["stalled_no_filter"],
+    }
+    return [
+        InboxLine(
+            InboxKind.STALLED,
+            entry.item.number,
+            timedelta(seconds=entry.age_seconds),
+            texts.inbox_subjects["stalled"].format(
+                title=entry.item.title, phase=entry.phase, reason=reasons[entry.selected_by]
+            ),
+            texts.inbox_clears["stalled"].format(number=entry.item.number, repo=repo),
+            item=entry.item.number,
+        )
+        for entry in stalled
+    ]
+
+
 def _label_names(names: Sequence[str]) -> str:
     shown = ", ".join(names[:CONST_ROADMAP_INBOX_LABEL_NAMES])
     more = len(names) - CONST_ROADMAP_INBOX_LABEL_NAMES
@@ -824,4 +850,5 @@ __all__ = [
     "emit_inbox_counts",
     "read_inbox",
     "render_inbox",
+    "stalled_lines",
 ]
