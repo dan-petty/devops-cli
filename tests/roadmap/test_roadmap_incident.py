@@ -1229,6 +1229,7 @@ def _held_issue(
     assignable: bool = True,
     class_key: str = _SLO_CLASS,
     alertmanager: bool = True,
+    body_text: str = "",
 ) -> tuple[Any, list[dict[str, Any]]]:
     """One open incident issue #520 of `class_key` with the logins of `assignees`, which the issue
     search finds, as #9246 was when the commander setting went live. Its comments are the comments
@@ -1255,7 +1256,8 @@ def _held_issue(
     issue = {
         "number": _HELD,
         "state": "open",
-        "body": f"<!-- devops-incident-class -->\n<!-- devops-incident-class: {class_key} -->\n",
+        "body": f"<!-- devops-incident-class -->\n<!-- devops-incident-class: {class_key} -->\n"
+        f"{body_text}",
         "assignees": [{"login": login} for login in assignees],
     }
     _setup_github_base(web, search_items=[issue])
@@ -1701,3 +1703,92 @@ def test_an_alertmanager_read_that_fails_raises_the_service_request_error(
     assert (error.error_code, error.exit_code) == ("SERVICE_REQUEST_ERROR", 1)
     assert (error.service, error.status_code, error.attempts) == ("Alertmanager", status_code, 1)
     assert hint in error.message
+
+
+_JOB_CLASS = "warning:KubeJobFailed:ns=devops"
+
+
+def _job_alert(job_name: str, *, minutes_ago: float = 30.0) -> dict[str, Any]:
+    """A `KubeJobFailed` warning alert of the Job `job_name` in namespace `devops`."""
+    return {
+        "fingerprint": f"fp-{job_name}",
+        "startsAt": (_now() - timedelta(minutes=minutes_ago)).isoformat(),
+        "endsAt": (_now() + timedelta(hours=1)).isoformat(),
+        "status": {"state": "active", "silencedBy": [], "inhibitedBy": []},
+        "labels": {
+            "alertname": "KubeJobFailed",
+            "severity": "warning",
+            "namespace": "devops",
+            "job_name": job_name,
+        },
+        "annotations": {"summary": "Job failed"},
+    }
+
+
+def _warning_ticket(web: WebFake, *named: str) -> tuple[Any, list[dict[str, Any]]]:
+    """An open warning ticket #520 of `_JOB_CLASS` whose body names the Jobs `named`."""
+    labels = "".join(f"Labels: {{'job_name': '{name}'}}\n" for name in named)
+    return _held_issue(web, assignees=["octocat"], class_key=_JOB_CLASS, body_text=labels)
+
+
+def test_the_job_name_label_is_allowlisted() -> None:
+    """A `KubeJobFailed` alert names its Job object (#10359)."""
+    from devops_cli.roadmap.incident import allowlisted_alert_labels
+
+    labels = {"alertname": "KubeJobFailed", "job_name": "backup-496fd-0", "pod": "p"}
+
+    assert allowlisted_alert_labels(labels) == {
+        "alertname": "KubeJobFailed",
+        "job_name": "backup-496fd-0",
+    }
+
+
+def test_a_new_warning_object_gets_one_comment_on_the_open_ticket(web: WebFake) -> None:
+    """The ticket names Job A. Alerts for A and B are active, so the job writes one comment,
+    for B, and a second run writes none (#10359)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg, alerts = _warning_ticket(web, "job-a")
+    alerts.extend([_job_alert("job-a"), _job_alert("job-b")])
+
+    first = run_incident_job(_REPO, config=cfg, now=_now())
+    second = run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=10))
+
+    texts = [comment["body"] for comment in _posted_comments(web)]
+    assert (first.commented, second.commented, len(texts), "job-b" in texts[0]) == (
+        [_HELD],
+        [],
+        1,
+        True,
+    )
+
+
+def test_a_new_episode_of_a_known_warning_object_gets_no_comment(web: WebFake) -> None:
+    """Job B has a comment. It fires again with a later `startsAt`, so the job writes nothing
+    more (#10359)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg, alerts = _warning_ticket(web, "job-a")
+    alerts.append(_job_alert("job-b", minutes_ago=90))
+    run_incident_job(_REPO, config=cfg, now=_now())
+    alerts[:] = [_job_alert("job-b", minutes_ago=40)]
+    run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=10))
+
+    assert len(_posted_comments(web)) == 1
+
+
+def test_two_new_warning_objects_in_one_run_get_two_comments(web: WebFake) -> None:
+    """The ticket names Job A. Jobs B and C are new, so the job writes one comment for each
+    (#10359)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg, alerts = _warning_ticket(web, "job-a")
+    alerts.extend([_job_alert("job-a"), _job_alert("job-b"), _job_alert("job-c")])
+
+    run_incident_job(_REPO, config=cfg, now=_now())
+
+    texts = [comment["body"] for comment in _posted_comments(web)]
+    assert sorted(("job-b" in text, "job-c" in text) for text in texts) == [
+        (False, True),
+        (True, False),
+    ]

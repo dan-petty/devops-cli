@@ -1,0 +1,22 @@
+## ADDED Requirements
+
+### Requirement: The job_name label is allowlisted
+The incident job SHALL include the `job_name` label in the allowlisted alert labels, so a `KubeJobFailed` alert names its Job.
+
+#### Scenario: A KubeJobFailed alert names its Job
+- **WHEN** a test calls `allowlisted_alert_labels` with the labels `alertname`, `job_name` and `pod`
+- **THEN** the result holds `alertname` and `job_name` and no `pod`.
+
+### Requirement: Comment for a new warning object
+The incident job SHALL write one event comment on an open warning ticket for each active object that the ticket body does not name.
+
+#### Scenario: A second object under one class key
+- **WHEN** a test runs `run_incident_job` with an open ticket that names Job A and active alerts for Jobs A and B, two times
+- **THEN** the first run writes one comment that names Job B, and the second run writes no comment.
+
+### Requirement: No comment for a new episode of a known object
+The incident job SHALL write no comment when an object that an earlier comment names starts a new episode.
+
+#### Scenario: Job B fires again
+- **WHEN** a test runs the job with an alert for Job B, then with an alert for Job B with a later `startsAt`
+- **THEN** the job writes one comment in total.
