@@ -25,7 +25,7 @@ def _upsert_requests(served: ServedQdrant) -> list[tuple[str, str]]:
     ]
 
 
-@pytest.mark.parametrize("status", [429, 502, 503, 504])
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
 def test_a_gateway_or_rate_limit_answer_gets_a_retry(clock: ClockFake, status: int) -> None:
     """The proxy in front of Qdrant answers one upsert with an HTML error page (#6757)."""
     with serving_qdrant() as served:
@@ -42,7 +42,7 @@ def test_a_gateway_or_rate_limit_answer_gets_a_retry(clock: ClockFake, status: i
     )
 
 
-@pytest.mark.parametrize("status", [400, 401, 403, 404, 408, 500])
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 408])
 def test_another_error_status_ends_the_operation_at_once(clock: ClockFake, status: int) -> None:
     """The status alone decides: the word "Timeout" in the reason phrase of a 408 gets no retry."""
     with serving_qdrant() as served:
@@ -106,3 +106,16 @@ def test_503_on_every_attempt_raises_qdrant_client_error(clock: ClockFake) -> No
             client.upsert_points(COLLECTION, [POINT])
 
     assert "RetryError" not in str(exc_info.value)
+
+
+def test_a_500_on_every_attempt_raises_after_the_limit(clock: ClockFake) -> None:
+    """A Qdrant 500 on each attempt ends with the error after `DEFAULT_MAX_RETRIES` attempts (#10580)."""
+    with serving_qdrant() as served:
+        client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
+        client.ensure_collection(COLLECTION, 2)
+        served.error_statuses = [500] * 5
+
+        with pytest.raises(QdrantClientError, match="Unexpected Response: 500 "):
+            client.upsert_points(COLLECTION, [POINT])
+
+    assert len(_upsert_requests(served)) == 3

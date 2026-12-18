@@ -110,11 +110,13 @@ def _is_not_found(exc: BaseException) -> bool:
     return isinstance(exc, UnexpectedResponse) and exc.status_code == HTTPStatus.NOT_FOUND
 
 
-# A server that limits the rate, or a proxy in front of Qdrant whose backend does not answer. A
-# retry can succeed. Each other error status, such as 400, 401, 403, 404, 408 or 500, is permanent.
+# A server that limits the rate, a proxy in front of Qdrant whose backend does not answer, or an
+# internal error such as a shard that timed out (500, #10580). A retry can succeed. Each other
+# error status, such as 400, 401, 403, 404 or 408, is permanent.
 _RETRY_STATUSES: Final[frozenset[HTTPStatus]] = frozenset(
     {
         HTTPStatus.TOO_MANY_REQUESTS,
+        HTTPStatus.INTERNAL_SERVER_ERROR,
         HTTPStatus.BAD_GATEWAY,
         HTTPStatus.SERVICE_UNAVAILABLE,
         HTTPStatus.GATEWAY_TIMEOUT,
