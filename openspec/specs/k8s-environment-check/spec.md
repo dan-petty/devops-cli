@@ -45,7 +45,7 @@ When `monitoring/dashboards/llm-stack.json` or `monitoring/dashboards/devops-roa
 
 #### Scenario: A case that is not the query of its panel
 
-- **WHEN** the case of the panel `GPU SM Activity and Occupancy` refId `A` in the tree gives an `expr` that is not the `expr` of that target
+- **WHEN** the case of the panel `GPU SM activity and occupancy` refId `A` in the tree gives an `expr` that is not the `expr` of that target
 - **THEN** `devops k8s check --k8s-dir <tree>` exits 1, prints the dashboard, the panel title and the refId, and runs no promtool
 
 ### Requirement: Secret references have rows
