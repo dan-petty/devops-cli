@@ -53,6 +53,8 @@ _TEMPLATE_PULL_BODY: Final[str] = (
     "the template with `copier update`."
 )
 _FILE_MODE: Final[str] = "100644"
+# Why rows 9 to 11 take nothing from the template for a repository of `github.leaf_repositories`.
+LEAF_REASON: Final[str] = "the repository is in github.leaf_repositories"
 # Why row 11 does not merge a template pull request that the default branch needs no file of.
 _ADDS_NOTHING_REASON: Final[str] = (
     "the template pull request adds no file to the default branch, so the run does not merge it; "
@@ -145,10 +147,13 @@ def unreported_checks(
     ref: str | None,
     files: Mapping[str, str],
     checks: Iterable[str],
+    *,
+    leaf: bool = False,
 ) -> dict[str, str]:
     """Each check of `checks` that the repository cannot report, with the reason: each workflow of
-    the rendered `files` that reports it is one that a commit removed from `ref`, the default
-    branch, so row 9 does not write it either (#9161, #10416)."""
+    the rendered `files` that reports it is one that row 9 does not write. That is a workflow that
+    a commit removed from `ref`, the default branch (#9161, #10416), and each workflow of a `leaf`
+    repository, which takes no template file (#10498)."""
     reasons: dict[str, str] = {}
     if ref is None:
         return reasons
@@ -158,6 +163,9 @@ def unreported_checks(
             for path, text in files.items()
             if path.startswith(CONST_GITHUB_WORKFLOWS_DIR) and _reports(text, check)
         ]
+        if leaf and workflows:
+            reasons[check] = LEAF_REASON
+            continue
         missing = [path for path in workflows if not session.client.path_exists_at(repo, path, ref)]
         if not missing or len(missing) < len(workflows):
             continue
@@ -667,4 +675,11 @@ def ready_row(
     )
 
 
-__all__ = ["TEMPLATE_PULL_TITLE", "open_pull", "ready_row", "removed_paths", "template_row"]
+__all__ = [
+    "LEAF_REASON",
+    "TEMPLATE_PULL_TITLE",
+    "open_pull",
+    "ready_row",
+    "removed_paths",
+    "template_row",
+]

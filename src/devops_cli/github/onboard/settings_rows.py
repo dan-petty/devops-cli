@@ -1095,12 +1095,18 @@ def _available_rulesets(
 
 
 def ruleset_row(
-    session: GitHubSession, writer: RouteWriter, ctx: RowContext, baseline: Baseline
+    session: GitHubSession,
+    writer: RouteWriter,
+    ctx: RowContext,
+    baseline: Baseline,
+    *,
+    leaf: bool,
 ) -> Row:
     """Row 10: each ruleset of the baseline, with the required checks of D3 and of the
     `github/repository.yaml` that the repository holds on its default branch (#7423). The baseline
     adds no check of a workflow that a commit removed from that branch, and a warning line names
-    each such check, also one that another source still requires (#10416). The write body keeps each live rule,
+    each such check, also one that another source still requires (#10416). For a `leaf` repository,
+    the baseline adds no check of any rendered workflow (#10498). The write body keeps each live rule,
     each live required check and each live value that is stricter than the baseline value, and it
     names each kept setting in a warning line (#7326). A live required check that only a skipped
     check run gave, or that is the leg of a job that ended `success`, leaves the set, and the
@@ -1127,6 +1133,7 @@ def ruleset_row(
             ctx.default_branch,
             baseline.files,
             [str(entry.get("context")) for entry in _check_entries(ruleset)],
+            leaf=leaf,
         )
         wanted = _without_checks(ruleset, tuple(unreported)) or ruleset
         kept_live, dropped = _kept_live_ruleset(

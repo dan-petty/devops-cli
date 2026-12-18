@@ -94,6 +94,7 @@ def test_github_token_is_not_a_config_option() -> None:
     ) == (
         [
             "github.default_org",
+            "github.leaf_repositories",
             "github.release_app_client_id",
             "github.release_app_private_key",
             "github.template_repository",
@@ -105,6 +106,7 @@ def test_github_token_is_not_a_config_option() -> None:
             ("DEVOPS_CLI_ARGOCD_GITHUB_APP_PRIVATE_KEY", True),
             ("DEVOPS_CLI_GITEA_GITHUB_BRANCHES", False),
             ("DEVOPS_CLI_GITHUB_DEFAULT_ORG", False),
+            ("DEVOPS_CLI_GITHUB_LEAF_REPOSITORIES", False),
             ("DEVOPS_CLI_GITHUB_RELEASE_APP_CLIENT_ID", False),
             ("DEVOPS_CLI_GITHUB_RELEASE_APP_PRIVATE_KEY", True),
             ("DEVOPS_CLI_GITHUB_TEMPLATE_REPOSITORY", False),

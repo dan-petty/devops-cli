@@ -744,7 +744,7 @@ When the `copier` render fails, the baseline reason SHALL hold each output line 
 - **THEN** the baseline error message holds the last line, and `uv run pytest tests/github/onboard/test_onboard_baseline.py -q` passes
 
 ### Requirement: Row 10 leaves out a baseline check of a removed workflow
-Row 10 SHALL NOT add a required check of the baseline ruleset when a commit removed from the default branch each rendered workflow that reports it. Each requirement that adds a baseline check has this exception. A check that another source requires SHALL stay required. One warning line SHALL name each such check, the commit and the file: `leaves out` for a check that the row does not require, else `requires`. A check that a check run reported SHALL get no line.
+Row 10 SHALL NOT add a required check of the baseline ruleset when a commit removed from the default branch each rendered workflow that reports it, or, for a repository of `github.leaf_repositories`, when a rendered workflow reports it. Each requirement that adds a baseline check has this exception. Another source SHALL keep a check required. One warning line SHALL name each such check and its cause: `leaves out` for a check not required, else `requires`. A reported check SHALL get no line.
 
 #### Scenario: A removed title workflow
 - **WHEN** a commit removed `.github/workflows/pr-title.yml`, whose job `PR title` calls a reusable workflow, the baseline requires `PR title / Semantic PR title` and `K8s`, no other source requires a check, and `--confirm` runs
@@ -773,6 +773,10 @@ Row 10 SHALL NOT add a required check of the baseline ruleset when a commit remo
 #### Scenario: A dry run of the ruleset row
 - **WHEN** `--dry-run --only 10` runs
 - **THEN** the reads list the contents of each rendered workflow that reports a baseline check, and the commit history of each missing one
+
+#### Scenario: A leaf repository
+- **WHEN** `github.leaf_repositories` holds the repository, the baseline requires `K8s`, `Lint` and `PR title / Semantic PR title`, rendered workflows report only the last two, and `--confirm` runs
+- **THEN** the ruleset requires `K8s` of the three, and one warning line for each of the other two names `github.leaf_repositories`
 
 ### Requirement: Row 9 writes no required check of a removed workflow
 When row 9 adds `github/repository.yaml`, the file SHALL hold no required check whose each rendered
@@ -803,3 +807,22 @@ Row 9 of `devops repos onboard` SHALL compare the rendered template files with o
 #### Scenario: A cut tree
 - **WHEN** GitHub cuts the tree and it does not name a template file that the repository holds
 - **THEN** row 9 reads that path and does not name it as missing
+
+### Requirement: A leaf repository takes no template file
+`github.leaf_repositories` SHALL hold `owner/name` entries, and SHALL be empty by default. For a repository that the list names, under the name of the run or the name that GitHub gives, rows 9 and 11 SHALL be `skipped` with a reason that names the setting. They SHALL send no write. The command SHALL refuse an entry that is not `owner/name`.
+
+#### Scenario: A confirm over a leaf repository
+- **WHEN** the list names a repository that lacks each template file, also in another case, and `--confirm --only 9,11` runs
+- **THEN** rows 9 and 11 are `skipped`, their reason names `github.leaf_repositories`, and the run sends no write and starts no merge
+
+#### Scenario: A repository that the list does not name
+- **WHEN** the list names another repository and `--plan --only 9` runs
+- **THEN** row 9 is `pending`
+
+#### Scenario: A round of the Service
+- **WHEN** the list names a repository of `service.repos` and the round of the Service runs
+- **THEN** the round creates the missing labels, writes no branch and opens no pull request, and its onboarding issue does not name the template pull request
+
+#### Scenario: An entry with no owner
+- **WHEN** the setting holds `devtools`
+- **THEN** the settings refuse it and name `github.leaf_repositories`
