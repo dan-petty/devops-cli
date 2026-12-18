@@ -1518,6 +1518,25 @@ def test_a_spec_with_a_mean_latency_reads_the_sum_and_the_count_of_the_histogram
     assert lint_dashboard(load_dashboard(dashboard)).errors == []
 
 
+@pytest.mark.parametrize(
+    ("mean", "title"),
+    [
+        (False, "Latency: p50, p95 and p99 of requests"),
+        (True, "Latency: mean of requests"),
+    ],
+)
+def test_a_latency_that_holds_failed_requests_does_not_say_successful(
+    mean: bool, title: str
+) -> None:
+    """A `latency` selector can hold failed requests, so the fixed title was false (#10500)."""
+    dashboard = service_dashboard(_spec(latency_holds_failed=True, latency_mean=mean))
+    panel = _by_title(dashboard, title)
+
+    assert "successful" not in panel["title"] + panel["description"]
+    assert "did not fail" not in panel["description"]
+    assert "failed requests included" in panel["description"]
+
+
 def test_a_mean_latency_of_a_metric_that_is_no_histogram_is_refused() -> None:
     """The template finds the sum and the count by the `_bucket` name of the histogram (#10457)."""
     with pytest.raises(ValidationError, match="_bucket"):
