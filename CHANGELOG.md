@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.376.0](https://github.com/dan-petty/devops-cli/compare/v0.375.19...v0.376.0) (2026-12-18)
+
+
+### Features
+
+* **roadmap:** comment on a warning ticket for each new object ([#10591](https://github.com/dan-petty/devops-cli/issues/10591)) ([a84993c](https://github.com/dan-petty/devops-cli/commit/a84993c4104eafcf6052930fdc0acb59d8ba35a5))
+
+
+### Bug Fixes
+
+* count only unresolved App webhook deliveries ([#10576](https://github.com/dan-petty/devops-cli/issues/10576)) ([68fcb92](https://github.com/dan-petty/devops-cli/commit/68fcb92679cfaa1a137daedda0431fd9ba07a936))
+* **rag:** retry a Qdrant 500 in rag-ingest ([#10589](https://github.com/dan-petty/devops-cli/issues/10589)) ([11815b8](https://github.com/dan-petty/devops-cli/commit/11815b8d0abeec5e82036f2bf2fcda1fd6ffe948))
+* RoadmapResolveNoSuccess counts a first sample ([#10578](https://github.com/dan-petty/devops-cli/issues/10578)) ([24cce1f](https://github.com/dan-petty/devops-cli/commit/24cce1f2d7ffdd07df91ce46ef85f51abac0a549))
+
 ## [0.375.19](https://github.com/dan-petty/devops-cli/compare/v0.375.18...v0.375.19) (2026-12-18)
 
 
