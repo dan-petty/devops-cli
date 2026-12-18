@@ -9,7 +9,7 @@ configured checkout, as it did before.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
@@ -18,6 +18,9 @@ from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import print_error
 from devops_cli.roadmap.phases.names import StagePhase
+
+if TYPE_CHECKING:
+    from devops_cli.roadmap.job_result import InfraPlanResult
 
 
 @dry_run_class("request-plan")
@@ -56,14 +59,12 @@ def infra_plan_cmd(
 
     try:
         with job_lines_to_stderr():
-            code = _run_with_result_line(repo, pull, head, playbook, phase, work, dry)
+            _run_with_result_line(repo, pull, head, playbook, phase, work, dry)
     except DevOpsCLIError as exc:
         if phase is None:
             raise
         print_error(f"Could not plan the infra repo: {exc}", safe=True)
         raise typer.Exit(1) from exc
-    if code:
-        raise typer.Exit(code)
 
 
 def _run_with_result_line(
@@ -74,10 +75,11 @@ def _run_with_result_line(
     phase: StagePhase | None,
     work: Path | None,
     dry_run: bool,
-) -> int | None:
-    """`_run`, with the one result line of a publish (#10277): `planned` when it exits 0, and
-    `failed` with a class when it exits non-zero or an error stops the run or a phase. A run that
-    posts no comment writes no line when it ends."""
+) -> None:
+    """`_run`, with the one result line of a publish (#10277): `planned` for a plan that passed,
+    and `failed` with `class=infra_plan` for a plan that failed. An error that stops the run or a
+    phase writes `failed` with its class, or `infra_plan_publish` when it has none. A run that
+    posts no comment writes no line when it ends. A posted plan exits 0 (#10489)."""
     from devops_cli.roadmap.failure import FailureClass, failure_class_of
     from devops_cli.roadmap.job_result import InfraPlanResult, RoadmapJob, log_job_result
 
@@ -92,16 +94,17 @@ def _run_with_result_line(
         )
 
     try:
-        code = _run(repo, pull, head, playbook, phase, work, dry_run)
+        result = _run(repo, pull, head, playbook, phase, work, dry_run)
     except Exception as exc:
         typed = failure_class_of(exc) if isinstance(exc, DevOpsCLIError) else None
         write(InfraPlanResult.FAILED, typed or FailureClass.INFRA_PLAN_PUBLISH)
         raise
-    if code == 0:
-        write(InfraPlanResult.PLANNED, None)
-    elif code is not None:
-        write(InfraPlanResult.FAILED, FailureClass.INFRA_PLAN_PUBLISH)
-    return code
+    if result is None:
+        return
+    if result is InfraPlanResult.FAILED:
+        write(result, FailureClass.INFRA_PLAN)
+        return
+    write(result, None)
 
 
 def _run(
@@ -112,9 +115,9 @@ def _run(
     phase: StagePhase | None,
     work: Path | None,
     dry_run: bool,
-) -> int | None:
-    """The run, or the phase of it that `--phase` names on the run folder `work`: the exit code of
-    a run that posts the comment, and None for one that posts none."""
+) -> InfraPlanResult | None:
+    """The run, or the phase of it that `--phase` names on the run folder `work`: the result of a
+    run that posts the comment, and None for one that posts none."""
     from devops_cli.roadmap.phases.files import RunFolders
     from devops_cli.roadmap.steps import infra_plan
     from devops_cli.roadmap.steps.infra_phase_dry_run import phase_access_allows

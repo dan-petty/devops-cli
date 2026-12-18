@@ -12,11 +12,14 @@ from __future__ import annotations
 import json
 import shutil
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from devops_cli.models.infra import InfraPlan, PlanStatus, ReadCommit
+from devops_cli.roadmap.steps import infra_plan
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.infra import (
@@ -378,11 +381,39 @@ def test_each_publish_writes_one_result_line_and_no_other_phase_writes_one(
     ) == ([], [], _line("planned", "true", "none"))
 
 
-def test_a_publish_of_a_failed_plan_names_its_class(
+def _failed_plan() -> tuple[InfraPlan, ReadCommit]:
+    """A plan with the status `failed` and the commit that its plan read."""
+    plan = InfraPlan(
+        repo=REPO,
+        ref="origin/main",
+        commit=ORIGIN_COMMIT,
+        playbook="site.yaml",
+        limit=None,
+        host_pattern="all",
+        tags=None,
+        inventory_hash="abcdef123456",
+        status=PlanStatus.FAILED,
+        error="node-1.example.com failed",
+        hosts=(),
+        id="plan123",
+        created=datetime.now(UTC),
+        runner_ident="ident123",
+        folder="/var/run/devops-cli/plan",
+    )
+    read = ReadCommit(
+        ref="origin/main",
+        commit=ORIGIN_COMMIT,
+        checkout_branch=None,
+        checkout_commit=ORIGIN_COMMIT,
+    )
+    return plan, read
+
+
+def test_a_publish_of_a_failed_plan_exits_0_and_names_the_plan_class(
     lab: Lab, github_api: GitHubApiFake, tmp_path: Path
 ) -> None:
-    """A plan with the status `failed` exits 1 after the comment, and the result line names the
-    class, so the log of the publish container is never empty (#10277)."""
+    """A plan with the status `failed` exits 0 after it posts the comment, and the result line
+    keeps the plan outcome with the class `infra_plan` (#10489)."""
     _comment_routes(github_api)
     work = str(tmp_path / "run")
     lab(*_STEP, "--phase", "prepare", "--work", work)
@@ -395,9 +426,59 @@ def test_a_publish_of_a_failed_plan_names_its_class(
     result = lab(*_STEP, "--phase", "publish", "--work", work)
 
     [line] = stderr_result_fields(result.stderr)
-    assert result.exit_code == 1, result.output
-    assert {name: line[name] for name in _line("failed", "false", "infra_plan_publish")} == _line(
-        "failed", "false", "infra_plan_publish"
+    assert result.exit_code == 0, result.output
+    assert len(_posted(github_api)) == 1
+    assert {name: line[name] for name in _line("failed", "false", "infra_plan")} == _line(
+        "failed", "false", "infra_plan"
+    )
+
+
+def test_the_one_run_form_of_a_failed_plan_exits_0_and_names_the_plan_class(
+    lab: Lab, github_api: GitHubApiFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one-run form posts the same comment, so it exits 0 for a plan with status `failed`
+    and writes `class=infra_plan` (#10489)."""
+    _comment_routes(github_api)
+    plan, read = _failed_plan()
+    monkeypatch.setattr(infra_plan, "run_plan", lambda *_, **__: (plan, read))
+
+    result = lab(*_STEP)
+
+    [line] = stderr_result_fields(result.stderr)
+    assert result.exit_code == 0, result.output
+    assert len(_posted(github_api)) == 1
+    assert {name: line[name] for name in _line("failed", "false", "infra_plan")} == _line(
+        "failed", "false", "infra_plan"
+    )
+
+
+def test_a_publish_that_cannot_post_with_no_typed_error_names_infra_plan_publish(
+    lab: Lab,
+    github_api: GitHubApiFake,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A publish phase that cannot post the comment with no typed error exits non-zero and
+    writes `class=infra_plan_publish` (#10489)."""
+    _comment_routes(github_api)
+    work = str(tmp_path / "run")
+    lab(*_STEP, "--phase", "prepare", "--work", work)
+    lab(*_STEP, "--phase", "agent", "--work", work)
+
+    def fail(*_: Any, **__: Any) -> Any:
+        raise RuntimeError("cannot post the comment")
+
+    monkeypatch.setattr(infra_plan, "publish_infra_plan", fail)
+
+    result = lab(*_STEP, "--phase", "publish", "--work", work)
+
+    [line] = stderr_result_fields(result.stderr)
+    assert result.exit_code != 0, result.output
+    assert (line["result"], line["success"], line["class"], line["infra"]) == (
+        "failed",
+        "false",
+        "infra_plan_publish",
+        "false",
     )
 
 
