@@ -92,7 +92,7 @@ dependencies = [
 # files of a window. `uv sync --all-groups --all-extras` (the dev setup and CI), the devcontainer
 # image and the Service image install the extra.
 review = [
-    "lizard==1.26.1",
+    "lizard==1.26.2",
     "vl-convert-python==1.9.0.post1",
 ]
 # Report chart builders and static SVG rendering (#4758, #4720).
@@ -133,7 +133,7 @@ dev = [
     "coloraide==8.17.2",
     # Required by complexity_fact (#6380): declaring it in dev ensures plain `uv run` test
     # environments install lizard so review_window contract and review-facts suites stay reproducible.
-    "lizard==1.26.1",
+    "lizard==1.26.2",
     "pytest-testmon==2.4.2",
     # `cz check` in the job `Semantic PR title`, with `[tool.commitizen]`. The hooks of
     # .pre-commit-config.yaml run the same release.
