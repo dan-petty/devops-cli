@@ -159,10 +159,13 @@ class PodEnd:
 
 @dataclass(frozen=True)
 class JobPodSnapshot:
-    """Status snapshot of one pod belonging to a Job (#5524)."""
+    """Status snapshot of one pod belonging to a Job (#5524). `unschedulable_since` is the time
+    that the condition `PodScheduled` became False with the reason `Unschedulable`, and None for a
+    pod that the scheduler placed or has not judged (#10615)."""
 
     phase: str = ""
     end: PodEnd = field(default_factory=PodEnd)
+    unschedulable_since: datetime | None = None
 
 
 def _started(job: Mapping[str, Any]) -> datetime | None:
@@ -190,17 +193,40 @@ def _failed(job: Mapping[str, Any]) -> Mapping[str, Any]:
     return {}
 
 
+def _unschedulable_since(status: Any) -> datetime | None:
+    """The transition time of the condition `PodScheduled=False` with the reason `Unschedulable`
+    of a pod status, or None when the pod has no such condition."""
+    for condition in getattr(status, "conditions", None) or []:
+        if (
+            condition.type == "PodScheduled"
+            and condition.status == "False"
+            and condition.reason == "Unschedulable"
+        ):
+            moved: datetime | None = condition.last_transition_time
+            return moved
+    return None
+
+
 def _pod_snapshot(pod_obj: Any) -> JobPodSnapshot:
     """Extract phase and termination details from one Kubernetes pod object."""
     status = getattr(pod_obj, "status", None)
+    waiting = _unschedulable_since(status)
     phase = str(getattr(status, "phase", None) or "")
     reason = str(getattr(status, "reason", None) or "")
     message = str(getattr(status, "message", None) or "")
     ended = _ended_by(pod_obj)
     if ended is None:
-        return JobPodSnapshot(phase=phase, end=PodEnd(reason=reason, message=message))
+        return JobPodSnapshot(
+            phase=phase,
+            end=PodEnd(reason=reason, message=message),
+            unschedulable_since=waiting,
+        )
     _, code, ended_reason = ended
-    return JobPodSnapshot(phase=phase, end=PodEnd(code, ended_reason, reason, message))
+    return JobPodSnapshot(
+        phase=phase,
+        end=PodEnd(code, ended_reason, reason, message),
+        unschedulable_since=waiting,
+    )
 
 
 def _matches_job_pod(pod_obj: Any, name: str) -> bool:

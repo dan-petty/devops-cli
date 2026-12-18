@@ -3946,6 +3946,10 @@ class RoadmapMessages:
         "The Service moved the deadline of Job {job} from {previous} to {seconds} seconds: "
         "{reason}."
     )
+    implement_deadline_unschedulable: str = (
+        "The pod of Job {job} was unschedulable for {silence} seconds. The Service ended the Job "
+        "by its deadline of {seconds} seconds and freed its lane slot."
+    )
     implement_deadline_stalled: str = (
         "The log of Job {job} did not change for {silence} seconds. The Service ended the Job by "
         "its deadline of {seconds} seconds."
