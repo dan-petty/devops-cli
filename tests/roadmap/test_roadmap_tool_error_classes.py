@@ -36,12 +36,14 @@ from devops_cli.roadmap.refine.refine_investigation import InvestigationTools, i
 from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
 from devops_cli.roadmap.tool_metrics import (
     _ToolMetrics,
+    command_class,
     emit_tool_call,
     observe_tool_calls,
     start_run,
 )
 from devops_cli.server.json_logs import JsonLogFormatter
 from devops_cli.telemetry.instruments import (
+    ROADMAP_SHELL_CALLS_TOTAL,
     ROADMAP_TOOL_ANSWER_CHARS,
     ROADMAP_TOOL_CALLS_PER_RUN,
     ROADMAP_TOOL_CALLS_TOTAL,
@@ -356,13 +358,13 @@ def test_coder_run_under_a_limit_that_it_did_not_reach_sends_no_limit_hit(
 _NO_CONTEXT: Any = None  # the listener of the finished event reads no run context
 
 
-def _finished(call_id: str) -> CommandFinishedEvent:
+def _finished(call_id: str, exit_code: int = 2) -> CommandFinishedEvent:
     return CommandFinishedEvent(
         tool_call_id=call_id,
         pid=1,
         output_path="out",
         status_path="status",
-        exit_code=2,
+        exit_code=exit_code,
         truncated=False,
     )
 
@@ -743,3 +745,53 @@ def test_tool_error_classification_helpers_and_edge_cases(
     points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
     classes_seen = {attrs["error_class"] for attrs, val in points if val > 0}
     assert {"timeout", "refused", "invalid_args"}.issubset(classes_seen)
+
+
+def _shell_command_run(command: str) -> tuple[_ToolMetrics, Any]:
+    """Run one shell call of `command` through the hooks, with a finished event of exit code 1,
+    inside a span. Returns the metrics and the span."""
+    from opentelemetry.sdk.trace import TracerProvider
+
+    metrics = _ToolMetrics(row="implement", toolset="coder")
+    metrics.reset()
+    call = ToolCallPart("shell", {"command": command}, tool_call_id="c1")
+
+    async def handler(_args: Any) -> str:
+        await metrics.on_finished(_NO_CONTEXT, _finished("c1", exit_code=1))
+        return "out"
+
+    tracer = TracerProvider().get_tracer("test")
+    with tracer.start_as_current_span("execute_tool shell") as span:
+        asyncio.run(
+            metrics.on_execute(
+                _NO_CONTEXT,
+                call=call,
+                tool_def=None,  # type: ignore[arg-type]
+                args={"command": command},
+                handler=handler,
+            )
+        )
+    return metrics, span
+
+
+def test_shell_call_records_command_class_without_arguments(otlp: FakeCollector) -> None:
+    """`pytest -x tests/secret_path` is the class `pytest` with the exit class, and no label or
+    span attribute holds the argument text (#10594)."""
+    _metrics, span = _shell_command_run("pytest -x tests/secret_path")
+
+    points = [
+        (attrs, val) for attrs, val in otlp.points(ROADMAP_SHELL_CALLS_TOTAL.name) if val == 1
+    ]
+    assert [attrs["command_class"] for attrs, _ in points] == ["pytest"]
+    assert points[0][0]["error_class"] == "exit_nonzero"
+    assert "secret_path" not in repr(points) + repr(dict(span.attributes or {}))
+    assert (span.attributes or {})["shell.command_class"] == "pytest"
+
+
+def test_shell_command_class_is_other_outside_the_list() -> None:
+    """A word outside the fixed list, a path to a listed tool and a secret are bounded (#10594)."""
+    assert command_class("frobnicate --now") == "other"
+    assert command_class("/usr/bin/git status") == "git"
+    assert command_class("FOO=1 make test") == "make"
+    assert command_class("ghp_" + "a" * 36) == "other"
+    assert command_class("") == "other"

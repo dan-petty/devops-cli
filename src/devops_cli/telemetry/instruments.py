@@ -580,6 +580,15 @@ ROADMAP_TOOL_CALLS_TOTAL = Instrument(
     "model_error or cli_usage. Each planner run adds 0 for every tool of its toolset before its "
     "first model request.",
 )
+ROADMAP_SHELL_CALLS_TOTAL = Instrument(
+    "devops_cli_roadmap_shell_calls_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Finished shell calls of roadmap agents that run tools, by row, toolset, command_class and "
+    "error_class. The command_class is the first word of the command when it is in a fixed list "
+    "(pytest, git, make, uv and others), else other. No argument or output text is a label. The "
+    "error_class is none, exit_nonzero or timeout.",
+)
 ROADMAP_RESOLVE_ANSWERS_TOTAL = Instrument(
     "devops_cli_roadmap_resolve_answers_total",
     InstrumentKind.COUNTER,
@@ -1231,6 +1240,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_TOOL_CALLS_PER_RUN,
     ROADMAP_TOOL_LIMIT_HITS_TOTAL,
     ROADMAP_TOOL_CUTS_TOTAL,
+    ROADMAP_SHELL_CALLS_TOTAL,
     ROADMAP_ITEM_AGE,
     ROADMAP_OLDEST_ITEM,
     ROADMAP_ITEMS,
@@ -1514,6 +1524,7 @@ __all__ = [
     "ROADMAP_ROW_QUEUE_ITEMS",
     "ROADMAP_ROW_SECONDS",
     "ROADMAP_ROW_USEFUL_TOTAL",
+    "ROADMAP_SHELL_CALLS_TOTAL",
     "ROADMAP_STAGE_TOTAL",
     "ROADMAP_STALLED_ITEMS",
     "ROADMAP_STEP_SECONDS",
