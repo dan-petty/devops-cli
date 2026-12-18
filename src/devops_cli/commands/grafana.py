@@ -529,7 +529,9 @@ def dashboards_generate(
 
     Writes `<uid>.json` and `<uid>-rules.yaml` next to `spec_file` and lints every generated
     dashboard JSON file. With `--check`, exits 1 if any generated file is missing, out of date,
-    or fails lint without modifying files.
+    or fails lint without modifying files. With `--check`, an orphan generated file in the
+    folder of `spec_file` also exits 1. A dashboard JSON file is generated when its `tags`
+    include `generated`, and a rule file is generated when its name ends with `-rules.yaml`.
     """
     import tomllib
 

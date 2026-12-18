@@ -1205,7 +1205,10 @@ class GrafanaCommandHelp:
         "Path to a TOML service dashboard spec file (e.g. dashboard.toml or services.toml)."
     )
     generate_check: str = (
-        "Verify committed dashboards and rules match generated output without writing files."
+        "Verify committed dashboards and rules match generated output without writing files. "
+        "Also fails on a generated file in the spec folder that no table produces: a dashboard "
+        "JSON file is generated when its `tags` include `generated`, and a rule file when its "
+        "name ends with `-rules.yaml`."
     )
 
 

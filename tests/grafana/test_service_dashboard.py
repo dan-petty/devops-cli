@@ -28,9 +28,11 @@ from devops_cli.grafana.service_dashboard import (
     ServiceSpec,
     burn_rate_rules,
     burn_rate_rules_yaml,
+    check_dashboards,
     dashboard_text,
     main,
     service_dashboard,
+    write_dashboards,
 )
 from devops_cli.grafana.service_specs import SPEC_FILE_NAME, load_specs
 from devops_cli.k8s import cluster_job
@@ -1272,6 +1274,116 @@ def test_grafana_dashboards_generate_cli_writes_and_checks_drift(tmp_path: Path)
     (tmp_path / "shop-cart-rules.yaml").write_text("# drifted\n", encoding="utf-8")
     drifted_check = runner.invoke(app, ["dashboards", "generate", "--check", str(spec_file)])
     assert drifted_check.exit_code == 1
+
+
+def _two_table_spec() -> str:
+    """The text of a spec file with the `shop-cart` and `shop-orders` tables."""
+    return (
+        "[[service]]\n"
+        'uid = "shop-cart"\n'
+        'title = "Cart: SLO and golden signals"\n'
+        'description = "The SLO and golden signals of the cart."\n'
+        'namespace = "shop"\n'
+        'workload = "cart"\n'
+        "\n"
+        "[[service]]\n"
+        'uid = "shop-orders"\n'
+        'title = "Orders: SLO and golden signals"\n'
+        'description = "The SLO and golden signals of the orders."\n'
+        'namespace = "shop"\n'
+        'workload = "orders"\n'
+    )
+
+
+def _cart_table_spec() -> str:
+    """The text of a spec file with the `shop-cart` table only."""
+    return (
+        "[[service]]\n"
+        'uid = "shop-cart"\n'
+        'title = "Cart: SLO and golden signals"\n'
+        'description = "The SLO and golden signals of the cart."\n'
+        'namespace = "shop"\n'
+        'workload = "cart"\n'
+    )
+
+
+def test_check_dashboards_returns_orphan_generated_files_of_a_removed_table(
+    tmp_path: Path,
+) -> None:
+    """`check_dashboards` returns the 2 generated files of a removed table (#10530)."""
+    spec_file = tmp_path / "services.toml"
+    spec_file.write_text(_two_table_spec(), encoding="utf-8")
+    write_dashboards(spec_file)
+    spec_file.write_text(_cart_table_spec(), encoding="utf-8")
+
+    result = check_dashboards(spec_file)
+
+    assert result == [tmp_path / "shop-orders-rules.yaml", tmp_path / "shop-orders.json"]
+    assert not any("shop-cart" in path.name for path in result)
+
+
+def test_check_dashboards_ignores_hand_kept_dashboard_without_generated_tag(
+    tmp_path: Path,
+) -> None:
+    """A dashboard JSON file without the `generated` tag is not reported (#10530)."""
+    spec_file = tmp_path / "services.toml"
+    spec_file.write_text(_cart_table_spec(), encoding="utf-8")
+    write_dashboards(spec_file)
+    (tmp_path / "hand-kept.json").write_text(
+        json.dumps({"uid": "hand-kept", "title": "Hand kept", "tags": ["hand"]}),
+        encoding="utf-8",
+    )
+    (tmp_path / "upstream.json").write_text(
+        json.dumps({"uid": "upstream", "title": "Upstream", "tags": ["upstream"]}),
+        encoding="utf-8",
+    )
+    (tmp_path / "not-json.json").write_text("{not json", encoding="utf-8")
+
+    assert check_dashboards(spec_file) == []
+
+
+def test_grafana_dashboards_generate_check_reports_orphan_generated_files(
+    tmp_path: Path,
+) -> None:
+    """`--check` exits 1 and names each orphan generated file, and 0 when none exists (#10530)."""
+    from typer.testing import CliRunner
+
+    from devops_cli.commands.grafana import app
+
+    spec_file = tmp_path / "services.toml"
+    spec_file.write_text(_two_table_spec(), encoding="utf-8")
+    runner = CliRunner()
+    generated = runner.invoke(app, ["dashboards", "generate", str(spec_file)])
+    assert generated.exit_code == 0, generated.output
+
+    spec_file.write_text(_cart_table_spec(), encoding="utf-8")
+    (tmp_path / "hand-kept.json").write_text(
+        json.dumps({"uid": "hand-kept", "title": "Hand kept", "tags": ["hand"]}),
+        encoding="utf-8",
+    )
+    orphan_check = runner.invoke(app, ["dashboards", "generate", "--check", str(spec_file)])
+    assert orphan_check.exit_code == 1
+    assert str(tmp_path / "shop-orders.json") in orphan_check.output
+    assert str(tmp_path / "shop-orders-rules.yaml") in orphan_check.output
+    assert "hand-kept.json" not in orphan_check.output
+
+    (tmp_path / "shop-orders.json").unlink()
+    (tmp_path / "shop-orders-rules.yaml").unlink()
+    clean_check = runner.invoke(app, ["dashboards", "generate", "--check", str(spec_file)])
+    assert clean_check.exit_code == 0, clean_check.output
+
+
+def test_grafana_dashboards_generate_help_states_generated_file_rule() -> None:
+    """The help text of `dashboards generate` states the generated-file rule (#10530)."""
+    from typer.testing import CliRunner
+
+    from devops_cli.commands.grafana import app
+
+    result = CliRunner().invoke(app, ["dashboards", "generate", "--help"])
+    assert result.exit_code == 0
+    text = " ".join(result.output.split())
+    assert "A dashboard JSON file is generated when its `tags` include `generated`" in text
+    assert "a rule file is generated when its name ends with `-rules.yaml`" in text
 
 
 def test_burn_rate_alerts_validate_promql_and_support_custom_valid_events() -> None:

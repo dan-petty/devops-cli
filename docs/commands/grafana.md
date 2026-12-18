@@ -152,7 +152,9 @@ Generate SRE service dashboards and Prometheus SLO rules from a TOML spec file.
 
 Writes `<uid>.json` and `<uid>-rules.yaml` next to `spec_file` and lints every generated
 dashboard JSON file. With `--check`, exits 1 if any generated file is missing, out of date,
-or fails lint without modifying files.
+or fails lint without modifying files. With `--check`, an orphan generated file in the
+folder of `spec_file` also exits 1. A dashboard JSON file is generated when its `tags`
+include `generated`, and a rule file is generated when its name ends with `-rules.yaml`.
 
 ```bash
 devops grafana dashboards generate [OPTIONS] <spec_file>
@@ -168,7 +170,7 @@ devops grafana dashboards generate [OPTIONS] <spec_file>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--check` | `boolean` | - | Verify committed dashboards and rules match generated output without writing files. |
+| `--check` | `boolean` | - | Verify committed dashboards and rules match generated output without writing files. Also fails on a generated file in the spec folder that no table produces: a dashboard JSON file is generated when its `tags` include `generated`, and a rule file when its name ends with `-rules.yaml`. |
 
 ---
 
