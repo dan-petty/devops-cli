@@ -544,19 +544,15 @@ _DATED_ROW_2026_12_08: dict[str, Any] = {
 }
 
 
-def _reconcile_day(
-    cli: Callable[..., Any],
+def _serve_day(
     web: WebFake,
     dns: DnsFake,
     *,
     gateway: dict[str, str],
     rows: list[dict[str, Any]],
-    day: str = "2026-12-08",
-) -> tuple[int, dict[str, Any]]:
-    """Run `ai spend reconcile-openrouter` for `day` with `rows` and the gateway spend of each
-    model in `gateway`, and return the exit status and the JSON output."""
-    import json
-
+    day: str,
+) -> None:
+    """Serve the Prometheus answer and the Activity rows of `day`."""
     dns.add("prometheus.example.com", PUBLIC_ADDRESS)
     dns.add("openrouter.ai", PUBLIC_ADDRESS)
     web.serve(
@@ -567,8 +563,65 @@ def _reconcile_day(
         )
     )
     web.respond("GET", f"https://openrouter.ai/api/v1/activity?date={day}", 200, {"data": rows})
-    result = cli("ai", "spend", "reconcile-openrouter", "--day", day, "--format", "json", env=ENV)
+
+
+def _reconcile_env(decision_model: str) -> dict[str, str]:
+    """The environment of a reconcile run. A non-empty `decision_model` sets `ai.decision_model`
+    through its variable."""
+    env = dict(ENV)
+    if decision_model:
+        env["DEVOPS_CLI_AI_DECISION_MODEL"] = decision_model
+    return env
+
+
+def _reconcile_day(
+    cli: Callable[..., Any],
+    web: WebFake,
+    dns: DnsFake,
+    *,
+    gateway: dict[str, str],
+    rows: list[dict[str, Any]],
+    day: str = "2026-12-08",
+    decision_model: str = "",
+) -> tuple[int, dict[str, Any]]:
+    """Run `ai spend reconcile-openrouter` for `day` with `rows` and the gateway spend of each
+    model in `gateway`, and return the exit status and the JSON output."""
+    import json
+
+    _serve_day(web, dns, gateway=gateway, rows=rows, day=day)
+    result = cli(
+        "ai",
+        "spend",
+        "reconcile-openrouter",
+        "--day",
+        day,
+        "--format",
+        "json",
+        env=_reconcile_env(decision_model),
+    )
     return result.exit_code, json.loads(result.output)
+
+
+def _reconcile_day_text(
+    cli: Callable[..., Any],
+    web: WebFake,
+    dns: DnsFake,
+    *,
+    gateway: dict[str, str],
+    rows: list[dict[str, Any]],
+    day: str,
+    decision_model: str = "",
+) -> Any:
+    """Run `ai spend reconcile-openrouter` for `day` in the default text format."""
+    _serve_day(web, dns, gateway=gateway, rows=rows, day=day)
+    return cli(
+        "ai",
+        "spend",
+        "reconcile-openrouter",
+        "--day",
+        day,
+        env=_reconcile_env(decision_model),
+    )
 
 
 @pytest.mark.usefixtures("keyring_store")
@@ -985,3 +1038,326 @@ def test_the_day_of_2026_12_15_passes_when_the_gateway_records_the_bound_of_the_
         pytest.approx(5.2244, abs=0.0001),
         dated_gateway_within_band,
     )
+
+
+# The Activity row of 2026-12-16 that the Job `openrouter-reconcile-29957837` read (#10409). The
+# decision model goes through the pass-through route /v1/systemone of the gateway, which records no
+# spend, so the gateway series of the model is zero or absent.
+JEV = "typesafe/jev-1.14"
+JEV_115 = "typesafe/jev-1.15"
+_JEV_ROW_2026_12_16: dict[str, Any] = {
+    "date": "2026-12-16",
+    "model": JEV,
+    "provider_name": "TypeSafe",
+    "prompt_tokens": 395_030,
+    "cached_tokens": 0,
+    "completion_tokens": 10_344,
+    "usage": 0.0165,
+}
+
+
+def _model_lines(output: str) -> dict[str, str]:
+    """The text report line of each model, by model name."""
+    return {line.split(" (")[0].strip(): line for line in output.splitlines() if " (" in line}
+
+
+@pytest.mark.parametrize(
+    ("decision_model", "expected"),
+    [
+        ("typesafe/jev-1.14", {"typesafe/jev-1.14"}),
+        (" TypeSafe/Jev-1.14 ", {"typesafe/jev-1.14"}),
+        ("litellm:typesafe/jev-1.14", {"litellm:typesafe/jev-1.14", "typesafe/jev-1.14"}),
+        ("", set()),
+    ],
+    ids=["name", "name-in-other-case", "gateway-prefix", "empty"],
+)
+def test_the_names_of_the_decision_model_read_the_gateway_prefix(
+    decision_model: str, expected: set[str]
+) -> None:
+    """The configured name matches the row of the Activity report in lower case, and a gateway
+    prefix also matches the target, because the gateway sees the target as the model name
+    (#10409)."""
+    from devops_cli.ai.spend.openrouter_reconcile import decision_model_names
+
+    assert decision_model_names(decision_model) == frozenset(expected)
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.parametrize("gateway", [{JEV: "0"}, {}], ids=["zero-series", "no-series"])
+def test_the_decision_model_without_a_gateway_record_passes_the_day_of_2026_12_16(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake, gateway: dict[str, str]
+) -> None:
+    """The gateway records no spend for the decision model, so its gateway band check is skipped
+    and the day passes while the billed cost agrees with the configured price (#10409)."""
+    exit_code, payload = _reconcile_day(
+        cli,
+        web,
+        dns,
+        gateway=gateway,
+        rows=[_JEV_ROW_2026_12_16],
+        day="2026-12-16",
+        decision_model=JEV,
+    )
+
+    [entry] = payload["models"]
+    assert (
+        exit_code,
+        payload["within_tolerance"],
+        payload["models_within_band"],
+        entry["model"],
+        entry["usage_usd"],
+        entry["configured_usd"],
+        entry["gateway_usd"],
+        entry["gateway_within_band"],
+        entry["gateway_check_skipped"],
+    ) == (
+        0,
+        True,
+        True,
+        JEV,
+        pytest.approx(0.0165),
+        pytest.approx(0.016591, abs=1e-6),
+        pytest.approx(0.0),
+        True,
+        True,
+    )
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_text_report_names_the_skipped_gateway_check(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """The text row of the decision model marks the missing gateway record, and it holds no
+    gateway shortfall marker (#10409)."""
+    result = _reconcile_day_text(
+        cli,
+        web,
+        dns,
+        gateway={JEV: "0"},
+        rows=[_JEV_ROW_2026_12_16],
+        day="2026-12-16",
+        decision_model=JEV,
+    )
+
+    lines = _model_lines(result.output)
+    assert (
+        result.exit_code,
+        "[NO GATEWAY RECORD]" in lines[JEV],
+        "[GATEWAY OUT OF BAND]" in lines[JEV],
+    ) == (0, True, False)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_decision_model_billed_above_its_configured_price_fails(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """The skipped gateway check keeps the billed-versus-configured band of the decision model,
+    so a bill of 0.20 USD against a configured 0.0166 USD fails the day (#10409)."""
+    row = {**_JEV_ROW_2026_12_16, "usage": 0.20}
+
+    exit_code, payload = _reconcile_day(
+        cli,
+        web,
+        dns,
+        gateway={JEV: "0"},
+        rows=[row],
+        day="2026-12-16",
+        decision_model=JEV,
+    )
+    text = _reconcile_day_text(
+        cli,
+        web,
+        dns,
+        gateway={JEV: "0"},
+        rows=[row],
+        day="2026-12-16",
+        decision_model=JEV,
+    )
+
+    [entry] = payload["models"]
+    lines = _model_lines(text.output)
+    assert (
+        exit_code,
+        payload["models_within_band"],
+        entry["within_band"],
+        entry["gateway_within_band"],
+        text.exit_code,
+        "[OUT OF BAND]" in lines[JEV],
+        "[GATEWAY OUT OF BAND]" in lines[JEV],
+    ) == (1, False, False, True, 1, True, False)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_decision_model_setting_names_the_model_of_the_fallback(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """The fallback reads `ai.decision_model`, not a hardcoded Jev name: a configured
+    `typesafe/jev-1.15` passes with no gateway record, and the row of `typesafe/jev-1.14` keeps
+    the gateway check (#10409)."""
+    row_115 = {**_JEV_ROW_2026_12_16, "model": JEV_115}
+
+    configured_exit, configured_payload = _reconcile_day(
+        cli,
+        web,
+        dns,
+        gateway={},
+        rows=[row_115],
+        day="2026-12-16",
+        decision_model=JEV_115,
+    )
+    other_exit, other_payload = _reconcile_day(
+        cli,
+        web,
+        dns,
+        gateway={},
+        rows=[_JEV_ROW_2026_12_16],
+        day="2026-12-16",
+        decision_model=JEV_115,
+    )
+
+    [configured] = configured_payload["models"]
+    [other] = other_payload["models"]
+    assert (
+        configured_exit,
+        configured["model"],
+        configured["gateway_within_band"],
+        configured["gateway_check_skipped"],
+        other_exit,
+        other["model"],
+        other["gateway_within_band"],
+        other["gateway_check_skipped"],
+    ) == (0, JEV_115, True, True, 1, JEV, False, False)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_no_decision_model_keeps_the_gateway_check(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """An empty `ai.decision_model` exempts no model, so the day of 2026-12-16 fails on the
+    gateway shortfall of `typesafe/jev-1.14` (#10409)."""
+    exit_code, payload = _reconcile_day(
+        cli, web, dns, gateway={}, rows=[_JEV_ROW_2026_12_16], day="2026-12-16"
+    )
+
+    [entry] = payload["models"]
+    assert (
+        exit_code,
+        entry["gateway_within_band"],
+        entry["gateway_check_skipped"],
+    ) == (1, False, False)
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.parametrize(
+    ("dated_gateway", "expected_exit"),
+    [("0.7768", 1), ("0.8419", 0)],
+    ids=["dated-model-shortfall", "dated-model-within-band"],
+)
+def test_another_model_keeps_the_gateway_check_while_a_decision_model_is_configured(
+    cli: Callable[..., Any],
+    web: WebFake,
+    dns: DnsFake,
+    dated_gateway: str,
+    expected_exit: int,
+) -> None:
+    """The configured decision model exempts no other model: the two rows of 2026-12-11 keep the
+    gateway check, and each row holds `gateway_check_skipped` false (#10409)."""
+    exit_code, payload = _reconcile_day(
+        cli,
+        web,
+        dns,
+        gateway={FLASH: "0.1283", DATED: dated_gateway},
+        rows=_ROWS_2026_12_11,
+        day="2026-12-11",
+        decision_model=JEV,
+    )
+
+    by_model = {row["model"]: row for row in payload["models"]}
+    assert (
+        exit_code,
+        by_model[DATED]["gateway_within_band"],
+        [row["gateway_check_skipped"] for row in payload["models"]],
+    ) == (expected_exit, expected_exit == 0, [False, False])
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.parametrize(
+    ("gateway_usd", "expected_exit"),
+    [("0.40", 1), ("0.49", 0)],
+    ids=["gateway-shortfall", "gateway-within-band"],
+)
+def test_the_decision_model_with_a_recorded_gateway_spend_keeps_the_check(
+    cli: Callable[..., Any],
+    web: WebFake,
+    dns: DnsFake,
+    gateway_usd: str,
+    expected_exit: int,
+) -> None:
+    """11,904,762 prompt tokens of the decision model bill 0.50 USD. A gateway record of 0.40 USD
+    fails the model, and a record of 0.49 USD passes it, so the skip applies to a zero spend only
+    (#10409)."""
+    row = {
+        **_JEV_ROW_2026_12_16,
+        "prompt_tokens": 11_904_762,
+        "completion_tokens": 0,
+        "usage": 0.50,
+    }
+
+    exit_code, payload = _reconcile_day(
+        cli,
+        web,
+        dns,
+        gateway={JEV: gateway_usd},
+        rows=[row],
+        day="2026-12-16",
+        decision_model=JEV,
+    )
+
+    [entry] = payload["models"]
+    assert (
+        exit_code,
+        payload["within_tolerance"],
+        entry["gateway_within_band"],
+        entry["gateway_check_skipped"],
+    ) == (expected_exit, expected_exit == 0, expected_exit == 0, False)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_text_report_marks_the_recorded_decision_model_that_is_out_of_band(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """A recorded gateway spend of the decision model outside the band marks the row with
+    `[GATEWAY OUT OF BAND]`, as it does for each other model (#10409)."""
+    row = {
+        **_JEV_ROW_2026_12_16,
+        "prompt_tokens": 11_904_762,
+        "completion_tokens": 0,
+        "usage": 0.50,
+    }
+
+    result = _reconcile_day_text(
+        cli,
+        web,
+        dns,
+        gateway={JEV: "0.40"},
+        rows=[row],
+        day="2026-12-16",
+        decision_model=JEV,
+    )
+
+    lines = _model_lines(result.output)
+    assert (
+        result.exit_code,
+        "[GATEWAY OUT OF BAND]" in lines[JEV],
+        "[NO GATEWAY RECORD]" in lines[JEV],
+    ) == (1, True, False)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_tolerance_help_names_the_exception_of_the_decision_model(
+    cli: Callable[..., Any],
+) -> None:
+    """The help of `--tolerance` names the exception of `ai.decision_model` (#10409)."""
+    result = cli("ai", "spend", "reconcile-openrouter", "--help")
+
+    assert (result.exit_code, "ai.decision_model" in result.output) == (0, True)
