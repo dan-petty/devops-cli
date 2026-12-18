@@ -20,6 +20,7 @@ from devops_cli.models.infra import (
     ReadCommit,
 )
 from devops_cli.roadmap.job_launcher import RunnerUnit
+from devops_cli.roadmap.job_result import InfraPlanResult
 from devops_cli.roadmap.steps.infra_plan import (
     INFRA_PLAN_MARKER,
     infra_plan_unit,
@@ -141,7 +142,7 @@ def test_second_run_edits_existing_comment_and_creates_no_second(tmp_path: Path)
     target = FakeCommentTarget()
 
     # First run
-    code1 = run_infra_plan(
+    result1 = run_infra_plan(
         REPO,
         PULL,
         HEAD,
@@ -149,13 +150,13 @@ def test_second_run_edits_existing_comment_and_creates_no_second(tmp_path: Path)
         target=target,
         plan_runner=lambda *_: _sample_plan(1),
     )
-    assert code1 == 0
+    assert result1 is InfraPlanResult.PLANNED
     assert len(target.comments) == 1
     assert INFRA_PLAN_MARKER in target.comments[0].body
     assert "node-1.example.com" in target.comments[0].body
 
     # Second run with different plan (node-2)
-    code2 = run_infra_plan(
+    result2 = run_infra_plan(
         REPO,
         PULL,
         HEAD,
@@ -163,25 +164,45 @@ def test_second_run_edits_existing_comment_and_creates_no_second(tmp_path: Path)
         target=target,
         plan_runner=lambda *_: _sample_plan(2),
     )
-    assert code2 == 0
+    assert result2 is InfraPlanResult.PLANNED
     assert len(target.comments) == 1
     assert INFRA_PLAN_MARKER in target.comments[0].body
     assert "node-2.example.com" in target.comments[0].body
 
 
+def test_a_failed_plan_returns_failed_after_it_posts_the_comment(tmp_path: Path) -> None:
+    """A plan with the status `failed` returns `FAILED` after it posts the comment (#10489)."""
+    settings = Settings(
+        infra=InfraConfig(
+            repos=[InfraRepoConfig(repo=REPO, path=tmp_path, agent_access=AgentAccess.PLAN)]
+        )
+    )
+    target = FakeCommentTarget()
+    plan, read = _sample_plan(1)
+    failed = plan.model_copy(update={"status": PlanStatus.FAILED, "error": "node-1 failed"})
+
+    result = run_infra_plan(
+        REPO, PULL, HEAD, settings=settings, target=target, plan_runner=lambda *_: (failed, read)
+    )
+
+    assert result is InfraPlanResult.FAILED
+    assert len(target.comments) == 1
+    assert INFRA_PLAN_MARKER in target.comments[0].body
+
+
 def test_repo_at_none_access_gets_no_plan_and_records_refusal(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A repo with agent_access 'none' exits 0, posts no comment, and records refusal."""
+    """A repo with agent_access 'none' returns no result, posts no comment, and records refusal."""
     settings = Settings(
         infra=InfraConfig(repos=[InfraRepoConfig(repo=REPO, agent_access=AgentAccess.NONE)])
     )
     target = FakeCommentTarget()
 
     with caplog.at_level(logging.INFO):
-        code = run_infra_plan(REPO, PULL, HEAD, settings=settings, target=target)
+        result = run_infra_plan(REPO, PULL, HEAD, settings=settings, target=target)
 
-    assert code == 0
+    assert result is None
     assert len(target.comments) == 0
     expected_msg = MESSAGES.infra.infra_plan_refused.format(repo=REPO)
     assert any(expected_msg in record.message for record in caplog.records)

@@ -109,6 +109,7 @@ class FailureClass(StrEnum):
     FORM_CHECK = "form_check"
     SPEND_LIMIT = "spend_limit"
     INFRA_PLAN_PUBLISH = "infra_plan_publish"
+    INFRA_PLAN = "infra_plan"
 
 
 class StepName(StrEnum):
@@ -179,6 +180,7 @@ ACTION_BY_CLASS: Final[Mapping[FailureClass, FailureAction]] = MappingProxyType(
         FailureClass.FORM_CHECK: FailureAction.RETRY,
         FailureClass.SPEND_LIMIT: FailureAction.WAIT,
         FailureClass.INFRA_PLAN_PUBLISH: FailureAction.WAIT,
+        FailureClass.INFRA_PLAN: FailureAction.WAIT,
     }
 )
 
