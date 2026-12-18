@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.379.1](https://github.com/dan-petty/devops-cli/compare/v0.379.0...v0.379.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **k8s:** retry an init container that exits 75 ([#10609](https://github.com/dan-petty/devops-cli/issues/10609)) ([e95283e](https://github.com/dan-petty/devops-cli/commit/e95283e115b5330d25848db4170e4cba3b2dafe4)), closes [#10603](https://github.com/dan-petty/devops-cli/issues/10603)
+* **roadmap:** name the installation in the stage Job end line ([#10614](https://github.com/dan-petty/devops-cli/issues/10614)) ([1aa806d](https://github.com/dan-petty/devops-cli/commit/1aa806db937b0ac6e456e3e5d47cb0d93db5c8f4)), closes [#10612](https://github.com/dan-petty/devops-cli/issues/10612)
+
 ## [0.379.0](https://github.com/dan-petty/devops-cli/compare/v0.378.0...v0.379.0) (2026-12-18)
 
 
