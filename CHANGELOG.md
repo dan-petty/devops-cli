@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.378.0](https://github.com/dan-petty/devops-cli/compare/v0.377.0...v0.378.0) (2026-12-18)
+
+
+### Features
+
+* **roadmap:** record the command class of each shell call ([#10596](https://github.com/dan-petty/devops-cli/issues/10596)) ([51970df](https://github.com/dan-petty/devops-cli/commit/51970dfdb31d8d75fbec5a83c66cbcea95f190d0)), closes [#10594](https://github.com/dan-petty/devops-cli/issues/10594)
+
 ## [0.377.0](https://github.com/dan-petty/devops-cli/compare/v0.376.0...v0.377.0) (2026-12-18)
 
 
