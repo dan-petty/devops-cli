@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.10](https://github.com/dan-petty/devops-cli/compare/v0.375.9...v0.375.10) (2026-12-18)
+
+
+### Bug Fixes
+
+* **monitoring:** the stage request alert can never fire ([#10513](https://github.com/dan-petty/devops-cli/issues/10513)) ([ba47d3a](https://github.com/dan-petty/devops-cli/commit/ba47d3a62161d89e4a143431b7ba0157ec55fa28))
+
 ## [0.375.9](https://github.com/dan-petty/devops-cli/compare/v0.375.8...v0.375.9) (2026-12-18)
 
 
