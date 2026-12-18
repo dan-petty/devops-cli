@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.17](https://github.com/dan-petty/devops-cli/compare/v0.375.16...v0.375.17) (2026-12-18)
+
+
+### Bug Fixes
+
+* **k8s:** push plan reports a differing key as removed ([#10559](https://github.com/dan-petty/devops-cli/issues/10559)) ([fdb2003](https://github.com/dan-petty/devops-cli/commit/fdb2003677c0d1fd2cc2076697aa03f8a55ddd46))
+* let converge create the release branch policy ([#10562](https://github.com/dan-petty/devops-cli/issues/10562)) ([0c3d459](https://github.com/dan-petty/devops-cli/commit/0c3d459a5832facf40590a3dfcd848d47f1f5c53))
+
 ## [0.375.16](https://github.com/dan-petty/devops-cli/compare/v0.375.15...v0.375.16) (2026-12-18)
 
 
