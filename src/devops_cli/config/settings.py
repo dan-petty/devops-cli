@@ -405,6 +405,19 @@ def _format_validation_error(exc: ValidationError, prefix: tuple[str, ...] = ())
     return f"{key_str}: {msg}" if key_str else msg
 
 
+def _check_repository_names(values: list[str], field: str) -> list[str]:
+    """Each entry of the setting `field` is `owner/name` (`RepoRef`)."""
+    for entry in values:
+        try:
+            RepoRef(entry)
+        except DevOpsValidationError as exc:
+            raise DevOpsValidationError(
+                f"Invalid repository '{entry[:80]}' in {field}: expected owner/name.",
+                field=field,
+            ) from exc
+    return values
+
+
 class GitHubConfig(BaseModel):
     model_config = ConfigDict(frozen=False, validate_assignment=True, hide_input_in_errors=True)
     default_org: Annotated[str | None, Variable()] = Field(
@@ -416,12 +429,24 @@ class GitHubConfig(BaseModel):
         description="owner/name of the repository that holds the Copier template and the settings "
         "baseline that `devops repos onboard` applies",
     )
+    leaf_repositories: Annotated[list[str], Variable()] = Field(
+        default_factory=list,
+        description=(
+            "GitHub repositories (`owner/name`) that take no template file: `devops repos onboard` "
+            "opens no template pull request there and requires no check of a template workflow"
+        ),
+    )
     release_app_client_id: Annotated[str | None, Variable()] = Field(
         default=None,
         min_length=1,
         description="Client ID of the release App, which `devops repos onboard` writes to the "
         "variable RELEASE_APP_CLIENT_ID of the environment release",
     )
+
+    @field_validator("leaf_repositories")
+    @classmethod
+    def _validate_leaf_repositories(cls, value: list[str]) -> list[str]:
+        return _check_repository_names(value, "github.leaf_repositories")
 
 
 class SSHConfig(BaseModel):
@@ -3277,16 +3302,7 @@ class PrMergeConfig(BaseModel):
     @field_validator("agent_repositories")
     @classmethod
     def _validate_agent_repositories(cls, value: list[str]) -> list[str]:
-        for entry in value:
-            try:
-                RepoRef(entry)
-            except DevOpsValidationError as exc:
-                raise DevOpsValidationError(
-                    f"Invalid repository '{entry[:80]}' in pr.merge.agent_repositories: "
-                    "expected owner/name.",
-                    field="pr.merge.agent_repositories",
-                ) from exc
-        return value
+        return _check_repository_names(value, "pr.merge.agent_repositories")
 
 
 class PrConfig(BaseModel):

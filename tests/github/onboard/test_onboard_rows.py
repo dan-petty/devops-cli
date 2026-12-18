@@ -17,7 +17,7 @@ from devops_cli.config.constants import (
     CONST_OPENSPEC_CONFIG_PATH,
     CONST_ROADMAP_WEBHOOK_EVENTS,
 )
-from devops_cli.config.settings import load_settings
+from devops_cli.config.settings import GitHubConfig, load_settings
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.github.onboard import model
 from devops_cli.github.onboard.drift import DriftState, drift_counts
@@ -2828,6 +2828,99 @@ def test_a_template_repository_that_cannot_be_read_gets_no_write(
 
     assert _row(report, 9).state is RowState.NOT_READABLE, render_report(report)
     assert _pull_row_writes(onboard_github) == []
+
+
+def _set_leaf_repositories(config: Any, *leaves: str) -> None:
+    """`github.leaf_repositories` of the run, beside the GitHub settings of the harness."""
+    config(
+        github={
+            "template_repository": TEMPLATE,
+            "release_app_client_id": CLIENT_ID,
+            "leaf_repositories": list(leaves),
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("repo", "answered", "leaf"),
+    [
+        (REPO, REPO, REPO),
+        (REPO, REPO, REPO.upper()),
+        ("example-org/old-name", REPO, REPO),
+    ],
+    ids=["configured-name", "another-case", "old-name-of-the-run"],
+)
+def test_a_leaf_repository_gets_no_template_file(
+    onboard_github: OnboardHarness, config: Any, repo: str, answered: str, leaf: str
+) -> None:
+    """A repository of `github.leaf_repositories` takes no template file: rows 9 and 11 are
+    skipped with the reason and send nothing, also when it lacks each file (#10498)."""
+    _set_leaf_repositories(config, leaf)
+    onboard_github.state.repo = repo
+    onboard_github.state.payload["full_name"] = answered
+
+    report = _run(onboard_github, confirm=True, repo=repo, only=frozenset({9, 11}))
+
+    assert _states(report) == {9: RowState.SKIPPED, 11: RowState.SKIPPED}, render_report(report)
+    assert all("github.leaf_repositories" in str(row.reason) for row in report.rows)
+    assert onboard_github.writes() == []
+    assert onboard_github.calls("merge") == []
+
+
+def test_a_repository_that_is_no_leaf_keeps_its_template_pull_request(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The setting exempts only the repositories that it names (#10498)."""
+    _set_leaf_repositories(config, "example-org/leaf")
+
+    report = _run(onboard_github, only=frozenset({9}))
+
+    assert _row(report, 9).state is RowState.PENDING, render_report(report)
+
+
+def test_row_10_requires_no_template_check_of_a_leaf_repository(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """Row 9 writes no workflow to a leaf, so the ruleset gets no check that only a rendered
+    workflow reports, and a line names each one (#10498)."""
+    _set_leaf_repositories(config, REPO)
+    _serve_workflow_checks(onboard_github)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9, 10, 11}))
+
+    assert _required_checks(onboard_github) == ["K8s"], render_report(report)
+    reason = "the repository is in github.leaf_repositories"
+    assert _row(report, 10).warnings == (
+        f"ruleset main: leaves out Lint: {reason}",
+        f"ruleset main: leaves out {CHECK_NAME}: {reason}",
+    ), render_report(report)
+
+
+def test_row_10_names_a_template_check_that_another_source_requires_of_a_leaf(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The live ruleset of a leaf keeps a template check. A rendered workflow does report it, so
+    the line says that row 9 does not write that workflow (#10498)."""
+    _onboarded(onboard_github, config)
+    _set_leaf_repositories(config, REPO)
+    _serve_workflow_checks(onboard_github)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    reason = "the repository is in github.leaf_repositories"
+    assert _required_checks(onboard_github) == ["K8s", CHECK_NAME], render_report(report)
+    assert _row(report, 10).warnings == (
+        f"ruleset main: leaves out Lint: {reason}",
+        f"ruleset main: requires {CHECK_NAME}, whose rendered workflow row 9 does not write: "
+        f"{reason}; if no other workflow reports it, correct github/repository.yaml or the ruleset",
+    ), render_report(report)
+
+
+@pytest.mark.parametrize("entry", ["devtools", "example-org/a/b"])
+def test_a_leaf_repository_is_an_owner_and_a_name(entry: str) -> None:
+    """An entry that names no repository would exempt nothing, so the setting refuses it."""
+    with pytest.raises(ValueError, match=r"github\.leaf_repositories"):
+        GitHubConfig(leaf_repositories=[entry])
 
 
 def _fake_kustomize_overrides(harness: OnboardHarness) -> None:

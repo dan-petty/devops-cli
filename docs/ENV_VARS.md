@@ -158,6 +158,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_GITEA_URL` | `gitea.url` | No | The HTTPS URL of the Gitea instance (with no path) |
 | `DEVOPS_CLI_GITEA_USERNAME` | `gitea.username` | No | The Gitea user login associated with gitea.token |
 | `DEVOPS_CLI_GITHUB_DEFAULT_ORG` | `github.default_org` | No | Default GitHub organization |
+| `DEVOPS_CLI_GITHUB_LEAF_REPOSITORIES` | `github.leaf_repositories` | No | GitHub repositories (`owner/name`) that take no template file: `devops repos onboard` opens no template pull request there and requires no check of a template workflow |
 | `DEVOPS_CLI_GITHUB_RELEASE_APP_CLIENT_ID` | `github.release_app_client_id` | No | Client ID of the release App, which `devops repos onboard` writes to the variable RELEASE_APP_CLIENT_ID of the environment release |
 | `DEVOPS_CLI_GITHUB_RELEASE_APP_PRIVATE_KEY` | `github.release_app_private_key` | 🔒 Yes | PEM private key of the release App, which `devops repos onboard` seals into the secret RELEASE_APP_PRIVATE_KEY of the environment release (stored in OS keyring) |
 | `DEVOPS_CLI_GITHUB_TEMPLATE_REPOSITORY` | `github.template_repository` | No | owner/name of the repository that holds the Copier template and the settings baseline that `devops repos onboard` applies |
