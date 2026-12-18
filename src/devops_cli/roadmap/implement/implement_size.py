@@ -8,7 +8,10 @@ too small for it, and 2 workers need no less memory than 4. Over 7 days to 2026-
 pods peaked at 15,438 MiB (94 % of the old 16Gi row), so the owner rule (peak plus 50 %, rounded up
 to a whole GiB) sizes the first row at 4 CPUs and 23Gi (#9828). The fix-checks Job runs the same
 checks and keeps that row too: over 30 days 1 of 38 fix-checks pods reached 14,572 MiB. The
-infra-plan and infra-apply Jobs had no pod in 7 days, so no measurement shows that they need less.
+infra-apply Job had no pod in 7 days, so no measurement shows that it needs less. The review and
+infra-plan Jobs have a measurement of their own now (#10535): with the first row they asked for
+4 CPUs and 23Gi and used at most 414 MiB, and the scheduler preempted them on a node that had no
+free CPU request for the pods of the GitHub Actions runner (dan-petty/homelab#1753).
 
 The docs-audit and fix-conflict Jobs do not run a whole suite. The owner decided (2026-12-14) to
 size each job type by its measurement: the request is the peak of 7 days plus 50 %, the limit
@@ -92,21 +95,38 @@ _DOCS_AUDIT: Final[RunnerSize] = RunnerSize(
 )
 # The fix-conflict Job settles a rebase with `uv lock` and a model. Its highest 5-minute CPU rate
 # was 0.03, so 1 CPU is the smallest row that the worker count accepts. The sample is thin (7 pods),
-# and the row leaves 185 MiB over the peak. `prepare` and `publish` carry a 2Gi limit above their
+# and the row leaves 185 MiB over the peak. The review Job reads a diff and calls a model. The 7
+# days to 2026-12-18 show 82 review pods with a highest working set of 293 MiB and a highest
+# 5-minute CPU rate of 0.04 (#10535), so it takes the same row. `prepare` and `publish` carry a 2Gi limit above their
 # request, so for this row the claim that no pod takes memory from another is weaker.
-_FIX_CONFLICT: Final[RunnerSize] = RunnerSize(
+_SMALL: Final[RunnerSize] = RunnerSize(
     cpu="1",
     memory="512Mi",
-    sample="the fix-conflict Job pods of 7 days, 7 pods, up to 327 MiB (#9813)",
+    sample=(
+        "the fix-conflict Job pods of 7 days, 7 pods, up to 327 MiB (#9813), and the review Job pods"
+        " of 7 days, 82 pods, up to 293 MiB (#10535)"
+    ),
     peak_bytes=327 * MIB,
 )
 
+# The infra-plan Job runs a plan of the infrastructure code. The same 7 days show 100 pods with a
+# highest working set of 414 MiB and a highest 5-minute CPU rate of 0.36 (#10535). Adding 50 % gives
+# 621 MiB, which rounds up to 1Gi.
+_INFRA_PLAN: Final[RunnerSize] = RunnerSize(
+    cpu="1",
+    memory="1Gi",
+    sample="the infra-plan Job pods of 7 days, 100 pods, up to 414 MiB (#10535)",
+    peak_bytes=414 * MIB,
+)
+
 # The ladder, the largest row first. The first row is the default of `runner_size`.
-RUNNER_SIZES: Final[tuple[RunnerSize, ...]] = (_LARGE, _DOCS_AUDIT, _FIX_CONFLICT)
+RUNNER_SIZES: Final[tuple[RunnerSize, ...]] = (_LARGE, _DOCS_AUDIT, _INFRA_PLAN, _SMALL)
 
 _OWN_ROWS: Final[dict[ServiceRow, RunnerSize]] = {
     ServiceRow.DOCS_AUDIT: _DOCS_AUDIT,
-    ServiceRow.FIX_CONFLICT: _FIX_CONFLICT,
+    ServiceRow.FIX_CONFLICT: _SMALL,
+    ServiceRow.REVIEW: _SMALL,
+    ServiceRow.INFRA_PLAN: _INFRA_PLAN,
 }
 
 
