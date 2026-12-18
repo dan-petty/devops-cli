@@ -33,6 +33,7 @@ None.
 - Manifests: `k8s/devops/configmap-gateway-proxy.yaml` (new), `k8s/devops/kustomization.yaml`, `k8s/devops/workflowtemplate-roadmap-implement.yaml`, `k8s/devops/workflowtemplate-stage.yaml`, `k8s/devops/roadmap-service/admissionpolicy.yaml`.
 - Source: `src/devops_cli/k8s/cluster_job_api.py`. `log_tail` and `pod_end` leave out the sidecars of a pod. The stall deadline, the failure class and the reports of a unit read through them.
 - Tests: `tests/k8s/test_k8s_cluster_job_api.py`, `tests/k8s/test_devops_jobs_llm_key.py`, `tests/k8s/test_k8s_cluster_job.py`.
+- Test floor: `tests/conftest.py`, `tests/test_conftest_environment.py` (task group 5).
 - Documents: `SECURITY.md`, `docs/CLUSTER.md`.
 - No new dependency: the repository already runs the nginx image.
 - Each of the two pods gets one more container. Its READY total goes from `2/2` to `3/3` for `roadmap-implement` and from `3/3` to `4/4` for `roadmap-stage`, because Argo adds its `wait` container to each pod.

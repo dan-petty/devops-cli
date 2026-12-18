@@ -42,11 +42,23 @@ Kind: documents. Reads: `SECURITY.md`, `docs/CLUSTER.md`, the two WorkflowTempla
   - Verification: `$ uv run devops docs check`
   - Verification: `$ ! git grep -n "can read the model key from" docs/CLUSTER.md`
 
-## 5. Integration checks
+## 5. The test floor ignores the gateway URL variable
+
+Kind: behavior. Reads: `tests/conftest.py`, `tests/ai/test_service_client_configured_urls.py`. Changes: `tests/conftest.py`, `tests/test_conftest_environment.py`.
+
+The `agent` container of both templates now sets `DEVOPS_CLI_AI_GATEWAY_URL`, and its shell passes that variable to `pytest`. A setting variable wins over the config file, so `test_gateway_only_config_routes_all_calls_to_gateway` fails in that shell.
+
+- [ ] 5.1 Add a failing test in `tests/test_conftest_environment.py`. It runs `pytest` in a subprocess on `tests/ai/test_service_client_configured_urls.py::test_gateway_only_config_routes_all_calls_to_gateway` with `DEVOPS_CLI_AI_GATEWAY_URL=http://127.0.0.1:4100/v1` in the environment, and asserts exit status 0.
+  - Verification: `$ uv run pytest -n 0 tests/test_conftest_environment.py`
+- [ ] 5.2 In `tests/conftest.py`, pop `DEVOPS_CLI_AI_GATEWAY_URL` at the top of the module, next to `DEVOPS_CLI_CONFIG`, with a comment that gives the reason, and delete it in the `isolate_devops_cli_config` fixture with `monkeypatch.delenv`.
+  - Verification: `$ uv run pytest -n 0 tests/test_conftest_environment.py tests/ai/test_service_client_configured_urls.py`
+  - Verification: `$ uv run ruff check tests/conftest.py tests/test_conftest_environment.py`
+
+## 6. Integration checks
 
 Kind: other. Changes: none.
 
-- [ ] 5.1 Prove that the tests, the documents, the manifests and the change folder are valid.
+- [ ] 6.1 Prove that the tests, the documents, the manifests and the change folder are valid.
   - Verification: `$ uv run pytest -n 4 tests/k8s`
   - Verification: `$ uv run devops docs check && uv run devops openspec validate 10353-hide-the-model-key-of-argo --strict`
 
