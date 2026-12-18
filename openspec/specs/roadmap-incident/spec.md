@@ -326,7 +326,7 @@ When `prometheus.url` is not set, the Prometheus read fails, or `--slo-dir` hold
 - **THEN** the output names the Prometheus read, and the step sends no request
 
 ### Requirement: A Sloth page alert needs more than one failed event
-The incident of a Sloth page alert SHALL be filed only when the error query of its spec, over `burn_rate_hours` and rounded, counts 2 or more for its series. For a counter SLI these are the failed events of that time. The SLI of `runner-jobs/duration` counts the slow Job objects that still exist.
+The incident of a Sloth page alert SHALL be filed only when the error query of its spec, over `burn_rate_hours` and rounded, counts 2 or more for its series. For a counter SLI these are the failed events of that time. For `runner-jobs/duration` these are the slow Jobs that ended in that time.
 
 #### Scenario: One failed event in the last hour
 - **WHEN** `uv run pytest -n 4 tests/commands/test_roadmap_step_incident.py -k in_the_last_hour` runs the step while the series holds 500 events and 1 failed event

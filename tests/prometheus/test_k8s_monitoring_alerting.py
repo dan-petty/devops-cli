@@ -149,6 +149,8 @@ SLO_LLM_GATEWAY_REQUESTS_RULE_TESTS = (
 SLO_LLM_GATEWAY_LATENCY_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "slo_llm_gateway_latency_tests.yaml"
 )
+# The Sloth spec of the runner Jobs SLO, whose two event queries #10339 changed.
+SLO_RUNNER_JOBS_DURATION_SPEC = K8S / "devops" / "monitoring" / "slos" / "runner-jobs-duration.yaml"
 
 ROADMAP_SERVICE_GROUP = "roadmap-service"
 # The row work series that the group records for its alerts, the dashboards and the start page
@@ -909,6 +911,24 @@ def test_slo_specs_and_burn_rate_modules_expose_sloth_records_and_dashboard_rows
         (row.long_window, row.short_window, str(row.burn_rate))
         for row in slo_burn_rates.SLO_BURN_RATE_ROWS
     ] == [("1h", "5m", "13.44"), ("6h", "30m", "5.6"), ("1d", "2h", "2.8"), ("3d", "6h", "0.93")]
+
+
+def test_the_runner_jobs_duration_sli_counts_only_the_jobs_that_ended_in_the_window() -> None:
+    """The two event queries of the `runner-jobs/duration` SLO compare each Job's completion time
+    with the start of the window, so a slow Job that still exists outside it adds no event to
+    either side (#10339)."""
+    from devops_cli.prometheus.slo_specs import load_slo_spec
+
+    spec = load_slo_spec(SLO_RUNNER_JOBS_DURATION_SPEC)
+    in_window = (
+        "last_over_time(kube_job_status_completion_time{job_name=~"
+        '"devops-cli-(implement|runner)-.+"}[{{.window}}]) >= time() - {{.window}}'
+    )
+    assert (spec.sloth_id, in_window in spec.error_query, in_window in spec.total_query) == (
+        "runner-jobs-duration",
+        True,
+        True,
+    )
 
 
 def test_sloth_generate_command_names_spec_period_and_output(tmp_path: Path) -> None:

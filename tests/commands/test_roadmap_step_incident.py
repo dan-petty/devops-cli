@@ -716,8 +716,7 @@ def test_step_files_nothing_when_one_event_failed_in_the_last_hour(
     cli: Cli, web: WebFake, slo_dir: str, failed: float
 ) -> None:
     """One failed event in `burn_rate_hours` files nothing, also when the SLO window holds many
-    events: one slow Job that still exists gives a ratio of 1 for as long as it exists
-    (#10320)."""
+    events (#10320)."""
     _serve_slo(web, [_sloth_alert()], events=500, failed=failed)
 
     result = cli("roadmap", "step", "incident", "--confirm", "--slo-dir", slo_dir)
