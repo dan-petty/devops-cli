@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.379.2](https://github.com/dan-petty/devops-cli/compare/v0.379.1...v0.379.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **roadmap:** free the lane slot of an unschedulable implement pod ([#10617](https://github.com/dan-petty/devops-cli/issues/10617)) ([3d40ab5](https://github.com/dan-petty/devops-cli/commit/3d40ab56ff7c996be968334994f1c9690e2f4cc6))
+
 ## [0.379.1](https://github.com/dan-petty/devops-cli/compare/v0.379.0...v0.379.1) (2026-12-18)
 
 
