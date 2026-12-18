@@ -785,14 +785,14 @@
       "id": 110,
       "targets": [
         {
-          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"} == slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})[28d:1h]))",
+          "expr": "1 - max(slo:sli_error:ratio_rate4w{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})",
           "instant": true,
           "range": false,
           "refId": "A"
         }
       ],
       "title": "Runner Jobs SLI: Jobs that end in time",
-      "description": "The share of the runner Jobs of the last 28 days that did not fail. A runner Job that ends in 3,600 s or more is a failed event. Only a runner Job that ends counts. Red: under the SLO. Orange: less than 25 % of the error budget is left. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour. An hour with no run adds no sample.",
+      "description": "The share of the runner Jobs of the last 28 days that did not fail. A runner Job that ends in 3,600 s or more is a failed event. Only a runner Job that ends counts. Red: under the SLO. Orange: less than 25 % of the error budget is left. The query reads the error ratio of the 28-day period: the slow Jobs that ended, divided by the Jobs that ended. An hour with no run does not change it.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -857,14 +857,14 @@
       "id": 111,
       "targets": [
         {
-          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"} == slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})[28d:1h])) / max(slo:error_budget:ratio{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})",
+          "expr": "1 - max(slo:sli_error:ratio_rate4w{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"}) / max(slo:error_budget:ratio{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})",
           "instant": true,
           "range": false,
           "refId": "A"
         }
       ],
       "title": "Runner Jobs error budget: left over 28 days",
-      "description": "The share of the error budget of the last 28 days that the failed runner Jobs did not spend. The budget is 10 % of the runner Jobs. Orange: less than 25 % is left. Red: the budget is spent. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour. An hour with no run adds no sample.",
+      "description": "The share of the error budget of the last 28 days that the failed runner Jobs did not spend. The budget is 10 % of the runner Jobs. Orange: less than 25 % is left. Red: the budget is spent. The query reads the error ratio of the 28-day period: the slow Jobs that ended, divided by the Jobs that ended. An hour with no run does not change it.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -1219,7 +1219,7 @@
       "id": 114,
       "targets": [
         {
-          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"} == slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})[28d:1h])) / max(slo:error_budget:ratio{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})",
+          "expr": "1 - max(slo:sli_error:ratio_rate4w{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"}) / max(slo:error_budget:ratio{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})",
           "legendFormat": "Budget left",
           "refId": "A"
         },

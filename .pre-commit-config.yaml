@@ -279,7 +279,7 @@ repos:
 
       - id: uv-lock-check
         name: uv lock --check (uv.lock holds pyproject.toml)
-        entry: timeout 8 env UV_MALWARE_CHECK=0 uv lock --check
+        entry: timeout 4 env UV_MALWARE_CHECK=0 uv lock --check
         language: unsupported
         files: ^(pyproject\.toml|uv\.lock)$
         pass_filenames: false
@@ -476,9 +476,12 @@ repos:
         require_serial: true
         stages: [pre-push, manual]
 
+      # The check starts two `yq` processes, so its timeout leaves room for a cold start of the
+      # tool on a hosted runner. The hook `uv-lock-check` takes a lower limit in exchange, so the
+      # pre-push hooks stay under the 120 s limit of the agent shell (#4775).
       - id: image-scan-paths
         name: image-scan-paths (image.yml and image-scan-pr.yml)
-        entry: timeout 3 bash -euo pipefail -c
+        entry: timeout 7 bash -euo pipefail -c
         args:
           - >-
             img=$(yq -r ".on.pull_request.paths[]" .github/workflows/image.yml | sort);

@@ -114,13 +114,13 @@ tests:
     interval: 1m
     input_series:
       - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-01"}'
-        values: '1000x91'
+        values: '4500x91'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-01"}'
-        values: '1500x91'
+        values: '5000x91'
       - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-02"}'
-        values: '1000x91'
+        values: '4500x91'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-02"}'
-        values: '1500x91'
+        values: '5000x91'
     promql_expr_test:
       - expr: slo:sli_error:ratio_rate1h{sloth_service="runner-jobs", sloth_slo="duration"}
         eval_time: 90m
@@ -137,45 +137,45 @@ tests:
     input_series:
       # 30 percent error ratio is 3x the 10 percent budget: above ticket (2.8x) and below page (5.6x).
       - series: 'kube_job_status_start_time{job_name="devops-cli-implement-mod-slow-01"}'
-        values: '1000x181'
+        values: '6000x181'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-mod-slow-01"}'
-        values: '5000x181'
+        values: '10400x181'
       - series: 'kube_job_status_start_time{job_name="devops-cli-implement-mod-slow-02"}'
-        values: '1000x181'
+        values: '6000x181'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-mod-slow-02"}'
-        values: '5000x181'
+        values: '10400x181'
       - series: 'kube_job_status_start_time{job_name="devops-cli-implement-mod-slow-03"}'
-        values: '1000x181'
+        values: '6000x181'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-mod-slow-03"}'
-        values: '5000x181'
+        values: '10400x181'
       - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-01"}'
-        values: '1000x181'
+        values: '9900x181'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-01"}'
-        values: '1500x181'
+        values: '10400x181'
       - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-02"}'
-        values: '1000x181'
+        values: '9900x181'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-02"}'
-        values: '1500x181'
+        values: '10400x181'
       - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-03"}'
-        values: '1000x181'
+        values: '9900x181'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-03"}'
-        values: '1500x181'
+        values: '10400x181'
       - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-04"}'
-        values: '1000x181'
+        values: '9900x181'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-04"}'
-        values: '1500x181'
+        values: '10400x181'
       - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-05"}'
-        values: '1000x181'
+        values: '9900x181'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-05"}'
-        values: '1500x181'
+        values: '10400x181'
       - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-06"}'
-        values: '1000x181'
+        values: '9900x181'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-06"}'
-        values: '1500x181'
+        values: '10400x181'
       - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-07"}'
-        values: '1000x181'
+        values: '9900x181'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-07"}'
-        values: '1500x181'
+        values: '10400x181'
     alert_rule_test:
       - eval_time: 175m
         alertname: RunnerJobsDuration
@@ -242,6 +242,79 @@ tests:
             exp_annotations:
               summary: "runner-jobs duration SLO error budget burn rate is over expected."
               title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
+
+  - name: A slow runner Job that ended 7 hours ago and still exists fires no page alert
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-old-01"}'
+        values: '3000x541'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-old-01"}'
+        values: '7200x541'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate1h{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 9h
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="1h"}'
+            value: 0
+    alert_rule_test:
+      - eval_time: 9h
+        alertname: RunnerJobsDuration
+        exp_alerts: []
+
+  - name: Slow runner Jobs that ended in the last 30 minutes still fire the page alert
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-recent-01"}'
+        values: '3000x121'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-recent-01"}'
+        values: '7100x121'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-recent-02"}'
+        values: '3000x121'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-recent-02"}'
+        values: '7100x121'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: RunnerJobsDuration
+        exp_alerts:
+          - exp_labels:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: page
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(page) runner-jobs duration SLO error budget burn rate is too fast."
+          - exp_labels:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
+
+  - name: One slow Job that ended 7 hours ago and one slow Job that ended 500 s ago keep the 1 h ratio at 1 and the 5 m ratio at 0
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mix-old"}'
+        values: '3000x541'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mix-old"}'
+        values: '7200x541'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mix-recent"}'
+        values: '27900x541'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mix-recent"}'
+        values: '31900x541'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate5m{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 9h
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate5m{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="5m"}'
+            value: 0
+      - expr: slo:sli_error:ratio_rate1h{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 9h
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="1h"}'
+            value: 1
 
   # Between runner Jobs kube-state-metrics has no series of one. The recordings keep a sample of 0,
   # so pint and the 4-week recording find their series (#10049).

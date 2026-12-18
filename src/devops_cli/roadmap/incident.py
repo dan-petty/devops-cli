@@ -695,8 +695,8 @@ def _sloth_page_signal(
 ) -> IncidentSignal | None:
     """The trigger 1 signal of `alert`, or None when its series holds fewer than `min_events`
     events in the SLO window, or its error query counts fewer than `_SLOTH_MIN_FAILED_EVENTS` over
-    `burn_rate_hours`. The SLI of `runner-jobs/duration` counts the slow Job objects that still
-    exist, not the Jobs that ended in the window (#10339). `is_public` is None for a run that writes nothing: the signal then names no
+    `burn_rate_hours`. For `runner-jobs/duration` the count holds only the slow Jobs that ended in
+    the window (#10339). `is_public` is None for a run that writes nothing: the signal then names no
     repository."""
     labels: Mapping[str, Any] = alert["labels"]
     slo = f"{spec.service}/{spec.name}"
