@@ -5166,11 +5166,6 @@
     "input_schema": {
       "additionalProperties": false,
       "properties": {
-        "dispatch_ci": {
-          "default": false,
-          "description": "Dispatch the ci.yml workflow on the head branch after updating.",
-          "type": "boolean"
-        },
         "dry_run": {
           "default": false,
           "description": "Preview execution plan without mutating external state.",

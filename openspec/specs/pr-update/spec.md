@@ -35,3 +35,10 @@ Keep `devops pr update-branch` to the one update that `docs/SDLC.md` allows, for
 #### Scenario: Old command name is unknown
 - **WHEN** a user runs `devops pr update 42` *(example)*
 - **THEN** the command exits 2 with an unknown-command error
+
+### Requirement: update-branch has no dispatch option
+`devops pr update-branch` SHALL NOT register a `--dispatch-ci` option.
+
+#### Scenario: The help text lacks the option
+- **WHEN** a test runs `devops pr update-branch --help`
+- **THEN** the output does not contain `--dispatch-ci`.
