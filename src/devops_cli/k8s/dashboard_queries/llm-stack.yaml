@@ -18,7 +18,7 @@ tests:
       - series: 'DCGM_FI_PROF_SM_OCCUPANCY_RATIO{hostname="gpu-rtx", gpu="0", modelName="GeForce RTX 5070 Ti"}'
         values: '0.68 0.74 0.81 0.77 0.72x4'
     promql_expr_test:
-      - panel: GPU SM Activity and Occupancy
+      - panel: GPU SM activity and occupancy
         ref_id: A
         expr: 'avg by (hostname, gpu, modelName) (DCGM_FI_PROF_SM_UTIL_RATIO)'
         eval_time: 1h
@@ -27,7 +27,7 @@ tests:
             value: 0.60
           - labels: '{gpu="0", hostname="gpu-tesla", modelName="Tesla PG500-216"}'
             value: 0.31
-      - panel: GPU SM Activity and Occupancy
+      - panel: GPU SM activity and occupancy
         ref_id: B
         expr: 'avg by (hostname, gpu, modelName) (DCGM_FI_PROF_SM_OCCUPANCY_RATIO)'
         eval_time: 1h

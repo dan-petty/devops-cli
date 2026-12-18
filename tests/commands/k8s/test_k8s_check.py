@@ -48,7 +48,7 @@ def _write_clean_tree(root: Path, *, include_llm_stack: bool = False) -> Path:
     if include_llm_stack:
         llm_panels = [
             {
-                "title": "GPU SM Activity and Occupancy",
+                "title": "GPU SM activity and occupancy",
                 "datasource": {"type": "prometheus", "uid": "prometheus"},
                 "targets": [
                     {
@@ -175,7 +175,7 @@ def test_k8s_check_runs_promtool_and_reports_panel_on_failure(
 
     assert result.exit_code == 1
     assert "llm-stack.json" in result.output
-    assert "GPU SM Activity and Occupancy" in result.output
+    assert "GPU SM activity and occupancy" in result.output
     assert "mismatch on DCGM_FI_PROF_SM_UTIL_RATIO" in result.output
 
 
@@ -189,7 +189,7 @@ def test_k8s_check_reports_a_case_that_is_not_the_query_of_its_panel(
         "tests:\n"
         "  - name: a case that drifted from its panel\n"
         "    promql_expr_test:\n"
-        "      - panel: GPU SM Activity and Occupancy\n"
+        "      - panel: GPU SM activity and occupancy\n"
         "        ref_id: A\n"
         "        expr: avg by (hostname, gpu) (DCGM_FI_PROF_SM_UTIL_RATIO)\n"
         "        eval_time: 1h\n"
@@ -202,7 +202,7 @@ def test_k8s_check_reports_a_case_that_is_not_the_query_of_its_panel(
     assert (
         result.exit_code,
         "llm-stack.json" in result.output,
-        "GPU SM Activity and Occupancy" in result.output,
+        "GPU SM activity and occupancy" in result.output,
         "refId A" in result.output,
         process_fake.call_count,
     ) == (1, True, True, True, 0)
