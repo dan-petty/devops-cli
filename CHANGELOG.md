@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.11](https://github.com/dan-petty/devops-cli/compare/v0.375.10...v0.375.11) (2026-12-18)
+
+
+### Bug Fixes
+
+* **monitoring:** runner Job duration SLI counts old Jobs ([#10521](https://github.com/dan-petty/devops-cli/issues/10521)) ([456050f](https://github.com/dan-petty/devops-cli/commit/456050ffac888168906c75595ddc29442ea2c3ba))
+* **monitoring:** runner Job duration SLI counts old Jobs in each window ([456050f](https://github.com/dan-petty/devops-cli/commit/456050ffac888168906c75595ddc29442ea2c3ba))
+
 ## [0.375.10](https://github.com/dan-petty/devops-cli/compare/v0.375.9...v0.375.10) (2026-12-18)
 
 
