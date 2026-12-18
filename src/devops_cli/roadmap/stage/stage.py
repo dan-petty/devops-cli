@@ -996,21 +996,32 @@ def _time_premise_of(repo: str | None) -> Callable[[StageTarget], FalsePremise |
     if repo is None:
         return None
 
+    from devops_cli.exceptions.git import GitHubNotFoundError
     from devops_cli.github.session import get_github_session
 
     def premise_of(target: StageTarget) -> FalsePremise | None:
         premise = job_time_premise(target.item.body)
         if premise is None:
             return None
-        report = check_job_time(
-            get_github_session().client,
-            repo,
-            workflow=CONST_CI_WORKFLOW_FILE,
-            branch=CONST_GIT_MAIN_BRANCH,
-            job=premise.check,
-            wanted=DEFAULT_CI_JOB_TIME_RUNS,
-            limit_seconds=premise.limit_seconds,
-        )
+        try:
+            report = check_job_time(
+                get_github_session().client,
+                repo,
+                workflow=CONST_CI_WORKFLOW_FILE,
+                branch=CONST_GIT_MAIN_BRANCH,
+                job=premise.check,
+                wanted=DEFAULT_CI_JOB_TIME_RUNS,
+                limit_seconds=premise.limit_seconds,
+            )
+        except GitHubNotFoundError:
+            # With no such workflow there are no runs, so the limit cannot be checked (#10496).
+            logger.info(
+                "%s has no %s: the job-time limit of #%d is not checked",
+                repo,
+                CONST_CI_WORKFLOW_FILE,
+                target.item.number,
+            )
+            return None
         failure = job_time_failure(premise, report)
         return None if failure is None else FalsePremise(target, (failure,))
 
