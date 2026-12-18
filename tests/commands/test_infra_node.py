@@ -32,12 +32,14 @@ from tests.support.infra import (
     in_export,
     is_ad_hoc,
     recorded_read,
+    selector_pod,
 )
 
 REPO = "example-org/infra"
 NODE_3 = "node-3.example.com"
 NODE_4 = "node-4.example.com"
 _SERVICE = "devops_infra_node_service"
+_GVISOR_LABEL = "node-restriction.kubernetes.io/gvisor"
 _TEMPLATE = "{{ 'k3s' if node_role == 'server' else 'k3s-agent' }}"
 _HEALTH_AFTER = ["get nodes", "get nodes"]
 
@@ -153,6 +155,7 @@ def test_drain_checks_before_it_cordons(lab: Lab, person_caller: None) -> None:
     assert lab.steps == [
         "get nodes",
         "get node node-3",
+        "get nodes",
         "drain check node-3",
         "drain node-3",
         "get node node-3",
@@ -258,6 +261,7 @@ def test_restart_follows_the_drain(lab: Lab, person_caller: None) -> None:
     assert lab.steps == [
         "get nodes",
         "get node node-3",
+        "get nodes",
         "drain check node-3",
         "drain node-3",
         f"restart {NODE_3} k3s-agent",
@@ -348,6 +352,42 @@ def test_reboot_shows_both_kernels(lab: Lab, person_caller: None) -> None:
         "reboot_timeout=600",
     )
     assert "--become" in ad_hoc_words(call)
+
+
+def test_a_reboot_names_the_workload_that_a_node_selector_pins_to_the_node(
+    lab: Lab, person_caller: None
+) -> None:
+    """A pod whose node selector matches the label of node-3 only is down while node-3 is
+    cordoned; the reboot names its workload and holds it in the report."""
+    lab.cluster.nodes["node-3"].labels = {_GVISOR_LABEL: "true"}
+    lab.cluster.extra_pods["node-3"] = [selector_pod("gvisor-app", {_GVISOR_LABEL: "true"})]
+    lab.write_entry("full")
+
+    result = lab.cli("infra", "node", "reboot", REPO, NODE_3)
+
+    assert result.exit_code == 0, result.output
+    assert (
+        f"Down while {NODE_3} is cordoned, because only its node can run them: "
+        "apps/gvisor-app (Deployment)"
+    ) in result.output
+    [host] = _report(lab.node("reboot", NODE_3))["hosts"]
+    assert host["down_during_drain"] == ["apps/gvisor-app (Deployment)"]
+
+
+def test_a_reboot_does_not_name_a_workload_that_a_node_selector_leaves_on_another_node(
+    lab: Lab, person_caller: None
+) -> None:
+    """A pod whose node selector matches the labels of node-3 and node-4 can start on node-4, so
+    the reboot of node-3 does not name its workload."""
+    for node in ("node-3", "node-4"):
+        lab.cluster.nodes[node].labels = {_GVISOR_LABEL: "true"}
+    lab.cluster.extra_pods["node-3"] = [selector_pod("gvisor-app", {_GVISOR_LABEL: "true"})]
+
+    result = lab.node("reboot", NODE_3)
+
+    assert result.exit_code == 0, result.output
+    [host] = _report(result)["hosts"]
+    assert host["down_during_drain"] == []
 
 
 def test_the_second_host_waits_for_the_first(lab: Lab, person_caller: None) -> None:
