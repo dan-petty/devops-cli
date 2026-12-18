@@ -1,4 +1,4 @@
-## Architecture Review Focus
+## Architecture review focus
 Evaluate changes against core architectural principles and strategic forward-looking evolution:
 - **Modularity & Boundaries**: Clean separation of concerns, SOLID design, domain cohesion, low coupling, and minimal nesting complexity.
 - **Code Clarity & Clean Solutions**: Decompose procedural dispatchers and complex branching into table lookups or single-responsibility helpers. Flag dead code.

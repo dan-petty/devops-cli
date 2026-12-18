@@ -289,7 +289,7 @@ def _dedicated_resources_section() -> str:
     """Text of `SECURITY.md` between the Dedicated Resources heading and the next `## ` heading."""
     text = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
     match = re.search(
-        r"^## Dedicated Development Resources and Sandboxes\n(.*?)(?=\n## |\Z)",
+        r"^## Dedicated development resources and sandboxes\n(.*?)(?=\n## |\Z)",
         text,
         flags=re.MULTILINE | re.DOTALL | re.IGNORECASE,
     )
@@ -498,7 +498,7 @@ def test_each_command_step_goes_to_an_agent_with_a_limit_and_a_review(tmp_path: 
     the command of each such step (owner decision of 2026-12-03, #8229)."""
     person_line, generated_line = _person_lines(tmp_path)
     security_md = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
-    agent_steps = security_md.partition("\n## Agent Steps\n")[2].partition("\n## ")[0]
+    agent_steps = security_md.partition("\n## Agent steps\n")[2].partition("\n## ")[0]
     commands = ("devops tf converge", "devops infra", "--generate --rotate")
 
     assert [command for command in commands if command not in agent_steps] == []

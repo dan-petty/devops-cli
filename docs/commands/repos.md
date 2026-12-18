@@ -17,13 +17,13 @@ devops repos clone-org [OPTIONS] <org>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<org>` | `string` | No | GitHub organisation name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base-dir`, `-d` | `path` | - | Base repository root directory. |
 | `--private` / `--no-private` | `boolean` | `True` | - |
 | `--forks` / `--no-forks` | `boolean` | - | - |
@@ -42,13 +42,13 @@ devops repos clone [OPTIONS] <url>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<url>` | `string` | Yes | Repository URL (SSH or HTTPS). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base-dir`, `-d` | `path` | - | Base repository root directory. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -65,7 +65,7 @@ devops repos list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base-dir`, `-d` | `path` | - | - |
 
 ---
@@ -88,7 +88,7 @@ devops repos update [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base-dir`, `-d` | `path` | - | - |
 | `--pull` / `--no-pull` | `boolean` | `True` | - |
 | `--no-gitea` | `boolean` | - | Do not push branches to Gitea remotes. |
@@ -115,7 +115,7 @@ devops repos sync [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base-dir`, `-d` | `path` | - | - |
 | `--pull` / `--no-pull` | `boolean` | `True` | - |
 | `--no-gitea` | `boolean` | - | Do not push branches to Gitea remotes. |
@@ -153,7 +153,7 @@ devops repos remotes [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base-dir`, `-d` | `path` | - | Base repository root directory. |
 | `--path`, `-p` | `path` | - | Extra repository checkout path outside repos/ to configure and sync. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -171,13 +171,13 @@ devops repos onboard [OPTIONS] <repo>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo>` | `string` | No | The repository as owner/name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--all` | `boolean` | - | Check each repository of service.repos. Takes --plan or --dry-run only. |
 | `--plan` | `boolean` | - | Read and compare only: GET requests and the clone of the template. The default. |
 | `--dry-run` | `boolean` | - | Send no request and start no program; list the reads and the write routes. |
@@ -217,7 +217,7 @@ devops repos worktrees status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo-dir`, `-r` | `path` | - | Repository root directory. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Emit output as JSON. |
@@ -248,13 +248,13 @@ devops repos worktrees add [OPTIONS] <issue>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<issue>` | `integer` | Yes | The number of the issue that the worktree is for. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--type` | `string` | - | The type of the branch: a type of release-please-config.json. Needed unless origin holds a staged branch for the issue; then it must equal the type of that branch. |
 | `--slug` | `string` | - | The slug of the branch: lowercase letters and digits joined by single hyphens. Needed unless origin holds a staged branch for the issue; then it must equal the slug of that branch. |
 | `--title` | `string` | - | Title for the item or entity. |
@@ -287,7 +287,7 @@ devops repos worktrees prune [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo-dir`, `-r` | `path` | - | Repository root directory. |
 | `--force`, `-f` | `boolean` | - | Remove every worktree but the main worktree and the worktree that holds the current directory, whatever its state or folder. Needs --confirm. |
 | `--confirm` | `boolean` | - | Remove the worktrees. Without it, prune only lists what it would remove. |
@@ -317,7 +317,7 @@ devops repos gitea connect [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--url` | `string` | - | Gitea instance HTTPS URL (defaults to discovered Ingress host). |
 | `--context` | `string` | - | Kubernetes context to query for Gitea Ingress. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |

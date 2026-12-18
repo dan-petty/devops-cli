@@ -1,10 +1,10 @@
-# Routine Tasks, Order, Frequency & Methodology — devops-cli
+# Routine tasks, order, frequency & methodology — devops-cli
 
 This document serves as the authoritative operational manual for developers, maintainers, and AI agents contributing to `devops-cli`. It defines the exact **order of operations**, **execution frequency**, and **engineering methodology** across all routine maintenance, development and security workflows. The shared release workflow (`release.yml`) enables auto-merge on the release pull request unless `hold-release` is set, or a person merges it: [`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md) tells how.
 
 ---
 
-## 1. Engineering Principles & Methodology
+## 1. engineering principles & methodology
 
 All routine operations in `devops-cli` adhere to six core engineering tenets:
 1. **Deterministic Execution**: Workflows run through standardized CLI commands (`pre-commit`, `make`, `devops docs`, `uv`) to guarantee reproducible outcomes across local DevContainers and GitHub Actions CI.
@@ -17,7 +17,7 @@ All routine operations in `devops-cli` adhere to six core engineering tenets:
 
 ---
 
-## 2. Master Routine Tasks Matrix
+## 2. master routine tasks matrix
 
 The following matrix categorizes all project routine tasks by operational layer, defining their exact sequence, cadence, and verification criteria:
 
@@ -62,9 +62,9 @@ The following matrix categorizes all project routine tasks by operational layer,
 
 ---
 
-## 3. Detailed Workflow Methodologies
+## 3. detailed Workflow methodologies
 
-### Cadence A: Inner Loop (Test-First Iterative Feature Development)
+### Cadence a: inner loop (Test-First iterative feature development)
 
 The Inner Development Loop follows a strict **Test-First Development (TDD)** methodology. Author tests first as living specifications of intended functionality before writing implementation code. Run targeted tests and linters for immediate feedback; do NOT run the full test suite during this inner loop.
 
@@ -80,7 +80,7 @@ flowchart TD
     H --> I[8. pytest target test file]
 ```
 
-#### Step-by-Step Order:
+#### Step-by-Step order:
 1. **GitHub Project Bootstrap, Issue Grounding & Task State Setup**:
    - **Inspect the Triage Queue**: Read the triage queue with `devops gh issue triage` (or FastMCP `gh_issue_triage`). The labels of each issue hold its state, so this step does not read the project board.
    - **Ground Requirement in a GitHub Issue**: Every feature, bug fix, or refactor must map to an open issue that is a roadmap item: it holds a `priority/*` label.
@@ -124,7 +124,7 @@ flowchart TD
 
 ---
 
-### Cadence A (final stage): Pre-Commit / Pre-PR Validation
+### Cadence a (final stage): Pre-Commit / Pre-PR validation
 
 Executed at the final stage of work after all iterative feature modifications and targeted tests pass:
 
@@ -149,7 +149,7 @@ Executed at the final stage of work after all iterative feature modifications an
 
 ---
 
-### Cadence B: Feature & Pull Request Lifecycle
+### Cadence b: feature & pull request lifecycle
 
 Executed for every new feature, bug fix, refactor, or documentation update.
 
@@ -173,34 +173,34 @@ sequenceDiagram
     Maintainer->>Hub: Review & squash-merge in the web UI
 ```
 
-#### Rules & Methodology:
+#### Rules & methodology:
 [`CONTRIBUTING.md`](../CONTRIBUTING.md#pull-request-life-cycle) owns the full pull request life cycle (draft, monitor, ready, done, and final report), and sections 4 and 5 hold the title, body, commits, and names. [`docs/SDLC.md`](SDLC.md), Phase 6, holds the branch, required-check, release, and `tuicr` review rules. This cadence does not repeat them.
 
 ---
 
-### Cadence C: Releases (a Scheduled Merge)
+### Cadence c: releases (a scheduled merge)
 
 release-please opens and updates the release pull request, and the shared release workflow (`release.yml`) enables auto-merge unless a person holds it with `hold-release`. [`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md) is the procedure, and this cadence does not repeat it.
 
 ---
 
-### Cadence D: Security, Vulnerability & Dependency Audits
+### Cadence d: security, vulnerability & dependency audits
 
 Executed weekly, or when dependencies are updated.
 
-#### 1. Dependency Vulnerability Audit (`uv audit`, `osv-scanner`)
+#### 1. dependency vulnerability audit (`uv audit`, `osv-scanner`)
 - **Frequency**: Weekly & in every CI run.
 - **Methodology**: Scans packages in `uv.lock` against Open Source Vulnerabilities (OSV) database, and the root `package-lock.json` of the Node tools against the OSV database via `osv-scanner`, without installing it.
 - **Command**: `uv run pre-commit run uv-audit --hook-stage manual --all-files`, or `uv audit` and `osv-scanner scan source --lockfile package-lock.json`.
 - **Ignore entries**: An entry in an ignore file (`.trivyignore.yaml`, `osv-scanner.toml`) expires by itself, and the scan fails on its expiry date. Before the date, renew or drop the entry as [SECURITY.md](../SECURITY.md#a-finding-with-no-fix) says. This document does not repeat that rule.
 
-#### 2. Static Application Security Testing (SAST - `bandit`)
+#### 2. static application security testing (SAST - `bandit`)
 - **Frequency**: Pre-commit / CI gate.
 - **Methodology**: Analyzes AST for common security pitfalls (unsafe subshell calls, hardcoded passwords, weak crypto).
 - **Scope**: `src/` at low severity and above, and `tests/` at medium and above: the targets `.bandit` names, with the four low rules it skips (B404, B603, B110, B112) and the reasons it gives. A `# nosec` in `src/` names its rules and, after a second `#`, the reason.
 - **Command**: `uv run pre-commit run bandit-src --hook-stage manual --all-files`, or `uv run bandit -r src --ini .bandit --severity-level low` and `uv run bandit -r tests --ini .bandit --severity-level medium`.
 
-#### 3. Kubernetes & IaC Security Scans
+#### 3. Kubernetes & IaC security scans
 - **Frequency**: Whenever `k8s/devops/` manifests are modified. dan-petty/homelab scans the manifests of its environment tree in its own CI.
 - **Methodology**: Uses Kube-linter, Pluto (deprecated API versions), Polaris (cluster best practices), and Trivy (misconfigurations and vulnerabilities).
 - **Commands**:
@@ -210,10 +210,10 @@ Executed weekly, or when dependencies are updated.
   devops scan trivy k8s/devops --type config
   ```
 
-#### 4. SSRF Guardrails & OS Keyring Audit
+#### 4. SSRF guardrails & OS keyring audit
 - **Methodology**: Every HTTP client is built by `devops_cli.http.entry` and checked at the connect: untrusted URLs at the public level, configured services at loopback (private once `ai.allow_private_network` is set), internal infrastructure at private. Kept pre-flight checks (Qdrant, kubectl manifest apply, container engine endpoint, config init wizard) call `vet_addresses` directly at their level. Cloud metadata endpoints are always rejected; other link-local addresses only at the public and loopback levels.
 
-#### 5. AI Code Review Verification, Feedback Export & Self-Improvement Loop
+#### 5. AI code review verification, feedback export & Self-Improvement loop
 - **Frequency**: After running AI code reviews or before PR approval.
 - **Methodology**:
   1. Inspect structured review findings across sessions:
@@ -234,11 +234,11 @@ Executed weekly, or when dependencies are updated.
 
 ---
 
-### Cadence E: Workspace & Infrastructure Synchronization
+### Cadence e: workspace & infrastructure synchronization
 
 Executed on workspace initialization (DevContainer startup) or on-demand.
 
-#### 1. DevContainer Lifecycle Hooks
+#### 1. DevContainer lifecycle hooks
 - **Frequency**: On container creation (`postCreateCommand`) and container startup (`postStartCommand`).
 - **Methodology**: Runs the Python lifecycle engine: bootstraps missing tools and the keyring, configures shell history/completion, git defaults and SSH commit signing, kubeconfig, and pre-commit hooks.
 - **Commands**:
@@ -247,7 +247,7 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
   devops devcontainer run-lifecycle --post-start
   ```
 
-#### 2. Multi-Repository Synchronization
+#### 2. Multi-Repository synchronization
 - **Frequency**: Daily or before multi-repo reviews.
 - **Methodology**: Discovers all configured git repositories in workspace, pulls latest commits from tracked remotes, and reports branch statuses.
 - **Commands**:
@@ -256,7 +256,7 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
   devops repos list
   ```
 
-#### 3. SSH Key & Host Security Audit
+#### 3. SSH key & host security audit
 - **Frequency**: On-demand / Monthly.
 - **Methodology**: Lists the managed SSH keys of the project prefix with age and rotation status (`devops ssh audit`/`list`, or `--all` for the keys of all projects) and shows the active key and days until rotation (`devops ssh status`). The `agent` container of the runner Jobs of the infra rows reads the infra SSH key of Secret `devops/infra-ssh-key` at `/home/devops/.ssh/id_ed25519`, through `ANSIBLE_SSH_PRIVATE_KEY_FILE`, and no other container or row mounts it (#9286).
 - **Commands**:
@@ -265,7 +265,7 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
   devops ssh audit
   ```
 
-#### 4. GitHub Governance, Pages & Issues Auditing
+#### 4. GitHub governance, pages & issues auditing
 - **Frequency**: Pre-PR or On-Demand.
 - **Methodology**:
   - Validates GitHub Pages deployment health and verifies local publishing assets (`zensical.toml` and `docs/`).
@@ -278,7 +278,7 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
   devops gh issue status
   ```
 
-#### 5. Roadmap Implement Job (Runner)
+#### 5. Roadmap implement Job (Runner)
 - **Frequency**: Continuous. The Service's row `implement` is due every 7 minutes ([docs/CLUSTER.md](CLUSTER.md#roadmap-service), Roadmap service step 16).
 - **Methodology**: The Service makes one runner Job for the first Staged or Planned item of a repository, and makes no second Job while one runs. [docs/CLUSTER.md](CLUSTER.md#runner-jobs), Runner Jobs, gives the image, the size, the deadline, the Role and the guarantees. [ROADMAP_WORKFLOW.md](ROADMAP_WORKFLOW.md), The stop and retry path, gives the stops and the retries.
 - **Commands**:
@@ -291,7 +291,7 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
   ```
   A runner Job has the containers `prepare`, `agent` and `publish` (#3700), and `logs` with no `-c` reads only `publish`: name the phase with `-c`, or read each container with `--all-containers --prefix`. The last command makes the same Job by hand with the code of `devops k8s run-job --template runner <args>`, follows its log, and refuses a claimed item, an item that is neither Ready nor Planned, and a repository that has a runner Job that has not ended.
 
-#### 6. Scheduled Docs Audit & Pages Health Workflows
+#### 6. scheduled docs audit & pages health Workflows
 - **Frequency**: Daily at `05:00 UTC` (`CronWorkflow` `roadmap-pages-health`) and weekly on Sundays at `04:00 UTC` (`CronWorkflow` `roadmap-docs-audit`), plus push-triggered `docs-audit` runs when default-branch commits modify files matching `DOCS_AUDIT_GLOBS`.
 - **Methodology**: WorkflowTemplate `roadmap-docs` reads `service.repos` with `devops config get service.repos --json` and fans out one pod per repository using `devops roadmap step <job> --repo <item> --confirm --skip-if-paused`, so a scheduled run stops with exit 0 while the maintenance pause `roadmap:pause` is in force (#8979). The GitHub App webhook router also launches a scoped `devops-cli-runner` Job (`ServiceRow.DOCS_AUDIT`) when a default-branch `push` edits docs globs. That Job runs without `--confirm` and writes nothing, because its container `publish` holds no model key (#10418). Because the Job name depends on the repository alone (`#9523`), the webhook starts a Job only when no docs-audit Job of the repository exists; the weekly CronWorkflow `roadmap-docs-audit` files the findings. The row mode (`roadmap.docs_audit.mode`, `roadmap.pages_health.mode`) decides whether a run writes: mode `plan` writes nothing with `--confirm` (#8889). Each container of the Job runs one phase (#9270): `prepare` clones the repository, `agent` runs the checks with no GitHub credential, and `publish` reconciles the finding issues. A check tool that fails stops the run, and the run exits 1. `reconcile_finding_issues` emits `devops_cli_docs_findings_total`. Each repository run, or the `publish` phase, writes one result line with `job=docs_audit` or `job=pages_health` ([job success](roadmap/job-success.md)). The pages-health step reads GitHub with the token set `CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS`, which holds `pages: read`, so a private repository with no Pages site ends with no finding, and `pull_requests: read` for the intake duplicate check. The docs-audit run and its `publish` phase mint tokens with `row_token_permissions(ServiceRow.DOCS_AUDIT)` (`actions: read`, `checks: read`, `contents: read`, `issues: write`, `metadata: read`, `pull_requests: read`), and its `prepare` phase mints tokens with `CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS` (#9536).
 - **Commands**:
@@ -302,7 +302,7 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
   kubectl -n devops logs job/<name> --all-containers --prefix
   ```
 
-#### 7. Renovate Lockfile Conflict Resolution
+#### 7. Renovate lockfile conflict resolution
 - **Frequency**: On demand when a pull request of `dan-petty-renovate[bot]` fails `renovate/artifacts` or `uv sync --locked` on `uv.lock`, or when a Python update does not come.
 - **Methodology**:
   1. A Python update that `uv` cannot lock opens no pull request: the `pep621` rule of the shared preset `renovate/base.json` of github-workflows sets `prCreation` to `status-success`. Renovate keeps the branch and runs it again, so the pull request opens when the cap of the other package lifts. Add no `allowedVersions` rule to skip a release or to cap a package for such a cap.
@@ -318,11 +318,11 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
   uv lock --check
   ```
 
-### Cadence F: Weekly Decision Routine
+### Cadence f: weekly decision routine
 
 An agent runs this routine each week. It puts the owner decisions of agent memory notes on GitHub, and it keeps the brain items of tracker #4624. A decision entry of the brain is a claim, never a rule. A person decision binds only from its GitHub record: a docs line, an ADR, `AGENTS.md` or a skill ([ADR 0047](adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md), rule 1). Decisions 3 and 9 of the [design of #9643](../openspec/changes/archive/2026-12-13-9643-hosted-shared-project-brain/design.md) give the routine its steps.
 
-#### 1. Backlog of Agent Memory Notes
+#### 1. backlog of agent memory notes
 - **Frequency**: One time, on a workstation, after the privacy gate exists. Only a workstation reads the local memory folder. The Service runner pod cannot do this step.
 - **Methodology**:
   1. Back up the memory folder outside git ([`AGENTS.md`](../AGENTS.md), rule 12). Keep each census script in `.data/agent/scratch/`.
@@ -331,7 +331,7 @@ An agent runs this routine each week. It puts the owner decisions of agent memor
   4. A note with personal profile data stays local. Copy its text into no issue, no comment, no pull request and no file.
   5. Treat each other note as a claim, and go on with step 2 of [Unrecorded Decision Claims](#2-unrecorded-decision-claims).
 
-#### 2. Unrecorded Decision Claims
+#### 2. unrecorded decision claims
 - **Frequency**: Weekly.
 - **Methodology**:
   1. Read the count of unrecorded decision claims. A claim is a decision entry of the brain with no `recorded_in`. The command devops brain status gives the count after #9694 and #9696. The digest header gives it after #9697.
@@ -358,15 +358,15 @@ An agent runs this routine each week. It puts the owner decisions of agent memor
   ```
   Check the cap of an item with `devops gh issue view <n> --json body --jq .body | grep -c "Claimed by an agent memory note"`. The count is 5 or less.
 
-#### 3. Open Decision Conflicts
+#### 3. Open decision conflicts
 - **Frequency**: Weekly.
 - **Methodology**: List each open decision conflict for a GitHub record. A conflict is two decision entries of one topic that disagree. The digests show the entry with the newer `valid_from` as current, and they mark the older entry "possibly replaced". No brain run retires, replaces or merges a decision entry, so only a GitHub record settles a conflict. Treat each side with no record as an unrecorded claim of step 2.
 
-#### 4. Curate Planned Items
+#### 4. curate planned Items
 - **Frequency**: Weekly.
 - **Methodology**: The weekly brain run `brain-weekly` (#4693) runs in mode `plan`. Its task curate writes its planned items to the run log. Read them from that log. File each with `devops roadmap intake`, under the hard caps and the intake judge. Until #4693 runs, this step has no work.
 
-#### 5. Conditional Items of Tracker #4624
+#### 5. conditional Items of tracker #4624
 - **Frequency**: Weekly.
 - **Methodology**:
   1. Read the section "Conditional items (not filed)" of [#4624](https://github.com/dan-petty/devops-cli/issues/4624).
@@ -382,7 +382,7 @@ An agent runs this routine each week. It puts the owner decisions of agent memor
 
 ---
 
-## 4. Failure Recovery and Troubleshooting Matrix
+## 4. failure recovery and troubleshooting matrix
 
 | Failure Scenario | Root Cause | Remediation Procedure |
 | :--- | :--- | :--- |
@@ -408,7 +408,7 @@ Use this runbook to transfer a repository from `dan-petty` to `retric-ai`. Run t
 - Never create a repository or a fork at an old name, because GitHub deletes the redirects for all time.
 - The move of `devops-cli` is one-way.
 
-### 1. Preflight
+### 1. preflight
 
 **Actor**: An agent (reads only).
 
@@ -424,7 +424,7 @@ Use this runbook to transfer a repository from `dan-petty` to `retric-ai`. Run t
 4. Save the "before" reads: rulesets, environments with their secret names and variables, Actions variables, webhooks, deploy keys, the Pages site and the packages.
 5. Stop when any read fails.
 
-### 2. Pause the Service for the repository
+### 2. pause the Service for the repository
 
 **Actor**: An agent.
 
@@ -435,7 +435,7 @@ Use this runbook to transfer a repository from `dan-petty` to `retric-ai`. Run t
    kubectl -n devops get jobs -l app.kubernetes.io/name=devops-cli-job
    ```
 
-### 3. Transfer
+### 3. transfer
 
 **Actor**: The owner only.
 
@@ -447,7 +447,7 @@ uv run devops gh api -X POST repos/<owner>/<repo>/transfer -f new_owner=retric-a
 
 `devops gh api` refuses this call for an agent. The owner is the only caller.
 
-### 4. Stack move
+### 4. stack move
 
 **Actors**: An agent opens the pull request and converges the source root; a person merges the pull request and runs the target apply when the target root is not in `CONST_TF_CONVERGE_ROOTS`.
 
@@ -469,7 +469,7 @@ uv run devops gh api -X POST repos/<owner>/<repo>/transfer -f new_owner=retric-a
      ```
      `devops tf apply` refuses an agent.
 
-### 5. Verify
+### 5. verify
 
 **Actors**: An agent runs drift and reads; a second agent reviews; a person enters any missing environment secret.
 
@@ -482,7 +482,7 @@ uv run devops gh api -X POST repos/<owner>/<repo>/transfer -f new_owner=retric-a
 3. Have a second agent review the drift output and the read comparison.
 4. A person enters each missing environment secret again, because an agent never sees a secret value.
 
-### 6. Package visibility
+### 6. package visibility
 
 **Actors**: The owner sets visibility; an agent checks public access.
 
@@ -492,7 +492,7 @@ uv run devops gh api -X POST repos/<owner>/<repo>/transfer -f new_owner=retric-a
    skopeo inspect --no-creds docker://ghcr.io/<new-owner>/<repo>/<package>:<tag>
    ```
 
-### 7. Resume
+### 7. resume
 
 **Actor**: An agent.
 

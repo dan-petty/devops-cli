@@ -19,6 +19,8 @@ from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 if TYPE_CHECKING:
+    import pytest
+
     from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 Edges = tuple[GitHubApiFake, ProcessFake]
@@ -363,3 +365,23 @@ def test_mcp_pr_update_branch(mcp_dispatcher: DispatcherFake) -> None:
         "--dry-run",
     )
     assert (res, [call.argv for call in mcp_dispatcher.calls]) == ("Success", [expected_cmd])
+
+
+def test_the_check_tables_of_the_pr_commands_have_the_columns_check_result_link(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T9 of docs/DESIGN.md: one table of checks, with the columns Check, Result and Link (#8880)."""
+    from types import SimpleNamespace
+
+    from devops_cli.commands import pr as pr_commands
+    from devops_cli.github.check_verdict import CheckBucket
+
+    shown: list[list[str]] = []
+    monkeypatch.setattr(
+        pr_commands, "print_table", lambda *, title, columns, rows: shown.append(columns)
+    )
+    check = SimpleNamespace(name="Tests", workflow="CI", bucket=CheckBucket.PASS, link="https://x")
+
+    pr_commands._render_monitor_summary(SimpleNamespace(number=1, checks=[check]))
+
+    assert shown == [["Check", "Result", "Link"]]

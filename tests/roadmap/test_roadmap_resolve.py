@@ -984,7 +984,7 @@ def test_owner_decision_index_reads_security_agents_then_dated_comments_ignoring
 ) -> None:
     security = tmp_path / "SECURITY.md"
     security.write_text(
-        "## Agent Steps\n\n"
+        "## Agent steps\n\n"
         "An agent does each project step that a command can do (owner decision of 2026-12-03).\n\n"
         "- **Review.** A second agent checks the result.\n"
         "- **Project management.** An agent sets labels and claims.\n",
@@ -1094,7 +1094,7 @@ def test_read_owner_decisions_uses_repo_root_when_installed_outside_src_tree(
     `read_owner_decisions` still resolves `SECURITY.md` and `AGENTS.md` from `find_repo_root()`
     (#6408, #8545)."""
     (tmp_path / "SECURITY.md").write_text(
-        "## Agent Steps\n\nAn agent does each project step (owner decision of 2026-12-03).\n",
+        "## Agent steps\n\nAn agent does each project step (owner decision of 2026-12-03).\n",
         encoding="utf-8",
     )
     (tmp_path / "AGENTS.md").write_text(
@@ -1133,7 +1133,7 @@ def test_read_owner_decisions_uses_repo_root_when_installed_outside_src_tree(
         (None, None),
         ("## Other\n\nNo agent steps here.\n", "## Other\n\nNo rules here.\n"),
         (
-            "## Agent Steps\n\nLead rule.\n",
+            "## Agent steps\n\nLead rule.\n",
             "## Rules for every task\n\n1. One issue, one pull request.\n",
         ),
     ],

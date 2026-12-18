@@ -1,4 +1,4 @@
-# k8s/ — The Product Base and the Cluster Commands
+# K8s/ — the product base and the cluster commands
 
 **The environment of the cluster lives only in the `k8s/` folder of dan-petty/homelab.** That folder holds what one cluster runs: the Argo CD Applications, the values of the charts, the manifests of the stacks, the overlays, the dashboards of the cluster and its runbooks. Read, edit and apply an environment file there. devops-cli holds no copy of it, and no check refuses a tracked file under `k8s/` that is not in `k8s/devops` and is not Markdown (#7290, #8041).
 
@@ -6,7 +6,7 @@ This folder holds `k8s/devops/`, the product base that devops-cli ships. This do
 
 A command that reads the environment tree (`deploy-stack`, `teardown-stack`, `push-secrets`, `bootstrap-mattermost`, `catalog`, `image-pins` and `lint` with no target, `ollama prune`, `devops grafana dashboards` and `devops ai gateway render`) takes its root from `--k8s-dir`, else from the project profile fact `kubernetes.dir` of the repository of the current folder, else from the one entry of `infra.repos` whose checkout gives `kubernetes.dir`. This repository declares no `kubernetes.dir`. So from a checkout of devops-cli, give `--k8s-dir <homelab-checkout>/k8s`, or add the checkout of dan-petty/homelab to `infra.repos`. `devops k8s bootstrap` takes the tree as `--dir`. `devops k8s check-deprecated`, `devops argo cd applications bootstrap-gitops`, `devops argo cd gitops drift` and `watch`, and `devops config set <key> --generate` for a key of the environment have no `--k8s-dir`: they read the tree of `infra.repos`, or the path of their own argument or option (the target, `--root-app`, `--path`). Keep that checkout at the current `main`. A command that needs a path that the tree does not hold fails, and its message names the path. `deploy-stack` and `teardown-stack` read the product base from `--product-dir`, else from `k8s/devops` of the repository of the current folder. A path in the environment tree is relative to its root, such as `llm/gateway/config.yaml`.
 
-## Stacks Overview
+## Stacks overview
 
 The stacks are the units of `deploy-stack` and `teardown-stack`. The environment tree holds the manifests, the values and the versions of their components.
 
@@ -22,7 +22,7 @@ The stacks are the units of `deploy-stack` and `teardown-stack`. The environment
 
 Register each manifest and post-Helm step that runs in the cluster in `APPLICATIONS_BY_STACK`, `MANIFESTS_BY_STACK` or `POST_HELM_BY_STACK` (`src/devops_cli/commands/k8s/stack_lifecycle.py`), with an Argo CD Application or a path in the environment tree, and each Helm release in `HELM_RELEASES_BY_STACK`, so that `devops k8s deploy-stack --stack all` deploys it with the `infra`, `llm`, `logging`, `research`, `devops`, `gitea` and `chat` stacks. A file of the product base needs no entry in that module: it is a resource of `k8s/devops/kustomization.yaml`, and deploy-stack builds that kustomization with Kustomize, as Argo CD builds it. deploy-stack applies each object of that build in the order of the build, which the `sortOptions` block of the kustomization sets: an object whose kind comes from the CRDs of a chart of the stack, such as a `WorkflowTemplate` or a `CronWorkflow`, goes after the Helm step, and each other object goes before the charts. The dry run of deploy-stack builds the product base with no route to a host as well, so the build of a product base that names a remote base fails: the dry run lists no object under `details.product_base` and gives the error of kubectl as one line under `details.product_base_failure`. `uv run devops kustomize build k8s/devops` gives the objects and the order of the real product base. deploy-stack applies a file of `MANIFESTS_BY_STACK` with `kubectl apply -f` and a kustomization directory with `kubectl apply -k`. For each Application of `APPLICATIONS_BY_STACK`, deploy-stack builds each path source with Kustomize, as Argo CD builds it, and applies the build with `kubectl apply -f -` before the charts; `teardown-stack` deletes the build. So a component or a base of another repository in the folder of an Application gets to a cluster without Argo CD. A source of another repository is fetched at its `targetRevision`. The dry run of deploy-stack builds each folder of the checkout as a local read and lists the objects of each build in `details.path_sources`. The dry run of teardown-stack lists them in `details.path_source_deletes`, in the order of the deletes. A path source whose `path` goes out of the folder of its repository stops the command, because Argo CD builds no such path. Kustomize fetches a remote base, component or file, so the dry run gives `kubectl kustomize` no route to a host that is not a loopback address: `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` (also in lower case) point to the closed port `127.0.0.1:9`, `NO_PROXY` is empty, and `GIT_ALLOW_PROTOCOL=file` lets git clone only local repositories. A download of Go and a clone of git then fail at once. Go sends a request to `localhost` or to a loopback address with no proxy, and no environment key changes this. So the dry run downloads each http or https URL of a loopback address: a file, and also the URL of a remote base, which Kustomize first loads as a file. Such a request is not a read of the checkout: it can reach a `kubectl port-forward` or a tunnel to a cluster. A git clone from a loopback address still fails. When a build fails, its objects are `null`, `details.kustomize_fetches` gives the error of kubectl as one line under the key of the build, and the dry run goes on. The real run builds with the normal environment. A path of `MANIFESTS_BY_STACK` stays only where the build of its Application holds objects that the path does not hold, such as the post-Helm objects of the Application `llm`. A row of `HELM_RELEASES_BY_STACK` gives the name, the chart and the namespace of a release. deploy-stack takes the chart version and the values files of the release from the chart source of the Argo CD Application of the same name: the `targetRevision`, and the files of `helm.valueFiles` in their order. A values file of another repository, such as `$infra/helm/<chart>/values.yaml`, is fetched at the `targetRevision` of its source before the deploy touches the cluster; the dry run lists the fetch in `details.source_fetches`.
 
-### valkey-roadmap
+### Valkey-roadmap
 
 `valkey-roadmap` (`devops/valkey-roadmap/`, namespace `devops`) holds the shared state of the roadmap jobs, with the brain index as its first data ([ADR 0047](../docs/adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md)). It is a part of the product base, so Application `devops` deploys it. The folder builds the shared Valkey base of dan-petty/infra with its components `valkey-persistence`, `valkey-exporter` and `valkey-acl` at a release tag, which Renovate updates. It keeps its data in an append-only file on a 2Gi `local-path` claim, and at its bound of 128 MiB it refuses a write and evicts no key. In the homelab, a patch of Application `devops` puts the claim `valkey-data-roadmap` on the replicated class `longhorn` and marks it for the daily k8up backup (`k8up.io/backup: "true"`). Its exporter gives the series that the alerts `ValkeyCacheErrors` and `ValkeyMemoryNearBound` of the environment read. Alloy of the environment finds it by annotation autodiscovery (job `valkey`). Its user `default` is off, and each client sends an ACL user of Secret `devops/valkey-roadmap-auth` (see Cluster Secrets). Each client pod has the label `valkey-client: "true"`, the password of its user and an egress rule to the store. The roadmap Service pod has its rule in `roadmap-service-egress`, and its alternatives row writes the brain index (#4676). The pod of WorkflowTemplate `roadmap-brain` has its rule in `roadmap-brain-egress`, and the daily run writes the judge results when `roadmap.brain.mode` is `on` (#6596). The pods of WorkflowTemplates `roadmap-resolve`, `roadmap-split`, `roadmap-docs`, `roadmap-usage-errors`, `grade-check` and `project-review` read the maintenance pause `roadmap:pause` as the user `agent`, so a scheduled run stops while the pause is in force (#8979). [valkey-roadmap](../docs/CLUSTER.md#valkey-roadmap) gives its users, its policies and its checks.
 
@@ -34,7 +34,7 @@ Register each manifest and post-Helm step that runs in the cluster in `APPLICATI
 - A checkout of dan-petty/homelab at the current `main`, for each command that reads the environment tree.
 - A storage layer that serves the StorageClass `local-path`, which the claims of the stacks use. On the homelab, it comes from dan-petty/homelab. On minikube, the class comes from the `storage-provisioner-rancher` addon: `devops` starts minikube with `--addons=storage-provisioner-rancher`. On a minikube that already runs, run `minikube addons enable storage-provisioner-rancher` one time, or the claims that name `local-path` stay `Pending`.
 
-## Quick Start
+## Quick start
 
 ```bash
 export KUBECONFIG=$HOME/.kube/config
@@ -51,7 +51,7 @@ devops k8s deploy-stack --stack all --k8s-dir <homelab-checkout>/k8s
 
 The minikube cluster of the devcontainer uses the same environment tree, so these commands need the homelab checkout there too. The addresses of the services and the steps for each stack are in `k8s/README.md` of dan-petty/homelab.
 
-## Port Forwarding & Automated Configuration
+## Port forwarding & automated configuration
 
 ```bash
 # Forward ports and automatically detect URLs
@@ -123,14 +123,14 @@ Measurement results on `2026-12-07` (`argo-workflows-workflow-controller` `v4.1.
 
 If two Workflows of one item ever run at the same time, the mutex with a parameter name does not work, so replace it with a Valkey lease per item.
 
-## Branch Gate
+## Branch gate
 
 WorkflowTemplate `branch-gate` (`k8s/devops/workflowtemplate-branch-gate.yaml`, #9756) runs the checks of CI for one commit on the cluster, before the commit reaches GitHub. An agent pushes the branch to Gitea, runs the gate for its commit, and pushes to GitHub only when the gate passed ([CONTRIBUTING.md](../CONTRIBUTING.md#the-branch-gate)).
 
 ### What the gate runs
 
 | Pod | Count | Runs | Limits |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `prep` | 1 | checks the inputs, clones the commit from Gitea (full history), checks it out, fetches `origin/<base-ref>`, and hands the work tree with its `.git` to the other pods as an artifact | 4 CPUs (request 1), 2 GiB |
 | `shard` | 14 (parameter `shards`) | `make test SHARD=<k> SHARDS=<n>` on 4 pytest workers, as `Tests & Coverage (shard k)` does. `make test` splits the test files by their recorded seconds in `tests/module_durations.json`, as CI does | 4 CPUs (request 2), 8 GiB (request 6 GiB) |
 | `lint` | 3 | `SKIP=openspec-validate,openspec-archived make lint` split in three groups with `SKIP`: `mypy`; `bandit-src`, `bandit-tests` and `docs-check`; every other hook, with `openspec validate --all --strict`, `openspec validate --archived` and `make test-openspec` | 4 CPUs (request 2), 6 GiB (request 2 GiB) |
@@ -206,7 +206,7 @@ The gate is in trial. It becomes a step of every branch only when 30 runs over 3
 
 Make a copy under another name with the label `trial=branch-gate` on the template, its ConfigMap, the Workflow and the pods (`podMetadata`), run it, and delete each trial object by name at the end. Do not patch an object that Argo CD manages. The copy of an image is pinned by digest (`kubectl -n argocd get application devops` gives the live tag and digest), because the placeholder tag `set-by-environment` exists only in the repository.
 
-## Local-Path Volume Placement
+## Local-Path volume placement
 
 The StorageClasses `local-path` and `fast-nvme` use the local-path provisioner ([Prerequisites](#prerequisites)). It keeps a volume in a directory on one node, and it binds the volume on the node where the first pod of the claim runs (`WaitForFirstConsumer`). The volume then keeps each later pod of the claim on that node. The control-plane node of the homelab has the least free root disk space. So each pod that mounts a claim has this required node affinity:
 
@@ -407,12 +407,12 @@ The product rules, the groups that select a `devops_cli_*` series, are in `devop
 - **State the empty case on every panel with a query target**: every panel with a query target sets a non-empty `fieldConfig.defaults.noValue` (for example `No data in the selected range.`); the lint reports a warning when the text is unset or empty, and a panel that states the empty case passes (#9727).
 - **Name the blocking issue on blocked panels**: a panel whose query selects a metric that an open issue blocks names that issue in its description (`dan-petty/homelab#293`, #9527).
 
-## Cluster Secrets
+## Cluster secrets
 
 Every Secret the stacks read comes from the workstation's OS keyring. `devops k8s push-secrets` writes them (workstation keyring → cluster, the reverse of `devops k8s sync-secrets`), and `devops k8s deploy-stack` runs the same push right after the namespaces, before any manifest or Helm release, with no wait for the rollouts that it starts. The table of a cluster is the rows of `cluster-secrets.toml` of the environment tree, then the product rows of `src/devops_cli/k8s/cluster_secrets.py`. A command fails when the environment tree has no `cluster-secrets.toml`. A pod that references a Secret with no row does not start: `kubectl -n <namespace> get pods` shows `CreateContainerConfigError`, and Argo CD shows the Application as degraded. Add a new secret as a row with a generator, in the file of the repository that holds its consumer, so that `push-secrets` makes its value: an agent writes no secret value. Argo CD applies a manifest when it merges, and a pod that reads a missing Secret does not start. So an agent runs `uv run devops k8s push-secrets --only <namespace>/<name> --plan` from the branch of the pull request, and then the push, before the merge of the manifest that reads the new Secret. The agent pushes only when the plan shows no key `differs`, `missing` or `invalid`, because the push never prints a value. The pull request merges only when a new plan shows `unchanged` (#6064). A person stores each typed value with `devops config set` before the push, because an agent would see it. Make the reference `optional: true` when the pod can start without it. A pull request that adds a Secret reference names the push command as its first line, so the agent pushes the Secret before the merge (#5200). After the merge, a second agent checks the pods that read the Secret. A failed check stops the step ([Agent Steps](../SECURITY.md#agent-steps)). The product rows:
 
 | Secret | Key | Source | Required | When the keyring has no value | Stack | Restarted on create or change |
-|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- |
 | `llm/valkey-runs-auth` | `password` | keyring `runs_index_password` | yes | adopt the live value; else generate 64 hex | llm | `deployment/valkey-runs` |
 | `llm/valkey-devops-auth` | `password` | keyring `valkey_devops_password` | yes | adopt the live value; else generate 64 hex | llm | `deployment/valkey-devops` |
 | `llm/valkey-devops-auth` | `sweep` | keyring `valkey_devops_sweep` | yes | adopt the live value; else generate 64 hex | llm | `deployment/valkey-devops` |
@@ -537,7 +537,7 @@ uv run keyring del devops-cli searxng_secret_key                  # or: drop it,
 ```
 To rotate a value whose row has a generator and a setting, an agent runs `devops config set <setting> --generate --rotate`, which prints 0 characters of the value. Then it runs `devops k8s push-secrets --only <namespace>/<name> --plan`, and the same push with `--rotate`. A second agent checks that each restarted workload reads with the new value ([Agent Steps](../SECURITY.md#agent-steps)). A person rotates each other value at a hidden prompt with `uv run keyring set devops-cli <keyring key>`, then pushes with `--rotate`, because the person types the value. A person also rotates a credential that was exposed (printed, pasted, committed or leaked) or that needs a login at a provider. An agent that finds such a credential files the item and stops.
 
-## LLM Gateway
+## LLM gateway
 
 Gateway model requests send `x-litellm-end-user-id` for caller attribution, send `x-litellm-spend-logs-metadata` with `{"repo": "<owner/name>"}` (casefolded `RepoRef.key`, or omitted outside a repository scope) so gateway spend series carry `repo` under a 2,000-series ceiling (`count(litellm_spend_metric_total) < 2000`), and, inside an automated agent run, send `x-litellm-trace-id` with a per-run id of the form `<job>-<item>-<attempt>-<8 hex>` (at most 64 characters and free of `@`) so LiteLLM groups every call of that run under one session.
 
@@ -653,7 +653,7 @@ A change of an environment file is a pull request of dan-petty/homelab. A change
 
 When the root `cluster` Application is present in the cluster, `devops k8s deploy-stack` delegates manifest and Helm reconciliation to Argo CD, and `devops k8s teardown-stack` refuses execution to prevent configuration drift.
 
-### Homelab Values at Deploy Time
+### Homelab values at deploy time
 
 This repository is public, so it holds no homelab value. `dan-petty/homelab` holds the cluster-specific hosts and overrides. Ingress hosts sit under the placeholder domain `example.com`, and the checked-in `devops-cli` config holds the parameterized template (`k8s/devops/configmap.yaml`, `k8s/devops/configmap-sandbox.yaml`) plus an empty overrides ConfigMap (`k8s/devops/configmap-overrides.yaml`). On Argo CD clusters, `dan-petty/homelab` patches `ConfigMap devops-cli-config-overrides` in `Application devops`; on native clusters without Argo CD, `devops k8s deploy-stack` renders `devops-cli-config` and `devops-cli-config-sandbox` from `config.yaml` and the keyring:
 
@@ -720,7 +720,7 @@ On a cluster that Argo CD manages, hosts and cluster overrides are patches of th
 3. The service image changes only with a release. When the release pull request merges, the `Release` workflow's run on `main` builds the service image and pushes it by digest, smoke-tests, scans and attests that digest, then tags it with the release tag and `latest` ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)). The next run of Renovate in dan-petty/homelab opens and merges the pull request that moves the pins of Application `devops` to the release ([docs/CLUSTER.md](../docs/CLUSTER.md#service-image-updates), Service Image Updates). After the sync, roadmap-service rolls with a surge release, so its old pod takes the webhooks until the new pod is ready. Until then the workloads keep the previous release's digest: the merge's own sync changes no image. A person who re-runs a failed publish job moves both tags when it passes, and Renovate then moves the pins.
 4. Check: `devops argo cd applications get devops` and `devops argo cd applications get ingress` are Synced and Healthy and exit 0. For `devops`, the command also reads the digest that the tag of each pin names in GHCR and exits 1 when the Application's `spec.source.kustomize.images` pins another one ([docs/CLUSTER.md](../docs/CLUSTER.md#service-image-updates), Service Image Updates). `kubectl get ingress,ingressroute -A -o yaml | grep example.com` prints nothing, and `kubectl -n devops get configmap devops-cli-config -o yaml` holds the configured repositories and the template values of `main` (gateway URL, models, context windows).
 
-### Bootstrap & Adoption
+### Bootstrap & adoption
 
 To bootstrap GitOps on a running cluster, use the bootstrap file of a checkout of `main` of dan-petty/homelab (`<homelab-checkout>`):
 
@@ -746,7 +746,7 @@ A chart that `helm upgrade --install` deployed before Argo CD adopted it keeps i
 
 When Argo CD is not available, follow `k8s/README.md` of dan-petty/homelab (Recovery): it installs Argo CD with Helm again, with the chart version and the values of the environment. Then do the steps of [Bootstrap & Adoption](#bootstrap--adoption).
 
-### Drift Detection & Sync Commands
+### Drift detection & sync commands
 
 Inspect and manage GitOps state using native `devops argo` commands:
 
@@ -761,7 +761,7 @@ devops argo cd applications get <app-name>
 devops argo cd applications sync <app-name>
 ```
 
-### Pausing an Application
+### Pausing an application
 
 Every Application sets `enabled: true` under `spec.syncPolicy.automated` in git. The value is in the parent's last-applied configuration, so a different value in the cluster is drift. `cluster` is the parent of the Applications in `argocd/apps/` of the environment tree, and `bootstrap` is the parent of `cluster` and of itself.
 
@@ -787,11 +787,11 @@ Off the home network, `kubectl` reaches the API server through the tunnel as a T
    ```
 3. `devops k8s tunnel status` shows the forward, whether its port accepts connections, and whether the API server of the tunnel context answers. A 401 or a 403 counts as an answer, because the request reached the API server. `devops k8s tunnel stop` stops the forward and its process group. `devops k8s switch-context <cluster>-tunnel` makes the tunnel context the one that `devops k8s` commands use.
 
-## Directory Structure
+## Directory structure
 
 devops-cli tracks only the product base `k8s/devops` and Markdown documents under `k8s/`. The environment tree is the `k8s/` folder of dan-petty/homelab.
 
-### RAG Ingest (`rag-ingest`)
+### RAG ingest (`rag-ingest`)
 
 CronWorkflow `rag-ingest` (`k8s/devops/cronworkflow-rag-ingest.yaml`) runs WorkflowTemplate `rag-ingest` (`k8s/devops/workflowtemplate-rag-ingest.yaml`) every 3 minutes to index configured repositories from their tree checkouts into the one Qdrant collection `devops_rag`. Each point payload records `commit`, `doc_class`, `generated_from`, `adr_status`, and `default_excluded` (`openspec/changes/`, `docs/agent/archive/`, `tests/fixtures/`). Knowledge base articles (`src/devops_cli/ai/knowledge_base/`) and skill files (`.agents/skills/**/SKILL.md`) are indexed from the repository tree copy only, with no second bundled copy in `devops-cli-kb`. Each pass reads the visibility of each repository from GitHub and rewrites the `visibility` of its points when it changed. A repository that turns private keeps `visibility = public` on its points until a pass reaches it. A pass indexes the repositories one after another and reads the visibility of each one at its turn. Normally that is within one pass, about 4 minutes. It takes longer after a long reindex of an earlier repository. A retry after exit 75 adds a backoff of 30 seconds, 1 minute and 2 minutes. The active deadline of the workflow, 2 hours, ends a pass ([RAG access](../ARCHITECTURE.md#6b-rag-access)). A failed write of the visibility, a failed write of the stored state and a failed read of the stored state of a repository fail the pass of that repository. A failed delete of the points of a removed repository fails the pass too, but only after each configured repository got its turn, and the checkout of the removed repository stays. A failure with a transient cause exits 75, and the retry strategy of the template runs the pass again. A failed read of the GitHub visibility fails nothing: the pass stores `private` and goes on. After a change to point provenance fields, run one reindex across the configured repositories.
 

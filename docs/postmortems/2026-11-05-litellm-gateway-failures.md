@@ -1,4 +1,4 @@
-# Postmortem: LLM Gateway Request Failures to 2026-11-05
+# Postmortem: LLM gateway request failures to 2026-11-05
 
 ## Summary
 
@@ -38,7 +38,7 @@ The daily failure split by model group and error class for `2026-10-24` to `2026
 | `2026-11-13T16:20:00Z` | Aggregate check measures `99.38 %` availability (`n = 129,417`) and `124 %` 30-day budget consumption (`#5473`). |
 | `2026-12-05` | Follow-up query over `2026-10-24` to `2026-11-05` returns `No results.`; action item `#8624` and postmortem recorded. |
 
-## Root Cause
+## Root cause
 
 The root cause is not determinable from retained telemetry. Because Prometheus time retention (`30d`) and Loki retention (`720h`) removed all samples and logs for `2026-10-24` through `2026-11-05` prior to analysis, neither a per-day model-group split nor gateway error-class logs remain for that interval. No specific upstream provider, model group, or error class is asserted as the cause without retained evidence.
 

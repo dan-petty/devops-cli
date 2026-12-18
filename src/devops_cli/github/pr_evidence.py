@@ -55,7 +55,7 @@ def build_pr_evidence_comment(
     attribution: Sequence[str] = (),
 ) -> str:
     """The text of the comment: the marker line, the head commit, a table of the checks with their
-    conclusion and link, the link of the passing fail-to-pass run when the pull request is a fix,
+    result and link, the link of the passing fail-to-pass run when the pull request is a fix,
     a line for each skipped check, and the paragraphs `attribution`."""
     lines = [
         CONST_PR_EVIDENCE_MARKER,
@@ -63,8 +63,8 @@ def build_pr_evidence_comment(
         "",
         f"Head commit: `{head_sha}`",
         "",
-        "| Check | Conclusion | Link |",
-        "| --- | --- | --- |",
+        "| Check | Result | Link |",
+        "| :--- | :--- | :--- |",
         *(_row(item) for item in items),
     ]
     if is_defect_pr(title, labels):

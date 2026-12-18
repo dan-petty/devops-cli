@@ -1,4 +1,4 @@
-# Agent Operational Documentation
+# Agent operational documentation
 
 This directory holds the compacted records of the early development phases.
 

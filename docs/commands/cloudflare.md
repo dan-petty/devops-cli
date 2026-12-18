@@ -17,7 +17,7 @@ devops cloudflare status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output status details in JSON format |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -43,7 +43,7 @@ devops cloudflare dns-records list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--type`, `-t` | `string` | - | Filter by DNS record type (e.g. CNAME, A, TXT) |
 | `--name`, `-n` | `string` | - | Filter by record hostname |
 | `--zone-id`, `-z` | `string` | - | Override Cloudflare Zone ID |
@@ -62,7 +62,7 @@ devops cloudflare dns-records sync [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--domain`, `-d` | `string` | - | Root domain name (e.g. example.com) |
 | `--tunnel-cname`, `-c` | `string` | - | Target tunnel CNAME or Tunnel UUID |
 | `--subdomains`, `-s` | `string` | - | Comma-separated subdomains to route to tunnel |
@@ -82,13 +82,13 @@ devops cloudflare dns-records delete [OPTIONS] <targets>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<targets>` | `string` | Yes | One or more DNS record names (e.g. chat.example.com) or record IDs to delete |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--type`, `-t` | `string` | - | Filter by DNS record type (e.g. CNAME, A, TXT) |
 | `--force` | `boolean` | - | Force deletion of records not marked as 'Managed by devops-cli' |
 | `--zone-id`, `-z` | `string` | - | Override Cloudflare Zone ID |
@@ -125,7 +125,7 @@ devops cloudflare tunnel configurations get [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--tunnel-id`, `-t` | `string` | - | Cloudflare Tunnel ID or name |
 | `--account-id`, `-a` | `string` | - | Override Cloudflare Account ID |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -143,7 +143,7 @@ devops cloudflare tunnel configurations sync [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--tunnel-id`, `-t` | `string` | - | Cloudflare Tunnel ID |
 | `--domain`, `-d` | `string` | - | Domain to route through tunnel (e.g. example.com) |
 | `--service` | `string` | `http://traefik.kube-system.svc.cluster.local:80` | Cluster ingress destination service URL |
@@ -182,7 +182,7 @@ devops cloudflare access apps list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--account-id`, `-a` | `string` | - | Override Cloudflare Account ID |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output access applications in JSON format |
@@ -199,7 +199,7 @@ devops cloudflare access apps sync [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--domain`, `-d` | `string` | - | Domain to protect with Cloudflare Access |
 | `--allowed-emails`, `-e` | `string` | - | Comma-separated emails permitted to access |
 | `--bypass-ips`, `-b` | `string` | - | Comma-separated public IP addresses or CIDRs to bypass Access authentication (e.g. homelab public IP) |
@@ -227,13 +227,13 @@ devops cloudflare access apps policies list [OPTIONS] <app_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<app_id>` | `string` | Yes | Access application ID |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--account-id`, `-a` | `string` | - | Override Cloudflare Account ID |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output policies in JSON format |

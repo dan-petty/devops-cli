@@ -11,7 +11,7 @@ devops review [OPTIONS] COMMAND [ARGS]...
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--explain`, `-e` | `boolean` | - | Explain the review stages, severity levels and terms. |
 
 ## Commands
@@ -27,13 +27,13 @@ devops review path [OPTIONS] <targets>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<targets>` | `path` | No | File(s) or directory(ies) to review. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--pattern`, `-g` | `string` | `*` | Glob pattern for matching files. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--summary`, `-s` | `boolean` | - | Has no effect: every review runs the staged pipeline, which does not read it. |
@@ -68,13 +68,13 @@ devops review branch [OPTIONS] <branch_name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<branch_name>` | `string` | No | Branch to review (default: current branch). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base`, `-b` | `string` | `main` | Base git branch to diff against (default: main). |
 | `--repo` | `path` | `.` | Repository root directory (default: current directory). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -108,13 +108,13 @@ devops review pr [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-r` | `string` | - | Target repository in OWNER/REPO format. |
 | `--post` | `boolean` | - | Post the review as one comment on the GitHub PR for its head commit. A rerun on the same head edits that comment, and a new head gets a new comment. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -155,15 +155,15 @@ devops review findings [OPTIONS] <session>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<session>` | `string` | No | Session ID or substring (default: latest). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--session`, `-s` | `string` | - | Session ID or substring (default: latest). |
-| `--status` | `string` | - | Filter by status: VERIFIED | UNVERIFIED | INVALIDATED | MITIGATED. |
+| `--status` | `string` | - | Filter by status: VERIFIED \| UNVERIFIED \| INVALIDATED \| MITIGATED. |
 | `--unverified` | `boolean` | - | Show unverified findings only. |
 | `--invalidated` | `boolean` | - | Show INVALIDATED findings only; add --candidates to look among every finding the review raised. |
 | `--verified` | `boolean` | - | Show verified findings only. |
@@ -203,18 +203,18 @@ devops review verify [OPTIONS] <session>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<session>` | `string` | No | Session ID or substring (default: latest). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--session`, `-s` | `string` | - | Session ID or substring (default: latest). |
 | `--index`, `-i` | `integer` | - | Number `review findings` shows for the finding: its place in findings.json, whatever filter the list applied. |
 | `--title`, `-t` | `string` | - | Substring of exactly one finding title in findings.json. |
 | `--candidate` | `integer` | - | Number `review findings --candidates` shows; a VERIFIED or MITIGATED verdict moves the candidate into findings.json. |
-| `--status` | `string` | - | Verdict to record (required): VERIFIED | INVALIDATED | MITIGATED | UNVERIFIED. |
+| `--status` | `string` | - | Verdict to record (required): VERIFIED \| INVALIDATED \| MITIGATED \| UNVERIFIED. |
 | `--reason`, `-r` | `string` | `` | Explanation or justification for the status change. |
 
 ---
@@ -230,13 +230,13 @@ devops review intake [OPTIONS] <session>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<session>` | `string` | No | Session ID or substring (default: latest). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository to file the items in, as owner/name (default: the origin of this checkout). |
 | `--dry-run` | `boolean` | - | Make no request and call no model: print the candidates, the issue search and the requests intake makes for each candidate. |
 | `--plan` | `boolean` | - | Read GitHub and call the model for each candidate, and write nothing. The default. |
@@ -255,7 +255,7 @@ devops review stats [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--reviews-dir` | `path` | - | Directory containing review sessions. |
 
 ---
@@ -271,13 +271,13 @@ devops review benchmark [OPTIONS] <targets>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<targets>` | `path` | Yes | File(s) or directory(ies) to review on every run; keep them fixed to compare benchmarks. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--runs`, `-n` | `integer` | `3` | Number of reviews to run; the report takes medians across them. |
 | `--pattern`, `-g` | `string` | `*` | Glob pattern for matching files. |
 | `--no-pre-analysis` | `boolean` | - | Disable pre-analysis and metadata refresh. |
@@ -298,13 +298,13 @@ devops review score [OPTIONS] <sessions>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<sessions>` | `path` | No | Review session directories to score. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--labels` | `path` | - | Label file: the labelled inputs, the row map of each mapped session and the labels, such as tests/fixtures/review_labels/labels.json. |
 | `--materialise-golden` | `path` | - | Write the label file's golden set into this directory as a git repository with one fixed commit, for a path review, and list the defects no tool can express. Takes no sessions. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -337,7 +337,7 @@ devops review export-feedback [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--output`, `-o` | `path` | - | JSONL dataset to append to (default: the configured data.feedback_dataset_path). |
 | `--reviews-dir` | `path` | - | Directory containing review sessions. |
 | `--status`, `-s` | `string` | `INVALIDATED` | Finding status to export: INVALIDATED, VERIFIED, MITIGATED, or ALL. |
@@ -356,13 +356,13 @@ devops review fetch-databases [OPTIONS] <path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<path>` | `path` | No | The tree whose lockfiles name the osv-scanner ecosystems to fetch. Trivy needs no tree. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -386,13 +386,13 @@ devops review corpus generate [OPTIONS] <sources>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<sources>` | `path` | Yes | Clean file(s) or directory(ies) to inject defects into; each becomes a folder of the corpus. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--out`, `-o` | `path` | - | Corpus directory to create (default: corpora/\<source\>-\<seed\> under the reviews directory). |
 | `--seed` | `integer` | `1` | Seed choosing each file's defect; the same seed and files give the same corpus. |
 | `--pattern`, `-g` | `string` | `*` | Glob pattern for matching files. |
@@ -410,13 +410,13 @@ devops review corpus score [OPTIONS] <corpus_dir>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<corpus_dir>` | `path` | Yes | Corpus directory created by `devops review corpus generate`. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--session`, `-s` | `string` | - | Review session to score (repeatable; default: the latest review of the corpus). The sessions must have run the same review prompts. |
 | `--runs`, `-n` | `integer` | - | Score the latest N reviews of the corpus together as one arm: how many runs found each injection, and each figure's mean and range across the runs. Refused with --session. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -444,7 +444,7 @@ devops review samples list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
 
 ### `devops review samples fetch`
@@ -458,13 +458,13 @@ devops review samples fetch [OPTIONS] <names>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<names>` | `string` | No | Sample(s) to fetch (default: every sample, or every one in --category). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -479,13 +479,13 @@ devops review samples validate [OPTIONS] <names>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<names>` | `string` | No | Sample(s) to validate (default: every sample, or every one in --category). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
 | `--review` | `boolean` | - | Also review each category's synthetic defect corpus and score it (calls the configured LLM). |
 | `--seed` | `integer` | `1` | Seed choosing each file's defect; the same seed and files give the same corpus. |
@@ -512,7 +512,7 @@ devops review templates list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 
 ### `devops review templates sweep`
@@ -526,7 +526,7 @@ devops review templates sweep [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--template`, `-t` | `string` | - | Specific defect template(s) to check (default: all registered templates). |
 | `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
 | `--sample`, `-s` | `string` | - | Specific sample name(s) to check. |
@@ -545,7 +545,7 @@ devops review templates check [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--template`, `-t` | `string` | - | Specific defect template(s) to check (default: all registered templates). |
 | `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
 | `--sample`, `-s` | `string` | - | Specific sample name(s) to check. |
@@ -574,7 +574,7 @@ devops review rules test [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--rules-dir` | `path` | - | Rule pack directory containing `<rule>.yaml`, `<rule>.test.yaml`, and `rules.lock`. |
 | `--check` | `boolean` | - | Verify that `rules.lock` matches the tested rules, without writing it. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -595,7 +595,7 @@ devops review rules fetch [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--ruleset` | `string` | `p/default` | Registry id of the ruleset: `p/<pack>`, `r/<rule id>` or `s/<snippet>`. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

@@ -17,7 +17,7 @@ devops survey [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format (table, json, yaml). |
 | `--json`, `-j` | `boolean` | - | Emit survey results in structured JSON. |
 | `--config`, `-c` | `path` | - | Path to survey configuration TOML. |

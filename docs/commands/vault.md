@@ -24,7 +24,7 @@ devops vault health [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--addr`, `-a` | `string` | - | Vault cluster HTTP API address |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -46,13 +46,13 @@ devops vault read [OPTIONS] <path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<path>` | `string` | Yes | Vault secret path (e.g. secret/data/myapp or vault://secret/data/myapp#token) |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--key`, `-k` | `string` | - | Specific secret field key to extract |
 | `--show` | `boolean` | - | Display secret in plain text without masking |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -70,14 +70,14 @@ devops vault write [OPTIONS] <path> <key_values>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<path>` | `string` | Yes | Vault secret path (e.g. secret/data/myapp) |
 | `<key_values>` | `string` | Yes | Key-value pairs to store (format: KEY=VALUE) |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -98,13 +98,13 @@ devops vault sync [OPTIONS] <path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<path>` | `string` | Yes | Vault secret path to synchronize into OS Keyring |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--key`, `-k` | `string` | - | Specific keys to sync (syncs all keys if omitted) |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -127,7 +127,7 @@ devops vault login [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--method`, `-m` | `string` | `approle` | Authentication method: approle or kubernetes. In a pod, use kubernetes with --no-store: it checks the ServiceAccount login without keeping the token, and the pod takes VAULT_TOKEN from its Vault integration. |
 | `--role` | `string` | - | Vault role name (kubernetes method) |
 | `--role-id` | `string` | - | AppRole role_id |
@@ -153,7 +153,7 @@ devops vault audit-log [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Emit the audit trail as JSON |
 
@@ -184,7 +184,7 @@ devops vault token revoke-self [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -212,13 +212,13 @@ devops vault leases revoke [OPTIONS] <lease_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<lease_id>` | `string` | Yes | Lease id to revoke |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

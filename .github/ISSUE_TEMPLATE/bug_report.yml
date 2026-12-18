@@ -11,7 +11,7 @@ body:
   - type: textarea
     id: description
     attributes:
-      label: Problem Description
+      label: Problem description
       description: A clear and concise description of the bug.
       placeholder: What unexpected behavior did you observe?
     validations:
@@ -20,7 +20,7 @@ body:
   - type: textarea
     id: reproduction
     attributes:
-      label: Reproduction Steps
+      label: Reproduction steps
       description: Exact CLI commands or code execution steps to reproduce the issue.
       placeholder: |
         1. Run `devops ...`
@@ -32,7 +32,7 @@ body:
   - type: textarea
     id: expected
     attributes:
-      label: Expected vs Actual Behavior
+      label: Expected vs actual behavior
       description: What did you expect to happen versus what actually happened?
       placeholder: Expected ... but received ...
     validations:
@@ -41,7 +41,7 @@ body:
   - type: textarea
     id: environment
     attributes:
-      label: Environment Diagnostics
+      label: Environment diagnostics
       description: Run `devops --version` and provide your OS and runtime details.
       placeholder: |
         - DevOps CLI Version: (e.g. 0.2.11)
@@ -54,7 +54,7 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Logs, Traces, or Terminal Output
+      label: Logs, traces, or terminal output
       description: Paste any relevant terminal logs, stack traces, or command output (ensure secrets are redacted).
       render: shell
 
@@ -68,7 +68,7 @@ body:
   - type: checkboxes
     id: checklist
     attributes:
-      label: Pre-Submission Checklist
+      label: Pre-submission checklist
       options:
         - label: I have verified that no sensitive credentials, private keys, or internal tokens are contained in this issue report.
           required: true

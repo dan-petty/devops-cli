@@ -17,7 +17,7 @@ devops uv sync [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--frozen` | `boolean` | - | Do not update lockfile. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -34,7 +34,7 @@ devops uv lock [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--upgrade` | `boolean` | - | Upgrade dependencies while locking. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -51,7 +51,7 @@ devops uv python-install [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--version`, `-v` | `string` | - | Python version to install (defaults to .python-version). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -76,7 +76,7 @@ devops uv run [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

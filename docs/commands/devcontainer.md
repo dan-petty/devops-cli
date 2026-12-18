@@ -17,13 +17,13 @@ devops devcontainer init [OPTIONS] <repo_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo_path>` | `path` | No | Path to the repository. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--name`, `-n` | `string` | - | Project name. |
 | `--image`, `-i` | `string` | - | Base container image (defaults to published devops-cli image). |
 | `--minikube` / `--no-minikube` | `boolean` | `True` | Forward the ports of the services of the Minikube stack. |
@@ -44,13 +44,13 @@ devops devcontainer update [OPTIONS] <repo_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo_path>` | `path` | No | Path to the repository. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--python` | `string` | `3.15` | Python version for base template. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -67,7 +67,7 @@ devops devcontainer validate [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--workspace`, `-w` | `path` | `.` | Path to workspace directory containing .devcontainer. |
 | `--config`, `-c` | `path` | - | Direct path to devcontainer.json. |
 
@@ -84,7 +84,7 @@ devops devcontainer list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base-dir`, `-d` | `path` | - | - |
 
 ---
@@ -100,7 +100,7 @@ devops devcontainer unlock-keyring [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 
@@ -117,7 +117,7 @@ devops devcontainer post-create [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--workspace`, `-w` | `path` | `.` | Workspace root directory path. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
@@ -135,7 +135,7 @@ devops devcontainer post-start [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--workspace`, `-w` | `path` | `.` | Workspace root directory path. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
@@ -153,7 +153,7 @@ devops devcontainer run-lifecycle [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--workspace`, `-w` | `path` | `.` | Workspace root directory path. |
 | `--post-create` | `boolean` | - | Execute post-create setup tasks. |
 | `--post-start` | `boolean` | - | Execute post-start lifecycle tasks. |
@@ -174,9 +174,9 @@ devops devcontainer bootstrap-k8s [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--workspace`, `-w` | `path` | `.` | Workspace root directory path. |
-| `--stack`, `-s` | `string` | `infra` | Kubernetes stack to deploy: infra | llm | logging | research | devops | gitea | chat | all. |
+| `--stack`, `-s` | `string` | `infra` | Kubernetes stack to deploy: infra \| llm \| logging \| research \| devops \| gitea \| chat \| all. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 

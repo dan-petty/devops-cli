@@ -1,4 +1,4 @@
-## Project Review Focus
+## Project review focus
 Evaluate changes against their scope, their documents and the cost to keep them:
 - **Scope & Requirements**: Feature alignment against specifications, user requirements, and the issue that the change closes.
 - **Breaking Changes**: API compatibility, public interface changes and downstream blast radius, as the conventions of the project define them.

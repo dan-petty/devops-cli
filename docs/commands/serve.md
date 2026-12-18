@@ -17,7 +17,7 @@ devops serve [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--host`, `-h` | `string` | `127.0.0.1` | Network interface host to bind the HTTP server. |
 | `--port`, `-p` | `integer` | `8000` | TCP port to listen on. |
 | `--reload`, `-r` | `boolean` | - | Enable auto-reload on code changes (development mode). |

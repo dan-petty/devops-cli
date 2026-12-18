@@ -1,10 +1,10 @@
-# Roadmap Tools and Toolsets
+# Roadmap tools and toolsets
 
 The project keeps one tool registry in `src/devops_cli/roadmap/tools.py` (#3244).
 The table `TOOLS` names each tool once.
 Each entry holds a name, a one-line purpose, a read-only flag, and the holders that name it.
 
-## The Settings
+## The settings
 
 One roadmap job configures its tools with a toolset setting. The stage agent and the agent of the implement job take the tools of the harness `Coder` as they are.
 
@@ -15,7 +15,7 @@ One roadmap job configures its tools with a toolset setting. The stage agent and
 The setting controls which tools the agent receives for that job.
 The `base` value contains the baseline tools of the job.
 
-## The Holders
+## The holders
 
 A holder is one tool list of a host:
 

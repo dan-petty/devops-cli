@@ -17,13 +17,13 @@ devops prometheus query [OPTIONS] <expr>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<expr>` | `string` | Yes | PromQL expression. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--time`, `-t` | `string` | - | Evaluation timestamp for instant vector query. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
@@ -42,13 +42,13 @@ devops prometheus query-range [OPTIONS] <expr>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<expr>` | `string` | Yes | PromQL expression. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--start`, `-s` | `string` | `1h` | Range start: relative duration (e.g. 1h), Unix timestamp (a plain number is seconds), or RFC 3339. |
 | `--end`, `-e` | `string` | - | Range end: relative duration (e.g. 1h), Unix timestamp (a plain number is seconds), or RFC 3339. |
 | `--step` | `string` | `60s` | Query resolution step interval. |
@@ -69,13 +69,13 @@ devops prometheus analyze [OPTIONS] <expr>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<expr>` | `string` | Yes | PromQL expression. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--start`, `-s` | `string` | `1h` | Range start: relative duration (e.g. 1h), Unix timestamp (a plain number is seconds), or RFC 3339. |
 | `--step` | `string` | `60s` | Query resolution step interval. |
 | `--threshold`, `-t` | `float` | `3.0` | Z-score threshold before a sample is reported as anomalous. |
@@ -104,7 +104,7 @@ devops prometheus alerts list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--state` | `string` | `firing` | Filter alerts by state (firing, pending, or all). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -129,7 +129,7 @@ devops prometheus rules list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -153,7 +153,7 @@ devops prometheus targets list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

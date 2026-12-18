@@ -1,6 +1,6 @@
-# Enterprise DevOps & Agentic Infrastructure Architecture
+# Enterprise DevOps & agentic infrastructure architecture
 
-## 1. Zero-Trust Security, Secret Storage & Network Egress
+## 1. Zero-Trust security, secret storage & network egress
 Modern cloud-native workstations and CI/CD automation systems must operate under zero-trust.
 Plaintext API tokens and cloud keys must never be stored in files, env vars, or logs.
 The devops_cli.config.keyring subsystem interfaces directly with native OS secret stores:
@@ -11,7 +11,7 @@ All outbound HTTP requests dispatched by AI agents must pass rigorous SSRF valid
 Destination hostnames must resolve to publicly routable IP addresses verified via ipaddress.
 Requests reaching RFC 1918 private subnets, link-local, loopback, or metadata endpoints are blocked.
 
-## 2. Kubernetes Cluster Orchestration & Pod Security Standards
+## 2. Kubernetes cluster orchestration & pod security standards
 Kubernetes deployments in local, homelab, and edge environments enforce Pod Security Standards.
 Every container manifest must declare explicit security contexts at Pod and Container scopes:
 - runAsNonRoot: true with explicit non-root UID/GID (e.g., 65532:65532)
@@ -22,7 +22,7 @@ Temporary scratch storage must be mounted via in-memory emptyDir volumes at /tmp
 Ingress routing is managed via Traefik IngressRoute with Let's Encrypt TLS certificates.
 NetworkPolicies enforce default-deny ingress and egress isolation across namespaces.
 
-## 3. High-Performance Asynchronous Python Architecture & Type Safety
+## 3. High-Performance asynchronous Python architecture & type safety
 The DevOps CLI codebase is built upon Python 3.14+ runtime features, adhering to mypy --strict.
 Data structures and configuration schemas are declared as immutable Pydantic v2 models.
 Field validation uses @field_validator and serialization is via model.model_dump_json().
@@ -31,7 +31,7 @@ The AST CodeScanner parses Python source trees into syntax trees without executi
 extracting FunctionDef, AsyncFunctionDef, and ClassDef nodes to compute McCabe complexity.
 For HTTP communication, httpx2 clients enforce strict request timeouts and connection pooling.
 
-## 4. CI/CD Pipeline Optimization, Distroless Containers & Quality Gates
+## 4. CI/CD pipeline optimization, distroless containers & quality gates
 Continuous integration pipelines running on GitHub Actions must maximize speed and determinism.
 Dependency resolution is accelerated using uv sync and astral-sh/setup-uv caching.
 Multi-stage Docker builds separate build toolchains from runtime containers:
@@ -40,7 +40,7 @@ Multi-stage Docker builds separate build toolchains from runtime containers:
 Workflow concurrency groups terminate obsolete runs upon rapid commit pushes.
 The pre-commit hooks enforce static verification including actionlint and ruff.
 
-## 5. Cloud Infrastructure, OpenTofu State Locking & Observability
+## 5. cloud infrastructure, OpenTofu state locking & observability
 Infrastructure as Code (IaC) is provisioned using OpenTofu and Terraform configurations:
 - S3 backend storage with AES-256 server-side encryption
 - DynamoDB state locking tables to prevent conflicting concurrent terraform apply executions

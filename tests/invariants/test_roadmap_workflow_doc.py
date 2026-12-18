@@ -40,7 +40,7 @@ def test_workflow_doc_states_staged_rule_draft_route_and_g1_effort_limit() -> No
     """`docs/ROADMAP_WORKFLOW.md` states the Staged rule, the draft route, and the G1 limit
     to plans outside the effort pass (#5505)."""
     text = _WORKFLOW_DOC.read_text(encoding="utf-8")
-    assert "## The Staged rule" in text
+    assert "## The staged rule" in text
     assert "due_jobs" in text
     assert "roadmap.implement.effort" in text
     assert "## The draft route" in text

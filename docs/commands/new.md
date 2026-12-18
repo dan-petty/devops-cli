@@ -17,14 +17,14 @@ devops new command [OPTIONS] <group> <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<group>` | `string` | Yes | Name of the group module under src/devops_cli/commands. |
 | `<name>` | `string` | Yes | Name of the new command, in lower case with hyphens. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -40,13 +40,13 @@ devops new test [OPTIONS] <module>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<module>` | `string` | Yes | Path of the source module, such as src/devops_cli/config/constants.py. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

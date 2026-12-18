@@ -17,13 +17,13 @@ devops workspace add [OPTIONS] <repo_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo_path>` | `path` | Yes | Add a repository folder into the VS Code workspace file. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--workspace`, `-w` | `path` | - | Target VS Code workspace file (.code-workspace or .json). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -40,13 +40,13 @@ devops workspace remove [OPTIONS] <repo_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo_path>` | `path` | Yes | Remove a repository folder from the VS Code workspace file. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--workspace`, `-w` | `path` | - | Target VS Code workspace file (.code-workspace or .json). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -63,7 +63,7 @@ devops workspace generate [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base-dir`, `-d` | `path` | - | Base repository root directory. |
 | `--workspace`, `-w` | `path` | - | Target VS Code workspace file (.code-workspace or .json). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -81,7 +81,7 @@ devops workspace open [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--workspace`, `-w` | `path` | - | Target VS Code workspace file (.code-workspace or .json). |
 
 ---
@@ -101,7 +101,7 @@ devops workspace clean [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--older-than`, `-d` | `integer` | `7` | Prune artifacts older than N days. |
 
 ---

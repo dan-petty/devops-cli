@@ -17,13 +17,13 @@ devops openspec validate [OPTIONS] <item>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<item>` | `string` | No | Optional change or spec name to validate. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--all` | `boolean` | - | Validate all changes and specs. |
 | `--changes` | `boolean` | - | Validate all active changes. |
 | `--specs` | `boolean` | - | Validate all specifications. |
@@ -50,7 +50,7 @@ devops openspec list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--specs` | `boolean` | - | List specifications instead of changes. |
 | `--changes` | `boolean` | - | List active changes explicitly. |
 | `--archived` | `boolean` | - | Show archived changes only. |
@@ -73,13 +73,13 @@ devops openspec show [OPTIONS] <item>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<item>` | `string` | No | Optional change or spec name to inspect. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json` | `boolean` | - | Output listing as JSON. |
 | `--type` | `string` | - | Specify item type when ambiguous: change or spec. |
 | `--no-interactive` | `boolean` | - | Disable interactive prompts. |
@@ -105,7 +105,7 @@ devops openspec status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--change` | `string` | - | Change name to inspect. |
 | `--all` | `boolean` | - | Validate all changes and specs. |
 | `--schema` | `string` | - | Schema override. |
@@ -126,13 +126,13 @@ devops openspec instructions [OPTIONS] <artifact>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<artifact>` | `string` | No | Optional artifact or workflow step name. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--change` | `string` | - | Change name to inspect. |
 | `--schema` | `string` | - | Schema override. |
 | `--json` | `boolean` | - | Output listing as JSON. |
@@ -152,13 +152,13 @@ devops openspec update [OPTIONS] <path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<path>` | `string` | No | Optional target path passed to `openspec update`. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json` | `boolean` | - | Print planned updates as JSON when previewing upstream output. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -175,13 +175,13 @@ devops openspec archive [OPTIONS] <change>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<change>` | `string` | Yes | Name of the change folder under openspec/changes, as \<issue\>-\<slug\>. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--yes`, `-y` | `boolean` | - | No-op: the command always passes `--yes` to upstream `openspec archive`, so the option changes nothing. |
 | `--skip-specs` | `boolean` | - | Skip spec merge operations in upstream `openspec archive`. |
 | `--json` | `boolean` | - | Output JSON from upstream `openspec archive`. |
@@ -201,13 +201,13 @@ devops openspec new [OPTIONS] <issue>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<issue>` | `integer` | Yes | Issue number to scaffold. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--title`, `-t` | `string` | - | Issue title: Conventional Commit type and summary. |
 | `--paths`, `-p` | `string` | - | File or directory path the change touches (repeatable). |
 | `--capability`, `-c` | `string` | - | Capability name and optional requirement, as CAPABILITY[:REQUIREMENT] (repeatable). |

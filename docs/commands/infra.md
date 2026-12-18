@@ -17,13 +17,13 @@ devops infra onboard [OPTIONS] <repo>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo>` | `string` | Yes | The infra repo: owner/name, or the folder of a checkout, which its remote origin names. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
 | `--kube-context` | `string` | - | The kubectl context of the cluster whose nodes are hosts of the repo. It goes in the entry. |
 | `--ssh-key-prefix` | `string` | - | The devops ssh prefix of the key that Ansible connects with. Default: the prefix of the entry, else ansible. |
@@ -44,13 +44,13 @@ devops infra status [OPTIONS] <repo>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo>` | `string` | Yes | The infra repo: owner/name, or the folder of a checkout, which its remote origin names. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
 | `--ping` | `boolean` | - | Connect to each host in service with SSH and read /run/reboot-required. An agent needs the agent access level plan or above. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -69,14 +69,14 @@ devops infra plan [OPTIONS] <repo> <playbook>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo>` | `string` | Yes | The infra repo: owner/name, or the folder of a checkout, which its remote origin names. |
 | `<playbook>` | `string` | Yes | The playbook, as a path from the repo root, such as ansible/playbooks/site.yaml. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--limit` | `string` | - | The hosts or groups to plan, as an Ansible host pattern. Default: all hosts. The hosts of the group of hosts out of service are never in the plan. |
 | `--tags` | `string` | - | Run only the tasks with these Ansible tags, separated by commas. |
 | `--ref` | `string` | - | The ref at origin to plan: a branch of origin, or pull/\<number\>/head for the head of a pull request. Default: the default branch. |
@@ -97,13 +97,13 @@ devops infra drift [OPTIONS] <repo>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo>` | `string` | No | The infra repo: owner/name, or the folder of a checkout, which its remote origin names. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--all` | `boolean` | - | Check the drift of each repo in infra.repos whose agent access level is plan or higher. |
 | `--playbook` | `string` | `site.yaml` | The playbook, as a path from the repo root. Default: site.yaml. |
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
@@ -123,14 +123,14 @@ devops infra apply [OPTIONS] <repo> <playbook>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo>` | `string` | Yes | The infra repo: owner/name, or the folder of a checkout, which its remote origin names. |
 | `<playbook>` | `string` | Yes | The playbook of the plan, as a path from the repo root. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--plan` | `string` | - | The id of the saved plan, as devops infra plan printed it. |
 | `--limit` | `string` | - | The --limit of the plan. The apply refuses a plan with another limit. |
 | `--tags` | `string` | - | The --tags of the plan. The apply refuses a plan with other tags. |
@@ -160,14 +160,14 @@ devops infra node drain [OPTIONS] <repo> <hosts>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo>` | `string` | Yes | The infra repo: owner/name, or the folder of a checkout, which its remote origin names. |
 | `<hosts>` | `string` | Yes | The inventory hosts, in the order to run them. Each must be a host in service. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--force` | `boolean` | - | Pass --force to the drain: it also deletes each pod that no controller owns. Only a person gives it. |
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -184,14 +184,14 @@ devops infra node uncordon [OPTIONS] <repo> <hosts>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo>` | `string` | Yes | The infra repo: owner/name, or the folder of a checkout, which its remote origin names. |
 | `<hosts>` | `string` | Yes | The inventory hosts, in the order to run them. Each must be a host in service. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -207,14 +207,14 @@ devops infra node restart [OPTIONS] <repo> <hosts>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo>` | `string` | Yes | The infra repo: owner/name, or the folder of a checkout, which its remote origin names. |
 | `<hosts>` | `string` | Yes | The inventory hosts, in the order to run them. Each must be a host in service. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--force` | `boolean` | - | Pass --force to the drain: it also deletes each pod that no controller owns. Only a person gives it. |
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -231,14 +231,14 @@ devops infra node reboot [OPTIONS] <repo> <hosts>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<repo>` | `string` | Yes | The infra repo: owner/name, or the folder of a checkout, which its remote origin names. |
 | `<hosts>` | `string` | Yes | The inventory hosts, in the order to run them. Each must be a host in service. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--force` | `boolean` | - | Pass --force to the drain: it also deletes each pod that no controller owns. Only a person gives it. |
 | `--path` | `path` | - | The folder of the checkout. Default: the path of the entry, else <repos.base_dir>/\<owner\>/\<name\>. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |

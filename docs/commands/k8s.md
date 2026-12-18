@@ -17,7 +17,7 @@ devops k8s contexts [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -33,13 +33,13 @@ devops k8s switch-context [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | Target context name to switch to. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -55,7 +55,7 @@ devops k8s status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -71,13 +71,13 @@ devops k8s apply [OPTIONS] <path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<path>` | `string` | Yes | Manifest file or directory path. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
 | `--template`, `-t` | `boolean` | - | Render manifest as a template substituting domain from config or --domain before applying. |
@@ -96,13 +96,13 @@ devops k8s render [OPTIONS] <path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<path>` | `string` | Yes | Manifest file or directory path. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--domain`, `-d` | `string` | - | Domain to substitute for template (defaults to k8s.domain in config.yaml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -119,14 +119,14 @@ devops k8s logs [OPTIONS] <pod> <query_arg>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<pod>` | `string` | No | Pod name. |
 | `<query_arg>` | `string` | No | Optional LogQL query string when using query subcommand |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--query`, `-q` | `string` | - | LogQL query expression |
 | `--container`, `-c` | `string` | - | Specific container name within the pod. |
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
@@ -152,10 +152,10 @@ devops k8s bootstrap [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dir`, `-d` | `path` | - | The environment tree: the Kubernetes folder of the infra repo (default: kubernetes.dir of the project profile). |
 | `--auto-start` / `--no-auto-start` | `boolean` | `True` | Auto-start minikube if stopped. |
-| `--stack`, `-s` | `string` | `all` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
+| `--stack`, `-s` | `string` | `all` | Stack to operate on: infra \| llm \| logging \| research \| devops \| gitea \| chat \| all. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -171,7 +171,7 @@ devops k8s bootstrap-openwebui [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--email`, `-e` | `string` | `admin@localhost` | Email address for the local administrator account. |
 | `--password`, `-p` | `string` | - | Password for administrator. If omitted, securely generated and stored in OS Keyring. |
 | `--name`, `-n` | `string` | `Local Administrator` | Full display name for the administrator. |
@@ -192,7 +192,7 @@ devops k8s bootstrap-mattermost [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--team` | `string` | - | Mattermost team name (default: the setting mattermost.team). |
 | `--admin-user` | `string` | - | Administrator username or ID to own integrations. |
 | `--push-secrets` / `--no-push-secrets` | `boolean` | `True` | Push updated cluster secrets after saving tokens to keyring. |
@@ -217,10 +217,10 @@ devops k8s deploy-stack [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--product-dir` | `path` | - | The product base that devops-cli ships (default: k8s/devops of the current repository). |
-| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
+| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra \| llm \| logging \| research \| devops \| gitea \| chat \| all. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--domain`, `-d` | `string` | - | Domain to substitute for template (defaults to k8s.domain in config.yaml). |
 | `--wait` / `--no-wait` | `boolean` | `True` | Wait for Helm releases and workloads to become ready before returning. |
@@ -251,8 +251,8 @@ devops k8s sync-secrets [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
+| :--- | :--- | :--- | :--- |
+| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra \| llm \| logging \| research \| devops \| gitea \| chat \| all. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -269,7 +269,7 @@ devops k8s push-secrets [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--stack`, `-s` | `string` | `all` | Push the Secrets of one stack: base, infra, llm, logging, research, devops, gitea, chat, or all (default). |
 | `--only` | `string` | - | Push only this Secret, as NAMESPACE/NAME. Repeatable; replaces --stack. |
 | `--rotate` | `boolean` | - | Replace live values that differ from the keyring's. |
@@ -292,13 +292,13 @@ devops k8s run-job [OPTIONS] <args>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<args>` | `string` | Yes | The devops arguments the Job runs, after `--`. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--template` | `choice (default|runner)` | `default` | The CronJob whose template makes the Job: default is CronJob devops-cli, and runner is CronJob devops-cli-runner, the pod of the implement job (it sets roadmap.implement.in_runner). |
 | `--repo` | `string` | - | owner/name of the one repository the runner Job may use. The Job's GitHub token names only that repository. Required with --template runner, and used with no other template. The Job carries a label of the repository, and the command creates no Job while another Job with the same label has not ended. |
@@ -319,8 +319,8 @@ devops k8s configure-urls [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
+| :--- | :--- | :--- | :--- |
+| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra \| llm \| logging \| research \| devops \| gitea \| chat \| all. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--addressing`, `-a` | `string` | - | How to record endpoints: 'nodeport' writes a cluster-specific host and port, 'proxy' writes portable k8s:// service addresses needing no port-forward, only for the Services that the API server reaches, 'fqdn' discovers Ingress hostnames and writes domain-based URLs. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -338,13 +338,13 @@ devops k8s service-url [OPTIONS] <service>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<service>` | `string` | Yes | Service name to address through the Kubernetes API server. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | `default` | Kubernetes namespace. |
 | `--port`, `-p` | `string` | `http` | Service port name or number (a Service may expose several). |
 | `--path` | `string` | `` | Request path appended to the service address. |
@@ -368,8 +368,8 @@ devops k8s port-forward [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
+| :--- | :--- | :--- | :--- |
+| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra \| llm \| logging \| research \| devops \| gitea \| chat \| all. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--argocd-port` | `integer` | `8080` | Local port for ArgoCD. |
 | `--grafana-port` | `integer` | `8030` | Local port for Grafana. |
@@ -408,7 +408,7 @@ devops k8s port-forward-stop [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--service`, `-s` | `string` | - | Specific service to stop |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -425,10 +425,10 @@ devops k8s teardown-stack [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--product-dir` | `path` | - | The product base that devops-cli ships (default: k8s/devops of the current repository). |
-| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
+| `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra \| llm \| logging \| research \| devops \| gitea \| chat \| all. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -445,7 +445,7 @@ devops k8s rbac-audit [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | - | Audit only this namespace's RoleBindings and Roles; ClusterRoleBindings are always read. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -476,13 +476,13 @@ devops k8s lint [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | A K8s manifest file or directory to lint, with the .kube-linter.yaml of its repository (default: the build of each path and Helm chart source of the Argo CD Applications of the environment tree). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--charts` / `--no-charts` | `boolean` | `True` | Render and lint the Helm chart sources of the Applications. Use --no-charts for a tree where another check lints them: the lint then names each chart source that it did not lint. A TARGET renders no chart source. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -503,7 +503,7 @@ devops k8s audit [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -520,13 +520,13 @@ devops k8s check-deprecated [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | Target manifest file or directory to scan for deprecated APIs (default: the environment tree). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -552,13 +552,13 @@ devops k8s image-pins [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | A kustomization folder to render in place of the Argo CD Applications of the environment tree, such as k8s/devops. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--managed` | `string` | - | A repository whose tag the deploy sets, as Image Updater does, such as ghcr.io/example/service. The check does not refuse or resolve its images. Repeat the option for each repository. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -576,7 +576,7 @@ devops k8s catalog [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--check` | `boolean` | - | Compare the generated Markdown catalog against CATALOG.md without writing it, and exit 1 when missing or out of date. |
 | `--format` | `choice (markdown|json)` | `markdown` | Output format for `devops k8s catalog`: markdown or json. |
@@ -595,7 +595,7 @@ devops k8s check [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 | `--product-dir` | `path` | - | The product base that devops-cli ships (default: k8s/devops of the current repository). |
 
@@ -619,7 +619,7 @@ devops k8s argo-late-pod-check [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--pod-json` | `path` | - | Pod JSON file of one pod, a Pod or a one-item PodList, for a check that reads no cluster. Give it together with --events-json and --log-file. |
 | `--events-json` | `path` | - | Event JSON file for the pod of --pod-json, an EventList or a list of Event objects. |
 | `--log-file` | `path` | - | File of the timestamped main container log of the pod of --pod-json. |
@@ -650,7 +650,7 @@ devops k8s browser-check [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--in-cluster` | `boolean` | - | Run the checks here, against the browser Service of the cluster, in place of starting the check Job. The command sets this option in the container of the Job that it starts, and a person does not. |
 | `--context` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -668,7 +668,7 @@ devops k8s mcp-server-check [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--local-port` | `integer` | `18001` | Local port of the kubectl port-forward to Service mcp-server. Use a port that no program holds. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -694,7 +694,7 @@ devops k8s searxng-check [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--local-port` | `integer` | `8081` | Local port of the kubectl port-forward to Service searxng. Use a port that no program holds. |
 | `--context` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -717,7 +717,7 @@ devops k8s valkey-roadmap-check [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--installation` | `string` | `check` | GitHub App installation id used for the shared window and sentinel check. |
 | `--init-sentinel` | `boolean` | - | Write roadmap:v1:sentinel with SET NX on a new valkey-roadmap store, then read it again. Use it only after the owner names the write (docs/CLUSTER.md, valkey-roadmap). |
 | `--in-cluster` | `boolean` | - | Run the rows of the store here, with the user and the password of roadmap.state, in place of the perimeter probe and the check Job. The Job of CronJob valkey-roadmap-check sets this option, and a person does not. |
@@ -746,7 +746,7 @@ devops k8s probe [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--label` | `string` | - | Label of the probe pod as key=value. Give the label of the workload whose network policy you test, so the policy applies to the pod. Repeat the option for each label. |
 | `--url` | `string` | - | The http or https URL of the request that the probe pod sends. |
 | `--method` | `string` | `GET` | HTTP method of the request (default: GET). |
@@ -771,13 +771,13 @@ devops k8s create-tls-secret [OPTIONS] <secret_name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<secret_name>` | `string` | Yes | Name of the Kubernetes TLS secret to create or update. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | `default` | Kubernetes namespace. |
 | `--cert` | `path` | `~/.config/devops-cli/tls/tls.crt` | Path to TLS certificate file (.crt or .pem). |
 | `--key` | `path` | `~/.config/devops-cli/tls/tls.key` | Path to TLS private key file (.key or .pem). |
@@ -797,11 +797,11 @@ devops k8s enable-tls [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--tls-dir` | `path` | `~/.config/devops-cli/tls` | Directory with generated TLS certificates. |
 | `--secret-name` | `string` | `homelab-tls` | Name of the Kubernetes TLS secret to create or update. |
-| `--stack`, `-s` | `string` | `all` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
+| `--stack`, `-s` | `string` | `all` | Stack to operate on: infra \| llm \| logging \| research \| devops \| gitea \| chat \| all. |
 | `--overwrite`, `-f` | `boolean` | - | Overwrite existing files or resources if they exist. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -818,13 +818,13 @@ devops k8s validate [OPTIONS] <manifest_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<manifest_path>` | `path` | No | Manifest file or directory path. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--kubernetes-version`, `-v` | `string` | `master` | Target Kubernetes OpenAPI version. |
 | `--strict` / `--no-strict` | `boolean` | `True` | Disallow additional undeclared properties. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -844,13 +844,13 @@ devops k8s validate-policy [OPTIONS] <manifest_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<manifest_path>` | `path` | No | Manifest file or directory path. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--policy`, `-p` | `path` | - | Path to Kyverno policy or OPA rule file. |
 | `--engine`, `-e` | `string` | `kyverno` | Policy evaluation engine (kyverno, opa). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -870,13 +870,13 @@ devops k8s stream-logs [OPTIONS] <pod_query>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<pod_query>` | `string` | Yes | Regex pattern or query to match pod names. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
 | `--container`, `-c` | `string` | - | Specific container name within the pod. |
 | `--tail` | `integer` | `100` | Number of historical log lines to stream. |
@@ -896,14 +896,14 @@ devops k8s diff-helm [OPTIONS] <release_name> <chart_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<release_name>` | `string` | Yes | Name of deployed Helm release. |
 | `<chart_path>` | `path` | No | Path to local Helm chart directory or packaged archive. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
 | `--values`, `-f` | `path` | - | Values YAML files to override release defaults. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -921,13 +921,13 @@ devops k8s chaos [OPTIONS] <experiment>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<experiment>` | `string` | No | Resilience experiment name (e.g., pod-kill, latency-inject). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--deployment`, `-d` | `string` | `sample-app` | Target deployment to disrupt. |
 | `--namespace`, `-n` | `string` | `default` | Kubernetes namespace. |
 | `--duration` | `integer` | `30` | Reconciliation monitoring window in seconds. |
@@ -948,7 +948,7 @@ devops k8s pods [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
 | `--label`, `-l` | `string` | - | Kubernetes label selector filter (e.g. app=frontend). |
 | `--all-namespaces`, `-A` | `boolean` | - | Query pods across all namespaces. |
@@ -968,7 +968,7 @@ devops k8s events [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -985,7 +985,7 @@ devops k8s security-stream [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | `falco` | Kubernetes namespace. |
 | `--label`, `-l` | `string` | `app.kubernetes.io/name=falco` | Kubernetes label selector filter (e.g. app=frontend). |
 | `--severity`, `-s` | `string` | - | Minimum severity filter threshold (Notice, Warning, Error, Critical). |
@@ -1011,7 +1011,7 @@ devops k8s gpu-matrix [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--gpus`, `-g` | `integer` | - | Filter by GPU count (1, 2, 3, 4). |
 | `--vram`, `-v` | `integer` | - | Filter by VRAM per GPU in GiB (16, 24, 32). |
 | `--backend`, `-b` | `string` | - | Filter by inference backend (e.g. ollama). |
@@ -1031,7 +1031,7 @@ devops k8s doctor [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | - | Target specific Kubernetes namespace (default: all namespaces). |
 | `--context` | `string` | - | Target Kubernetes cluster context (default: resolved context). |
 | `--tail`, `-t` | `integer` | `20` | Number of container log lines to tail per flagged container. |
@@ -1060,7 +1060,7 @@ devops k8s ollama prune [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--plan` | `boolean` | - | Print the models that each node would lose, and remove none. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--context`, `-c` | `string` | - | Kubernetes context to target. |
@@ -1087,7 +1087,7 @@ devops k8s tunnel start [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--port`, `-p` | `integer` | `16443` | Local port of the forward. |
 | `--context` | `boolean` | - | Add or update the kubeconfig cluster and context \<cluster\>-tunnel, which reach the API server through the forward. |
 | `--from-context` | `string` | - | Kubeconfig context whose cluster, user and CA data the tunnel context copies (default: k8s.context). |
@@ -1104,7 +1104,7 @@ devops k8s tunnel stop [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops k8s tunnel status`
@@ -1118,7 +1118,7 @@ devops k8s tunnel status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--port`, `-p` | `integer` | - | Local port of the forward. |
 | `--context`, `-c` | `string` | - | Kubeconfig context to check the API server through (default: the context that 'start --context' wrote). |
 
@@ -1143,7 +1143,7 @@ devops k8s volume check [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Print the planned LIST requests without network requests. |
 | `--context`, `-c` | `string` | - | Target context name to switch to. |
 
@@ -1158,13 +1158,13 @@ devops k8s volume reclaim [OPTIONS] <name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<name>` | `string` | Yes | Name of the PersistentVolume to reclaim. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Simulate volume reclaim and print planned Kubernetes API operations without network requests. |
 | `--yes`, `-y` | `boolean` | - | Confirm reclamation without interactive prompt (required in non-interactive sessions). |
 | `--patch` | `boolean` | - | Patch volume finalizers instead of issuing a DELETE request. |
@@ -1181,13 +1181,13 @@ devops k8s volume move [OPTIONS] <claim>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<claim>` | `string` | Yes | The claim to move, as NAMESPACE/CLAIM. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--to-node` | `string` | - | The worker node to move the volume to. Default: the worker node with the most free disk, for a volume on the control-plane node. A volume on a worker node moves only to the node that this option names, unless --storage-class changes its class. |
 | `--storage-class` | `string` | - | The StorageClass of the new volume. Default: the class of the old claim. With another class, the default target is the worker node with the most free disk that can attach a volume of the class (its CSINode lists the CSI driver of the class), and it can be the node of the old volume. The class must hold the data in the size of the claim. |
 | `--access-mode` | `string` | - | The access mode of the new claim, such as ReadWriteMany for a claim that pods on more than one node mount. Default: the access modes of the old claim. |

@@ -17,13 +17,13 @@ devops brain search [OPTIONS] <text>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<text>` | `string` | Yes | The text to search the project brain for. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
@@ -41,13 +41,13 @@ devops brain show [OPTIONS] <entry_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<entry_id>` | `string` | Yes | The id of the entry, such as item:7. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
@@ -65,7 +65,7 @@ devops brain add [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--title` | `string` | - | The title of the proposal. |
 | `--body` | `string` | - | The text of the proposal. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
@@ -87,13 +87,13 @@ devops brain update [OPTIONS] <entry_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<entry_id>` | `string` | Yes | The id of the entry, such as item:7. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--body` | `string` | - | The text of the proposal. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--title` | `string` | - | The title of the proposal. |
@@ -115,7 +115,7 @@ devops brain gate [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--stdin` | `boolean` | - | Read the text to check from standard input. |
 | `--origin` | `choice (workstation|job|curator)` | `workstation` | Origin class of the entry: workstation, job, or curator. |
 | `--private-source` | `boolean` | - | Mark the source repository as private. |

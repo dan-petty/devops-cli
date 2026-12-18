@@ -17,7 +17,7 @@ devops telemetry status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -33,7 +33,7 @@ devops telemetry connect [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--context` | `string` | - | Kubernetes context of the cluster running the collector (default: current). |
 | `--namespace`, `-n` | `string` | `otel` | Namespace of the collector service. |
 | `--service` | `string` | `otel-collector-opentelemetry-collector` | Name of the collector service. |
@@ -53,7 +53,7 @@ devops telemetry logfire [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 
@@ -70,7 +70,7 @@ devops telemetry test [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--name`, `-n` | `string` | `devops-cli.manual_test` | Name for test span. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -87,13 +87,13 @@ devops telemetry profile [OPTIONS] <command>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<command>` | `string` | No | devops-cli command line to run and profile; its first word must be 'devops' (e.g. 'devops k8s contexts'), and any other program is refused. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--trace-id`, `-t` | `string` | - | Trace ID to read from Tempo and show, instead of running a command. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
@@ -122,7 +122,7 @@ devops telemetry usage-errors [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--since` | `string` | `7d` | Start of window as a duration (e.g. '7d', '24h') or ISO-8601 UTC timestamp. |
 | `--until` | `string` | - | End of window as an ISO-8601 UTC timestamp (default: now). |
 | `--caller` | `choice (all|agent|person|ci|mcp)` | `all` | Filter records by caller: agent, person, ci, mcp, or all. |
@@ -146,7 +146,7 @@ devops telemetry freshness [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--report` | `path` | - | Path to the Renovate JSON report (--report-type=file). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -171,7 +171,7 @@ devops telemetry semconv refresh [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--commit` | `string` | - | Full 40-character commit SHA of open-telemetry/semantic-conventions-genai to resolve. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

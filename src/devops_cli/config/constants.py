@@ -73,39 +73,39 @@ CONST_AI_SERVING_SETTINGS: Final[frozenset[str]] = frozenset(
 )
 CONST_SETTINGS_SECTION_METADATA: Final[dict[str, tuple[str, str]]] = {
     "github": (
-        "GitHub Configuration (`github`)",
+        "GitHub configuration (`github`)",
         "GitHub authentication, default owner, and repository settings.",
     ),
     "ssh": (
-        "SSH Configuration (`ssh`)",
+        "SSH configuration (`ssh`)",
         "SSH key generation, rotation, signing, and GitHub registration settings.",
     ),
     "repos": (
-        "Repositories Configuration (`repos`)",
+        "Repositories configuration (`repos`)",
         "Multi-repository workspace discovery, cloning, and sync settings.",
     ),
     "workspace": (
-        "Workspace Configuration (`workspace`)",
+        "Workspace configuration (`workspace`)",
         "Multi-root VS Code workspace file management and data tier settings.",
     ),
     "grafana": (
-        "Grafana Configuration (`grafana`)",
+        "Grafana configuration (`grafana`)",
         "Grafana endpoint, authentication, and service addressing settings.",
     ),
     "prometheus": (
-        "Prometheus Configuration (`prometheus`)",
+        "Prometheus configuration (`prometheus`)",
         "Prometheus query endpoint, authentication, and service addressing settings.",
     ),
     "argocd": (
-        "Argo CD Configuration (`argocd`)",
+        "Argo CD configuration (`argocd`)",
         "Argo CD server endpoint, authentication, TLS, and service addressing settings.",
     ),
     "qdrant": (
-        "Qdrant Vector Store (`qdrant`)",
+        "Qdrant vector store (`qdrant`)",
         "The vector store that RAG searches query and indexing writes to.",
     ),
     "valkey": (
-        "Valkey Configuration (`valkey`)",
+        "Valkey configuration (`valkey`)",
         "Valkey caching endpoint, authentication, TLS, and service addressing settings.",
     ),
     "runs": (
@@ -113,75 +113,75 @@ CONST_SETTINGS_SECTION_METADATA: Final[dict[str, tuple[str, str]]] = {
         "PostgreSQL connection settings for the shared AI run index.",
     ),
     "loki": (
-        "Loki Configuration (`loki`)",
+        "Loki configuration (`loki`)",
         "Grafana Loki log query endpoint and service addressing settings.",
     ),
     "tempo": (
-        "Tempo Configuration (`tempo`)",
+        "Tempo configuration (`tempo`)",
         "Grafana Tempo distributed tracing query endpoint and service addressing settings.",
     ),
     "pyroscope": (
-        "Pyroscope Configuration (`pyroscope`)",
+        "Pyroscope configuration (`pyroscope`)",
         "Grafana Pyroscope continuous profiling endpoint and service addressing settings.",
     ),
     "telemetry": (
-        "Telemetry & Metrics (`telemetry`)",
+        "Telemetry & metrics (`telemetry`)",
         "OpenTelemetry export and Logfire settings.",
     ),
     "k8s": (
-        "Kubernetes Configuration (`k8s`)",
+        "Kubernetes configuration (`k8s`)",
         "Kubernetes context, ingress domain, and service addressing settings.",
     ),
     "cloudflare": (
-        "Cloudflare Configuration (`cloudflare`)",
+        "Cloudflare configuration (`cloudflare`)",
         "Cloudflare API token and zone settings.",
     ),
     "sandbox": (
-        "Sandbox Configuration (`sandbox`)",
+        "Sandbox configuration (`sandbox`)",
         "Isolated container sandbox runtime, resource limits, and network policy settings.",
     ),
     "ai": (
-        "AI & LLM Configuration (`ai`)",
+        "AI & LLM configuration (`ai`)",
         "AI code review, chat agents, RAG semantic search, and embeddings.",
     ),
     "open_webui": (
-        "Open WebUI Configuration (`open_webui`)",
+        "Open WebUI configuration (`open_webui`)",
         "Open WebUI endpoint, authentication, and service addressing settings.",
     ),
     "data": (
-        "Data Storage Tier (`data`)",
+        "Data storage tier (`data`)",
         "Local artifact caches, review findings, session histories, and log paths.",
     ),
     "service": (
-        "Service Configuration (`service`)",
+        "Service configuration (`service`)",
         "In-cluster webhook receiver and background job runner settings.",
     ),
     "firecrawl": (
-        "Firecrawl Configuration (`firecrawl`)",
+        "Firecrawl configuration (`firecrawl`)",
         "Firecrawl web search API authentication settings.",
     ),
     "browser": (
-        "Browser Server Configuration (`browser`)",
+        "Browser server configuration (`browser`)",
         "Address of the Playwright browser server that loads a web page for its text.",
     ),
     "search": (
-        "Web Search Configuration (`search`)",
+        "Web search configuration (`search`)",
         "The providers that web search asks, in order, and the language of the search.",
     ),
     "renovate": (
-        "Renovate Configuration (`renovate`)",
+        "Renovate configuration (`renovate`)",
         "The GitHub App that self-hosted Renovate acts as. `devops gh app-token --app renovate` "
         "reads these settings and the App's private key, the credential "
         "`renovate.github_app_private_key` (variable `DEVOPS_CLI_RENOVATE_GITHUB_APP_PRIVATE_KEY`, "
         "keyring entry `renovate_github_app_private_key`).",
     ),
     "infra": (
-        "Infra Repos (`infra`)",
+        "Infra repos (`infra`)",
         "The infra repos that `devops infra` manages, each with its agent access level, and the "
         "bounds of a plan, a drain and a node restart.",
     ),
     "store": (
-        "Content Store (`store`)",
+        "Content store (`store`)",
         "S3-compatible content store endpoint, public web base URL, and signing region.",
     ),
 }

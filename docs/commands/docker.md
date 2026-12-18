@@ -17,7 +17,7 @@ devops docker images [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--name`, `-n` | `string` | - | Filter containers or images by name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -34,13 +34,13 @@ devops docker build [OPTIONS] <context>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<context>` | `path` | No | Build context directory. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--tag`, `-t` | `string` | - | Image tag name. |
 | `--file`, `-f` | `path` | - | Path to Dockerfile. |
 | `--no-cache` | `boolean` | - | Do not use cached image layers when building. |
@@ -59,13 +59,13 @@ devops docker push [OPTIONS] <image>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<image>` | `string` | Yes | Docker image name or repository tag. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -81,7 +81,7 @@ devops docker prune [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--volumes` | `boolean` | - | Also remove unused volumes. |
 | `--force`, `-f` | `boolean` | - | Force execution ignoring non-blocking warnings. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -99,7 +99,7 @@ devops docker stats [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--name`, `-n` | `string` | - | Filter containers or images by name. |
 | `--watch`, `-w` | `boolean` | - | Continuously refresh output in the terminal at a fixed interval. |
 | `--interval`, `-i` | `float` | `2.0` | Auto-refresh polling interval in seconds. |
@@ -118,7 +118,7 @@ devops docker cache [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--prune` | `boolean` | - | Reclaim unused BuildKit build cache records after reporting. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
@@ -137,19 +137,19 @@ devops docker sandbox [OPTIONS] <command>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<command>` | `string` | Yes | Workload command to execute inside container sandbox |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--image`, `-i` | `string` | `python:3.15-slim` | Docker container image to execute within |
 | `--workspace`, `-w` | `path` | `.` | Workspace directory to mount |
 | `--memory`, `-m` | `string` | `2g` | Memory limit (e.g. 2g, 512m) |
 | `--cpus`, `-c` | `float` | `2.0` | CPU limit |
-| `--network`, `-n` | `string` | `isolated` | Network mode: isolated | sandbox_namespace | public_whitelist | local_whitelist | bridge |
-| `--network-mode` | `string` | - | Multi-tier network mode: isolated | sandbox_namespace | public_whitelist | local_whitelist | bridge |
+| `--network`, `-n` | `string` | `isolated` | Network mode: isolated \| sandbox_namespace \| public_whitelist \| local_whitelist \| bridge |
+| `--network-mode` | `string` | - | Multi-tier network mode: isolated \| sandbox_namespace \| public_whitelist \| local_whitelist \| bridge |
 | `--public-whitelist` | `string` | - | Comma-separated public domains/IPs allowed for egress |
 | `--local-whitelist` | `string` | - | Comma-separated local URLs/IPs allowed for egress |
 | `--read-only` | `boolean` | - | Mount workspace as read-only |
@@ -170,13 +170,13 @@ devops docker sign [OPTIONS] <image>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<image>` | `string` | Yes | Target container image reference (name:tag or digest) |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--key`, `-k` | `string` | - | Path to private key or keyring:\<name\> |
 | `--keyless` / `--keyed` | `boolean` | `True` | Sign keylessly using OIDC/Fulcio |
 | `--oidc-token` | `string` | - | OIDC identity token or keyring:\<name\> for keyless signing |
@@ -197,13 +197,13 @@ devops docker verify [OPTIONS] <image>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<image>` | `string` | Yes | Target container image reference to verify |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--key`, `-k` | `string` | - | Path to public key or keyring:\<name\> |
 | `--certificate-identity` | `string` | - | Expected signer certificate identity (SAN/email/URI) |
 | `--certificate-oidc-issuer` | `string` | - | Expected OIDC certificate issuer URL |

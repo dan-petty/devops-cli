@@ -17,7 +17,7 @@ devops config show [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 
@@ -34,13 +34,13 @@ devops config get [OPTIONS] <key>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<key>` | `string` | Yes | Dotted config key (e.g. github.default_org) or keyring key of a generated Secret table row. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json` | `boolean` | - | Print the value as compact JSON. |
 
 ---
@@ -61,14 +61,14 @@ devops config set [OPTIONS] <key> <value>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<key>` | `string` | Yes | Dotted config key (e.g. github.default_org) or keyring key of a generated Secret table row. |
 | `<value>` | `string` | No | Value to set. Omit it for a credential to type it at a hidden prompt, keeping it out of the shell history and the process list. The prompt reads one line, so a multi-line credential comes from --from-file. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--from-file` | `filename` | - | Read the credential from this file, or from stdin to its end when the path is -. Every line and the last newline stay as the input has them, and the value never shows in the output. |
 | `--generate` | `boolean` | - | Make the value with the generator that the cluster Secret table declares for this credential, and store it in the OS keyring. The command prints the kind and the length of the value, never the value itself. |
 | `--rotate` | `boolean` | - | With --generate, replace a value that the OS keyring already holds. Without --generate it is a usage error. |
@@ -99,7 +99,7 @@ devops config unset <key>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<key>` | `string` | Yes | Dotted config key (e.g. github.default_org) or keyring key of a generated Secret table row. |
 
 ---
@@ -115,7 +115,7 @@ devops config init [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -132,7 +132,7 @@ devops config env-vars [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--export`, `-e` | `boolean` | - | Print environment variables as shell export statements. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Print environment variables as JSON. |
@@ -150,7 +150,7 @@ devops config env [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--export`, `-e` | `boolean` | - | Print environment variables as shell export statements. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Print environment variables as JSON. |
@@ -168,7 +168,7 @@ devops config output [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--export`, `-e` | `boolean` | - | Print environment variables as shell export statements. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Print environment variables as JSON. |
@@ -186,7 +186,7 @@ devops config auth-headless <key> <token>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<key>` | `string` | Yes | Dotted secret key, e.g. grafana.token. |
 | `<token>` | `string` | Yes | Secret token string. |
 
@@ -203,7 +203,7 @@ devops config audit-stream <destination>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<destination>` | `string` | Yes | Destination Syslog or HTTP URL. |
 
 ---
@@ -219,7 +219,7 @@ devops config audit-keys [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 

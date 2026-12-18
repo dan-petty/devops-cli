@@ -1,4 +1,4 @@
-# Embedding Benchmark Distractor Passages
+# Embedding benchmark distractor passages
 
 - A standard recipe for chocolate chip cookies requires butter, sugar, and baking soda.
 - The history of Renaissance painting in Florence flourished during the 15th century.

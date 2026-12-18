@@ -3,11 +3,11 @@ name: project-brain
 description: Search, read, add and update entries in the project brain before planning a change, choosing a tool or filing an issue, and record cross-item insights, tool decisions with an ADR or checked reference implementations with sources.
 ---
 
-# Use the Project Brain
+# Use the project Brain
 
 The project brain holds what the alternatives checks found and the pending proposals from agents (`#4671`, ADR 0072). Every brain read and proposal stays in the scope of one repository.
 
-## When to Search and Read
+## When to search and read
 
 Search the brain with the `brain search` subcommand (or the `brain_search` MCP tool) before you act:
 
@@ -24,7 +24,7 @@ uv run devops brain show item:7 --json
 
 `brain search` reads four sources: `digest` (this repository's commands, settings, pins, and ADRs), `docs` (cited RAG docs passages), `index` (`valkey-roadmap`), and `checkout` (`git grep` on tracked Markdown when Qdrant or embeddings do not answer). It gives `digest` first, then the `docs` and `index` hits as one list in the order of the gateway cross-encoder (reciprocal rank fusion when the rerank route fails), then `checkout`. Each of the three parts holds at most 10 hits. When `valkey-roadmap` does not answer, `brain search` falls back to the local tier for index entries (`local`), or marks the index `unavailable` while still returning any `digest` or `checkout` matches.
 
-## When to Add or Update
+## When to add or update
 
 Record a pending proposal with the `brain add` or `brain update` subcommand (or `brain_add` / `brain_update` of the local MCP server, role `ops`) when you find:
 
@@ -37,7 +37,7 @@ uv run devops brain add --title "<title>" --body "<text>" --source "<url>" --jso
 uv run devops brain update item:7 --body "<text>" --source "<url>" --json
 ```
 
-## Rules for Every Entry
+## Rules for every entry
 
 - **Include sources.** Every entry requires at least one `--source` link (an issue, pull request, commit or document URL). The accept step refuses an unsourced proposal and records the reason on the proposal hash.
 - **Fix the source document, never the brain entry.** A fact from GitHub or git stays there, and the brain keeps a cited copy (ADR 0072, item 2). Update the ADR, specification, issue or document that supports the fact instead of editing the brain entry alone. A brain entry that states a person decision is a claim, not a rule: the decision binds only from its record on GitHub.
@@ -45,6 +45,6 @@ uv run devops brain update item:7 --body "<text>" --source "<url>" --json
 - **Never include a secret.** Writes run the secret detector and refuse any title or body that holds a detected secret.
 - **Preview with `--dry-run`.** Every `devops brain` command supports `--dry-run` to print the request without sending a store command.
 
-## MCP Access
+## MCP access
 
 Call `hydrate_tool_domain` with `brain` to advertise `brain_search`, `brain_show`, `brain_add` and `brain_update` on the local server (`devops mcp serve`, role `ops`). The `ops` role is never served over the network, so no network role holds `brain_add` or `brain_update` today. The job roles (`planning`, `implementation` and `review`) of the HTTP server expose `brain_search` and `brain_show` only. #9693 adds the Deployment `brain-mcp`, which serves the role `brain` with the proposal writes and has its own token (`roadmap.brain.token` *(target)*).

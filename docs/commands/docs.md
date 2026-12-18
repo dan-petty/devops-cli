@@ -17,7 +17,7 @@ devops docs generate [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--output-dir`, `-o` | `path` | - | Target directory for generated documentation files (default: docs/). |
 | `--format`, `-f` | `choice (markdown|json)` | `markdown` | Output format type (json, table, yaml, yml). |
 | `--check` | `boolean` | - | Verify that documentation is strictly up to date with CLI code. |
@@ -35,7 +35,7 @@ devops docs check [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--output-dir`, `-o` | `path` | - | Target directory for generated documentation files (default: docs/). |
 | `--format`, `-f` | `choice (text|json)` | `text` | Output format for documentation defects ('text' or 'json'). |
 
@@ -60,7 +60,7 @@ devops docs site build [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--strict` | `boolean` | - | Fail on a Zensical warning, such as a link to a missing page or anchor, and on a page that no nav tab lists. |
 | `--serve` | `boolean` | - | Build and serve the staged site on localhost:8000. Run the command again after a change to a page. |
 | `--root`, `-r` | `path` | `.` | Repository root that holds zensical.toml (default: the current directory). |

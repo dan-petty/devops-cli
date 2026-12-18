@@ -17,7 +17,7 @@ devops research inventory [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
@@ -36,7 +36,7 @@ devops research advisories [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
@@ -55,7 +55,7 @@ devops research sweep [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |
 | `--repo`, `-R` | `string` | - | Repository that holds the issues, as owner/name. Default: the origin. |
 | `--confirm` | `boolean` | - | File and place the candidates. Without it, the sweep writes nothing. |
@@ -76,7 +76,7 @@ devops research releases [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |
 | `--report` | `path` | - | Path to the Renovate JSON report file. Defaults to .data/renovate-report.json. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -96,7 +96,7 @@ devops research ingest [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
@@ -115,7 +115,7 @@ devops research measure [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--issue` | `integer` | `3877` | Issue number whose comments hold the recorded research questions. |
 | `--repo`, `-R` | `string` | - | Repository that holds the issues, as owner/name. Default: the origin. |
 | `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |

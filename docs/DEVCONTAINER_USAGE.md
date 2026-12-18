@@ -1,10 +1,10 @@
-# Using the Published DevOps CLI Dev Container
+# Using the published DevOps CLI dev container
 
 `devops-cli` publishes pre-built, production-ready Dev Container images to the GitHub Container Registry (**GHCR**) on every release. You can use these published images directly in downstream repositories, GitHub Codespaces, and workstation environments without having to build the container or compile dependencies locally.
 
 ---
 
-## 1. Published Container Images & Tags
+## 1. published container images & tags
 
 The official image, for `linux/amd64`, is hosted on GHCR at:
 `ghcr.io/dan-petty/devops-cli/devcontainer`
@@ -17,7 +17,7 @@ The release builds the image from `.devcontainer/image/devcontainer.json` and `.
 | `v<version>` | `ghcr.io/dan-petty/devops-cli/devcontainer:v<version>` | Immutable, pinned version (a published release tag) | CI pipelines & reproducible environments |
 | `sha256:...` | `ghcr.io/dan-petty/devops-cli/devcontainer@sha256:...` | Cryptographic digest pinning | Zero-trust compliance & air-gapped builds |
 
-### Pulling the Image Directly
+### Pulling the image directly
 ```bash
 # Pull the latest published image
 docker pull ghcr.io/dan-petty/devops-cli/devcontainer:latest
@@ -28,7 +28,7 @@ docker pull ghcr.io/dan-petty/devops-cli/devcontainer:v<version>
 
 ---
 
-## 2. Pre-Installed Tooling and Capabilities
+## 2. Pre-Installed tooling and capabilities
 
 The published Dev Container image is built FROM the devtools image ([dan-petty/devtools](https://github.com/dan-petty/devtools)), which is `debian:sid` (Debian Unstable) with Python 3.15 and the cloud-native, DevOps and AI developer tools. The README of the devtools image names the source and the version file of each tool. The image adds the venv of `devops-cli` in `/opt/devops-cli/.venv`, the last directory of `PATH`, and two Dev Container Features:
 
@@ -58,9 +58,9 @@ The published Dev Container image is built FROM the devtools image ([dan-petty/d
 
 ---
 
-## 3. Quickstart: Adding to Your Project
+## 3. quickstart: adding to your project
 
-### Option A: Using the CLI (Recommended)
+### Option a: using the CLI (Recommended)
 
 You can scaffold a complete, best-practice `.devcontainer/` setup targeting the published image using `devops devcontainer init`:
 
@@ -81,7 +81,7 @@ This scaffolds:
 
 ---
 
-### Option B: Manual `.devcontainer/devcontainer.json` Configuration
+### Option b: manual `.devcontainer/devcontainer.json` configuration
 
 For existing repositories or custom setups, create `.devcontainer/devcontainer.json` adhering to modern performance and security best practices:
 
@@ -180,23 +180,23 @@ For existing repositories or custom setups, create `.devcontainer/devcontainer.j
 
 ---
 
-## 4. Opening in Your Development Environment
+## 4. opening in your development environment
 
-### In VS Code or Cursor
+### In VS code or cursor
 1. Ensure the **Dev Containers** extension (`ms-vscode-remote.remote-containers`) is installed.
 2. Open the command palette (`Ctrl+Shift+P` / `Cmd+Shift+P`).
 3. Select **Dev Containers: Reopen in Container**.
 4. VS Code pulls `ghcr.io/dan-petty/devops-cli/devcontainer:latest` (or your pinned tag) and mounts your workspace in seconds.
 
-### In Antigravity IDE
+### In antigravity IDE
 Antigravity IDE automatically discovers `.devcontainer/devcontainer.json` at the workspace root, provisions the container environment, maps configured FastMCP endpoints, and initializes local tool integrations.
 
-### In GitHub Codespaces
+### In GitHub codespaces
 When creating a Codespace from your repository, GitHub automatically detects `.devcontainer/devcontainer.json` and provisions the cloud environment using the pre-built GHCR image.
 
 ---
 
-## 5. Customizing & Extending the Image
+## 5. customizing & extending the image
 
 If your project requires additional system packages, custom C extensions, or proprietary CLI utilities, extend the published base image via a multi-stage or layered `.devcontainer/Dockerfile`:
 
@@ -248,7 +248,7 @@ USER vscode
 > [!TIP]
 > **Keep Python Dependencies in `pyproject.toml`**: Avoid `pip install` commands in your `Dockerfile`. Manage all Python dependencies declaratively via `pyproject.toml` and let `postCreateCommand: "uv sync"` install them into the named `.venv` volume. This keeps image rebuilds fast and dependencies reproducible across teammates.
 
-### The Devcontainer of This Repository
+### The devcontainer of this repository
 `.devcontainer/devcontainer.json` of `devops-cli` uses the published image `ghcr.io/dan-petty/devops-cli/devcontainer:latest`, as a child repository does. `.devcontainer/image/devcontainer.json` and `.devcontainer/Dockerfile` are the only build definition. The `devcontainer.metadata` label of the image gives the features, their run options, the remote user and the environment, so the workspace file holds only the mounts, the run arguments, the uv cache settings (`containerEnv`), the `PATH` of the checkout's `.venv`, the lifecycle commands and the editor settings.
 - **A new release**: a rebuild uses the local copy of the tag. Pull the tag first, then run `Dev Containers: Rebuild Container`:
   ```bash
@@ -280,11 +280,11 @@ USER vscode
 
 ---
 
-## 6. Configuring AI Reviewers & Model Context Protocol (MCP)
+## 6. configuring AI reviewers & model context protocol (MCP)
 
 Inside the Dev Container, `devops-cli` is accessible globally. You can configure AI reviewers and FastMCP servers for automated agentic pairing:
 
-### Configuring AI Credentials Securely
+### Configuring AI credentials securely
 ```bash
 # Supply API key via environment variable (or secret manager / OS Keyring) to avoid plaintext secrets in shell history
 export ANTHROPIC_API_KEY="sk-ant-..."  # or export DEVOPS_CLI_AI_API_KEY="sk-ant-..."
@@ -311,7 +311,7 @@ devops review branch feat/123-my-feature --base main
 devops review path src/
 ```
 
-### Exposing FastMCP Tools to AI Assistants (`.vscode/mcp.json`)
+### Exposing FastMCP tools to AI assistants (`.vscode/mcp.json`)
 To connect external IDE tools (Cursor, Claude Desktop, Antigravity IDE, VS Code) to the container's FastMCP server:
 
 ```json
@@ -340,15 +340,15 @@ To connect external IDE tools (Cursor, Claude Desktop, Antigravity IDE, VS Code)
 
 ---
 
-## 7. Performance & Security Best Practices
+## 7. performance & security best practices
 
-### Named Docker Volumes vs. Host Bind Mounts
+### Named Docker volumes vs. host bind mounts
 On Windows (WSL2 9P filesystem) and macOS (VirtioFS), bind-mounting directories with thousands of small files (like `.venv`, `.uv`, or `.ruff_cache`) incurs significant filesystem translation overhead.
 - **Best Practice**: Mount named Docker volumes for high-churn paths (`.venv`, `.data`, `.uv`, `/tmp`, and `/home/vscode`).
 - **Result**: Native Linux ext4 performance inside the container, reducing `uv sync` and test execution times by up to **10x**.
 - **A workspace on the Linux file system** (for example a clone in the WSL2 home folder) is on the same disk as the volumes, so a cache volume gives no speed. Keep volumes there only for data that must outlive the container, such as `.data`, `/home/vscode` and `/tmp`.
 
-### SSH Key Management & Host Agent Forwarding
+### SSH key management & host agent forwarding
 - **SSH Agent Forwarding (Recommended / Zero-Key Exposure)**: In VS Code and Dev Containers, the host SSH agent is automatically forwarded into the container when `SSH_AUTH_SOCK` is active on the host, allowing seamless git operations without copying or mounting private keys into the container.
 - **Direct `.ssh` Directory Bind Mount (Local Development Convenience)**: If host agent forwarding is unavailable, bind-mounting the host `.ssh` directory allows authentication across Windows, macOS, and Linux:
 ```json
@@ -357,7 +357,7 @@ On Windows (WSL2 9P filesystem) and macOS (VirtioFS), bind-mounting directories 
 > [!WARNING]
 > Bind-mounting the entire host `.ssh` directory exposes your private keys to processes running inside the container. In shared or zero-trust environments, prefer SSH Agent forwarding or dedicate a container-specific key pair (`~/.ssh/id_ed25519_devcontainer`).
 
-### Keyring for `gh`, git and `devops` Secrets
+### Keyring for `gh`, git and `devops` secrets
 Containers scaffolded by `devops devcontainer init` run Debian's `gnome-keyring` as their Secret Service. Without it, `gh auth login` saves its token to `~/.config/gh/hosts.yml` in plain text, and `devops` has nowhere to store secrets.
 - **Where it runs**: `containerEnv` sets `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`, and `devops devcontainer post-start` starts that session bus. gnome-keyring then starts on the first secret request. The bus lives under `/run`, which is private to each container, not on the shared `/tmp` volume.
 - **Other images**: the published image ships gnome-keyring. On any other image, `devops devcontainer post-create` installs `gnome-keyring` and `dbus-x11` with apt.
@@ -384,12 +384,12 @@ Containers scaffolded by `devops devcontainer init` run Debian's `gnome-keyring`
 > [!WARNING]
 > `gh` still falls back to a plaintext `hosts.yml` token if you log in while the keyring is locked (cli/cli#10108). Unlock first. post-start flags the fallback on the next container start.
 
-### Zero-Root Principle
+### Zero-Root principle
 The published Dev Container executes by default as non-root user `vscode` (UID 1000, GID 1000) with passwordless `sudo` privileges if required. Always ensure custom scripts and daily development commands execute under `vscode` to prevent permission collisions on host-mounted files.
 
 ---
 
-## 8. Kubernetes Cluster Topologies & Configuration
+## 8. Kubernetes cluster topologies & configuration
 
 The DevOps CLI Dev Container provides first-class support for both container-embedded local Kubernetes clusters and external workstation or cloud-managed clusters.
 
@@ -406,7 +406,7 @@ flowchart TD
     F -->|"Cloud CLI / IAM Auth"| J[Remote Cloud Infrastructure]
 ```
 
-### Configuration Setting: `k8s.context`
+### Configuration setting: `k8s.context`
 
 The active Kubernetes cluster target is governed by the configuration option `k8s.context` in `config.yaml`, with environment variable override `DEVOPS_CLI_K8S_CONTEXT`:
 
@@ -429,11 +429,11 @@ devops config set k8s.context arn:aws:eks:us-west-2:123456789012:cluster/staging
 
 ---
 
-### Topology 1: Embedded Minikube in DevContainer (Default Mode)
+### Topology 1: embedded Minikube in DevContainer (Default mode)
 
 When developing in self-contained environments or GitHub Codespaces, the Dev Container runs an embedded single-node Minikube cluster with the `docker` driver (`--driver=docker`). In the image, `docker` is `podman-docker` (rootless by default), so the bootstrap sets `DOCKER_HOST=unix:///var/run/docker.sock` to direct `podman-docker` to the rootful Podman API socket (`/run/podman/podman.sock`), keeping the live cluster start check on the owner's rootless Podman host and Docker as the merge gate ([#6466](https://github.com/dan-petty/devops-cli/issues/6466)).
 
-#### Conditional Autostart Behavior
+#### Conditional autostart behavior
 - **Default Autostart**: If `k8s.context` is set to `minikube` (the default), `devops devcontainer post-start` automatically verifies and starts the Minikube cluster when the Dev Container opens.
 - **Resource Protection**: If `k8s.context` is configured to any other cluster (e.g. `docker-desktop` or a cloud cluster), Minikube **will not start**, preserving workstation CPU, RAM, and disk space.
 - **Environment Override**: The `DEVOPS_MINIKUBE_AUTOSTART` environment variable can explicitly force or disable autostart regardless of the configured context:
@@ -441,7 +441,7 @@ When developing in self-contained environments or GitHub Codespaces, the Dev Con
   - `DEVOPS_MINIKUBE_AUTOSTART=false`: Prevent Minikube from starting automatically under any circumstances.
 - **Context-Switching Autostart**: If you switch to the `minikube` context via `devops k8s switch-context minikube`, DevOps CLI checks if Minikube is running and **automatically starts it** if it is stopped.
 
-#### GPU Passthrough & CPU Fallback
+#### GPU passthrough & CPU fallback
 On workstations equipped with NVIDIA GPUs, Minikube automatically attempts to start with hardware GPU passthrough (`--gpus all`):
 ```bash
 minikube start --driver=docker --cni=calico --addons=storage-provisioner-rancher --gpus=all   # --gpus=all only when nvidia-smi is present
@@ -453,11 +453,11 @@ devops-cli starts Minikube with the add-on `storage-provisioner-rancher`, which 
 
 ---
 
-### Topology 2: Docker Desktop Kubernetes (`docker-desktop`)
+### Topology 2: Docker desktop Kubernetes (`docker-desktop`)
 
 If you run Docker Desktop on macOS or Windows and have Kubernetes enabled in Docker Desktop settings, you can connect the Dev Container directly to your host cluster instead of running an embedded Minikube instance.
 
-#### 1. Mount Host Kubeconfig into DevContainer
+#### 1. mount host Kubeconfig into DevContainer
 In `.devcontainer/devcontainer.json`, add a bind mount for your host `.kube` directory:
 
 ```json
@@ -466,7 +466,7 @@ In `.devcontainer/devcontainer.json`, add a bind mount for your host `.kube` dir
 ]
 ```
 
-#### 2. Configure Host Network Endpoint
+#### 2. configure host network endpoint
 In Docker Desktop, the API server endpoint in `~/.kube/config` often defaults to `https://127.0.0.1:6443` or `https://kubernetes.docker.internal:6443`. From inside the Dev Container, `127.0.0.1` refers to the container itself.
 - Ensure the cluster server in `~/.kube/config` points to `https://host.docker.internal:6443`.
 - On Linux hosts without Docker Desktop, ensure `host.docker.internal` is mapped via `devcontainer.json`:
@@ -474,7 +474,7 @@ In Docker Desktop, the API server endpoint in `~/.kube/config` often defaults to
   "runArgs": ["--add-host=host.docker.internal:host-gateway"]
   ```
 
-#### 3. Set Active Context
+#### 3. set active context
 ```bash
 # Configure DevOps CLI to target Docker Desktop
 devops config set k8s.context docker-desktop
@@ -489,14 +489,14 @@ devops k8s status
 
 ---
 
-### Topology 3: Local Workstation Clusters (`kind`, `k3s`, `k3d`)
+### Topology 3: local workstation clusters (`kind`, `k3s`, `k3d`)
 
 For local multi-node cluster testing or lightweight k3s environments running directly on your host:
 
-#### 1. Forward Kubeconfig
+#### 1. forward Kubeconfig
 Ensure your host kubeconfig containing the `kind` or `k3d` context is mounted into `/home/vscode/.kube` (as shown in Topology 2).
 
-#### 2. Adjust Localhost Endpoint
+#### 2. adjust localhost endpoint
 For `kind` clusters running in host Docker, the control plane container is exposed on a host port (e.g. `https://127.0.0.1:39485`). Update the cluster server address in kubeconfig from `127.0.0.1` to `host.docker.internal`:
 ```yaml
 # In ~/.kube/config:
@@ -507,7 +507,7 @@ clusters:
   name: kind-dev-cluster
 ```
 
-#### 3. Set Context & Deploy Stacks
+#### 3. set context & deploy stacks
 ```bash
 # Set context
 devops config set k8s.context kind-dev-cluster
@@ -528,7 +528,7 @@ devops k8s deploy-stack --stack infra --k8s-dir <homelab-checkout>/k8s
 
 DevOps CLI in DevContainers can operate directly on remote cloud-managed Kubernetes clusters across staging, QA, and production environments.
 
-#### Cloud CLI & Credential Forwarding
+#### Cloud CLI & credential forwarding
 To authenticate against cloud Kubernetes clusters, forward the respective cloud CLI credential directories into the Dev Container:
 
 | Cloud Provider | Host Credential Path | DevContainer Mount Target |
@@ -552,7 +552,7 @@ Alternatively, inject authentication tokens or access keys via container environ
 - GCP: `GOOGLE_APPLICATION_CREDENTIALS=/workspace/service-account.json`
 - Azure: `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID`
 
-#### Generating Cluster Credentials
+#### Generating cluster credentials
 
 ##### Amazon EKS
 ```bash
@@ -564,7 +564,7 @@ devops config set k8s.context arn:aws:eks:<region>:<account-id>:cluster/<cluster
 devops k8s switch-context arn:aws:eks:<region>:<account-id>:cluster/<cluster-name>
 ```
 
-##### Google Kubernetes Engine (GKE)
+##### Google Kubernetes engine (GKE)
 ```bash
 # Fetch GKE cluster credentials
 gcloud container clusters get-credentials <cluster-name> --region <region> --project <project-id>
@@ -584,7 +584,7 @@ devops config set k8s.context <cluster-name>
 devops k8s switch-context <cluster-name>
 ```
 
-#### Private Endpoints & Egress Safety
+#### Private endpoints & egress safety
 When connecting to private cloud Kubernetes clusters (e.g. within an AWS VPC, GCP Private Service Connect, or Azure VNet):
 - **VPN / Direct Connect**: Ensure your workstation host is connected to the appropriate corporate VPN or interconnect before launching the Dev Container.
 - **Network Routing & Internal DNS**: Ensure your host network or container bridge routes traffic to private API server subnets. If using private DNS zones (e.g. Route 53 Private Hosted Zones, Cloud DNS, or Azure Private DNS), configure host/container DNS resolution (`/etc/resolv.conf`) so that `kubectl` can resolve private cluster endpoints.
@@ -592,7 +592,7 @@ When connecting to private cloud Kubernetes clusters (e.g. within an AWS VPC, GC
 
 ---
 
-### Context Management & Operations Workflow
+### Context management & operations Workflow
 
 ```bash
 # 1. List all available kubeconfig contexts and identify active cluster

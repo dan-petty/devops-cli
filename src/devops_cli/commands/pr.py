@@ -484,7 +484,7 @@ def _render_check_verdict_table(number: int, verdict: Any) -> None:
     ]
     print_table(
         title=f"CI Quality Gate Checks (PR #{number})",
-        columns=["Check", "Status", "URL"],
+        columns=["Check", "Result", "Link"],
         rows=rows,
     )
 
@@ -725,12 +725,10 @@ def _render_monitor_summary(status: Any) -> None:
     """Render structured checks summary table."""
     if not status.checks:
         return
-    rows = [
-        [c.name, c.workflow or "-", _format_bucket_badge(c.bucket), c.link] for c in status.checks
-    ]
+    rows = [[c.name, _format_bucket_badge(c.bucket), c.link] for c in status.checks]
     print_table(
         title=f"CI Quality Gate Checks (PR #{status.number})",
-        columns=["Check", "Workflow", "Status", "URL"],
+        columns=["Check", "Result", "Link"],
         rows=rows,
     )
 

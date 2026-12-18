@@ -17,7 +17,7 @@ devops tls ca [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--output-dir`, `-o` | `path` | `~/.config/devops-cli/tls` | Directory to save certificate and key files. |
 | `--common-name`, `-cn` | `string` | `Homelab DevOps Root CA` | Common Name for the certificate (e.g. *.example.internal). |
 | `--organization`, `-org` | `string` | `Homelab DevOps` | Organization name. |
@@ -40,7 +40,7 @@ devops tls cert [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--common-name`, `-cn` | `string` | `homelab.local` | Common Name for the certificate (e.g. *.example.internal). |
 | `--san`, `-s` | `string` | - | Subject Alternative Names (DNS names or IP addresses). |
 | `--ca-cert` | `path` | - | Path to signing CA certificate (ca.crt). |
@@ -65,7 +65,7 @@ devops tls homelab [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--output-dir`, `-o` | `path` | `~/.config/devops-cli/tls` | Directory to save certificate and key files. |
 | `--domain`, `-d` | `string` | - | Additional custom domains to include in SANs. |
 | `--ip`, `-i` | `string` | - | Additional custom IP addresses to include in SANs. |
@@ -85,7 +85,7 @@ devops tls inspect <cert_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<cert_path>` | `path` | Yes | Path to X.509 certificate file (.crt or .pem). |
 
 ---
@@ -101,13 +101,13 @@ devops tls verify [OPTIONS] <cert_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<cert_path>` | `path` | Yes | Path to leaf certificate file (.crt or .pem). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--ca-cert`, `-ca` | `path` | `~/.config/devops-cli/tls/ca.crt` | Path to signing CA certificate (ca.crt). |
 
 ---
@@ -123,7 +123,7 @@ devops tls enable-k8s [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--tls-dir` | `path` | `~/.config/devops-cli/tls` | Directory with generated TLS certificates. |
 | `--secret-name` | `string` | `homelab-tls` | Kubernetes TLS secret name to create. |

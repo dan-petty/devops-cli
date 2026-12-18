@@ -11,7 +11,7 @@ devops ai [OPTIONS] COMMAND [ARGS]...
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--explain`, `-e` | `boolean` | - | Explain AI agent workflows, FastMCP tools, RAG terminology, and metrics. |
 
 ## Commands
@@ -27,7 +27,7 @@ devops ai config [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--provider`, `-p` | `string` | - | Provider: ollama, claude, copilot, openai, gateway |
 | `--model`, `-m` | `string` | - | AI model identifier. |
 | `--ollama-urls` | `string` | - | Ollama server base URLs (comma-separated). |
@@ -50,7 +50,7 @@ devops ai models [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -66,7 +66,7 @@ devops ai test [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--prompt`, `-p` | `string` | `Hello, world!` | Test prompt to send to the provider. |
 | `--url`, `-u` | `string` | - | Specific Ollama server URL to test. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -84,7 +84,7 @@ devops ai prewarm [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--model`, `-m` | `string` | - | Model name to prewarm or evict (defaults to configured AI model). |
 | `--keep-alive`, `-k` | `string` | `1h` | Keep-alive duration for loaded model (e.g. 1h, 24h, forever, or 0 for eviction). |
 | `--all-nodes`, `-a` / `--single-node` | `boolean` | `True` | Prewarm or evict model across all configured Ollama cluster nodes. |
@@ -107,7 +107,7 @@ devops ai agents [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-r` | `path` | `.` | Repository root directory (default: current directory). |
 | `--template` | `boolean` | - | Generate from built-in template without calling the LLM. |
 | `--force` | `boolean` | - | Overwrite existing instruction files (such as AGENTS.md). |
@@ -127,7 +127,7 @@ devops ai chat [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--persona`, `-p` | `string` | - | Persona to chat with: devsecops, architect, pm, auditor, qa, challenger, auto (default: architect) |
 | `--model`, `-m` | `string` | - | AI model identifier. |
 | `--context`, `-c` | `path` | - | Optional file to inject as background context (e.g. AGENTS.md). |
@@ -152,7 +152,7 @@ devops ai bundle-models [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--output`, `-o` | `path` | - | Bundle directory; a relative path is a data path under the main worktree, like data.models_dir (default: the configured models directory). |
 
 ---
@@ -168,13 +168,13 @@ devops ai token-count [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `string` | No | File path or text string to calculate tokens for. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--model`, `-m` | `string` | `gpt-4o` | AI model identifier. |
 | `--budget`, `-b` | `integer` | `32768` | Max context token budget limit. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -193,13 +193,13 @@ devops ai spec [OPTIONS] <spec_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<spec_path>` | `path` | No | Path to markdown architecture specification contract. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--target`, `-t` | `path` | - | Target source directory to verify or analyze. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
@@ -217,7 +217,7 @@ devops ai repomap [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--target`, `-t`, `--dir`, `-d` | `path` | - | Target source directory to verify or analyze. |
 | `--max-files`, `-n` | `integer` | `100` | Maximum source files to include. |
 | `--include-tests` | `boolean` | - | Include test modules in symbol map. |
@@ -238,13 +238,13 @@ devops ai pack-context [OPTIONS] <target_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target_path>` | `path` | Yes | Path to source code file to pack and prune. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--referenced`, `-r` | `string` | - | Comma-separated list of symbols referenced by caller to prioritize during pruning. |
 | `--max-tokens` | `integer` | `1500` | Maximum token budget for packed context output. |
 | `--strip-private` / `--no-strip-private` | `boolean` | `True` | Strip unreferenced private functions, methods, and attributes. |
@@ -265,13 +265,13 @@ devops ai read [OPTIONS] <target_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target_path>` | `path` | Yes | Target file path to read or inspect. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--inspect`, `-i` | `boolean` | - | Enable multi-scale semantic outline and inspection scanner. |
 | `--level`, `-l` | `integer` | - | Focal zoom level: 0 (Topology: classes, functions, exports & hotspots), 1 (Structural Outline: control flow & signatures), 2 (Deep Focal Window: line slice). |
 | `--lines`, `-L` | `string` | - | Line range for Level 2 focal window (e.g. '40:80'). |
@@ -293,13 +293,13 @@ devops ai fetch-page [OPTIONS] <url>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<url>` | `string` | Yes | The http or https URL of the page. The page must be on a public web host. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -315,14 +315,14 @@ devops ai ask-jev [OPTIONS] <kind> <question>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<kind>` | `choice (choice|noul|score)` | Yes | The kind of question: choice, noul or score. |
 | `<question>` | `string` | Yes | One question for Jev, or several noul questions in one request, in plain words. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--context`, `-c` | `string` | - | The evidence text that Jev decides about (required). |
 | `--option`, `-o` | `string` | - | An option of a choice question, as label=description. Repeat the option; give two or more. |
 | `--level`, `-l` | `string` | - | A level of a score rubric, from level 0 up. Repeat the option; give two or more. |
@@ -345,13 +345,13 @@ devops ai diagram [OPTIONS] <diagram_type>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<diagram_type>` | `string` | No | Diagram type: 'arch' for architecture topology, 'threat' for STRIDE model. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--target`, `-t`, `--dir`, `-d` | `path` | - | Target source directory to verify or analyze. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
@@ -374,7 +374,7 @@ devops ai prompt-eval [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--producer`, `-p` | `string` | `devsecops` | Producer whose recorded verdicts to count. |
 | `--dataset`, `-d` | `path` | - | Feedback dataset JSONL; a relative path resolves where review data is kept, like data.feedback_dataset_path: under the main worktree in devops-cli's own repository, else under ~/.local/share/devops-cli (default: the configured feedback dataset). |
 | `--include-deterministic` | `boolean` | - | Also count records a deterministic check labelled; they are a machine's labels, not a person's, so they are excluded by default. |
@@ -395,7 +395,7 @@ devops ai chat-eval [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--corpus`, `-c` | `path` | - | Path to a JSON chat evaluation corpus manifest. |
 | `--check-corpus` | `boolean` | - | Validate the corpus manifest and print item counts. |
 | `--model`, `-m` | `string` | - | AI model identifier. |
@@ -416,13 +416,13 @@ devops ai test-gen [OPTIONS] <target_file>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target_file>` | `path` | Yes | Target source file to generate unit test scaffolds for. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--function`, `-f` | `string` | - | Specific function to generate a test scaffold for. |
 | `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
@@ -440,7 +440,7 @@ devops ai chaos-model [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--mode`, `-m` | `string` | `all` | Chaos fault mode to simulate (latency, rate-limit, timeout, malformed-json, all). |
 | `--latency-ms` | `integer` | `500` | Synthetic network latency to inject in milliseconds. |
 | `--error-rate` | `float` | `1.0` | Probability of fault injection between 0.0 and 1.0. |
@@ -465,7 +465,7 @@ devops ai quiesce [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--reason`, `-r` | `string` | `Operator requested emergency quiesce` | Reason recorded with the constellation quiesce flag. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -483,7 +483,7 @@ devops ai failover [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--target-provider` | `string` | `ollama` | Fallback AI provider to route execution to upon fault. |
 | `--target-model` | `string` | `qwen3.8:27b` | Fallback AI model to route execution to upon fault. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -502,7 +502,7 @@ devops ai resume [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -519,7 +519,7 @@ devops ai constellation [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 
 ---
@@ -535,7 +535,7 @@ devops ai agent-audit [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--since` | `integer` | `30` | Only read transcripts newer than this number of days (default: 30). |
 | `--source` | `string` | - | Source to read: transcripts, shell, agent-files, or files (default: transcripts). |
 | `--repo-dir` | `path` | - | Root directory of the repository to audit. |
@@ -557,7 +557,7 @@ devops ai review [OPTIONS] COMMAND [ARGS]...
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--explain`, `-e` | `boolean` | - | Explain the review stages, severity levels and terms. |
 
 ### `devops ai review path`
@@ -571,13 +571,13 @@ devops ai review path [OPTIONS] <targets>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<targets>` | `path` | No | File(s) or directory(ies) to review. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--pattern`, `-g` | `string` | `*` | Glob pattern for matching files. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 | `--summary`, `-s` | `boolean` | - | Has no effect: every review runs the staged pipeline, which does not read it. |
@@ -610,13 +610,13 @@ devops ai review branch [OPTIONS] <branch_name>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<branch_name>` | `string` | No | Branch to review (default: current branch). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base`, `-b` | `string` | `main` | Base git branch to diff against (default: main). |
 | `--repo` | `path` | `.` | Repository root directory (default: current directory). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -648,13 +648,13 @@ devops ai review pr [OPTIONS] <number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<number>` | `integer` | Yes | Pull request number. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-r` | `string` | - | Target repository in OWNER/REPO format. |
 | `--post` | `boolean` | - | Post the review as one comment on the GitHub PR for its head commit. A rerun on the same head edits that comment, and a new head gets a new comment. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -693,15 +693,15 @@ devops ai review findings [OPTIONS] <session>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<session>` | `string` | No | Session ID or substring (default: latest). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--session`, `-s` | `string` | - | Session ID or substring (default: latest). |
-| `--status` | `string` | - | Filter by status: VERIFIED | UNVERIFIED | INVALIDATED | MITIGATED. |
+| `--status` | `string` | - | Filter by status: VERIFIED \| UNVERIFIED \| INVALIDATED \| MITIGATED. |
 | `--unverified` | `boolean` | - | Show unverified findings only. |
 | `--invalidated` | `boolean` | - | Show INVALIDATED findings only; add --candidates to look among every finding the review raised. |
 | `--verified` | `boolean` | - | Show verified findings only. |
@@ -739,18 +739,18 @@ devops ai review verify [OPTIONS] <session>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<session>` | `string` | No | Session ID or substring (default: latest). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--session`, `-s` | `string` | - | Session ID or substring (default: latest). |
 | `--index`, `-i` | `integer` | - | Number `review findings` shows for the finding: its place in findings.json, whatever filter the list applied. |
 | `--title`, `-t` | `string` | - | Substring of exactly one finding title in findings.json. |
 | `--candidate` | `integer` | - | Number `review findings --candidates` shows; a VERIFIED or MITIGATED verdict moves the candidate into findings.json. |
-| `--status` | `string` | - | Verdict to record (required): VERIFIED | INVALIDATED | MITIGATED | UNVERIFIED. |
+| `--status` | `string` | - | Verdict to record (required): VERIFIED \| INVALIDATED \| MITIGATED \| UNVERIFIED. |
 | `--reason`, `-r` | `string` | `` | Explanation or justification for the status change. |
 
 ### `devops ai review intake`
@@ -764,13 +764,13 @@ devops ai review intake [OPTIONS] <session>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<session>` | `string` | No | Session ID or substring (default: latest). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-R` | `string` | - | Repository to file the items in, as owner/name (default: the origin of this checkout). |
 | `--dry-run` | `boolean` | - | Make no request and call no model: print the candidates, the issue search and the requests intake makes for each candidate. |
 | `--plan` | `boolean` | - | Read GitHub and call the model for each candidate, and write nothing. The default. |
@@ -787,7 +787,7 @@ devops ai review stats [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--reviews-dir` | `path` | - | Directory containing review sessions. |
 
 ### `devops ai review benchmark`
@@ -801,13 +801,13 @@ devops ai review benchmark [OPTIONS] <targets>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<targets>` | `path` | Yes | File(s) or directory(ies) to review on every run; keep them fixed to compare benchmarks. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--runs`, `-n` | `integer` | `3` | Number of reviews to run; the report takes medians across them. |
 | `--pattern`, `-g` | `string` | `*` | Glob pattern for matching files. |
 | `--no-pre-analysis` | `boolean` | - | Disable pre-analysis and metadata refresh. |
@@ -826,13 +826,13 @@ devops ai review score [OPTIONS] <sessions>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<sessions>` | `path` | No | Review session directories to score. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--labels` | `path` | - | Label file: the labelled inputs, the row map of each mapped session and the labels, such as tests/fixtures/review_labels/labels.json. |
 | `--materialise-golden` | `path` | - | Write the label file's golden set into this directory as a git repository with one fixed commit, for a path review, and list the defects no tool can express. Takes no sessions. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -863,7 +863,7 @@ devops ai review export-feedback [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--output`, `-o` | `path` | - | JSONL dataset to append to (default: the configured data.feedback_dataset_path). |
 | `--reviews-dir` | `path` | - | Directory containing review sessions. |
 | `--status`, `-s` | `string` | `INVALIDATED` | Finding status to export: INVALIDATED, VERIFIED, MITIGATED, or ALL. |
@@ -880,13 +880,13 @@ devops ai review fetch-databases [OPTIONS] <path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<path>` | `path` | No | The tree whose lockfiles name the osv-scanner ecosystems to fetch. Trivy needs no tree. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai review corpus`
@@ -908,13 +908,13 @@ devops ai review corpus generate [OPTIONS] <sources>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<sources>` | `path` | Yes | Clean file(s) or directory(ies) to inject defects into; each becomes a folder of the corpus. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--out`, `-o` | `path` | - | Corpus directory to create (default: corpora/\<source\>-\<seed\> under the reviews directory). |
 | `--seed` | `integer` | `1` | Seed choosing each file's defect; the same seed and files give the same corpus. |
 | `--pattern`, `-g` | `string` | `*` | Glob pattern for matching files. |
@@ -932,13 +932,13 @@ devops ai review corpus score [OPTIONS] <corpus_dir>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<corpus_dir>` | `path` | Yes | Corpus directory created by `devops review corpus generate`. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--session`, `-s` | `string` | - | Review session to score (repeatable; default: the latest review of the corpus). The sessions must have run the same review prompts. |
 | `--runs`, `-n` | `integer` | - | Score the latest N reviews of the corpus together as one arm: how many runs found each injection, and each figure's mean and range across the runs. Refused with --session. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -964,7 +964,7 @@ devops ai review samples list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
 
 #### `devops ai review samples fetch`
@@ -978,13 +978,13 @@ devops ai review samples fetch [OPTIONS] <names>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<names>` | `string` | No | Sample(s) to fetch (default: every sample, or every one in --category). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -999,13 +999,13 @@ devops ai review samples validate [OPTIONS] <names>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<names>` | `string` | No | Sample(s) to validate (default: every sample, or every one in --category). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
 | `--review` | `boolean` | - | Also review each category's synthetic defect corpus and score it (calls the configured LLM). |
 | `--seed` | `integer` | `1` | Seed choosing each file's defect; the same seed and files give the same corpus. |
@@ -1030,7 +1030,7 @@ devops ai review templates list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 
 #### `devops ai review templates sweep`
@@ -1044,7 +1044,7 @@ devops ai review templates sweep [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--template`, `-t` | `string` | - | Specific defect template(s) to check (default: all registered templates). |
 | `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
 | `--sample`, `-s` | `string` | - | Specific sample name(s) to check. |
@@ -1063,7 +1063,7 @@ devops ai review templates check [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--template`, `-t` | `string` | - | Specific defect template(s) to check (default: all registered templates). |
 | `--category`, `-c` | `choice (python|typescript-javascript|go|rust|java|csharp-dotnet|c-cpp|terraform|kubernetes-helm|dockerfile|shell|documentation)` | - | Only samples of this category (repeatable). |
 | `--sample`, `-s` | `string` | - | Specific sample name(s) to check. |
@@ -1090,7 +1090,7 @@ devops ai review rules test [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--rules-dir` | `path` | - | Rule pack directory containing `<rule>.yaml`, `<rule>.test.yaml`, and `rules.lock`. |
 | `--check` | `boolean` | - | Verify that `rules.lock` matches the tested rules, without writing it. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
@@ -1111,7 +1111,7 @@ devops ai review rules fetch [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--ruleset` | `string` | `p/default` | Registry id of the ruleset: `p/<pack>`, `r/<rule id>` or `s/<snippet>`. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1128,7 +1128,7 @@ devops ai analyze [OPTIONS] COMMAND [ARGS]...
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--explain`, `-x` | `boolean` | - | Explain static code analysis metrics and terminology. |
 
 ### `devops ai analyze path`
@@ -1142,13 +1142,13 @@ devops ai analyze path [OPTIONS] <target>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `path` | No | File or directory path to analyze. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--pattern`, `-g` | `string` | `*` | Glob pattern for matching files. |
 | `--enhanced`, `-e` / `--no-enhanced` | `boolean` | `True` | Generate AI-enhanced metadata (pseudocode, complexity, last_updated). |
 | `--update-all`, `-u` | `boolean` | - | Regenerate all enhanced metadata fields regardless of last_* timestamps. |
@@ -1166,13 +1166,13 @@ devops ai analyze branch [OPTIONS] <branch>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<branch>` | `string` | No | Branch to analyze (default: active branch). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--base`, `-b` | `string` | `main` | Base git branch to diff against (default: main). |
 | `--enhanced`, `-e` / `--no-enhanced` | `boolean` | `True` | Generate AI-enhanced metadata (pseudocode, complexity, last_updated). |
 | `--update-all`, `-u` | `boolean` | - | Regenerate all enhanced metadata fields regardless of last_* timestamps. |
@@ -1190,13 +1190,13 @@ devops ai analyze pr [OPTIONS] <pr_number>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<pr_number>` | `integer` | Yes | GitHub PR number to analyze. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--enhanced`, `-e` / `--no-enhanced` | `boolean` | `True` | Generate AI-enhanced metadata (pseudocode, complexity, last_updated). |
 | `--update-all`, `-u` | `boolean` | - | Regenerate all enhanced metadata fields regardless of last_* timestamps. |
 | `--explain`, `-x` | `boolean` | - | Explain static code analysis metrics and terminology. |
@@ -1215,7 +1215,7 @@ devops ai rag [OPTIONS] COMMAND [ARGS]...
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--explain`, `-e` | `boolean` | - | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
 
 ### `devops ai rag index`
@@ -1229,13 +1229,13 @@ devops ai rag index [OPTIONS] <path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<path>` | `path` | No | Directory or file to index into vector store. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--project`, `-p` | `string` | - | Project name that the index stores with each chunk. Default: the name of the project folder. A search shows private points only to a task whose repository equals the project name. For a private repository, give owner/name. |
 | `--force`, `-f` | `boolean` | - | Force execution ignoring non-blocking warnings. |
 | `--explain`, `-e` | `boolean` | - | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
@@ -1252,13 +1252,13 @@ devops ai rag query [OPTIONS] <query>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<query>` | `string` | Yes | Natural language query or code search term. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--project`, `-p` | `string` | - | Narrow the search to one project. A private repository stays hidden, unless it is the repository of the task. |
 | `--language`, `-l` | `string` | - | Filter or target specific programming language. |
 | `--category`, `-c` | `string` | - | Filter by category (code, docs, iac, config). |
@@ -1278,7 +1278,7 @@ devops ai rag status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai rag clear`
@@ -1292,7 +1292,7 @@ devops ai rag clear [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--force`, `-f` | `boolean` | - | Force execution ignoring non-blocking warnings. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1307,13 +1307,13 @@ devops ai rag drift [OPTIONS] <path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<path>` | `path` | No | Directory or file to index into vector store. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--auto-sync`, `--reindex`, `-s` | `boolean` | - | Automatically re-index stale and newly added files. |
 | `--fail-on-drift` | `boolean` | - | Exit with code 1 if index drift or git commit divergence is detected. |
 | `--repo`, `-r` | `string` | - | Managed repository in owner/name form to ingest. Repeat to specify more than one repository. |
@@ -1332,7 +1332,7 @@ devops ai rag ingest [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-r` | `string` | - | Managed repository in owner/name form to ingest. Repeat to specify more than one repository. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
@@ -1350,7 +1350,7 @@ devops ai rag eval [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--arm` | `string` | `rerank` | Name of the retrieval arm recorded in the evaluation run |
 | `--eval-set` | `path` | `tests/fixtures/kb_gold_set/evalset.json` | Path to the pinned retrieval evaluation set JSON file |
 | `--compare` | `path` | - | Baseline RetrievalRunFile JSON to compare this arm against (paired delta, CI, p-value) |
@@ -1373,7 +1373,7 @@ devops ai benchmark [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--models`, `-m` | `string` | - | Comma-separated candidate models (e.g. 'qwen2.5:0.5b,llama3.1:8b@http://gpu2:11434'). A model@url runs on that server, which gets the AI key only when it is the configured api_base_url, gateway_url or provider API. The output and the reports name it model@host[:port]. The MCP tool refuses a model@url. |
 | `--servers`, `--ollama-urls` | `string` | - | Comma-separated Ollama server URLs for concurrent execution (e.g. 'http://node1:11434,http://node2:11434'). The output and the reports name each server by host[:port]. The userinfo of a URL goes only to that server. |
 | `--provider`, `-p` | `string` | - | AI or cloud provider. |
@@ -1409,7 +1409,7 @@ devops ai cache status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
 
 ### `devops ai cache clear`
@@ -1441,7 +1441,7 @@ devops ai harness status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
 
 ### `devops ai harness offload`
@@ -1455,7 +1455,7 @@ devops ai harness offload [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-r` | `path` | `.` | Path to repository or source directory. |
 | `--symbol`, `-s` | `string` | - | Symbol name (class or function) to inspect or search. |
 | `--pattern`, `-p` | `string` | - | File glob pattern to scout. |
@@ -1472,13 +1472,13 @@ devops ai harness run [OPTIONS] <task>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<task>` | `string` | Yes | Task description to execute via 3-tier synthesis protocol |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--repo`, `-r` | `path` | `.` | Path to repository or source directory. |
 | `--symbol`, `-s` | `string` | - | Symbol name (class or function) to inspect or search. |
 | `--format`, `-f` | `choice (table|json)` | `table` | Output format type (json, table, yaml, yml). |
@@ -1504,13 +1504,13 @@ devops ai ast parse [OPTIONS] <file_path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<file_path>` | `path` | Yes | Parse source file concrete syntax tree and extract structural symbols. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--query`, `-q` | `string` | `` | Optional Tree-Sitter S-expression query to execute against the syntax tree. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
@@ -1526,7 +1526,7 @@ devops ai ast graph [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dir`, `-d` | `path` | - | Target source directory to verify or analyze. |
 | `--max-files`, `-n` | `integer` | `100` | Maximum source files to include. |
 | `--output`, `-o` | `path` | - | Destination file path for output report or artifacts. |
@@ -1553,7 +1553,7 @@ devops ai gateway status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--gateway-url`, `-u` | `string` | - | Optional gateway base URL override. |
 | `--provider`, `-p` | `string` | - | Gateway provider: litellm. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
@@ -1570,7 +1570,7 @@ devops ai gateway connect [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--context` | `string` | - | Kubernetes context to query (defaults to current). |
 | `--namespace`, `-n` | `string` | `llm` | Kubernetes namespace. |
 | `--service` | `string` | `llm-gateway` | Name of the Service running the gateway. |
@@ -1588,13 +1588,13 @@ devops ai gateway failover [OPTIONS] <virtual_model>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<virtual_model>` | `string` | No | Virtual model alias to trigger failover for (devops-chat, devops-coder, devops-reasoning, qwen3-embedding:0.6b). Give none with --reset. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--simulate` / `--no-simulate` | `boolean` | `True` | Simulate failover without altering active routing table. |
 | `--force` | `boolean` | - | Bypass model capability tier minimum checks during failover. |
 | `--reset` | `boolean` | - | Restore the default route of every virtual model and clear the circuit breaker. --simulate and --force apply only to a failover. |
@@ -1612,13 +1612,13 @@ devops ai gateway probe-backend [OPTIONS] <backend>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<backend>` | `string` | Yes | Backend to probe (e.g. ollama). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--backend-url`, `-u` | `string` | - | Optional backend base URL override. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -1640,7 +1640,7 @@ devops ai gateway tune [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--model`, `-m` | `string` | `devops-review` | Gateway model group to measure. |
 | `--concurrency`, `-c` | `string` | `1,4,8` | Comma-separated concurrency levels to measure. |
 | `--rounds` | `integer` | `2` | Requests per worker at each concurrency level. |
@@ -1670,7 +1670,7 @@ devops ai gateway load [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--window`, `-w` | `string` | `1h` | How far back to look, e.g. 30m, 2h or 1d. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -1687,7 +1687,7 @@ devops ai gateway render [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--apply` | `boolean` | - | Write rendered gateway configuration to file. |
 | `--check` | `boolean` | - | Exit 1 with unified diff when rendered files differ; write nothing. |
 | `--config` | `path` | - | Path to the gateway's LiteLLM config file. |
@@ -1708,7 +1708,7 @@ devops ai gateway rollup [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--day` | `string` | - | UTC date (YYYY-MM-DD) to roll up. Defaults to yesterday. |
 | `--model-label` | `string` | `model_group` | Prometheus label name for the gateway model group. |
 | `--error-label` | `string` | `exception_class` | Prometheus label name for the gateway error class. |
@@ -1736,7 +1736,7 @@ devops ai gateway model info [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--gateway-url`, `-u` | `string` | - | Optional gateway base URL override. Only the configured gateway gets the AI API key. |
 | `--provider`, `-p` | `string` | - | Gateway provider: litellm. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
@@ -1771,7 +1771,7 @@ devops ai runs list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--mechanism`, `-m` | `choice (review-benchmark|sample-validation|corpus-score|review-score|gateway-tune|prompt-eval|chat-eval|ai-benchmark|template-sweep)` | - | Only list runs of this mechanism. |
 | `--subject-key`, `-s` | `string` | - | Only list runs matching this subject key or prefix. |
 | `--limit`, `-n` | `integer` | `20` | Maximum number of runs to show. |
@@ -1788,13 +1788,13 @@ devops ai runs show [OPTIONS] <run_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<run_id>` | `string` | Yes | Run ID or prefix to show. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 
 ### `devops ai runs compare`
@@ -1808,14 +1808,14 @@ devops ai runs compare [OPTIONS] <run_a> <run_b>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<run_a>` | `string` | Yes | First run ID (or current run if second run is omitted). |
 | `<run_b>` | `string` | No | Second run ID (optional; defaults to subject baseline). |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 
 ### `devops ai runs check`
@@ -1829,13 +1829,13 @@ devops ai runs check [OPTIONS] <run_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<run_id>` | `string` | Yes | Run ID to check against baseline. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--baseline`, `-b` | `string` | - | Override baseline run ID to compare against. |
 | `--max-recall-drop` | `float` | `0.0` | Maximum allowable relative drop in recall (e.g. 0.05 for 5%). |
 | `--max-duration-increase` | `float` | `0.15` | Maximum allowable relative increase in duration (e.g. 0.15 for 15%). |
@@ -1865,13 +1865,13 @@ devops ai runs baseline set [OPTIONS] <run_id>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<run_id>` | `string` | Yes | Run ID to designate as baseline. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 #### `devops ai runs baseline list`
@@ -1885,7 +1885,7 @@ devops ai runs baseline list [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 
 #### `devops ai runs baseline show`
@@ -1899,13 +1899,13 @@ devops ai runs baseline show [OPTIONS] <subject_or_run>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<subject_or_run>` | `string` | Yes | Subject key or run ID to inspect baseline for. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--mechanism`, `-m` | `choice (review-benchmark|sample-validation|corpus-score|review-score|gateway-tune|prompt-eval|chat-eval|ai-benchmark|template-sweep)` | - | Mechanism for subject lookup. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
 
@@ -1922,7 +1922,7 @@ devops ai cost [OPTIONS] COMMAND [ARGS]...
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--by`, `-b` | `string` | `server` | Breakdown grouping dimension: server, model, provider, backend, stage, day, week, all. |
 | `--days`, `-d` | `integer` | - | Filter usage to the last N days (default: all lifetime). |
 | `--since`, `-s` | `string` | - | Filter usage since ISO date or datetime (default: all lifetime). |
@@ -1943,7 +1943,7 @@ devops ai cost report [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--by`, `-b` | `string` | `server` | Breakdown grouping dimension: server, model, provider, backend, stage, day, week, all. |
 | `--days`, `-d` | `integer` | - | Filter usage to the last N days (default: all lifetime). |
 | `--since`, `-s` | `string` | - | Filter usage since ISO date or datetime (default: all lifetime). |
@@ -1964,7 +1964,7 @@ devops ai cost roi [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--hardware-cost`, `-H` | `float` | - | Total hardware purchase cost in USD (e.g. 1599.0 for GPU/workstation). |
 | `--reference-model`, `-m` | `string` | - | Reference model for counterfactual pricing (default: the ai.reference_model setting). |
 | `--days`, `-d` | `integer` | - | Filter usage to the last N days (default: all lifetime). |
@@ -1993,7 +1993,7 @@ devops ai cost update-pricing [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--source`, `-s` | `string` | - | Custom URL or file path for open-source model pricing dataset. |
 | `--reset` | `boolean` | - | Reset custom pricing snapshot and restore bundled catalog. |
 | `--timeout`, `-t` | `float` | `15.0` | Request timeout in seconds. |
@@ -2014,7 +2014,7 @@ devops ai cost list-pricing [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--search`, `-s` | `string` | - | Substring or pattern filter for model/endpoint names. |
 | `--format`, `-f` | `choice (table|json|yaml)` | `table` | Output format: table, json, yaml. |
 | `--json` | `boolean` | - | First-class alias for --format json. |
@@ -2030,7 +2030,7 @@ devops ai cost set-price [OPTIONS] <target> <prompt_rate> <completion_rate>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `string` | Yes | Target model identifier or backend server address of hosted calls (e.g. 'gpt-4o', 'api.example.com'). When a gateway reply names its deployment model, such as 'openai/gpt-4o', that model is the target, not the route name. A local call costs nothing, also when it has a custom price. Its tokens count in local savings. |
 | `<prompt_rate>` | `float` | Yes | Prompt token cost in USD per 1,000,000 tokens. |
 | `<completion_rate>` | `float` | Yes | Completion token cost in USD per 1,000,000 tokens. |
@@ -2038,7 +2038,7 @@ devops ai cost set-price [OPTIONS] <target> <prompt_rate> <completion_rate>
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai cost reset`
@@ -2052,7 +2052,7 @@ devops ai cost reset [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--yes`, `-y` | `boolean` | - | Confirm deletion of lifetime spend ledger records. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -2067,7 +2067,7 @@ devops ai cost reconcile-openrouter [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--day` | `string` | - | UTC date (YYYY-MM-DD) to reconcile. Defaults to yesterday. |
 | `--tolerance` | `float` | `5.0` | Allowed percentage difference of the gateway spend of each model before exiting 1. The model of ai.decision_model skips the check when the gateway records no spend for it. |
 | `--format`, `-f` | `choice (text|json)` | `text` | Output format: text or json. |
@@ -2086,7 +2086,7 @@ devops ai spend [OPTIONS] COMMAND [ARGS]...
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--by`, `-b` | `string` | `server` | Breakdown grouping dimension: server, model, provider, backend, stage, day, week, all. |
 | `--days`, `-d` | `integer` | - | Filter usage to the last N days (default: all lifetime). |
 | `--since`, `-s` | `string` | - | Filter usage since ISO date or datetime (default: all lifetime). |
@@ -2107,7 +2107,7 @@ devops ai spend report [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--by`, `-b` | `string` | `server` | Breakdown grouping dimension: server, model, provider, backend, stage, day, week, all. |
 | `--days`, `-d` | `integer` | - | Filter usage to the last N days (default: all lifetime). |
 | `--since`, `-s` | `string` | - | Filter usage since ISO date or datetime (default: all lifetime). |
@@ -2128,7 +2128,7 @@ devops ai spend roi [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--hardware-cost`, `-H` | `float` | - | Total hardware purchase cost in USD (e.g. 1599.0 for GPU/workstation). |
 | `--reference-model`, `-m` | `string` | - | Reference model for counterfactual pricing (default: the ai.reference_model setting). |
 | `--days`, `-d` | `integer` | - | Filter usage to the last N days (default: all lifetime). |
@@ -2157,7 +2157,7 @@ devops ai spend update-pricing [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--source`, `-s` | `string` | - | Custom URL or file path for open-source model pricing dataset. |
 | `--reset` | `boolean` | - | Reset custom pricing snapshot and restore bundled catalog. |
 | `--timeout`, `-t` | `float` | `15.0` | Request timeout in seconds. |
@@ -2178,7 +2178,7 @@ devops ai spend list-pricing [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--search`, `-s` | `string` | - | Substring or pattern filter for model/endpoint names. |
 | `--format`, `-f` | `choice (table|json|yaml)` | `table` | Output format: table, json, yaml. |
 | `--json` | `boolean` | - | First-class alias for --format json. |
@@ -2194,7 +2194,7 @@ devops ai spend set-price [OPTIONS] <target> <prompt_rate> <completion_rate>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<target>` | `string` | Yes | Target model identifier or backend server address of hosted calls (e.g. 'gpt-4o', 'api.example.com'). When a gateway reply names its deployment model, such as 'openai/gpt-4o', that model is the target, not the route name. A local call costs nothing, also when it has a custom price. Its tokens count in local savings. |
 | `<prompt_rate>` | `float` | Yes | Prompt token cost in USD per 1,000,000 tokens. |
 | `<completion_rate>` | `float` | Yes | Completion token cost in USD per 1,000,000 tokens. |
@@ -2202,7 +2202,7 @@ devops ai spend set-price [OPTIONS] <target> <prompt_rate> <completion_rate>
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai spend reset`
@@ -2216,7 +2216,7 @@ devops ai spend reset [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--yes`, `-y` | `boolean` | - | Confirm deletion of lifetime spend ledger records. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -2231,7 +2231,7 @@ devops ai spend reconcile-openrouter [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--day` | `string` | - | UTC date (YYYY-MM-DD) to reconcile. Defaults to yesterday. |
 | `--tolerance` | `float` | `5.0` | Allowed percentage difference of the gateway spend of each model before exiting 1. The model of ai.decision_model skips the check when the gateway records no spend for it. |
 | `--format`, `-f` | `choice (text|json)` | `text` | Output format: text or json. |
@@ -2258,13 +2258,13 @@ devops ai research forage [OPTIONS] <anchor>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<anchor>` | `string` | Yes | Starting anchor file path or keyword. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--query`, `-q` | `string` | `` | Inquiry text for calculating semantic information scent. |
 | `--max-nodes`, `-n` | `integer` | `20` | Maximum number of nodes to visit along the trail. |
 | `--min-score`, `-s` | `float` | `0.1` | Minimum relevance scent threshold before backtracking. |
@@ -2283,13 +2283,13 @@ devops ai research annotate [OPTIONS] <path>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<path>` | `string` | Yes | Target file path to annotate or inspect marginalia. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--type`, `-t` | `string` | - | Annotation type (ASSUMPTION, HYPOTHESIS, CONTRADICTION, QUESTION, TODO). |
 | `--content`, `-c`, `--note` | `string` | - | Annotation observation, hypothesis, or note text. |
 | `--anchor`, `-a` | `string` | - | Anchor reference: file path, AST node id, or line range. |
@@ -2307,13 +2307,13 @@ devops ai research socratic [OPTIONS] <task>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<task>` | `string` | No | Task description or objective to analyze for knowledge gaps. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--task`, `-t` | `string` | - | Task description or objective to analyze for knowledge gaps. |
 | `--context`, `-c` | `string` | - | Optional additional context, instructions, or code snippets. |
 | `--max-probes`, `-n` | `integer` | `5` | Maximum number of clarifying questions and code lookups to emit. |
@@ -2331,13 +2331,13 @@ devops ai research model [OPTIONS] <topic>
 **Arguments:**
 
 | Argument | Type | Required | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `<topic>` | `string` | Yes | Research topic or subject to synthesize a mental model for. |
 
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--observations`, `-o`, `--notes` | `string` | - | New observations, notes, or raw findings to incorporate into the model. |
 | `--file`, `-F` | `path` | - | Path to file containing raw observations to synthesize. |
 | `--show`, `-s` | `boolean` | - | Display the existing mental model without incorporating new observations. |
@@ -2355,7 +2355,7 @@ devops ai research analogies [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--query`, `-q` | `string` | - | Optional query or focus topic to filter analogical patterns. |
 | `--domain`, `-d` | `string` | - | Filter analogies originating from a specific source domain. |
 | `--target-domain` | `string` | - | Filter analogies matching a specific target domain. |

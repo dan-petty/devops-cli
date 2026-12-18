@@ -19,7 +19,7 @@ devops status [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--service`, `-s` | `string` | `all` | Target service to inspect (all, github, cloudflare) |
 | `--json`, `-j` | `boolean` | - | Output status details in JSON format |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |

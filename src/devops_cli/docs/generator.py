@@ -207,13 +207,13 @@ def _render_generated_index_body(pages: Iterable[str]) -> str:
     page_list = sorted(page for page in pages if page not in _SYNCED_NON_INDEX_PAGES)
     reference_pages = [p for p in page_list if not p.startswith(f"{_COMMANDS_DIR}/")]
     command_pages = [p for p in page_list if p.startswith(f"{_COMMANDS_DIR}/")]
-    lines = ["### Reference Pages", ""]
+    lines = ["### Reference pages", ""]
     for page in reference_pages:
         lines.append(f"- [`{page}`]({page})")
     lines.extend(
         [
             "",
-            "### Command Pages",
+            "### Command pages",
             "",
             f"All command group pages live in [`docs/{_COMMANDS_DIR}/`]({_COMMANDS_DIR}/):",
             "",
@@ -331,6 +331,11 @@ def _format_type(param_type: Any, param: Any = None) -> str:
         return click_str
     typer_str = _format_typer_param(param)
     return typer_str or "string"
+
+
+def _cell(text: str) -> str:
+    """The text of a Markdown table cell: one line, with each `|` escaped (MD055, MD056)."""
+    return " ".join(text.split()).replace("|", "\\|")
 
 
 class ParamDoc(BaseModel):
@@ -471,7 +476,7 @@ def _render_mcp_param_row(p: dict[str, Any]) -> str:
     req_str = "Yes" if p.get("required") else "No"
     def_val = p.get("default")
     def_str = f"`{def_val}`" if def_val is not None else "-"
-    p_desc = p.get("description", "-") or "-"
+    p_desc = _cell(p.get("description", "-") or "-")
     p_name = p.get("name", "")
     p_type = p.get("type", "string")
     return f"| `{p_name}` | `{p_type}` | {req_str} | {def_str} | {p_desc} |"
@@ -727,11 +732,11 @@ class DocGenerator:
                     "**Arguments:**",
                     "",
                     "| Argument | Type | Required | Description |",
-                    "|---|---|---|---|",
+                    "| :--- | :--- | :--- | :--- |",
                     *(
                         f"| {f'`{a.flags[0]}`' if a.flags else f'`{a.name}`'} | "
                         f"`{a.type_name}` | {'Yes' if a.required else 'No'} | "
-                        f"{a.description or '-'} |"
+                        f"{_cell(a.description or '-')} |"
                         for a in args
                     ),
                     "",
@@ -744,11 +749,11 @@ class DocGenerator:
                     "**Options:**",
                     "",
                     "| Option / Flag | Type | Default | Description |",
-                    "|---|---|---|---|",
+                    "| :--- | :--- | :--- | :--- |",
                     *(
                         f"| {_option_flags_cell(o)} | `{o.type_name}` | "
                         f"{f'`{o.default}`' if o.default is not None else '-'} | "
-                        f"{o.description or '-'}{f' *(Env: `{o.envvar}`)*' if o.envvar else ''} |"
+                        f"{_cell(o.description or '-')}{f' *(Env: `{o.envvar}`)*' if o.envvar else ''} |"
                         for o in opts
                     ),
                     "",
@@ -767,22 +772,22 @@ class DocGenerator:
         """Render the CLI reference: an index of the command group pages and the command matrix.
         The full text of each command is only on the page of its group (#5163)."""
         lines: list[str] = [
-            "# DevOps CLI Reference",
+            "# DevOps CLI reference",
             "",
             "The command groups of `devops` and their commands. The page of each group in "
             "`commands/` holds the full text of each command: its usage, its arguments and its "
             "options.",
             "",
-            "## Command Groups",
+            "## Command groups",
             "",
             "| Command Group | Summary |",
-            "|---|---|",
+            "| :--- | :--- |",
             *(
-                f"| [`devops {group.name}`](commands/{group.name}.md) | {group.summary} |"
+                f"| [`devops {group.name}`](commands/{group.name}.md) | {_cell(group.summary)} |"
                 for group in groups
             ),
             "",
-            "## Command Matrix",
+            "## Command matrix",
             "",
             self.render_command_matrix(groups),
             "",
@@ -829,23 +834,23 @@ class DocGenerator:
     def render_env_vars_markdown(self, env_specs: list[EnvVarSpec]) -> str:
         """Render Environment Variables documentation in Markdown format."""
         lines: list[str] = [
-            "# Configuration Environment Variables",
+            "# Configuration environment variables",
             "",
             "All configuration options for `devops-cli` can be overridden via environment "
             "variables or loaded from OS Keyring for sensitive secrets.",
             "",
             "| Environment Variable | Config Key | Secret | Description |",
-            "|---|---|---|---|",
+            "| :--- | :--- | :--- | :--- |",
         ]
 
         for spec in sorted(env_specs, key=lambda s: s.env_var):
-            secret_str = "🔒 Yes" if spec.is_secret else "No"
-            opt_key = f"`{spec.option_key}`" if spec.option_key else "*None*"
+            secret_str = "Yes" if spec.is_secret else "No"
+            opt_key = f"`{spec.option_key}`" if spec.option_key else "-"
             desc = spec.description.replace("|", "\\|")
             lines.append(f"| `{spec.env_var}` | {opt_key} | {secret_str} | {desc} |")
 
         lines.append("")
-        lines.append("## Usage Notes")
+        lines.append("## Usage notes")
         lines.append("")
         lines.append(
             "- A credential (`*.token`, `*.api_key`, `*.password`) goes to the OS keyring with "
@@ -863,15 +868,15 @@ class DocGenerator:
     def render_mcp_tools_markdown(self, tools: list[MCPToolDoc]) -> str:
         """Render FastMCP tools catalog in Markdown format."""
         lines: list[str] = [
-            "# FastMCP Tool Catalog",
+            "# FastMCP tool catalog",
             "",
             "The `devops-cli` FastMCP server exposes DevOps automation and AI review capabilities "
             "to Model Context Protocol (MCP) clients and AI agents.",
             "",
-            "## Available Tools",
+            "## Available tools",
             "",
             "| Tool Name | `readOnlyHint` | Description |",
-            "|---|---|---|",
+            "| :--- | :--- | :--- |",
         ]
 
         for tool in sorted(tools, key=lambda t: t.name):
@@ -899,7 +904,7 @@ class DocGenerator:
                 lines.append("**Parameters:**")
                 lines.append("")
                 lines.append("| Parameter | Type | Required | Default | Description |")
-                lines.append("|---|---|---|---|---|")
+                lines.append("| :--- | :--- | :--- | :--- | :--- |")
                 for p in tool.parameters:
                     lines.append(_render_mcp_param_row(p))
                 lines.append("")
@@ -915,22 +920,24 @@ class DocGenerator:
         to the page of its group on the first row of the group."""
         lines: list[str] = [
             "| Command Group | Subcommand / Usage | Purpose & Features |",
-            "|---|---|---|",
+            "| :--- | :--- | :--- |",
         ]
 
         for group in groups:
             first = True
             group_name = f"[**{group.name}**](commands/{group.name}.md)"
             if not group.commands:
-                lines.append(f"| {group_name} | `devops {group.name}` | {group.summary} |")
+                lines.append(f"| {group_name} | `devops {group.name}` | {_cell(group.summary)} |")
                 continue
 
             for cmd in group.commands:
                 prefix = group_name if first else ""
                 first = False
-                desc = cmd.summary or group.summary
-                usage = cmd.usage
-                lines.append(f"| {prefix} | `{usage}` | {desc} |")
+                desc = _cell(cmd.summary or group.summary)
+                usage = _cell(cmd.usage)
+                lines.append(
+                    f"| {prefix} | `{usage}` | {desc} |" if prefix else f"| | `{usage}` | {desc} |"
+                )
 
         return "\n".join(lines)
 
@@ -954,7 +961,7 @@ class DocGenerator:
         def_str = f"`{def_val}`" if def_val is not None else "-"
         if isinstance(def_val, Path):
             def_str = f"`{_format_param_default_str(def_val, self.root_dir)}`"
-        desc = " ".join((field_info.description or "-").split())
+        desc = _cell(field_info.description or "-")
         if bounds:
             desc = f"{desc} (Bounds: {bounds})"
         return f"| `{field_name}` | `{type_str}` | {def_str} | {env_str} | {desc} |"
@@ -1028,7 +1035,7 @@ class DocGenerator:
             + f" or `{CONST_PROJECT_CONFIG_CANDIDATES[-1]}`"
         )
         lines: list[str] = [
-            "# DevOps CLI Configuration Reference",
+            "# DevOps CLI configuration reference",
             "",
             "DevOps CLI supports hierarchical configuration resolution through:",
             "1. **CLI Flags & Arguments** (highest precedence)",
@@ -1146,7 +1153,7 @@ class DocGenerator:
             title, description = CONST_SETTINGS_SECTION_METADATA.get(
                 section_key,
                 (
-                    f"{section_key.replace('_', ' ').title()} Configuration (`{section_key}`)",
+                    f"{section_key.replace('_', ' ').capitalize()} configuration (`{section_key}`)",
                     top_info.description or f"{section_key} configuration settings.",
                 ),
             )
@@ -1165,7 +1172,7 @@ class DocGenerator:
                     description,
                     "",
                     "| Option | Type | Default | Environment Variable | Description |",
-                    "|---|---|---|---|---|",
+                    "| :--- | :--- | :--- | :--- | :--- |",
                     *expanded,
                     "",
                 ]
@@ -1174,12 +1181,12 @@ class DocGenerator:
         if scalar_rows:
             lines.extend(
                 [
-                    "## Top-Level Settings",
+                    "## Top-level settings",
                     "",
                     "Top-level workstation and environment settings.",
                     "",
                     "| Option | Type | Default | Environment Variable | Description |",
-                    "|---|---|---|---|---|",
+                    "| :--- | :--- | :--- | :--- | :--- |",
                     *scalar_rows,
                     "",
                 ]
@@ -1241,7 +1248,7 @@ class DocGenerator:
 
     @staticmethod
     def _exit_status_rows() -> list[str]:
-        """Build `## Standard Process Exit Codes` rows sorted by numeric value (#8547)."""
+        """Build `## Standard process exit codes` rows sorted by numeric value (#8547)."""
         from devops_cli.config import constants
 
         exit_constants = sorted(
@@ -1261,20 +1268,20 @@ class DocGenerator:
         self._import_all_exception_modules()
 
         lines: list[str] = [
-            "# DevOps CLI Exit Code & Error Catalog",
+            "# DevOps CLI exit code & error catalog",
             "",
             "This document provides the canonical machine-readable error codes, POSIX exit status codes,",
             "and domain categorization for all exceptions inheriting from `DevOpsCLIError`.",
             "",
-            "## Standard Process Exit Codes",
+            "## Standard process exit codes",
             "",
             "| Exit Code | Constant | Meaning |",
-            "|---|---|---|",
+            "| ---: | :--- | :--- |",
             *self._exit_status_rows(),
             "",
             "---",
             "",
-            "## Subsystem Error Code Matrix",
+            "## Subsystem error code matrix",
             "",
             "An error code may be shared by a base class and its subclasses; the exception column",
             "names the class each row describes. One code never maps to two exit statuses.",
@@ -1284,7 +1291,7 @@ class DocGenerator:
             "an exception raised for a failed subprocess can carry that subprocess's own status instead.",
             "",
             "| Exception | Error Code | Exit Code | Domain | Description |",
-            "|---|---|---|---|---|",
+            "| :--- | :--- | ---: | :--- | :--- |",
         ]
 
         def get_all_subclasses(cls: type[DevOpsCLIError]) -> set[type[DevOpsCLIError]]:
@@ -1320,14 +1327,14 @@ class DocGenerator:
         telemetry_endpoint = env_var_for_option("telemetry.endpoint")
         telemetry_enabled = env_var_for_option("telemetry.enabled")
         lines: list[str] = [
-            "# DevOps CLI Telemetry & Distributed Tracing Reference",
+            "# DevOps CLI telemetry & distributed tracing reference",
             "",
             "DevOps CLI instruments all CLI subcommands, background tasks, and AI pipeline stages",
             "with distributed OpenTelemetry traces (`@trace_span`) and OTLP metrics.",
             "",
             "---",
             "",
-            "## Prometheus Metric Instruments",
+            "## Prometheus metric instruments",
             "",
             "Each command runs as its own short-lived process. An OpenTelemetry SDK `MeterProvider`",
             "with `DELTA` aggregation temporality and `ExponentialBucketHistogramAggregation`",
@@ -1421,7 +1428,7 @@ class DocGenerator:
             "The labels of `devops_cli_service_implement_repair_rounds_total` and",
             "`devops_cli_service_implement_tokens_total` are `repo` and `item_class`.",
             "",
-            "### Metric Series Budget",
+            "### Metric series budget",
             "",
             "The read-only cluster measurement of `2026-12-06` (#8023) is the source of these",
             "metric series limits:",
@@ -1468,7 +1475,7 @@ class DocGenerator:
             "`devops telemetry connect` points devops-cli at the cluster's collector.",
             "",
             "| Metric Name | Type | Unit | Description |",
-            "|---|---|---|---|",
+            "| :--- | :--- | :--- | :--- |",
             *(
                 f"| `{i.name}` | {i.kind.value.title()} | `{i.unit}` | {i.description}. |"
                 for i in INSTRUMENTS
@@ -1509,7 +1516,7 @@ class DocGenerator:
             "",
             "---",
             "",
-            "## Distributed Tracing and W3C Context Propagation",
+            "## Distributed tracing and W3C context propagation",
             "",
             "- **Root Trace Context**: CLI delegate sets up root spans (`cli.<subcommand>`) with execution metadata.",
             "- **Resource Values**: A value that is the same for each span of the process is on "
@@ -1684,7 +1691,7 @@ class DocGenerator:
         return [
             "---",
             "",
-            "## LLM Span Attributes",
+            "## LLM span attributes",
             "",
             "LLM spans follow the OpenTelemetry GenAI semantic conventions, which live in "
             f"`{source['repo']}` and have no tagged release. "
@@ -1758,19 +1765,19 @@ class DocGenerator:
         it_domains_articles = sorted(list_knowledge_base_articles("it_domains"))
 
         lines: list[str] = [
-            "# DevOps CLI Knowledge Base Catalog",
+            "# DevOps CLI knowledge base catalog",
             "",
             f"The bundled Knowledge Base provides **{stats.total_articles} operational and architectural manuals**",
             "grounding DevOps CLI subcommands, multi-agent AI reviews, and developer workflows.",
             "",
             "---",
             "",
-            "## Division 1: DevOps CLI Information (`devops_cli/`)",
+            "## Division 1: DevOps CLI information (`devops_cli/`)",
             "",
             f"**Total Articles**: {stats.devops_cli_count} manuals covering tasks and libraries.",
             "",
             "| Category | Article File | Topic & Scope |",
-            "|---|---|---|",
+            "| :--- | :--- | :--- |",
         ]
 
         def _format_article_link(art_path: Path) -> str:
@@ -1791,12 +1798,12 @@ class DocGenerator:
                 "",
                 "---",
                 "",
-                "## Division 2: Information Technology Domain-Specific (`it_domains/`)",
+                "## Division 2: information technology domain-specific (`it_domains/`)",
                 "",
                 f"**Total Articles**: {stats.it_domains_count} manuals covering {stats.topics_count} IT topics and {stats.tools_count} tool references.",
                 "",
                 "| Category | Article File | Topic & Scope |",
-                "|---|---|---|",
+                "| :--- | :--- | :--- |",
             ]
         )
 

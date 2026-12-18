@@ -1,15 +1,15 @@
-# Release Cycle — devops-cli
+# Release cycle — devops-cli
 
 This page is for the person who releases `devops-cli`. [release-please](https://github.com/googleapis/release-please) makes every release from `main`. On each push to `main` that opens or updates a release pull request, the release workflow turns on GitHub auto-merge with the release App token (#6851), and GitHub merges it when its checks pass. A person can merge it at any time or hold it with the label `hold-release` ([Automatic Merge](#automatic-merge)). release-please writes `CHANGELOG.md`, `.release-please-manifest.json` and the version lines, so nobody edits those by hand. Agents change the release workflows and their configuration only through ordinary pull requests.
 
-## How the Release Pull Request Is Made
+## How the Release pull request is made
 
 1. Every pull request into `main` has a [Conventional Commit](https://www.conventionalcommits.org/) title, and the squash commit takes it ([`CONTRIBUTING.md`](CONTRIBUTING.md)).
 2. On each push to `main`, the `Release` workflow ([`release.yml`](.github/workflows/release.yml)) calls the reusable release workflow of the library `github-workflows`. Its job `Release / Release Please` runs [release-please-action](https://github.com/googleapis/release-please-action). It opens one release pull request, or updates the one that is open.
 3. release-please derives the version from the titles merged since the last release. The release pull request holds that version, the new section of `CHANGELOG.md`, `.release-please-manifest.json` and the version lines of `pyproject.toml` and `uv.lock`.
 4. The release pull request shows the same required checks as every pull request. It runs no test shard: its `Tests & Coverage` passes when `Tests & Coverage` passed in the push run of `main` that it is based on ([ADR 0043](docs/adr/0043-required-checks-and-main-ruleset-gate-merges.md)). First, the job `Tests on Main` runs `devops_cli.release.release_files` from the base commit and fails if the pull request changes any path outside the release-please file set, while a clean release pull request keeps its automatic merge; then it waits for the push run of `main` to end.
 
-## Release Workflow Files
+## Release Workflow files
 
 | File | Owner | Content |
 | :--- | :--- | :--- |
@@ -19,7 +19,7 @@ This page is for the person who releases `devops-cli`. [release-please](https://
 
 Do not edit `release.yml` by hand. `copier update` writes it again from the library and from the answers of `.copier-answers.yml` ([`CONTRIBUTING.md`](CONTRIBUTING.md), Template Updates).
 
-## Merge by Hand
+## Merge by hand
 
 A person can merge the release pull request at any time, and must do so when `hold-release` or a disabled auto-merge keeps the workflow from merging it.
 
@@ -28,7 +28,7 @@ A person can merge the release pull request at any time, and must do so when `ho
 3. Make sure that all required checks pass.
 4. Squash-merge the pull request in the GitHub web UI.
 
-## Automatic Merge
+## Automatic merge
 
 On each push to `main` that opens or updates a release pull request, the step `Enable auto-merge on the release pull request` of the job `Release / Release Please` turns on auto-merge with the release App token (#6851), unless the pull request carries the label `hold-release`. GitHub merges it when the required checks and the rules of the `main` ruleset pass. If they already passed, GitHub merges it at once. The App token does it, because a merge that `GITHUB_TOKEN` makes starts no workflow, and then no run creates the release.
 
@@ -36,7 +36,7 @@ To hold a release, set the label `hold-release` on the release pull request and 
 
 The job `Tests on Main` runs `devops_cli.release.release_files` from the base commit to verify that the compare diff of `main` and the head commit modifies only `.release-please-manifest.json`, `CHANGELOG.md`, `pyproject.toml` and `uv.lock`, and adds, removes or renames none of them. It reads the compare diff rather than the pull request file list, because that list can hold files of `main` after the merge base moves (#5388).
 
-## What the Merge Publishes
+## What the merge publishes
 
 The `Release` run of the merge creates the tag and the GitHub release as a draft (`draft` and `force-tag-creation` in `release-please-config.json`). Then its job `Publish` calls [`publish.yml`](.github/workflows/publish.yml) with the release tag and the commit that the tag names. A run that creates no release shows one skipped job `Publish`.
 
@@ -56,7 +56,7 @@ The `Build` job of an image builds the image one time and pushes it by digest, w
 
 Renovate of dan-petty/homelab then moves the pins of the Service, runner and MCP server images to the release, and Argo CD syncs them ([`docs/CLUSTER.md`](docs/CLUSTER.md#service-image-updates), Service Image Updates).
 
-### Signer of Each Image
+### Signer of each image
 
 The build provenance of each image names the workflow of this repository that signed it, at `refs/heads/main`.
 
@@ -75,7 +75,7 @@ gh attestation verify oci://ghcr.io/<owner>/devops-cli/devcontainer:latest \
   --cert-identity https://github.com/<owner>/devops-cli/.github/workflows/publish.yml@refs/heads/main
 ```
 
-## When a Publish Job Fails
+## When a publish Job fails
 
 1. Open the failed `Release` run in the **Actions** tab of the repository.
 2. Read the log of each failed job. Look at the result of the job `Release / Release Please`.
@@ -87,7 +87,7 @@ gh attestation verify oci://ghcr.io/<owner>/devops-cli/devcontainer:latest \
 
 Do not use **Re-run all jobs**: release-please then runs again, finds no release to create, and the run skips `Publish`.
 
-### The Release Job Also Failed
+### The Release Job also failed
 
 release-please can report a release and then fail, for example at the next release pull request. The run then publishes, and no later run reports that release. If a publish job fails in such a run, keep the outputs of the failed release job:
 
@@ -96,7 +96,7 @@ release-please can report a release and then fail, for example at the next relea
 3. Wait for the end of that attempt. Then do step 2 for the next failed publish job.
 4. After the release is published, click **Re-run failed jobs** to run the release job again. The next push to `main` does the same work.
 
-### A Release That Stays a Draft
+### A Release that stays a draft
 
 A release stays a draft when an image job or `Publish / Upload Release Assets` fails, or when `Release / Release Please` fails after it created the draft and reports no release. The tag exists in each case. Until the publication, the release is not the latest release, and the roadmap Service comments no `Released in <tag>`. A tool that reads the published releases, such as Renovate, does not see it.
 
@@ -111,15 +111,15 @@ When an image job fails, `Publish / Upload Release Assets` skips. When only `Pub
 2. Publish the draft by hand, in the GitHub web UI under **Releases**, when no re-run can publish it, or when a newer release is published. When an image job failed, publish it only after each image of the table has the release tag. A consumer that pins the release needs its images. Else keep the draft: the next release ships the changes with its images. After the publication, no file can be added or replaced. If the upload of the last run passed, publish the files as they are. If not, make all three files from one build: delete each file that the draft holds, check out the tag, run `uv build --clear`, run `cd dist && sha256sum -- * > SHA256SUMS.txt`, and attach the wheel, the sdist and `SHA256SUMS.txt`. Without `--clear`, `dist/` can keep old builds, and the checksum file lists them. When a newer release is published, clear **Set as the latest release**.
 3. The publication can fail with HTTP 403 or 404 when the files under `.github/workflows/` on `main` differ from those of the release commit. GitHub then asks for the `workflows` permission, which `GITHUB_TOKEN` cannot have ([Update a release](https://docs.github.com/en/rest/releases/releases#update-a-release)). A re-run fails the same way, so publish by hand.
 
-## Versioning Policy
+## Versioning policy
 
-### Pre-1.0 Alpha Lifecycle & Zero Backwards Compatibility Guarantee
+### Pre-1.0 alpha lifecycle & zero backwards compatibility guarantee
 `devops-cli` is active **alpha software** prior to release `1.0.0`:
 - **Zero Backwards Compatibility Guarantee**: Until at least release `1.0.0`, there is **no intention of maintaining backwards compatibility**. Breaking changes, interface evolutions, parameter alterations, and schema redesigns may occur across any release cycle without legacy shims.
 - **Zero Legacy Remnants**: The codebase must remain clean of legacy references, obsolete shims, deprecated aliases, and vestigial fallback paths at all times so that it can reach architectural maturity at a reasonable rate.
 - **Clean Solutions Over Zombie Code**: Features and interfaces are designed cleanly for current and future needs rather than burdened with compatibility workarounds.
 
-### Post-1.0 Semantic Versioning & Enterprise Change Management
+### Post-1.0 semantic versioning & enterprise change management
 Any version released after `1.0.0` will strictly adhere to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html) (`MAJOR.MINOR.PATCH`):
 - **MAJOR (`X.0.0`)**: Incompatible API or breaking CLI command syntax changes.
 - **MINOR (`X.Y.0`)**: Backward-compatible new functionality (e.g., new subcommands, security scanners, or FastMCP tools).

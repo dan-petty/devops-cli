@@ -54,7 +54,7 @@ The body of a record is its text after the front matter, with no `Status History
 
 The test calculates the hash of the body again, with no link target, and fails when it is not `body-hash`. So an edit of the body in place fails. An agent never edits the body of an accepted record.
 
-## Status History
+## Status history
 
 `## Status History` is the last section of a record. A record gets it with its first line. When a pull request makes a fact of a record wrong, the same pull request adds the line (AGENTS.md rule 8), and the `adr-path-history` hook checks for it when a change moves or deletes a path named in an accepted record. Each line has 30 words or fewer after its date, in one of these forms:
 
@@ -84,7 +84,7 @@ A record after ADR 0025 has a body of 1,000 words or fewer, a title of 10 words 
 
 The alternatives check sends at most `CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS` tokens of decisions (`src/devops_cli/config/constants.py`), and it leaves out the oldest records that do not fit. The records in force keep at least 1,000 tokens under this cap. A pull request that changes them also writes their count and their total in the comment of the constant. `test_adrs_in_force_keep_headroom_and_matching_constant_comment` checks the margin and the comment. When a record does not fit, supersede records or shorten options first. Then raise the cap, at most to an eighth of the planner window, and write the raise in the body of the pull request. Short option bullets keep the budget.
 
-## Leaving the Tool
+## Leaving the tool
 
 A record that sets `kind: tool` has a level-2 section `## Leaving the Tool`, after `### Confirmation` and before `## More Information`. The section has three paragraphs. Each paragraph starts with its label in plain text, not in bold:
 
@@ -94,7 +94,7 @@ A record that sets `kind: tool` has a level-2 section `## Leaving the Tool`, aft
 
 The test fails for each record with `kind: tool` that lacks the section or one label. No record of an earlier number is exempt, because no record set the key before the rule. A record without the key has no such section. An accepted record cannot get the key later, because the key is a change of its front matter that the rules above do not allow.
 
-## Considered Options and Confirmation
+## Considered options and confirmation
 
 A record has one `Considered Options` section. Each option is a bullet that ends in one of these forms:
 
@@ -205,17 +205,17 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0026](0026-github-settings-are-opentofu-code-the-owner-applies.md) | GitHub settings are OpenTofu code the owner applies | accepted | 2026-11-15 | amended by 0032, 0035, 0041 |
 | [0027](0027-dependency-updates-come-from-self-hosted-renovate.md) | Dependency updates come from self-hosted Renovate | superseded | 2026-11-16 | superseded by 0060; amended by 0032 |
 | [0028](0028-a-research-agent-composes-open-tools-and-a-research-index.md) | A research agent composes open tools and a research index | superseded | 2026-11-17 | superseded by 0066; amended by 0045 |
-| [0029](0029-the-roadmap-service-serves-a-read-only-api.md) | The roadmap Service serves a read-only API | accepted | 2026-11-17 |  |
+| [0029](0029-the-roadmap-service-serves-a-read-only-api.md) | The roadmap Service serves a read-only API | accepted | 2026-11-17 | - |
 | [0030](0030-roadmap-steps-run-their-agent-apart-from-the-app-key.md) | Roadmap steps run their agent apart from the App key | superseded | 2026-11-21 | superseded by 0061; amended by 0036 |
 | [0031](0031-review-scanners-run-in-the-runner-pod.md) | Review scanners run in the runner pod | superseded | 2026-11-21 | superseded by 0076 |
 | [0032](0032-infrastructure-templates-live-in-four-homes.md) | Infrastructure templates live in four homes | accepted | 2026-11-21 | amends 0026, 0027; amended by 0041, 0063 |
-| [0033](0033-service-secrets-come-from-external-secrets-operator.md) | Service Secrets come from External Secrets Operator | accepted | 2026-11-21 |  |
-| [0034](0034-the-object-store-is-seaweedfs-with-its-operator.md) | The object store is SeaweedFS with its operator | accepted | 2026-11-21 |  |
+| [0033](0033-service-secrets-come-from-external-secrets-operator.md) | Service Secrets come from External Secrets Operator | accepted | 2026-11-21 | - |
+| [0034](0034-the-object-store-is-seaweedfs-with-its-operator.md) | The object store is SeaweedFS with its operator | accepted | 2026-11-21 | - |
 | [0035](0035-the-onboard-command-owns-the-repository-settings.md) | The onboard command owns the repository settings | accepted | 2026-11-22 | amends 0026 |
 | [0036](0036-the-stage-agent-runs-stock-coder-and-publish-checks.md) | The stage agent runs stock Coder, and publish checks | superseded | 2026-11-23 | superseded by 0061; amends 0030 |
 | [0037](0037-tool-commands-mirror-and-pass-through-options.md) | Tool commands mirror and pass through options | superseded | 2026-11-12 | superseded by 0074 |
-| [0038](0038-owner-decisions-on-what-agents-may-do.md) | Owner decisions on what agents may do | accepted | 2026-11-05 |  |
-| [0039](0039-homepage-is-the-cluster-start-page.md) | Homepage is the cluster start page | accepted | 2026-11-25 |  |
+| [0038](0038-owner-decisions-on-what-agents-may-do.md) | Owner decisions on what agents may do | accepted | 2026-11-05 | - |
+| [0039](0039-homepage-is-the-cluster-start-page.md) | Homepage is the cluster start page | accepted | 2026-11-25 | - |
 | [0040](0040-renovate-pins-product-refs-to-release-tags.md) | Renovate pins product refs to release tags after cutover | superseded | 2026-11-25 | superseded by 0060; amends 0013 |
 | [0041](0041-opentofu-holds-the-repository-settings.md) | OpenTofu holds the repository settings that the provider can hold | proposed | 2026-11-28 | amends 0026, 0032; amended by 0046, 0063 |
 | [0042](0042-issues-labels-and-body-records-hold-roadmap-state.md) | Issues, labels, and body records hold roadmap state | accepted | 2026-11-29 | supersedes 0001, 0016 |
@@ -227,20 +227,20 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0048](0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md) | Job limits are settings with soft caps and hard ceilings | accepted | 2026-12-03 | supersedes 0021; amends 0023, 0025 |
 | [0049](0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md) | Roadmap jobs run in pods, and due_jobs names due work | accepted | 2026-12-03 | supersedes 0021; amends 0009; amended by 0057 |
 | [0050](0050-release-please-drafts-and-auto-merges-releases.md) | Release-please drafts releases and release-merge arms auto-merge | superseded | 2026-12-04 | supersedes 0013; superseded by 0067 |
-| [0051](0051-open-tools-own-child-stops-retries-subtasks-deadlines.md) | Open tools own child stops, retries, sub-tasks and deadlines | accepted | 2026-12-04 |  |
+| [0051](0051-open-tools-own-child-stops-retries-subtasks-deadlines.md) | Open tools own child stops, retries, sub-tasks and deadlines | accepted | 2026-12-04 | - |
 | [0052](0052-argo-workflows-is-the-engine-of-the-roadmap-jobs.md) | Argo Workflows is the engine of the roadmap jobs | accepted | 2026-12-05 | supersedes 0008 |
 | [0053](0053-review-findings-come-from-tools-sandbox-checked-facts.md) | Review findings come from tools, sandbox and checked facts | accepted | 2026-12-05 | supersedes 0005 |
-| [0054](0054-zensical-builds-the-docs-site-through-github-pages.md) | Zensical builds the docs site through GitHub Pages | accepted | 2026-12-05 |  |
-| [0055](0055-agent-claims-from-the-service-and-duplicate-closes.md) | Agent claims from the Service and duplicate closes | accepted | 2026-12-05 |  |
+| [0054](0054-zensical-builds-the-docs-site-through-github-pages.md) | Zensical builds the docs site through GitHub Pages | accepted | 2026-12-05 | - |
+| [0055](0055-agent-claims-from-the-service-and-duplicate-closes.md) | Agent claims from the Service and duplicate closes | accepted | 2026-12-05 | - |
 | [0056](0056-tests-double-edges-and-ratchet-programs.md) | Tests double edges and ratchet live programs | accepted | 2026-12-05 | supersedes 0007 |
 | [0057](0057-ready-mark-uses-checks-draft-readiness-and-verdict.md) | Ready mark needs passed checks and draft readiness | accepted | 2026-12-06 | amends 0049 |
-| [0058](0058-related-items-share-one-pull-request.md) | Related items share one pull request | accepted | 2026-12-06 |  |
+| [0058](0058-related-items-share-one-pull-request.md) | Related items share one pull request | accepted | 2026-12-06 | - |
 | [0059](0059-github-app-token-sets-and-write-guards.md) | GitHub App token sets and write guards | accepted | 2026-12-06 | supersedes 0015 |
 | [0060](0060-self-hosted-renovate-updates-each-pin-in-its-manifest.md) | Self-hosted Renovate updates each pin in its manifest | accepted | 2026-12-04 | supersedes 0027, 0040; amended by 0063 |
 | [0061](0061-agent-containers-hold-no-github-credential.md) | Agent containers hold no GitHub credential | accepted | 2026-12-04 | supersedes 0018, 0030, 0036 |
 | [0062](0062-openspec-changes-plan-each-item.md) | OpenSpec changes plan each item | accepted | 2026-12-08 | supersedes 0010 |
 | [0063](0063-five-repositories-form-a-strict-dependency-dag.md) | Five repositories form a strict dependency DAG | accepted | 2026-12-08 | amends 0032, 0041, 0046, 0060 |
-| [0064](0064-public-ingress-uses-an-isolated-cloudflare-plane.md) | Public ingress uses an isolated Cloudflare plane | accepted | 2026-12-10 |  |
+| [0064](0064-public-ingress-uses-an-isolated-cloudflare-plane.md) | Public ingress uses an isolated Cloudflare plane | accepted | 2026-12-10 | - |
 | [0065](0065-retry-5xx-on-safe-writes-and-keep-short-last-pages.md) | Retry 5xx on safe writes, keep short pages | superseded | 2026-12-10 | superseded by 0070; amends 0006 |
 | [0066](0066-research-tools-use-qdrant-and-scoped-tokens.md) | Research tools use Qdrant and collection-scoped tokens | accepted | 2026-12-10 | supersedes 0028 |
 | [0067](0067-release-please-arms-auto-merge-without-a-poller.md) | Release-please arms auto-merge without a scheduled poller | accepted | 2026-12-11 | supersedes 0050 |
@@ -249,7 +249,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0070](0070-retry-a-truncated-reply-after-a-read-back.md) | Retry a truncated reply after a read-back | accepted | 2026-12-12 | supersedes 0065 |
 | [0071](0071-the-check-reads-a-brain-digest-through-two-cache-tiers.md) | The check reads a brain digest through two cache tiers | accepted | 2026-12-13 | supersedes 0023 |
 | [0072](0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md) | Agents keep a hosted shared project brain in valkey-roadmap | accepted | 2026-12-13 | supersedes 0023; amends 0025 |
-| [0073](0073-retrieval-stack.md) | Retrieval uses Qdrant hybrid search, Qwen3, and TEI reranking | accepted | 2026-12-14 |  |
+| [0073](0073-retrieval-stack.md) | Retrieval uses Qdrant hybrid search, Qwen3, and TEI reranking | accepted | 2026-12-14 | - |
 | [0074](0074-tool-commands-mirror-options-with-policy-guarded-pr-merge.md) | Tool commands mirror options with policy-guarded pr merge | accepted | 2026-12-14 | supersedes 0037 |
 | [0075](0075-vue-hummingbird-and-openui-build-web-uis.md) | Vue, Hummingbird, and OpenUI build web UIs | accepted | 2026-12-14 | amends 0024 |
 | [0076](0076-review-scanners-run-in-a-scan-job.md) | Review scanners run in a scan Job | accepted | 2026-12-15 | supersedes 0031 |

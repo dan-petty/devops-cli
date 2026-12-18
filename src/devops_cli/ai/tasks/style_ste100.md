@@ -1,4 +1,4 @@
-## Writing Style
+## Writing style
 
 Write all prose in ASD-STE100 Simplified Technical English.
 

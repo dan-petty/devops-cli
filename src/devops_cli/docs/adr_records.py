@@ -137,7 +137,7 @@ def render_index(texts: Mapping[str, str]) -> str:
     its number, its title, its status, its date and its links."""
     rows = [
         f"| [{adr.number:04d}]({name}) | {adr.title.replace('|', r'\|')} | "
-        f"{adr.front_matter.status or ''} | {adr.front_matter.date or ''} | {_links(adr)} |"
+        f"{adr.front_matter.status or '-'} | {adr.front_matter.date or '-'} | {_links(adr) or '-'} |"
         for name, adr in _records(texts)
     ]
     return "\n".join((*_INDEX_HEAD, *rows))

@@ -1,8 +1,8 @@
-# Gateway Failure Rollup Runbook
+# Gateway failure rollup runbook
 
 This runbook covers the daily rollup of LiteLLM gateway deployment failures for postmortem analysis (`#8624`).
 
-## Schedule and Store
+## Schedule and store
 
 ```text
 schedule=15 1 * * *
@@ -13,7 +13,7 @@ store=s3://reports-private/gateway-failures/
 - **Store**: `s3://reports-private/gateway-failures/` (content kind `gateway-failures`, one JSON object at `gateway-failures/dt=<YYYY-MM-DD>/rows.json` per day).
 - **Retention**: A 90-day lifecycle expiration rule on the `gateway-failures/` prefix keeps daily splits past the 30-day Prometheus and 720-hour Loki retention windows. The CronJob, its NetworkPolicy, and the 90-day lifecycle rule live in the homelab environment repository (`dan-petty/homelab#1296`).
 
-## Manual Run
+## Manual run
 
 Run the rollup for the previous UTC day:
 
@@ -45,7 +45,7 @@ Confirm that the output lists `gateway-failures/dt=<YYYY-MM-DD>/rows.json` for t
 
 ## Recovery
 
-### Empty Split With Non-Zero Failures
+### Empty split with Non-Zero failures
 
 If a day has failures (`sum(increase(litellm_deployment_failure_responses_total[1d])) > 0`) and the split query returns no series, the command exits non-zero and writes no object.
 

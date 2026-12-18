@@ -4,7 +4,7 @@ Thank you for your interest in contributing to DevOps CLI! This document outline
 
 ---
 
-## 1. Development Philosophy & Core Invariants
+## 1. development philosophy & core invariants
 
 These rules apply to every contributor. [`AGENTS.md`](AGENTS.md) sends agents here.
 
@@ -64,7 +64,7 @@ Name the source, link to [Quality limits](CONTRIBUTING.md#quality-limits), and d
 
 ---
 
-## 2. Local Environment Setup
+## 2. local environment setup
 
 We use modern Python 3.15+ runtime tooling powered by [`uv`](https://github.com/astral-sh/uv).
 
@@ -104,7 +104,7 @@ A rule matches the full command line in each directory, so the rules also apply 
 
 ---
 
-## 3. Test-First Development Cycle (Inner Loop)
+## 3. Test-First development cycle (Inner loop)
 
 1. **Write Specification via Tests**:
    For new behavior, write the failing test first, as [`docs/TESTING.md`](docs/TESTING.md) describes, and run the file you changed. For any other change, run the command that proves it (for example `uv run devops docs check`):
@@ -179,14 +179,14 @@ In bash, `${=F}`, `${(f)...}` and `print -r --` fail. The forms `printf '%s'`, `
 
 ---
 
-## 4. Git Hygiene & Branch Management
+## 4. git hygiene & branch management
 
 - **Branch Naming**: [Section 5](#5-naming) gives the accepted forms of a branch name. The `no-commit-to-branch` pre-commit hook refuses a commit on a branch that fits neither accepted form.
 - **Branch Targeting**: Every topic branch targets `main`. A maintainer squash-merges the pull request.
 - **Drafts First**: See [Pull Request Life Cycle](#pull-request-life-cycle) below.
   - `devops pr create` checks no title and no body of a delivery: CI checks the title ([The Title Is the Changelog Line](#pull-request-life-cycle)). It refuses only a plan pull request whose body breaks the plan form, where the base branch holds `openspec/config.yaml`. `devops pr describe <issue> --summary "<summary>"` builds a title and a body: the type and the scope come from the issue, the "why" from the proposal of the change folder, and it cuts no text. In a repository other than this one, `--repo` with `--head` opens the pull request from a checkout of devops-cli.
 
-### Pull Request Life Cycle
+### Pull request life cycle
 
 This section owns the full pull request life cycle from draft to done. Other guides (`AGENTS.md`, `docs/SDLC.md`, `docs/ROUTINE_TASKS.md`, and the `devops-pr-ci` skill) link here instead of repeating these rules:
 
@@ -238,7 +238,7 @@ This section owns the full pull request life cycle from draft to done. Other gui
   On a rebase conflict in a generated document, run `git checkout --ours -- <file>` (in a rebase, "ours" is `main`) and continue with `git rebase --continue`. Then run `uv run devops docs generate` once on the final tree and commit.
   `vale` checks the hand-written prose against the four ASD-STE100 rules of AGENTS.md rule 9 at the suggestion level. The devtools image installs it; run `vale docs/TESTING.md`. `STE.SentenceLength` counts a hyphenated compound as one word. `.vale.ini` skips a bold run-in heading (`**Heading**:`), so the heading adds no word to the sentence after it. `STE.PassiveVoice` skips the Item states `Staged`, `Planned` and `Blocked`. The hook `vale-test` runs the fixtures of the rules (`.vale/styles/STE/*.test.yml`) on a commit that changes a file under `.vale/` or `.vale.ini`. A commit that only deletes such a file skips the hook. The `OpenSpec` CI job runs the same hook over all files for each such change, also for a deletion (#10264). Every Markdown file belongs to exactly one class of the documentation inventory (`CONST_DOCS_INVENTORY` in `src/devops_cli/config/constants.py`), so a pull request that adds a document lists it there. `devops docs check` resolves the `devops` command lines of every hand-written and prompt document against the live command tree and checks inline code-span path tokens of hand-written documents against git-tracked files (`src/devops_cli/docs/path_collector.py`), so a command or path named in prose exists. `rumdl check` (configured in `.rumdl.toml` for `MD038`, `MD051`, and `MD057`) runs via the `rumdl-check` pre-commit hook on staged Markdown files and, in `make lint`, over all Markdown that people write, outside the plans, the ADR records, the agent archive and the test fixtures (#4899, #4605, #8041).
 
-### The Branch Gate
+### The branch gate
 
 The WorkflowTemplate `branch-gate` runs the checks of CI for one commit on the cluster, before the commit reaches GitHub (#9756). The gate is in trial: it becomes a step of every branch only when 30 runs over 3 days show a mean of 300 s or less ([acceptance](k8s/README.md#acceptance-of-the-gate)). Until then, an agent runs it only when the owner asks. For each branch, an agent does these steps:
 
@@ -250,7 +250,7 @@ The gate does not run `make test-bwrap`, `Semantic PR title`, the security scan 
 
 ---
 
-## 5. Naming
+## 5. naming
 
 This table holds the naming rules of the project. Each rule names the check that enforces it. A rule with no check is a convention: follow it, and expect a reviewer to ask for it.
 
@@ -288,6 +288,6 @@ The rule covers the branches that you push to this repository. GitHub makes the 
 
 ---
 
-## 6. Routine Tasks Checklist
+## 6. routine tasks checklist
 
 Before opening a pull request or handing off work, verify all applicable tasks from [`docs/ROUTINE_TASKS.md`](docs/ROUTINE_TASKS.md) have been completed.

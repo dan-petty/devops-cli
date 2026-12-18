@@ -17,7 +17,7 @@ devops dashboard [OPTIONS]
 **Options:**
 
 | Option / Flag | Type | Default | Description |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | `--summary`, `-s` | `boolean` | - | Print static summary panels and exit instead of starting full-screen TUI. |
 | `--refresh-interval`, `-r` | `integer` | `5` | Auto-refresh interval in seconds for live dashboard updates. |
 | `--tab`, `-t` | `string` | `docker` | Initial tab to activate (1=docker, 2=telemetry, 3=valkey). |

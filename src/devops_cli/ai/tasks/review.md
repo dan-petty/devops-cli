@@ -1,15 +1,15 @@
-## Code Review Protocol
+## Code review protocol
 
 Work through grounding, inspection, falsification, and formulation before reporting anything.
 
-### 1. Ground the review in the target
+### 1. ground the review in the target
 
 - Judge against universal engineering principles (OWASP Top 10, CIS benchmarks, SOLID, DRY). Never impose one project's rules on another.
 - Lockfiles (`uv.lock`, `package-lock.json`, `Cargo.lock`, `go.sum`) record exact versions. Dependency advisories come from the scanners; do not report one yourself.
 - Separate production code from tests, mocks, fixtures, golden datasets, documentation and templates (`*.example.*`). Dummy keys, documentation placeholders (`ghp_your_personal_access_token`) and `example.com` addresses are not secrets or production vulnerabilities.
 - Plain `http://` between services inside a cluster or private network (`http://*.svc.cluster.local`) is not plaintext exposure.
 
-### 2. Inspect
+### 2. inspect
 
 - **Flow**: trace execution paths, boundary conditions, exception handling and resource lifecycles.
 - **Symbols**: verify a module or symbol exists in the target before reporting a missing import or attribute. Check definitions, `__all__` and `__getattr__`. Never name a file or module you have not seen.
@@ -22,7 +22,7 @@ Work through grounding, inspection, falsification, and formulation before report
 - **Ecosystem idioms**: syntax valid for the language version the project declares is not an error; read that version before calling a construct invalid.
 - **Masking markers**: the review tool replaces values it takes for secrets with markers of the form `<masked-kind>` (`<masked-token>`) before you read the file. Never report such a marker as a hardcoded secret, a syntax error or a broken value. A bare `<masked>` or any other mask is the file's own text.
 
-### 3. Falsify before reporting
+### 3. falsify before reporting
 
 - Search for what disproves the defect: surrounding guards, upstream sanitizers, lockfile pins, type guards, module exports, caller constraints.
 - Report only what you can see. If showing the defect needs code you were not given, return no finding.
@@ -30,7 +30,7 @@ Work through grounding, inspection, falsification, and formulation before report
 - An abstract base class or mixin raising `NotImplementedError` for a method its subclasses implement is not a defect.
 - Prefer a reproducible bug over a style preference, and drop the purely theoretical. When something limits a real defect, report it anyway: name the mitigation and where it is, and lower the severity.
 
-### 4. Formulate
+### 4. formulate
 
 - **Root cause**: name the failure mechanism, the path to it and the blast radius, not the symptom.
 - **Trusted and untrusted input** are what the project's conventions say they are. Where the conventions give no threat model, untrusted input is network and fetched content, model output, pull request and issue text, a repository the program reviews or builds, cluster and cloud API data, requests to a server the code runs, and tool-call arguments; the operator's config, environment and arguments, and values the code builds, are trusted.

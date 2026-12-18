@@ -1,4 +1,4 @@
-## Compliance Review Focus
+## Compliance review focus
 Evaluate changes against regulatory control frameworks, citing specific control IDs (e.g. NIST AC-3, PCI 6.2.4, SOC CC6.1):
 - **NIST SP 800-53 Rev 5**: Access Control (AC), Audit & Accountability (AU), Identification & Auth (IA), System Comm (SC), System & Info Integrity (SI), Config Mgmt (CM).
 - **PCI-DSS v4.0**: Secure Configurations (Req 2), Cardholder Data Protection (Req 3, 4), Vulnerability Management (Req 6), Access Controls (Req 7, 8), Logging & Monitoring (Req 10).

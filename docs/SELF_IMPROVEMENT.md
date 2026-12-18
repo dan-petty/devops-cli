@@ -1,10 +1,10 @@
-# AI Feedback, Review, and Self-Improvement Loop
+# AI feedback, review, and Self-Improvement loop
 
 This document defines the architecture, operational workflows, and engineering conventions governing the DevOps CLI AI Feedback, Review, and Self-Improvement Loop.
 
 ---
 
-## 1. The Loop as It Runs
+## 1. the loop as it runs
 
 This section describes the review and self-improvement loop as the code runs it. Each statement
 names the file and line that does what it says, as `path:line`. Lines move as the code changes,
@@ -32,7 +32,7 @@ flowchart TD
     S --> L["Suppression warnings: branch and PR reviews, devops pr check-readiness"]
 ```
 
-### A Review
+### A review
 
 `devops review path`, `branch` and `pr` (`commands/review.py`) all run
 `execute_review_workflow` (`ai/review/runner.py`). The analysis client is constructed
@@ -82,7 +82,7 @@ names one finding: `devops review verify --index` takes the number `devops revie
 `findings.json`, and a verdict on either copy is recorded on both
 (`ai/review/adjudication.py:138-178`). When `is_agent_caller()` is true, every non-reset verdict records `verified_by="agent"`; otherwise it records `verified_by="human"`.
 
-### What a Verdict Teaches
+### What a verdict teaches
 
 A verdict is a label on its session's files (`ai/review/adjudication.py:1-17`); it teaches later
 reviews nothing. It ranks its session in review history: of the sessions that reviewed one
@@ -102,7 +102,7 @@ its findings on this repository was valid, is left out by the tool's own configu
 and with its reason: `_REVIEW_EXCLUDED_CHECKS` in `security/kubelinter.py` and
 `_REVIEW_EXCLUDED_RULES` in `security/semgrep.py` (#1024). A scan outside a review runs every rule.
 
-### The Feedback Dataset
+### The feedback dataset
 
 `devops review export-feedback` (`commands/review.py:2566`) appends to one JSONL file,
 `.data/feedback_dataset.jsonl` (`data.feedback_dataset_path`; `ai/review/exporter.py`), each
@@ -125,7 +125,7 @@ dataset for RAG and no prompt is built from it: a prompt changes when someone ed
 `ai/tasks/`, which each review's `prompt_digest` records
 (`ai/review/profile.py`). Interactive chat personas live under `ai/personas/` (`ai/personas/__init__.py`).
 
-### Where the Loop Keeps Its Data
+### Where the loop keeps its data
 
 | Data | Default path | Written by | Read by |
 | :--- | :--- | :--- | :--- |
@@ -138,7 +138,7 @@ A relative data path resolves under the main worktree in devops-cli's own reposi
 sessions and the dataset; `.devops/review.toml` is read from the reviewed repository, at the
 revision a branch or pull request diff starts from.
 
-### What the Loop Does Not Do
+### What the loop does not do
 
 These documents said otherwise once; the code does none of it.
 
@@ -150,7 +150,7 @@ These documents said otherwise once; the code does none of it.
   review: there is no learned catalog and no mitigations ledger.
 - The feedback dataset reaches no RAG index and no prompt.
 
-### Deterministic Mechanical Oracles & Closed-Loop Feedback Inversion
+### Deterministic mechanical oracles & Closed-Loop feedback inversion
 
 Self-improvement cannot rest on a model agreeing with itself. It needs deterministic oracles and a
 feedback loop that changes what it does once the defects are gone:
@@ -169,26 +169,26 @@ feedback loop that changes what it does once the defects are gone:
 
 ---
 
-## 2. Review Protocol & Guidelines
+## 2. review protocol & guidelines
 
 Interactive personas (`devsecops`, `architect`, `auditor`, `qa`, `pm`, and `challenger`) provide domain-specific perspectives for `devops ai chat`. Automated reviews use [`src/devops_cli/ai/tasks/review.md`](../src/devops_cli/ai/tasks/review.md)
 (or a deterministic rule lens from `ai/review/profile.py`). Its protocol has four steps: ground the review in the target,
 inspect, falsify before reporting, and formulate (`ai/tasks/review.md:1-3`). The notes below
 follow those steps, and the calibration records under step 3 are what each session taught.
 
-### 1. Ground the Review in the Target
+### 1. ground the review in the target
 
 - Judge against universal standards (OWASP Top 10, CIS benchmarks, SOLID, DRY) and the target's own conventions (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `README.md`); one project's rules are never imposed on another (`ai/tasks/review.md:7`).
 - Lockfiles record exact versions. Dependency advisories come from the scanners; a reviewer never cites a CVE or GHSA identifier from memory (`ai/tasks/review.md:8`).
 - Distinguish production code from test fixtures, mocks (`tests/`), documentation, or configuration templates (`*.example.*`). A finding about a test itself is a test that cannot fail, while a real credential or a genuine vulnerability in a test file is still a finding. Changelogs, change folders, specs and decision records get no findings.
 - The threat model is the project's when its conventions state one. Otherwise `review.md` states the default threat model (`ai/tasks/review.md:36`): network and fetched content, model output, PR and issue text, repositories under review, Kubernetes and cloud API data, server requests and MCP or tool-call arguments are untrusted; the operator, their config, environment and arguments, and values the code builds are trusted. A vulnerability is a path the reviewer can quote: the untrusted source, the sink and the missing check between them. When it cannot quote them, it returns no finding.
 
-### 2. Inspect
+### 2. inspect
 
 - `review.md` names what to trace (`ai/tasks/review.md:12-23`): execution flow and resource lifecycles, whether a symbol exists before calling it missing, state after an empty declaration, path containment, egress and SSRF across redirects, repeated expensive work and unbounded untrusted input, bounded error detail, secret hygiene, the language version the project declares, and the review tool's own `<masked-kind>` markers.
 - What one project requires goes in its `.devops/review.toml` and project conventions, not in the shared prompts. Examples include read timeouts on HTTP clients, symlink-safe directory walks and error detail bounded to 256 characters.
 
-### 3. Falsify Before Reporting
+### 3. falsify before reporting
 
 - Search for what disproves the defect: surrounding guards, upstream sanitizers, lockfile pins, type guards, module exports, caller constraints. Report only what can be seen; when showing the defect needs code the reviewer was not given, there is no finding (`ai/tasks/review.md:25-31`).
 - Review and analysis see no catalog of disproved claims. A false positive that recurs is a `.devops/review.toml` suppression with a reason and an expiry.
@@ -201,7 +201,7 @@ follow those steps, and the calibration records under step 3 are what each sessi
 
 See [the archived calibration records](agent/archive/calibration-records.md).
 
-### 4. Formulate
+### 4. formulate
 
 - Name the failure mechanism, the path to it and the blast radius (`ai/tasks/review.md:35`). Severity follows who can trigger the defect and what it costs. Trusted and untrusted input are what the project's conventions say; where they give no threat model, `review.md` states a default one (`ai/tasks/review.md:36-41`):
   - **CRITICAL**: an untrusted input reaches code execution, credential disclosure, or a write outside its root, and every step can be quoted.
@@ -215,7 +215,7 @@ See [the archived calibration records](agent/archive/calibration-records.md).
 
 ---
 
-## 3. Step-by-Step AI Agent Remediation Workflow
+## 3. Step-by-Step AI agent remediation Workflow
 
 When an AI agent or automated workflow is tasked with addressing review findings, it works in this
 order. The commands are the ones that exist; what each one changes is in section 1.
@@ -241,7 +241,7 @@ sequenceDiagram
     Agent->>Dataset: devops review export-feedback --status ALL
 ```
 
-### Step 1: Read the Findings
+### Step 1: read the findings
 
 `devops review findings <session>` lists `findings.json`, the reported findings, numbered by their
 place in the file (`commands/review.py:923-998`). The list holds VERIFIED, MITIGATED and
@@ -251,7 +251,7 @@ a VERIFIED one. `--details` prints each finding in full, `--severity` keeps one 
 included. The terminal summary of a review lists CRITICAL to MEDIUM findings and
 only counts LOW and INFO ones (`ai/review/pipeline.py:3706-3729`); `review.md` holds them all.
 
-### Step 2: Ground the Work in an Issue
+### Step 2: ground the work in an issue
 
 Every remediation of merged code has a GitHub issue, and roadmap intake files it:
 
@@ -271,25 +271,25 @@ Every remediation of merged code has a GitHub issue, and roadmap intake files it
 The pull request that delivers the work plans it as the OpenSpec change
 `openspec/changes/<issue>-<slug>/` and archives that change in its last commit.
 
-### Step 3: Author Regression Tests First (Living Contract)
+### Step 3: author regression tests first (Living contract)
 
 Before altering implementation code in `src/`:
 - Formulate tests from the finding's claim and its `verification_criteria` and `invalidation_criteria`, and watch them fail.
 - Place each test where [`docs/TESTING.md`](TESTING.md) puts it: in the file of the behaviour it pins, never in a file named after the review, finding or session.
 - Ensure mock hostnames strictly use `example.com` (no subdomains).
 
-### Step 4: Implement Surgical Remediation
+### Step 4: implement surgical remediation
 
 - Implement clean, minimal fixes satisfying the tests.
 - Ruthlessly remove legacy shims or zombie code (zero compatibility debt).
 - Respect the Ruff `C901` complexity and `PLR1702` nesting caps from `pyproject.toml` ([Quality limits](../CONTRIBUTING.md#quality-limits)). Decompose multi-branch procedures into single-responsibility pure functions.
 
-### Step 5: Verify
+### Step 5: verify
 
 - Run the targeted tests: `uv run pytest -n 4 <test-file>`.
 - Push through the pre-push hook, which runs the fast static checks. The required checks of CI run the full suite before the merge. A plan-only pull request runs `tests/invariants` only (see [The Plan-Only Test Run](SDLC.md#the-plan-only-test-run-ciyml-test-shard-and-test)). Run `make lint` and `make test` by hand if you want every check before the push.
 
-### Step 6: Record the Verdict and Prevent a Recurrence
+### Step 6: record the verdict and prevent a recurrence
 
 - The automated review pipeline records no verdict on its own findings. When evaluating findings, an agent or a person records one on each finding the work settled:
   `devops review verify <session> --index <n> --status <STATUS> --reason "..."`, where `<n>` is
@@ -306,7 +306,7 @@ Before altering implementation code in `src/`:
 
 ---
 
-## 4. Observability, Telemetry & Key Metrics
+## 4. observability, telemetry & key metrics
 
 A review sends two metrics of its own over OTLP, registered with every other devops-cli metric in
 `telemetry/instruments.py`, and only when it is not a dry run (`ai/review/runner.py:2149-2151`):
@@ -328,7 +328,7 @@ The stages run inside trace spans (`trace_span` context managers): `review.sessi
 and `review.report_generation` (`ai/review/pipeline.py:4093`). Token counts are in `profile.json`,
 below.
 
-### Review Profiles & Benchmarks
+### Review profiles & benchmarks
 
 Every review writes `profile.json` next to its `findings.json`: wall time per stage (pre-analysis,
 payloads, group analysis, report), the LLM calls, prompt and completion
@@ -363,7 +363,7 @@ same files several times with the response cache bypassed and saves the medians 
 `.data/reviews/benchmarks/`, with seconds per candidate finding and a digest of the reviewed files.
 Compare benchmarks only when their corpus digests match.
 
-### Tool Run Records
+### Tool run records
 
 `tool_runs` holds the record of each run of a review tool, in the order the runs started. A record
 names the tool, its `version` and `binary_sha256`, and the `executor` that started it: `direct`
@@ -463,7 +463,7 @@ Otherwise its run has no `results`, which SARIF reads as null: the tool did not 
 The module docstring of `src/devops_cli/security/tool_executor.py` tells why the record fills no
 other SARIF 2.1.0 name.
 
-### Project Review Rules
+### Project review rules
 
 `.devops/review.toml` defines project-specific suppressions, path classes, and severity caps. Examples include an internal connector allowed to reach private networks or a path class that caps findings in tests and documentation.
 
@@ -475,7 +475,7 @@ To link design studies to roadmap items without storing study files in the repos
 
 The line holds four typed fields: `"v"` (integer `1`), `"date"` (`YYYY-MM-DD` string), `"topic"` (short string), and `"decision"` (chosen option string). It holds no `.data/` path and no study prose. The agent that files or changes an issue from a design study writes the `devops-study` line in the issue body, and `study_lines` in `roadmap/project_review/readers.py` reads the lines from `ListingSnapshot` with zero GitHub requests.
 
-### Synthetic Defect Corpora
+### Synthetic defect corpora
 
 A review of a real repository cannot say what it missed.
 `devops review corpus generate <sources>` copies the files a review would read and injects one known
@@ -544,7 +544,7 @@ leaves out.
 The score measures regression, not capability. A prompt can be tuned to find exactly the defects
 this generator knows how to inject, so every score carries that caveat.
 
-### Prompt Benchmarking
+### Prompt benchmarking
 
 Identical reviews find different defects, so one run of a prompt says little. An arm is k reviews
 of one corpus run with the same prompts, and `devops review corpus score <corpus> --runs k` scores
@@ -830,7 +830,7 @@ Arm L put the role text of the persona that `select_lens` chose in front of the 
 
 Both arms lose, so neither section is in the repository and group analysis keeps the generic prompt. Arm G beat the floor for `mypy` and `semgrep` and cut prompt tokens by 38 %. It failed only the producer gate, on `c901`, where each session holds 4 groups: one group of difference moves that rate by 0.25. A later measurement of arm G needs a corpus with more `c901` groups.
 
-### Sample Repositories
+### Sample repositories
 
 devops ai is meant for any technical project. `devops review samples list` shows a checked-in
 catalog of open-source repositories:
@@ -854,7 +854,7 @@ or failed.
 
 ---
 
-## 5. Loop Failure Modes & Calibration Guardrails
+## 5. loop failure modes & calibration guardrails
 
 The review loop can fail in ways that look like productivity. A session that emits many
 findings is not necessarily a session that found many defects, and a suppression catalog
@@ -862,7 +862,7 @@ that grows steadily is not necessarily a catalog that is getting smarter. The fa
 modes below were each observed in a real session and are now guarded mechanically, in
 prompts, or both.
 
-### 5.1 Symptom Fan-Out (One Root Cause Reported As Many Findings)
+### 5.1 symptom Fan-Out (One root cause reported as many findings)
 
 A single defect frequently surfaces as several findings, because each analyzer and file
 segment encounters a different downstream consequence of it. One unassigned
@@ -879,7 +879,7 @@ un-joined thread, the delayed stream teardown, and the leaked resource.
 - **Deliberately conservative**: findings that merely share an enclosing function are never
   merged. Losing a real defect is far costlier than leaving a duplicate on the roadmap.
 
-### 5.2 Segment-Boundary False Positives (Asserting Absence Of Unseen Code)
+### 5.2 Segment-Boundary false positives (Asserting absence of unseen code)
 
 Reviewers see a bounded slice of each file and then assert that a control is *absent*
 because it is not in that slice. A FastMCP server was reported as unauthenticated and
@@ -900,7 +900,7 @@ referencing non-existent commands because the commands are registered in a diffe
   constructor is not its security boundary; transport, bind address, and loopback
   enforcement live at the launch site.
 
-### 5.3 Suppression Catalog Poisoning (Self-Improvement That Degrades Itself)
+### 5.3 suppression catalog poisoning (Self-Improvement that degrades itself)
 
 This is the most dangerous failure mode, because it silently suppresses true positives and
 leaves no trace in the output. Auto-learning synthesized each new signature from a *single*
@@ -921,7 +921,7 @@ finding. A suppression is a `[[suppressions]]` entry in `.devops/review.toml`: i
 a path, or one fingerprint, carries a reason and an expiry, and changes only through a reviewed
 commit, read where the reviewed diff starts so a change cannot suppress its own findings.
 
-### 5.4 Silent Baseline Loss (Fail-Open Calibration)
+### 5.4 silent baseline loss (Fail-Open calibration)
 
 The builtin hallucination catalog was validated inside a single `try` around a list
 comprehension, so one malformed record discarded all 27 entries and the failure was logged
@@ -933,7 +933,7 @@ a warning and suppresses nothing, and an entry with no reason is no suppression.
 that fails to load must be loud, because its absence changes review outcomes without changing
 review output.
 
-### 5.5 Unactionable Findings
+### 5.5 unactionable findings
 
 Both CRITICAL findings in session `20260920-124350` carried an empty `fix`. A finding
 without a remediation is a report of unease, not an engineering artifact.
@@ -942,7 +942,7 @@ without a remediation is a report of unease, not an engineering artifact.
 cannot write that code does not yet understand the defect well enough to report it, and a fix
 that says to verify, review or consider means there is no finding.
 
-### 5.6 Calibration Metrics Worth Tracking
+### 5.6 calibration metrics worth tracking
 
 Finding counts measure volume, not value. The ratios below measure whether the loop is
 actually improving. No command computes the first three: each is read from a session's files, as
@@ -955,7 +955,7 @@ the calibration records in section 2 read them.
 | Share of findings with a non-empty `fix` | Actionability of the output. | The `fix` field of each finding; the failure-signature script of section 4 counts the ones with no code (`no_code_fix`). |
 | Scanner findings suppressed per review | What reviewed suppressions keep out of the report; each has a reason and an expiry. | The Suppressed Findings section of `review.md`, and the admitted findings in the session's SARIF. |
 
-### 5.7 Re-Reviews Repeat What a Person Already Disproved
+### 5.7 Re-Reviews repeat what a person already disproved
 
 Review session `20261002-214641` reported 24 findings, and 21 of them repeated session
 `20261002-205520`'s, word for word, because their replies were replayed from the cache; a person
@@ -994,6 +994,6 @@ When `devops roadmap intake` plans a candidate issue, it parses every `devops-si
 
 ---
 
-## 6. Historical Remediation Case Studies
+## 6. historical remediation case studies
 
 Moved to [the archived historical remediation case studies](agent/archive/historical-remediation-case-studies.md).

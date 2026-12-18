@@ -54,6 +54,7 @@ def test_comment_names_the_head_commit_and_lists_each_check_with_its_link() -> N
 
     assert comment.splitlines()[0] == _MARKER
     assert f"`{_SHA}`" in comment
+    assert "| Check | Result | Link |\n| :--- | :--- | :--- |" in comment
     assert "| Tests | success | [run](https://example.com/run/1) |" in comment
     assert "| Lint | failure | [run](https://example.com/run/2) |" in comment
 

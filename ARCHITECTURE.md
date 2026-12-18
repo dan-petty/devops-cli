@@ -1,10 +1,10 @@
-# System Architecture & Technical Design — devops-cli
+# System architecture & technical design — devops-cli
 
 This document outlines the architecture, subsystem design, data flow, and security boundaries of `devops-cli`.
 
 ---
 
-## 1. High-Level System Architecture
+## 1. High-Level system architecture
 
 `devops-cli` is architected as a modular infrastructure automation CLI and multi-agent code analysis platform.
 
@@ -50,7 +50,7 @@ flowchart TD
 
 ---
 
-## 2. Evidence-First Code Review Pipeline
+## 2. Evidence-First code review pipeline
 
 The code review gets its findings from tools, not from models ([ADR 0053](docs/adr/0053-review-findings-come-from-tools-sandbox-checked-facts.md)). Static scanners raise the findings, and the review admits each one against the reviewed code and `.devops/review.toml`. One bounded model call explains each group of admitted findings. No model call of the review gives a verdict: an agent records each verdict with `devops review verify`, with the reviews of [Agent Steps](SECURITY.md#agent-steps). [docs/SELF_IMPROVEMENT.md](docs/SELF_IMPROVEMENT.md#1-the-loop-as-it-runs) gives each stage.
 
@@ -82,7 +82,7 @@ The personas of `src/devops_cli/ai/personas/` serve AI commands such as `devops 
 
 ---
 
-## 3. FastMCP Integration & Bridge Architecture
+## 3. FastMCP integration & bridge architecture
 
 `devops-cli` exposes its complete infrastructure and review capabilities over the **Model Context Protocol (FastMCP)**, enabling seamless integration with external AI IDEs, autonomous subagents, and Claude/Cursor tools.
 
@@ -107,7 +107,7 @@ flowchart LR
 
 ---
 
-## 4. Native DevContainer Lifecycle Engine
+## 4. native DevContainer lifecycle engine
 
 Replacing fragile bash scripts, `devops devcontainer post-create` and `devops devcontainer post-start` (wrapped together by `devops devcontainer run-lifecycle`) execute cross-platform Python lifecycle tasks:
 
@@ -134,7 +134,7 @@ flowchart TD
 
 ---
 
-## 5. Security & Threat Model
+## 5. security & threat model
 
 1. **Zero-Plaintext Secret Storage**:
    - Secrets are managed exclusively through OS Keyring (`keyring`), isolating API tokens and credentials from git commits, environment dumps, and config files.
@@ -145,7 +145,7 @@ flowchart TD
 
 ---
 
-## 6. SRE Reliability, Observability & Quality Gates
+## 6. SRE reliability, observability & quality gates
 
 - **Structured Metrics & Telemetry**: Integrates with Prometheus query endpoints (`devops prometheus`) and Grafana dashboards (`devops grafana`) to monitor workstation and cluster health. The API calls sit in the domain packages, behind public clients (`prometheus/client.py`, `grafana/client.py` and `argo/client.py`), and the commands only resolve settings and print. Each client builds its httpx2 client through the HTTP entry point, so the `web` fixture answers it in a test.
 - **Gated CI Quality Gate**: Automated enforcement of Ruff formatting, Mypy strict typing, documentation freshness, test coverage, and static security scanning (`make lint` and `make test`).
@@ -163,11 +163,11 @@ flowchart TD
 
 ---
 
-## 7. Universal Architectural Standards & Consistency Blueprint
+## 7. universal architectural standards & consistency blueprint
 
 To ensure complete stylistic cohesion, maintainability, and zero boilerplate project-wide, the codebase follows core architectural design patterns:
 
-### 1. Declarative CLI Command Dispatch & OpenTelemetry Instrumentation
+### 1. declarative CLI command dispatch & OpenTelemetry instrumentation
 Every command is registered on a `new_typer()` app (`OTelTyper`, `devops_cli/core/cli.py`), which wraps it in a `cli.<command>` OpenTelemetry span:
 - Each command handles `--dry-run` itself via `is_dry_run()` / `render_dry_run_result()`. A dry run sends no external request, a read included, and prints the requests that a real run would send. Each command declares its dry-run class with the decorator `@dry_run_class` (`request-plan` or `no-external-request`), and `tests/fixtures/dry_run_gaps.json` lists the commands that do not declare one yet; that list only gets shorter (`tests/invariants/test_dry_run_class_ratchet.py`).
 - Automatic OpenTelemetry span wrapping with standardized span attributes: the command, its command path and the number of arguments, never an argument value ([docs/TELEMETRY.md](docs/TELEMETRY.md)).
@@ -176,14 +176,14 @@ Every command is registered on a `new_typer()` app (`OTelTyper`, `devops_cli/cor
 - **Threads and pools state their context.** Use `devops_cli.telemetry.ContextPropagatingThreadPoolExecutor` for a pool. Ruff rule `TID251` bans a plain `ThreadPoolExecutor`; a pool that must stay plain carries `# noqa: TID251` and a reason. A `threading.Thread` passes `context=contextvars.copy_context()` to serve the caller, or `contextvars.Context()` to start empty, as a long poll loop does. Never rely on the default: it depends on `sys.flags.thread_inherit_context`. A worker that copies a context from code under `anyio.run` must not call code that detects the async library.
 - Commands that offer machine-readable output declare their own `--format` (table/json/yaml via `devops_cli.output.serialization.emit_serialized`) or `--json` flag. There is no global `--format` option.
 
-### 2. End-to-End Pydantic Resource Model Interoperability
+### 2. End-to-End Pydantic resource model interoperability
 Domain results are modelled with Pydantic in `devops_cli.models`. The REST routes define their own response models in `server/routes/`, and MCP tools return the CLI's text output:
 - **Strict Typing**: Mandatory field descriptions, `Field(default_factory=...)` mutable defaults, and zero hardcoded synthetic scoring floats.
 - **No Clean Default on a Result**: The result model of a lookup or a check has a field that names how the lookup ended, and that field has no default that reads as clean, such as `ok`, `Safe` or `Clean`. A producer that omits the field gets a `ValidationError`, so a result that no lookup marked never reads as verified. `NetworkReputationRecord.outcome` (`ok`, `unavailable` or `failed`) follows the rule (#2504). So do `NetworkReference.security_status` and `PackageLookupResult.status` (#2636). `test_reputation_record_needs_a_known_outcome` and `test_vulnerability_result_fields_are_required` fail if a clean default returns.
 - **Bi-Directional JSON Schema Generation**: Clean schema generation for IDE completions and LLM tool calling.
 - **Closed Tool Schemas**: An MCP tool and an agent schema refuse unknown arguments: `extra="forbid"` in Pydantic, `additionalProperties: false` in JSON Schema. The validation error names the arguments that the tool accepts.
 
-### 3. Safe Subprocess Execution & Process Group Management
+### 3. safe subprocess execution & process group management
 All external binaries run through `run_subprocess` (`devops_cli.core.process`):
 - Strict command argument list verification (rejecting hyphen-prefixed injection payloads) with `shell=False`.
 - Explicit bounded timeouts (default 1800 s) with standardized `TimeoutExpired` domain error translation.
@@ -205,14 +205,14 @@ All external binaries run through `run_subprocess` (`devops_cli.core.process`):
 - **Private TMPDIR**: With `private_tmpdir=True`, `run_subprocess` gives the child a `TMPDIR` folder with the prefix `CONST_CHILD_TMPDIR_PREFIX`, on top of the `env` of the caller. The runner removes the folder when the call ends, and `stop_children` removes the folder of each call that has not ended. Before each removal, the runner stops with SIGKILL each process that started with the folder as its `TMPDIR` and that the user can read, because a child can leave a process that writes, as `kustomize` can leave a `git` (#10439). A SIGKILL leaves the folder. A SIGTERM that `SigtermExport` handles ends the process only after the SIGKILL of each survivor and the removal of the folders (#9816). The handler of `sigterm_raises` sets the default action first, so a second SIGTERM during its stop ends the process and leaves the folder. Because kubectl, kustomize and kube-linter can keep a clone of a remote base in `TMPDIR`, each child that builds a kustomization uses it (#9775). These are `build_manifest_path`, `devops kustomize`, the `-k` calls of the stacks and the direct tool executor. The sandbox executor gives each tool its own `/tmp`, so it does not use the option.
 - **Shared container**: Never set `RLIMIT_NPROC`: Linux counts it for the real user across the container, so it starves VS Code Server and the shells (the ast-grep rule `process-setrlimit-nproc` holds this in the hook `ast-grep-scan`). Never set `O_NONBLOCK` on descriptors 0, 1 or 2: it corrupts the terminal (the ast-grep rule `process-nonblocking-std-fd` holds this in the hook `ast-grep-scan`).
 
-### 4. Multi-Stage Workflow Architecture
+### 4. Multi-Stage Workflow architecture
 The review workflow runs as `ReviewPipelineOrchestrator` methods (pre-analysis, payloads, group analysis, report):
 - **The report**: `review/report.py` renders review.md (`render_markdown`) and the terminal view (`render_console`) from one frozen `ReportInput`. It reads no orchestrator attribute and opens no file. `generate_consolidated_report` collects, deduplicates and persists the session, reads the review history and the knowledge-base drift that the report shows, and builds the input one time.
 - The implement job checks a plan with `openspec validate` before it takes the item, and it leaves out a plan that fails it (#3393, #8040).
 - A roadmap stage job plans on the commit that it fetched from `origin`, never on a local branch that may be behind it (#3301).
 - **Workspace from the caller**: the command layer reads the working directory one time and gives it down. The orchestrator takes the absolute path of the reviewed directory (`target_dir`) and the `ToolExecutor` of its analyzers, evidence tools and canaries through its constructor, and no stage takes them again. The command layer makes one `SandboxToolExecutor` for each review, and an orchestrator that gets no executor makes one (`SECURITY.md`, item 7). A scanner takes the tree, the target or the directory that it starts in from its caller, and a scanner entry point has no default for it. No module under `ai/review/`, `review/` or `security/` reads `Path.cwd()` or `os.getcwd()`, names `DEFAULT_CURRENT_PATH`, or gives a parameter the default `Path(".")`: the ast-grep rule `review-cwd-read` holds this in the hook `ast-grep-scan`. `get_repo_origin_name` takes the root of its repository from its caller and reads only the origin remote of that root. A command that has no `--repo` gives it `find_repo_root(Path.cwd())`, and an invariant test holds the parameter to no default. An allowed root of a boundary check, such as the review boundary of `devops review path` and the paths of `devops review export-feedback`, is the directory that the command gives.
 
-### 5. HTTP Connection Management & Security
+### 5. HTTP connection management & security
 `devops_cli.http.entry` is the one entry point that builds httpx2 clients: `http_client` and `async_http_client` build them unpooled, or pooled when the caller names a `key` (`devops_cli.http.pool` keeps the pool, with its public reset `close_shared_clients` and its `atexit` close). Each client takes its transport from one seam, `devops_cli.http.client`: the egress transport of its level, so each address it dials is checked at the connect and on every redirect hop (see SSRF Guardrails above), or the transport that a test installed with `install_transport`. The seam's type is httpx2's own transport interface (`httpx2.BaseTransport`, `httpx2.AsyncBaseTransport`). `install_transport` and `remove_transport` close the pooled clients first, so no client built earlier keeps the old transport. Nothing in `http/` builds a client or reads a setting at import: the egress level is read when a client is built. `request_headers` and `veto_request` add the User-Agent and `traceparent` header, and the veto of a scheme other than http and https, for a caller that sends a request itself, as Vault's does (`security/vault_http.py`). For every client:
 - Native HTTP/2 connection pooling with persistent keepalive and backoff retries where supported.
 - Connect-time egress checks by level (public, loopback-allowed, private-allowed), with cloud metadata addresses refused at every level.
@@ -220,13 +220,13 @@ The review workflow runs as `ReviewPipelineOrchestrator` methods (pre-analysis, 
 - A client backs off with jitter on HTTP 429 and obeys `Retry-After`. It caches idempotent reads under `.data/` or in Valkey.
 - A client of a cluster service (Prometheus, Loki, Grafana, `get_json`) reads with `SERVICE_READ_RETRY` (`devops_cli.http.retry`), through the `retries` option of `http_client`. It sends a GET, HEAD or OPTIONS request again after 429, 502, 503, 504 or a failed connect or read, at most 4 times, with jittered backoff, and starts no attempt after 20 s. It sends no other method again, and it gives the last reply or error as one attempt does. An embedding batch client uses a `ReadRetryPolicy` on `POST` within a 30 s budget (network errors only for the gateway, and also 429/502/503/504 for a direct OpenAI-compatible API). `service_error` maps the last failure to one `ServiceRequestError` line: the service, the status or the network error, the attempts, the time and a hint. A probe that must report down fast sends one attempt: `reaches_service`, the forward poll of `service_probe` and the telemetry panel of the dashboard.
 
-### 6. Files
+### 6. files
 Check the size of a file before you read it into memory (`MAX_REPOMAP_FILE_SIZE_BYTES`, 50 MiB). Resolve a path inside a root with `safe_resolve_subpath` (`devops_cli.core.paths`), which refuses a symlink or `..` that leaves the root.
 
-### 6a. RAG Index & Provenance
+### 6a. RAG index & provenance
 `WorkspaceIndexer` (`src/devops_cli/ai/rag/indexer.py`) and `ingest_repository` (`src/devops_cli/ai/rag/ingest.py`) store chunks into the one `devops_rag` collection in Qdrant (`rag_collection_name`: `<qdrant.collection_prefix>_rag`) from the repository tree copy alone (including `src/devops_cli/ai/knowledge_base/` and explicit `.agents/skills/**/SKILL.md` files). Each point requires a non-empty `visibility` before upsert, carries a named `dense` vector alongside a `content` full-text payload index (`code` tokenizer and BM25 scoring on Qdrant 1.20.0+), and records `commit`, `doc_class` (`document_class()`), `generated_from` (`src/devops_cli/docs/generator.py`), `adr_status` (`roadmap/adr.py`), and `default_excluded` for `openspec/changes/`, `docs/agent/archive/`, and `tests/fixtures/`. `SemanticRetriever` (`src/devops_cli/ai/rag/retriever.py`) excludes `default_excluded: true` points via a Qdrant `must_not` filter by default, fuses `dense`, `content` text, and optional identifier prefetches on Qdrant with weighted RRF (`k = 61`), and outputs `commit`, `doc_class`, `generated_from`, and `adr_status` in retrieved context blocks. A fused RRF score has no absolute meaning, so a search has no score threshold. A hybrid search asks Qdrant for `top_k` plus the tie margin (`CONST_RAG_RRF_TIE_MARGIN`) hits and breaks equal-score ties stably by `(file_path, start_line, id)` before cutting to `top_k` (#9662), while a dense-only search asks for `top_k` hits; both request only the payload fields that the result reader uses. A `doc_class` filter is a server-side `MatchAny` condition, so the search drops no hit after Qdrant answers.
 
-### 6b. RAG Access
+### 6b. RAG access
 Public and private repositories share the one collection. One access filter in `SemanticRetriever.search` decides which points a search reads.
 
 - **Access filter**: A search sees the points with `visibility = public` and the points with `project_name` equal to the task repository. It sees no other point. A point with no `visibility`, or with another value, stays hidden. The filter is `must[should[visibility = public, project_name = <task repository>]]`. The same filter is in every prefetch of the fusion query and in the query of a dense-only search. Qdrant concatenates the `should` lists of the root filter and of a prefetch filter, so two flat `should` groups join by OR (qdrant/qdrant#10594). A `should` group nested inside `must` joins by AND. So the access group sits inside `must`, and the root of the fusion query holds no `should`. The filters `project`, `language`, `category`, `file_filter` and `doc_classes` join the access filter with AND. None of them can widen access. A search for a private project that is not the task repository returns no point. An `any_of`, `match_any`, `must_not` or `must_range` of the wrong shape raises `ValidationError`, so no malformed condition reaches Qdrant.
@@ -239,7 +239,7 @@ Public and private repositories share the one collection. One access filter in `
 - **Visibility window**: A repository that turns private keeps `visibility = public` on its points until a pass reaches it. A pass indexes the repositories one after another, and it reads the visibility of a repository at its turn. Normally that is within one pass, about 4 minutes. It takes longer after a long reindex of an earlier repository. A retry after exit 75 adds a backoff, and the active deadline of the workflow ends a pass (`rag-ingest`, [k8s/README.md](k8s/README.md#rag-ingest-rag-ingest)). No layout closes this window. A longer cache of the visibility read would stretch it, so every pass reads the visibility again.
 - **Limit**: Qdrant cannot enforce this rule for each credential, because every Job sends the same read-only key. The access filter is the boundary for each code path that returns chunk text. Code that counts, scrolls or sets a payload is index and admin code, and it sees private points. The shared brain index in Valkey is outside this rule. It holds item numbers, verdicts, tool names and URLs, and no chunk text. `tests/ai/rag/test_rag_dense_bm25_fusion.py` checks the nested shape of the filter in each prefetch.
 
-### 7. Service Work and Shared State
+### 7. Service work and shared state
 - **Service design patterns**: [docs/SERVICE_PATTERNS.md](docs/SERVICE_PATTERNS.md) gives the rules of each service and workload in the cluster, with the reason and the check of each rule. The bullets below are the rules of the code.
 - **Jobs and Workflows**: Design new Service work as a Kubernetes Job or an Argo Workflow that an event or a CronWorkflow starts. Do not add a loop to the Service pod ([ADR 0049](docs/adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md)).
 - **Service tasks**: Each automated task is a unit of its own. It selects its own items and needs no coordinator. It is idempotent, and each comment that it writes holds its marker. It has a limit on the items of a run, on the model spend and on the time, and its time limit is shorter than its deadline. It keeps an audit trail that a person can read, and it stays consistent when it stops before its end.
@@ -247,5 +247,5 @@ Public and private repositories share the one collection. One access filter in `
 - **Shared capabilities**: A shared capability, such as the Valkey cache, Gitea, the cluster or a content store, is eventually consistent, and it falls back to a local tier when its shared part is down. Its design gives the tiers, the read path and the write path, the behavior in an outage, the rule of convergence and conflict, the versions of its keys, the TTLs, the size limits, the cleanup and a test of the fallback.
 - **Repository names**: Each name, label, annotation, Valkey key, Qdrant `project_name` or telemetry value that holds a repository comes from one `RepoRef` (`src/devops_cli/github/repo_ref.py`, [ADR 0022](docs/adr/0022-one-repository-reference-names-the-objects-labels-and-keys-of-each-repository.md)). Code does not parse `owner/name` itself.
 
-### 8. Tool Adapters
+### 8. tool adapters
 Tool-specific code stays behind one adapter, so a replacement changes that adapter and the configuration, not the callers. A decision record that picks a tool says how to replace it (`## Leaving the Tool`, [docs/adr/README.md](docs/adr/README.md)).

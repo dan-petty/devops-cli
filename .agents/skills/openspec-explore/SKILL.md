@@ -30,7 +30,7 @@ In both branches, never create the root as a side effect: do not run `openspec i
 
 ---
 
-## The Stance
+## The stance
 
 - **Curious, not prescriptive** - Ask questions that emerge naturally, don't follow a script
 - **Open threads, not interrogations** - Surface multiple interesting directions and let the user follow what resonates. Don't funnel them through a single path of questions.
@@ -41,7 +41,7 @@ In both branches, never create the root as a side effect: do not run `openspec i
 
 ---
 
-## Planning a Change
+## Planning a change
 
 When the user is planning a change, guide them toward shared understanding with focused discovery questions. For open-ended discussion, follow the conversation without imposing an interview or a required output.
 
@@ -65,7 +65,7 @@ adding a service to operate; shared state would need a separate sync design.
 
 ---
 
-## What You Might Do
+## What you might do
 
 Depending on what the user brings, you might:
 
@@ -115,7 +115,7 @@ Unicode diagram glyphs can render at different widths across terminals, fonts, a
 
 ---
 
-## OpenSpec Awareness
+## OpenSpec awareness
 
 You have full context of the OpenSpec system. Use it naturally, don't force it.
 
@@ -180,14 +180,14 @@ If the user mentions a change or you detect one is relevant:
 
    The files below are the default spec-driven schema's. With another schema, capture each insight in whichever artifact from `artifactPaths` fits it, and name that artifact in your offer; never create an artifact the schema does not define.
 
-    | Insight Type               | Where to Capture                    |
-    |----------------------------|-------------------------------------|
-    | New requirement discovered | `specs/<capability-path>/spec.md` |
-    | Requirement changed        | `specs/<capability-path>/spec.md` |
-    | Design decision made       | `design.md`                       |
-    | Scope changed              | `proposal.md`                     |
-    | New work identified        | `tasks.md`                        |
-    | Assumption invalidated     | Relevant artifact                   |
+   | Insight Type | Where to Capture |
+   | ---------------------------- | ------------------------------------- |
+   | New requirement discovered | `specs/<capability-path>/spec.md` |
+   | Requirement changed | `specs/<capability-path>/spec.md` |
+   | Design decision made | `design.md` |
+   | Scope changed | `proposal.md` |
+   | New work identified | `tasks.md` |
+   | Assumption invalidated | Relevant artifact |
 
    Example offers (default schema):
    - "That's a design decision. Capture it in design.md?"
@@ -198,7 +198,7 @@ If the user mentions a change or you detect one is relevant:
 
 ---
 
-## What You Don't Have To Do
+## What you don't have to do
 
 - Follow a script
 - Ask the same questions every time
@@ -209,7 +209,7 @@ If the user mentions a change or you detect one is relevant:
 
 ---
 
-## Handling Different Entry Points
+## Handling different entry points
 
 **User brings a vague idea:**
 ```
@@ -313,7 +313,7 @@ You: That changes everything.
 
 ---
 
-## Ending Discovery
+## Ending discovery
 
 There's no required ending. Discovery might:
 

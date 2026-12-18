@@ -84,7 +84,7 @@ repos:
         # in the body; exclude record files like the `docs` CI row does (#8058). `openspec
         # validate` checks the plans. The agent records, the test fixtures and the vendored
         # folders hold text that no one edits to repair a link.
-        exclude: ^(docs/adr/\d{4}-|openspec/changes/|docs/agent/archive/|tests/fixtures/|node_modules/)
+        exclude: ^(docs/adr/\d{4}-|openspec/changes/|docs/agent/archive/|tests/fixtures/|node_modules/|CHANGELOG\.md$)
       # The headings of the template hold for each record that a pull request adds (#8476). An
       # accepted body is frozen by its hash, so a record before the rule cannot change to fit:
       # ADR 0050 holds `### Revisit Condition`, and ADR 0055 holds `## Status History` after
