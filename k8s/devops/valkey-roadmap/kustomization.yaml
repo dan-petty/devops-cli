@@ -54,6 +54,13 @@ patches:
                           operator: DoesNotExist
             containers:
               - name: valkey
+                # The limit stays above 4/3 of `maxmemory 128mb` (valkey.conf): the RDB fork and the
+                # buffers need room beyond the data (#10543).
+                resources:
+                  requests:
+                    memory: 46Mi
+                  limits:
+                    memory: 171Mi
                 env:
                   # Valkey ignores requirepass when it reads an aclfile, and the aclfile turns
                   # the user default off. So the pod reads no password of that user.
@@ -61,6 +68,9 @@ patches:
                     value: ""
                     valueFrom: null
               - name: exporter
+                resources:
+                  limits:
+                    memory: 45Mi
                 env:
                   # The exporter logs in as the user metrics, which holds only the commands of
                   # a scrape.
