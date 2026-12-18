@@ -198,9 +198,9 @@ def _watch(
     if job.workflow and (waited := _unschedulable_for(api, job, moment)) > (
         CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS
     ):
-        change = _stall(api, job, deadline, elapsed, waited, REASON_UNSCHEDULABLE)
-        _record(change, waited)
-        return change
+        ended = _stall(api, job, deadline, elapsed, waited, REASON_UNSCHEDULABLE)
+        _record(ended, waited)
+        return ended
     seen = job.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS, "")
     last = _epoch(job.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT), moment)
     if job.pod_started is not None:

@@ -598,6 +598,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "the lines of the log whose digest shows progress",
     ),
+    "CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS": (
+        "guard",
+        "the wait of an unschedulable pod before the Service frees its lane slot (#10615)",
+    ),
     "DEFAULT_ROADMAP_IMPLEMENT_REPAIR_ROUNDS": (
         "setting",
         "already a setting; the repair turns of a step",
