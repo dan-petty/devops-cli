@@ -5,7 +5,7 @@
 
 #### Scenario: The day of 2026-12-16 passes
 - **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` runs `devops ai spend reconcile-openrouter --day 2026-12-16 --format json` with `DEVOPS_CLI_AI_DECISION_MODEL` set to `typesafe/jev-1.14`, an Activity row of `typesafe/jev-1.14` with 395,030 prompt tokens and 10,344 completion tokens billed `0.0165` USD, and a gateway series of `typesafe/jev-1.14` with the value `0`
-- **THEN** the command exits 0, `within_tolerance` is true, the JSON row of `typesafe/jev-1.14` holds `usage_usd` `0.0165`, `configured_usd` `0.01659126`, `gateway_usd` `0` and `gateway_within_band` true, and a text run of the same day exits 0 with no `[GATEWAY OUT OF BAND]` on the row of `typesafe/jev-1.14`
+- **THEN** the command exits 0, `within_tolerance` is true, the JSON row of `typesafe/jev-1.14` holds `usage_usd` `0.0165`, `configured_usd` `0.016591`, `gateway_usd` `0` and `gateway_within_band` true, and a text run of the same day exits 0 with no `[GATEWAY OUT OF BAND]` on the row of `typesafe/jev-1.14`
 
 #### Scenario: The gateway holds no series for the decision model
 - **WHEN** the same test gives the Prometheus answer no series for `typesafe/jev-1.14`
