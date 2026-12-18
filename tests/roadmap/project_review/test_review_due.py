@@ -99,6 +99,20 @@ def test_due_selector_starts_at_30_days_when_index_empty_or_newer_than_30_days()
     ]
 
 
+def test_due_selector_skips_a_week_that_starts_before_the_repository_existed() -> None:
+    """A repository made on a Friday of `2026-W48` has no commit at the start of that week, so the
+    review of the week ends with an error on each run, and the oldest-first limit keeps every week
+    of every repository behind it (#10558). The week of the creation and the weeks before it are
+    not due."""
+    now = datetime(2026, 12, 14, 18, 7, tzinfo=UTC)
+    created = datetime(2026, 11, 27, 15, 46, tzinfo=UTC)  # a Friday of 2026-W48
+    due = select_due_weeks(
+        [REPO], now=now, read_index=lambda _r: [], limit=None, created_at=lambda _r: created
+    )
+
+    assert [item.week_id for item in due] == ["2026-W49", "2026-W50"]
+
+
 def test_due_selector_never_picks_week_before_retention_cutoff() -> None:
     """On a Monday 30-day lookback, `2026-W46` (starting 35 days before `now`) is not selected;
     the first selected week starts at or after `now - 30d` (#10030)."""
@@ -289,15 +303,24 @@ def test_read_window_index_and_collect_due_reviews_cover_public_and_private_buck
     assert read_window_index("example/bad", store_client=store, is_private=False) == []  # type: ignore[arg-type]
     assert len(read_window_index("example/pub", store_client=store, is_private=False)) == 1  # type: ignore[arg-type]
 
-    fake_gh = SimpleNamespace(get_repo_private=lambda repo: repo.endswith("/priv"))
+    created = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    fake_gh = SimpleNamespace(
+        get_repo_facts=lambda repo: SimpleNamespace(
+            private=repo.endswith("/priv"), created_at=created if repo.endswith("/pub") else None
+        )
+    )
     due = collect_due_reviews(
         repos=["example/pub", "example/priv"],
         now=now,
         gh=fake_gh,  # type: ignore[arg-type]
         store_client=store,  # type: ignore[arg-type]
-        limit=2,
+        limit=None,
     )
-    assert len(due) == 2
+    # `example/pub` was made on 2026-12-01, after the start of each due week (#10558).
+    assert [(item.repo, item.week_id) for item in due] == [
+        ("example/priv", "2026-W47"),
+        ("example/priv", "2026-W48"),
+    ]
 
 
 def test_execute_due_and_version_review_subprocess_and_error_paths(
