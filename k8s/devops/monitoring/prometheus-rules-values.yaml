@@ -254,9 +254,11 @@ serverFiles:
           # series. A Service that is down reports no limit: RoadmapServiceUnavailable covers that
           # case. The budget leaves out the answers with status 304: GitHub does not count such an
           # answer against its rate limit, and the budget does not count it either (#3939). A stage
-          # Job (job roadmap-stage, #4559) reports the same shared budget of
+          # Job (job roadmap-stage, #4559) runs on the same shared budget of
           # service.github_requests_per_hour, and RoadmapStageGitHubRequestsHigh watches its
-          # requests.
+          # requests. Only the Service reports that budget to Prometheus, in
+          # devops_cli_service_budget_limit_requests{job="roadmap-service"}, because only the
+          # Service pod has the scrape annotation (#10342).
           - alert: RoadmapServiceGitHubRequestsHigh
             expr: service:devops_cli_service_budget_requests_per_limit:ratio > 0.9
             for: 0m
@@ -265,16 +267,18 @@ serverFiles:
             annotations:
               summary: 'The roadmap Service used {{ $value | humanizePercentage }} of its hourly GitHub request budget'
               description: "The roadmap Service sent more than 90% of its hourly GitHub request budget in one hour (docs/CLUSTER.md, Roadmap service)."
-          # 90% of the hourly budget that the stage pod reports (service.github_requests_per_hour),
-          # which is the shared budget of the installation. Each stage Job receives its own instance
-          # id (#6364), so summing by instance compares each Job individually against that budget.
+          # 90% of the shared hourly budget of the installation (service.github_requests_per_hour),
+          # which only the Service reports to Prometheus, in
+          # devops_cli_service_budget_limit_requests{job="roadmap-service"} (#10342): a stage Job
+          # pod has no scrape. Each stage Job receives its own instance id (#6364), so summing by
+          # instance compares each Job individually against that budget.
           - alert: RoadmapStageGitHubRequestsHigh
             expr: >-
               sum by (instance) (
               (last_over_time(devops_cli_github_requests_total{job="roadmap-stage", status!="304"}[1h])
               unless last_over_time(devops_cli_github_requests_total{job="roadmap-stage", status!="304"}[1h] offset 1h))
               or increase(devops_cli_github_requests_total{job="roadmap-stage", status!="304"}[1h])
-              ) > on() group_left() (0.9 * max(devops_cli_service_budget_limit_requests{job="roadmap-stage"}))
+              ) > on() group_left() (0.9 * max(devops_cli_service_budget_limit_requests{job="roadmap-service"}))
             for: 0m
             labels:
               severity: warning
