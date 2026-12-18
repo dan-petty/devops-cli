@@ -21,14 +21,14 @@ None.
 
 ### Modified Capabilities
 
-- `openrouter-spend-reconcile`: three added requirements. The decision model without a gateway record passes the gateway check; the gateway check stays for every other model and for a recorded decision model; the report names the skipped check.
+- `openrouter-spend-reconcile`: three added requirements and one changed requirement. The decision model without a gateway record passes the gateway check; the gateway check stays for every other model and for a recorded decision model; the report names the skipped check. "Daily reconciliation fails over 5 percent" names the exception.
 
 ## Impact
 
 - `src/devops_cli/ai/spend/openrouter_reconcile.py`: `summarize_openrouter_models` and `reconcile_openrouter_spend` take the configured decision model, and `OpenRouterModelReconcile` holds `gateway_check_skipped`.
 - `src/devops_cli/commands/ai_cost.py`: the command passes `settings.ai.decision_model`, writes the new JSON field, prints the new text marker, and names the exception in the help of `--tolerance`.
 - `docs/commands/ai.md`: the regenerated help text.
-- `tests/ai/spend/test_openrouter_reconcile.py`: the tests of the five requirements.
+- `tests/ai/spend/test_openrouter_reconcile.py`: the tests of the three added requirements and of the changed one.
 - CronJob `openrouter-reconcile` (`k8s/devops/cronjob-openrouter-reconcile.yaml`) passes its day when the billed cost of the decision model agrees with the configured price. The totals of the day stay apart, because the gateway metric still records nothing for the pass-through route: a day whose Activity holds only the decision model shows a total difference of 100.00% and exits 0.
 
 ## Feasibility
@@ -37,11 +37,11 @@ None.
 
 Confirmed on this checkout against `origin/main` (7359cae31) with `uv run python` in the environment of `uv.lock` (uv 0.13.15, Python 3.15):
 
-- The price of the decision model: `PricingRegistry().get_pricing("typesafe/jev-1.14")` returns `prompt_usd_per_million=0.042 completion_usd_per_million=0.0 source='builtin:hosted_group_prices'`, the entry `_JEV_PRICE` (`src/devops_cli/ai/spend/pricing.py:87-91`, key at `:139`). 392,857 prompt tokens cost 0.0165 USD.
-- The gateway check of that day: `summarize_openrouter_models` with one row of `typesafe/jev-1.14` (392,857 prompt tokens, `usage` 0.0165 USD) and the gateway spend `{"typesafe/jev-1.14": 0.0}` returns `usage 0.0165 configured 0.0165 within_band True gateway_usd 0.0 gateway_within_band False`. Without a series for the model the result is the same. `_gateway_within_band(0.0165, 0.0, upper_bound=False, tolerance_percent=5.0)` returns `False`, because the floor `max(0.01 USD, 5% of 0.0165 USD)` is 0.01 USD.
+- The price of the decision model: `PricingRegistry().get_pricing("typesafe/jev-1.14")` returns `prompt_usd_per_million=0.042 completion_usd_per_million=0.0 source='builtin:hosted_group_prices'`, the entry `_JEV_PRICE` (`src/devops_cli/ai/spend/pricing.py:87-91`, key at `:139`). The report of Job `openrouter-reconcile-29957837` (Loki, namespace `devops`) holds the row of 2026-12-16: model `typesafe/jev-1.14`, 395,030 prompt tokens, 10,344 completion tokens, `usage` 0.0165 USD, `configured` 0.0166 USD, `gateway` 0.0000 USD, `[GATEWAY OUT OF BAND]`.
+- The gateway check of that day: `summarize_openrouter_models` with one row of `typesafe/jev-1.14` (395,030 prompt tokens, 10,344 completion tokens, `usage` 0.0165 USD) and the gateway spend `{"typesafe/jev-1.14": 0.0}` returns `usage 0.0165 configured 0.0166 within_band True gateway_usd 0.0 gateway_within_band False`. Without a series for the model the result is the same. `_gateway_within_band(0.0165, 0.0, upper_bound=False, tolerance_percent=5.0)` returns `False`, because the floor `max(0.01 USD, 5% of 0.0165 USD)` is 0.01 USD.
 - The setting that names the decision model: `ai.decision_model` (`src/devops_cli/config/settings.py:1077`, variable `DEVOPS_CLI_AI_DECISION_MODEL`, `docs/ENV_VARS.md:12`), checked by `_check_decision_model` (`:1176-1184`) with `is_decision_model_name` (`:1056-1064`). It holds `typesafe/jev-1.14` in the documents (`docs/CONFIGURATION.md:237`).
 - The command already loads the settings (`src/devops_cli/commands/ai_cost.py:1122`) before it calls `reconcile_openrouter_spend` (`:1152`), so the configured name is at hand with no new read.
-- The gateway side is outside this repository: the pass-through route `/v1/systemone` is in `k8s/llm/gateway/config.yaml` of dan-petty/homelab (issue body). The reading of 0 USD for 2026-12-16 comes from the issue and from the Prometheus query `OPENROUTER_PROMQL_QUERY` (`openrouter_reconcile.py:22-29`), which sums `litellm_spend_metric_total{api_provider="openrouter"}`. This change therefore corrects the reconciliation, as the Proposed design section of the issue asks, and it sets no gateway cost.
+- The gateway side is outside this repository: the pass-through route `/v1/systemone` is in `k8s/llm/gateway/config.yaml` of dan-petty/homelab (issue body). The reading of 0 USD for 2026-12-16 comes from the issue and from the Prometheus query `OPENROUTER_PROMQL_QUERY` (`openrouter_reconcile.py:22-29`), which sums `litellm_spend_metric_total{api_provider="openrouter"}`. In the live Prometheus on 2026-12-18, the series of `typesafe/jev-1.14` holds `api_provider` `None` and the value 0, so that query does not read it. This change therefore corrects the reconciliation, as the Proposed design section of the issue asks, and it sets no gateway cost.
 
 ## Existing Tool Considered
 

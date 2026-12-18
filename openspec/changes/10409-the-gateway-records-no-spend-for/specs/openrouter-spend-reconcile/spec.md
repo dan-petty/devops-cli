@@ -1,26 +1,26 @@
 ## ADDED Requirements
 
 ### Requirement: The decision model without a gateway record passes the gateway check
-`devops ai spend reconcile-openrouter` SHALL NOT apply the gateway band check to the model that `ai.decision_model` names when the gateway spend of that model is zero. The billed-versus-configured band of that model SHALL stay. This is the one exception to the gateway band check of "Daily reconciliation fails over 5 percent".
+`devops ai spend reconcile-openrouter` SHALL NOT apply the gateway band check to the model that `ai.decision_model` names when the gateway spend of that model is zero. The billed-versus-configured band of that model SHALL stay. This is the one exception to the gateway band check of "Daily reconciliation fails over 5 percent" and of "The gateway check is one-sided for an upper-bound price".
 
 #### Scenario: The day of 2026-12-16 passes
-- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` runs `devops ai spend reconcile-openrouter --day 2026-12-16 --format json` with `DEVOPS_CLI_AI_DECISION_MODEL` set to `typesafe/jev-1.14`, an Activity row of `typesafe/jev-1.14` with 392,857 prompt tokens and no completion token billed `0.0165` USD, and a gateway series of `typesafe/jev-1.14` with the value `0`
-- **THEN** the command exits 0, `within_tolerance` is true, the JSON row of `typesafe/jev-1.14` holds `usage_usd` `0.0165`, `configured_usd` `0.0165`, `gateway_usd` `0` and `gateway_within_band` true, and a text run of the same day exits 0 with no `[GATEWAY OUT OF BAND]` on the row of `typesafe/jev-1.14`
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` runs `devops ai spend reconcile-openrouter --day 2026-12-16 --format json` with `DEVOPS_CLI_AI_DECISION_MODEL` set to `typesafe/jev-1.14`, an Activity row of `typesafe/jev-1.14` with 395,030 prompt tokens and 10,344 completion tokens billed `0.0165` USD, and a gateway series of `typesafe/jev-1.14` with the value `0`
+- **THEN** the command exits 0, `within_tolerance` is true, the JSON row of `typesafe/jev-1.14` holds `usage_usd` `0.0165`, `configured_usd` `0.01659126`, `gateway_usd` `0` and `gateway_within_band` true, and a text run of the same day exits 0 with no `[GATEWAY OUT OF BAND]` on the row of `typesafe/jev-1.14`
 
 #### Scenario: The gateway holds no series for the decision model
 - **WHEN** the same test gives the Prometheus answer no series for `typesafe/jev-1.14`
 - **THEN** the command exits 0 and the JSON row of `typesafe/jev-1.14` holds `gateway_usd` `0` and `gateway_within_band` true
 
 #### Scenario: The billed cost of the decision model disagrees with its configured price
-- **WHEN** the same test bills the 392,857 prompt tokens of `typesafe/jev-1.14` at `0.20` USD, which is outside the band of the configured `0.0165` USD, with a gateway spend of zero
+- **WHEN** the same test bills the 395,030 prompt tokens of `typesafe/jev-1.14` at `0.20` USD, which is outside the band of the configured `0.0166` USD, with a gateway spend of zero
 - **THEN** the command exits 1, `models_within_band` is false, and the text report marks the row of `typesafe/jev-1.14` with `[OUT OF BAND]`
 
 #### Scenario: The configured decision model name is not Jev
-- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` sets `DEVOPS_CLI_AI_DECISION_MODEL` to `typesafe/jev-1.15` and runs the day twice, first with an Activity row of `typesafe/jev-1.15` billed `0.0165` USD and no gateway spend, then with the 392,857-token row of `typesafe/jev-1.14` billed `0.0165` USD and no gateway spend
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` sets `DEVOPS_CLI_AI_DECISION_MODEL` to `typesafe/jev-1.15` and runs the day twice, first with an Activity row of `typesafe/jev-1.15` billed `0.0165` USD and no gateway spend, then with the 395,030-token row of `typesafe/jev-1.14` billed `0.0165` USD and no gateway spend
 - **THEN** the first run exits 0 with the row of `typesafe/jev-1.15` holding `gateway_within_band` true, and the second run exits 1 with the row of `typesafe/jev-1.14` holding `gateway_within_band` false
 
 #### Scenario: No decision model is configured
-- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` runs the day of 2026-12-16 with no `DEVOPS_CLI_AI_DECISION_MODEL` and no `ai.decision_model` in the settings, with the 392,857-token row of `typesafe/jev-1.14` billed `0.0165` USD and no gateway spend
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` runs the day of 2026-12-16 with no `DEVOPS_CLI_AI_DECISION_MODEL` and no `ai.decision_model` in the settings, with the 395,030-token row of `typesafe/jev-1.14` billed `0.0165` USD and no gateway spend
 - **THEN** the command exits 1 and the row of `typesafe/jev-1.14` holds `gateway_within_band` false
 
 ### Requirement: The gateway check stays for every other model and for a recorded decision model
@@ -52,3 +52,16 @@ A model row whose gateway check the command skipped SHALL hold `gateway_check_sk
 #### Scenario: The help of the tolerance option names the exception
 - **WHEN** a test runs `devops ai spend reconcile-openrouter --help` and `uv run devops docs check` runs
 - **THEN** the help of `--tolerance` names `ai.decision_model`, the description of the option in `docs/commands/ai.md` holds the same text, and both commands exit 0
+
+## MODIFIED Requirements
+
+### Requirement: Daily reconciliation fails over 5 percent
+The command MUST exit 1 when the gateway spend of a model and its billed `usage` differ by more than 5 percent of the billed `usage`, with a floor of 0.01 USD. A model that only the gateway records, or that only OpenRouter bills, differs by its whole spend. The one exception is the model that `ai.decision_model` names while its gateway spend is zero ("The decision model without a gateway record passes the gateway check").
+
+#### Scenario: Spend is 15 percent low
+- **WHEN** A unit test calls the reconciliation for `2026-11-17` with the activity total `6.92` USD and the gateway spend `3.50` USD and `2.35` USD for the two billed models.
+- **THEN** The command exits 1 and prints a message with both totals and their percentage difference.
+
+#### Scenario: A model that only one side knows
+- **WHEN** A unit test gives the gateway a series of a model that has no Activity row, and in a second run gives OpenRouter a billed model, other than the model of `ai.decision_model`, that has no gateway series.
+- **THEN** The command exits 1 in each run and the JSON output names that model with `gateway_within_band` false.
