@@ -571,21 +571,40 @@ serverFiles:
           # A rise of 2 times the 7-day ratio needs an absolute floor: a row that refuses 3 calls
           # of 313 doubles a ratio of 0.48 % and needs no action (#9201). The 24 hours need at
           # least 10 errors and a ratio of at least 0.05 beside the 50 calls, and the condition
-          # holds for 1 hour, so a short spike ends before the alert fires.
+          # holds for 1 hour, so a short spike ends before the alert fires. The rule leaves out
+          # the exit_nonzero errors of command_class="pytest", because a failed pytest run is a
+          # normal implement outcome (#10575). A timeout, another command class and another tool
+          # still count.
           - alert: RoadmapToolErrorsRise
             expr: >-
               (
-                sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h]))
+                sum by (row, tool) (
+                  increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h])
+                  unless
+                  increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", error_class="exit_nonzero", command_class="pytest"}[24h])
+                )
                 / sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+"}[24h]))
               ) >= 2 * (
-                sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[7d] offset 1d))
+                sum by (row, tool) (
+                  increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[7d] offset 1d)
+                  unless
+                  increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", error_class="exit_nonzero", command_class="pytest"}[7d] offset 1d)
+                )
                 / sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+"}[7d] offset 1d))
               )
               and on (row, tool)
-              sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h])) >= 10
+              sum by (row, tool) (
+                increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h])
+                unless
+                increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", error_class="exit_nonzero", command_class="pytest"}[24h])
+              ) >= 10
               and on (row, tool)
               (
-                sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h]))
+                sum by (row, tool) (
+                  increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h])
+                  unless
+                  increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", error_class="exit_nonzero", command_class="pytest"}[24h])
+                )
                 / sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+"}[24h]))
               ) >= 0.05
               and on (row, tool)

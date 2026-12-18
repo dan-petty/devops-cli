@@ -219,11 +219,22 @@ class _ToolMetrics:
         self.started = False
         self.calls = 0
 
-    def count(self, tool: str, outcome: ToolOutcome, error_class: ToolErrorClass) -> None:
+    def count(
+        self,
+        tool: str,
+        outcome: ToolOutcome,
+        error_class: ToolErrorClass,
+        command_class: str | None = None,
+    ) -> None:
         """Send one count of a call, and give it to `seen`."""
         self.calls += 1
         emit_tool_call(
-            tool, row=self.row, toolset=self.toolset, outcome=outcome, error_class=error_class
+            tool,
+            row=self.row,
+            toolset=self.toolset,
+            outcome=outcome,
+            error_class=error_class,
+            command_class=command_class,
         )
         if self.seen is not None:
             self.seen(tool, outcome, error_class)
@@ -282,14 +293,15 @@ class _ToolMetrics:
         tool_call_id = event.tool_call_id or ""
         self.counted.add(tool_call_id)
         outcome, error_class = _shell_outcome(event.exit_code, self.modes.get(tool_call_id))
-        self.count(_SHELL_TOOL, outcome, error_class)
+        klass = self.classes.get(tool_call_id, _OTHER_CLASS)
+        self.count(_SHELL_TOOL, outcome, error_class, klass)
         emit(
             ROADMAP_SHELL_CALLS_TOTAL,
             1,
             {
                 "row": self.row,
                 "toolset": self.toolset,
-                "command_class": self.classes.get(tool_call_id, _OTHER_CLASS),
+                "command_class": klass,
                 "error_class": error_class.value,
             },
         )
@@ -368,8 +380,12 @@ class _ToolMetrics:
             error_class = error_class_from_exception(exc)
         refused = call.tool_name in SHELL_TOOL_NAMES and error_class is ToolErrorClass.REFUSED
         if call.tool_call_id not in self.counted:
+            persistent = call.tool_name == _SHELL_TOOL
             self.count(
-                call.tool_name, ToolOutcome.REFUSED if refused else ToolOutcome.ERROR, error_class
+                call.tool_name,
+                ToolOutcome.REFUSED if refused else ToolOutcome.ERROR,
+                error_class,
+                self.classes.get(call.tool_call_id) if persistent else None,
             )
 
 
@@ -407,6 +423,7 @@ def emit_tool_call(
     toolset: str,
     outcome: ToolOutcome,
     error_class: ToolErrorClass = ToolErrorClass.NONE,
+    command_class: str | None = None,
     record_attempt: bool = True,
 ) -> None:
     """Emit one `devops_cli_roadmap_tool_calls_total` sample and record on any active attempt."""
@@ -417,6 +434,8 @@ def emit_tool_call(
         "outcome": outcome.value,
         "error_class": error_class.value,
     }
+    if command_class is not None:
+        labels["command_class"] = command_class
     emit(ROADMAP_TOOL_CALLS_TOTAL, 1, labels)
     if record_attempt:
         record_attempt_tool(tool, error_class=error_class)

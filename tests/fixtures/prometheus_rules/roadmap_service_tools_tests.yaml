@@ -8,7 +8,9 @@
 # RoadmapToolErrorsRise fires when the 24-hour error ratio of a row and tool is at least 2 times its
 # 7-day ratio of the day before, the 24 hours hold at least 50 calls, at least 10 errors and a ratio
 # of at least 0.05, and the condition holds for 1 hour (#9201). The floors keep the small samples
-# quiet: a row that refuses 3 calls of 312 doubles a ratio of 0.23 % and needs no action.
+# quiet: a row that refuses 3 calls of 312 doubles a ratio of 0.23 % and needs no action. The rule
+# leaves out the exit_nonzero errors of command_class="pytest", because a failed pytest run is a
+# normal implement outcome (#10575). A timeout, another command class and another tool still count.
 #
 # tests/prometheus/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files`
 # names, beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts each
@@ -363,3 +365,102 @@ tests:
             exp_annotations:
               summary: "Error rate rose for tool read_file in row stage"
               description: "The 24-hour error ratio of tool read_file in row stage is at least 2 times its 7-day ratio of the day before across at least 50 calls, at least 10 errors and a ratio of at least 0.05, and it held for 1 hour. Read the tool error rows in devops roadmap eval grades and docs/CLUSTER.md."
+
+  - name: A rise of pytest exit_nonzero errors stays quiet
+    interval: 1h
+    input_series:
+      # #10575: a failed pytest run is a normal implement outcome. The 24 hours hold 90 exit_nonzero
+      # errors of command_class="pytest" in 1530 calls (5.88 %), against a 7-day ratio of 1.96 %.
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder", tool="shell", outcome="ok", error_class="none"}'
+        values: '0+50x168 8400+60x25'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder", tool="shell", outcome="error", error_class="exit_nonzero", command_class="pytest"}'
+        values: '0+1x168 168+3.75x25'
+    alert_rule_test:
+      - eval_time: 192h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts: []
+      - eval_time: 193h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts: []
+
+  - name: A pytest timeout of the shell tool fires
+    interval: 1h
+    input_series:
+      # The rule leaves out only the exit_nonzero errors of pytest, so a pytest timeout still counts.
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder", tool="shell", outcome="ok", error_class="none"}'
+        values: '0+50x168 8400+60x25'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder", tool="shell", outcome="error", error_class="timeout", command_class="pytest"}'
+        values: '0+1x168 168+3.75x25'
+    alert_rule_test:
+      - eval_time: 193h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              row: implement
+              tool: shell
+            exp_annotations:
+              summary: "Error rate rose for tool shell in row implement"
+              description: "The 24-hour error ratio of tool shell in row implement is at least 2 times its 7-day ratio of the day before across at least 50 calls, at least 10 errors and a ratio of at least 0.05, and it held for 1 hour. Read the tool error rows in devops roadmap eval grades and docs/CLUSTER.md."
+
+  - name: A make exit_nonzero of the shell tool fires
+    interval: 1h
+    input_series:
+      # A failed make command is a fault of the job, so the rule counts its exit_nonzero errors.
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder", tool="shell", outcome="ok", error_class="none"}'
+        values: '0+50x168 8400+60x25'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder", tool="shell", outcome="error", error_class="exit_nonzero", command_class="make"}'
+        values: '0+1x168 168+3.75x25'
+    alert_rule_test:
+      - eval_time: 193h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              row: implement
+              tool: shell
+            exp_annotations:
+              summary: "Error rate rose for tool shell in row implement"
+              description: "The 24-hour error ratio of tool shell in row implement is at least 2 times its 7-day ratio of the day before across at least 50 calls, at least 10 errors and a ratio of at least 0.05, and it held for 1 hour. Read the tool error rows in devops roadmap eval grades and docs/CLUSTER.md."
+
+  - name: An error of another tool still fires
+    interval: 1h
+    input_series:
+      # Another tool carries no command_class label, so the rule counts its errors.
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder", tool="read_file", outcome="ok", error_class="none"}'
+        values: '0+50x168 8400+60x25'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder", tool="read_file", outcome="error", error_class="exit_nonzero"}'
+        values: '0+1x168 168+3.75x25'
+    alert_rule_test:
+      - eval_time: 193h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              row: implement
+              tool: read_file
+            exp_annotations:
+              summary: "Error rate rose for tool read_file in row implement"
+              description: "The 24-hour error ratio of tool read_file in row implement is at least 2 times its 7-day ratio of the day before across at least 50 calls, at least 10 errors and a ratio of at least 0.05, and it held for 1 hour. Read the tool error rows in devops roadmap eval grades and docs/CLUSTER.md."
+
+  - name: A make exit_nonzero fires beside pytest exit_nonzero errors
+    interval: 1h
+    input_series:
+      # The rule leaves out only the pytest exit_nonzero series, so the make errors beside them count.
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder", tool="shell", outcome="ok", error_class="none"}'
+        values: '0+50x168 8400+60x25'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder", tool="shell", outcome="error", error_class="exit_nonzero", command_class="pytest"}'
+        values: '0+1x168 168+3.75x25'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder", tool="shell", outcome="error", error_class="exit_nonzero", command_class="make"}'
+        values: '0+0.05x168 8.4+4x25'
+    alert_rule_test:
+      - eval_time: 193h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              row: implement
+              tool: shell
+            exp_annotations:
+              summary: "Error rate rose for tool shell in row implement"
+              description: "The 24-hour error ratio of tool shell in row implement is at least 2 times its 7-day ratio of the day before across at least 50 calls, at least 10 errors and a ratio of at least 0.05, and it held for 1 hour. Read the tool error rows in devops roadmap eval grades and docs/CLUSTER.md."
