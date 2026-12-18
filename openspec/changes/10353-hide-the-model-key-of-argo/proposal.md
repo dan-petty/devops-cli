@@ -1,29 +1,27 @@
-# Hide the model key of the Argo agents from their commands
+# Hide the model key from the commands of the two Argo agents
 
 ## Why
 
-Argo starts each main container of a `container` or `containerSet` template with `argoexec emissary` as process 1. That process holds every variable of the container and stays readable to the same user (`docs/CLUSTER.md:106`). The agent phase clears the dumpable flag of its own process only (`src/devops_cli/core/process_hardening.py:19-21`). So a model command of `agent` reads `DEVOPS_CLI_AI_API_KEY` from `/proc/1/environ`, although the shell of the agent gets no such variable.
+Argo starts each main container of a `container` or `containerSet` template with `argoexec emissary` as process 1. That process holds every variable of the container and stays readable to the same user (`docs/CLUSTER.md:106`). The agent phase clears the dumpable flag of its own process only (`src/devops_cli/core/process_hardening.py:19-21`). So a model command of `agent` can read `DEVOPS_CLI_AI_API_KEY` from `/proc/1/environ`, although the shell of the agent gets no such variable.
 
-`SECURITY.md:56` and `SECURITY.md:152` record the exposure of the `agent` container of WorkflowTemplates `roadmap-implement` and `roadmap-stage`. ADR 0061 accepts that a model command can send the model key, no key has leaked, and the owner ranks the item P2-Medium. #10353 asks to hide the key of those two Argo agents from their commands. #10345 (closed; its change is in the tree) added the `agent` container of `roadmap-stage`.
-
-The key sits on the `agent` container of `roadmap-implement` (`k8s/devops/workflowtemplate-roadmap-implement.yaml:272-276`) and of `roadmap-stage` (`k8s/devops/workflowtemplate-stage.yaml:276-280`). This change moves it to a loopback sidecar of the same pod, so no process of the agent container holds it.
+`SECURITY.md:56` and `SECURITY.md:152` record the exposure of the `agent` container of WorkflowTemplates `roadmap-implement` and `roadmap-stage`. ADR 0061 accepts that a model command can send the model key, no key has leaked, and the owner ranks #10353 P2-Medium. This change moves the key of those two templates to a loopback sidecar of the same pod, so no process of the agent container holds it.
 
 ## What Changes
 
-- A loopback-only sidecar proxy listens on `127.0.0.1:4100` in the `agent` pod, drops the `Authorization` header of the client request, adds `Authorization: Bearer <key>` to each request it forwards to the origin of `ai.gateway_url`, refuses a request that names another origin, and writes no key value to a log (`src/devops_cli/ai/gateway_proxy.py`).
-- A new command `devops ai gateway proxy` runs the proxy (`src/devops_cli/commands/ai_gateway.py`); `docs/CLI_REFERENCE.md` regenerates.
-- The `agent` container of `roadmap-implement` and of `roadmap-stage` holds no `DEVOPS_CLI_AI_API_KEY` and sets `DEVOPS_CLI_AI_GATEWAY_URL=http://127.0.0.1:4100/v1`. A native sidecar init container named `gateway-proxy` (`restartPolicy: Always`) holds `DEVOPS_CLI_AI_API_KEY` from Secret `devops-jobs-llm-key`, key `api-key`.
-- The AI client sends no `Authorization` header when the gateway base URL is a loopback address and no model key is set. Today the pydantic-ai path sends the placeholder key `api-key-not-set` (`src/devops_cli/ai/pydantic_ai_bridge.py:229`).
-- ValidatingAdmissionPolicy `roadmap-service-jobs` refuses `DEVOPS_CLI_AI_API_KEY` on the `agent` container of those two templates and admits it only on their `gateway-proxy` init container, from Secret `devops-jobs-llm-key`, key `api-key`.
-- `SECURITY.md` and `docs/CLUSTER.md` state the new placement of the key. The manifest tests `tests/k8s/test_devops_jobs_llm_key.py` and `tests/k8s/test_k8s_cluster_job.py` read the sidecar container.
-- The other 7 `roadmap-*` WorkflowTemplates keep the key on their container: the issue names only `roadmap-implement` and `roadmap-stage`, and the design states the count and the reason of each.
-- Fits one pull request.
+- The `agent` pod of `roadmap-implement` and of `roadmap-stage` gets the native sidecar `gateway-proxy` (an init container with `restartPolicy: Always`). It runs nginx from the image that `k8s/devops/browser-relay/deployment.yaml` pins, listens on `127.0.0.1:4100`, forwards to the LLM gateway only, and sets `Authorization: Bearer <key>` in place of the header of the client.
+- A new ConfigMap `gateway-proxy` (`k8s/devops/configmap-gateway-proxy.yaml`) holds the nginx configuration template.
+- The `agent` container of both templates holds no `DEVOPS_CLI_AI_API_KEY` and sets `DEVOPS_CLI_AI_GATEWAY_URL=http://127.0.0.1:4100/v1`.
+- ValidatingAdmissionPolicy `roadmap-service-jobs` admits the model key in those two templates only on the `gateway-proxy` init container, from Secret `devops-jobs-llm-key`, key `api-key`.
+- `SECURITY.md`, `docs/CLUSTER.md` and the manifest tests state the new placement of the key.
+- No file under `src/` changes. The acceptance criterion of #10353 that the AI client sends no `Authorization` header is replaced: the client can send its placeholder `api-key-not-set`, and the proxy overwrites the header.
+- The other 7 `roadmap-*` WorkflowTemplates keep the key on their container: the issue names only `roadmap-implement` and `roadmap-stage`.
+- The change fits one pull request.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `ai-gateway-loopback-proxy`: the loopback proxy that holds the model key of an agent pod, the keyless call of the AI client to a loopback gateway, and the manifest and admission-policy limits of the two WorkflowTemplates.
+- `ai-gateway-loopback-proxy`: the loopback proxy that holds the model key of an agent pod, and the manifest and admission-policy limits of the two WorkflowTemplates.
 
 ### Modified Capabilities
 
@@ -31,30 +29,29 @@ None.
 
 ## Impact
 
-- Source: `src/devops_cli/ai/gateway_proxy.py` (new), `src/devops_cli/commands/ai_gateway.py`, `src/devops_cli/config/constants.py`, `src/devops_cli/ai/providers/__init__.py`, `src/devops_cli/ai/pydantic_ai_bridge.py`.
-- Tests: `tests/ai/test_gateway_proxy.py` (new), `tests/commands/test_ai_gateway_proxy.py` (new), `tests/ai/client/test_ai_client_credentials.py`, `tests/k8s/test_devops_jobs_llm_key.py`, `tests/k8s/test_k8s_cluster_job.py`.
-- Manifests: `k8s/devops/workflowtemplate-roadmap-implement.yaml`, `k8s/devops/workflowtemplate-stage.yaml`, `k8s/devops/roadmap-service/admissionpolicy.yaml`.
-- Documents: `docs/CLI_REFERENCE.md` (generated by `uv run devops docs generate`), `SECURITY.md`, `docs/CLUSTER.md`.
-- No new dependency: the proxy serves with `http.server.ThreadingHTTPServer` and forwards through `devops_cli.http.entry`, as `net-raw-http-client` requires (`.ast-grep/rules/net-raw-http-client.yml`).
-- The sidecar adds a container to the agent pod: the pod sums in `docs/CLUSTER.md:106` change, and the pod reads READY `2/2` for `roadmap-implement` and `3/3` for `roadmap-stage`, because the pod reading counts a sidecar init container in the total (`src/devops_cli/models/k8s.py:349`).
+- Manifests: `k8s/devops/configmap-gateway-proxy.yaml` (new), `k8s/devops/kustomization.yaml`, `k8s/devops/workflowtemplate-roadmap-implement.yaml`, `k8s/devops/workflowtemplate-stage.yaml`, `k8s/devops/roadmap-service/admissionpolicy.yaml`.
+- Tests: `tests/k8s/test_devops_jobs_llm_key.py`, `tests/k8s/test_k8s_cluster_job.py`.
+- Documents: `SECURITY.md`, `docs/CLUSTER.md`.
+- No new dependency: the repository already runs the nginx image.
+- Each of the two pods gets one more container. Its READY total goes from `2/2` to `3/3` for `roadmap-implement` and from `3/3` to `4/4` for `roadmap-stage`, because Argo adds its `wait` container to each pod.
 
 ## Feasibility
 
 The premise holds: a command of `agent` can read the model key from `/proc/1/environ` of the Argo executor.
 
-- `src/devops_cli/core/process_hardening.py:19-21` states that the flag covers this process only, that process 1 of the container is `argoexec emissary`, and that a child reads the variables of that process from `/proc/1/environ`.
-- `docs/CLUSTER.md:106` states that process 1 of `agent` of `roadmap-stage` is `argoexec emissary` and that a command of `agent` can read the model key from `/proc/1/environ`.
-- `SECURITY.md:56` and `SECURITY.md:152` record the exposure in the stage Job and the implement Job and name #10353.
-- Both `agent` containers read the key: `k8s/devops/workflowtemplate-roadmap-implement.yaml:272-276` and `k8s/devops/workflowtemplate-stage.yaml:276-280`.
+- `src/devops_cli/core/process_hardening.py:19-21`, `docs/CLUSTER.md:106`, `SECURITY.md:56` and `SECURITY.md:152` record it, and both `agent` containers read the key (`k8s/devops/workflowtemplate-roadmap-implement.yaml:272-276`, `k8s/devops/workflowtemplate-stage.yaml:276-280`).
 
 Checks of the plan run:
 
-- The planned manifest shape passes the validators of the repository. `argo lint --offline` (Argo `v4.1.7`) and `kubeconform -strict` accept a `container` template and a `containerSet` template that hold an init container with `restartPolicy: Always` and a `startupProbe`, with `DEVOPS_CLI_AI_GATEWAY_URL` on the app container and no `DEVOPS_CLI_AI_API_KEY` there.
-- The pydantic-ai path sends a placeholder key today: `create_pydantic_ai_provider('openai', base_url='http://127.0.0.1:4100/v1', api_key='api-key-not-set')` prints `auth_headers: {'Authorization': 'Bearer api-key-not-set'}`. The `LLMClient` path sends no header already (`src/devops_cli/ai/client/openai.py:216`).
-- The planned CEL rule of the admission policy admits both updated templates, refuses a copy that moves the key back to `agent`, refuses a copy whose sidecar reads the key from Secret `devops-cli`, and admits `roadmap-alternatives` unchanged (probe of the plan run with `celpy`).
-- The census of the key: `grep -l DEVOPS_CLI_AI_API_KEY k8s/devops/workflowtemplate-*.yaml | wc -l` prints `13` files and 15 templates, of which 9 files are `roadmap-*`. This change restricts 2 of them (`roadmap-implement`, `roadmap-stage`) and allowlists the other 7 (`roadmap-alternatives`, `roadmap-brain`, `roadmap-docs`, `roadmap-intake` with 2 templates, `roadmap-resolve`, `roadmap-split`, `roadmap-usage-errors`): the issue names only the two, and the exposure of those 7 stays as it is.
-- The Service job probe does not evaluate the WorkflowTemplate rules of `roadmap-service-jobs`: the policy matches `workflowtemplates` (`k8s/devops/roadmap-service/admissionpolicy.yaml:51-55`) and the probe creates `Workflow` and `Job` objects (`src/devops_cli/roadmap/job_probe.py:11-16`). The post-release check of this change therefore runs a server-side dry run of the two templates.
+- nginx `1.31.11-alpine`, with the configuration of the design, run by podman as uid 10001 with a read-only root: a `POST` with `Authorization: Bearer client-value` reached a stub upstream with the one header of the proxy key; a streamed reply of 3 s gave its first byte after 8 ms; the targets `http://other.example/v1` and `@other.example/v1` got HTTP 400; `nc -z 127.0.0.1 <port>` exited 0; the log held no key value.
+- The two templates with the sidecar pass `argo-lint`, `kubeconform`, `devops k8s lint k8s/devops` and `kubectl apply --dry-run=server` (server `v1.37.4+k3s1`), and the server keeps `restartPolicy: Always` on the init container.
+- With those templates, `uv run pytest` of `tests/k8s` and of the other test modules that name the templates gave 1319 passed and 1 failed. The failure is the key assertion that task 2.1 moves.
+- The census of the key: `DEVOPS_CLI_AI_API_KEY` is in 13 WorkflowTemplate files and 15 templates, of which 9 files are `roadmap-*`. This change restricts 2 of them and leaves the other 7 (`roadmap-alternatives`, `roadmap-brain`, `roadmap-docs`, `roadmap-intake` with 2 templates, `roadmap-resolve`, `roadmap-split`, `roadmap-usage-errors`).
 
-Open question: whether the cluster and the Argo controller (Argo `v4.1.7`) run an init container with `restartPolicy: Always` as a sidecar is not provable in this checkout; the design records the live check.
+Not proven before the merge: the behavior of the Argo controller (`v4.1.7`) with the sidecar. The design records the live check.
 
 **Premise verdict:** holds
+
+## Existing Tool Considered
+
+nginx (`https://nginx.org`, BSD-2-Clause) covers the proxy: a fixed upstream, a request header that replaces the header of the client, streamed replies and a loopback listener. The repository already pins its image for `browser-relay`, so the change uses it and writes no proxy code. LiteLLM (`https://deps.dev/pypi/litellm`), the tool of the alternatives check of 2026-12-16, covers only a part: a virtual key stays readable in the agent container. The change deletes no internal code.
