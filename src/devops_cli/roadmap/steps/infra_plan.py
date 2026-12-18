@@ -37,6 +37,7 @@ from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.models.infra import InfraPlan, PlanStatus, ReadCommit
 from devops_cli.roadmap.implement.implement_size import runner_size
 from devops_cli.roadmap.job_launcher import RunnerUnit
+from devops_cli.roadmap.job_result import InfraPlanResult
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.phases.infra import (
     InfraPhaseInput,
@@ -155,6 +156,11 @@ def _post_plan_comment(
         )
 
 
+def _plan_result(plan: InfraPlan) -> InfraPlanResult:
+    """The result of a plan that the step posted: `FAILED` when the plan failed (#10489)."""
+    return InfraPlanResult.FAILED if plan.status is PlanStatus.FAILED else InfraPlanResult.PLANNED
+
+
 def _key_prefix(settings: Settings, repo: str) -> str | None:
     """The `devops ssh` prefix of the repository, or none when the settings hold no entry."""
     entry = settings.infra.entry(RepoRef(repo))
@@ -229,12 +235,13 @@ def publish_infra_plan(
     *,
     client: GitHubClient | None = None,
     target: Any = None,
-) -> int:
+) -> InfraPlanResult:
     """The phase `publish` of an infra plan (#9286): read the plan of the agent phase as data and
-    post or update the marked comment, as one run does. It runs no playbook."""
+    post or update the marked comment, as one run does. It runs no playbook, and it returns the
+    plan result after it posts the comment (#10489)."""
     output = read_plan_output(folders, repo)
     _post_plan_comment(repo, pull, head, output.plan, output.read, client=client, target=target)
-    return 1 if output.plan.status is PlanStatus.FAILED else 0
+    return _plan_result(output.plan)
 
 
 def run_infra_plan(
@@ -248,14 +255,15 @@ def run_infra_plan(
     target: Any = None,
     dry_run: bool = False,
     plan_runner: Callable[..., tuple[InfraPlan, Any]] | None = None,
-) -> int:
-    """Run an infra plan for a pull request and post or update the marked comment."""
+) -> InfraPlanResult | None:
+    """Run an infra plan for a pull request and post or update the marked comment. It returns the
+    plan result after it posts the comment, and None when it posts none (#10489)."""
     active_settings = settings or load_settings()
     if not phase_access_allows(repo, "infra-plan", settings=active_settings):
-        return 0
+        return None
 
     if dry_run:
-        return 0
+        return None
 
     runner = plan_runner or run_plan
     target_obj = resolve_target(repo, path=None, settings=active_settings)
@@ -265,7 +273,7 @@ def run_infra_plan(
 
     _post_plan_comment(repo, pull, head, plan_record, read, client=client, target=target)
 
-    return 1 if plan_record.status is PlanStatus.FAILED else 0
+    return _plan_result(plan_record)
 
 
 __all__ = [

@@ -283,7 +283,8 @@ A stop has a class (`roadmap/failure.py`, #3065). A stop site that knows its cau
 | `git_config` | `wait` | A record of an earlier Job (#3702) |
 | `plan_unreadable` | `wait` | No code raises it now (#8039). A record of an earlier release can hold it, and it waits as before (#5214) |
 | `spend_limit` | `wait` | A model call got HTTP 401 or 403, and the provider said that its key reached its spend limit (#6821), or it got HTTP 402, which says that the key has too few credits (#7261). The error names the spend limit and the person step: raise the spend limit of the key at the provider, or change the key. A Job that stops for it leaves the class in the error line of its log, which the Service reads. Only the error of the project gives the class, and not the raw text of the provider, which a test or a plan can hold |
-| `infra_plan_publish` | `wait` | `infra-plan` exited non-zero with no typed error, in most cases from `publish` after it posted the comment of a plan that failed (#10277). |
+| `infra_plan_publish` | `wait` | The `publish` phase of `infra-plan` could not post the comment and exited non-zero with no typed error (#10277). |
+| `infra_plan` | `wait` | The `publish` phase of `infra-plan` posted the comment of a plan with status `failed`. The Job exits 0 and the result line keeps the plan outcome (#10489). |
 | `form_check` | `retry` | A refine round wrote a proposal with an empty part that the schema allows: no problem statement, no existing-tool answer, or, for a proposal that fits one pull request, no criterion or a criterion with an empty part. A field that the schema refuses is `parser`. The result line names the failed parts (#6327) |
 
 The Job takes one action by itself: the repair rounds of `roadmap.implement.repair_rounds` after a failed hook.
