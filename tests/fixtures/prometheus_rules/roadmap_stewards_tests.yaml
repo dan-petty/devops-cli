@@ -62,6 +62,43 @@ tests:
         alertname: RoadmapResolveNoSuccess
         exp_alerts: []
 
+  - name: No resolve run in the window
+    interval: 4h
+    input_series:
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="roadmap-split", phase="Failed"}'
+        values: '0 0 0'
+    alert_rule_test:
+      - eval_time: 8h
+        alertname: RoadmapResolveNoSuccess
+        exp_alerts: []
+
+  - name: First successful resolve run in the window
+    interval: 4h
+    input_series:
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve", phase="Failed"}'
+        values: '0 1 2'
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve", phase="Succeeded"}'
+        values: '_x2 1'
+    alert_rule_test:
+      - eval_time: 8h
+        alertname: RoadmapResolveNoSuccess
+        exp_alerts: []
+
+  - name: First failed resolve run in the window
+    interval: 4h
+    input_series:
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve", phase="Failed"}'
+        values: '_x2 1'
+    alert_rule_test:
+      - eval_time: 8h
+        alertname: RoadmapResolveNoSuccess
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "No resolve run succeeded in the last 8 hours"
+              description: "CronWorkflow roadmap-resolve ran in the last 8 hours with no Succeeded run across two 4-hour schedule periods. Check logs of CronWorkflow roadmap-resolve and run `devops roadmap resolve --dry-run` (k8s/README.md, Alerting)."
+
   - name: Two failed split runs with no success
     interval: 6h
     input_series:

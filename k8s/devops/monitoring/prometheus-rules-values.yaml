@@ -935,11 +935,27 @@ serverFiles:
             annotations:
               summary: 'The resolve and split spend in the last 24 hours is {{ printf "%.2f" $value }} USD'
               description: "The resolve and split rows together spent more than 1 USD in the last 24 hours. Check the Steward Row Spend panel on the roadmap pipeline dashboard and stop the failing row if spend exceeds its cap (k8s/README.md, Alerting)."
+          # Each side of the rule counts a series whose first sample is in the window: a series
+          # with no sample 8 hours ago (offset 8h), because increase() skips the first sample.
           - alert: RoadmapResolveNoSuccess
             expr: >-
-              sum(increase(argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve"}[8h])) > 0
+              (
+                sum(increase(argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve"}[8h])) > 0
+                or
+                sum(
+                  argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve"}
+                  unless argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve"} offset 8h
+                ) > 0
+              )
               unless
-              sum(increase(argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve", phase="Succeeded"}[8h])) > 0
+              (
+                sum(increase(argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve", phase="Succeeded"}[8h])) > 0
+                or
+                sum(
+                  argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve", phase="Succeeded"}
+                  unless argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve", phase="Succeeded"} offset 8h
+                ) > 0
+              )
             for: 0m
             labels:
               severity: warning
