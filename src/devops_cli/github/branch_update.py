@@ -6,12 +6,7 @@ from __future__ import annotations
 import json
 
 from devops_cli.config.constants import (
-    CONST_CI_WORKFLOW_FILE,
     CONST_GH_CLI,
-)
-from devops_cli.config.defaults import (
-    DEFAULT_PR_UPDATE_HEAD_POLL_ATTEMPTS,
-    DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS,
 )
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.git import GitHubOperationError
@@ -40,15 +35,6 @@ def build_update_branch_cmd(
     return cmd
 
 
-def build_dispatch_ci_cmd(
-    owner_repo: str,
-    head_ref: str,
-) -> list[str]:
-    """Build GitHub CLI API invocation for dispatching the CI workflow."""
-    endpoint = f"repos/{owner_repo}/actions/workflows/{CONST_CI_WORKFLOW_FILE}/dispatches"
-    return [CONST_GH_CLI, "api", "-X", "POST", endpoint, "-f", f"ref={head_ref}"]
-
-
 def parse_update_error(raw_text: str) -> str:
     """Extract readable error message from gh api failure output."""
     clean = raw_text.strip()
@@ -69,7 +55,6 @@ def plan_update_single_pr(
     number: int,
     target_repo: str,
     expected_head_sha: str | None = None,
-    dispatch_ci: bool = False,
 ) -> list[PlannedRequest]:
     """The requests of `devops pr update-branch <number>`: the read of the pull request, the reads of
     the required checks and of the check runs of its head, and the update only when they find a
@@ -101,23 +86,6 @@ def plan_update_single_pr(
             condition=_UPDATE_CONDITION,
         ),
     ]
-    if dispatch_ci:
-        requests.append(
-            PlannedRequest(
-                method="GET",
-                target=f"repos/{target_repo}/pulls/{number}",
-                argv=(CONST_GH_CLI, "api", f"repos/{target_repo}/pulls/{number}"),
-                repeat=f"up to {DEFAULT_PR_UPDATE_HEAD_POLL_ATTEMPTS}, {DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS:g}s apart",
-            )
-        )
-        requests.append(
-            PlannedRequest(
-                method="POST",
-                target=f"repos/{target_repo}/actions/workflows/{CONST_CI_WORKFLOW_FILE}/dispatches",
-                argv=tuple(build_dispatch_ci_cmd(target_repo, "<branch>")),
-                condition="the head changed and lives in this repository",
-            )
-        )
     return requests
 
 

@@ -2118,16 +2118,6 @@ class PRMessages:
         "An update only to catch up with '{base}' starts CI runs that the merge does not need (docs/SDLC.md, No Catch-Up Updates)."
     )
     update_failed_checks: str = "PR #{number} has a failed required check ({checks}). The command merges the base branch into it."
-    update_dispatch_ci_success: str = (
-        "✓ Dispatched {workflow} for PR #{number} on branch '{branch}'."
-    )
-    update_dispatch_ci_head_unchanged: str = (
-        "✗ Head SHA for PR #{number} did not change after update; skipped {workflow} dispatch."
-    )
-    update_dispatch_ci_fork: str = (
-        "PR #{number} head branch is in fork '{fork}'; skipped {workflow} dispatch."
-    )
-    update_dispatch_ci_failed: str = "✗ Failed to dispatch {workflow} for PR #{number}: {error}"
     update_dry_run_heading: str = (
         r"[status.warn]\[dry-run][/status.warn] Planned external requests to update PR #{number}:"
     )

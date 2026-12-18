@@ -1822,7 +1822,6 @@ Merge the base branch into a pull request only when a required check failed on i
 | `number` | `integer` | Yes | - | Number of the pull request to update. |
 | `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
 | `expected_head_sha` | `string` | No | - | Expected SHA of the pull request's HEAD ref for optimistic locking. |
-| `dispatch_ci` | `boolean` | No | `False` | Dispatch the ci.yml workflow on the head branch after updating. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `pr_view`

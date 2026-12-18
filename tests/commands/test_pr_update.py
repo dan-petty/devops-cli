@@ -9,13 +9,8 @@ from typer.testing import CliRunner
 
 from devops_cli.ai.mcp.server import pr_update_branch
 from devops_cli.commands.pr import app
-from devops_cli.config.defaults import (
-    DEFAULT_PR_UPDATE_HEAD_POLL_ATTEMPTS,
-    DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS,
-)
 from devops_cli.core.process import PlannedRequest
 from devops_cli.github.branch_update import (
-    build_dispatch_ci_cmd,
     build_update_branch_cmd,
     parse_update_error,
     plan_update_single_pr,
@@ -24,7 +19,6 @@ from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 if TYPE_CHECKING:
-    from tests.support.fakes.clock import ClockFake
     from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 Edges = tuple[GitHubApiFake, ProcessFake]
@@ -107,18 +101,12 @@ def _updates(fake: ProcessFake) -> list[tuple[str, ...]]:
     return [call.argv for call in fake.calls if "update-branch" in " ".join(call.argv)]
 
 
-def _dispatches(fake: ProcessFake) -> list[tuple[str, ...]]:
-    """Each workflow dispatch the fake saw."""
-    return [call.argv for call in fake.calls if "dispatches" in " ".join(call.argv)]
-
-
 def _text(output: str) -> str:
     """`output` with each run of white space as one space, so a wrapped line reads as one."""
     return " ".join(output.split())
 
 
 PUT_42 = ["gh", "api", "-X", "PUT", "repos/owner/repo/pulls/42/update-branch"]
-POST_DISPATCH = ["gh", "api", "-X", "POST", "repos/owner/repo/actions/workflows/ci.yml/dispatches"]
 
 
 def test_build_update_branch_cmd() -> None:
@@ -252,8 +240,9 @@ def test_the_update_command_takes_one_pull_request_and_has_no_all_option(
         without_number.exit_code,
         "--all" in help_text,
         "--base" in help_text,
+        "--dispatch-ci" in help_text,
         process_fake.calls,
-    ) == (2, 2, False, False, [])
+    ) == (2, 2, False, False, False, [])
 
 
 def test_the_dry_run_plan_reads_the_checks_before_the_conditional_update() -> None:
@@ -312,7 +301,7 @@ def test_execute_update_branch(github_api_and_gh: Edges) -> None:
     ) == (0, 1, True)
 
 
-def test_update_single_pr_cli_success(github_api_and_gh: Edges, clock: ClockFake) -> None:
+def test_update_single_pr_cli_success(github_api_and_gh: Edges) -> None:
     """Test CLI devops pr update for a single PR succeeding."""
     api, gh = github_api_and_gh
     _answer_reads_of_pr_42(gh)
@@ -323,10 +312,8 @@ def test_update_single_pr_cli_success(github_api_and_gh: Edges, clock: ClockFake
     assert (
         result.exit_code,
         len(_updates(gh)),
-        len(_dispatches(gh)),
-        DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS in clock.waits,
         "Successfully updated branch for PR #42" in result.stdout,
-    ) == (0, 1, 0, False, True)
+    ) == (0, 1, True)
 
 
 def test_update_single_pr_cli_dry_run(process_fake: ProcessFake) -> None:
@@ -376,126 +363,3 @@ def test_mcp_pr_update_branch(mcp_dispatcher: DispatcherFake) -> None:
         "--dry-run",
     )
     assert (res, [call.argv for call in mcp_dispatcher.calls]) == ("Success", [expected_cmd])
-
-
-def test_build_dispatch_ci_cmd() -> None:
-    """build_dispatch_ci_cmd returns proper GitHub CLI API dispatch invocation."""
-    cmd = build_dispatch_ci_cmd("owner/repo", "feat/x")
-    assert cmd == [
-        "gh",
-        "api",
-        "-X",
-        "POST",
-        "repos/owner/repo/actions/workflows/ci.yml/dispatches",
-        "-f",
-        "ref=feat/x",
-    ]
-
-
-def test_update_single_pr_cli_dispatch_ci_success(
-    github_api_and_gh: Edges, clock: ClockFake
-) -> None:
-    """Test CLI devops pr update --dispatch-ci dispatches CI on head SHA change."""
-    api, gh = github_api_and_gh
-    _answer_reads_of_pr_42(gh, "old", "new")
-    _serve_checks(api)
-    gh.answer(PUT_42, ProcessAnswer(stdout="{}"))
-    gh.answer(POST_DISPATCH, ProcessAnswer())
-
-    result = CliRunner().invoke(
-        app, ["update-branch", "42", "--repo", "owner/repo", "--dispatch-ci"]
-    )
-    assert (
-        result.exit_code,
-        _dispatches(gh),
-        "Dispatched ci.yml" in result.stdout or "dispatched" in result.stdout.lower(),
-    ) == (
-        0,
-        [
-            (
-                "gh",
-                "api",
-                "-X",
-                "POST",
-                "repos/owner/repo/actions/workflows/ci.yml/dispatches",
-                "-f",
-                "ref=feat/my-branch",
-            )
-        ],
-        True,
-    )
-
-
-def test_update_single_pr_cli_head_sha_unchanged(
-    github_api_and_gh: Edges, clock: ClockFake
-) -> None:
-    """When head.sha never changes, the poll waits at most attempts times, no dispatch, exits 1."""
-    api, gh = github_api_and_gh
-    _answer_reads_of_pr_42(gh, "unchanged_sha")
-    _serve_checks(api, "unchanged_sha")
-    gh.answer(PUT_42, ProcessAnswer(stdout="{}"))
-
-    result = CliRunner().invoke(
-        app, ["update-branch", "42", "--repo", "owner/repo", "--dispatch-ci"]
-    )
-    polls = [w for w in clock.waits if w == DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS]
-    assert (
-        result.exit_code,
-        len(_dispatches(gh)),
-        len(polls) <= DEFAULT_PR_UPDATE_HEAD_POLL_ATTEMPTS,
-        len(polls) > 0,
-        "did not change" in result.output,
-    ) == (1, 0, True, True, True)
-
-
-def test_update_single_pr_cli_fork_head(github_api_and_gh: Edges, clock: ClockFake) -> None:
-    """When head.repo is a fork, no poll, no dispatch, output names fork, exits 0."""
-    api, gh = github_api_and_gh
-    _answer_reads_of_pr_42(gh, "fork_sha", head_repo="other/repo")
-    _serve_checks(api, "fork_sha")
-    gh.answer(PUT_42, ProcessAnswer(stdout="{}"))
-
-    result = CliRunner().invoke(
-        app, ["update-branch", "42", "--repo", "owner/repo", "--dispatch-ci"]
-    )
-    assert (
-        result.exit_code,
-        len(_dispatches(gh)),
-        DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS in clock.waits,
-        "other/repo" in result.output,
-    ) == (0, 0, False, True)
-
-
-def test_update_single_pr_cli_dispatch_failed(github_api_and_gh: Edges, clock: ClockFake) -> None:
-    """When the dispatch returns non-zero, output carries parsed API error and exits 1."""
-    api, gh = github_api_and_gh
-    _answer_reads_of_pr_42(gh, "old", "new")
-    _serve_checks(api)
-    gh.answer(PUT_42, ProcessAnswer(stdout="{}"))
-    gh.answer(
-        POST_DISPATCH,
-        ProcessAnswer(returncode=1, stderr=json.dumps({"message": "Workflow not found"})),
-    )
-
-    result = CliRunner().invoke(
-        app, ["update-branch", "42", "--repo", "owner/repo", "--dispatch-ci"]
-    )
-    assert (
-        result.exit_code,
-        "Workflow not found" in result.output,
-    ) == (1, True)
-
-
-def test_update_single_pr_cli_dispatch_ci_dry_run(
-    process_fake: ProcessFake, clock: ClockFake
-) -> None:
-    """update 42 --repo owner/repo --dispatch-ci --dry-run: no poll, no sleep, no dispatch."""
-    result = CliRunner().invoke(
-        app, ["update-branch", "42", "--repo", "owner/repo", "--dispatch-ci", "--dry-run"]
-    )
-    assert (
-        result.exit_code,
-        len(process_fake.calls),
-        clock.waits,
-        "[dry-run]" in result.output,
-    ) == (0, 0, [], True)

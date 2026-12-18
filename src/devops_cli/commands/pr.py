@@ -14,7 +14,6 @@ from typer._click.exceptions import MissingParameter
 from typer.core import _TyperParameter
 
 from devops_cli.config.constants import (
-    CONST_CI_WORKFLOW_FILE,
     CONST_GH_CLI,
     CONST_OPENSPEC_CONFIG_PATH,
     CONST_PR_API_STATE_MAP,
@@ -27,10 +26,7 @@ from devops_cli.config.defaults import (
     DEFAULT_PR_LIMIT,
     DEFAULT_PR_MONITOR_TIMEOUT_SECONDS,
     DEFAULT_PR_STATE,
-    DEFAULT_PR_UPDATE_HEAD_POLL_ATTEMPTS,
-    DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS,
 )
-from devops_cli.core import clock
 from devops_cli.core.binaries import check_binary
 from devops_cli.core.cli import VerdictExit, new_typer
 from devops_cli.core.passthrough import owner_repo_option_callback
@@ -43,7 +39,6 @@ from devops_cli.exceptions import RoadmapImplementError, ValidationError
 from devops_cli.exceptions.git import GitHubOperationError, GitHubUnreadError
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.branch_update import (
-    build_dispatch_ci_cmd,
     build_update_branch_cmd,
     failed_required_checks,
     parse_update_error,
@@ -2158,7 +2153,6 @@ def merge_check(
 
 _build_update_branch_cmd = build_update_branch_cmd
 _parse_update_error = parse_update_error
-_build_dispatch_ci_cmd = build_dispatch_ci_cmd
 _plan_update_single_pr = plan_update_single_pr
 
 
@@ -2171,84 +2165,11 @@ def _execute_update_branch(cmd: list[str]) -> tuple[bool, str]:
     return False, error_msg
 
 
-def _poll_head_sha_change(
-    target_repo: str,
-    number: int,
-    pre_sha: str,
-) -> tuple[dict[str, Any], bool]:
-    """Poll PR details until head SHA changes or attempt bound is reached."""
-
-    def head_moved(pr: dict[str, Any]) -> bool:
-        current_sha = pr.get("head", {}).get("sha", "")
-        return bool(current_sha) and current_sha != pre_sha
-
-    # GitHub needs time to move the head, so the first read waits too.
-    clock.sleep(DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS)
-    latest_pr = poll(
-        lambda: _shown_pr(number, target_repo),
-        head_moved,
-        interval=DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS,
-        attempts=DEFAULT_PR_UPDATE_HEAD_POLL_ATTEMPTS,
-        on_timeout=lambda last: last,
-    )
-    return latest_pr, head_moved(latest_pr)
-
-
-def _dispatch_ci_for_head(
-    target_repo: str,
-    number: int,
-    pr: dict[str, Any],
-    pre_sha: str,
-) -> tuple[bool, str]:
-    """Poll PR head SHA and dispatch CI workflow once updated."""
-    head_repo = pr.get("head", {}).get("repo")
-    head_repo_name = head_repo.get("full_name") if isinstance(head_repo, dict) else None
-    if not head_repo_name or head_repo_name != target_repo:
-        fork_name = head_repo_name or "unknown fork"
-        print_info(
-            MESSAGES.pr.update_dispatch_ci_fork.format(
-                number=number, fork=fork_name, workflow=CONST_CI_WORKFLOW_FILE
-            )
-        )
-        return True, "fork"
-
-    latest_pr, sha_changed = _poll_head_sha_change(target_repo, number, pre_sha)
-    if not sha_changed:
-        print_error(
-            MESSAGES.pr.update_dispatch_ci_head_unchanged.format(
-                number=number, workflow=CONST_CI_WORKFLOW_FILE
-            ),
-            prefix=False,
-        )
-        return False, "head unchanged"
-
-    head_ref = str(latest_pr.get("head", {}).get("ref") or pr.get("head", {}).get("ref", ""))
-    dispatch_cmd = _build_dispatch_ci_cmd(target_repo, head_ref)
-    res = run_gh(dispatch_cmd, check=False, quiet=True)
-    if res.returncode == 0:
-        print_success(
-            MESSAGES.pr.update_dispatch_ci_success.format(
-                number=number, branch=head_ref, workflow=CONST_CI_WORKFLOW_FILE
-            )
-        )
-        return True, "dispatched"
-
-    error_msg = _parse_update_error(res.stderr or res.stdout)
-    print_error(
-        MESSAGES.pr.update_dispatch_ci_failed.format(
-            number=number, workflow=CONST_CI_WORKFLOW_FILE, error=error_msg
-        ),
-        prefix=False,
-    )
-    return False, error_msg
-
-
 def _update_single_pr(
     number: int,
     repo: str | None = None,
     expected_head_sha: str | None = None,
     dry_run: bool = False,
-    dispatch_ci: bool = False,
 ) -> tuple[bool, str]:
     """Merge the base branch into pull request `number` only when a required check failed on its
     head and GitHub reports no conflict; print the reason and change nothing in every other
@@ -2264,7 +2185,6 @@ def _update_single_pr(
             number=number,
             target_repo=target_repo,
             expected_head_sha=expected_head_sha,
-            dispatch_ci=dispatch_ci,
         )
         render_request_plan(
             MESSAGES.pr.update_dry_run_heading.format(number=number),
@@ -2305,10 +2225,7 @@ def _update_single_pr(
         return False, message
 
     print_success(MESSAGES.pr.update_branch_success.format(number=number, base=base_ref))
-    if not dispatch_ci:
-        return True, message
-
-    return _dispatch_ci_for_head(target_repo, number, pr, pre_sha)
+    return True, message
 
 
 @app.command("update-branch")
@@ -2326,10 +2243,6 @@ def update_pr(
         str | None,
         typer.Option("--expected-head-sha", help=HELP.pr.update_expected_head_sha),
     ] = None,
-    dispatch_ci: Annotated[
-        bool,
-        typer.Option("--dispatch-ci", help=HELP.pr.update_dispatch_ci),
-    ] = False,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -2345,7 +2258,6 @@ def update_pr(
         repo=repo,
         expected_head_sha=expected_head_sha,
         dry_run=dry_run,
-        dispatch_ci=dispatch_ci,
     )
     if not success and not (dry_run or is_dry_run()):
         raise typer.Exit(1)

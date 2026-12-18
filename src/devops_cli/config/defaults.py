@@ -835,8 +835,6 @@ DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES: int = 60
 # The releases that `devops gh metrics` reads. `--emit-telemetry` refuses another value, so the
 # project series holds the same releases as the snapshots of the metrics row (#4690).
 DEFAULT_PROJECT_METRICS_RELEASE_LIMIT: int = 10
-DEFAULT_PR_UPDATE_HEAD_POLL_ATTEMPTS: int = 6
-DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS: float = 5.0
 # GitHub links the issue a new pull request closes a moment after it opens (#5112).
 DEFAULT_PR_CREATE_CLOSING_POLL_ATTEMPTS: int = 6
 DEFAULT_PR_CREATE_CLOSING_POLL_INTERVAL_SECONDS: float = 5.0
