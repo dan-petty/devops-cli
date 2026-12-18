@@ -12,4 +12,4 @@
 - **Set `backoffLimit` above 0.** A second run of a preempted Job hides the cause and repeats the large request.
 
 ## Rollout
-The Service image follows Image Updater, and the policy follows the release tag of the Application in the homelab repository. The new Service can arrive before the new policy. The old policy refuses the new review and infra-plan Jobs until the tag moves, and the alert `RoadmapServiceJobCreateRefused` shows the window. Merge the homelab tag bump right after the release. Measure the infra-plan Job again for 7 days after the release (acceptance of #10535).
+The Service image follows Image Updater, and the policy follows the release tag of the Application in the homelab repository. The new Service can arrive before the new policy. The old policy already admits 1 CPU with 512Mi, so the review Job passes. It refuses the new infra-plan Job (1 CPU with 1Gi) until the tag moves, and the alert `RoadmapServiceJobCreateRefused` shows the window. Merge the homelab tag bump right after the release. Measure the infra-plan Job again for 7 days after the release (acceptance of #10535).
