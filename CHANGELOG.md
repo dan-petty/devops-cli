@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.380.1](https://github.com/dan-petty/devops-cli/compare/v0.380.0...v0.380.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **monitoring:** find the cause of rising shell errors in the ([#10626](https://github.com/dan-petty/devops-cli/issues/10626)) ([17ab545](https://github.com/dan-petty/devops-cli/commit/17ab545772e085e4ecb9d30835ec7b4cb3adcaa5))
+
 ## [0.380.0](https://github.com/dan-petty/devops-cli/compare/v0.379.2...v0.380.0) (2026-12-18)
 
 
