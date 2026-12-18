@@ -11,4 +11,4 @@
 - **Raise `due_limit`.** The failing week stays first and still blocks the weeks behind it.
 
 ## Known limit
-A repository that GitHub made after it held history (an import) has commits before `created_at`. The selector skips its weeks that start before `created_at` inside the lookback of 30 days. The loss is bounded to that lookback.
+A repository that GitHub made after it held history (an import) has commits before `created_at`. The selector skips its weeks that start before `created_at` inside the lookback of 30 days. The loss is bounded to that lookback. A repository that GitHub made empty and that got its first commit in a later week than `created_at` still has a week that cannot run. Such a week stays rare, and a later change can read the first commit instead.
