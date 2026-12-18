@@ -826,21 +826,25 @@ def _budget_chart(spec: ServiceSpec, queries: _Queries) -> _Chart:
 
 def _latency(spec: ServiceSpec, queries: _Queries) -> _Chart:
     """The Latency chart: the three quantiles, or with `latency_mean` the mean."""
+    # `latency` can hold failed requests, and then neither text may say "successful" (#10500).
+    successful = "" if spec.latency_holds_failed else "successful "
+    failed = ", failed requests included" if spec.latency_holds_failed else ""
     if spec.latency_mean:
         return _Chart(
-            title="Latency: mean of successful requests",
+            title=f"Latency: mean of {successful}requests",
             description=(
-                "The mean time to answer a request, from the sum and the count of the latency "
-                "histogram. A mean does not show the slowest requests."
+                f"The mean time to answer a request{failed}, from the sum and the count of the "
+                "latency histogram. A mean does not show the slowest requests."
             ),
             unit="s",
             axis="Latency (s)",
             lines=(_single("Mean", queries.mean_latency()),),
         )
+    answered = failed or " that did not fail"
     return _Chart(
-        title="Latency: p50, p95 and p99 of successful requests",
+        title=f"Latency: p50, p95 and p99 of {successful}requests",
         description=(
-            "The quantiles of the time to answer a request that did not fail, from the "
+            f"The quantiles of the time to answer a request{answered}, from the "
             "buckets of the latency histogram. A quantile is in its bucket, so it is "
             "only as exact as the bucket bounds."
         ),

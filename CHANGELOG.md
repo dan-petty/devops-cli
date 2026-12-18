@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.7](https://github.com/dan-petty/devops-cli/compare/v0.375.6...v0.375.7) (2026-12-18)
+
+
+### Bug Fixes
+
+* **grafana:** let a latency panel hold failed requests ([#10508](https://github.com/dan-petty/devops-cli/issues/10508)) ([90079aa](https://github.com/dan-petty/devops-cli/commit/90079aaad1cddd9e011549f8666cd81a3f2f929c)), closes [#10500](https://github.com/dan-petty/devops-cli/issues/10500)
+
 ## [0.375.6](https://github.com/dan-petty/devops-cli/compare/v0.375.5...v0.375.6) (2026-12-17)
 
 
