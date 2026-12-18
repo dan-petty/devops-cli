@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.379.0](https://github.com/dan-petty/devops-cli/compare/v0.378.0...v0.379.0) (2026-12-18)
+
+
+### Features
+
+* **roadmap:** record the start and end of Workflow runs ([#10604](https://github.com/dan-petty/devops-cli/issues/10604)) ([6e59559](https://github.com/dan-petty/devops-cli/commit/6e5955972e2afe137eb9128c3f1940894113d7e3))
+
 ## [0.378.0](https://github.com/dan-petty/devops-cli/compare/v0.377.0...v0.378.0) (2026-12-18)
 
 
