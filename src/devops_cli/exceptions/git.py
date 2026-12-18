@@ -137,6 +137,19 @@ class GitHubNotFoundError(GitHubOperationError):
         super().__init__(message, operation=operation, details=details)
 
 
+class GitHubWorkflowNotFoundError(GitHubNotFoundError):
+    """Raised when GitHub answers 404 for the run listing of a workflow: the repository holds no
+    workflow of that file name (#10496)."""
+
+    error_code = "GITHUB_WORKFLOW_NOT_FOUND"
+
+    def __init__(self, repo: str, workflow: str) -> None:
+        super().__init__(
+            f"{repo} has no workflow {workflow}.",
+            details={"repo": repo, "workflow": workflow},
+        )
+
+
 class GitHubNotAnIssueError(GitHubNotFoundError):
     """Raised when a number is no issue of the repository that was asked for it: GitHub holds no
     issue with that number there, redirects its read, or answers with another issue (#7337).

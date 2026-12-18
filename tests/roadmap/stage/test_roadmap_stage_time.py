@@ -189,3 +189,21 @@ def test_the_report_fails_when_fewer_runs_than_wanted_could_be_read() -> None:
     )
 
     assert (report.mean_seconds, report.complete, report.passes) == (100.0, False, False)
+
+
+def test_a_404_on_the_jobs_of_a_listed_run_stays_ci_infra(github_api: GitHubApiFake) -> None:
+    """Only the run listing says that the repository has no `ci.yml` (#10496)."""
+    import httpx2
+
+    def serve(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path == f"/repos/{REPO}/actions/workflows/ci.yml/runs":
+            return github_json({"total_count": 1, "workflow_runs": [{"id": 7}]})
+        if request.url.path == f"/repos/{REPO}/actions/runs/7/jobs":
+            return github_json({"message": "Not Found"}, status=404)
+        return None
+
+    github_api.serve(serve)
+
+    result = job_time_decision(REPO, _body_target(_BODY))  # type: ignore[arg-type]
+
+    assert getattr(result, "failure_class", None) is FailureClass.CI_INFRA

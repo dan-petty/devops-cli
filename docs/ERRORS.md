@@ -79,6 +79,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `GitHubScopeError` | `GITHUB_SCOPE_MISSING` | `1` | Git | Raised when GitHub refuses a request because the token lacks a scope the endpoint needs. |
 | `GitHubUnauthenticatedError` | `GITHUB_UNAUTHENTICATED` | `1` | Git | Raised when the process has no GitHub identity, or GitHub refused its token (HTTP 401). |
 | `GitHubUnreadError` | `GITHUB_UNREAD` | `1` | Git | Raised when no answer from GitHub could be read, so what the request did is unknown. |
+| `GitHubWorkflowNotFoundError` | `GITHUB_WORKFLOW_NOT_FOUND` | `1` | Git | Raised when GitHub answers 404 for the run listing of a workflow: the repository holds no workflow of that file name (#10496). |
 | `GitOperationError` | `GIT_OPERATION_ERROR` | `1` | Git | Base exception for Git repository and branch operation failures. |
 | `GiteaAccessBlocked` | `GITEA_ACCESS_BLOCKED` | `1` | Gitea | Raised when Cloudflare Access blocks a Gitea request with a redirect or challenge. |
 | `GiteaError` | `GITEA_ERROR` | `1` | Gitea | Base exception for Gitea forge operations. |

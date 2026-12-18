@@ -42,6 +42,7 @@ from devops_cli.exceptions.git import (
     GitHubScopeError,
     GitHubUnauthenticatedError,
     GitHubUnreadError,
+    GitHubWorkflowNotFoundError,
     GitOperationError,
     InvalidBranchNameError,
 )
@@ -199,6 +200,7 @@ __all__ = [
     "GitHubScopeError",
     "GitHubUnauthenticatedError",
     "GitHubUnreadError",
+    "GitHubWorkflowNotFoundError",
     "GitOperationError",
     "GiteaAccessBlocked",
     "GiteaError",
