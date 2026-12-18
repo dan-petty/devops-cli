@@ -55,3 +55,7 @@ Row 10 SHALL NOT add a required check of the baseline ruleset when a commit remo
 #### Scenario: A leaf repository
 - **WHEN** `github.leaf_repositories` holds the repository, the baseline requires `K8s`, `Lint` and `PR title / Semantic PR title`, rendered workflows report only the last two, and `--confirm` runs
 - **THEN** the ruleset requires `K8s` of the three, and one warning line for each of the other two names `github.leaf_repositories`
+
+#### Scenario: Another source requires a check of a leaf repository
+- **WHEN** `github.leaf_repositories` holds the repository and the live ruleset requires `PR title / Semantic PR title`, which a rendered workflow reports
+- **THEN** the ruleset keeps that check, and its warning line says that row 9 does not write the rendered workflow

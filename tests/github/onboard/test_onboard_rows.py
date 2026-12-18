@@ -2896,6 +2896,26 @@ def test_row_10_requires_no_template_check_of_a_leaf_repository(
     ), render_report(report)
 
 
+def test_row_10_names_a_template_check_that_another_source_requires_of_a_leaf(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The live ruleset of a leaf keeps a template check. A rendered workflow does report it, so
+    the line says that row 9 does not write that workflow (#10498)."""
+    _onboarded(onboard_github, config)
+    _set_leaf_repositories(config, REPO)
+    _serve_workflow_checks(onboard_github)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    reason = "the repository is in github.leaf_repositories"
+    assert _required_checks(onboard_github) == ["K8s", CHECK_NAME], render_report(report)
+    assert _row(report, 10).warnings == (
+        f"ruleset main: leaves out Lint: {reason}",
+        f"ruleset main: requires {CHECK_NAME}, whose rendered workflow row 9 does not write: "
+        f"{reason}; if no other workflow reports it, correct github/repository.yaml or the ruleset",
+    ), render_report(report)
+
+
 @pytest.mark.parametrize("entry", ["devtools", "example-org/a/b"])
 def test_a_leaf_repository_is_an_owner_and_a_name(entry: str) -> None:
     """An entry that names no repository would exempt nothing, so the setting refuses it."""

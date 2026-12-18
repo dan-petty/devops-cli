@@ -73,7 +73,7 @@ For a repository of the list:
 
 - Rows 9 and 11 are `skipped` and the output gives the reason. They write no file, open no pull request, mark none ready and merge none. The command knows the repository also under another name, as it knows [the template repository](#the-template-repository).
 - Row 10 adds no check of the baseline ruleset that a rendered workflow reports. A line that starts with ` ! ` names each such check.
-- Row 10 removes no check. A check stays required when the live ruleset or the `github/repository.yaml` of the default branch requires it.
+- Row 10 removes no check. A check stays required when the live ruleset or the `github/repository.yaml` of the default branch requires it. Its line then starts with `requires` and says that row 9 does not write the rendered workflow.
 - The other rows run as for each repository.
 
 A run does not close a template pull request that was open before the repository was in the list. Close that pull request one time.
