@@ -1945,9 +1945,9 @@ serverFiles:
         rules:
         - record: slo:sli_error:ratio_rate5m
           expr: |
-            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m]) >= time() - 5m) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m]))) >= 3600) or vector(0))
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[5m]) >= time() - 5m) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[5m]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m]) >= time() - 5m) > 0) or vector(1))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[5m]) >= time() - 5m) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs
@@ -1955,9 +1955,9 @@ serverFiles:
             sloth_window: 5m
         - record: slo:sli_error:ratio_rate30m
           expr: |
-            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m]) >= time() - 30m) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m]))) >= 3600) or vector(0))
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[30m]) >= time() - 30m) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[30m]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m]) >= time() - 30m) > 0) or vector(1))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[30m]) >= time() - 30m) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs
@@ -1965,9 +1965,9 @@ serverFiles:
             sloth_window: 30m
         - record: slo:sli_error:ratio_rate1h
           expr: |
-            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h]) >= time() - 1h) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h]))) >= 3600) or vector(0))
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[1h]) >= time() - 1h) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[1h]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h]) >= time() - 1h) > 0) or vector(1))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[1h]) >= time() - 1h) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs
@@ -1975,9 +1975,9 @@ serverFiles:
             sloth_window: 1h
         - record: slo:sli_error:ratio_rate2h
           expr: |
-            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h]) >= time() - 2h) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h]))) >= 3600) or vector(0))
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[2h]) >= time() - 2h) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[2h]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h]) >= time() - 2h) > 0) or vector(1))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[2h]) >= time() - 2h) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs
@@ -1985,9 +1985,9 @@ serverFiles:
             sloth_window: 2h
         - record: slo:sli_error:ratio_rate6h
           expr: |
-            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h]) >= time() - 6h) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h]))) >= 3600) or vector(0))
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[6h]) >= time() - 6h) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[6h]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h]) >= time() - 6h) > 0) or vector(1))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[6h]) >= time() - 6h) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs
@@ -1995,9 +1995,9 @@ serverFiles:
             sloth_window: 6h
         - record: slo:sli_error:ratio_rate1d
           expr: |
-            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d]) >= time() - 1d) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d]))) >= 3600) or vector(0))
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[1d]) >= time() - 1d) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[1d]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d]) >= time() - 1d) > 0) or vector(1))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[1d]) >= time() - 1d) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs
@@ -2005,9 +2005,9 @@ serverFiles:
             sloth_window: 1d
         - record: slo:sli_error:ratio_rate3d
           expr: |
-            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d]) >= time() - 3d) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d]))) >= 3600) or vector(0))
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[3d]) >= time() - 3d) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[3d]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d]) >= time() - 3d) > 0) or vector(1))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[3d]) >= time() - 3d) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs
@@ -2015,9 +2015,9 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[4w]) >= time() - 4w) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[4w]))) >= 3600) or vector(0))
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[4w]) >= time() - 4w) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[4w]))) >= 3600) or vector(0))
             /
-            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[4w]) >= time() - 4w) > 0) or vector(1))
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[4w]) >= time() - 4w) > 0) or vector(1))
           labels:
             sloth_id: runner-jobs-duration
             sloth_service: runner-jobs

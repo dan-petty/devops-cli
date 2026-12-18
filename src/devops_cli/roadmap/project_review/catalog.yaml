@@ -469,20 +469,24 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      count(max_over_time(kube_job_status_completion_time{namespace="devops",
-      job_name=~"devops-cli-(implement|runner)-.+"}[{range}]) - max_over_time(
-      kube_job_status_start_time{namespace="devops",
-      job_name=~"devops-cli-(implement|runner)-.+"}[{range}]) < 3600) /
-      count(max_over_time(kube_job_status_completion_time{namespace="devops",
-      job_name=~"devops-cli-(implement|runner)-.+"}[{range}]) - max_over_time(
-      kube_job_status_start_time{namespace="devops",
-      job_name=~"devops-cli-(implement|runner)-.+"}[{range}]))
+      count(max by (job_name) (max_over_time(kube_job_status_completion_time{namespace="devops",
+      job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{range}])) > 0
+      and (max by (job_name) (max_over_time(kube_job_status_completion_time{namespace="devops",
+      job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{range}]))
+      - max by (job_name) (max_over_time(kube_job_status_start_time{namespace="devops",
+      job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{range}]))) < 3600) /
+      count(max by (job_name) (max_over_time(kube_job_status_completion_time{namespace="devops",
+      job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{range}])) > 0)
     shape: scalar
     unit: ratio
     definition: >-
       SLO 2 (SRE Q3) of all repositories. The runner Jobs that ended within 3,600 s over the
-      runner Jobs that ended. A runner Job is devops-cli-implement-* (the Service since #5739,
-      2026-11-14) or devops-cli-runner-* (the runner template, and the Service before #5739).
+      runner Jobs that ended. A runner Job is the Job of one row of CronJob `devops-cli-runner`:
+      devops-cli-implement-* (the Service since #5739, 2026-11-14), devops-cli-runner-* (the runner
+      template, and the Service before #5739), devops-cli-fix-checks-*, devops-cli-fix-conflict-*,
+      devops-cli-docs-audit-*, devops-cli-infra-plan-* and devops-cli-infra-apply-*. The review
+      Jobs review-<pull>-<head> also count. A Job with no completion time, such as a failed Job,
+      counts in neither side (#10492).
   - id: prometheus.gateway_availability
     reader: prometheus
     section: service
