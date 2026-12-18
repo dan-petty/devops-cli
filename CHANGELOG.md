@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.380.0](https://github.com/dan-petty/devops-cli/compare/v0.379.2...v0.380.0) (2026-12-18)
+
+
+### Features
+
+* **docs:** apply the Markdown rules of the design spec ([#10618](https://github.com/dan-petty/devops-cli/issues/10618)) ([ed2c5b7](https://github.com/dan-petty/devops-cli/commit/ed2c5b7eba0be770eb4ddc7ab55a1a6b50d3596d))
+
 ## [0.379.2](https://github.com/dan-petty/devops-cli/compare/v0.379.1...v0.379.2) (2026-12-18)
 
 
