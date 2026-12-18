@@ -55,6 +55,7 @@ from devops_cli.github.metrics import (
     parse_tag_datetime,
     reset_refused_paths,
     reset_traffic_reads,
+    stalled_items,
 )
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.store import (
@@ -2657,3 +2658,28 @@ def test_aging_items_omits_gauge_when_no_completed_issue_in_last_7_days(
     )
     emit_project_metrics_telemetry(report)
     assert otlp.points(ROADMAP_AGING_ITEMS.name) == []
+
+
+def test_the_stalled_list_names_the_items_that_the_metric_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One stalled bug, one parked feature and one fresh bug: the list holds the stalled bug only,
+    and its count is the stalled count of the metric (#10590)."""
+    _set_row_filters(monkeypatch)
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    stalled = _seeded_typed_item(store, "type/bug")
+    parked = _seeded_typed_item(store, "type/feature")
+    _write_field(store, stalled, ItemField.STATUS, "Ready")
+    _write_field(store, parked, ItemField.STATUS, "Ready")
+    clock.at(3600 * 30)
+    fresh = _seeded_typed_item(store, "type/bug")
+    _write_field(store, fresh, ItemField.STATUS, "Ready")
+
+    listed = stalled_items(store, REPO, clock)
+    _, _, phases, _ = get_item_age_metrics(store, REPO, clock)
+
+    assert [entry.item.number for entry in listed] == [stalled]
+    assert listed[0].phase == "ready"
+    assert listed[0].selected_by == ("stage",)
+    assert len(listed) == _phase_metric(phases, "ready").stalled_count

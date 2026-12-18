@@ -20,6 +20,7 @@ import subprocess
 import threading
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import quote
@@ -800,6 +801,73 @@ def _drafted_pulls(store: RoadmapStore, items: Iterable[Item]) -> dict[int, Pull
     }
 
 
+def _stall_rules(stall_hours: int | None) -> tuple[int, StageFilter, StageFilter]:
+    """The stall hours and the stage and implement filters that decide whether an item is stalled
+    or parked. The metric and the list of `stalled_items` read them here, so they agree (#10590)."""
+    settings = load_settings()
+    hours = (
+        stall_hours
+        if stall_hours is not None
+        else getattr(
+            getattr(settings.roadmap, "stall", None),
+            "hours",
+            int(setting_default("roadmap.stall.hours")),
+        )
+    )
+    stage_filter = parse_filters((), settings.roadmap.stage.filter)
+    implement_filter = effort_filter(
+        parse_filters((), settings.roadmap.implement.filter), settings.roadmap.implement.effort
+    )
+    return hours, stage_filter, implement_filter
+
+
+@dataclass(frozen=True)
+class StalledItem:
+    """An open item that the metric `devops_cli_roadmap_stalled_items` counts (#10590): its phase,
+    the seconds of its phase age, and the filters that select it, which is why it is not parked."""
+
+    item: Item
+    phase: str
+    age_seconds: float
+    selected_by: tuple[str, ...]
+
+
+def stalled_items(
+    store: RoadmapStore,
+    repo: str,
+    clock: Callable[[], datetime.datetime],
+    *,
+    pulls: Mapping[int, PullStatus] | None = None,
+    running_units: Collection[int] | None = None,
+    stall_hours: int | None = None,
+) -> list[StalledItem]:
+    """The open items that `get_item_age_metrics` counts as stalled, oldest first (#10590). The
+    check is the one of the metric: not parked, and `is_stalled`. It reads the label events of
+    each open item, with no record. Raises when they cannot be read."""
+    now = clock()
+    items = [item for item in store.items() if item.state is GitHubState.OPEN]
+    if pulls is None:
+        pulls = _drafted_pulls(store, items)
+    times, _ = _label_times(store, items, None)
+    hours, stage_filter, implement_filter = _stall_rules(stall_hours)
+    units = running_units if running_units is not None else find_running_units(repo)
+    found: list[StalledItem] = []
+    for item in items:
+        phase = derive_phase(item, pulls=pulls).value
+        if _is_parked(item, phase, stage_filter, implement_filter) or not is_stalled(
+            item, running_units=units, stall_hours=hours, times=times, pulls=pulls, now=now
+        ):
+            continue
+        selected = tuple(
+            name
+            for name, rule in (("stage", stage_filter), ("implement", implement_filter))
+            if rule.matches(item)
+        )
+        age = derive_phase_age(item, times=times, pulls=pulls, now=now)
+        found.append(StalledItem(item, phase, age, selected))
+    return sorted(found, key=lambda stalled: (-stalled.age_seconds, stalled.item.number))
+
+
 def get_item_age_metrics(
     store: RoadmapStore,
     repo: str,
@@ -839,20 +907,7 @@ def get_item_age_metrics(
         pulls = _drafted_pulls(store, items)
     held = read_item_label_times(label_times_record) if label_times_record is not None else None
     times, record = _label_times(store, items, held)
-    settings = load_settings()
-    hours = (
-        stall_hours
-        if stall_hours is not None
-        else getattr(
-            getattr(settings.roadmap, "stall", None),
-            "hours",
-            int(setting_default("roadmap.stall.hours")),
-        )
-    )
-    stage_filter = parse_filters((), settings.roadmap.stage.filter)
-    implement_filter = effort_filter(
-        parse_filters((), settings.roadmap.implement.filter), settings.roadmap.implement.effort
-    )
+    hours, stage_filter, implement_filter = _stall_rules(stall_hours)
     units = running_units if running_units is not None else find_running_units(repo)
 
     oldest: dict[str, tuple[float, int]] = {}
@@ -1423,6 +1478,7 @@ __all__ = [
     "MilestoneMetric",
     "ProjectMetricsReport",
     "ReleaseCadenceMetric",
+    "StalledItem",
     "TrafficPathMetric",
     "TrafficReferrerMetric",
     "TrafficSummaryMetric",
@@ -1443,4 +1499,5 @@ __all__ = [
     "reset_sent_item_series",
     "reset_sent_phase_series",
     "reset_traffic_reads",
+    "stalled_items",
 ]

@@ -146,7 +146,13 @@ def inbox_cmd(
     from devops_cli.argo.client import read_application
     from devops_cli.config.constants import CONST_ROADMAP_INBOX_DIGEST_APPLICATION
     from devops_cli.config.settings import load_settings
-    from devops_cli.roadmap.inbox import emit_inbox_counts, read_inbox, render_inbox
+    from devops_cli.github.metrics import stalled_items
+    from devops_cli.roadmap.inbox import (
+        emit_inbox_counts,
+        read_inbox,
+        render_inbox,
+        stalled_lines,
+    )
     from devops_cli.roadmap.inbox_digest import read_digest_lines
     from devops_cli.roadmap.request_plan import digest_requests, inbox_requests
 
@@ -155,7 +161,7 @@ def inbox_cmd(
     targets = _inbox_repos(repo, settings.service.repos)
     if dry_run or is_dry_run():
         for position, target in enumerate(targets):
-            reads, writes = inbox_requests(target)
+            reads, writes = inbox_requests(target, stalled=kind is InboxKind.STALLED)
             cluster_reads = digest_requests() if position == 0 else ()
             render_dry_run("inbox", target, (*reads, *cluster_reads), writes)
         return
@@ -167,6 +173,11 @@ def inbox_cmd(
     for position, target in enumerate(targets):
         with _exit_on_failure("Could not read the inbox"):
             _, store = _open_store(target)
+            stalled = (
+                stalled_lines(stalled_items(store, target, lambda: datetime.now(UTC)), target)
+                if kind is InboxKind.STALLED
+                else []
+            )
             inbox = read_inbox(
                 store,
                 repo=target,
@@ -174,7 +185,7 @@ def inbox_cmd(
                 planned_limit=settings.roadmap.stage.planned_limit,
                 draft_days=settings.roadmap.inbox.draft_days,
                 wait_days=settings.roadmap.inbox.wait_days,
-                cluster_lines=cluster_lines if position == 0 else (),
+                cluster_lines=(*(cluster_lines if position == 0 else ()), *stalled),
                 archive_dir=_local_archive_dir(target),
             )
         emit_inbox_counts(inbox, repo=target)

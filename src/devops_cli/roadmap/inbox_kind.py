@@ -23,6 +23,7 @@ class InboxKind(StrEnum):
     DUPLICATE_FLAG = "duplicate_flag"
     DRAFT = "draft"
     CLAIM = "claim"
+    STALLED = "stalled"
     LABELS = "labels"
     QUEUE = "queue"
     STALE_CHANGE = "stale_change"

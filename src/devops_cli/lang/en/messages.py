@@ -4692,6 +4692,7 @@ class RoadmapMessages:
             "alternatives": "New items with a covering tool that refine decided on",
             "draft": "Drafts of jobs that are old or have a failed check",
             "claim": "Claims with no activity for {days} days",
+            "stalled": "Stalled items that the alert RoadmapServiceItemStuck counts",
             "labels": "Repository state that a person owns",
             "queue": "The stage job waits for deliveries",
             "stale_change": "Active change folders whose issue is not an open item",
@@ -4727,6 +4728,11 @@ class RoadmapMessages:
             "split": "{title}: refine proposed a split, not applied",
             "alternatives": "{title}: refine decided on a covering tool: {tool}",
             "claim": "{title} (claimed by {owner})",
+            "stalled": "{title}: stalled in {phase}; {reason}",
+            "stalled_stage": "the stage filter selects it, so the stage row can take it",
+            "stalled_implement": "the implement filter selects it, so the implement row can take it",
+            "stalled_both": "the stage and implement filters select it",
+            "stalled_no_filter": "its phase has no filter, so it is never parked",
             "draft_old": "{title} (draft, no update for more than {days} days)",
             "draft_failed": "{title} (draft, a check failed)",
             "labels": "{count} label(s) of {path} are missing or changed on GitHub: {names}",
@@ -4754,6 +4760,7 @@ class RoadmapMessages:
     )
     inbox_clears: dict[str, str] = field(
         default_factory=lambda: {
+            "stalled": "Run `devops roadmap explain {number} --repo {repo}`, then run the step it names.",
             "plan": "Review it, then merge it (G1): {url}",
             "implement": "Review it, then merge it (G2): {url}",
             "release": "Review it, then merge it (G3): {url}",

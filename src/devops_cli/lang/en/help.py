@@ -2378,7 +2378,9 @@ class RoadmapCommandHelp:
     )
     inbox_kind: str = (
         "List only the lines of one class, such as refine, split, alternatives, failed, draft, "
-        "digest or owner. The counts of every class stay complete."
+        "digest or owner. The counts of every class stay complete. The class stalled lists the items "
+        "that the alert RoadmapServiceItemStuck counts, and only --kind stalled reads it: the run "
+        "reads the label events of each open item and the Jobs of the cluster."
     )
     inbox_dry_run: str = (
         "Make no request: print the reads that a run makes, in order, with placeholders."
