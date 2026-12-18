@@ -289,6 +289,11 @@ flowchart LR
     Group --> Report[Markdown Findings Report]
 ```
 
+#### Scope of a Pull Request Review
+- A pull request review checks two things: the change does what the linked issue states (each acceptance criterion is met and the premise is real), and the code has no smell (a bug, a weak test, dead or copied code, a workaround, a break of a repository standard).
+- A review does not evaluate the architecture, the tools or the design of the application again, and does not reopen an ADR. A reviewer does not hold or close a pull request because the reviewer would design it another way.
+- A nit is named in the review and never blocks the merge. A merge still needs the clean lenses that `devops pr merge-check` names.
+
 #### Code Review Engine
 - **Tool-Anchored Defect Detection**: Static analyzers (Bandit, KubeLinter, Pluto, Semgrep), dependency vulnerability auditing, and secret scanning (Gitleaks, Trivy).
 - **Group Model Analysis**: Bounded model analysis for admitted finding groups, grounded in installed-version rule documentation and secret-masked code excerpts.
