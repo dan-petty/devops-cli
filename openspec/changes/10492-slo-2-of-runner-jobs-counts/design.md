@@ -25,7 +25,7 @@ Job still matches (`src/devops_cli/commands/roadmap_jobs.py:1086-1095`).
 
 **Failed Job.** A failed Job has `kube_job_status_completion_time` 0 while it has no end
 (`k8s/devops/monitoring/slos/runner-jobs-duration.yaml:6-7`, `k8s/README.md:301`). The total query
-keeps `> 0` (`runner-jobs-duration.yaml:34`), so it leaves the failed Job out. The error query
+keeps its completion filter (`> 0` at `runner-jobs-duration.yaml:34`; the filter of #10521 on `time() - {{.window}}` also leaves out 0), so it leaves the failed Job out. The error query
 computes `completion - start >= 3600` (`runner-jobs-duration.yaml:29-31`); with completion 0 the
 difference is negative, below 3,600 s, so the failed Job is no error event either. The Sloth queries
 need no new filter. The promtool case with a failed Job beside one slow completed Job records the
@@ -80,7 +80,7 @@ component `roadmap-<row>` (`src/devops_cli/k8s/cluster_job.py:575-588`), and
   dan-petty/homelab in this change.** That file is in another repository. `k8s/README.md:291` says
   that the environment tree reads the spec that the release ships, so the copy changes after the
   release in dan-petty/homelab#1736.
-- **Change the window of each query in this change.** Issue #10339 (open) is about the window of
+- **Change the window of each query in this change.** Pull request #10521 (issue #10339) is about the window of
   each query, and the issue says that this problem differs from it. The queries keep
   `[{{.window}}]`.
 

@@ -9,7 +9,7 @@ SLO 2 (`k8s/devops/monitoring/slos/runner-jobs-duration.yaml`) counts only the J
 `review-<pull>-<head>` are not in the pattern. So the SLI reads no event, `or vector(1)` makes its
 error ratio 0, and alert `RunnerJobsDuration` cannot fire.
 
-Issue #10339 (open) changes the window of each query. This change leaves the window as it is.
+Pull request #10521 (issue #10339) changes the window filter of each query. This change changes only the `job_name` pattern and keeps the time filter that the queries hold on the base, with or without #10521.
 
 ## What Changes
 
@@ -69,7 +69,7 @@ homelab dashboard copy shows the old pattern until the follow-up pull request.
   `runner-jobs-duration` recordings. The rendered rules read no review, fix, infra or docs Job.
 - `k8s/devops/monitoring/slos/runner-jobs-duration.yaml:6-7` and `k8s/README.md:301` record that
   kube-state-metrics gives `kube_job_status_completion_time` 0 while a Job has no end, and the
-  total query filters `> 0` at `runner-jobs-duration.yaml:34`. promtool 3.17.0 runs the promtool
+  total query filters `> 0` at `runner-jobs-duration.yaml:34` (#10521 changes it to a filter on `time() - {{.window}}`, which also leaves out a value of 0). promtool 3.17.0 runs the promtool
   cases.
 - The issue gives the live cluster counts of 3 days (2026-12-17): 101 succeeded and 2 failed review
   Jobs, 35 and 58 infra-plan, 19 fix-conflict, 5 docs-audit, 2 fix-checks, and 0 implement and
