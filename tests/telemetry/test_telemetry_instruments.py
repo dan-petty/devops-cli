@@ -372,6 +372,7 @@ def test_the_roadmap_tool_instruments_are_declared_with_their_kinds_and_units() 
         "devops_cli_roadmap_tool_calls_total": (InstrumentKind.COUNTER, "1"),
         "devops_cli_roadmap_tool_limit_hits_total": (InstrumentKind.COUNTER, "1"),
         "devops_cli_roadmap_tool_cuts_total": (InstrumentKind.COUNTER, "1"),
+        "devops_cli_roadmap_shell_calls_total": (InstrumentKind.COUNTER, "1"),
         "devops_cli_roadmap_tool_answer_chars": (InstrumentKind.HISTOGRAM, "{char}"),
         "devops_cli_roadmap_tool_calls_per_run": (InstrumentKind.HISTOGRAM, "{call}"),
     }

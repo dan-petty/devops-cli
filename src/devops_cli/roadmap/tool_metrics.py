@@ -28,11 +28,13 @@ collector sets the label `job` from the resource and loses a data point attribut
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
 
+from opentelemetry import trace
 from pydantic import ValidationError
 from pydantic_ai import AgentRunResult, ModelRetry, RunContext
 from pydantic_ai.capabilities import (
@@ -55,7 +57,9 @@ from typer._click.exceptions import UsageError
 
 from devops_cli.roadmap.agent_run import RunLimit, RunTrace, ToolErrorClass, ToolOutcome
 from devops_cli.roadmap.job_result import record_attempt_tool
+from devops_cli.security.sanitizer import redact_text
 from devops_cli.telemetry.instruments import (
+    ROADMAP_SHELL_CALLS_TOTAL,
     ROADMAP_TOOL_ANSWER_CHARS,
     ROADMAP_TOOL_CALLS_PER_RUN,
     ROADMAP_TOOL_CALLS_TOTAL,
@@ -79,6 +83,29 @@ _BACKGROUND_MODE: Final[str] = "background"
 # `shell` tool ends its result with a status JSON, and `start_command`, `check_command` and
 # `stop_command` report a start or a status, so those keep the outcome of their text (#9200).
 _TRAILER_TOOLS: Final[frozenset[str]] = frozenset({"run_command"})
+
+# The command classes of a shell call: the first word of a command when it is in this list, else
+# `other`. The list is fixed, so the label has at most 32 values (#10594).
+SHELL_COMMAND_CLASSES: Final[frozenset[str]] = frozenset(
+    "pytest git make uv python ruff mypy devops pre-commit npm pip cargo go sh bash ls cat grep rg "
+    "sed find tofu kubectl docker podman curl test echo cd sleep".split()
+)
+_OTHER_CLASS: Final[str] = "other"
+_ENV_ASSIGNMENT: Final[re.Pattern[str]] = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=\S*")
+
+
+def command_class(command: object) -> str:
+    """The class of a shell command: its first word, after `redact_text`, the base name of a path
+    and any leading `NAME=value`, when the word is in `SHELL_COMMAND_CLASSES`, else `other`. No
+    argument is kept (#10594)."""
+    words = str(command or "").split()
+    while words and _ENV_ASSIGNMENT.fullmatch(words[0]):
+        words.pop(0)
+    if not words:
+        return _OTHER_CLASS
+    word = os.path.basename(redact_text(words[0]))
+    return word if word in SHELL_COMMAND_CLASSES else _OTHER_CLASS
+
 
 # The `cap` of a cut that `ToolOutputLimits` of the harness made, beside the five caps of the
 # project (#9200).
@@ -179,6 +206,7 @@ class _ToolMetrics:
     modes: dict[str, str | None] = field(default_factory=dict)
     raw_chars: dict[str, int] = field(default_factory=dict)
     counted: set[str] = field(default_factory=set)
+    classes: dict[str, str] = field(default_factory=dict)
     started: bool = False
     calls: int = 0
 
@@ -187,6 +215,7 @@ class _ToolMetrics:
         self.modes.clear()
         self.raw_chars.clear()
         self.counted.clear()
+        self.classes.clear()
         self.started = False
         self.calls = 0
 
@@ -254,6 +283,16 @@ class _ToolMetrics:
         self.counted.add(tool_call_id)
         outcome, error_class = _shell_outcome(event.exit_code, self.modes.get(tool_call_id))
         self.count(_SHELL_TOOL, outcome, error_class)
+        emit(
+            ROADMAP_SHELL_CALLS_TOTAL,
+            1,
+            {
+                "row": self.row,
+                "toolset": self.toolset,
+                "command_class": self.classes.get(tool_call_id, _OTHER_CLASS),
+                "error_class": error_class.value,
+            },
+        )
 
     async def finish(
         self, _ctx: RunContext[Any], /, *, result: AgentRunResult[Any]
@@ -295,6 +334,9 @@ class _ToolMetrics:
         persistent = call.tool_name == _SHELL_TOOL
         if persistent:
             self.modes[call.tool_call_id] = args.get("mode")
+            klass = command_class(args.get("command"))
+            self.classes[call.tool_call_id] = klass
+            trace.get_current_span().set_attribute("shell.command_class", klass)
         try:
             result = await handler(args)
         except (
