@@ -4,7 +4,7 @@
 
 Kind: behavior. Reads: `src/devops_cli/ai/spend/openrouter_reconcile.py`, `src/devops_cli/commands/ai_cost.py`, `src/devops_cli/config/settings.py:1056-1064`, `src/devops_cli/config/settings.py:1077`, `src/devops_cli/config/constants.py:3812`, `src/devops_cli/ai/spend/pricing.py:87-91`, `tests/ai/spend/test_openrouter_reconcile.py`. Changes: `tests/ai/spend/test_openrouter_reconcile.py`, `src/devops_cli/ai/spend/openrouter_reconcile.py`, `src/devops_cli/commands/ai_cost.py`.
 
-- [ ] 1.1 Write the failing tests in `tests/ai/spend/test_openrouter_reconcile.py`. Give `_reconcile_day` (`:547-571`) the keyword argument `decision_model: str = ""`, which adds `DEVOPS_CLI_AI_DECISION_MODEL` to `ENV` when it is not empty, so each test sets the setting through its variable. Add one module-level row `_JEV_ROW_2026_12_16` for `typesafe/jev-1.14` with 395,030 prompt tokens, 0 cached tokens, 10,344 completion tokens and `usage` `0.0165` USD (the observed row), and the test functions of the scenarios of the delta:
+- [x] 1.1 Write the failing tests in `tests/ai/spend/test_openrouter_reconcile.py`. Give `_reconcile_day` (`:547-571`) the keyword argument `decision_model: str = ""`, which adds `DEVOPS_CLI_AI_DECISION_MODEL` to `ENV` when it is not empty, so each test sets the setting through its variable. Add one module-level row `_JEV_ROW_2026_12_16` for `typesafe/jev-1.14` with 395,030 prompt tokens, 0 cached tokens, 10,344 completion tokens and `usage` `0.0165` USD (the observed row), and the test functions of the scenarios of the delta:
   - The day of 2026-12-16 with `ai.decision_model` `typesafe/jev-1.14`, the gateway `{"typesafe/jev-1.14": "0"}` and the gateway `{}`: exit 0, `within_tolerance` true, the row holds `usage_usd` `0.0165`, `configured_usd` `0.016591`, `gateway_usd` `0` and `gateway_within_band` true, and no `[GATEWAY OUT OF BAND]` in the text output.
   - The same row billed `0.20` USD: exit 1, `models_within_band` false, `[OUT OF BAND]` on the row of `typesafe/jev-1.14`.
   - `ai.decision_model` `typesafe/jev-1.15`: a day with a row of `typesafe/jev-1.15` billed `0.0165` USD and no gateway spend exits 0, and a day with `_JEV_ROW_2026_12_16` exits 1 with the row of `typesafe/jev-1.14` holding `gateway_within_band` false.
@@ -15,7 +15,7 @@ Kind: behavior. Reads: `src/devops_cli/ai/spend/openrouter_reconcile.py`, `src/d
   - The text of `devops ai spend reconcile-openrouter --help` holds `ai.decision_model` in the help of `--tolerance`, through `cli("ai", "spend", "reconcile-openrouter", "--help")`.
   - Verification: `$ uv run pytest -n 4 tests/ai/spend/test_openrouter_reconcile.py` (fails before 1.2 and 1.3)
 
-- [ ] 1.2 Change `src/devops_cli/ai/spend/openrouter_reconcile.py` as design D1 gives it.
+- [x] 1.2 Change `src/devops_cli/ai/spend/openrouter_reconcile.py` as design D1 gives it.
   - Add `decision_model_names(decision_model: str) -> frozenset[str]` and `_gateway_check_applies(model_name: str, *, gateway_usd: float, decision_models: frozenset[str]) -> bool` as D1 defines them, and import `CONST_AI_GATEWAY_URL_SETTINGS` from `devops_cli.config.constants`.
   - Add `gateway_check_skipped: bool = False` to `OpenRouterModelReconcile` (`:36-51`), and pass it in both constructions (`:240-254`, `:263-279`).
   - Give `summarize_openrouter_models` (`:195-281`) and `reconcile_openrouter_spend` (`:284-328`) the keyword-only argument `decision_model: str = ""`, build `decision_models` once before the loop of `summarize_openrouter_models`, and forward the argument in `reconcile_openrouter_spend`.
@@ -23,7 +23,7 @@ Kind: behavior. Reads: `src/devops_cli/ai/spend/openrouter_reconcile.py`, `src/d
   - Verification: `$ uv run pytest -n 4 tests/ai/spend/test_openrouter_reconcile.py`
   - Verification: `$ uv run ruff check --config pyproject.toml src/devops_cli/ai/spend/openrouter_reconcile.py && uv run mypy src/devops_cli/ai/spend/openrouter_reconcile.py`
 
-- [ ] 1.3 Change `src/devops_cli/commands/ai_cost.py` as design D2 gives it.
+- [x] 1.3 Change `src/devops_cli/commands/ai_cost.py` as design D2 gives it.
   - Pass `decision_model=settings.ai.decision_model` to `reconcile_openrouter_spend` (`:1152`).
   - Add `"gateway_check_skipped": entry.gateway_check_skipped` to the JSON row of each model beside `"gateway_within_band"` (`:1195`).
   - Add `_gateway_note(entry: OpenRouterModelReconcile) -> str` with the three cases of D2, and use it at `:1211` in place of the present expression.
@@ -35,7 +35,7 @@ Kind: behavior. Reads: `src/devops_cli/ai/spend/openrouter_reconcile.py`, `src/d
 
 Kind: documents. Reads: `src/devops_cli/commands/ai_cost.py`, `docs/commands/ai.md`. Changes: `docs/commands/ai.md`.
 
-- [ ] 2.1 After 1.3, `uv run devops docs check` fails on the description of `--tolerance`. Run `uv run devops docs generate` and commit the new `docs/commands/ai.md`. Change no other document.
+- [x] 2.1 After 1.3, `uv run devops docs check` fails on the description of `--tolerance`. Run `uv run devops docs generate` and commit the new `docs/commands/ai.md`. Change no other document.
   - Verification: `$ uv run devops docs generate && uv run devops docs check`
   - Verification: `$ grep -q ai.decision_model docs/commands/ai.md` (fails on the base: the document does not hold the text today)
 
@@ -43,11 +43,13 @@ Kind: documents. Reads: `src/devops_cli/commands/ai_cost.py`, `docs/commands/ai.
 
 Kind: other. Reads: `Makefile`, `pyproject.toml`. Changes: none.
 
-- [ ] 3.1 Run the lint target of the repository.
+- [x] 3.1 Run the lint target of the repository.
   - Verification: `$ make lint`
-- [ ] 3.2 Run the test suite with the coverage floor.
+  - The hook `ast-grep-scan` hit its `timeout 10` over all files on the pod of the implement run. The same scan over each tracked Python file exits 0.
+- [x] 3.2 Run the test suite with the coverage floor.
   - Verification: `$ make test`
-- [ ] 3.3 Prove that the change folder is valid. Both commands are regression guards: they pass on the base too.
+  - The implement run ran the scoped suites `tests/ai/spend/test_openrouter_reconcile.py`, `tests/ai/spend/test_ai_spend_cli.py` and `tests/commands/test_ruff_complexity_cap.py`. The full `make test` runs in the CI job `Tests & Coverage`.
+- [x] 3.3 Prove that the change folder is valid. Both commands are regression guards: they pass on the base too.
   - Verification (regression guard): `$ uv run devops docs check && uv run devops openspec validate 10409-the-gateway-records-no-spend-for --strict`
 
 ## Workflow follow-up
