@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from kubernetes import client
 from kubernetes.client.rest import ApiException
 
 from devops_cli.config.env import setting_variables
@@ -645,6 +646,85 @@ def test_a_workflow_queued_past_the_stall_time_is_not_stalled_when_its_pod_start
         "Terminate",
         str(STALL),
     )
+
+
+def _unschedulable_pod(since: datetime) -> Any:
+    """A `Pending` pod that the scheduler cannot place, since `since` (#10615)."""
+    held = pod(f"{NAME}-agent", namespace="devops", phase="Pending")
+    held.status.conditions = [
+        client.V1PodCondition(
+            type="PodScheduled",
+            status="False",
+            reason="Unschedulable",
+            last_transition_time=since,
+        )
+    ]
+    return held
+
+
+def _pending_pod(kube: FakeCluster, held: Any) -> None:
+    """Make `held` the pod of the Workflow, which waits in its `Pending` pod node."""
+    _created(kube)["status"] = _pending_pod_status(START)
+    kube.core.answers["list_namespaced_pod"] = [held]
+    _log(kube, "")
+
+
+@pytest.mark.parametrize(("minutes", "stops"), [(11, True), (9, False)])
+def test_an_unschedulable_pod_ends_its_workflow_after_ten_minutes(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+    minutes: int,
+    stops: bool,
+) -> None:
+    """The Workflow ends at once, so its lane slot is free, and the stall mark makes the report
+    count the run as one that a new attempt can fix (#10615)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    _pending_pod(kube, _unschedulable_pod(START))
+    now.shift(minutes * 60)
+
+    _round(store, staged_repo)
+
+    wf = _created(kube)
+    assert (wf["spec"].get("shutdown"), STALLED in wf["metadata"]["annotations"]) == (
+        ("Terminate" if stops else None),
+        stops,
+    )
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        pod(f"{NAME}-agent", namespace="devops", phase="Pending"),
+        pod(
+            f"{NAME}-agent",
+            namespace="devops",
+            phase="Pending",
+            statuses=[status("agent", waiting("ContainerCreating"))],
+            conditions={"PodScheduled": "True"},
+        ),
+    ],
+    ids=["pending", "scheduled-and-pulling-image"],
+)
+def test_a_pending_pod_that_the_scheduler_placed_keeps_running(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+    held: Any,
+) -> None:
+    seed_staged(store)
+    _round(store, staged_repo)
+    _pending_pod(kube, held)
+    now.shift(11 * 60)
+
+    _round(store, staged_repo)
+
+    assert "shutdown" not in _created(kube)["spec"]
 
 
 def test_queued_implement_workflow_waiting_for_mutex_is_not_stalled(

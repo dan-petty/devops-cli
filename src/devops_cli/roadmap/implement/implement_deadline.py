@@ -24,6 +24,11 @@ last progress that the Service saw, and the seconds of silence at a stall. A Job
 second annotation is not a Job of the Service, such as a Job that `devops k8s run-job` makes, and
 it keeps its deadline. A restart of the Service loses nothing.
 
+**Unschedulable.** A Workflow whose pod has had the condition `PodScheduled=False` with the reason
+`Unschedulable` for more than `CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS` ends as for a stall:
+the pod holds a slot of the lane `agent` and writes no log. The report counts the run like a stall,
+so a new attempt follows (#10615).
+
 Each change of the deadline is a span `implement.deadline` and a log line.
 """
 
@@ -41,6 +46,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED,
     CONST_ROADMAP_IMPLEMENT_DEADLINE_LOG_LINES,
+    CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS,
 )
 from devops_cli.config.settings import RoadmapImplementConfig, load_settings
 from devops_cli.exceptions.k8s import ClusterJobError
@@ -53,6 +59,7 @@ logger = logging.getLogger(__name__)
 REASON_PROGRESS = "progress"
 REASON_CEILING = "progress, ceiling"
 REASON_STALL = "stall"
+REASON_UNSCHEDULABLE = "unschedulable"
 
 
 @dataclass(frozen=True)
@@ -114,11 +121,12 @@ def _record(change: DeadlineChange, silence: int | None = None) -> None:
                 )
             )
         else:
-            logger.info(
-                texts.implement_deadline_stalled.format(
-                    job=change.job, silence=silence, seconds=change.seconds
-                )
+            text = (
+                texts.implement_deadline_unschedulable
+                if change.reason == REASON_UNSCHEDULABLE
+                else texts.implement_deadline_stalled
             )
+            logger.info(text.format(job=change.job, silence=silence, seconds=change.seconds))
 
 
 def _progress(
@@ -150,7 +158,12 @@ def _progress(
 
 
 def _stall(
-    api: ClusterJobs, job: ClusterJob, deadline: int, elapsed: int, silence: int
+    api: ClusterJobs,
+    job: ClusterJob,
+    deadline: int,
+    elapsed: int,
+    silence: int,
+    reason: str = REASON_STALL,
 ) -> DeadlineChange:
     """End a stalled Job by setting its deadline to elapsed seconds, or terminate a stalled
     Workflow with `spec.shutdown: Terminate` (#3105), and mark the unit with silence seconds."""
@@ -160,7 +173,18 @@ def _stall(
         api.patch_workflow(job.name, shutdown="Terminate", annotations=marks)
     else:
         api.patch_job(job.name, deadline=ended, annotations=marks)
-    return DeadlineChange(job.name, deadline, ended, REASON_STALL)
+    return DeadlineChange(job.name, deadline, ended, reason)
+
+
+def _unschedulable_for(api: ClusterJobs, job: ClusterJob, moment: float) -> int:
+    """The seconds that a pod of Workflow `job` has been unschedulable, or 0 when none is, or when
+    the API refuses the read: the stall still ends a Workflow that this read cannot judge."""
+    try:
+        pods = api.job_pods(job.name, workflow=True)
+    except ClusterJobError:
+        return 0
+    since = [p.unschedulable_since for p in pods if p.unschedulable_since is not None]
+    return int(moment - min(since).timestamp()) if since else 0
 
 
 def _watch(
@@ -171,6 +195,12 @@ def _watch(
     Pod node: a Workflow that waited for its mutex or semaphore wrote no log then (#10051)."""
     limits = load_settings().roadmap.implement
     elapsed = max(1, math.ceil(moment - started.timestamp()))
+    if job.workflow and (waited := _unschedulable_for(api, job, moment)) > (
+        CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS
+    ):
+        ended = _stall(api, job, deadline, elapsed, waited, REASON_UNSCHEDULABLE)
+        _record(ended, waited)
+        return ended
     seen = job.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS, "")
     last = _epoch(job.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT), moment)
     if job.pod_started is not None:
