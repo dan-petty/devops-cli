@@ -568,6 +568,84 @@ def test_converge_refuses_an_actions_variable_delete(
     assert host.tofu("apply") == []
 
 
+RELEASE_ENVIRONMENT_TYPES = (
+    (
+        "github_repository_environment_deployment_policy",
+        'module.repository["devops-cli"].github_repository_environment_deployment_policy.release',
+    ),
+    (
+        "github_actions_environment_variable",
+        'module.repository["devops-cli"].github_actions_environment_variable.release_client_id',
+    ),
+)
+
+
+@pytest.mark.parametrize(("resource_type", "address"), RELEASE_ENVIRONMENT_TYPES)
+def test_counts_rule_allows_release_environment_types_but_refuses_delete_and_replace(
+    resource_type: str, address: str
+) -> None:
+    """The release environment policy and variable apply on create and update (#10512)."""
+    assert resource_type in CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES
+    for action in (["create"], ["update"]):
+        counts = parse_plan_counts(_plan_json((address, action, False, {"type": resource_type})))
+        assert refused_resources(counts) == []
+        require_allowed_counts(counts)
+    deleted = parse_plan_counts(_plan_json((address, ["delete"], False, {"type": resource_type})))
+    assert refused_resources(deleted) == [f"destroy {address}"]
+    replaced = parse_plan_counts(
+        _plan_json((address, ["delete", "create"], False, {"type": resource_type}))
+    )
+    assert f"destroy {address}" in refused_resources(replaced)
+
+
+def test_counts_rule_allows_the_release_environment_resources_create() -> None:
+    counts = parse_plan_counts(
+        _plan_json(
+            *(
+                (address, ["create"], False, {"type": resource_type})
+                for resource_type, address in RELEASE_ENVIRONMENT_TYPES
+            )
+        )
+    )
+
+    assert refused_resources(counts) == []
+    assert counts.add == 2
+    require_allowed_counts(counts)
+
+
+def test_converge_applies_the_release_environment_resources_create(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    host.plan = _plan_json(
+        *(
+            (address, ["create"], False, {"type": resource_type})
+            for resource_type, address in RELEASE_ENVIRONMENT_TYPES
+        )
+    )
+
+    result = run()
+
+    assert result.counts.add == 2
+    assert len(host.tofu("apply")) == 1
+
+
+@pytest.mark.parametrize(("resource_type", "address"), RELEASE_ENVIRONMENT_TYPES)
+def test_converge_refuses_a_release_environment_resource_delete(
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    resource_type: str,
+    address: str,
+) -> None:
+    host.plan = _plan_json((address, ["delete"], False, {"type": resource_type}))
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert address in str(caught.value)
+    assert host.tofu("apply") == []
+
+
 @pytest.mark.parametrize(
     ("resource_type", "address"),
     [
