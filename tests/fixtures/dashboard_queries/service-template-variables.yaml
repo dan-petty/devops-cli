@@ -125,3 +125,36 @@ tests:
           workload: cart
         eval_time: 1m
         exp_samples: []
+
+  # A series of a counter that a job increments once per run starts at its first event, so the
+  # record of the window counts that first sample (#10421). 1 of 1,000 requests failed, so the
+  # 1 h burn rate is 0.1x and 90 % of the budget is left.
+  - name: a new series starts at its first event
+    shape: sparse_counter
+    interval: 1m
+    input_series:
+      - series: 'traefik_service_requests_total{service="shop-cart-8080@kubernetes", code="200"}'
+        values: '_ 999'
+      - series: 'traefik_service_requests_total{service="shop-cart-8080@kubernetes", code="500"}'
+        values: '_ 1'
+    promql_expr_test:
+      - panel: 'Burn rate: 1 h and 6 h windows'
+        ref_id: A
+        expr: '(sum(slo:service_template_variables_failed_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        variables:
+          namespace: shop
+          workload: cart
+        eval_time: 1m
+        exp_samples:
+          - labels: '{}'
+            value: 0.1
+      - panel: 'Error budget: left over the rolling 28 days'
+        ref_id: A
+        expr: '1 - (sum(slo:service_template_variables_failed_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        variables:
+          namespace: shop
+          workload: cart
+        eval_time: 1m
+        exp_samples:
+          - labels: '{}'
+            value: 0.9

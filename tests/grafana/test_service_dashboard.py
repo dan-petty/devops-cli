@@ -26,6 +26,7 @@ from devops_cli.grafana.linter import lint_dashboard, load_dashboard
 from devops_cli.grafana.service_dashboard import (
     GRAFANA_COLOR_NAMES,
     ServiceSpec,
+    _Queries,
     burn_rate_rules,
     burn_rate_rules_yaml,
     dashboard_text,
@@ -50,6 +51,14 @@ COLOR_MODES = frozenset({"fixed", "thresholds", "shades", "continuous-cividis"})
 UNIT_PANELS = frozenset({"timeseries", "stat"})
 # The lowest contrast of a series color on each Grafana background (docs/DESIGN.md, C7).
 SERIES_CONTRAST = 3.0
+# The selectors of the requests of the cart of `_spec`, as the spec holds them, and as the
+# dashboard and the rules put them with the namespace and the workload filled in.
+RAW_REQUESTS = 'traefik_service_requests_total{service=~"$namespace-$workload-[0-9]+@kubernetes"}'
+RAW_FAILED = (
+    'traefik_service_requests_total{service=~"$namespace-$workload-[0-9]+@kubernetes", code=~"5.."}'
+)
+CART_REQUESTS = 'traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}'
+CART_FAILED = 'traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}'
 
 
 def _spec(**changes: Any) -> ServiceSpec:
@@ -708,9 +717,19 @@ def _targets(dashboard: dict[str, Any], title: str) -> list[str]:
     return [expr for expr in exprs if not REFERENCE.fullmatch(expr)]
 
 
+def _counter_total(selector: str, window: str) -> str:
+    """The counter total of the template (#10421): the increase of `selector` over `window` plus
+    the first value of a series that the preceding window does not hold."""
+    increase = f"increase({selector}[{window}])"
+    first = f"first_over_time({selector}[{window}])"
+    new = f"{first} unless last_over_time({selector}[{window}] offset {window})"
+    return f"({increase} + ({new})) or ({new}) or {increase} or {first} * 0"
+
+
 def test_the_rules_of_a_spec_with_variables_sum_the_requests_by_the_selected_labels() -> None:
     """A rule holds no Grafana variable, which Prometheus does not fill in. It keeps the labels
-    that the variable matchers name, and only the other matchers (#7977)."""
+    that the variable matchers name, and only the other matchers (#7977). The rule counts the
+    first value of a new counter series (#10421)."""
     spec = _spec(
         variables=True,
         requests=(
@@ -718,17 +737,84 @@ def test_the_rules_of_a_spec_with_variables_sum_the_requests_by_the_selected_lab
         ),
         errors='status=~"5.."',
     )
-
-    total = 'sum by (namespace, app) (increase(http_requests_total{{cluster="prod"}}[{w}]))'
-    failed = (
-        "sum by (namespace, app) (increase(http_requests_total"
-        '{{cluster="prod", status=~"5.."}}[{w}]))'
-    )
+    requests = 'http_requests_total{cluster="prod"}'
+    failed = 'http_requests_total{cluster="prod", status=~"5.."}'
     assert _rules(spec) == {
-        f"slo:shop_cart_{kind}:{window}": expr.format(w=window)
+        f"slo:shop_cart_{kind}:{window}": (
+            f"sum by (namespace, app) ({_counter_total(selector, window)})"
+        )
         for window in ("1h", "6h", "28d")
-        for kind, expr in (("requests", total), ("failed_requests", failed))
+        for kind, selector in (("requests", requests), ("failed_requests", failed))
     }
+
+
+def test_the_error_ratio_counts_the_first_event_of_a_new_counter_series() -> None:
+    """`increase()` gives 0 for the first sample of a counter series that starts at its first
+    event. The error ratio adds the first value of a series that the preceding window does not
+    hold, for the requests and for the failed requests (#10421)."""
+    ratio = _Queries(_spec()).error_ratio("28d")
+
+    for selector in (RAW_REQUESTS, RAW_FAILED):
+        increase = f"increase({selector}[28d])"
+        first = f"first_over_time({selector}[28d])"
+        new = f"{first} unless last_over_time({selector}[28d] offset 28d)"
+        assert f"sum(({increase} + ({new})) or ({new}) or {increase} or {first} * 0)" in ratio
+    assert "present_over_time" not in ratio
+
+
+def test_the_slo_tiles_and_rules_count_the_first_event_of_a_new_counter_series() -> None:
+    """The SLI, the budget, the burn rate and the recording rules of a spec with `requests` and
+    `errors` add the first value of a new counter series in their window (#10421)."""
+    spec = _spec()
+    dashboard = service_dashboard(spec)
+    rules = {rule["record"]: rule["expr"] for rule in burn_rate_rules(spec)["groups"][0]["rules"]}
+    exprs = (
+        (_by_title(dashboard, "SLI: successful requests")["targets"][0]["expr"], "28d"),
+        (_by_title(dashboard, "Error budget: left over 28 days")["targets"][0]["expr"], "28d"),
+        (_by_title(dashboard, "Burn rate: last hour")["targets"][0]["expr"], "1h"),
+        (rules["slo:shop_cart_burn_rate:1h"], "1h"),
+        (rules["slo:shop_cart_burn_rate:6h"], "6h"),
+        (rules["slo:shop_cart_budget_left:28d"], "28d"),
+    )
+
+    for expr, window in exprs:
+        for selector in (CART_REQUESTS, CART_FAILED):
+            assert f"sum({_counter_total(selector, window)})" in expr
+
+
+def test_the_low_sample_guard_counts_the_first_event_of_a_new_counter_series() -> None:
+    """The guard of the burn-rate alerts counts the requests of its long window with the
+    first-event total, not with a plain `increase()` (#10421)."""
+    spec = _spec(burn_rate_alerts=True)
+    total = _Queries(spec).total_events("6h")
+    alerts = {
+        alert["alert"]: alert["expr"] for alert in burn_rate_rules(spec)["groups"][1]["rules"]
+    }
+
+    assert f"sum({_counter_total(RAW_REQUESTS, '6h')})" in total
+    assert f"sum(increase({RAW_REQUESTS}[6h]))" not in total
+    assert f"(sum({_counter_total(CART_REQUESTS, '6h')}) >= 20)" in alerts["ShopCartBurnRatePage6h"]
+    for alert, expr in alerts.items():
+        assert "first_over_time" in expr, alert
+        assert "last_over_time" in expr, alert
+
+
+def test_custom_good_and_valid_events_add_no_first_event_term() -> None:
+    """The template substitutes the window in custom `good_events` and `valid_events` and does not
+    rewrite them, because it cannot tell which part of the expression is a counter (#10421)."""
+    good = "sum(increase(app_events_total[{{.window}}])) - sum(increase(app_errors_total[{{.window}}]))"
+    valid = "sum(increase(app_events_total[{{.window}}]))"
+    ratio = _Queries(_spec(good_events=good, valid_events=valid)).error_ratio("28d")
+    guard = _Queries(_spec(good_events=good, valid_events=valid)).total_events("6h")
+
+    assert ratio == (
+        "(1 - (sum(increase(app_events_total[28d])) - "
+        "sum(increase(app_errors_total[28d]))) / (sum(increase(app_events_total[28d]))))"
+    )
+    assert guard == "sum(increase(app_events_total[6h]))"
+    for expr in (ratio, guard):
+        assert "first_over_time" not in expr
+        assert "offset" not in expr
 
 
 def test_the_slo_charts_of_a_spec_with_variables_filter_the_records_by_the_variables() -> None:
