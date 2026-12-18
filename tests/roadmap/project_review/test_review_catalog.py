@@ -577,6 +577,68 @@ def test_the_runner_jobs_started_are_the_implement_jobs_that_start_in_the_window
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def _job_times(name: str, started: int, completed: int) -> list[dict[str, str]]:
+    """The start time and the completion time gauges of the Job `name` in each minute of the test;
+    kube-state-metrics gives 0 as completion time while the Job has no end."""
+    return [
+        {
+            "series": f'kube_job_status_start_time{{namespace="devops", job_name="{name}"}}',
+            "values": f"{started}x121",
+        },
+        {
+            "series": f'kube_job_status_completion_time{{namespace="devops", job_name="{name}"}}',
+            "values": f"{completed}x121",
+        },
+    ]
+
+
+@pytest.mark.live("promtool")
+def test_the_runner_jobs_slo2_fact_counts_a_review_job_and_leaves_out_a_failed_job(
+    tmp_path: Path,
+) -> None:
+    """`prometheus.runner_jobs_slo2` counts the runner Jobs of each row of CronJob
+    `devops-cli-runner` and the review Jobs `review-<pull>-<head>`. It leaves out a Job with no
+    completion time, such as a failed Job, which the old query counted as a good event (#10492)."""
+    hour = ReviewWindow(
+        kind=WindowKind.PERIOD,
+        id="w",
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        start=datetime(1970, 1, 1, 1, tzinfo=UTC),
+        end=datetime(1970, 1, 1, 2, tzinfo=UTC),
+        previous_id=None,
+    )
+    [fact] = [fact for fact in load_catalog().facts if fact.id == "prometheus.runner_jobs_slo2"]
+    query = render_query(fact.query, window_placeholders(hour, "example/project", NAMESPACES))
+    slow_review = _job_times("review-10510-13b33b6562", 1000, 5000)
+    fast_fix_checks = _job_times("devops-cli-fix-checks-project-12-abc1234567", 9900, 10400)
+    failed_implement = _job_times("devops-cli-implement-project-12-abc1234567", 1000, 0)
+    failed = {
+        "series": 'kube_job_status_failed{namespace="devops", '
+        'job_name="devops-cli-implement-project-12-abc1234567"}',
+        "values": "1x121",
+    }
+    groups = [
+        ([*slow_review, *fast_fix_checks], [{"labels": "{}", "value": 0.5}]),
+        ([*failed_implement, failed], []),
+    ]
+    tests = [
+        {
+            "name": f"runner jobs slo2 {index}",
+            "interval": "1m",
+            "input_series": series,
+            "promql_expr_test": [{"expr": query, "eval_time": "120m", "exp_samples": samples}],
+        }
+        for index, (series, samples) in enumerate(groups)
+    ]
+    unit_tests = tmp_path / "runner_jobs_slo2.yaml"
+    unit_tests.write_text(yaml.safe_dump({"tests": tests}, sort_keys=False), encoding="utf-8")
+
+    result = promtool("test", "rules", unit_tests)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def _firing_alert(alertname: str, severity: str) -> dict[str, str]:
     """A series of the alert `alertname` that fires in each minute of the test."""
     labels = f'alertname="{alertname}", alertstate="firing", severity="{severity}"'

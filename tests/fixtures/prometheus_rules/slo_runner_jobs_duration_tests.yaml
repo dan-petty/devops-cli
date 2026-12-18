@@ -336,3 +336,319 @@ tests:
       - eval_time: 10m
         alertname: RunnerJobsDuration
         exp_alerts: []
+
+  # The pattern counts the runner Jobs of the implement row, so one slow Job of the kind is an error
+  # event (#10492).
+  - name: One slow implement Job and two fast implement Jobs of the same kind give a ratio of 0.3333 and fire the ticket alert
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-kind-01"}'
+        values: '1000x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-kind-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-kind-fast-01"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-kind-fast-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-kind-fast-02"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-kind-fast-02"}'
+        values: '5000x91'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate1h{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 85m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="1h"}'
+            value: 0.3333333333333333
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: RunnerJobsDuration
+        exp_alerts:
+          - exp_labels:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
+
+  # The pattern counts the runner Jobs of the runner row, so one slow Job of the kind is an error event.
+  - name: One slow runner Job and two fast runner Jobs of the same kind give a ratio of 0.3333 and fire the ticket alert
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-kind-01"}'
+        values: '1000x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-kind-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-kind-fast-01"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-kind-fast-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-kind-fast-02"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-kind-fast-02"}'
+        values: '5000x91'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate1h{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 85m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="1h"}'
+            value: 0.3333333333333333
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: RunnerJobsDuration
+        exp_alerts:
+          - exp_labels:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
+  # The pattern counts the runner Jobs of the fix-checks row, so one slow Job of the kind is an error event.
+  - name: One slow fix-checks Job and two fast fix-checks Jobs of the same kind give a ratio of 0.3333 and fire the ticket alert
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job_name="devops-cli-fix-checks-kind-01"}'
+        values: '1000x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-fix-checks-kind-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-fix-checks-kind-fast-01"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-fix-checks-kind-fast-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-fix-checks-kind-fast-02"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-fix-checks-kind-fast-02"}'
+        values: '5000x91'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate1h{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 85m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="1h"}'
+            value: 0.3333333333333333
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: RunnerJobsDuration
+        exp_alerts:
+          - exp_labels:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
+  # The pattern counts the runner Jobs of the fix-conflict row, so one slow Job of the kind is an error event.
+  - name: One slow fix-conflict Job and two fast fix-conflict Jobs of the same kind give a ratio of 0.3333 and fire the ticket alert
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job_name="devops-cli-fix-conflict-kind-01"}'
+        values: '1000x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-fix-conflict-kind-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-fix-conflict-kind-fast-01"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-fix-conflict-kind-fast-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-fix-conflict-kind-fast-02"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-fix-conflict-kind-fast-02"}'
+        values: '5000x91'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate1h{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 85m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="1h"}'
+            value: 0.3333333333333333
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: RunnerJobsDuration
+        exp_alerts:
+          - exp_labels:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
+  # The pattern counts the runner Jobs of the docs-audit row, so one slow Job of the kind is an error event.
+  - name: One slow docs-audit Job and two fast docs-audit Jobs of the same kind give a ratio of 0.3333 and fire the ticket alert
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job_name="devops-cli-docs-audit-kind-01"}'
+        values: '1000x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-docs-audit-kind-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-docs-audit-kind-fast-01"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-docs-audit-kind-fast-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-docs-audit-kind-fast-02"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-docs-audit-kind-fast-02"}'
+        values: '5000x91'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate1h{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 85m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="1h"}'
+            value: 0.3333333333333333
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: RunnerJobsDuration
+        exp_alerts:
+          - exp_labels:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
+  # The pattern counts the runner Jobs of the infra-plan row, so one slow Job of the kind is an error event.
+  - name: One slow infra-plan Job and two fast infra-plan Jobs of the same kind give a ratio of 0.3333 and fire the ticket alert
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job_name="devops-cli-infra-plan-kind-01"}'
+        values: '1000x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-infra-plan-kind-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-infra-plan-kind-fast-01"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-infra-plan-kind-fast-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-infra-plan-kind-fast-02"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-infra-plan-kind-fast-02"}'
+        values: '5000x91'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate1h{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 85m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="1h"}'
+            value: 0.3333333333333333
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: RunnerJobsDuration
+        exp_alerts:
+          - exp_labels:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
+  # The pattern counts the runner Jobs of the infra-apply row, so one slow Job of the kind is an error event.
+  - name: One slow infra-apply Job and two fast infra-apply Jobs of the same kind give a ratio of 0.3333 and fire the ticket alert
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job_name="devops-cli-infra-apply-kind-01"}'
+        values: '1000x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-infra-apply-kind-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-infra-apply-kind-fast-01"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-infra-apply-kind-fast-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-infra-apply-kind-fast-02"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-infra-apply-kind-fast-02"}'
+        values: '5000x91'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate1h{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 85m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="1h"}'
+            value: 0.3333333333333333
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: RunnerJobsDuration
+        exp_alerts:
+          - exp_labels:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
+  # The pattern counts the runner Jobs of the review row, so one slow Job of the kind is an error event.
+  - name: One slow review Job and two fast review Jobs of the same kind give a ratio of 0.3333 and fire the ticket alert
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job_name="review-10492-abcdef1"}'
+        values: '1000x91'
+      - series: 'kube_job_status_completion_time{job_name="review-10492-abcdef1"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="review-10493-abcdef2"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="review-10493-abcdef2"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="review-10494-abcdef3"}'
+        values: '4400x91'
+      - series: 'kube_job_status_completion_time{job_name="review-10494-abcdef3"}'
+        values: '5000x91'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate1h{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 85m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="1h"}'
+            value: 0.3333333333333333
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: RunnerJobsDuration
+        exp_alerts:
+          - exp_labels:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
+
+  # A failed Job has kube_job_status_completion_time 0, so it counts in neither query of the SLO.
+  - name: A failed Job with completion time 0 beside one slow Job keeps the ratio at 1 and fires both alerts
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-done-01"}'
+        values: '1000x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-done-01"}'
+        values: '5000x91'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-fix-checks-failed-01"}'
+        values: '1000x91'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-fix-checks-failed-01"}'
+        values: '0x91'
+      - series: 'kube_job_status_failed{job_name="devops-cli-fix-checks-failed-01"}'
+        values: '1x91'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate1h{sloth_service="runner-jobs", sloth_slo="duration"}
+        eval_time: 85m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="1h"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: RunnerJobsDuration
+        exp_alerts:
+          - exp_labels:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: page
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(page) runner-jobs duration SLO error budget burn rate is too fast."
+          - exp_labels:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
