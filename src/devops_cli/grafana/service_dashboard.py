@@ -325,6 +325,17 @@ def _limit(name: str, expr: str) -> _Line:
     return _Line(name, expr, GRAFANA_FAIL, _REFERENCE_DASH, reference=True)
 
 
+def _counter_increase(selector: str, window: str) -> str:
+    """The increase of a counter over `window` that counts the first value of a series that starts
+    in `window` (#10421). `increase` gives 0 for the first sample of a new series, so a series
+    absent from the preceding window adds its `first_over_time`. The `or` arms keep a series that
+    has one sample, which `increase` does not give."""
+    increase = f"increase({selector}[{window}])"
+    first = f"first_over_time({selector}[{window}])"
+    new = f"{first} unless last_over_time({selector}[{window}] offset {window})"
+    return f"({increase} + ({new})) or ({new}) or {increase} or {first} * 0"
+
+
 def _share(failed: str, total: str) -> str:
     """The share of `failed` in `total`. With requests and no failed request, the failed count is
     the zero of the requests, not a constant."""
@@ -339,6 +350,8 @@ class _Queries:
         self._failed = f"{spec.requests[:-1]}, {spec.errors}}}"
 
     def _sum(self, function: str, selector: str, window: str) -> str:
+        if function == "increase":
+            return f"sum({_counter_increase(selector, window)})"
         return f"sum({function}({selector}[{window}]))"
 
     @staticmethod
@@ -727,7 +740,7 @@ def _variable_rules(spec: ServiceSpec) -> list[dict[str, str]]:
         for kind, (metric, matchers) in spec.selectors().items():
             labels = ", ".join(dict.fromkeys(m.label for m in matchers if m.variable))
             fixed = ", ".join(m.text for m in matchers if not m.variable)
-            expr = f"sum by ({labels}) (increase({metric}{{{fixed}}}[{window}]))"
+            expr = f"sum by ({labels}) ({_counter_increase(f'{metric}{{{fixed}}}', window)})"
             rules.append({"record": _record(spec, kind, window), "expr": expr})
     return rules
 
