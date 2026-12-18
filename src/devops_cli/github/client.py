@@ -42,6 +42,7 @@ from devops_cli.exceptions.git import (
     GitHubNotFoundError,
     GitHubOperationError,
     GitHubUnreadError,
+    GitHubWorkflowNotFoundError,
 )
 from devops_cli.github.issue_answer import (
     CurrentName,
@@ -545,6 +546,19 @@ _DISABLE_AUTO_MERGE_MUTATION: Final = (
 )
 
 
+class _TreeEntry(BaseModel):
+    path: str
+    sha: str
+
+
+class GitTree(BaseModel):
+    """A recursive tree read: the object ID of each file, folder, link and submodule by its path.
+    GitHub cuts a tree that is too large, so only a path that it names is known."""
+
+    tree: list[_TreeEntry]
+    truncated: bool = False
+
+
 def _read_as[M: BaseModel](model: type[M], answer: Any, *, path: str) -> M:
     """`answer` as a `model`, raising `GitHubUnreadError` naming `path` when it is none."""
     try:
@@ -793,6 +807,19 @@ class GitHubClient:
                 details={"path": endpoint},
             ) from exc
 
+    def tree_at(self, repo: str, commit: str) -> GitTree:
+        """Every path that GitHub holds at a commit, in one request.
+
+        GitHub answers 404 for a commit that holds no file, so a 404 names no path and, as a cut
+        tree, does not say that a path is absent.
+        """
+        endpoint = _repo_path(repo, f"git/trees/{quote(commit, safe='')}?recursive=1")
+        try:
+            answer = self._session.rest("GET", endpoint)
+        except GitHubNotFoundError:
+            return GitTree(tree=[], truncated=True)
+        return _read_as(GitTree, answer, path=endpoint)
+
     def path_exists_at(self, repo: str, path: str, ref: str) -> bool:
         """Whether GitHub holds something at `path` at a commit: a folder, a link, or a file,
         also one that `get_file_at` reads as None. Only a 404 reads as False."""
@@ -983,17 +1010,24 @@ class GitHubClient:
         listing = _repo_path(repo, f"actions/workflows/{quote(workflow, safe='')}/runs?{query}")
         times: dict[str, list[JobRunTime]] = {job: [] for job in jobs}
         runs = self._session.paginate(listing, iterable_key="workflow_runs")
-        for read, item in enumerate(runs, start=1):
-            run = _read_as(_WorkflowRunRef, item, path=listing)
-            run_jobs = self._run_jobs(repo, run.id)
-            for job, held in times.items():
-                took = self._job_run_time(run_jobs, run.id, job) if len(held) < count else None
-                if took is not None:
-                    held.append(took)
-            if read >= DEFAULT_CI_JOB_TIME_MAX_RUNS or all(
-                len(held) >= count for held in times.values()
-            ):
-                break
+        read = 0
+        try:
+            for read, item in enumerate(runs, start=1):
+                run = _read_as(_WorkflowRunRef, item, path=listing)
+                run_jobs = self._run_jobs(repo, run.id)
+                for job, held in times.items():
+                    took = self._job_run_time(run_jobs, run.id, job) if len(held) < count else None
+                    if took is not None:
+                        held.append(took)
+                if read >= DEFAULT_CI_JOB_TIME_MAX_RUNS or all(
+                    len(held) >= count for held in times.values()
+                ):
+                    break
+        except GitHubNotFoundError as exc:
+            # A 404 before the first run is the listing itself: there is no such workflow.
+            if read:
+                raise
+            raise GitHubWorkflowNotFoundError(repo, workflow) from exc
         return times
 
     def _run_jobs(self, repo: str, run_id: int) -> list[_JobTiming]:

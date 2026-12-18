@@ -631,6 +631,33 @@ def test_the_template_repository_gets_labels_and_no_template_pull_request(
     assert "Template pull request" not in state.issues[0]["body"]
 
 
+def test_a_leaf_repository_gets_labels_and_no_template_pull_request(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The write pass of the Service skips row 9 of a leaf repository (#10498)."""
+    config(
+        service={"repos": [REPO], "github_app": APP_SETTINGS},
+        github={
+            "template_repository": TEMPLATE,
+            "release_app_client_id": "Iv23example",
+            "leaf_repositories": [REPO],
+        },
+    )
+
+    result = run_onboard_for_repo(
+        REPO,
+        session=get_github_session(),
+        settings=load_settings(),
+        workdir=onboard_github.workdir,
+    )
+
+    writes = onboard_github.writes()
+    assert f"POST /repos/{REPO}/labels" in writes
+    assert not [write for write in writes if "/git/" in write or "/pulls" in write]
+    assert next(row for row in result.report.rows if row.number == 9).state is RowState.SKIPPED
+    assert "Template pull request" not in onboard_github.state.issues[0]["body"]
+
+
 def test_the_write_pass_keeps_a_differing_file_that_the_repository_owns(
     onboard_github: OnboardHarness,
 ) -> None:

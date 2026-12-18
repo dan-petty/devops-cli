@@ -10,7 +10,6 @@ from devops_cli.github.client import JobRunTime
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.stage.stage import (
     FalsePremise,
-    StageFailure,
     _time_premise_of,
     job_time_decision,
 )
@@ -40,6 +39,18 @@ def test_the_limit_is_read_from_the_item_body() -> None:
 
 def test_a_body_with_no_limit_needs_no_job_time_read() -> None:
     assert job_time_premise("The job drops the last comment.") is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "`NodeRebooted` stays true while node uptime is under 1800 seconds.",
+        "With `--timeout 2` the command ends in under 4 s.",
+        "The job `Tests` is slow. `NodeRebooted` stays true while uptime is under 1800 s.",
+    ],
+)
+def test_a_limit_that_states_no_job_is_not_a_job_time_limit(body: str) -> None:
+    assert job_time_premise(body) is None
 
 
 def test_a_mean_over_the_limit_is_a_failure_naming_the_evidence() -> None:
@@ -95,27 +106,27 @@ def test_a_mean_over_the_limit_returns_the_item(monkeypatch: pytest.MonkeyPatch)
     assert "328" in result.evidence[0]
 
 
-def test_job_time_decision_returns_ci_infra_after_one_listing_request_on_404(
-    github_api: GitHubApiFake,
+@pytest.mark.parametrize(("status", "failure"), [(404, None), (403, FailureClass.CI_INFRA)])
+def test_job_time_decision_reads_the_run_listing_once(
+    github_api: GitHubApiFake, status: int, failure: FailureClass | None
 ) -> None:
-    """A 404 on the workflow runs listing makes one request and returns `ci_infra` (#8522)."""
+    """One request, with no second read (#8522). A repository with no `ci.yml` answers 404 and
+    is no failure (#10496); a refused read stays `ci_infra`."""
     import httpx2
 
     path = f"/repos/{REPO}/actions/workflows/ci.yml/runs"
 
     def serve(request: httpx2.Request) -> httpx2.Response | None:
         if request.url.path == path:
-            return github_json({"message": "Not Found"}, status=404)
+            return github_json({"message": "Refused"}, status=status)
         return None
 
     github_api.serve(serve)
 
     result = job_time_decision(REPO, _body_target(_BODY))  # type: ignore[arg-type]
 
-    assert isinstance(result, StageFailure)
-    assert result.failure_class is FailureClass.CI_INFRA
-    listing_requests = [req for req in github_api.requested if path in req]
-    assert len(listing_requests) == 1
+    assert getattr(result, "failure_class", None) is failure
+    assert len([req for req in github_api.requested if path in req]) == 1
 
 
 def test_job_time_decision_relies_on_transport_retry_for_502_then_200(
@@ -178,3 +189,21 @@ def test_the_report_fails_when_fewer_runs_than_wanted_could_be_read() -> None:
     )
 
     assert (report.mean_seconds, report.complete, report.passes) == (100.0, False, False)
+
+
+def test_a_404_on_the_jobs_of_a_listed_run_stays_ci_infra(github_api: GitHubApiFake) -> None:
+    """Only the run listing says that the repository has no `ci.yml` (#10496)."""
+    import httpx2
+
+    def serve(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path == f"/repos/{REPO}/actions/workflows/ci.yml/runs":
+            return github_json({"total_count": 1, "workflow_runs": [{"id": 7}]})
+        if request.url.path == f"/repos/{REPO}/actions/runs/7/jobs":
+            return github_json({"message": "Not Found"}, status=404)
+        return None
+
+    github_api.serve(serve)
+
+    result = job_time_decision(REPO, _body_target(_BODY))  # type: ignore[arg-type]
+
+    assert getattr(result, "failure_class", None) is FailureClass.CI_INFRA

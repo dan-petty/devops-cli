@@ -2,6 +2,50 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.9](https://github.com/dan-petty/devops-cli/compare/v0.375.8...v0.375.9) (2026-12-18)
+
+
+### Bug Fixes
+
+* **k8s:** test the roadmap Service cases over 28 days ([#10522](https://github.com/dan-petty/devops-cli/issues/10522)) ([0cf76c5](https://github.com/dan-petty/devops-cli/commit/0cf76c50f7d7a3f93c917589b09c2e895cb4015b)), closes [#10519](https://github.com/dan-petty/devops-cli/issues/10519)
+* **roadmap:** stage an item with no ci.yml to check ([#10520](https://github.com/dan-petty/devops-cli/issues/10520)) ([87d246d](https://github.com/dan-petty/devops-cli/commit/87d246d521606d385cadd7d5c4ed8149fa90fb48)), closes [#10496](https://github.com/dan-petty/devops-cli/issues/10496)
+
+## [0.375.8](https://github.com/dan-petty/devops-cli/compare/v0.375.7...v0.375.8) (2026-12-18)
+
+
+### Bug Fixes
+
+* **k8s:** find the SM activity panel by its sentence-case title ([#10518](https://github.com/dan-petty/devops-cli/issues/10518)) ([49f469e](https://github.com/dan-petty/devops-cli/commit/49f469eabd2b9b52dd27847ee48cecce376ad758))
+* **repos:** skip template files for a leaf repository ([#10511](https://github.com/dan-petty/devops-cli/issues/10511)) ([f770392](https://github.com/dan-petty/devops-cli/commit/f7703925b7d6b136aeb346b4cc4b6677658bb9cc)), closes [#10498](https://github.com/dan-petty/devops-cli/issues/10498)
+
+## [0.375.7](https://github.com/dan-petty/devops-cli/compare/v0.375.6...v0.375.7) (2026-12-18)
+
+
+### Bug Fixes
+
+* **grafana:** let a latency panel hold failed requests ([#10508](https://github.com/dan-petty/devops-cli/issues/10508)) ([90079aa](https://github.com/dan-petty/devops-cli/commit/90079aaad1cddd9e011549f8666cd81a3f2f929c)), closes [#10500](https://github.com/dan-petty/devops-cli/issues/10500)
+
+## [0.375.6](https://github.com/dan-petty/devops-cli/compare/v0.375.5...v0.375.6) (2026-12-17)
+
+
+### Bug Fixes
+
+* **grafana:** take PCIe and Cloudflare Tunnel in titles ([#10506](https://github.com/dan-petty/devops-cli/issues/10506)) ([b2a16a7](https://github.com/dan-petty/devops-cli/commit/b2a16a7ae5e3811b457cf164cb9f785fa1b76ad3)), closes [#10501](https://github.com/dan-petty/devops-cli/issues/10501)
+
+## [0.375.5](https://github.com/dan-petty/devops-cli/compare/v0.375.4...v0.375.5) (2026-12-17)
+
+
+### Bug Fixes
+
+* **repos:** compare template files with one tree read ([#10504](https://github.com/dan-petty/devops-cli/issues/10504)) ([13b33b6](https://github.com/dan-petty/devops-cli/commit/13b33b656216ec4282bb71cce65a3de7ca63c7f4)), closes [#10497](https://github.com/dan-petty/devops-cli/issues/10497)
+
+## [0.375.4](https://github.com/dan-petty/devops-cli/compare/v0.375.3...v0.375.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **roadmap:** read a CI job-time limit only from a sentence about a job ([#10495](https://github.com/dan-petty/devops-cli/issues/10495)) ([aff8c5e](https://github.com/dan-petty/devops-cli/commit/aff8c5eadba3498c93a6b962c392a9a7e7502082)), closes [#10491](https://github.com/dan-petty/devops-cli/issues/10491)
+
 ## [0.375.3](https://github.com/dan-petty/devops-cli/compare/v0.375.2...v0.375.3) (2026-12-17)
 
 

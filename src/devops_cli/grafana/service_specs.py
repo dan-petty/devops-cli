@@ -134,7 +134,7 @@ class ServiceSpec(BaseModel):
     valid_events: str | None = Field(default=None, min_length=1)
     # Optional Sloth `prometheus/v1` YAML path supplying `slo_target` and `slo_window_days` (#5475).
     sloth_spec: Path | None = None
-    # The histogram buckets of the latency of the successful requests.
+    # The histogram buckets of the latency, of the successful requests unless `latency_holds_failed`.
     latency: str = (
         "traefik_service_request_duration_seconds_bucket"
         '{service=~"$namespace-$workload-[0-9]+@kubernetes", code!~"5.."}'
@@ -144,6 +144,8 @@ class ServiceSpec(BaseModel):
     # Show the mean of the histogram of `latency` in place of its quantiles, for a histogram whose
     # series leave out their empty buckets: a sum of such buckets gives a false quantile (#10457).
     latency_mean: bool = False
+    # `latency` holds failed requests too, so the panel does not say "successful" (#10500).
+    latency_holds_failed: bool = False
     # The unit of the buckets of `latency`. The panel shows seconds (#10397).
     latency_unit: LatencyUnit = "s"
     slo_target: Decimal = Field(default=Decimal("0.999"), gt=0, lt=1)

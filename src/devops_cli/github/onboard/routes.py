@@ -369,7 +369,9 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (8, "GET /repos/{repo}/labels"),
     (8, "GET /repos/{repo}/contents/.github/labels.yml?ref=<default branch>"),
     (9, "GET /repos/{template}"),
-    (9, "GET /repos/{repo}/contents/<each template file>?ref=<branch>"),
+    (9, "GET /repos/<each of github.leaf_repositories>"),
+    (9, "GET /repos/{repo}/git/trees/<branch head>?recursive=1"),
+    (9, "GET /repos/{repo}/contents/<each path that a cut tree does not name>?ref=<branch head>"),
     (
         9,
         "GET /repos/{repo}/commits?sha=<default head>&path=<each missing template file>&per_page=1",
@@ -382,6 +384,7 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (10, "GET /repos/{repo}/contents/github/repository.yaml?ref=<default branch>"),
     (10, "GET /repos/{repo}/rulesets/{ruleset}"),
     (10, "GET /repos/{repo}/code-quality/setup"),
+    (10, "GET /repos/<each of github.leaf_repositories>"),
     (
         10,
         "GET /repos/{repo}/contents/<each workflow that reports a baseline check>?ref=<default branch>",
@@ -391,6 +394,7 @@ READS: Final[tuple[tuple[int, str], ...]] = (
         "GET /repos/{repo}/commits?sha=<default branch>&path=<each missing one of them>&per_page=1",
     ),
     (11, "GET /repos/{template}"),
+    (11, "GET /repos/<each of github.leaf_repositories>"),
     (11, "GET /repos/{repo}/pulls/{pull}"),
     (12, "GET /app/hook/config (JWT of the Service App)"),
     (12, "GET /app (JWT of the Service App)"),

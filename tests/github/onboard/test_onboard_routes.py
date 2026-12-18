@@ -149,3 +149,16 @@ def test_the_dry_run_lists_the_reads_of_the_workflows_of_the_baseline_checks(
         f"GET /repos/{REPO}/commits?sha=<default branch>&path=<each missing one of them>&per_page=1"
         in targets
     )
+
+
+@pytest.mark.parametrize("row", [9, 10, 11])
+def test_the_dry_run_lists_the_read_of_each_leaf_repository(tmp_path: Path, row: int) -> None:
+    """Rows 9 to 11 read the present name of each repository of `github.leaf_repositories` to
+    match a renamed one (#10498)."""
+    options = OnboardOptions(
+        repo=RepoRef(REPO), confirm=False, workdir=tmp_path, only=frozenset({row})
+    )
+
+    reads, _ = planned_requests(options, "example-org/templates")
+
+    assert "GET /repos/<each of github.leaf_repositories>" in [request.target for request in reads]

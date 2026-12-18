@@ -17,7 +17,7 @@ from devops_cli.config.constants import (
     CONST_OPENSPEC_CONFIG_PATH,
     CONST_ROADMAP_WEBHOOK_EVENTS,
 )
-from devops_cli.config.settings import load_settings
+from devops_cli.config.settings import GitHubConfig, load_settings
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.github.onboard import model
 from devops_cli.github.onboard.drift import DriftState, drift_counts
@@ -1156,19 +1156,20 @@ def test_a_folder_at_a_template_path_is_held_whatever_the_path(
 def test_the_files_that_the_repository_lacks_are_read_at_the_default_head(
     onboard_github: OnboardHarness,
 ) -> None:
-    """The read of each file and the base of the tree use one commit: a file that main gains
-    between the two reads must not be written over."""
+    """The comparison of the files and the base of the tree use one commit: a file that main gains
+    between the two must not be written over."""
     state = onboard_github.state
     head = state.refs["main"]
 
     _run(onboard_github, confirm=True, only=frozenset({9}), release_type="simple")
 
-    refs = {
-        request.url.params.get("ref")
+    prefix = f"/repos/{REPO}/git/trees/"
+    compared = [
+        request.url.path.removeprefix(prefix)
         for request in onboard_github.api.sent
-        if request.method == "GET" and request.url.path.endswith("/contents/.github/CODEOWNERS")
-    }
-    assert refs == {head}
+        if request.method == "GET" and request.url.path.startswith(prefix)
+    ]
+    assert compared == [head]
 
 
 def test_a_bot_template_pull_request_requests_the_repository_owner(
@@ -2829,6 +2830,99 @@ def test_a_template_repository_that_cannot_be_read_gets_no_write(
     assert _pull_row_writes(onboard_github) == []
 
 
+def _set_leaf_repositories(config: Any, *leaves: str) -> None:
+    """`github.leaf_repositories` of the run, beside the GitHub settings of the harness."""
+    config(
+        github={
+            "template_repository": TEMPLATE,
+            "release_app_client_id": CLIENT_ID,
+            "leaf_repositories": list(leaves),
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("repo", "answered", "leaf"),
+    [
+        (REPO, REPO, REPO),
+        (REPO, REPO, REPO.upper()),
+        ("example-org/old-name", REPO, REPO),
+    ],
+    ids=["configured-name", "another-case", "old-name-of-the-run"],
+)
+def test_a_leaf_repository_gets_no_template_file(
+    onboard_github: OnboardHarness, config: Any, repo: str, answered: str, leaf: str
+) -> None:
+    """A repository of `github.leaf_repositories` takes no template file: rows 9 and 11 are
+    skipped with the reason and send nothing, also when it lacks each file (#10498)."""
+    _set_leaf_repositories(config, leaf)
+    onboard_github.state.repo = repo
+    onboard_github.state.payload["full_name"] = answered
+
+    report = _run(onboard_github, confirm=True, repo=repo, only=frozenset({9, 11}))
+
+    assert _states(report) == {9: RowState.SKIPPED, 11: RowState.SKIPPED}, render_report(report)
+    assert all("github.leaf_repositories" in str(row.reason) for row in report.rows)
+    assert onboard_github.writes() == []
+    assert onboard_github.calls("merge") == []
+
+
+def test_a_repository_that_is_no_leaf_keeps_its_template_pull_request(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The setting exempts only the repositories that it names (#10498)."""
+    _set_leaf_repositories(config, "example-org/leaf")
+
+    report = _run(onboard_github, only=frozenset({9}))
+
+    assert _row(report, 9).state is RowState.PENDING, render_report(report)
+
+
+def test_row_10_requires_no_template_check_of_a_leaf_repository(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """Row 9 writes no workflow to a leaf, so the ruleset gets no check that only a rendered
+    workflow reports, and a line names each one (#10498)."""
+    _set_leaf_repositories(config, REPO)
+    _serve_workflow_checks(onboard_github)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9, 10, 11}))
+
+    assert _required_checks(onboard_github) == ["K8s"], render_report(report)
+    reason = "the repository is in github.leaf_repositories"
+    assert _row(report, 10).warnings == (
+        f"ruleset main: leaves out Lint: {reason}",
+        f"ruleset main: leaves out {CHECK_NAME}: {reason}",
+    ), render_report(report)
+
+
+def test_row_10_names_a_template_check_that_another_source_requires_of_a_leaf(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The live ruleset of a leaf keeps a template check. A rendered workflow does report it, so
+    the line says that row 9 does not write that workflow (#10498)."""
+    _onboarded(onboard_github, config)
+    _set_leaf_repositories(config, REPO)
+    _serve_workflow_checks(onboard_github)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    reason = "the repository is in github.leaf_repositories"
+    assert _required_checks(onboard_github) == ["K8s", CHECK_NAME], render_report(report)
+    assert _row(report, 10).warnings == (
+        f"ruleset main: leaves out Lint: {reason}",
+        f"ruleset main: requires {CHECK_NAME}, whose rendered workflow row 9 does not write: "
+        f"{reason}; if no other workflow reports it, correct github/repository.yaml or the ruleset",
+    ), render_report(report)
+
+
+@pytest.mark.parametrize("entry", ["devtools", "example-org/a/b"])
+def test_a_leaf_repository_is_an_owner_and_a_name(entry: str) -> None:
+    """An entry that names no repository would exempt nothing, so the setting refuses it."""
+    with pytest.raises(ValueError, match=r"github\.leaf_repositories"):
+        GitHubConfig(leaf_repositories=[entry])
+
+
 def _fake_kustomize_overrides(harness: OnboardHarness) -> None:
     """Double `kubectl kustomize` at the process edge without starting a real kubectl (ADR 0056)."""
 
@@ -3276,3 +3370,66 @@ def test_person_steps_stay_with_a_person(onboard_github: OnboardHarness, config:
     assert any("gh auth refresh" in t for t in person_texts)
     assert any("Free plan" in t for t in person_texts)
     assert "webhook" in webhook_url_step().text.lower()
+
+
+def _reads_at(harness: OnboardHarness, ref: str) -> list[str]:
+    """Each path of REPO that a contents request read at the commit `ref`."""
+    prefix = f"/repos/{REPO}/contents/"
+    return [
+        request.url.path.removeprefix(prefix)
+        for request in harness.api.sent
+        if request.url.path.startswith(prefix) and request.url.params.get("ref") == ref
+    ]
+
+
+def test_row_9_compares_the_template_files_with_one_tree_read(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A read of each file waits for its turn on the request ledger, so a plan of each repository
+    of the project review passed its time limit (#10497)."""
+    _onboarded(onboard_github, config)
+    head = onboard_github.state.refs["main"]
+    tree = onboard_github.state.commits[head]
+    tree["AGENTS.md"] = "our own guide\n"
+    del tree["CLAUDE.md"]
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github)
+
+    row = _row(report, 9)
+    assert row.changes == ("add CLAUDE.md",), render_report(report)
+    assert any("AGENTS.md" in item for item in report.kept), render_report(report)
+    assert "AGENTS.md" not in _reads_at(onboard_github, head)
+    assert (
+        sum(
+            request.url.path == f"/repos/{REPO}/git/trees/{head}"
+            for request in onboard_github.api.sent
+        )
+        == 1
+    )
+
+
+def test_row_9_reads_the_path_that_a_cut_tree_does_not_name(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    _onboarded(onboard_github, config)
+    head = onboard_github.state.refs["main"]
+    onboard_github.state.tree_limit = 1
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github)
+
+    assert _row(report, 9).state is P, render_report(report)
+    assert "AGENTS.md" in _reads_at(onboard_github, head)
+
+
+def test_row_9_lists_each_file_for_a_default_branch_whose_commit_holds_none(
+    onboard_github: OnboardHarness,
+) -> None:
+    onboard_github.state.commits[onboard_github.state.refs["main"]] = {}
+
+    report = _run(onboard_github)
+
+    row = _row(report, 9)
+    assert row.state is RowState.PENDING, render_report(report)
+    assert "add AGENTS.md" in row.changes

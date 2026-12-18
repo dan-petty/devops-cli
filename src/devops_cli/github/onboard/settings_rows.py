@@ -47,7 +47,11 @@ from devops_cli.github.onboard.model import (
     held_differences,
 )
 from devops_cli.github.onboard.ruleset_merge import merge_live_ruleset
-from devops_cli.github.onboard.template_pr import drop_empty_check_rules, unreported_checks
+from devops_cli.github.onboard.template_pr import (
+    LEAF_REASON,
+    drop_empty_check_rules,
+    unreported_checks,
+)
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
@@ -905,10 +909,17 @@ def _unreported_lines(
 ) -> list[str]:
     """The warning line of each check of `unreported`: the desired ruleset leaves it out, or
     another source keeps it `required`, such as a `github/repository.yaml` that is the render. A
-    check that a check run of `successful` reported gets no line."""
+    check that a check run of `successful` reported gets no line. For a leaf repository a
+    rendered workflow does report the check, and row 9 does not write it (#10498)."""
     return [
-        f"requires {check}, which no rendered workflow reports: {reason}; if no other workflow "
-        "reports it, correct github/repository.yaml or the ruleset"
+        f"requires {check}, "
+        + (
+            "whose rendered workflow row 9 does not write"
+            if reason == LEAF_REASON
+            else "which no rendered workflow reports"
+        )
+        + f": {reason}; if no other workflow reports it, correct github/repository.yaml or the "
+        "ruleset"
         if check in required
         else f"leaves out {check}: {reason}"
         for check, reason in unreported.items()
@@ -1095,12 +1106,18 @@ def _available_rulesets(
 
 
 def ruleset_row(
-    session: GitHubSession, writer: RouteWriter, ctx: RowContext, baseline: Baseline
+    session: GitHubSession,
+    writer: RouteWriter,
+    ctx: RowContext,
+    baseline: Baseline,
+    *,
+    leaf: bool,
 ) -> Row:
     """Row 10: each ruleset of the baseline, with the required checks of D3 and of the
     `github/repository.yaml` that the repository holds on its default branch (#7423). The baseline
     adds no check of a workflow that a commit removed from that branch, and a warning line names
-    each such check, also one that another source still requires (#10416). The write body keeps each live rule,
+    each such check, also one that another source still requires (#10416). For a `leaf` repository,
+    the baseline adds no check of any rendered workflow (#10498). The write body keeps each live rule,
     each live required check and each live value that is stricter than the baseline value, and it
     names each kept setting in a warning line (#7326). A live required check that only a skipped
     check run gave, or that is the leg of a job that ended `success`, leaves the set, and the
@@ -1127,6 +1144,7 @@ def ruleset_row(
             ctx.default_branch,
             baseline.files,
             [str(entry.get("context")) for entry in _check_entries(ruleset)],
+            leaf=leaf,
         )
         wanted = _without_checks(ruleset, tuple(unreported)) or ruleset
         kept_live, dropped = _kept_live_ruleset(

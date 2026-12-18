@@ -315,3 +315,29 @@ def test_dashboard_query_helpers_reject_invalid_durations_derived_vars_and_missi
         match=r"sample\.json panel 'Panel' refId A: expr 'up' is not the query of its target",
     ):
         promtool_file_for_dashboard("sample", drifted, dash)
+
+
+@pytest.mark.live("promtool")
+def test_the_roadmap_service_cases_of_the_k8s_check_hold_the_generated_queries(
+    tmp_path: Path,
+) -> None:
+    """`devops k8s check` runs these cases against the dashboard of an environment tree. It refused
+    each one whose query the generator had changed, and no test said so (#10519)."""
+    name = "devops-roadmap-service"
+    cases = REPO_ROOT / "src" / "devops_cli" / "k8s" / "dashboard_queries" / f"{name}.yaml"
+    spec = ServiceSpec(
+        uid=name,
+        title="Roadmap Service: SLO and golden signals",
+        description="The SLO and the golden signals of the roadmap Service.",
+        namespace="devops",
+        workload="roadmap-service",
+    )
+
+    document = promtool_file_for_dashboard(
+        name, yaml.safe_load(cases.read_text("utf-8")), service_dashboard(spec)
+    )
+
+    unit_tests = tmp_path / f"{name}.yaml"
+    unit_tests.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+    result = promtool("test", "rules", unit_tests)
+    assert result.returncode == 0, result.stdout + result.stderr
