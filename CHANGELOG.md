@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.16](https://github.com/dan-petty/devops-cli/compare/v0.375.15...v0.375.16) (2026-12-18)
+
+
+### Bug Fixes
+
+* **infra:** node reboot omits a pod pinned by a node ([#10549](https://github.com/dan-petty/devops-cli/issues/10549)) ([139a468](https://github.com/dan-petty/devops-cli/commit/139a468fc17b98404f25acab806c5fce6dd74d45))
+* **k8s:** hide the model key from Argo agent commands ([#10547](https://github.com/dan-petty/devops-cli/issues/10547)) ([5b9f337](https://github.com/dan-petty/devops-cli/commit/5b9f33710b8208390040fa4da9c746b1e4c52341))
+* **monitoring:** SLO 2 of runner Jobs counts no Job that ends ([#10552](https://github.com/dan-petty/devops-cli/issues/10552)) ([4ad0047](https://github.com/dan-petty/devops-cli/commit/4ad0047932d9d69bae1d950cdbd93803d05da25e))
+* **roadmap:** skip a review week before the repository existed ([#10563](https://github.com/dan-petty/devops-cli/issues/10563)) ([53d8114](https://github.com/dan-petty/devops-cli/commit/53d8114549610b084c581d427afd18e0f5fc2d63)), closes [#10558](https://github.com/dan-petty/devops-cli/issues/10558)
+* saturation skips init container limits ([#10553](https://github.com/dan-petty/devops-cli/issues/10553)) ([ba67754](https://github.com/dan-petty/devops-cli/commit/ba677549afb64f82db2528a7e45702a60215b42d))
+
 ## [0.375.15](https://github.com/dan-petty/devops-cli/compare/v0.375.14...v0.375.15) (2026-12-18)
 
 
