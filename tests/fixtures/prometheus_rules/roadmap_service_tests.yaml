@@ -337,10 +337,22 @@ tests:
               summary: "No refine job of example/app started for 2h 49m 0s"
               description: "The roadmap Service has an available replica, but no refine job of example/app started for over 2 hours (docs/CLUSTER.md, Roadmap service)."
 
-  - name: A restart of the service container fires; a pod with no restart and another namespace do not
+  - name: A restart of the service container fires with its last termination reason; a pod with no restart and another namespace do not
     interval: 1m
     input_series:
       - series: 'kube_pod_container_status_restarts_total{namespace="devops", pod="roadmap-service-7d9f8b6c5-x2x4z", container="service"}'
+        values: '0x60 1x60'
+      - series: 'kube_pod_container_status_last_terminated_reason{namespace="devops", pod="roadmap-service-7d9f8b6c5-x2x4z", container="service", reason="OOMKilled"}'
+        values: '1x120'
+      - series: 'kube_pod_container_status_restarts_total{namespace="devops", pod="roadmap-service-7d9f8b6c5-e1e1e", container="service"}'
+        values: '0x60 1x60'
+      - series: 'kube_pod_container_status_last_terminated_reason{namespace="devops", pod="roadmap-service-7d9f8b6c5-e1e1e", container="service", reason="Error"}'
+        values: '1x120'
+      - series: 'kube_pod_container_status_restarts_total{namespace="devops", pod="roadmap-service-7d9f8b6c5-c3c3c", container="service"}'
+        values: '0x60 1x60'
+      - series: 'kube_pod_container_status_last_terminated_reason{namespace="devops", pod="roadmap-service-7d9f8b6c5-c3c3c", container="service", reason="Completed"}'
+        values: '1x120'
+      - series: 'kube_pod_container_status_restarts_total{namespace="devops", pod="roadmap-service-7d9f8b6c5-u5u5u", container="service"}'
         values: '0x60 1x60'
       - series: 'kube_pod_container_status_restarts_total{namespace="devops", pod="roadmap-service-7d9f8b6c5-q7w8e", container="service"}'
         values: '0x120'
@@ -358,9 +370,41 @@ tests:
               namespace: devops
               pod: roadmap-service-7d9f8b6c5-x2x4z
               container: service
+              reason: OOMKilled
             exp_annotations:
               summary: "The roadmap Service container in roadmap-service-7d9f8b6c5-x2x4z restarted"
               description: "The restart count of container service of pod devops/roadmap-service-7d9f8b6c5-x2x4z increased by 1 in the last hour (docs/CLUSTER.md, Roadmap service)."
+              reason: OOMKilled
+          - exp_labels:
+              severity: warning
+              namespace: devops
+              pod: roadmap-service-7d9f8b6c5-e1e1e
+              container: service
+              reason: Error
+            exp_annotations:
+              summary: "The roadmap Service container in roadmap-service-7d9f8b6c5-e1e1e restarted"
+              description: "The restart count of container service of pod devops/roadmap-service-7d9f8b6c5-e1e1e increased by 1 in the last hour (docs/CLUSTER.md, Roadmap service)."
+              reason: Error
+          - exp_labels:
+              severity: warning
+              namespace: devops
+              pod: roadmap-service-7d9f8b6c5-c3c3c
+              container: service
+              reason: Completed
+            exp_annotations:
+              summary: "The roadmap Service container in roadmap-service-7d9f8b6c5-c3c3c restarted"
+              description: "The restart count of container service of pod devops/roadmap-service-7d9f8b6c5-c3c3c increased by 1 in the last hour (docs/CLUSTER.md, Roadmap service)."
+              reason: Completed
+          - exp_labels:
+              severity: warning
+              namespace: devops
+              pod: roadmap-service-7d9f8b6c5-u5u5u
+              container: service
+              reason: Unknown
+            exp_annotations:
+              summary: "The roadmap Service container in roadmap-service-7d9f8b6c5-u5u5u restarted"
+              description: "The restart count of container service of pod devops/roadmap-service-7d9f8b6c5-u5u5u increased by 1 in the last hour (docs/CLUSTER.md, Roadmap service)."
+              reason: Unknown
 
   - name: The memory near the limit fires after 10 minutes; another namespace or container does not count
     interval: 1m

@@ -305,6 +305,8 @@ SERVED_SERIES = frozenset(
         "kube_deployment_status_replicas_available",
         "kube_deployment_status_replicas_unavailable",
         "kube_pod_container_status_restarts_total",
+        # The last termination reason of the restarted roadmap Service container (#10481).
+        "kube_pod_container_status_last_terminated_reason",
         "kube_pod_status_ready",
         # The memory limit and the working set of the roadmap Service's container (#4116).
         "kube_pod_container_resource_limits",
