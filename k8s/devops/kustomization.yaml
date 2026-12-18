@@ -43,6 +43,7 @@ resources:
 - configmap-roadmap-limits.yaml
 - configmap-branch-gate.yaml
 - configmap-infra-kubeconfig.yaml
+- configmap-gateway-proxy.yaml
 - cronjob.yaml
 - cronjob-runner.yaml
 - cronjob-valkey-roadmap-check.yaml

@@ -100,7 +100,7 @@ def node_is_ready(node: Any) -> bool:
     return _condition_true(getattr(node, "status", None), CONST_K8S_CONDITION_READY)
 
 
-def _is_restartable(container: Any) -> bool:
+def is_restartable(container: Any) -> bool:
     """Report whether an init container is a sidecar, which keeps running beside the app."""
     return getattr(container, "restart_policy", None) == CONST_K8S_RESTART_POLICY_ALWAYS
 
@@ -145,7 +145,7 @@ def _walk_init_containers(specs: list[Any], statuses: list[Any]) -> _InitProgres
     One that exited 0 is done, and so is a sidecar that has started: it counts toward
     READY instead.
     """
-    sidecars = {getattr(spec, "name", None) for spec in specs if _is_restartable(spec)}
+    sidecars = {getattr(spec, "name", None) for spec in specs if is_restartable(spec)}
     ready = restarts = sidecar_restarts = 0
     for index, status in enumerate(statuses):
         count = _restarts(status)
@@ -277,7 +277,7 @@ class ContainerInfo(BaseModel):
             reason=reason,
             last_termination_reason=_text(last, "reason"),
             last_exit_code=getattr(last, "exit_code", None),
-            restartable=_is_restartable(spec),
+            restartable=is_restartable(spec),
         )
 
 
@@ -346,7 +346,7 @@ class PodInfo(BaseModel):
             _items(getattr(spec, "containers", None)),
             _items(getattr(pod_status, "container_statuses", None)),
         )
-        total = len(containers) + sum(map(_is_restartable, init_specs))
+        total = len(containers) + sum(map(is_restartable, init_specs))
         created = getattr(metadata, "creation_timestamp", None)
         return cls(
             name=_text(metadata, "name"),

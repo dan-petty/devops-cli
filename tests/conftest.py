@@ -21,6 +21,11 @@ os.environ["TEXTUAL_ANIMATIONS"] = "none"
 # The fixture below sets the variable of every test, so the shell value never reaches one.
 os.environ.pop("DEVOPS_CLI_CONFIG", None)
 os.environ.pop("DEVOPS_CLI_CONFIG_OVERRIDE", None)
+# The shell of an agent pod of WorkflowTemplates `roadmap-implement` and `roadmap-stage` sets
+# DEVOPS_CLI_AI_GATEWAY_URL to the loopback sidecar `gateway-proxy`, and passes it to `pytest`.
+# The variable wins over the config file, so a test that reads the gateway URL from its config
+# file failed in that shell (#10353). The fixture below removes the variable of every test.
+os.environ.pop("DEVOPS_CLI_AI_GATEWAY_URL", None)
 
 import errno
 import functools
@@ -1339,6 +1344,7 @@ def isolate_devops_cli_config(
     )
     monkeypatch.setenv("DEVOPS_CLI_CONFIG", str(test_config))
     monkeypatch.delenv("DEVOPS_CLI_CONFIG_OVERRIDE", raising=False)
+    monkeypatch.delenv("DEVOPS_CLI_AI_GATEWAY_URL", raising=False)
     monkeypatch.setenv("DEVOPS_CLI_TELEMETRY_ENDPOINT", f"http://{side_channel}")
     monkeypatch.setenv("DEVOPS_CLI_AI_ALLOW_PRIVATE_NETWORK", "true")
     monkeypatch.delenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER", raising=False)

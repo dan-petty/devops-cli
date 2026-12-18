@@ -94,6 +94,15 @@ spec:
     - name: tmp
       emptyDir:
         sizeLimit: 2Gi
+    # The configuration template of the sidecar `gateway-proxy` (#10353).
+    - name: gateway-proxy
+      configMap:
+        name: gateway-proxy
+    # The rendered configuration of the sidecar, which holds the model key. No other container
+    # mounts it.
+    - name: proxy-tmp
+      emptyDir:
+        sizeLimit: 64Mi
     - name: home
       emptyDir:
         sizeLimit: 8Gi
@@ -238,6 +247,66 @@ spec:
           duration: 30s
           factor: "2"
         expression: "asInt(lastRetry.exitCode) == 75"
+      # The sidecar `gateway-proxy` holds `DEVOPS_CLI_AI_API_KEY` and sets it on each request to
+      # the gateway, so no process of `agent` holds the key (#10353). The Argo executor is process
+      # 1 of the container and keeps the variables of `agent` readable in /proc/1/environ
+      # (docs/CLUSTER.md). It is a native sidecar: an init container with `restartPolicy: Always`
+      # runs beside the container of the template.
+      initContainers:
+        - name: gateway-proxy
+          image: docker.io/library/nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+          imagePullPolicy: IfNotPresent
+          restartPolicy: Always
+          # No `command`: the entrypoint of the image renders the configuration with `envsubst`.
+          args:
+            - nginx
+            - -c
+            - /tmp/nginx.conf
+            - -e
+            - /dev/stderr
+            - -g
+            - "daemon off;"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: NGINX_ENVSUBST_OUTPUT_DIR
+              value: /tmp
+            # Substitute only the model key into the configuration.
+            - name: NGINX_ENVSUBST_FILTER
+              value: ^DEVOPS_CLI_AI_API_KEY$
+            - name: DEVOPS_CLI_AI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: devops-jobs-llm-key
+                  key: api-key
+          volumeMounts:
+            - name: gateway-proxy
+              mountPath: /etc/nginx/templates
+              readOnly: true
+            - name: proxy-tmp
+              mountPath: /tmp
+          # The proxy listens on loopback only, so a tcpSocket probe against the pod address
+          # cannot pass.
+          startupProbe:
+            exec:
+              command:
+                - nc
+                - -z
+                - 127.0.0.1
+                - "4100"
+            periodSeconds: 2
+            failureThreshold: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 64Mi
       container:
         image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
         imagePullPolicy: IfNotPresent
@@ -269,11 +338,10 @@ spec:
             value: /home/devops/.data
           - name: DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER
             value: "true"
-          - name: DEVOPS_CLI_AI_API_KEY
-            valueFrom:
-              secretKeyRef:
-                name: devops-jobs-llm-key
-                key: api-key
+          # The gateway through the sidecar `gateway-proxy` of this pod, which adds the model
+          # key (#10353). This container holds no model key.
+          - name: DEVOPS_CLI_AI_GATEWAY_URL
+            value: http://127.0.0.1:4100/v1
           # The CPU limit of this container, because `pytest-xdist` counts the CPUs of the node.
           - name: PYTEST_XDIST_AUTO_NUM_WORKERS
             value: "4"

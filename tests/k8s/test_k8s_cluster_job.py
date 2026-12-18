@@ -507,7 +507,17 @@ def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
             if "valueFrom" in e and "secretKeyRef" in e["valueFrom"]
         }
 
-    assert _secrets("agent") == {("devops-jobs-llm-key", "api-key")}
+    sidecar = next(c for c in templates["agent"]["initContainers"] if c["name"] == "gateway-proxy")
+    assert sidecar["restartPolicy"] == "Always"
+    assert {
+        (e["valueFrom"]["secretKeyRef"]["name"], e["valueFrom"]["secretKeyRef"]["key"])
+        for e in sidecar.get("env", [])
+        if "valueFrom" in e and "secretKeyRef" in e["valueFrom"]
+    } == {("devops-jobs-llm-key", "api-key")}
+    # The agent container holds no model key: it calls the sidecar `gateway-proxy` (#10353).
+    assert _secrets("agent") == set()
+    agent_env = {e["name"]: e for e in templates["agent"]["container"].get("env", [])}
+    assert agent_env["DEVOPS_CLI_AI_GATEWAY_URL"]["value"] == "http://127.0.0.1:4100/v1"
     assert ("devops-jobs-llm-key", "api-key") not in _secrets("prepare")
     assert ("devops-jobs-llm-key", "api-key") not in _secrets("publish")
     agent_mounts = {m["mountPath"] for m in templates["agent"]["container"]["volumeMounts"]}

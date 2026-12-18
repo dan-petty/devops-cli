@@ -223,6 +223,109 @@ def _set_agent(template_doc: dict[str, Any]) -> dict[str, Any]:
     return next(c for c in containers if c["name"] == "agent")
 
 
+def _agent_container(doc: dict[str, Any]) -> dict[str, Any]:
+    """The `agent` container of a WorkflowTemplate: the container of the template `agent`, or the
+    container `agent` of a `containerSet`."""
+    for template in doc["spec"]["templates"]:
+        if template.get("name") == "agent" and isinstance(template.get("container"), dict):
+            return template["container"]
+        for container in template.get("containerSet", {}).get("containers", []):
+            if container.get("name") == "agent":
+                return container
+    raise AssertionError("the WorkflowTemplate has no agent container")
+
+
+def _gateway_proxy_sidecar(doc: dict[str, Any]) -> dict[str, Any]:
+    """The init container `gateway-proxy` of a WorkflowTemplate."""
+    return next(
+        container
+        for template in doc["spec"]["templates"]
+        for container in template.get("initContainers", [])
+        if container.get("name") == "gateway-proxy"
+    )
+
+
+_MODEL_KEY_ENV = {
+    "name": "DEVOPS_CLI_AI_API_KEY",
+    "valueFrom": {"secretKeyRef": {"name": "devops-jobs-llm-key", "key": "api-key"}},
+}
+
+
+def test_the_model_key_of_the_two_agent_pods_sits_in_the_gateway_proxy_sidecar() -> None:
+    """The `agent` container of WorkflowTemplates `roadmap-implement` and `roadmap-stage` holds no
+    model key (#10353): the sidecar `gateway-proxy`, an init container with the restart policy
+    `Always`, holds it and the agent calls the gateway through it."""
+    for rel in ("workflowtemplate-roadmap-implement.yaml", "workflowtemplate-stage.yaml"):
+        doc = yaml.safe_load((DEVOPS_K8S / rel).read_text(encoding="utf-8"))
+        sidecar = _gateway_proxy_sidecar(doc)
+        assert sidecar["restartPolicy"] == "Always", rel
+        refs = [
+            e["valueFrom"]["secretKeyRef"]
+            for e in sidecar.get("env", [])
+            if e.get("name") == "DEVOPS_CLI_AI_API_KEY"
+        ]
+        assert refs == [{"name": "devops-jobs-llm-key", "key": "api-key"}], rel
+        agent = _agent_container(doc)
+        env = {e["name"]: e for e in agent.get("env", [])}
+        assert "DEVOPS_CLI_AI_API_KEY" not in env, rel
+        assert env["DEVOPS_CLI_AI_GATEWAY_URL"].get("value") == "http://127.0.0.1:4100/v1", rel
+
+
+def test_admission_policy_permits_the_model_key_only_on_the_gateway_proxy_sidecar() -> None:
+    """ValidatingAdmissionPolicy `roadmap-service-jobs` admits the model key in WorkflowTemplates
+    `roadmap-implement` and `roadmap-stage` only on the `gateway-proxy` init container, from
+    Secret `devops-jobs-llm-key` (key `api-key`), and refuses it on their `agent` container
+    (#10353). The other roadmap-* templates keep the key on their own container."""
+    import copy
+
+    import celpy
+    from celpy.adapter import json_to_cel
+
+    docs = yaml.safe_load_all(
+        (DEVOPS_K8S / "roadmap-service" / "admissionpolicy.yaml").read_text(encoding="utf-8")
+    )
+    policy = next(
+        d for d in docs if d and d.get("metadata", {}).get("name") == "roadmap-service-jobs"
+    )
+    rule = next(
+        v["expression"]
+        for v in policy["spec"]["validations"]
+        if "gateway-proxy" in v["expression"]
+        and 'object.kind != "WorkflowTemplate"' in v["expression"]
+    )
+    env = celpy.Environment()
+    program = env.program(env.compile(rule))
+
+    def _admits(doc: dict[str, Any]) -> bool:
+        return bool(program.evaluate({"object": json_to_cel(doc)}))
+
+    implement = yaml.safe_load(
+        (DEVOPS_K8S / "workflowtemplate-roadmap-implement.yaml").read_text(encoding="utf-8")
+    )
+    stage = yaml.safe_load((DEVOPS_K8S / "workflowtemplate-stage.yaml").read_text(encoding="utf-8"))
+    alternatives = yaml.safe_load(
+        (DEVOPS_K8S / "workflowtemplate-roadmap-alternatives.yaml").read_text(encoding="utf-8")
+    )
+    assert [_admits(doc) for doc in (implement, stage, alternatives)] == [True, True, True]
+
+    on_agent = copy.deepcopy(stage)
+    _set_agent(on_agent)["env"].append(copy.deepcopy(_MODEL_KEY_ENV))
+    assert _admits(on_agent) is False
+
+    in_container_set = copy.deepcopy(stage)
+    in_container_set["spec"]["templates"][0]["containerSet"]["containers"].append(
+        {"name": "gateway-proxy", "env": [copy.deepcopy(_MODEL_KEY_ENV)]}
+    )
+    assert _admits(in_container_set) is False
+
+    other_secret = copy.deepcopy(stage)
+    sidecar = _gateway_proxy_sidecar(other_secret)
+    next(e for e in sidecar["env"] if e["name"] == "DEVOPS_CLI_AI_API_KEY")["valueFrom"][
+        "secretKeyRef"
+    ] = {"name": "devops-cli", "key": "api-key"}
+    assert _admits(other_secret) is False
+
+
 _APP_KEY_ENV = {
     "name": "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY",
     "valueFrom": {

@@ -7,8 +7,9 @@
 # containers of the runner image, one after the other (#6814, ADR 0061): the init container
 # `prepare`, then the containers `agent` and `main` of one `containerSet`, where `main` runs the
 # phase `publish`. Only `prepare` and `main` read the private key of the App and the password of
-# the cache, and only `agent` reads the key of the gateway, so the agent, which has a shell
-# (#6705), holds no GitHub credential. `prepare` and `main` mount the state volume, `main` mounts
+# the cache, and only the sidecar `gateway-proxy` reads the key of the gateway, so the agent,
+# which has a shell (#6705), holds no GitHub credential and no model key (#10353). `prepare` and
+# `main` mount the state volume, `main` mounts
 # it read only, and `agent` mounts an empty read-only volume in its place. The unit refuses to act as the App unless its token names its one
 # repository: `--repo` and the repository of the token come from the one parameter `repo`. The
 # pod has no MCP token: the stage job has no MCP client.
@@ -142,6 +143,66 @@ spec:
       # and the long `agent` is a container. Argo reads only the exit code of the container named
       # `main`, so `publish` has that name.
       initContainers:
+        # The sidecar `gateway-proxy` holds `DEVOPS_CLI_AI_API_KEY` and adds it to each request
+        # to the gateway, so no process of `agent` holds the key (#10353). The Argo executor is
+        # process 1 of the container and keeps the variables of `agent` readable in
+        # /proc/1/environ (docs/CLUSTER.md). It is a native sidecar: an init container with
+        # `restartPolicy: Always` runs beside the containers of the `containerSet`. It is the
+        # first init container, so it runs before `prepare`.
+        - name: gateway-proxy
+          image: docker.io/library/nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+          imagePullPolicy: IfNotPresent
+          restartPolicy: Always
+          # No `command`: the entrypoint of the image renders the configuration with `envsubst`.
+          args:
+            - nginx
+            - -c
+            - /tmp/nginx.conf
+            - -e
+            - /dev/stderr
+            - -g
+            - "daemon off;"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: NGINX_ENVSUBST_OUTPUT_DIR
+              value: /tmp
+            # Substitute only the model key into the configuration.
+            - name: NGINX_ENVSUBST_FILTER
+              value: ^DEVOPS_CLI_AI_API_KEY$
+            - name: DEVOPS_CLI_AI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: devops-jobs-llm-key
+                  key: api-key
+          volumeMounts:
+            - name: gateway-proxy
+              mountPath: /etc/nginx/templates
+              readOnly: true
+            - name: proxy-tmp
+              mountPath: /tmp
+          # The proxy listens on loopback only, so a tcpSocket probe against the pod address
+          # cannot pass.
+          startupProbe:
+            exec:
+              command:
+                - nc
+                - -z
+                - 127.0.0.1
+                - "4100"
+            periodSeconds: 2
+            failureThreshold: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 64Mi
         - name: prepare
           # The runner image, as the implement, fix-checks and planner run Jobs (#6417). The
           # unit runs no bootstrap of its checkout: it starts git, gh and openspec of the image.
@@ -174,7 +235,8 @@ spec:
             - name: DEVOPS_CLI_DATA_DIR
               value: /home/devops/.data
             # `CONST_ROADMAP_STAGE_JOB_SECRET_KEYS`: the App key is in `prepare` and `main`
-            # only, and the gateway key in `agent` only, each in the variable of its name.
+            # only, and the gateway key in the sidecar `gateway-proxy` only (#10353), each in
+            # the variable of its name.
             - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
               valueFrom:
                 secretKeyRef:
@@ -273,11 +335,10 @@ spec:
                 value: /config/overrides.yaml
               - name: DEVOPS_CLI_DATA_DIR
                 value: /home/devops/.data
-              - name: DEVOPS_CLI_AI_API_KEY
-                valueFrom:
-                  secretKeyRef:
-                    name: devops-jobs-llm-key
-                    key: api-key
+              # The gateway through the sidecar `gateway-proxy` of this pod, which adds the model
+              # key (#10353). This container holds no model key.
+              - name: DEVOPS_CLI_AI_GATEWAY_URL
+                value: http://127.0.0.1:4100/v1
               - name: OTEL_SERVICE_NAME
                 value: roadmap-stage
               - name: OTEL_RESOURCE_ATTRIBUTES
@@ -430,6 +491,15 @@ spec:
       volumes:
         # The run folder holds the clone that `prepare` makes, the work of `agent` and the
         # patch that `publish` reads (#6813). `state` holds the facts of `prepare`.
+        # The configuration template of the sidecar `gateway-proxy` (#10353).
+        - name: gateway-proxy
+          configMap:
+            name: gateway-proxy
+        # The rendered configuration of the sidecar, which holds the model key. No other container
+        # mounts it.
+        - name: proxy-tmp
+          emptyDir:
+            sizeLimit: 64Mi
         - name: run
           emptyDir:
             sizeLimit: 4Gi

@@ -52,6 +52,7 @@ from devops_cli.k8s.cluster_job import (
 )
 from devops_cli.k8s.service import KubernetesService, PodLogStream, read_pod_log_text
 from devops_cli.lang import MESSAGES
+from devops_cli.models.k8s import is_restartable
 
 _BATCH = ("batch", "v1")
 _APPS = ("apps", "v1")
@@ -195,7 +196,7 @@ def _pod_snapshot(pod_obj: Any) -> JobPodSnapshot:
     phase = str(getattr(status, "phase", None) or "")
     reason = str(getattr(status, "reason", None) or "")
     message = str(getattr(status, "message", None) or "")
-    ended = _ended_by(status)
+    ended = _ended_by(pod_obj)
     if ended is None:
         return JobPodSnapshot(phase=phase, end=PodEnd(reason=reason, message=message))
     _, code, ended_reason = ended
@@ -364,29 +365,51 @@ def _terminated(container: Any) -> tuple[int, str] | None:
     return None
 
 
-def _ended_by(status: Any) -> tuple[str, int, str] | None:
+def _sidecar_names(pod: Any) -> frozenset[str]:
+    """The names of the sidecars of the pod: the init containers of `spec.init_containers` whose
+    `restartPolicy` is `Always`. They keep running beside the containers of the unit, so the log
+    and the end of the unit are never theirs."""
+    spec = getattr(pod, "spec", None)
+    return frozenset(
+        str(getattr(container, "name", "") or "")
+        for container in (getattr(spec, "init_containers", None) or [])
+        if is_restartable(container)
+    )
+
+
+def _unit_statuses(pod: Any) -> list[Any]:
+    """The container statuses of the containers of the unit of `pod`, in the order that they ran:
+    the init containers, then the app containers, without the Argo containers and the sidecars."""
+    left_out = _ARGO_CONTAINERS | _sidecar_names(pod)
+    return [
+        container
+        for container in _statuses(getattr(pod, "status", None))
+        if str(getattr(container, "name", "") or "") not in left_out
+    ]
+
+
+def _ended_by(pod: Any) -> tuple[str, int, str] | None:
     """The name, the exit status and the reason of the container that ended the pod: the first
-    that failed, in the order that the containers ran, else the last one that ended. None when no
-    container ended."""
+    that failed, in the order that the containers of the unit ran, else the last one that ended.
+    The Argo containers and the sidecars of the pod are not containers of the unit. None when no
+    container of the unit ended."""
     ends = [
         (str(getattr(container, "name", "") or ""), *end)
-        for container in _statuses(status)
-        if getattr(container, "name", None) not in _ARGO_CONTAINERS
-        and (end := _terminated(container)) is not None
+        for container in _unit_statuses(pod)
+        if (end := _terminated(container)) is not None
     ]
     return next((end for end in ends if end[1] != 0), ends[-1] if ends else None)
 
 
-def _running_or_ended(status: Any) -> str | None:
-    """The name of the container that runs, else of the container that ended the pod, else None
-    for a pod that has started no container."""
-    for container in _statuses(status):
-        if getattr(container, "name", None) in _ARGO_CONTAINERS:
-            continue
+def _running_or_ended(pod: Any) -> str | None:
+    """The name of the container of the unit that runs, else of the container of the unit that
+    ended the pod, else None for a pod that has started no container of the unit. The Argo
+    containers and the sidecars of the pod are left out."""
+    for container in _unit_statuses(pod):
         state = getattr(container, "state", None)
         if getattr(state, "running", None) is not None:
             return str(getattr(container, "name", "") or "")
-    ended = _ended_by(status)
+    ended = _ended_by(pod)
     return ended[0] if ended is not None else None
 
 
@@ -737,9 +760,11 @@ class ClusterJobs:
 
         A pod with one container, as of the one-container runner template, runs every phase in
         it, so the read takes that container whatever `container` names. In a pod on the phases
-        (#3700), the read takes `container`, else the container that runs, else the container
-        that ended the pod (`_ended_by`). With `workflow`, `name` is a Workflow and the pods are
-        those that Argo labels with it (#6594).
+        (#3700), the read takes `container`, else the container of the unit that runs, else the
+        container of the unit that ended the pod (`_ended_by`). The Argo containers and the
+        sidecars of the pod, the init containers with `restartPolicy: Always`, are not containers
+        of the unit, so the read leaves them out. With `workflow`, `name` is a Workflow and the
+        pods are those that Argo labels with it (#6594).
         """
         core = self._core()
         try:
@@ -759,7 +784,7 @@ class ClusterJobs:
                     tail_lines=lines,
                     _request_timeout=_REQUEST_TIMEOUT,
                 )
-            read = container or _running_or_ended(getattr(job_pod, "status", None))
+            read = container or _running_or_ended(job_pod)
             if read is None:
                 return ""
             return read_pod_log_text(

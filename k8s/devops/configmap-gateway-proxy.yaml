@@ -1,0 +1,42 @@
+# The configuration of the sidecar `gateway-proxy` of the agent pods of WorkflowTemplates
+# `roadmap-implement` and `roadmap-stage` (#10353). The sidecar holds `DEVOPS_CLI_AI_API_KEY` and
+# sets it on each request to the LLM gateway, so no process of the `agent` container holds the key.
+# The image renders this template with `envsubst` into `/tmp/nginx.conf` before nginx starts.
+# `proxy_buffering off` sends each event of a streamed reply at once, so the first-token timeout
+# of the client keeps its meaning. `access_log off` keeps the request lines out of the log of the
+# pod, which the Service reads as the log of the unit.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-proxy
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+data:
+  nginx.conf.template: |
+    pid /tmp/nginx.pid;
+    error_log stderr warn;
+    events {}
+    http {
+      access_log off;
+      client_body_temp_path /tmp/client_temp;
+      proxy_temp_path /tmp/proxy_temp;
+      fastcgi_temp_path /tmp/fastcgi_temp;
+      uwsgi_temp_path /tmp/uwsgi_temp;
+      scgi_temp_path /tmp/scgi_temp;
+      client_max_body_size 0;
+      server {
+        listen 127.0.0.1:4100;
+        # A request that names an origin, not a path, is refused.
+        if ($request !~ "^[A-Z]+ /") { return 400; }
+        location / {
+          proxy_pass http://llm-gateway.llm.svc.cluster.local:4000;
+          proxy_http_version 1.1;
+          proxy_set_header Connection "";
+          proxy_set_header Authorization "Bearer ${DEVOPS_CLI_AI_API_KEY}";
+          proxy_buffering off;
+          proxy_read_timeout 2400s;
+          proxy_send_timeout 2400s;
+        }
+      }
+    }
