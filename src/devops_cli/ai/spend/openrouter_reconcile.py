@@ -11,7 +11,10 @@ from typing import Any, Final
 import httpx2
 
 from devops_cli.ai.spend.pricing import PricingRegistry
-from devops_cli.config.constants import CONST_PRICING_SOURCE_UNKNOWN
+from devops_cli.config.constants import (
+    CONST_AI_GATEWAY_URL_SETTINGS,
+    CONST_PRICING_SOURCE_UNKNOWN,
+)
 from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
@@ -49,6 +52,7 @@ class OpenRouterModelReconcile:
     within_band: bool
     gateway_usd: float = 0.0
     gateway_within_band: bool = True
+    gateway_check_skipped: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +113,29 @@ def _gateway_within_band(
     if upper_bound and usage_usd > 0.0:
         return difference_usd >= -allowed_diff
     return abs(difference_usd) <= allowed_diff
+
+
+def decision_model_names(decision_model: str) -> frozenset[str]:
+    """The lower-case model names of the configured decision model, which skips the gateway band
+    check while the gateway records no spend for it (#10409). A gateway prefix such as `litellm:`
+    gives both the full name and its target, because the gateway sees the target as the model name.
+    An empty setting names no model."""
+    name = decision_model.strip().lower()
+    if not name:
+        return frozenset()
+    prefix, sep, target = name.partition(":")
+    if sep and prefix in CONST_AI_GATEWAY_URL_SETTINGS and target:
+        return frozenset({name, target})
+    return frozenset({name})
+
+
+def _gateway_check_applies(
+    model_name: str, *, gateway_usd: float, decision_models: frozenset[str]
+) -> bool:
+    """Whether the gateway band check applies to a model. The configured decision model skips the
+    check while the gateway records no spend for it: the pass-through route of the gateway records
+    no spend (#10409). Each other model, and a recorded decision model, keeps the check."""
+    return not (gateway_usd == 0.0 and model_name.strip().lower() in decision_models)
 
 
 def _extract_model_spend(payload: dict[str, Any]) -> dict[str, float]:
@@ -198,11 +225,14 @@ def summarize_openrouter_models(
     pricing_registry: PricingRegistry | None = None,
     gateway_spend: Mapping[str, float] | None = None,
     tolerance_percent: float = DEFAULT_OPENROUTER_TOLERANCE_PERCENT,
+    decision_model: str = "",
 ) -> tuple[OpenRouterModelReconcile, ...]:
     """Aggregate activity rows by model and check billed vs configured cost within band. Check
     the gateway spend of each model against its billed usage too; a model that only the gateway
-    knows has no row and no billed usage (#9405)."""
+    knows has no row and no billed usage (#9405). The model of `decision_model` skips the gateway
+    check while the gateway records no spend for it (#10409)."""
     gateway_by_model = gateway_spend or {}
+    decision_models = decision_model_names(decision_model)
     grouped: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for row in rows:
         model_name = str(row.get("model") or "").strip() or UNKNOWN_MODEL_NAME
@@ -230,11 +260,18 @@ def summarize_openrouter_models(
 
         pricing = registry.get_pricing(model_name)
         model_gateway_usd = gateway_by_model.get(model_name, 0.0)
-        gateway_within_band = _gateway_within_band(
-            usage_usd,
-            model_gateway_usd,
-            upper_bound=pricing.upper_bound,
-            tolerance_percent=tolerance_percent,
+        gateway_check_skipped = not _gateway_check_applies(
+            model_name, gateway_usd=model_gateway_usd, decision_models=decision_models
+        )
+        gateway_within_band = (
+            True
+            if gateway_check_skipped
+            else _gateway_within_band(
+                usage_usd,
+                model_gateway_usd,
+                upper_bound=pricing.upper_bound,
+                tolerance_percent=tolerance_percent,
+            )
         )
         if pricing.source == CONST_PRICING_SOURCE_UNKNOWN:
             summaries.append(
@@ -251,6 +288,7 @@ def summarize_openrouter_models(
                     within_band=True,
                     gateway_usd=model_gateway_usd,
                     gateway_within_band=gateway_within_band,
+                    gateway_check_skipped=gateway_check_skipped,
                 )
             )
             continue
@@ -276,6 +314,7 @@ def summarize_openrouter_models(
                 ),
                 gateway_usd=model_gateway_usd,
                 gateway_within_band=gateway_within_band,
+                gateway_check_skipped=gateway_check_skipped,
             )
         )
     return tuple(summaries)
@@ -291,11 +330,13 @@ def reconcile_openrouter_spend(
     tolerance_percent: float = DEFAULT_OPENROUTER_TOLERANCE_PERCENT,
     timeout: float = DEFAULT_HTTP_TIMEOUT_SECONDS,
     pricing_registry: PricingRegistry | None = None,
+    decision_model: str = "",
 ) -> OpenRouterReconcileResult:
     """Compare gateway Prometheus spend against OpenRouter activity spend and model rates. The
     gateway check runs for each model, because the upper-bound price of a model puts the gateway
     spend above the billed cost on purpose, and that excess must not hide a model that the
-    gateway does not record (#9405)."""
+    gateway does not record (#9405). The model of `decision_model` skips the check while the
+    gateway records no spend for it (#10409)."""
     gateway_by_model = gateway_openrouter_spend(
         day,
         prometheus_url=prometheus_url,
@@ -314,6 +355,7 @@ def reconcile_openrouter_spend(
         pricing_registry=pricing_registry,
         gateway_spend=gateway_by_model,
         tolerance_percent=tolerance_percent,
+        decision_model=decision_model,
     )
     gateway_usd = sum(gateway_by_model.values())
     diff = percentage_difference(gateway_usd, activity_usd)

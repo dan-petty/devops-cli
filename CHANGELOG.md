@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.15](https://github.com/dan-petty/devops-cli/compare/v0.375.14...v0.375.15) (2026-12-18)
+
+
+### Bug Fixes
+
+* the gateway records no spend for Jev calls ([#10545](https://github.com/dan-petty/devops-cli/issues/10545)) ([b9d9bb1](https://github.com/dan-petty/devops-cli/commit/b9d9bb1e75a0661eb9e7f76ac5b20e2a92cd6f9a))
+
 ## [0.375.14](https://github.com/dan-petty/devops-cli/compare/v0.375.13...v0.375.14) (2026-12-18)
 
 

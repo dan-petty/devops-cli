@@ -24,6 +24,7 @@ from devops_cli.ai.spend.models import (
 from devops_cli.ai.spend.openrouter_reconcile import (
     OPENROUTER_ACTIVITY_URL,
     OPENROUTER_PROMQL_QUERY,
+    OpenRouterModelReconcile,
     evaluation_timestamp,
 )
 from devops_cli.config.constants import CONST_AI_BACKEND_HOST_UNKNOWN
@@ -1078,6 +1079,18 @@ def _resolve_reconcile_day(day_text: str | None) -> date:
         raise typer.BadParameter("Use YYYY-MM-DD format for --day.", param_hint="--day") from exc
 
 
+def _gateway_note(entry: OpenRouterModelReconcile) -> str:
+    """The text marker of the gateway check of a model row: a skipped check names the missing
+    gateway record, and a failed check names the shortfall (#10409)."""
+    match (entry.gateway_check_skipped, entry.gateway_within_band):
+        case (True, _):
+            return " [NO GATEWAY RECORD]"
+        case (False, False):
+            return " [GATEWAY OUT OF BAND]"
+        case _:
+            return ""
+
+
 def _resolve_reconcile_targets(prom_url: str, *, dry_run: bool) -> str:
     if not prom_url:
         if dry_run:
@@ -1105,7 +1118,7 @@ def cost_reconcile_openrouter(
         typer.Option(
             "--tolerance",
             min=0.0,
-            help="Allowed percentage difference of the gateway spend of each model before exiting 1.",
+            help="Allowed percentage difference of the gateway spend of each model before exiting 1. The model of ai.decision_model skips the check when the gateway records no spend for it.",
         ),
     ] = DEFAULT_OPENROUTER_TOLERANCE_PERCENT,
     output_format: Annotated[
@@ -1155,6 +1168,7 @@ def cost_reconcile_openrouter(
             api_key=api_key,
             prometheus_level=configured_level(settings.ai),
             tolerance_percent=tolerance,
+            decision_model=settings.ai.decision_model,
         )
     except ServiceRequestError as exc:
         print_error(str(exc), prefix=False)
@@ -1193,6 +1207,7 @@ def cost_reconcile_openrouter(
                             "within_band": entry.within_band,
                             "gateway_usd": entry.gateway_usd,
                             "gateway_within_band": entry.gateway_within_band,
+                            "gateway_check_skipped": entry.gateway_check_skipped,
                         }
                         for entry in result.models
                     ],
@@ -1208,7 +1223,7 @@ def cost_reconcile_openrouter(
                 f"prompt={entry.prompt_tokens}, cached={entry.cached_tokens}, "
                 f"completion={entry.completion_tokens}"
             )
-            gateway_note = "" if entry.gateway_within_band else " [GATEWAY OUT OF BAND]"
+            gateway_note = _gateway_note(entry)
             gateway_part = f"gateway=${entry.gateway_usd:.4f} USD{gateway_note}"
             if entry.unpriced or entry.configured_usd is None or entry.difference_usd is None:
                 line = (
