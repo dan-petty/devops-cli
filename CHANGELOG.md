@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.12](https://github.com/dan-petty/devops-cli/compare/v0.375.11...v0.375.12) (2026-12-18)
+
+
+### Bug Fixes
+
+* **k8s:** size the review and infra-plan runner Jobs ([#10537](https://github.com/dan-petty/devops-cli/issues/10537)) ([a4db72a](https://github.com/dan-petty/devops-cli/commit/a4db72adf3b38e66b932d13df21088737f066dbf)), closes [#10535](https://github.com/dan-petty/devops-cli/issues/10535)
+
 ## [0.375.11](https://github.com/dan-petty/devops-cli/compare/v0.375.10...v0.375.11) (2026-12-18)
 
 
