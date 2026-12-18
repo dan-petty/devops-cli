@@ -788,6 +788,60 @@ def test_shell_call_records_command_class_without_arguments(otlp: FakeCollector)
     assert (span.attributes or {})["shell.command_class"] == "pytest"
 
 
+def test_shell_call_records_command_class_on_the_tool_counter(otlp: FakeCollector) -> None:
+    """A failed `pytest` shell call carries `command_class` on the tool counter, and no label holds
+    the argument text (#10575)."""
+    _shell_command_run("pytest -q tests/secret_path")
+
+    points = [(attrs, val) for attrs, val in otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name) if val == 1]
+    assert points == [
+        (
+            {
+                "row": "implement",
+                "tool": "shell",
+                "toolset": "coder",
+                "outcome": "error",
+                "error_class": "exit_nonzero",
+                "command_class": "pytest",
+            },
+            1.0,
+        )
+    ]
+    assert "secret_path" not in repr(points)
+
+
+def test_refused_shell_call_records_command_class_on_the_tool_counter(
+    otlp: FakeCollector,
+) -> None:
+    """A refused persistent `shell` call carries the `command_class` of its command on the tool
+    counter (#10575)."""
+
+    def shell(command: str) -> str:
+        raise ModelRetry(f"Command refused: {command}") from PermissionError("not allowed")
+
+    script = ModelScript(tool_call("shell", command="pytest -q"), say("Stopped."))
+    Agent(
+        script.model(),
+        tools=[shell],
+        capabilities=[_observed("implement")],
+    ).run_sync("go")
+
+    points = [(attrs, val) for attrs, val in otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name) if val == 1]
+    assert points == [
+        (
+            {
+                "row": "implement",
+                "tool": "shell",
+                "toolset": "coder",
+                "outcome": "refused",
+                "error_class": "refused",
+                "command_class": "pytest",
+            },
+            1.0,
+        )
+    ]
+
+
 def test_shell_command_class_is_other_outside_the_list() -> None:
     """A word outside the fixed list, a path to a listed tool and a secret are bounded (#10594)."""
     assert command_class("frobnicate --now") == "other"

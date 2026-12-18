@@ -577,8 +577,9 @@ ROADMAP_TOOL_CALLS_TOTAL = Instrument(
     "found nothing, such as a search with no match. The outcome error is a call that could not "
     "run or got no answer, and refused is a call stopped by shell policy. The error_class is one "
     "of the closed set: none, refused, exit_nonzero, timeout, output_cap, invalid_args, "
-    "model_error or cli_usage. Each planner run adds 0 for every tool of its toolset before its "
-    "first model request.",
+    "model_error or cli_usage. A call of the persistent shell tool also carries command_class, "
+    "with the value of the fixed list of devops_cli_roadmap_shell_calls_total. No argument is a "
+    "label. Each planner run adds 0 for every tool of its toolset before its first model request.",
 )
 ROADMAP_SHELL_CALLS_TOTAL = Instrument(
     "devops_cli_roadmap_shell_calls_total",
