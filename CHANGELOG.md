@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.377.0](https://github.com/dan-petty/devops-cli/compare/v0.376.0...v0.377.0) (2026-12-18)
+
+
+### Features
+
+* **roadmap:** list the stalled items that the alert counts ([#10595](https://github.com/dan-petty/devops-cli/issues/10595)) ([4e34dd8](https://github.com/dan-petty/devops-cli/commit/4e34dd8bf04a70bb5bb4562c06b36eb62b1d1450))
+
 ## [0.376.0](https://github.com/dan-petty/devops-cli/compare/v0.375.19...v0.376.0) (2026-12-18)
 
 
