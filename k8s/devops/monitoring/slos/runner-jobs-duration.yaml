@@ -6,8 +6,12 @@
 # kube-state-metrics gives the two gauges: `kube_job_status_start_time` is the start of a Job, and
 # `kube_job_status_completion_time` is its end, or 0 while the Job has no end. A Job whose object is
 # gone has no series. Each window counts only the Jobs that ended in it: the two queries compare the
-# completion time with `time() - {{.window}}`, the start of the window. An implement Job is named
-# `devops-cli-implement-*` since #5739, and a manual runner Job `devops-cli-runner-*`.
+# completion time with `time() - {{.window}}`, the start of the window. The two queries count the
+# runner Jobs of each row of CronJob `devops-cli-runner`: `devops-cli-implement-*` (the Service since
+# #5739), `devops-cli-runner-*` (a manual runner Job), `devops-cli-fix-checks-*`,
+# `devops-cli-fix-conflict-*`, `devops-cli-docs-audit-*`, `devops-cli-infra-plan-*` and
+# `devops-cli-infra-apply-*`. They also count the review Jobs `review-<pull>-<head>` (#10492). A Job
+# with no completion time, such as a failed Job, is not in either query.
 #
 # Between runner Jobs the two selectors find no series. The `or vector(1)` of the total then counts
 # one valid event with no error event, so the error ratio reads 0 and each recording keeps a sample
@@ -18,22 +22,24 @@ slos:
   - name: duration
     objective: 90
     description: >-
-      A runner Job of the template `devops-cli-runner` (`devops-cli-implement-*` or
-      `devops-cli-runner-*`) that ends in under 3,600 s, over the 28-day window. Each window counts
-      only the runner Jobs that ended in it, that is whose completion time is at or after the start
-      of the window: kube-state-metrics shows a Job while its object exists, and a Job with no end
-      is not in the SLI, so a Job that a drain, a kill or the deadline of the cluster leaves with no
-      end adds no event to either side. A window with no completed runner Job counts one valid
-      event with no error event, so its error ratio is 0.
+      A runner Job of the template `devops-cli-runner` or a review Job `review-<pull>-<head>` that
+      ends in under 3,600 s, over the 28-day window. The runner Jobs are `devops-cli-implement-*`,
+      `devops-cli-runner-*`, `devops-cli-fix-checks-*`, `devops-cli-fix-conflict-*`,
+      `devops-cli-docs-audit-*`, `devops-cli-infra-plan-*` and `devops-cli-infra-apply-*`. Each
+      window counts only the Jobs that ended in it, that is whose completion time is at or after
+      the start of the window. kube-state-metrics shows a Job while its object exists, and a Job
+      with no completion time is not in the SLI: a Job that a drain, a kill or the deadline of the
+      cluster leaves with no end, or a failed Job, adds no event to either side. A window with no
+      completed runner Job counts one valid event with no error event, so its error ratio is 0.
     sli:
       events:
         error_query: >-
-          count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[{{.window}}]) >= time() - {{.window}})
+          count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{{.window}}]) >= time() - {{.window}})
           - on (job_name)
-          max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[{{.window}}]))) >= 3600)
+          max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{{.window}}]))) >= 3600)
           or vector(0)
         total_query: >-
-          count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[{{.window}}]) >= time() - {{.window}}) > 0)
+          count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{{.window}}]) >= time() - {{.window}}) > 0)
           or vector(1)
     alerting:
       name: RunnerJobsDuration

@@ -922,7 +922,8 @@ def test_the_runner_jobs_duration_sli_counts_only_the_jobs_that_ended_in_the_win
     spec = load_slo_spec(SLO_RUNNER_JOBS_DURATION_SPEC)
     in_window = (
         "last_over_time(kube_job_status_completion_time{job_name=~"
-        '"devops-cli-(implement|runner)-.+"}[{{.window}}]) >= time() - {{.window}}'
+        '"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan'
+        '|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{{.window}}]) >= time() - {{.window}}'
     )
     assert (spec.sloth_id, in_window in spec.error_query, in_window in spec.total_query) == (
         "runner-jobs-duration",
