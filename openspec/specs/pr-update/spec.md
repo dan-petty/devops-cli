@@ -40,5 +40,5 @@ Keep `devops pr update-branch` to the one update that `docs/SDLC.md` allows, for
 `devops pr update-branch` SHALL NOT register a `--dispatch-ci` option.
 
 #### Scenario: The help text lacks the option
-- **WHEN** a test runs `devops pr update --help`
+- **WHEN** a test runs `devops pr update-branch --help`
 - **THEN** the output does not contain `--dispatch-ci`.
