@@ -71,3 +71,4 @@ This replaces the last bullet of section 5 of ADR 0041 for one root. The CI appl
 2026-12-13: Fact out of date: the CI apply job of ADR 0041 section 5 is not the path after the first apply. The owner dropped it on 2026-12-02 (#7497).
 2026-12-13: Fact out of date: `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` includes `github_repository_environment` and `github_workflow_repository_permissions` (#7497).
 2026-12-16: Fact out of date: `devops tf converge` also saves each updated ruleset before the apply and checks it after the apply, before the drift check (#9822).
+2026-12-16: Fact out of date: `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` includes `github_actions_variable` (#10350).

@@ -77,7 +77,7 @@ The move SHALL create `quality` before it edits `main`, save the old `main` unde
 - **THEN** each command refuses as before
 
 ### Requirement: Converge command applies only a checked plan with allowed resource types
-The command SHALL run in order: rule move to `quality`, `tofu init`, `tofu plan -out`, counts check, ruleset snapshot, `tofu apply`, ruleset snapshot check, and drift check. Apply SHALL start only with 0 deletes, 0 replaces, and `create`/`update` only on `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` (`github_repository`, `github_repository_environment`, `github_repository_ruleset`, `github_repository_vulnerability_alerts`, `github_workflow_repository_permissions`).
+The command SHALL run in order: rule move to `quality`, `tofu init`, `tofu plan -out`, counts check, ruleset snapshot, `tofu apply`, ruleset snapshot check, and drift check. Apply SHALL start only with 0 deletes, 0 replaces, and `create`/`update` only on `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` (`github_actions_variable`, `github_repository`, `github_repository_environment`, `github_repository_ruleset`, `github_repository_vulnerability_alerts`, `github_workflow_repository_permissions`).
 
 #### Scenario: An agent converges the root from a clean main
 - **WHEN** an agent runs `devops tf converge tf/github/dan-petty` on a clean checkout of `main` at `origin/main`, and the plan holds only imports
@@ -94,6 +94,14 @@ The command SHALL run in order: rule move to `quality`, `tofu init`, `tofu plan 
 #### Scenario: Plan with a vulnerability alerts update
 - **WHEN** the saved plan holds one `update` or `create` change on a `github_repository_vulnerability_alerts` resource and no disallowed change
 - **THEN** `refused_resources` returns no refusal, and a `delete` on `github_repository_vulnerability_alerts` remains refused
+
+#### Scenario: Plan with an Actions variable update
+- **WHEN** the saved plan holds one `update` change on a `github_actions_variable` resource and no other change
+- **THEN** `refused_resources` returns no refusal, `counts.change` is 1, and the command runs `tofu apply` with the saved plan file
+
+#### Scenario: Plan with an Actions variable delete
+- **WHEN** the saved plan holds one `delete` change on a `github_actions_variable` resource
+- **THEN** `refused_resources` returns `destroy <address>`, the command exits 1 naming the refused resource, and `tofu apply` does not run
 
 #### Scenario: The plan holds a delete, a replace, or another resource type
 - **WHEN** the plan holds a `delete` action, a replace (`["delete", "create"]`), or a `create` or `update` change on a resource type outside `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES`

@@ -84,6 +84,12 @@ def test_permission_sets_hold_ten_mappings_with_reader_pages_and_incident_sets()
     assert all(m is e for m, e in zip(mappings, expected, strict=True))
 
 
+def test_read_and_drift_token_sets_ask_for_variables_read() -> None:
+    """The read set asks for Variables read, so the drift set that spreads it also does (#10350)."""
+    assert CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS["actions_variables"] == "read"
+    assert CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS["actions_variables"] == "read"
+
+
 def test_required_union_takes_highest_level_and_accepts_new_set() -> None:
     """Passing a new permission set raises the required level without editing the check."""
     from devops_cli.github.app_installation import required_installation_permissions
