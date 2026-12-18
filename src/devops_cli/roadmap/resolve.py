@@ -442,10 +442,10 @@ def _strip_bold(text: str) -> str:
 
 
 def _read_agent_steps_decisions(security_path: Path) -> list[OwnerDecision]:
-    """Index the lead rule and bullets under `## Agent Steps` of `SECURITY.md` (#8545)."""
+    """Index the lead rule and bullets under `## Agent steps` of `SECURITY.md` (#8545)."""
     if not security_path.is_file():
         return []
-    section = _markdown_section(security_path.read_text(encoding="utf-8"), "Agent Steps")
+    section = _markdown_section(security_path.read_text(encoding="utf-8"), "Agent steps")
     if section is None:
         return []
     source = "SECURITY.md#agent-steps"
