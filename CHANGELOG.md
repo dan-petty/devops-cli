@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.15](https://github.com/dan-petty/devops-cli/compare/v0.375.14...v0.375.15) (2026-12-18)
+
+
+### Bug Fixes
+
+* the gateway records no spend for Jev calls ([#10545](https://github.com/dan-petty/devops-cli/issues/10545)) ([b9d9bb1](https://github.com/dan-petty/devops-cli/commit/b9d9bb1e75a0661eb9e7f76ac5b20e2a92cd6f9a))
+
+## [0.375.14](https://github.com/dan-petty/devops-cli/compare/v0.375.13...v0.375.14) (2026-12-18)
+
+
+### Bug Fixes
+
+* a failed plan fails the Job and alerts ([#10541](https://github.com/dan-petty/devops-cli/issues/10541)) ([4ec52a3](https://github.com/dan-petty/devops-cli/commit/4ec52a3b0edd43ef84b1be9f33c8f57581060b20))
+
 ## [0.375.13](https://github.com/dan-petty/devops-cli/compare/v0.375.12...v0.375.13) (2026-12-18)
 
 

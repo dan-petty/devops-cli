@@ -389,6 +389,8 @@ TYPED_BY_SITE = {
     FailureClass.FORM_CHECK,
     # The publish phase of `infra-plan` sets it for an exit with no typed error (#10277).
     FailureClass.INFRA_PLAN_PUBLISH,
+    # The publish phase of `infra-plan` sets it for a posted plan with status `failed` (#10489).
+    FailureClass.INFRA_PLAN,
     *(
         (getattr(FailureClass, "PLAN_UNREADABLE"),)
         if hasattr(FailureClass, "PLAN_UNREADABLE")
@@ -534,6 +536,10 @@ def test_the_table_cannot_be_changed_at_run_time() -> None:
 
 def test_every_action_has_a_text_for_the_comment() -> None:
     assert set(TEXTS.implement_failure_action_text) == {action.value for action in FailureAction}
+
+
+def test_the_action_of_a_posted_failed_infra_plan_is_wait() -> None:
+    assert action_for(FailureClass.INFRA_PLAN) is FailureAction.WAIT
 
 
 def test_the_action_left_is_the_default_unless_the_job_took_it_already() -> None:

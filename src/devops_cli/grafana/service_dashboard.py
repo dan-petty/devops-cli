@@ -277,10 +277,15 @@ _RESOURCES: Final[dict[str, _Resource]] = {
     ),
 }
 _CONTAINERS: Final = 'namespace="$namespace", pod=~"$pods", container!=""'
+# kube-state-metrics gives the limits and the requests of a regular container and of an init
+# container in two families, and the running state of a container in its own family (#10493).
 _RESOURCE_SERIES: Final = (
-    'kube_pod_container_resource_{kind}{{namespace="$namespace", pod=~"{pods}", '
+    'kube_pod_{family}container_resource_{kind}{{namespace="$namespace", pod=~"{pods}", '
     'resource="{resource}"}}'
 )
+_FAMILIES: Final[tuple[str, ...]] = ("", "init_")
+_RUNNING: Final = "kube_pod_{family}container_status_running == 1"
+_CONTAINER_LABELS: Final = "namespace, pod, container"
 
 
 def _number(value: Decimal) -> str:
@@ -424,10 +429,18 @@ class _Queries:
             return self._with_window(self._spec.valid_events, _STEP)
         return self._sum("rate", self._spec.requests, _STEP)
 
+    def _running_series(self, kind: str, resource: str) -> str:
+        """The requests or the limits of `resource` of the containers that run, regular and init."""
+        pods = _pods(self._spec)
+        return " or ".join(
+            f"{_RESOURCE_SERIES.format(family=family, kind=kind, pods=pods, resource=resource)}"
+            f" and on ({_CONTAINER_LABELS}) ({_RUNNING.format(family=family)})"
+            for family in _FAMILIES
+        )
+
     def resource_series(self, kind: str, resource: str) -> str:
-        """The sum of the requests or the limits of `resource` of the workload's containers."""
-        selector = _RESOURCE_SERIES.format(kind=kind, pods=_pods(self._spec), resource=resource)
-        return f"sum({selector})"
+        """The sum of the requests or the limits of `resource` of the containers that run."""
+        return f"sum({self._running_series(kind, resource)})"
 
     def _use(self, resource: str) -> str:
         """The series of the use of `resource` by each container of the workload."""
@@ -440,7 +453,7 @@ class _Queries:
 
     def saturation(self, resource: str) -> str:
         """The highest share of its limit of `resource` that a container of the workload uses."""
-        limits = _RESOURCE_SERIES.format(kind="limits", pods=_pods(self._spec), resource=resource)
+        limits = self._running_series("limits", resource)
         return (
             f"max(sum by (pod, container) ({self._use(resource)}) "
             f"/ sum by (pod, container) ({limits}))"
