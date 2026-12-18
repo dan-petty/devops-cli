@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.8](https://github.com/dan-petty/devops-cli/compare/v0.375.7...v0.375.8) (2026-12-18)
+
+
+### Bug Fixes
+
+* **k8s:** find the SM activity panel by its sentence-case title ([#10518](https://github.com/dan-petty/devops-cli/issues/10518)) ([49f469e](https://github.com/dan-petty/devops-cli/commit/49f469eabd2b9b52dd27847ee48cecce376ad758))
+* **repos:** skip template files for a leaf repository ([#10511](https://github.com/dan-petty/devops-cli/issues/10511)) ([f770392](https://github.com/dan-petty/devops-cli/commit/f7703925b7d6b136aeb346b4cc4b6677658bb9cc)), closes [#10498](https://github.com/dan-petty/devops-cli/issues/10498)
+
 ## [0.375.7](https://github.com/dan-petty/devops-cli/compare/v0.375.6...v0.375.7) (2026-12-18)
 
 
