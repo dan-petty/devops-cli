@@ -69,7 +69,10 @@ spec:
       # a refusal fails at once (JB4 of docs/SERVICE_PATTERNS.md).
       retryStrategy:
         limit: "3"
-        expression: "asInt(lastRetry.exitCode) == 75"
+        # Argo records no exit code for the init container `prepare`: its node message reads
+        # `prepare: Error (exit code 75)`, so the expression reads the message as well.
+        expression: >-
+          asInt(lastRetry.exitCode) == 75 || lastRetry.message matches "exit code 75[)]$"
       initContainers:
         - name: prepare
           image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
