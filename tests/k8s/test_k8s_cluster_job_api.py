@@ -697,6 +697,67 @@ def test_the_end_of_a_phase_pod_reads_the_init_containers_first(
     assert ClusterJobs().pod_end("job-x") == end
 
 
+def _proxy_pod(container: str, unit: Any = None, proxy: Any = None) -> Any:
+    """The pod of a Workflow unit with the sidecar `gateway-proxy`, which has the restart policy
+    `Always`, and the container `container` with the state `unit` when given."""
+    return pod(
+        "wf-1-1",
+        namespace="devops",
+        containers=(container,),
+        init_containers=("gateway-proxy",),
+        sidecars=("gateway-proxy",),
+        init_statuses=[status("gateway-proxy", proxy)] if proxy is not None else None,
+        statuses=[status(container, unit)] if unit is not None else None,
+    )
+
+
+def _proxy_logs(container: str) -> dict[tuple[str, str, str], str]:
+    return {
+        ("devops", "wf-1-1", "gateway-proxy"): "nginx line\n",
+        ("devops", "wf-1-1", container): f"{container} progress\n",
+    }
+
+
+@pytest.mark.parametrize("container", ["main", "agent"])
+def test_the_log_of_a_workflow_pod_leaves_out_the_running_sidecar(
+    kube: FakeCluster, container: str
+) -> None:
+    """The sidecar `gateway-proxy` runs beside the container of the unit, so the read takes the
+    container of the unit and not the nginx log (#10353)."""
+    kube.core.answers["list_namespaced_pod"] = [_proxy_pod(container, running(), running())]
+    kube.core.answers["read_namespaced_pod_log"] = _proxy_logs(container)
+
+    assert ClusterJobs().log_tail("wf-1", 10, workflow=True) == f"{container} progress\n"
+
+
+def test_the_end_and_log_of_a_workflow_pod_leave_out_the_ended_sidecar(kube: FakeCluster) -> None:
+    """A sidecar that ended with a failure status after the unit does not hide the end of the
+    unit (#10353)."""
+    kube.core.answers["list_namespaced_pod"] = [
+        _proxy_pod("main", terminated(1, "Error"), terminated(137, "Error"))
+    ]
+    kube.core.answers["read_namespaced_pod_log"] = _proxy_logs("main")
+
+    assert ClusterJobs().log_tail("wf-1", 10, workflow=True) == "main progress\n"
+    assert ClusterJobs().pod_end("wf-1", workflow=True) == PodEnd(1, "Error")
+
+
+def test_a_workflow_pod_with_only_the_sidecar_started_has_no_log_and_no_end(
+    kube: FakeCluster,
+) -> None:
+    """A pod whose sidecar never passed its startup probe has started no container of the unit:
+    the nginx log is not the log of the unit (#10353)."""
+    kube.core.answers["list_namespaced_pod"] = [
+        _proxy_pod("main", waiting("PodInitializing"), running())
+    ]
+    kube.core.answers["read_namespaced_pod_log"] = _proxy_logs("main")
+
+    tail = ClusterJobs().log_tail("wf-1", 10, workflow=True)
+
+    assert (tail, [c for c in kube.core.calls if c[0] == "read_namespaced_pod_log"]) == ("", [])
+    assert ClusterJobs().pod_end("wf-1", workflow=True) == PodEnd()
+
+
 # ── The calls of the command run-job (#8507) ──────────────────────────────────────────────
 
 _READ_BOUND = (5.0, 10.0)
