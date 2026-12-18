@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.375.6](https://github.com/dan-petty/devops-cli/compare/v0.375.5...v0.375.6) (2026-12-17)
+
+
+### Bug Fixes
+
+* **grafana:** take PCIe and Cloudflare Tunnel in titles ([#10506](https://github.com/dan-petty/devops-cli/issues/10506)) ([b2a16a7](https://github.com/dan-petty/devops-cli/commit/b2a16a7ae5e3811b457cf164cb9f785fa1b76ad3)), closes [#10501](https://github.com/dan-petty/devops-cli/issues/10501)
+
 ## [0.375.5](https://github.com/dan-petty/devops-cli/compare/v0.375.4...v0.375.5) (2026-12-17)
 
 
