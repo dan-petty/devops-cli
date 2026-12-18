@@ -19,3 +19,10 @@ The memory limit of the `valkey` container of `valkey-roadmap` SHALL be at least
 #### Scenario: Live check of OOMKilled terminations after 7 days
 - **WHEN** Earliest start: 7 days after the merge; latest start: 30 days after the merge. An agent runs `uv run devops prometheus query-range 'kube_pod_container_status_last_terminated_reason{namespace="devops",reason="OOMKilled"}' --start <time of the Argo CD sync> --end <7 days after the merge> --step 60s`.
 - **THEN** The command returns no series for these workloads.
+
+### Requirement: Roadmap service keeps its memory
+The container `service` of `roadmap-service` SHALL keep its memory request and limit while an OOM kill of the last 30 days shows that its 7-day maximum is too low.
+
+#### Scenario: The rendered Deployment
+- **WHEN** `kubectl kustomize k8s/devops/roadmap-service` renders the Deployment
+- **THEN** the `service` container requests `1536Mi` and is limited to `6Gi`.
