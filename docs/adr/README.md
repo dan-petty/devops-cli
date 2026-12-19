@@ -240,7 +240,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0061](0061-agent-containers-hold-no-github-credential.md) | Agent containers hold no GitHub credential | accepted | 2026-12-04 | supersedes 0018, 0030, 0036 |
 | [0062](0062-openspec-changes-plan-each-item.md) | OpenSpec changes plan each item | accepted | 2026-12-08 | supersedes 0010 |
 | [0063](0063-five-repositories-form-a-strict-dependency-dag.md) | Five repositories form a strict dependency DAG | accepted | 2026-12-08 | amends 0032, 0041, 0046, 0060 |
-| [0064](0064-public-ingress-uses-an-isolated-cloudflare-plane.md) | Public ingress uses an isolated Cloudflare plane | accepted | 2026-12-10 | - |
+| [0064](0064-public-ingress-uses-an-isolated-cloudflare-plane.md) | Public ingress uses an isolated Cloudflare plane | accepted | 2026-12-10 | amended by 0078 |
 | [0065](0065-retry-5xx-on-safe-writes-and-keep-short-last-pages.md) | Retry 5xx on safe writes, keep short pages | superseded | 2026-12-10 | superseded by 0070; amends 0006 |
 | [0066](0066-research-tools-use-qdrant-and-scoped-tokens.md) | Research tools use Qdrant and collection-scoped tokens | accepted | 2026-12-10 | supersedes 0028 |
 | [0067](0067-release-please-arms-auto-merge-without-a-poller.md) | Release-please arms auto-merge without a scheduled poller | accepted | 2026-12-11 | supersedes 0050 |
@@ -254,5 +254,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0075](0075-vue-hummingbird-and-openui-build-web-uis.md) | Vue, Hummingbird, and OpenUI build web UIs | accepted | 2026-12-14 | amends 0024 |
 | [0076](0076-review-scanners-run-in-a-scan-job.md) | Review scanners run in a scan Job | accepted | 2026-12-15 | supersedes 0031 |
 | [0077](0077-the-router-creates-roadmap-units-from-github-deliveries.md) | The router creates roadmap units from GitHub deliveries | accepted | 2026-12-16 | supersedes 0009, 0017 |
+| [0078](0078-agentgateway-serves-http-routes-through-gateway-api.md) | agentgateway serves HTTP routes through the Gateway API | accepted | 2026-12-19 | amends 0064 |
 
 <!-- ADR_INDEX_END -->
