@@ -43,7 +43,13 @@ from devops_cli.exceptions.security import SSRFBlockedError
 from devops_cli.exceptions.validation import InvalidURLError
 from devops_cli.http.urls import url_candidates
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.agent_run import empty_answer, error_answer, ok_answer, refused_answer
+from devops_cli.roadmap.agent_run import (
+    ToolErrorClass,
+    empty_answer,
+    error_answer,
+    ok_answer,
+    refused_answer,
+)
 from devops_cli.roadmap.fence import code_fence
 from devops_cli.telemetry.instruments import ROADMAP_PAGE_FETCHES_TOTAL, emit
 
@@ -115,7 +121,8 @@ class PageFetch:
             return self._refused(texts.page_fetch_not_named, key)
         if self.fetches >= CONST_ROADMAP_PAGE_FETCH_MAX:
             return self._answer(
-                CONST_ROADMAP_PAGE_FETCH_RESULT_LIMIT, refused_answer(texts.page_fetch_limit)
+                CONST_ROADMAP_PAGE_FETCH_RESULT_LIMIT,
+                error_answer(texts.page_fetch_limit, ToolErrorClass.FETCH_LIMIT),
             )
         self.fetches += 1
         try:
@@ -127,7 +134,9 @@ class PageFetch:
             reason = exc.reason if isinstance(exc, PageTextError) else type(exc).__name__
             return self._answer(
                 CONST_ROADMAP_PAGE_FETCH_RESULT_ERROR,
-                error_answer(texts.page_fetch_failed.format(reason=reason)),
+                error_answer(
+                    texts.page_fetch_failed.format(reason=reason), ToolErrorClass.FETCH_FAILED
+                ),
             )
         if not page.text.strip():
             return self._answer(

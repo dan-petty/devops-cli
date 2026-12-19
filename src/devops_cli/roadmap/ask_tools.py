@@ -21,6 +21,7 @@ from devops_cli.exceptions.ai import SearchFailed, SearchQueryRefused
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.agent_run import (
     SEARCH_LINE_CHARS,
+    ToolErrorClass,
     cut_answer,
     cut_with_cap,
     empty_answer,
@@ -235,7 +236,7 @@ class ResearchAsk:
 
         collected = self._collect_grep_lines(term, compiled)
         if collected is None:
-            return error_answer(_INDEX_UNAVAILABLE_MESSAGE)
+            return error_answer(_INDEX_UNAVAILABLE_MESSAGE, ToolErrorClass.INDEX_UNAVAILABLE)
         lines, urls = collected
         if not lines:
             return empty_answer("No matching pages found in the research index.")
@@ -334,10 +335,13 @@ def research_ask(
     max_calls: int | None = None,
     search_fn: Callable[..., Any] | None = None,
 ) -> ResearchAsk | None:
-    """Build a ResearchAsk instance if page fetching is active, else None."""
+    """Build a ResearchAsk instance if page fetching is active and the research store exists, else
+    None, so a run with no store offers no research tool (#10634)."""
     if pages is None:
         return None
     resolved_store = store if store is not None else _try_build_store()
+    if resolved_store is None:
+        return None
     return ResearchAsk(store=resolved_store, pages=pages, max_calls=max_calls, search_fn=search_fn)
 
 

@@ -92,7 +92,7 @@ JUDGE_OPEN_TYPES: Final[frozenset[DefectType]] = frozenset(
 _LINE_RANGE_RE: Final[re.Pattern[str]] = re.compile(r":\d+(?:-\d+)?$")
 _REFINE_REVIEW_EXTRA_RULES: Final[str] = """
 Refine review additions:
-- You have `search_code`, `list_files` and `read_file` tools to inspect the repository at the round's commit. Use them to verify claims in `plan` (`key_questions`, `block_paths`, acceptance criteria) and `cannot_build` (`reason`, `evidence`) even when `files` shows only the start of a file or leaves a file out.
+- You have `search_code`, `list_files` and `read_file` tools to inspect the repository at the round's commit. Use them to verify claims in `plan` (`key_questions`, `block_paths`, acceptance criteria) and `cannot_build` (`reason`, `evidence`) even when `files` shows only the start of a file or leaves a file out. A path that the commit does not hold gives an empty answer: this is normal for a path that the plan proposes to create, not an error.
 - When `plan` includes a decision in `key_questions` that rejects an option stated in the issue body or required by an ADR in force (listed under `ADRs in force`), and that decision names neither the body line nor the ADR with a reason, report an open `false_premise` finding (`where`: `part="proposal"`, `section="key_questions"`).
 - When `plan` is a `cannot_build` verdict (`cannot_build: true`), check `reason` and `evidence` against the issue and repository with `search_code` and `read_file`; report any claim contradicted by repository contents or existing code as an open `false_premise` or `ignores_existing_code` finding (`where`: `part="proposal"`, `section="reason"` or `"evidence"`).
 """.strip()

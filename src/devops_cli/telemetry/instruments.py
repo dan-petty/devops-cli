@@ -574,10 +574,13 @@ ROADMAP_TOOL_CALLS_TOTAL = Instrument(
     "1",
     "Tool calls of roadmap agentic workflows, by tool, row, toolset, outcome and error_class. "
     "The outcome ok is a call that gave its result. The outcome empty is a call that ran and "
-    "found nothing, such as a search with no match. The outcome error is a call that could not "
+    "found nothing, such as a search with no match, a missing path at the commit, or a shell "
+    "grep, rg, test or diff that exits 1. The outcome error is a call that could not "
     "run or got no answer, and refused is a call stopped by shell policy. The error_class is one "
     "of the closed set: none, refused, exit_nonzero, timeout, output_cap, invalid_args, "
-    "model_error or cli_usage. A call of the persistent shell tool also carries command_class, "
+    "model_error, cli_usage, index_unavailable, fetch_failed or fetch_limit. The last three are "
+    "handled classes of normal work: the research index is down, a page fetch failed, or the "
+    "fetch limit of the item is reached; RoadmapToolErrorsRise leaves them out. A call of the persistent shell tool also carries command_class, "
     "with the value of the fixed list of devops_cli_roadmap_shell_calls_total. No argument is a "
     "label. Each planner run adds 0 for every tool of its toolset before its first model request.",
 )

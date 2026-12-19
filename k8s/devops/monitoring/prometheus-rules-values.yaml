@@ -568,6 +568,8 @@ serverFiles:
             annotations:
               summary: "Tool {{ $labels.tool }} of the toolset {{ $labels.toolset }} had no call in 7 days"
               description: "No row called the tool {{ $labels.tool }} of the toolset {{ $labels.toolset }} in 7 days, and the Service made runs with that toolset in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, which gives the calls of each row, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+          # The handled classes (an unavailable research index, a failed page fetch and the fetch limit) are
+          # outcomes of normal work and do not count as errors (#10634, #10636).
           # A rise of 2 times the 7-day ratio needs an absolute floor: a row that refuses 3 calls
           # of 313 doubles a ratio of 0.48 % and needs no action (#9201). The 24 hours need at
           # least 10 errors and a ratio of at least 0.05 beside the 50 calls, and the condition
@@ -579,14 +581,14 @@ serverFiles:
             expr: >-
               (
                 sum by (row, tool) (
-                  increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h])
+                  increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused", error_class!~"index_unavailable|fetch_failed|fetch_limit"}[24h])
                   unless
                   increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", error_class="exit_nonzero", command_class="pytest"}[24h])
                 )
                 / sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+"}[24h]))
               ) >= 2 * (
                 sum by (row, tool) (
-                  increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[7d] offset 1d)
+                  increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused", error_class!~"index_unavailable|fetch_failed|fetch_limit"}[7d] offset 1d)
                   unless
                   increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", error_class="exit_nonzero", command_class="pytest"}[7d] offset 1d)
                 )
@@ -594,14 +596,14 @@ serverFiles:
               )
               and on (row, tool)
               sum by (row, tool) (
-                increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h])
+                increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused", error_class!~"index_unavailable|fetch_failed|fetch_limit"}[24h])
                 unless
                 increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", error_class="exit_nonzero", command_class="pytest"}[24h])
               ) >= 10
               and on (row, tool)
               (
                 sum by (row, tool) (
-                  increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h])
+                  increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused", error_class!~"index_unavailable|fetch_failed|fetch_limit"}[24h])
                   unless
                   increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", error_class="exit_nonzero", command_class="pytest"}[24h])
                 )
