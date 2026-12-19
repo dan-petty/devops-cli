@@ -1744,7 +1744,7 @@ def build_stub_table(
 ) -> tuple[JobRow, ...]:
     """The due table's rows, in its order, each running `runners`' stub for its job: metrics,
     implement, watch, stage, cleanup, open, release_comments, github_status,
-    cloudflare_status, intake, refine and alternatives.
+    cloudflare_status, intake, refine, alternatives and task.
     Intake is always in; the others are added when asked for or given a stub."""
     r = runners or {}
     add_refine = include_refine if include_refine is not None else ("refine" in r)
@@ -1778,6 +1778,7 @@ def build_stub_table(
         "cleanup": "cleanup" in r,
         "redeliver": "redeliver" in r,
         "alternatives": add_alternatives,
+        "task": "task" in r,
     }
     return tuple(
         replace(

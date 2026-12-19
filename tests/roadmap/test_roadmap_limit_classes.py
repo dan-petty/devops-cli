@@ -832,6 +832,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "new (#5969); the cap of the model call of one review, by the owner direction of "
         "2026-11-16 that gives each job a generous limit",
     ),
+    "DEFAULT_ROADMAP_TASK_TOKEN_BUDGET": (
+        "setting",
+        "new (#10748); the cap of the new tokens of one task run, set in `roadmap.task`",
+    ),
+    "DEFAULT_ROADMAP_TASK_TIME_LIMIT_MINUTES": (
+        "setting",
+        "new (#10748); the cap of the minutes of one task run, set in `roadmap.task`",
+    ),
     "DEFAULT_ROADMAP_OPEN_INTERVAL_MINUTES": ("other", "a schedule"),
     "DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS": (
         "setting",

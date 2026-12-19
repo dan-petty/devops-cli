@@ -711,7 +711,7 @@ def test_telemetry_docs_state_metric_series_budget_and_failures_labels(
         "300,000",
         "10",
         "8,000",
-        "2,000",
+        "2,500",
         "The labels of\n`devops_cli_service_implement_failures_total` are `class` and `repo`.",
     ):
         assert token in content, f"Missing expected telemetry token: {token!r}"

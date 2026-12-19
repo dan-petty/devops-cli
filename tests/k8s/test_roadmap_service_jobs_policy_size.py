@@ -123,6 +123,7 @@ RUNNER_ROWS = frozenset(ServiceRow) - {
     ServiceRow.GROUP,
     ServiceRow.SPLIT,
     ServiceRow.WATCH,
+    ServiceRow.TASK,
 }
 
 
