@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.386.0](https://github.com/dan-petty/devops-cli/compare/v0.385.1...v0.386.0) (2026-12-19)
+
+
+### Features
+
+* **roadmap:** use the task prefix where intake opens items ([#10727](https://github.com/dan-petty/devops-cli/issues/10727)) ([#10738](https://github.com/dan-petty/devops-cli/issues/10738)) ([2c42072](https://github.com/dan-petty/devops-cli/commit/2c420727fee09e227a2ad2f1a3a6508ff1e577dd))
+
 ## [0.385.1](https://github.com/dan-petty/devops-cli/compare/v0.385.0...v0.385.1) (2026-12-19)
 
 
