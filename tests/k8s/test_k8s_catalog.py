@@ -274,6 +274,10 @@ def test_k8s_catalog_supports_globs_operator_workloads_and_multi_ui_descriptions
         "  namespace: devops\n  annotations:\n    gethomepage.dev/description: API Docs UI\n"
         "spec:\n  routes:\n    - match: Host(`api.example.com`)\n      kind: Rule\n"
         "      services:\n        - name: roadmap-service\n          port: 8000\n"
+        "---\napiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata:\n"
+        "  name: roadmap-route\n  namespace: devops\n  annotations:\n"
+        "    gethomepage.dev/description: Gateway Route UI\n"
+        "spec:\n  rules:\n    - backendRefs:\n        - name: roadmap-service\n          port: 8000\n"
     )
     catalog_toml = (
         '[[service]]\nname = "roadmap-service"\napplications = ["devops"]\n'
@@ -298,7 +302,7 @@ def test_k8s_catalog_supports_globs_operator_workloads_and_multi_ui_descriptions
     assert result.exit_code == 0
     text = (k8s_dir / "CATALOG.md").read_text(encoding="utf-8")
     roadmap_row = next(line for line in text.splitlines() if "| roadmap-service |" in line)
-    assert "API Docs UI<br>Roadmap Service UI" in roadmap_row
+    assert "API Docs UI<br>Gateway Route UI<br>Roadmap Service UI" in roadmap_row
     worker_row = next(line for line in text.splitlines() if "| worker |" in line)
     assert "| none |" in worker_row
     assert "Mattermost Team Chat" in text

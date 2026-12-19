@@ -55,7 +55,7 @@ _WORKLOAD_KINDS: Final[frozenset[str]] = frozenset(
 _CLUSTER_CLASS_KINDS: Final[frozenset[str]] = frozenset(
     {"PriorityClass", "RuntimeClass", "StorageClass"}
 )
-_UI_KINDS: Final[frozenset[str]] = frozenset({"Ingress", "IngressRoute", "Mattermost"})
+_UI_KINDS: Final[frozenset[str]] = frozenset({"Ingress", "IngressRoute", "HTTPRoute", "Mattermost"})
 
 
 class CatalogServiceEntry(BaseModel):
@@ -677,10 +677,31 @@ def _ingressroute_backend_services(
     return tuple(dict.fromkeys(refs))
 
 
+def _httproute_backend_services(
+    default_ns: str, spec: Mapping[str, Any]
+) -> tuple[tuple[str, str], ...]:
+    """Collect `(namespace, service_name)` pairs referenced by a Gateway API `HTTPRoute`."""
+    refs = [
+        (str(ref.get("namespace") or default_ns), str(ref["name"]))
+        for rule in spec.get("rules") or []
+        if isinstance(rule, Mapping)
+        for ref in rule.get("backendRefs") or []
+        if isinstance(ref, Mapping) and ref.get("kind", "Service") == "Service" and ref.get("name")
+    ]
+    return tuple(dict.fromkeys(refs))
+
+
+_BACKEND_SERVICES: Final = {
+    "Ingress": _ingress_backend_services,
+    "IngressRoute": _ingressroute_backend_services,
+    "HTTPRoute": _httproute_backend_services,
+}
+
+
 def _parse_ui_binding(default_ns: str, doc: Mapping[str, Any]) -> _UiBinding | None:
-    """Extract `gethomepage.dev/description` and its target Services from an Ingress/IngressRoute."""
+    """Extract `gethomepage.dev/description` and its target Services from a route object."""
     kind = str(doc.get("kind") or "")
-    if kind not in ("Ingress", "IngressRoute"):
+    if kind not in _BACKEND_SERVICES:
         return None
     meta = _sub(doc, "metadata")
     anns = _str_dict(meta.get("annotations"))
@@ -690,11 +711,7 @@ def _parse_ui_binding(default_ns: str, doc: Mapping[str, Any]) -> _UiBinding | N
     ns = str(meta.get("namespace") or default_ns)
     name = str(meta.get("name") or "")
     spec = _sub(doc, "spec")
-    refs = (
-        _ingress_backend_services(ns, spec)
-        if kind == "Ingress"
-        else _ingressroute_backend_services(ns, spec)
-    )
+    refs = _BACKEND_SERVICES[kind](ns, spec)
     return _UiBinding(namespace=ns, name=name, description=description, services=refs)
 
 

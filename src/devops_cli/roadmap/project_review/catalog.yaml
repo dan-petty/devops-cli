@@ -982,6 +982,24 @@ facts:
     shape: scalar
     unit: ratio
     definition: The share of the ingress requests with a 5xx status (Kubernetes Q16).
+  - id: prometheus.private_ingress_latency_p95
+    reader: prometheus
+    section: kubernetes
+    query: >-
+      histogram_quantile(0.95, sum by (le) (increase(
+      agentgateway_request_duration_seconds_bucket{gateway="ingress/private"}[{range}])))
+    shape: scalar
+    unit: s
+    definition: The p95 of the request duration of the Gateway private (Kubernetes Q16).
+  - id: prometheus.private_ingress_5xx_share
+    reader: prometheus
+    section: kubernetes
+    query: >-
+      (sum(increase(agentgateway_requests_total{gateway="ingress/private", status=~"5.."}[{range}])) or vector(0)) /
+      sum(increase(agentgateway_requests_total{gateway="ingress/private"}[{range}]))
+    shape: scalar
+    unit: ratio
+    definition: The share of the requests of the Gateway private with a 5xx status (Kubernetes Q16).
   - id: prometheus.dns_latency_p95
     reader: prometheus
     section: kubernetes
