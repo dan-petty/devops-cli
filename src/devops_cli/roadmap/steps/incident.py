@@ -52,12 +52,13 @@ class IncidentStepResult:
     signals: tuple[str, ...] = ()
     opened: tuple[int, ...] = ()
     commented: tuple[int, ...] = ()
+    closed: tuple[int, ...] = ()
     requests: tuple[PlannedRequest, ...] = ()
     write_requests: tuple[PlannedRequest, ...] = ()
 
     def to_json(self) -> str:
         """One JSON line: the repository, the mode, whether the run could write, the class key of
-        each signal, and the issues that the run opened or commented on."""
+        each signal, and the issues that the run opened, commented on or closed."""
         return json.dumps(
             {
                 "repo": self.repo,
@@ -66,6 +67,7 @@ class IncidentStepResult:
                 "signals": list(self.signals),
                 "opened": list(self.opened),
                 "commented": list(self.commented),
+                "closed": list(self.closed),
             },
             sort_keys=True,
         )
@@ -116,6 +118,7 @@ def run_incident_step(
         signals=tuple(signal.class_key for signal in result.planned_signals),
         opened=tuple(result.opened or ()),
         commented=tuple(result.commented or ()),
+        closed=tuple(result.closed or ()),
     )
 
 

@@ -359,6 +359,33 @@ def test_a_closing_commit_whose_pull_request_did_not_merge_gives_none(
     assert _client().get_closing_pull(_REPO, 7) is None
 
 
+def test_the_last_reopen_of_an_issue_is_the_newest_reopened_event(
+    github_api: GitHubApiFake,
+) -> None:
+    github_api.route(
+        "GET",
+        _events_path(),
+        github_json(
+            [
+                {"event": "reopened", "created_at": "2026-12-01T09:00:00Z"},
+                {"event": "closed", "created_at": "2026-12-02T09:00:00Z"},
+                {"event": "reopened", "created_at": "2026-12-03T09:00:00Z"},
+            ]
+        ),
+    )
+
+    reopened = _client().last_reopened_at(_REPO, 7)
+
+    assert reopened is not None
+    assert reopened.isoformat().startswith("2026-12-03T09:00:00")
+
+
+def test_an_issue_that_nobody_reopened_has_no_reopen_time(github_api: GitHubApiFake) -> None:
+    github_api.route("GET", _events_path(), github_json([{"event": "closed"}]))
+
+    assert _client().last_reopened_at(_REPO, 7) is None
+
+
 def _search_path(query: str, limit: int) -> str:
     return f"/search/issues?{urlencode({'q': query, 'per_page': limit})}"
 

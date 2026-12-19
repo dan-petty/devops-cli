@@ -4142,6 +4142,14 @@ class RoadmapMessages:
         "issue was filed names it:\n\n{changes}\n\nThe stage job closes this issue and plans no "
         "change. The incident job files a new issue when the alert fires again."
     )
+    # The close of an alert issue whose alert did not fire for 24 hours (#10577).
+    incident_closed_quiet_alert: str = (
+        "The alert `{alert}` did not fire in the last 24 hours. The query "
+        '`max_over_time(ALERTS{{alertname="{alert}"}}[24h])` gave no series, and the query '
+        "for `Watchdog` gave a series, so the read works. The incident job closes this issue. "
+        "It files a new issue when the alert fires again."
+    )
+    incident_closed_quiet_alert_log: str = "incident closed a quiet alert issue: item=#%d alert=%s"
     stage_closed_quiet_alert_log: str = (
         "stage closed a quiet alert issue: item=#%d alert=%s changes=%d"
     )

@@ -429,6 +429,7 @@ class PullReview(BaseModel):
 class _IssueEvent(BaseModel):
     event: str
     commit_id: str | None = None
+    created_at: datetime | None = None
 
 
 class OpenItem(BaseModel):
@@ -1196,6 +1197,16 @@ class GitHubClient:
             return None
         merged = [pull for pull in self.get_commit_pulls(repo, closing[-1]) if pull.merged_at]
         return merged[0].number if merged else None
+
+    def last_reopened_at(self, repo: str, number: int) -> datetime | None:
+        """When a person last reopened the issue, or None when its events hold no `reopened`
+        event (#10577)."""
+        path = _repo_path(repo, f"issues/{number}/events?per_page={DEFAULT_GH_REST_PER_PAGE}")
+        events = [_read_as(_IssueEvent, item, path=path) for item in self._session.paginate(path)]
+        times = [
+            event.created_at for event in events if event.event == "reopened" and event.created_at
+        ]
+        return max(times) if times else None
 
     def search_open_items(self, repo: str, terms: str, *, limit: int) -> list[OpenItem]:
         """At most `limit` open issues and pull requests of `repo` whose text holds `terms`, from
