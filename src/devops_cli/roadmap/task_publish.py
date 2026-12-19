@@ -93,7 +93,7 @@ def _fitted(
 
 
 def _action_marker(number: int, index: int) -> str:
-    return f"<!-- devops roadmap task item={number} action={index} -->"
+    return f"<!-- task-action item={number} index={index} -->"
 
 
 def _file_issue(store: RoadmapStore, number: int, index: int, action: TaskAction) -> bool:

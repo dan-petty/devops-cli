@@ -72,7 +72,7 @@ def run_task(
         return TaskResult(repo=repo, mode=mode, item=item)
     outcome = agent(chosen)
     reply = outcome.reply.model_dump(mode="json") if outcome.reply is not None else None
-    published = None
+    published: dict[str, object] | None = None
     if outcome.reply is not None and publish is not None:
         made = publish(chosen, outcome.reply)
         published = {
