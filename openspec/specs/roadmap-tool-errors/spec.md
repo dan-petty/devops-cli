@@ -164,16 +164,30 @@ Each `shell` tool call of a roadmap agent SHALL record a command class: the firs
 - **WHEN** a shell call runs a command that is not in the list
 - **THEN** the class is `other`
 
+### Requirement: Research tools need a store
+A run SHALL offer `research_lookup` and `research_grep` only when the research store exists. An answer of an unavailable research index SHALL have the error class `index_unavailable`.
+
+#### Scenario: No store
+- **WHEN** `_try_build_store()` gives no store
+- **THEN** `research_ask` gives no tool set, and the run offers no research tool
+
+### Requirement: A missing path is an empty answer
+The refine tools `list_files` and `read_file` SHALL answer with the outcome `empty`, not `error`, for a path that the commit does not hold.
+
+#### Scenario: A directory that the commit lacks
+- **WHEN** `list_files` reads a directory that the commit does not hold
+- **THEN** the answer has the outcome `empty` and the error class `none`
+
 ### Requirement: Handled classes are no errors of the rule
 The rule `RoadmapToolErrorsRise` SHALL leave out the series with `error_class` `index_unavailable`, `fetch_failed` or `fetch_limit`, which are handled outcomes of normal work.
 
 #### Scenario: A rise of handled fetch and index errors stays quiet
-- **WHEN** the promtool case `A rise of handled fetch and index errors stays quiet` holds the same rise with these classes
+- **WHEN** the promtool case `A rise of handled fetch and index errors stays quiet` holds a rise of these classes
 - **THEN** the rule does not fire
 
 ### Requirement: Exit 1 of a search or compare command is empty
-For a shell command of the class `grep`, `rg`, `test` or `diff`, an `exit_code` of 1 SHALL give `outcome="empty"` and `error_class="none"`, because no match or a difference is an answer. An `exit_code` of 2 or more SHALL stay `error`.
+By exception to the exit code rule of a `shell` call, an `exit_code` of 1 of a command of the class `grep`, `rg`, `test` or `diff` SHALL give `outcome="empty"` and `error_class="none"`, because no match or a difference is an answer. An `exit_code` of 2 or more SHALL stay `error`.
 
-#### Scenario: A grep finds no match
-- **WHEN** `uv run pytest tests/roadmap/test_roadmap_tool_error_classes.py -k exit_of_1` runs a `shell` call of `grep` with exit code 1
-- **THEN** the sample of value 1 holds `outcome="empty"` and `error_class="none"`
+#### Scenario: A search or compare command exits with status 1
+- **WHEN** `uv run pytest tests/roadmap/test_roadmap_tool_error_classes.py -k exit_of_1` runs a `shell` call of `grep`, `rg`, `test` or `diff` with exit code 1
+- **THEN** the sample of value 1 holds `outcome="empty"` and `error_class="none"`, and with exit code 2 it holds `outcome="error"` and `error_class="exit_nonzero"`
