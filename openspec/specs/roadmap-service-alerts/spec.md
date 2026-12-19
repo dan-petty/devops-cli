@@ -227,18 +227,26 @@ The rule group `roadmap-service-activity` in `k8s/devops/monitoring/prometheus-r
 
 ### Requirement: A burst of writes or of own deliveries warns
 
-`RoadmapServiceGitHubWritesHigh` SHALL fire above 300 `POST`, `PUT`, `PATCH` and `DELETE` REST requests of the Service in 1 hour. `RoadmapServiceSelfDeliveriesHigh` SHALL fire after 30 minutes above 4 `self` deliveries for each write of `roadmap-service` and the `roadmap-` Jobs, at 50 writes or more. It SHALL NOT be read as a loop guard: another bot's deliveries are not `self`. Both SHALL count the first value of a series that starts in the hour.
+`RoadmapServiceGitHubWritesHigh` SHALL fire above 600 `POST`, `PUT`, `PATCH` and `DELETE` REST requests of the Service in 1 hour. `RoadmapServiceSelfDeliveriesHigh` SHALL fire after 30 minutes above 4 `self` deliveries for each write of `roadmap-service` and the `roadmap-` Jobs, at 50 writes or more. It SHALL NOT be read as a loop guard: another bot's deliveries are not `self`. Both SHALL count the first value of a series that starts in the hour.
+
+#### Scenario: 660 writes in an hour
+- **WHEN** `promtool test rules` evaluates REST POST and PATCH requests of the Service that add up to 660 in an hour, beside GET, GraphQL and workstation requests
+- **THEN** `RoadmapServiceGitHubWritesHigh` fires, and the summary gives 660
 
 #### Scenario: 360 writes in an hour
 - **WHEN** `promtool test rules` evaluates REST POST and PATCH requests of the Service that add up to 360 in an hour, beside GET, GraphQL and workstation requests
-- **THEN** `RoadmapServiceGitHubWritesHigh` fires, and the summary gives 360
+- **THEN** `RoadmapServiceGitHubWritesHigh` stays quiet
+
+#### Scenario: 307 writes in an hour
+- **WHEN** `promtool test rules` evaluates 307 REST writes of the Service in an hour
+- **THEN** `RoadmapServiceGitHubWritesHigh` stays quiet
 
 #### Scenario: 240 writes in an hour
 - **WHEN** `promtool test rules` evaluates 240 REST writes of the Service in an hour
 - **THEN** `RoadmapServiceGitHubWritesHigh` stays quiet
 
 #### Scenario: Requests with no method label
-- **WHEN** `promtool test rules` evaluates 360 REST requests of the Service in an hour, in a series with no `method` label
+- **WHEN** `promtool test rules` evaluates 660 REST requests of the Service in an hour, in a series with no `method` label
 - **THEN** `RoadmapServiceGitHubWritesHigh` stays quiet
 
 #### Scenario: The write methods of the rule

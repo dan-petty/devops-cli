@@ -18,7 +18,30 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
-  - name: More than 300 REST writes in an hour fire; reads, GraphQL and a workstation's writes do not count
+  - name: More than 600 REST writes in an hour fire; reads, GraphQL and a workstation's writes do not count
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="POST", repo="example/app", row="refine"}'
+        values: '0+7x90'
+      - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="PATCH", repo="example/app", row="intake"}'
+        values: '0+4x90'
+      - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="GET", repo="example/app", row="refine"}'
+        values: '0+20x90'
+      - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="graphql", method="POST", repo="example/app", row="intake"}'
+        values: '0+20x90'
+      - series: 'devops_cli_github_requests_total{job="devops-cli", resource="core", method="POST", repo="other", row="other"}'
+        values: '0+20x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceGitHubWritesHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The roadmap Service sent 660 GitHub writes in the last hour"
+              description: "The roadmap Service sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
+
+  - name: 360 writes in an hour stay quiet
     interval: 1m
     input_series:
       - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="POST", repo="example/app", row="refine"}'
@@ -34,21 +57,16 @@ tests:
     alert_rule_test:
       - eval_time: 90m
         alertname: RoadmapServiceGitHubWritesHigh
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-            exp_annotations:
-              summary: "The roadmap Service sent 360 GitHub writes in the last hour"
-              description: "The roadmap Service sent more than 300 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
+        exp_alerts: []
 
   - name: The REST writes of the stage Jobs count with the writes of the Service
     interval: 1m
     input_series:
-      # A stage Job sends its telemetry as job="roadmap-stage" (#4559): 180 writes of each.
+      # A stage Job sends its telemetry as job="roadmap-stage" (#4559): 360 writes of each.
       - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="POST", repo="example/app", row="refine"}'
-        values: '0+3x90'
+        values: '0+6x90'
       - series: 'devops_cli_github_requests_total{job="roadmap-stage", instance="roadmap-stage", resource="core", method="POST", repo="example/app", row="stage"}'
-        values: '0+3x90'
+        values: '0+6x90'
     alert_rule_test:
       - eval_time: 90m
         alertname: RoadmapServiceGitHubWritesHigh
@@ -56,16 +74,16 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "The roadmap Service sent 360 GitHub writes in the last hour"
-              description: "The roadmap Service sent more than 300 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: "The roadmap Service sent 720 GitHub writes in the last hour"
+              description: "The roadmap Service sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
 
   - name: A write stream that starts in the hour counts its first flush
     interval: 5m
     input_series:
-      # The first flush of the stream at 60m holds 250 writes, and 10 more come every 5 minutes:
-      # 360 writes in the hour before 115m.
+      # The first flush of the stream at 60m holds 550 writes, and 10 more come every 5 minutes:
+      # 660 writes in the hour before 115m.
       - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="POST", repo="example/app", row="refine"}'
-        values: '_x12 250+10x11'
+        values: '_x12 550+10x11'
     alert_rule_test:
       - eval_time: 115m
         alertname: RoadmapServiceGitHubWritesHigh
@@ -73,8 +91,8 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "The roadmap Service sent 360 GitHub writes in the last hour"
-              description: "The roadmap Service sent more than 300 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
+              summary: "The roadmap Service sent 660 GitHub writes in the last hour"
+              description: "The roadmap Service sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
 
   - name: Requests of a series with no method label do not count as writes
     interval: 1m
@@ -83,7 +101,23 @@ tests:
       # PromQL reads an absent label as the empty string, so only a matcher that names the
       # write methods keeps these reads out of the count.
       - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", repo="example/app", row="refine"}'
-        values: '0+6x90'
+        values: '0+11x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceGitHubWritesHigh
+        exp_alerts: []
+
+  - name: 307 writes in an hour stay quiet
+    interval: 1m
+    input_series:
+      # 300 writes of one row and a stream of a second row that starts in the hour with 7 writes:
+      # 307 writes in the hour before 90m, the count of the alert of 2026-12-19 (#10776).
+      - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="POST", repo="example/app", row="refine"}'
+        values: '0+5x90'
+      - series: 'devops_cli_github_requests_total{job="roadmap-service", resource="core", method="POST", repo="example/app", row="intake"}'
+        values: '_x60 0+7x1'
+      - series: 'devops_cli_github_requests_total{job="kubernetes-pods", resource="core", method="POST", repo="example/app", row="refine"}'
+        values: '0+20x90'
     alert_rule_test:
       - eval_time: 90m
         alertname: RoadmapServiceGitHubWritesHigh
