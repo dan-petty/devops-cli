@@ -69,6 +69,7 @@ from devops_cli.roadmap.project_review.catalog import (
     ReaderKind,
     ReaderRules,
     Shape,
+    namespaces_value,
     render_query,
     utc_text,
     window_placeholders,
@@ -117,6 +118,7 @@ _RETENTION_GRACE: Final = timedelta(hours=1)
 _WINDOW_PROBE: Final = "group(last_over_time({base}[{range}]))"
 _END_PROBE: Final = "group({base})"
 _RANGE: Final = "{range}"
+_NAMESPACES: Final = "{namespaces}"
 # The labels that hold a namespace: `namespace`, the namespace of a target that a scrape keeps as
 # `exported_namespace`, and the destination of an Argo CD application. In a series of a `rows`
 # fact, each of them holds a namespace of roadmap.project_review.namespaces, else the fact gives
@@ -438,6 +440,7 @@ class _Answers:
     reads: Reads
     held: dict[tuple[str, ...], _Answer] = field(default_factory=dict)
     down: dict[ReaderKind, str] = field(default_factory=dict)
+    namespaces: tuple[str, ...] = ()
 
     def get(self, fact: CatalogFact, query: str) -> _Answer:
         """The answer of the reader of `fact` to `query`, read once for each distinct query."""
@@ -460,6 +463,38 @@ class _Answers:
             if isinstance(error, ServiceRequestError) and error.status_code is None:
                 self.down[fact.reader] = reason
             return _Answer(error=reason)
+
+
+def _project_namespaces(context: ReadContext, reads: Reads) -> list[str]:
+    """The namespaces that a review reads: the setting `roadmap.project_review.namespaces`, else
+    the namespaces that carry the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo`
+    of the repository (ADR 0022, #10659). A namespace with no such label is never read. No
+    address of Prometheus, or a failed read, gives no namespace."""
+    configured = list(context.settings.roadmap.project_review.namespaces)
+    if configured or context.settings.prometheus.url is None:
+        return configured
+    from devops_cli.github.repo_ref import RepoRef
+    from devops_cli.http.egress import configured_level
+    from devops_cli.http.urls import service_base_url
+
+    ref = RepoRef(context.repo)
+    query = (
+        f'kube_namespace_labels{{label_roadmap_devops_cli_owner="{ref.owner_label}",'
+        f'label_roadmap_devops_cli_repo="{ref.repo_label}"}}'
+    )
+    base = service_base_url(str(context.settings.prometheus.url), "prometheus.url")
+    try:
+        result = read_prometheus(
+            base, configured_level(context.settings.ai), query, context.window.end, reads
+        )
+    except _READ_ERRORS:
+        return []
+    return sorted({s.labels["namespace"] for s in result.series if "namespace" in s.labels})
+
+
+def _reads_namespaces(fact: CatalogFact) -> bool:
+    """Whether the query or the base of `fact` holds the placeholder `{namespaces}`."""
+    return _NAMESPACES in f"{fact.query}{fact.base or ''}"
 
 
 def _reads_window(fact: CatalogFact) -> bool:
@@ -511,8 +546,9 @@ def _read_fact(
     if fact.reader in (ReaderKind.PROMETHEUS, ReaderKind.LOKI):
         if not answer.value.series and fact.base is not None:
             return _no_series(fact, query, values, answers)
-        namespaces = answers.context.settings.roadmap.project_review.namespaces
-        if fact.shape is Shape.ROWS and (label := _foreign_workload(answer.value, namespaces)):
+        if fact.shape is Shape.ROWS and (
+            label := _foreign_workload(answer.value, answers.namespaces)
+        ):
             reason = MESSAGES.roadmap.review_foreign_workload.format(id=fact.id, label=label)
             return _fact(fact, query, status=FactStatus.ERROR, reason=reason)
         value, n, empty = _vector_value(fact, answer.value)
@@ -529,25 +565,35 @@ def _read_fact(
 def read_catalog(catalog: Catalog, context: ReadContext) -> CatalogResult:
     """Each fact of `catalog` for the window of `context`, in the catalog order."""
     started = time.monotonic()
-    values = window_placeholders(
-        context.window, context.repo, context.settings.roadmap.project_review.namespaces
-    )
+    reads = Reads()
+    values = window_placeholders(context.window, context.repo, [])
     arguments = {
         "start": int(context.window.start.timestamp()),
         "end": int(context.window.end.timestamp()),
         "repo": context.repo,
     }
-    answers = _Answers(context, Reads())
+    answers = _Answers(
+        context, reads, namespaces=tuple(context.settings.roadmap.project_review.namespaces)
+    )
+    namespaces: list[str] | None = None
     paths: dict[str, str | None] = {}
     facts: list[Fact] = []
     for fact in catalog.facts:
         rules = catalog.rules(fact)
-        query = render_query(fact.query, values)
         reason = _unmet(rules.requires, context, paths) or _too_early(fact, context)
+        expired = None if reason else _expired(rules.retention_days, context)
+        if reason is None and expired is None and _reads_namespaces(fact) and namespaces is None:
+            # One read for the review, and only when a fact is about to read the namespaces.
+            namespaces = _project_namespaces(context, reads)
+            values = {**values, "namespaces": namespaces_value(namespaces)}
+            answers.namespaces = tuple(namespaces)
+        query = render_query(fact.query, values)
+        if reason is None and expired is None and _reads_namespaces(fact) and not namespaces:
+            reason = MESSAGES.roadmap.review_no_namespace.format(repo=context.repo)
         if reason is not None:
             facts.append(_fact(fact, query, status=FactStatus.SKIPPED, reason=reason))
-        elif (reason := _expired(rules.retention_days, context)) is not None:
-            facts.append(_fact(fact, query, status=FactStatus.EXPIRED, reason=reason))
+        elif expired is not None:
+            facts.append(_fact(fact, query, status=FactStatus.EXPIRED, reason=expired))
         else:
             facts.append(_read_fact(fact, query, values, arguments, answers))
     collection = Collection(

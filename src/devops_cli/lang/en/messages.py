@@ -5904,6 +5904,10 @@ class RoadmapMessages:
         "The fact {id} gives a row with the label `{label}` of a workload outside the namespaces "
         "of roadmap.project_review.namespaces, so the review keeps no row of the fact."
     )
+    review_no_namespace: str = (
+        "No namespace carries the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` "
+        "of {repo}, so the review reads no workload for this fact."
+    )
     review_no_value: str = "The value program gave no value."
     review_plan_condition: dict[str, str] = field(
         default_factory=lambda: {

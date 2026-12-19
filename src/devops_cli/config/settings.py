@@ -208,7 +208,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_HOURS,
     DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_TRIGGER,
     DEFAULT_ROADMAP_PROJECT_REVIEW_MIN_EVENTS,
-    DEFAULT_ROADMAP_PROJECT_REVIEW_NAMESPACES,
     DEFAULT_ROADMAP_PROJECT_REVIEW_REVERT_ON_MAIN,
     DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RESEARCH_ANSWER_EXPIRY_DAYS,
@@ -2396,9 +2395,8 @@ class RoadmapProjectReviewConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     namespaces: Annotated[list[NamespaceStr], Variable()] = Field(
-        description="The project namespaces whose workloads the project review `devops roadmap review run` can name. Each `rows` fact of the catalog that groups or joins by `namespace` or `pod` reads only these namespaces: the placeholder `{namespaces}` gives the names joined with `|`. A `scalar` fact can count the workloads of all namespaces. A `rows` fact gives `error` when a row holds a namespace label outside these namespaces, or a workload label such as `pod` and no `namespace`. The default is the namespaces of the manifests of devops-cli. The settings load refuses an empty list, because an empty list would read the workloads of all projects, and a name that is not an RFC 1123 label",
-        default_factory=lambda: list(DEFAULT_ROADMAP_PROJECT_REVIEW_NAMESPACES),
-        min_length=1,
+        description="The namespaces that every project review reads, for a setup that has no namespace label. Empty by default: each review then reads the namespaces that carry the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` of its repository (ADR 0022). Each `rows` fact of the catalog that groups or joins by `namespace` or `pod` reads only these namespaces: the placeholder `{namespaces}` gives the names joined with `|`. A `scalar` fact can count the workloads of all namespaces. A `rows` fact gives `error` when a row holds a namespace label outside these namespaces, or a workload label such as `pod` and no `namespace`. A review with no namespace from the setting and from the labels skips each fact that holds the placeholder. The settings load refuses a name that is not an RFC 1123 label",
+        default_factory=list,
     )
     incident_triggers: RoadmapIncidentTriggersConfig = Field(
         description="Thresholds that start a postmortem-style incident section in the project review (#4714)",

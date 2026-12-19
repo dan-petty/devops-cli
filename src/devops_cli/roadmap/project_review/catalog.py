@@ -41,8 +41,10 @@ name that a rename brought. A fact with no `base` can give `no_series_reason`, t
 The dispatcher replaces only the eight placeholders, with a regular expression: PromQL and LogQL
 hold braces, so `str.format` cannot fill them. `{name_slug}` is the slug of the repository name
 in the Job names of the Service (`RepoRef.name_slug`), because kube-state-metrics exports no Job
-label. `{namespaces}` is the project namespaces of the setting `roadmap.project_review.namespaces`
-joined with `|`, the value of a matcher `namespace=~"{namespaces}"` (#6615).
+label. `{namespaces}` is the project namespaces joined with `|`, the value of a matcher
+`namespace=~"{namespaces}"` (#6615). They are the setting `roadmap.project_review.namespaces`
+when it holds names, else the namespaces that carry the labels `roadmap.devops-cli/owner` and
+`roadmap.devops-cli/repo` of the repository (ADR 0022, #10659).
 """
 
 from __future__ import annotations
