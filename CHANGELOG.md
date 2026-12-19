@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.380.3](https://github.com/dan-petty/devops-cli/compare/v0.380.2...v0.380.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **telemetry:** record caller service in a Service pod ([#10633](https://github.com/dan-petty/devops-cli/issues/10633)) ([#10642](https://github.com/dan-petty/devops-cli/issues/10642)) ([53bf485](https://github.com/dan-petty/devops-cli/commit/53bf48526ab3d64475a3f245f08bf6fee4db555a))
+
 ## [0.380.2](https://github.com/dan-petty/devops-cli/compare/v0.380.1...v0.380.2) (2026-12-19)
 
 
