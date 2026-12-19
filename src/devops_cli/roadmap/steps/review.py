@@ -90,7 +90,7 @@ from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
 from devops_cli.roadmap.implement.record_clear import DELIVERY_CLEAR_KEYS
-from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
+from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.pr_verdict import PullKind, Verdict, verdict_label
 from devops_cli.roadmap.pull_labels import add_pull_labels, remove_pull_labels
 from devops_cli.roadmap.return_item import apply_return, plan_return
@@ -1065,7 +1065,38 @@ def run_review(
     scanner: ReviewScanner | None = None,
 ) -> ReviewReport:
     """Give pull request `pull` of `repo` one verdict (#5969), as the module text says. The step
-    writes only with `confirm` in the mode `on`, and a discard of a rule then needs `withdraw`."""
+    writes only with `confirm` in the mode `on`, and a discard of a rule then needs `withdraw`.
+    The attempt context takes the model call of the verdict, so the result line holds
+    `input_tokens_max`, `model` and `route` (#10689)."""
+    with attempt_context():
+        return _run_review(
+            store,
+            repo,
+            pull,
+            head=head,
+            confirm=confirm,
+            judge=judge,
+            withdraw=withdraw,
+            mode=mode,
+            now=now,
+            scanner=scanner,
+        )
+
+
+def _run_review(
+    store: RoadmapStore,
+    repo: str,
+    pull: int,
+    *,
+    head: str | None,
+    confirm: bool,
+    judge: ReviewJudge | None,
+    withdraw: Withdraw | None,
+    mode: RowMode | None,
+    now: datetime | None,
+    scanner: ReviewScanner | None,
+) -> ReviewReport:
+    """The body of `run_review`, inside the attempt context."""
     settings = load_settings().roadmap.review
     mode = mode or settings.mode
     if mode == "off":

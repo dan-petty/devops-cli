@@ -1583,3 +1583,38 @@ def test_cluster_review_scanner_starts_waits_and_reads_findings(
     assert status_done.running is False
     assert len(status_done.findings) == 1
     assert status_done.findings[0].rule_id == "B602"
+
+
+@dataclass
+class _UsageJudge(FakeJudge):
+    """A judge that records its model call as the ledger does for a gateway call (#10689)."""
+
+    usage: bool = True
+
+    def judge(self, case: ReviewCase) -> ReviewReply:
+        from devops_cli.roadmap.job_result import record_attempt_ai
+
+        if self.usage:
+            record_attempt_ai(
+                5000, 0.0, model="local/qwen3.8:27b", route="local", input_tokens=4096
+            )
+        return super().judge(case)
+
+
+@pytest.mark.parametrize("usage", [True, False], ids=["with usage", "without usage"])
+def test_the_result_line_holds_the_request_size_model_and_route_only_when_recorded(
+    world: World, caplog: pytest.LogCaptureFixture, usage: bool
+) -> None:
+    """The line of a model verdict names `input_tokens_max`, `model` and `route` (#10689)."""
+    pull = world.pull(world.item())
+    judge = _UsageJudge(_reply(ReplyVerdict.MERGEABLE), usage=usage)
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        run_review(world.store, REPO, pull, judge=judge, mode="on", confirm=True)
+
+    line = next(
+        record.getMessage() for record in caplog.records if "job=review" in record.getMessage()
+    )
+    assert ("input_tokens_max=4096" in line) is usage
+    assert ("model=local/qwen3.8:27b" in line) is usage
+    assert ("route=local" in line) is usage
