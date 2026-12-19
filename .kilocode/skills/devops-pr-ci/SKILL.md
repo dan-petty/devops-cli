@@ -23,7 +23,7 @@ Do not run bare `gh` commands. The `pre-commit` hooks and the `devops pr` comman
 
 ## Set up a worktree
 
-1. Run `uv run devops repos worktrees add <issue> --type <type> --slug <slug> > .data/agent/scratch/wt.txt 2>&1; echo "exit $?" >> .data/agent/scratch/wt.txt` in the background. It can take 3 minutes. Do not start a second copy.
+1. Run `uv run devops repos worktrees add <issue> --type <type> --slug <slug>` in the background. Write its output to a file in `.data/agent/scratch/`. It can take 3 minutes. Do not start a second copy.
 2. In the worktree, run `export PATH=$(echo "$PATH" | tr ":" "\n" | grep -v "/\.venv/bin$" | paste -sd:)` to remove the `.venv/bin` of the main checkout from `PATH`.
 3. Run `uv sync --frozen` once, before the first commit. The `pre-commit` hook needs `devops_cli` in the virtual environment of the worktree.
 4. Run any command that can take more than 100 s (`git commit`, `git push`, `pytest` on many files) in the background. Write its output to a file and end with `echo "exit $?"`. Then read the file until the exit line shows.

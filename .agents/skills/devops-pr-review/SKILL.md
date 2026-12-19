@@ -14,7 +14,7 @@ A review checks two things: the change does what the linked issue states, and th
 ## Record a review
 
 1. Run `uv run devops pr view <number> --json headRefOid --jq .headRefOid` to read the head SHA. Read it again before each record.
-2. Run `uv run devops pr review-record <number> --head <sha> --verdict <clean|defects> --lens <lens> --command "<command you ran>"` to record the review.
+2. Run `uv run devops pr review-record <number> --head <sha> --verdict clean --lens <lens>` to record a clean review. Use `--verdict defects` when you find a defect. Add `--command "<command you ran>"` for each check that you ran.
 
 The valid lens names are `devsecops`, `architect`, `pm`, `auditor`, `qa` and `challenger`. Any other name fails. A merge needs clean records from two different lenses on the same head SHA.
 
