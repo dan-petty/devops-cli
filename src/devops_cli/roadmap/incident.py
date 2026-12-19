@@ -225,8 +225,11 @@ class IncidentRunResult:
     planned_signals: tuple[IncidentSignal, ...] = ()
     opened: list[int] | None = None
     commented: list[int] | None = None
+    closed: list[int] | None = None
 
     def __post_init__(self) -> None:
+        if self.closed is None:
+            object.__setattr__(self, "closed", [])
         if self.opened is None:
             object.__setattr__(self, "opened", [])
         if self.commented is None:
@@ -1130,6 +1133,72 @@ def _comment_new_warning_objects(
     return wrote
 
 
+_QUIET_WINDOW: Final[str] = "24h"
+_REOPEN_WAIT_SECONDS: Final[int] = 24 * 3600
+
+
+def _has_series(prometheus_url: str, query: str) -> bool:
+    """Whether the instant `query` gives at least one series. A failed read raises the error."""
+    try:
+        with PrometheusClient(
+            prometheus_url,
+            EgressLevel.PRIVATE,
+            timeout=CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS,
+        ) as client:
+            return bool(PrometheusQueryResult.from_instant_response(client.query(query)).series)
+    except PrometheusContentTypeError as exc:
+        raise ConfigurationError(f"prometheus.url: {exc}") from exc
+
+
+def _names_in_closing_pull(client: GitHubClient, repo: str, number: int) -> bool:
+    """Whether an open pull request of `repo` puts a closing keyword before issue `number`."""
+    reference = re.compile(rf"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#{number}\b", re.I)
+    for found in client.search_open_items(repo, f"#{number}", limit=20):
+        if found.is_pull_request and reference.search(
+            client.get_pull_status(repo, found.number).body
+        ):
+            return True
+    return False
+
+
+def close_quiet_alert_issues(
+    client: GitHubClient, repo: str, *, prometheus_url: str, now: datetime
+) -> list[int]:
+    """Close each open alert issue whose alert had no series for 24 hours (#10577).
+
+    The issue holds the body of the incident job. The query `max_over_time(ALERTS{alertname=...}[24h])`
+    must give no series while the same query for `Watchdog` gives one, so a broken read closes
+    nothing. An open pull request that names the issue with a closing keyword, and a reopen less
+    than 24 hours old, keep it open. The comment names the query. The Service files a new issue
+    when the alert fires again."""
+    from devops_cli.lang import MESSAGES
+    from devops_cli.roadmap.stage.stage_plan_checks import alert_name, is_incident_body
+
+    window = _QUIET_WINDOW
+    if not _has_series(prometheus_url, f'max_over_time(ALERTS{{alertname="Watchdog"}}[{window}])'):
+        return []
+    closed: list[int] = []
+    for hit in client.search_issue_bodies(repo, INCIDENT_SEARCH_MARKER):
+        body = hit.body or ""
+        name = alert_name(body) if hit.state == "open" and is_incident_body(body) else None
+        if name is None or re.search(r"[^A-Za-z0-9_]", name):
+            continue
+        if _has_series(prometheus_url, f'max_over_time(ALERTS{{alertname="{name}"}}[{window}])'):
+            continue
+        reopened = client.last_reopened_at(repo, hit.number)
+        if reopened is not None and (now - reopened).total_seconds() < _REOPEN_WAIT_SECONDS:
+            continue
+        if _names_in_closing_pull(client, repo, hit.number):
+            continue
+        client.create_issue_comment(
+            repo, hit.number, MESSAGES.roadmap.incident_closed_quiet_alert.format(alert=name)
+        )
+        client.close_issue(repo, hit.number)
+        logger.info(MESSAGES.roadmap.incident_closed_quiet_alert_log, hit.number, name)
+        closed.append(hit.number)
+    return closed
+
+
 def run_incident_job(
     repo: str,
     *,
@@ -1204,6 +1273,11 @@ def run_incident_job(
         opened, commented = _publish_incident_signals(
             gh_client, repo, signals, timeline, commander=config.commander
         )
+    closed: list[int] = []
+    if config.mode == "on" and include_global_triggers and prometheus_url:
+        closed = close_quiet_alert_issues(
+            gh_client, repo, prometheus_url=prometheus_url, now=current_time
+        )
     if uncounted is not None:
         raise uncounted
     return IncidentRunResult(
@@ -1211,4 +1285,5 @@ def run_incident_job(
         planned_signals=tuple(signals),
         opened=opened,
         commented=commented,
+        closed=closed,
     )
