@@ -21,6 +21,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES
 from devops_cli.exceptions import RoadmapRunError
+from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.run import (
     DEFAULT_DUE_TABLE,
     NO_MODEL_ROWS,
@@ -95,8 +96,8 @@ def _status_table() -> tuple[JobRow, ...]:
 
 
 def _jobs(row: str, result: str) -> float:
-    """The value of the job counter of the status row `row` under `result`, for the four
-    severities together (#10631)."""
+    """The value of the job counter of the status row `row` under `result`, for all
+    severities and classes together (#10631, #10640)."""
     return sum(
         GLOBAL_METRICS.get_counter(
             CONST_SERVICE_METRIC_JOBS,
@@ -106,9 +107,11 @@ def _jobs(row: str, result: str) -> float:
                 "row": row,
                 "result": result,
                 "severity": severity.value,
+                "class": klass,
             },
         )
         for severity in Severity
+        for klass in ("none", *(c.value for c in FailureClass))
     )
 
 
