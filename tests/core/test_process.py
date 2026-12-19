@@ -29,7 +29,7 @@ from tests.support.hung_children import (
 )
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
 
-pytestmark = pytest.mark.usefixtures("default_signal_dispositions")
+pytestmark = [pytest.mark.usefixtures("default_signal_dispositions"), pytest.mark.live("git")]
 
 # A run's timeout counts from when it starts waiting for its child. A test that returns the spawn
 # only once the child has written its pids needs a short one: the child hangs, so it always fires.

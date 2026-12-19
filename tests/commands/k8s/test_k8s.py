@@ -50,7 +50,7 @@ from tests.support.tcp_probe import TcpProbe
 from tests.support.waits import POLL_INTERVAL_SECONDS
 
 # devops-cli ships no environment tree: each test of this file gets one as its default tree.
-pytestmark = pytest.mark.usefixtures("environment_repo")
+pytestmark = [pytest.mark.usefixtures("environment_repo"), pytest.mark.live("git")]
 
 runner = CliRunner()
 

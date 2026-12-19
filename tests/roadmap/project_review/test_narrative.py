@@ -45,7 +45,7 @@ from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.paths import FIXTURES
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 _NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
 _START = _NOW - timedelta(days=7)

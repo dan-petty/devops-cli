@@ -34,6 +34,8 @@ from tests.support.fakes.http import WebFake
 from tests.support.fakes.qdrant import FakeQdrantClient
 from tests.support.paths import FIXTURES, REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 GOLD_SET_DIR = FIXTURES / "kb_gold_set"
 
 

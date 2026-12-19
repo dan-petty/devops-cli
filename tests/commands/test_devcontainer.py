@@ -16,6 +16,8 @@ from tests.support.fakes.docker_engine import DockerEngineFake
 from tests.support.fakes.keyring import FakeKeyring
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
+pytestmark = pytest.mark.live("git")
+
 if TYPE_CHECKING:
     from tests.support.fakes.clock import ClockFake
 

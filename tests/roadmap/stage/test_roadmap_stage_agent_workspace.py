@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
     from tests.support.fakes.github import GitHubApiFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 CONFIG = "repos:\n  - repo: local\n    hooks: []\n"
 MAKEFILE = "install:\nlint:\ntest:\nbuild:\n"

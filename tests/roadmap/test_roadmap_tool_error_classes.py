@@ -59,6 +59,8 @@ from tests.support.roadmap_job_grades import LOKI_URL, SERVICE_STREAM
 from tests.support.roadmap_job_result import result_fields, result_lines
 from tests.support.scripted_model import Script, call
 
+pytestmark = pytest.mark.live("git")
+
 REPO = "example/app"
 
 

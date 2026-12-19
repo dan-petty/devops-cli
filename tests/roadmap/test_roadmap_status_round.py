@@ -36,7 +36,10 @@ from tests.support.roadmap_implement import BRANCH, PASS, PULL, merge_plan, seed
 from tests.support.roadmap_run import NOW, POLL_KEY, stamp_successes
 from tests.support.roadmap_stage import STAGE_REPO, StageRepo
 
-pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug", "cluster")
+pytestmark = [
+    pytest.mark.usefixtures("keyring_store", "app_slug", "cluster"),
+    pytest.mark.live("git"),
+]
 
 IMPLEMENT_ROW = next(row for row in NO_MODEL_ROWS if row.name == "implement")
 WATCH_ROW = next(row for row in NO_MODEL_ROWS if row.name == "watch")

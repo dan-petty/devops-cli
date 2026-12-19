@@ -45,7 +45,7 @@ from devops_cli.roadmap.stores.store import (
 )
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 REPO = "example/roadmap"
 LABELS_YML = Path(".github/labels.yml").read_text(encoding="utf-8")

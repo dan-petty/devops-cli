@@ -15,7 +15,7 @@ from devops_cli.ai.rag.qdrant import QdrantClientError
 from devops_cli.config.defaults import DEFAULT_MAX_AST_FILE_SIZE_BYTES
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 
 @pytest.fixture

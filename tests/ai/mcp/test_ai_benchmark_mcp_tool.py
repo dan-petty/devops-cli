@@ -16,6 +16,8 @@ from devops_cli.lang import ERRORS
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
+pytestmark = pytest.mark.live("git")
+
 BENCHMARK_TOOL_PARAMETERS = [
     "models",
     "provider",

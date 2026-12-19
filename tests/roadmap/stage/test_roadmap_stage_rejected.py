@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
     from tests.support.fakes.openspec import OpenSpecFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 BRANCH = "fix/1-the-job-drops-a-comment"
 CLOSED_AT = datetime(2026, 11, 2, 20, 22, 45, tzinfo=UTC)

@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 
     from tests.support.fakes.otlp import FakeCollector
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 INTAKE_CANDIDATES = "devops_cli_roadmap_intake_candidates_total"
 STEP_SECONDS = "devops_cli_roadmap_step_seconds"

@@ -22,7 +22,7 @@ from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.qdrant import seed_chunk
 from tests.support.gh_process import answer_gh, gh_argv
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 RAG = ("ai", "rag")
 

@@ -28,7 +28,7 @@ from devops_cli.roadmap.stores.store import ItemField, JudgeVerdict, RefineRecor
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 REPO = "dan-petty/devops-cli"
 APP = "devops-cli-service[bot]"

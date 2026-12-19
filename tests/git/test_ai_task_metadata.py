@@ -24,7 +24,7 @@ from tests.support.fakes.github import (
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 runner = CliRunner(env={"COLUMNS": "200", "NO_COLOR": "1", "TERM": "dumb"})
 
 

@@ -14,6 +14,8 @@ from devops_cli.exceptions import SecurityError
 from devops_cli.exceptions.vault import VaultConfigurationError
 from devops_cli.security.sanitizer import mask_secrets
 
+pytestmark = pytest.mark.live("git")
+
 
 def test_list_repo_files_symlink_traversal_prevention(tmp_path: Path) -> None:
     repo_dir = tmp_path / "repo"

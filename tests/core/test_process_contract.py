@@ -67,6 +67,8 @@ from tests.support.sigterm_children import (
 )
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until, wait_while_running
 
+pytestmark = pytest.mark.live("git")
+
 
 @pytest.fixture
 def runner_instance(request: pytest.FixtureRequest, tmp_path: Path) -> tuple[ProcessRunner, bool]:

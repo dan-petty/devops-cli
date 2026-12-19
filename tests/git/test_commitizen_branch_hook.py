@@ -22,7 +22,7 @@ from tests.support.commitizen_branch_hook import run_commitizen_branch_hook, stu
 Git = Callable[..., None]
 
 # The entry of the hook is `bash -c`, and it starts `uv run`.
-pytestmark = pytest.mark.live("bash", "uv")
+pytestmark = [pytest.mark.live("bash", "uv"), pytest.mark.live("git")]
 
 
 def commit_on_branch(git: Git, repo: Path, branch: str, message: str) -> None:

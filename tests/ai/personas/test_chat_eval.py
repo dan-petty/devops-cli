@@ -13,6 +13,8 @@ import pytest
 from devops_cli.exceptions.validation import ValidationError
 from tests.support.fakes.model import ModelFake
 
+pytestmark = pytest.mark.live("git")
+
 
 def test_chat_eval_check_corpus_prints_item_ids_and_fact_counts(
     cli: Callable[..., Any],

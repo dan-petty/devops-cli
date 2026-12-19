@@ -14,6 +14,8 @@ import pytest
 from devops_cli.roadmap.run import _run_refine_adapter
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 
+pytestmark = pytest.mark.live("git")
+
 
 def _git(repo: Path, *args: str, date: str | None = None) -> None:
     env = os.environ.copy()

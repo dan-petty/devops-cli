@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
     from tests.support.fakes.openspec import OpenSpecFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 # A time long past, so the wait of each failure has passed when a round of the Service runs.
 NOW = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)

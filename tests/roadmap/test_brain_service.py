@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from devops_cli.valkey.cache import ValkeyCacheTier
     from tests.support.fakes.http import WebFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 REPO = "acme/widgets"
 PRIVATE = "private/repo"

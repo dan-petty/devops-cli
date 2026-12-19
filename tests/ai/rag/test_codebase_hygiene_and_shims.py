@@ -13,6 +13,8 @@ from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from tests.support.paths import REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 
 def test_chunker_no_hardcoded_extension_sets(tmp_path: Path) -> None:
     """chunker.py should not define hardcoded literal sets of file extensions."""

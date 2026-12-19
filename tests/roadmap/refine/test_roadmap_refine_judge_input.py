@@ -23,7 +23,7 @@ from devops_cli.roadmap.stage.stage_verify import Finding, Locator, PlanPart, Ve
 from devops_cli.roadmap.stores.store import IssueComment, Item, JudgeVerdict
 from tests.support.roadmap_job_result import result_fields
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 _REPO = "example/roadmap"
 _T0 = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)

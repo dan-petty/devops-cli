@@ -42,6 +42,8 @@ from devops_cli.main import app
 from devops_cli.review.session import ReviewSession, ReviewSessionStore
 from devops_cli.security.tool_executor import ToolRun
 
+pytestmark = pytest.mark.live("git")
+
 cli = CliRunner(env={"COLUMNS": "250", "NO_COLOR": "1", "TERM": "dumb"})
 
 REMOTE = "http://remote.example.com:8000/v1"

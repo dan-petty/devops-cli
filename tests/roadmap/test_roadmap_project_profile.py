@@ -9,6 +9,8 @@ from devops_cli.exceptions import ConfigurationError
 from devops_cli.roadmap.project_profile import review_tag_pattern
 from tests.support.roadmap_stage import StageRepo
 
+pytestmark = pytest.mark.live("git")
+
 STEPS_FILE = ".devops/roadmap.toml"
 
 

@@ -27,7 +27,7 @@ from tests.support.model_script import ModelScript, say
 from tests.support.roadmap_implement import BRANCH, JobWorld, run_clone
 from tests.support.roadmap_stage import STAGE_REPO
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 HOOKS = ("pre-commit", "post-commit", "pre-push", "reference-transaction")
 

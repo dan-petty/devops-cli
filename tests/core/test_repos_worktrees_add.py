@@ -23,7 +23,7 @@ from tests.support.git_calls import git_for_real
 
 # The command claims the issue on the roadmap of the repository of `origin` (#2910). The roadmap
 # is in memory: it reaches no GitHub.
-pytestmark = pytest.mark.usefixtures("roadmap_store")
+pytestmark = [pytest.mark.usefixtures("roadmap_store"), pytest.mark.live("git")]
 
 Git = Callable[..., None]
 Cli = Callable[..., Any]

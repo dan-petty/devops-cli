@@ -39,6 +39,8 @@ from devops_cli.roadmap.resolve_question_class import (
 from devops_cli.roadmap.stores.store import Item
 from tests.support.fakes.jev import JevFake
 
+pytestmark = pytest.mark.live("git")
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 

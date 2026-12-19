@@ -48,7 +48,7 @@ from tests.support.roadmap_run import (
     run_metrics_adapter,
 )
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 
 run_refine_adapter = due_job_runner("refine")

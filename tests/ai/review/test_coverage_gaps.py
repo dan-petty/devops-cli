@@ -13,9 +13,13 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
+
 from devops_cli.ai.review.flags import ReviewStageFlags
 from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
 from tests.support.fakes.tool_executor import ToolAnswer
+
+pytestmark = pytest.mark.live("git")
 
 if TYPE_CHECKING:
     from tests.support.fakes.scanners import ScannerFake

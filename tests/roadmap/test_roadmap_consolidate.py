@@ -51,6 +51,8 @@ from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.git_calls import git_for_real
 from tests.support.roadmap_stage import StageRepo
 
+pytestmark = pytest.mark.live("git")
+
 REPO = "example/roadmap"
 DAY = date(2026, 11, 10)
 BODY = "The parser in src/a.py drops a row in `parse_row`."

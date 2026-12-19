@@ -46,6 +46,8 @@ from devops_cli.roadmap.stores.listing_snapshot import (
 from devops_cli.roadmap.stores.store import IssueRecord
 from devops_cli.roadmap.version_compare import VersionAttempt
 
+pytestmark = pytest.mark.live("git")
+
 T0 = datetime(2026, 11, 23, 0, 0, tzinfo=UTC)
 T1 = datetime(2026, 11, 30, 0, 0, tzinfo=UTC)
 

@@ -21,6 +21,13 @@ from devops_cli.config.constants import CONST_GH_CLI
 from tests.support.refused_programs import REFUSED_STAND_IN_DIRNAME, refused_programs
 
 
+@pytest.fixture(scope="session")
+def session_git_version() -> str:
+    """A session-scoped fixture that starts real git when the first test that asks for it sets up."""
+    started = subprocess.run(["git", "--version"], capture_output=True, text=True, check=False)
+    return started.stdout
+
+
 @pytest.mark.parametrize("program", sorted(refused_programs()))
 def test_starting_a_refused_program_fails_the_test(
     program: str, unexpected_loopback_connects: list[str]
@@ -63,11 +70,29 @@ def test_a_refusal_fails_the_test_through_a_handler_of_every_exception(
         unexpected_loopback_connects.clear()
 
 
-def test_every_other_program_still_starts() -> None:
-    """The refusal names programs; git, which tests run for real, is not one of them."""
-    started = subprocess.run(["git", "--version"], capture_output=True, text=True, check=False)
+def test_a_test_with_no_live_mark_cannot_start_git(
+    unexpected_loopback_connects: list[str],
+) -> None:
+    """git has no allowance: a start needs `@pytest.mark.live("git")`, also when the code catches the error (#8655)."""
 
-    assert (started.returncode, started.stdout.startswith("git version")) == (0, True)
+    def start() -> str:
+        try:
+            subprocess.run(["git", "--version"], check=False)
+        except Exception:  # noqa: BLE001
+            return "swallowed"
+        return "ran"
+
+    try:
+        with pytest.raises(pytest.fail.Exception, match="real git"):
+            start()
+    finally:
+        unexpected_loopback_connects.clear()
+
+
+@pytest.mark.live("git")
+def test_a_live_git_test_starts_git_in_a_session_scoped_fixture(session_git_version: str) -> None:
+    """The mark is read before the fixtures of the test set up (#8655)."""
+    assert session_git_version.startswith("git version")
 
 
 def test_the_refused_programs_include_gh_and_the_scanners_a_review_runs() -> None:

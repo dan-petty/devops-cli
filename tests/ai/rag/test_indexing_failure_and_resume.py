@@ -15,7 +15,7 @@ from devops_cli.config.constants import CONST_EXIT_FAILURE, CONST_EXIT_TEMPFAIL
 from devops_cli.config.settings import AIConfig
 
 # A skipped batch waits once through the clock seam before its second attempt.
-pytestmark = pytest.mark.usefixtures("keyring_store", "clock")
+pytestmark = [pytest.mark.usefixtures("keyring_store", "clock"), pytest.mark.live("git")]
 
 
 def _engine_with_no_endpoint() -> EmbeddingsEngine:

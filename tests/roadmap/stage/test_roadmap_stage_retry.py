@@ -23,7 +23,7 @@ from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_implement import JobWorld
 from tests.support.roadmap_stage import STAGE_REPO, apply_stage, seed_stageable
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 NOW = datetime(2026, 11, 4, 12, 0, tzinfo=UTC)
 # A record with no class waits as `ci_infra` (#4060); `_fail` writes no class.

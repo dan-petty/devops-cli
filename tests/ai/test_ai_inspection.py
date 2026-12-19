@@ -19,6 +19,8 @@ from devops_cli.ai.inspection import (
 from devops_cli.exceptions import DevOpsCLIError, ValidationError
 from devops_cli.main import app
 
+pytestmark = pytest.mark.live("git")
+
 runner = CliRunner()
 
 SAMPLE_HOTSPOT_PYTHON = '''"""Sample module containing classes, functions, and cyclomatic hotspots."""

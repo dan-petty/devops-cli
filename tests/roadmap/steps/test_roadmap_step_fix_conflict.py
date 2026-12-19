@@ -55,7 +55,7 @@ from tests.support.run_folders import read_only_run
 if TYPE_CHECKING:
     pass
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 REPO = "example/project"
 BOT_USER = "devops-cli-service[bot]"

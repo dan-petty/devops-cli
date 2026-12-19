@@ -52,7 +52,7 @@ from tests.support.roadmap_stage import (
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 
 @pytest.fixture(autouse=True)

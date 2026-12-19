@@ -46,7 +46,7 @@ from tests.support.roadmap_stage import STAGE_REPO, StageRepo, seed_stageable
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store", "stage_pre_commit")
+pytestmark = [pytest.mark.usefixtures("keyring_store", "stage_pre_commit"), pytest.mark.live("git")]
 
 
 @pytest.fixture(autouse=True)

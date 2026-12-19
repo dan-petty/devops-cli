@@ -41,6 +41,8 @@ from tests.support.fakes.roadmap_store import (
     with_record,
 )
 
+pytestmark = pytest.mark.live("git")
+
 _PASSING = CheckVerdictSummary(items=[PRCheckItem(name="Lint", bucket=CheckBucket.PASS)])
 _FAILING = CheckVerdictSummary(items=[PRCheckItem(name="Lint", bucket=CheckBucket.FAIL)])
 _RUNNING = CheckVerdictSummary(items=[PRCheckItem(name="Lint", bucket=CheckBucket.PENDING)])

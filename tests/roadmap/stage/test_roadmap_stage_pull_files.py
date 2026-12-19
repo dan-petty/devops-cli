@@ -16,6 +16,8 @@ from devops_cli.roadmap.stage.stage_pull_files import (
     pull_request_files,
 )
 
+pytestmark = pytest.mark.live("git")
+
 
 def _git(cwd: Path, *args: str) -> str:
     done = subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)

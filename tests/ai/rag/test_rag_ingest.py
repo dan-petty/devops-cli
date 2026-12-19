@@ -36,7 +36,7 @@ from tests.support.fakes.qdrant import FakeQdrantClient, serving_qdrant
 if TYPE_CHECKING:
     from tests.support.fakes.otlp import FakeCollector
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 
 class FixedVectorEngine(EmbeddingsEngine):

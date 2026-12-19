@@ -12,7 +12,7 @@ from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from devops_cli.ai.rag.retriever import SemanticRetriever
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 
 def _indexer(tmp_path: Path, qdrant: Any, embedder: Any) -> WorkspaceIndexer:

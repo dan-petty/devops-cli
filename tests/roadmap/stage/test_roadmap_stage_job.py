@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.openspec import OpenSpecFake
     from tests.support.fakes.otlp import FakeCollector
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 STAGE_ROW = next(row for row in NO_MODEL_ROWS if row.name == "stage")
 OPENED = github_json({"number": 5, "html_url": "https://example.com/pull/5"}, status=201)

@@ -43,6 +43,8 @@ from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.git_calls import git, git_for_real
 from tests.support.model_script import Hang, ModelScript, say, tool_call, tool_calls
 
+pytestmark = pytest.mark.live("git")
+
 WINDOW = 128_000
 TRUSTED_CONFIG = "repos:\n  - repo: local\n    hooks: []\n"
 MAKEFILE = "install:\nlint:\ntest:\nbuild:\n"

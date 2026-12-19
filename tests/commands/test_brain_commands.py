@@ -28,7 +28,10 @@ if TYPE_CHECKING:
 
     from devops_cli.valkey.cache import ValkeyCacheTier
 
-pytestmark = pytest.mark.usefixtures("keyring_store", "roadmap_state_valkey")
+pytestmark = [
+    pytest.mark.usefixtures("keyring_store", "roadmap_state_valkey"),
+    pytest.mark.live("git"),
+]
 
 REPO = "acme/widgets"
 OTHER = "other/repo"

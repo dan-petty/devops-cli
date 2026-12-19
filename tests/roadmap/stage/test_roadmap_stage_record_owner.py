@@ -56,7 +56,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
     from tests.support.fakes.openspec import OpenSpecFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 TEXT = "The job drops the last comment of a thread."
 BRANCH = "fix/1-the-job-drops-a-comment"

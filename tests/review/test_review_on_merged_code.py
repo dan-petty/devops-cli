@@ -22,6 +22,8 @@ from devops_cli.lang import MESSAGES
 from devops_cli.review.checkout import read_checkout, why_not_on_merged_code
 from devops_cli.review.session import ReviewSession, ReviewSessionStore
 
+pytestmark = pytest.mark.live("git")
+
 
 def _head(repo: Path) -> str:
     done = subprocess.run(

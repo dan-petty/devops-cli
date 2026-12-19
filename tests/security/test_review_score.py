@@ -39,6 +39,8 @@ from devops_cli.security.normalization import NormalizedFinding
 from devops_cli.security.sarif import write_sarif
 from tests.support.paths import FIXTURES
 
+pytestmark = pytest.mark.live("git")
+
 cli = CliRunner(env={"COLUMNS": "250", "NO_COLOR": "1", "TERM": "dumb"})
 
 REVIEW_LABELS = FIXTURES / "review_labels"
