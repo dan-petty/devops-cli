@@ -53,6 +53,7 @@ class CallerFilter(StrEnum):
     PERSON = "person"
     CI = "ci"
     MCP = "mcp"
+    SERVICE = "service"
 
 
 class ProposalClass(StrEnum):

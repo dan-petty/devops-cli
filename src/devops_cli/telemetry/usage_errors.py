@@ -39,7 +39,7 @@ from typer._click.exceptions import (
     UsageError,
 )
 
-from devops_cli.core.caller import agent_tool, in_mcp_call
+from devops_cli.core.caller import agent_tool, in_mcp_call, runs_in_cluster
 
 LEDGER_NAME: Final = "usage-errors.jsonl"
 LOG_BODY: Final = "cli_usage_error"
@@ -97,6 +97,7 @@ class UsageCaller(StrEnum):
     AGENT = "agent"
     CI = "ci"
     MCP = "mcp"
+    SERVICE = "service"
 
 
 class UsageErrorRecord(BaseModel):
@@ -270,7 +271,7 @@ def _cli_name(word: str | None) -> str | None:
 
 
 def usage_caller() -> UsageCaller:
-    """Return the caller classification (`person`, `agent`, `ci`, or `mcp`) for this CLI call."""
+    """Return the caller classification (`person`, `agent`, `service`, `ci`, or `mcp`) for this CLI call."""
     return _caller(agent_tool())
 
 
@@ -290,6 +291,9 @@ def _caller(tool: str | None) -> UsageCaller:
         return UsageCaller.MCP
     if tool is not None:
         return UsageCaller.AGENT
+    # A pod of the Service, and each child process that inherits its environment (#10633).
+    if runs_in_cluster():
+        return UsageCaller.SERVICE
     if any(os.environ.get(marker) for marker in _CI_MARKERS):
         return UsageCaller.CI
     return UsageCaller.PERSON

@@ -293,6 +293,14 @@ def test_a_usage_error_of_an_mcp_tool_records_the_caller_mcp(
         ({"OPENCODE": "1"}, "agent", "opencode"),
         ({"CI": "true"}, "ci", None),
         ({"GITHUB_ACTIONS": "true"}, "ci", None),
+        # A pod of the Service, and every child process that inherits its environment (#10633).
+        ({"KUBERNETES_SERVICE_HOST": "192.0.2.1"}, "service", None),
+        ({"KUBERNETES_SERVICE_HOST": "192.0.2.1", "CI": "true"}, "service", None),
+        (
+            {"KUBERNETES_SERVICE_HOST": "192.0.2.1", "AI_AGENT": "devops-implement"},
+            "agent",
+            "devops_implement",
+        ),
         ({}, "person", None),
     ],
 )

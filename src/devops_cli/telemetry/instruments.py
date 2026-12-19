@@ -83,7 +83,7 @@ COMMAND_TOTAL = Instrument(
     "Commands run, by command, status, caller and version. The status is ok, verdict for a "
     "command that reports a check result, usage for a usage error of Typer, error, or terminated "
     "for a command that SIGTERM ends with the default action (#9219, #9220). The caller is "
-    "person, agent, ci or mcp, and the version is the release of the running build",
+    "person, agent, service, ci or mcp, and the version is the release of the running build",
 )
 COMMAND_DURATION = Instrument(
     "devops_cli_command_duration_seconds",
@@ -95,13 +95,13 @@ USAGE_ERROR_TOTAL = Instrument(
     "devops_cli_usage_error_total",
     InstrumentKind.COUNTER,
     "1",
-    "Usage errors of the CLI, by kind (such as unknown_command or unknown_option), command path below devops and caller: person, agent, ci or mcp",
+    "Usage errors of the CLI, by kind (such as unknown_command or unknown_option), command path below devops and caller: person, agent, service, ci or mcp",
 )
 HELP_REQUESTS_TOTAL = Instrument(
     "devops_cli_help_requests_total",
     InstrumentKind.COUNTER,
     "1",
-    "Help requests of the CLI for a leaf command (-h or --help), by command path below devops and caller: person, agent, ci or mcp. The help of a group, such as devops -h or devops gh -h, or of a group with no command, does not count: it starts with no telemetry (#5450)",
+    "Help requests of the CLI for a leaf command (-h or --help), by command path below devops and caller: person, agent, service, ci or mcp. The help of a group, such as devops -h or devops gh -h, or of a group with no command, does not count: it starts with no telemetry (#5450)",
 )
 SUBCOMMAND_DURATION = Instrument(
     "devops_cli_subcommand_duration_seconds",
@@ -109,7 +109,7 @@ SUBCOMMAND_DURATION = Instrument(
     "s",
     "Sub-command wall time, by command group, sub-command (the command path below devops, such as "
     "pr threads reply), status and caller. The status is ok, verdict for a command that reports a "
-    "check result, usage for a usage error of Typer, or error. The caller is person, agent, ci or "
+    "check result, usage for a usage error of Typer, or error. The caller is person, agent, service, ci or "
     "mcp",
 )
 SUBPROCESS_DURATION = Instrument(
@@ -1316,7 +1316,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
 
 @functools.cache
 def caller_label() -> str:
-    """The caller of this process for the command metrics: `person`, `agent`, `ci` or `mcp`.
+    """The caller of this process for the command metrics: `person`, `agent`, `service`, `ci` or `mcp`.
 
     `usage_caller()` reads only the environment, so the process reads it once and keeps the value
     (#9220). A test that changes the environment clears the cache.

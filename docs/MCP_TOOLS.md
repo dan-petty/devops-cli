@@ -2538,7 +2538,7 @@ Rank CLI usage errors and assign fix proposal classes.
 | :--- | :--- | :--- | :--- | :--- |
 | `since` | `string` | No | `7d` | Start of window as a duration (e.g. '7d', '24h') or ISO-8601 UTC timestamp. |
 | `until` | `string` | No | - | End of window as an ISO-8601 UTC timestamp (default: now). |
-| `caller` | `string (all, agent, person, ci, mcp)` | No | `all` | Filter records by caller: agent, person, ci, mcp, or all. |
+| `caller` | `string (all, agent, person, ci, mcp, service)` | No | `all` | Filter records by caller: agent, person, service, ci, mcp, or all. |
 | `source` | `string (ledger, loki)` | No | `ledger` | Read records from the local JSONL ledger or Loki. |
 | `limit` | `integer` | No | `30` | Maximum number of ranked groups to print. |
 | `loki_url` | `string` | No | - | The Loki to query. Without it, the loki.url setting. |

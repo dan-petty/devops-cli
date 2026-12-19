@@ -1349,7 +1349,7 @@ class DocGenerator:
             "A command that counted its own exit before the signal keeps that one count, and its",
             "span still ends with `cli.status` set to `terminated` (#9470).",
             "The command metrics label each command with the status `ok`, `verdict`, `usage` or",
-            "`error`, and with the `caller` of the process (`person`, `agent`, `ci` or `mcp`).",
+            "`error`, and with the `caller` of the process (`person`, `agent`, `service`, `ci` or `mcp`).",
             "`devops_cli_command_total` also holds the `version` of the running build (#9220).",
             "A verdict command reports a check result and is not a command error: `pr monitor`",
             "exits 1 for a failed or unread check, 2 for any other blocker and 3 on the timeout,",
@@ -1618,7 +1618,7 @@ class DocGenerator:
             "error types give the kind, such as `unknown_command`, `unknown_option` or "
             "`missing_argument`. `devops_cli_usage_error_total` counts it by `kind`, "
             "`command_path` (the declared names below `devops`, such as `pr view`) and `caller`: "
-            "`person`, `agent`, `ci` or `mcp`. The `detect_agent` library reads the agent markers, "
+            "`person`, `agent`, `service`, `ci` or `mcp`. The `detect_agent` library reads the agent markers, "
             "such as `AI_AGENT`, and the implement job sets `AI_AGENT=devops-implement`. The log "
             "record `cli_usage_error` and one JSON line of `usage-errors.jsonl` under the user "
             "data root also hold the typed command word or the option name, Click's suggestion, "
@@ -1630,7 +1630,7 @@ class DocGenerator:
             "1 MiB in each of 4 files, and `telemetry.usage_ledger` set to `false` stops it.",
             "- **Help Requests**: `devops_cli_help_requests_total` counts each help request of a "
             "leaf command (`-h` or `--help`) by `command_path` below `devops` and `caller` "
-            "(`person`, `agent`, `ci`, or `mcp`). The help of a group, such as `devops -h` or "
+            "(`person`, `agent`, `service`, `ci`, or `mcp`). The help of a group, such as `devops -h` or "
             "`devops gh -h`, or of a group with no command, is not counted, so group help starts "
             "with no telemetry (#5450). When `TYPER_USE_RICH` is unset, agent callers "
             "default to plain Click help (`TYPER_USE_RICH=0`) with full first-paragraph command "
