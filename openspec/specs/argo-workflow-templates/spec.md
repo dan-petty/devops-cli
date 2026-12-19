@@ -140,3 +140,10 @@ An agent SHALL name the cause from one new late pod with its pod events and cont
 #### Scenario: Post-release live read
 - **WHEN** an agent runs `devops k8s argo-late-pod-check --namespace devops --workflow <workflow>` earliest 1 min and latest 45 min after the next branch-gate run that reports a late pod. The 45 min limit keeps the read inside the 1 h Workflow TTL.
 - **THEN** the command prints the pod events, the main container start and finish times, the summary time and the delay for a late pod. The agent records the cause in the issue.
+
+### Requirement: A manifest names only options of its command
+A `devops` command line in a manifest of `k8s/devops/` SHALL name only long options that the command has.
+
+#### Scenario: A manifest names an unknown option
+- **WHEN** a manifest passes an option that the command does not have
+- **THEN** the test `tests/k8s/test_manifest_cli_options.py` fails
