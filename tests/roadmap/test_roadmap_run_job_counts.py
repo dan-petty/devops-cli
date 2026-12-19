@@ -106,6 +106,30 @@ def test_a_row_that_the_stop_of_the_service_ends_counts_as_stopped(
 
 
 @pytest.mark.usefixtures("roadmap_bot")
+def test_a_row_that_a_shared_state_outage_ends_counts_as_held_and_not_as_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Valkey outage is no defect of a row: the row counts under `held`, so the job failure
+    alert does not read it as an error (#10638)."""
+    GLOBAL_METRICS.reset()
+    github = service_github(labeled_changes(2, "alice"))
+    serve_over(tmp_path, monkeypatch, github, stamped=False)
+
+    def unavailable(**_: object) -> JobOutcome:
+        raise SharedStateUnavailableError("valkey-roadmap does not answer")
+
+    table = build_stub_table({"metrics": lambda **_: JobOutcome(), "implement": unavailable})
+    with pytest.raises(RoadmapRunError) as ended:
+        service_jobs(tmp_path)[LANE](POLL, table=table)
+
+    assert (
+        list(ended.value.failed_jobs),
+        _job_count(LANE, "implement", "held"),
+        _job_count(LANE, "implement", "error"),
+    ) == (["implement"], 1, 0)
+
+
+@pytest.mark.usefixtures("roadmap_bot")
 def test_no_row_starts_once_the_service_stops_and_the_next_round_runs_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

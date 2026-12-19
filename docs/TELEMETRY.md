@@ -99,7 +99,8 @@ no `_created` line. The identity refusal counter starts at zero for the identity
 the App (#9153). A pod loses a count that it makes before its first scrape, because
 `increase()` does not count the first sample of a series. The labels of
 `devops_cli_service_implement_failures_total` are `class` and `repo`. The labels of
-`devops_cli_service_jobs_total` are `repo`, `lane`, `row`, `result` and `severity`.
+`devops_cli_service_jobs_total` are `repo`, `lane`, `row`, `result` and `severity`. The result
+is success, error, stopped, or held for a job that an outage of `valkey-roadmap` ended (#10638).
 The labels of `devops_cli_service_round_failures_total` are `repo` and `lane` (#3666).
 The labels of `devops_cli_service_implement_jobs_total` are `repo`, `item_class`, `size_bucket` and `result`.
 The labels of `devops_cli_service_stage_jobs_total` are `repo`, `result` and `class`
@@ -234,7 +235,7 @@ writes by name.
 | `devops_cli_roadmap_person_cause_inflow_total` | Counter | `1` | Items that a typed person cause added to the roadmap, one count for each item, by repo and cause: premise_reject, owner_question, supervise_cap, watch_cycles, refine_wait or intake_duplicate. One repository adds at most 6 series. |
 | `devops_cli_roadmap_person_cause_outflow_total` | Counter | `1` | Items that a typed person cause closed or released, one count for each item, by repo and cause: premise_reject, owner_question, supervise_cap, watch_cycles, refine_wait or intake_duplicate. One repository adds at most 6 series. |
 | `devops_cli_roadmap_person_cause_age_seconds` | Gauge | `s` | Age of the oldest open roadmap item that a typed person cause holds, by repo and cause: premise_reject, owner_question, supervise_cap, watch_cycles, refine_wait or intake_duplicate. Zero when no open item is in the pair. One repository adds at most 6 series. |
-| `devops_cli_roadmap_row_seconds` | Histogram | `s` | Seconds that a roadmap row took to run, one sample for each run, by repo, row and result: success, error or stopped, and by lane in a round of the Service. A row that is not due, that the failure ledger suspends, or that a clone failure keeps from running adds no sample. One repository adds at most 54 series: 18 rows and 3 results, because the default lane of a row has the name of the row. |
+| `devops_cli_roadmap_row_seconds` | Histogram | `s` | Seconds that a roadmap row took to run, one sample for each run, by repo, row and result: success, error, stopped or held, and by lane in a round of the Service. A row that is not due, that the failure ledger suspends, or that a clone failure keeps from running adds no sample. One repository adds at most 72 series: 18 rows and 4 results, because the default lane of a row has the name of the row. |
 | `devops_cli_roadmap_p0_inflow_total` | Counter | `1` | P0 roadmap items raised or placed by source (`intake`, `inherit`, `incident` or `person`) (#5510).. |
 | `devops_cli_roadmap_retitle_faults_total` | Counter | `1` | Retitle rule faults found by the sweep step, by repo and rule (#5507).. |
 | `devops_cli_roadmap_retitle_fixes_total` | Counter | `1` | Title-rule faults fixed by intake, by repo (#5507).. |

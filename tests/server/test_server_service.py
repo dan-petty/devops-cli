@@ -49,7 +49,12 @@ from devops_cli.config.constants import (
     WebhookProviderName,
 )
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig, Settings
-from devops_cli.exceptions import ConfigurationError, RoadmapRunError, ServiceStoppingError
+from devops_cli.exceptions import (
+    ConfigurationError,
+    RoadmapRunError,
+    ServiceStoppingError,
+    SharedStateUnavailableError,
+)
 from devops_cli.exceptions.git import GitHubRateLimitError
 from devops_cli.github.project_read import GraphQLBudget, require_budget
 from devops_cli.lang import MESSAGES
@@ -1425,6 +1430,39 @@ def test_repo_worker_logs_configuration_errors_without_traceback(
     assert "exception" in formatted_4
     assert "intake" in formatted_4["exception"]
     assert "metrics" in formatted_4["exception"]
+
+
+@pytest.mark.parametrize("scoped", [True, False], ids=["scoped update", "round"])
+def test_a_round_that_a_shared_state_outage_ends_is_held_and_counts_no_round_failure(
+    scoped: bool,
+) -> None:
+    """A Valkey outage is no failed round of its job: the round result is `held` and no round
+    failure counts (#10638)."""
+    repo = f"example-org/outage-{'scoped' if scoped else 'round'}"
+    labels = {"repo": repo, "lane": "status"}
+    outage = SharedStateUnavailableError("valkey-roadmap does not answer")
+
+    def scoped_update() -> None:
+        raise outage
+
+    def job(batch: TriggerBatch) -> None:
+        raise outage
+
+    before = GLOBAL_METRICS.get_counter_value(CONST_SERVICE_METRIC_ROUND_FAILURES, labels=labels)
+    worker = RepoWorker(repo=repo, lane="status", job_func=job, clock=lambda: datetime.now(UTC))
+    worker.start()
+    if scoped:
+        worker.enqueue_scoped(scoped_update)
+    else:
+        worker.enqueue("poll", "", "")
+    assert worker.wait_active(THREAD_HANDOFF_BOUND_SECONDS)
+    worker.stop()
+    assert worker.join(THREAD_HANDOFF_BOUND_SECONDS)
+
+    last = worker.last_round
+    assert last is not None
+    failures = GLOBAL_METRICS.get_counter_value(CONST_SERVICE_METRIC_ROUND_FAILURES, labels=labels)
+    assert (failures - before, last.result) == (0.0, "held")
 
 
 @pytest.mark.parametrize("scoped", [True, False], ids=["scoped update", "round"])
