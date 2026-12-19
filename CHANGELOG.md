@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.394.1](https://github.com/dan-petty/devops-cli/compare/v0.394.0...v0.394.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **roadmap:** the stuck alert skips items in the throttle ([#10785](https://github.com/dan-petty/devops-cli/issues/10785)) ([7278d0e](https://github.com/dan-petty/devops-cli/commit/7278d0e15aae68e0ca8e6300eebc1061a9d6a5f8))
+
 ## [0.394.0](https://github.com/dan-petty/devops-cli/compare/v0.393.0...v0.394.0) (2026-12-19)
 
 
