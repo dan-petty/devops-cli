@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.388.0](https://github.com/dan-petty/devops-cli/compare/v0.387.0...v0.388.0) (2026-12-19)
+
+
+### Features
+
+* **roadmap:** record the request size of the review job ([#10752](https://github.com/dan-petty/devops-cli/issues/10752)) ([2d3a4dc](https://github.com/dan-petty/devops-cli/commit/2d3a4dc314697a20afb89f2c21476f331cf55ecb))
+
+
+### Bug Fixes
+
+* **roadmap:** mark a row not readable on a command timeout ([#10742](https://github.com/dan-petty/devops-cli/issues/10742)) ([b2bde37](https://github.com/dan-petty/devops-cli/commit/b2bde371b7906a28c9aaad522212ac930a910086))
+* **store:** move the artifacts kind to a private bucket ([#10744](https://github.com/dan-petty/devops-cli/issues/10744)) ([#10755](https://github.com/dan-petty/devops-cli/issues/10755)) ([e916d0d](https://github.com/dan-petty/devops-cli/commit/e916d0d03a149fc4e95ec28417db83739159fd68))
+
 ## [0.387.0](https://github.com/dan-petty/devops-cli/compare/v0.386.0...v0.387.0) (2026-12-19)
 
 
