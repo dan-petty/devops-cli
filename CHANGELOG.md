@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.391.0](https://github.com/dan-petty/devops-cli/compare/v0.390.0...v0.391.0) (2026-12-19)
+
+
+### Features
+
+* **roadmap:** honor a close-after marker on an alert issue ([#10764](https://github.com/dan-petty/devops-cli/issues/10764)) ([f64422d](https://github.com/dan-petty/devops-cli/commit/f64422d8c09fe721173082a845ac3d3000d3dd22))
+
+
+### Bug Fixes
+
+* **roadmap:** return a no_facts alternatives reply once ([#10763](https://github.com/dan-petty/devops-cli/issues/10763)) ([da4b709](https://github.com/dan-petty/devops-cli/commit/da4b70930b8a73fe16e1ac0f06c931c801bb3d50))
+
 ## [0.390.0](https://github.com/dan-petty/devops-cli/compare/v0.389.0...v0.390.0) (2026-12-19)
 
 
