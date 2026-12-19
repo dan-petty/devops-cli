@@ -154,3 +154,15 @@ def test_the_default_branch_read_of_a_clone_goes_through_the_network_helper(
         roadmap_run._default_branch(tmp_path)
 
     assert len(runner.calls) == 3
+
+
+def test_remote_head_exists_has_the_limits_and_the_retries(
+    monkeypatch: pytest.MonkeyPatch, waits: list[float]
+) -> None:
+    from devops_cli.roadmap import clone_git
+
+    runner = _Runner(ProcessAnswer(returncode=128, stderr=TIMED_OUT), ProcessAnswer(returncode=2))
+    _use(monkeypatch, runner)
+
+    assert clone_git.remote_head_exists(Path("/clone"), "main", operation="stage") is False
+    assert (len(runner.calls), waits, "http.lowSpeedTime=30" in runner.calls[0]) == (2, [2.0], True)

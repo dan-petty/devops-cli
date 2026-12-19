@@ -45,7 +45,7 @@ def default_branch(source: Path, *, operation: str) -> str:
 
 def remote_head_exists(source: Path, branch: str, *, operation: str) -> bool:
     """Whether `refs/heads/<branch>` exists on `origin`. Exit status 2 means no matching ref."""
-    proc = run_subprocess(
+    proc = run_git_network(
         [
             CONST_GIT_CLI,
             "-C",
@@ -56,8 +56,7 @@ def remote_head_exists(source: Path, branch: str, *, operation: str) -> bool:
             "origin",
             f"refs/heads/{branch}",
         ],
-        check=False,
-        quiet=True,
+        operation=operation,
     )
     if proc.returncode == 0:
         return True
