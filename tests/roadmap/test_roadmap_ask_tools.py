@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import time_machine
-from pydantic_ai.messages import ToolReturn
+from pydantic_ai.messages import ToolReturn, ToolReturnPart
 
 from devops_cli.ai.page_text import PageText
 from devops_cli.ai.research.store import ResearchStore
@@ -19,7 +19,13 @@ from devops_cli.config.constants import (
 )
 from devops_cli.exceptions.ai import PageTextError
 from devops_cli.exceptions.security import SSRFBlockedError
-from devops_cli.roadmap.agent_run import CUT_NOTICE, SEARCH_LINE_CHARS, ToolOutcome
+from devops_cli.roadmap.agent_run import (
+    CUT_NOTICE,
+    SEARCH_LINE_CHARS,
+    ToolErrorClass,
+    ToolOutcome,
+    _error_class_of,
+)
 from devops_cli.roadmap.ask_tools import (
     GREP_PAGE_LIMIT,
     ResearchAsk,
@@ -320,6 +326,30 @@ def test_research_toolset_and_research_ask(
     assert tools.research is not None
 
 
+def test_research_tools_are_offered_only_when_the_store_exists(
+    qdrant: Any, embedder: Any, fake_pages: PageFetch
+) -> None:
+    """With no store (no Qdrant or no key) the run has no research tools (#10634)."""
+    with patch("devops_cli.roadmap.ask_tools._try_build_store", return_value=None):
+        assert research_ask(fake_pages) is None
+    with patch(
+        "devops_cli.roadmap.ask_tools._try_build_store", return_value=_store(qdrant, embedder)
+    ):
+        assert research_ask(fake_pages) is not None
+
+
+def test_an_unavailable_index_answer_gives_the_error_class_index_unavailable(
+    fake_pages: PageFetch,
+) -> None:
+    """The answer of a grep on an index that went away has its own class, not `exit_nonzero`."""
+    answer = _ask(None, fake_pages).grep(term="x")
+    part = ToolReturnPart(
+        tool_name="research_grep", content=answer.return_value, metadata=answer.metadata
+    )
+
+    assert _error_class_of(part, ToolOutcome.ERROR) is ToolErrorClass.INDEX_UNAVAILABLE
+
+
 @time_machine.travel(_NOW, tick=False)
 def test_research_grep_returns_capped_match_lines_not_whole_pages(
     qdrant: Any, embedder: Any, fake_pages: PageFetch
@@ -560,7 +590,10 @@ def test_no_page_returns_the_outcome_of_the_last_attempt_and_stores_nothing(
 
     answer, asked = _lookup_hits(_ask(store, fake_pages), 2, [_failed(1), _failed(2)])
 
-    assert (answer.metadata, "fault-2" in str(answer.return_value)) == (ToolOutcome.ERROR, True)
+    assert (answer.metadata, "fault-2" in str(answer.return_value)) == (
+        {"outcome": ToolOutcome.ERROR, "error_class": ToolErrorClass.FETCH_FAILED},
+        True,
+    )
     assert asked == [_hit_url(1), _hit_url(2)]
     assert not qdrant.collections[store.collection_name]
 
@@ -575,5 +608,8 @@ def test_the_page_fetch_limit_ends_the_tries_with_the_last_real_attempt(
     answer, asked = _lookup_hits(_ask(None, fake_pages), 5, pages)
 
     assert asked == [_hit_url(n) for n in range(1, CONST_ROADMAP_PAGE_FETCH_MAX + 1)]
-    assert answer.metadata == ToolOutcome.ERROR
+    assert answer.metadata == {
+        "outcome": ToolOutcome.ERROR,
+        "error_class": ToolErrorClass.FETCH_FAILED,
+    }
     assert f"fault-{CONST_ROADMAP_PAGE_FETCH_MAX}" in str(answer.return_value)

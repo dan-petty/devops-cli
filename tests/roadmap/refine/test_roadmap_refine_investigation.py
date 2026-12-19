@@ -389,9 +389,20 @@ def test_the_tools_read_only_the_pinned_commit(git_repo: Path) -> None:
         ok_answer("src/sample.py"),
         ok_answer("src"),
         ok_answer("2:     return 'hello'"),
-        error_answer("The commit holds no file src/missing.py."),
+        empty_answer("The commit holds no file src/missing.py."),
         error_answer("The path ../outside.py is outside the repository."),
         error_answer("The path /etc/hostname is outside the repository."),
+    )
+
+
+def test_a_missing_directory_is_an_empty_answer_not_an_error(git_repo: Path) -> None:
+    """A path that the plan proposes to create is absent at the commit. The answer is `empty`, so
+    the metric does not count `invalid_args` (#10635)."""
+    sha = inspect_checkout(git_repo, REPO)
+    tools = InvestigationTools(source=git_repo, sha=sha)
+
+    assert tools.list_files("src/not_yet") == empty_answer(
+        "The commit holds no directory src/not_yet."
     )
 
 
@@ -678,7 +689,7 @@ def test_a_tool_answers_each_failure_as_text(git_repo: Path) -> None:
         ok_answer("1: caf\ufffd au lait"),
         ok_answer("notes.txt:1:caf\ufffd au lait"),
         empty_answer("No match."),
-        error_answer("The commit holds no file a\x00.txt."),
+        empty_answer("The commit holds no file a\x00.txt."),
     )
 
 

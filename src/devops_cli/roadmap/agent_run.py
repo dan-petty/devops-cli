@@ -214,6 +214,10 @@ class ToolErrorClass(StrEnum):
     INVALID_ARGS = "invalid_args"
     MODEL_ERROR = "model_error"
     CLI_USAGE = "cli_usage"
+    # Handled classes: outcomes of normal work, not faults of the tool (#10634, #10636).
+    INDEX_UNAVAILABLE = "index_unavailable"
+    FETCH_FAILED = "fetch_failed"
+    FETCH_LIMIT = "fetch_limit"
 
 
 TOOL_ERROR_CLASSES: Final[frozenset[ToolErrorClass]] = frozenset(ToolErrorClass)
@@ -280,12 +284,15 @@ def empty_answer(text: str) -> ToolReturn:
     return ToolReturn(text, metadata=ToolOutcome.EMPTY)
 
 
-def error_answer(text: str) -> ToolReturn:
-    """The answer of a tool call that could not run, such as a path outside the repository, a
-    missing file or a read that failed: `text` is what the model reads, and the run reads the
-    outcome `error`. A tool answers its failure so, and does not raise, so no call of the model
-    can stop the run (#3240)."""
-    return ToolReturn(text, metadata=ToolOutcome.ERROR)
+def error_answer(text: str, error_class: ToolErrorClass | None = None) -> ToolReturn:
+    """The answer of a tool call that could not run, such as a path outside the repository or a
+    read that failed: `text` is what the model reads, and the run reads the outcome `error`. A
+    tool answers its failure so, and does not raise, so no call of the model can stop the run
+    (#3240). With `error_class`, the class is in the answer, so no text of a message has to match
+    a token of `classify_tool_answer_error` (#10634)."""
+    if error_class is None:
+        return ToolReturn(text, metadata=ToolOutcome.ERROR)
+    return ToolReturn(text, metadata={"outcome": ToolOutcome.ERROR, "error_class": error_class})
 
 
 def refused_answer(text: str) -> ToolReturn:
@@ -686,7 +693,7 @@ def _match_lines(tool: str, answer: ToolReturnPart | None) -> tuple[str, ...]:
 
 
 def classify_tool_answer_error(text: str) -> ToolErrorClass:
-    """Classify a tool error answer into one of the eight closed `ToolErrorClass` values."""
+    """Classify a tool error answer into one of the closed `ToolErrorClass` values."""
     lower = text.lower()
     if any(
         token in lower

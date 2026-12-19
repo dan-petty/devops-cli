@@ -88,7 +88,7 @@ _TRAILER_TOOLS: Final[frozenset[str]] = frozenset({"run_command"})
 # `other`. The list is fixed, so the label has at most 32 values (#10594).
 SHELL_COMMAND_CLASSES: Final[frozenset[str]] = frozenset(
     "pytest git make uv python ruff mypy devops pre-commit npm pip cargo go sh bash ls cat grep rg "
-    "sed find tofu kubectl docker podman curl test echo cd sleep".split()
+    "sed find tofu kubectl docker podman curl test echo cd sleep diff".split()
 )
 _OTHER_CLASS: Final[str] = "other"
 _ENV_ASSIGNMENT: Final[re.Pattern[str]] = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=\S*")
@@ -170,15 +170,24 @@ def _result_outcome(
     return (ToolOutcome.OK if text.strip() else ToolOutcome.EMPTY), ToolErrorClass.NONE
 
 
-def _shell_outcome(exit_code: int | None, mode: str | None) -> tuple[ToolOutcome, ToolErrorClass]:
+# The command classes whose exit code 1 is an answer: no match, or a difference (#10636).
+_EXIT_ONE_IS_AN_ANSWER: Final[frozenset[str]] = frozenset({"grep", "rg", "test", "diff"})
+
+
+def _shell_outcome(
+    exit_code: int | None, mode: str | None, klass: str = _OTHER_CLASS
+) -> tuple[ToolOutcome, ToolErrorClass]:
     """The outcome of a call of the persistent `shell` tool, from the `exit_code` of its
     `CommandFinishedEvent` and the `mode` of its arguments (#9200). The harness emits no event for
     a call that raises, so a refusal keeps the outcome of its exception. A background call returns
-    before its command ends, so a `None` exit code is no failure of it."""
+    before its command ends, so a `None` exit code is no failure of it. For a `klass` in
+    `_EXIT_ONE_IS_AN_ANSWER`, the exit code 1 is `empty`; the exit code 2 or more stays an error."""
     if exit_code is None:
         if mode == _BACKGROUND_MODE:
             return ToolOutcome.OK, ToolErrorClass.NONE
         return ToolOutcome.ERROR, ToolErrorClass.TIMEOUT
+    if exit_code == 1 and klass in _EXIT_ONE_IS_AN_ANSWER:
+        return ToolOutcome.EMPTY, ToolErrorClass.NONE
     if exit_code != 0:
         return ToolOutcome.ERROR, ToolErrorClass.EXIT_NONZERO
     return ToolOutcome.OK, ToolErrorClass.NONE
@@ -292,7 +301,11 @@ class _ToolMetrics:
         """Count a call of the persistent shell tool from its finished event (#9200)."""
         tool_call_id = event.tool_call_id or ""
         self.counted.add(tool_call_id)
-        outcome, error_class = _shell_outcome(event.exit_code, self.modes.get(tool_call_id))
+        outcome, error_class = _shell_outcome(
+            event.exit_code,
+            self.modes.get(tool_call_id),
+            self.classes.get(tool_call_id, _OTHER_CLASS),
+        )
         klass = self.classes.get(tool_call_id, _OTHER_CLASS)
         self.count(_SHELL_TOOL, outcome, error_class, klass)
         emit(

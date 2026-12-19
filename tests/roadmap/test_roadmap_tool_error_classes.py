@@ -91,7 +91,7 @@ class _InnerClient:
 
 
 def test_counter_label_set_and_closed_error_classes(otlp: FakeCollector) -> None:
-    """The counter carries row, tool, toolset, outcome, error_class with the closed 8 values."""
+    """The counter carries row, tool, toolset, outcome, error_class with the closed 11 values."""
     expected_classes = {
         "none",
         "refused",
@@ -101,6 +101,9 @@ def test_counter_label_set_and_closed_error_classes(otlp: FakeCollector) -> None
         "invalid_args",
         "model_error",
         "cli_usage",
+        "index_unavailable",
+        "fetch_failed",
+        "fetch_limit",
     }
     assert {item.value for item in ToolErrorClass} == expected_classes
 
@@ -747,8 +750,8 @@ def test_tool_error_classification_helpers_and_edge_cases(
     assert {"timeout", "refused", "invalid_args"}.issubset(classes_seen)
 
 
-def _shell_command_run(command: str) -> tuple[_ToolMetrics, Any]:
-    """Run one shell call of `command` through the hooks, with a finished event of exit code 1,
+def _shell_command_run(command: str, exit_code: int = 1) -> tuple[_ToolMetrics, Any]:
+    """Run one shell call of `command` through the hooks, with a finished event of `exit_code`,
     inside a span. Returns the metrics and the span."""
     from opentelemetry.sdk.trace import TracerProvider
 
@@ -757,7 +760,7 @@ def _shell_command_run(command: str) -> tuple[_ToolMetrics, Any]:
     call = ToolCallPart("shell", {"command": command}, tool_call_id="c1")
 
     async def handler(_args: Any) -> str:
-        await metrics.on_finished(_NO_CONTEXT, _finished("c1", exit_code=1))
+        await metrics.on_finished(_NO_CONTEXT, _finished("c1", exit_code=exit_code))
         return "out"
 
     tracer = TracerProvider().get_tracer("test")
@@ -849,3 +852,33 @@ def test_shell_command_class_is_other_outside_the_list() -> None:
     assert command_class("FOO=1 make test") == "make"
     assert command_class("ghp_" + "a" * 36) == "other"
     assert command_class("") == "other"
+
+
+@pytest.mark.parametrize(
+    ("command", "exit_code", "outcome", "error_class"),
+    [
+        ("grep -rn needle src", 1, "empty", "none"),
+        ("rg needle", 1, "empty", "none"),
+        ("test -f missing.txt", 1, "empty", "none"),
+        ("diff a b", 1, "empty", "none"),
+        ("grep -rn needle src", 2, "error", "exit_nonzero"),
+        ("diff a b", 2, "error", "exit_nonzero"),
+        ("pytest -x", 1, "error", "exit_nonzero"),
+        ("cat missing.txt", 1, "error", "exit_nonzero"),
+    ],
+)
+def test_a_shell_exit_of_1_of_a_search_or_compare_command_is_empty(
+    otlp: FakeCollector, command: str, exit_code: int, outcome: str, error_class: str
+) -> None:
+    """`grep`, `rg`, `test` and `diff` exit 1 for no match or a difference, which is an answer.
+    Exit 2 and any other command keep `error` (#10636)."""
+    _shell_command_run(command, exit_code)
+
+    counts = [
+        attrs
+        for attrs, val in otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
+        if val == 1 and attrs["tool"] == "shell"
+    ]
+    assert [(a["outcome"], a["error_class"]) for a in counts] == [(outcome, error_class)]
+    shell = [a for a, val in otlp.points(ROADMAP_SHELL_CALLS_TOTAL.name) if val == 1]
+    assert [a["error_class"] for a in shell] == [error_class]

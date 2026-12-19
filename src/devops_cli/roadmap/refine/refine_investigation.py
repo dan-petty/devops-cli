@@ -414,6 +414,9 @@ class InvestigationTools(ResearchToolset):
 
         Args:
             directory: The repository path of the directory. An empty text is the top.
+
+        A directory that the commit does not hold gives an empty answer: a path that a plan
+        proposes to create is a normal case.
         """
         self.searched.append(f"list_files {directory!r}")
         path = repository_path(directory)
@@ -424,27 +427,28 @@ class InvestigationTools(ResearchToolset):
             return error_answer(TIMED_OUT_ANSWER)
         names = out.decode("utf-8", errors="replace").splitlines()
         if not names:
-            return error_answer(f"The commit holds no directory {path}.")
+            return empty_answer(f"The commit holds no directory {path}.")
         answer, cap = cut_with_cap(names)
         return cut_answer(answer, cap)
 
     def _text_blob(self, clean: str) -> str | ToolReturn:
-        """The text of the file `clean` at the commit, or the `error_answer` of a tool for a file
-        that is missing, binary or larger than `CONST_ROADMAP_INVESTIGATION_MAX_BLOB_BYTES`, or
+        """The text of the file `clean` at the commit, or the answer of a tool: `empty_answer` for a
+        file that is missing at the commit (a path of the plan may not exist yet, #10635), and
+        `error_answer` for a file that is binary or larger than `CONST_ROADMAP_INVESTIGATION_MAX_BLOB_BYTES`, or
         for a git command that ran out of time. The size is read first, so a huge file is never
         held in memory."""
         size_code, size = self._git("cat-file", "-s", f"{self.sha}:{clean}")
         if size_code == GIT_TIMED_OUT:
             return error_answer(TIMED_OUT_ANSWER)
         if size_code != 0:
-            return error_answer(f"The commit holds no file {clean}.")
+            return empty_answer(f"The commit holds no file {clean}.")
         if int(size.strip() or 0) > CONST_ROADMAP_INVESTIGATION_MAX_BLOB_BYTES:
             return error_answer(f"The file {clean} is too large to read.")
         code, out = self._git("show", f"{self.sha}:{clean}")
         if code == GIT_TIMED_OUT:
             return error_answer(TIMED_OUT_ANSWER)
         if code != 0:
-            return error_answer(f"The commit holds no file {clean}.")
+            return empty_answer(f"The commit holds no file {clean}.")
         if b"\0" in out:
             return error_answer(f"The file {clean} is binary.")
         return out.decode("utf-8", errors="replace")
@@ -456,6 +460,9 @@ class InvestigationTools(ResearchToolset):
             path: The repository path of the file, such as `src/app.py`.
             start_line: The first line to read.
             end_line: The last line to read. 0 reads to the end, or to the line limit.
+
+        A file that the commit does not hold gives an empty answer: a path that a plan proposes to
+        create is a normal case.
         """
         self.searched.append(f"read_file {path!r}")
         clean = repository_path(path)

@@ -217,7 +217,7 @@ def test_the_fetch_after_the_last_one_of_a_run_is_refused(
         len(service.visits),
         _points(otlp),
     ) == (
-        refused_answer("The page fetch limit for this item is reached."),
+        error_answer("The page fetch limit for this item is reached.", ToolErrorClass.FETCH_LIMIT),
         [ok_answer("").metadata] * CONST_ROADMAP_PAGE_FETCH_MAX,
         CONST_ROADMAP_PAGE_FETCH_MAX,
         [
@@ -236,7 +236,9 @@ def test_a_fetch_error_is_a_tool_answer_and_uses_one_fetch(
     answer = pages.fetch(_PAGE)
 
     assert (answer, pages.fetches, _points(otlp)) == (
-        error_answer("The page fetch failed: the page answered with HTTP 500."),
+        error_answer(
+            "The page fetch failed: the page answered with HTTP 500.", ToolErrorClass.FETCH_FAILED
+        ),
         1,
         [({"toolset": "refine", "result": "error"}, 1.0)],
     )
@@ -250,7 +252,7 @@ def test_an_unset_server_url_is_a_tool_answer_and_connects_to_nothing(
     answer = _found(_PAGE).fetch(_PAGE)
 
     assert (answer, browser_server.started) == (
-        error_answer("The page fetch failed: ConfigurationError."),
+        error_answer("The page fetch failed: ConfigurationError.", ToolErrorClass.FETCH_FAILED),
         0,
     )
 
@@ -334,7 +336,7 @@ def _class_of(answer: object) -> ToolErrorClass:
     return _error_class_of(part, ToolOutcome.ERROR)
 
 
-def test_a_refused_url_and_the_limit_answer_give_the_error_class_refused(
+def test_a_refused_url_gives_the_error_class_refused_and_the_limit_gives_fetch_limit(
     service: BrowserFake,
 ) -> None:
     """The text of these answers matched no token of `classify_tool_answer_error`, so the tool
@@ -349,17 +351,20 @@ def test_a_refused_url_and_the_limit_answer_give_the_error_class_refused(
     answers = [pages.fetch(url) for url in urls]
 
     assert [_class_of(answer) for answer in (not_https, not_named, answers[-1])] == [
-        ToolErrorClass.REFUSED
-    ] * 3
+        ToolErrorClass.REFUSED,
+        ToolErrorClass.REFUSED,
+        ToolErrorClass.FETCH_LIMIT,
+    ]
 
 
-def test_a_failed_fetch_keeps_the_error_class_that_its_text_gives(service: BrowserFake) -> None:
+def test_a_failed_fetch_gives_the_error_class_fetch_failed(service: BrowserFake) -> None:
+    """A 404, a timeout or a blocked host is an outcome of normal work, not `exit_nonzero` (#10636)."""
     _serve(service, "", 500)
     pages = _found(_PAGE)
 
     answer = pages.fetch(_PAGE)
 
-    assert _class_of(answer) is ToolErrorClass.EXIT_NONZERO
+    assert _class_of(answer) is ToolErrorClass.FETCH_FAILED
 
 
 def test_a_refused_url_of_a_trusted_comment_counts_with_the_source_comment(

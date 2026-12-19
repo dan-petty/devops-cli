@@ -383,6 +383,27 @@ tests:
         alertname: RoadmapToolErrorsRise
         exp_alerts: []
 
+  - name: A rise of handled fetch and index errors stays quiet
+    interval: 1h
+    input_series:
+      # #10634, #10636: an unavailable research index, a failed page fetch and the fetch limit are
+      # outcomes of normal work. The same rise as the pytest case, with the handled classes.
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-service", instance="roadmap-service", row="refine", toolset="refine", tool="fetch_page", outcome="ok", error_class="none"}'
+        values: '0+50x168 8400+60x25'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-service", instance="roadmap-service", row="refine", toolset="refine", tool="fetch_page", outcome="error", error_class="fetch_failed"}'
+        values: '0+1x168 168+2x25'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-service", instance="roadmap-service", row="refine", toolset="refine", tool="fetch_page", outcome="error", error_class="fetch_limit"}'
+        values: '0+0x168 0+1x25'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-service", instance="roadmap-service", row="refine", toolset="refine", tool="fetch_page", outcome="error", error_class="index_unavailable"}'
+        values: '0+0x168 0+1x25'
+    alert_rule_test:
+      - eval_time: 192h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts: []
+      - eval_time: 193h
+        alertname: RoadmapToolErrorsRise
+        exp_alerts: []
+
   - name: A pytest timeout of the shell tool fires
     interval: 1h
     input_series:
