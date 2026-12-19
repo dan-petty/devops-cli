@@ -805,7 +805,7 @@ k8s/
 │   ├── configmap.yaml        # Checked-in parameterized devops-cli defaults ConfigMap
 │   ├── configmap-sandbox.yaml # Credential-free copy of configmap.yaml for the planner run Job
 │   ├── configmap-overrides.yaml # Empty override ConfigMap patched by homelab (mounted via DEVOPS_CLI_CONFIG_OVERRIDE)
-│   ├── configmap-roadmap-limits.yaml # Concurrency limits ConfigMap (agent, research, steward, triage) for roadmap Workflows
+│   ├── configmap-roadmap-limits.yaml # Concurrency limits ConfigMap (agent, research, steward, task, triage) for roadmap Workflows
 │   ├── cronjob.yaml          # Suspended CronJob devops-cli, the template of every cluster job
 │   ├── cronjob-runner.yaml   # Suspended CronJob devops-cli-runner, the template of phased runner Jobs (fix-checks, fix-conflict, review, docs-audit, infra)
 │   ├── workflowtemplate-roadmap-implement.yaml # Argo WorkflowTemplate for the implement job (#3105)
@@ -824,6 +824,7 @@ k8s/
 │   ├── workflowtemplate-roadmap-resolve.yaml # WorkflowTemplate roadmap-resolve: runs the question resolver in plan mode
 │   ├── cronworkflow-roadmap-split.yaml # CronWorkflow roadmap-split: runs WorkflowTemplate roadmap-split every 6 hours at minute 30
 │   ├── workflowtemplate-roadmap-split.yaml # WorkflowTemplate roadmap-split: splits stalled items in plan mode
+│   ├── workflowtemplate-roadmap-task.yaml # WorkflowTemplate roadmap-task: runs one task item (lane `task`, 1 run at a time, 3600 s, #10745)
 │   ├── workflowtemplate-roadmap-docs.yaml # WorkflowTemplate roadmap-docs: resolves service.repos and runs docs-audit or pages-health per repository
 │   ├── cronworkflow-roadmap-pages-health.yaml # CronWorkflow roadmap-pages-health: runs WorkflowTemplate roadmap-docs daily for pages-health
 │   ├── cronworkflow-roadmap-docs-audit.yaml # CronWorkflow roadmap-docs-audit: runs WorkflowTemplate roadmap-docs weekly for docs-audit
