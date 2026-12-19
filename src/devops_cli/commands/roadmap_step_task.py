@@ -49,7 +49,7 @@ def task_cmd(
                 target,
                 mode=mode,
                 item=item,
-                agent=_agent_of(find_repo_root(Path.cwd())) if mode == "on" else None,
+                agent=_agent_of(find_repo_root(Path.cwd()), target) if mode == "on" else None,
             )
     except DevOpsCLIError as exc:
         print_error(f"Could not run the task step for {target}: {exc}", safe=True)
@@ -57,13 +57,16 @@ def task_cmd(
     write_stdout(result.to_json() + "\n")
 
 
-def _agent_of(source: Path) -> Callable[[Item], TaskRun]:
-    """The agent run of one item on the checkout at `source`, with the limits of `roadmap.task`."""
+def _agent_of(source: Path, repo: str) -> Callable[[Item], TaskRun]:
+    """The agent run of one item of `repo` on the checkout at `source`, with the limits of
+    `roadmap.task` and the GitHub read tools of `repo` and `service.repos`."""
     from devops_cli.ai.client.factory import get_task_model
     from devops_cli.config.commands import BIN_GIT
     from devops_cli.config.settings import load_settings
     from devops_cli.core.process import run_subprocess
+    from devops_cli.github.session import get_github_session
     from devops_cli.roadmap.task_agent import run_task_agent
+    from devops_cli.roadmap.task_github import TaskGitHubTools
 
     def run(chosen: Item) -> TaskRun:
         code = run_subprocess(
@@ -71,7 +74,8 @@ def _agent_of(source: Path) -> Callable[[Item], TaskRun]:
         )
         if code.returncode != 0 or not code.stdout.strip():
             raise DevOpsCLIError(f"Could not read the HEAD commit of {source}.")
-        limits = load_settings().roadmap.task
+        settings = load_settings()
+        limits = settings.roadmap.task
         return run_task_agent(
             model=get_task_model("task"),
             number=chosen.number,
@@ -82,6 +86,12 @@ def _agent_of(source: Path) -> Callable[[Item], TaskRun]:
             token_budget=limits.token_budget,
             time_limit_minutes=limits.time_limit_minutes,
             fetch=True,
+            github=TaskGitHubTools(
+                get_github_session(),
+                repo=repo,
+                allowed=settings.service.repos,
+                max_chars=limits.read_max_chars,
+            ),
         )
 
     return run

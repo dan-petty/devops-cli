@@ -22,6 +22,7 @@ from typing import Any, Final, Self
 from pydantic import model_validator
 from pydantic_ai.capabilities import Hooks
 from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.tools import Tool
 from pydantic_ai.usage import UsageLimits
 
 from devops_cli.ai.client.structured import StructuredReply
@@ -38,6 +39,7 @@ from devops_cli.roadmap.refine.refine_investigation import (
     investigate,
     task_window,
 )
+from devops_cli.roadmap.task_github import TaskGitHubTools
 from devops_cli.security.sanitizer import redact_text
 
 RESULT_STOPPED: Final[str] = "stopped"
@@ -113,11 +115,30 @@ def task_request(number: int, title: str, body: str) -> str:
     )
 
 
-def task_tools(source: Path, sha: str, pages: PageFetch | None = None) -> InvestigationTools:
+@dataclass
+class TaskTools(InvestigationTools):
+    """The tools of the investigation and, when `github` is set, the GitHub read tools (#10768)."""
+
+    github: TaskGitHubTools | None = None
+
+    def tools(self) -> list[Tool[None]]:
+        """The tools of the investigation, then the GitHub read tools."""
+        listed = super().tools()
+        if self.github is not None:
+            listed += [Tool(method, takes_ctx=False) for method in self.github.tools()]
+        return listed
+
+
+def task_tools(
+    source: Path,
+    sha: str,
+    pages: PageFetch | None = None,
+    github: TaskGitHubTools | None = None,
+) -> TaskTools:
     """The read tools of the run on commit `sha` of the checkout at `source`: the existing tools of
-    the investigation, with the web search and the checked fetch when `pages` is set. No tool
-    writes."""
-    return InvestigationTools(source=source, sha=sha, web=pages is not None, pages=pages)
+    the investigation, with the web search and the checked fetch when `pages` is set, and the
+    GitHub read tools when `github` is set. No tool writes."""
+    return TaskTools(source=source, sha=sha, web=pages is not None, pages=pages, github=github)
 
 
 def _deadline(limit_seconds: float, clock: Callable[[], float]) -> Hooks[Any]:
@@ -143,6 +164,7 @@ def run_task_agent(
     token_budget: int,
     time_limit_minutes: int,
     fetch: bool = False,
+    github: TaskGitHubTools | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> TaskRun:
     """Run the agent once and return its reply, or `stopped` with no reply when the token budget,
@@ -152,7 +174,7 @@ def run_task_agent(
         model,
         load_task_prompt(_PROMPT),
         task_request(number, title, body),
-        task_tools(source, sha, pages),
+        task_tools(source, sha, pages, github),
         TaskReply,
         limits=UsageLimits(
             request_limit=CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS,
