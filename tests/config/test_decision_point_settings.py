@@ -37,6 +37,7 @@ def test_no_decision_model_and_the_3_soft_caps_in_rule_mode_are_the_defaults() -
             "implement.repair_rounds": "rule",
             "fix_conflict.soft_cap_rounds": "rule",
             "refine.max_tries": "rule",
+            "alternatives.adr_conflict_asked": "shadow",
         },
     )
 
@@ -156,6 +157,7 @@ def test_a_config_that_still_holds_the_old_screen_key_loads_and_the_point_is_off
         "implement.repair_rounds",
         "fix_conflict.soft_cap_rounds",
         "refine.max_tries",
+        "alternatives.adr_conflict_asked",
     }
     assert chain_of(REPLY_FIXABLE, settings) is None
 
@@ -175,6 +177,7 @@ def test_a_mode_that_is_not_off_shadow_rule_or_on_is_refused() -> None:
 def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
     fitted = {
         "alternatives.reply_fixable",
+        "alternatives.adr_conflict_asked",
         "brain.reference_relevance",
         "docs.prose_claim",
         "premise.verdict",
@@ -192,6 +195,7 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
         else:
             assert not point.requires_fit_bar or not point.cuts.is_file()
     assert REGISTRY.names == (
+        "alternatives.adr_conflict_asked",
         "alternatives.reply_fixable",
         "brain.reference_relevance",
         "docs.prose_claim",
@@ -202,7 +206,7 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
         "refine.max_tries",
         "resolve.question_class",
     )
-    assert REGISTRY.series_count == 96
+    assert REGISTRY.series_count == 104
 
 
 def test_the_reference_relevance_runs_in_shadow_and_its_start_cuts_refuse_the_mode_on(

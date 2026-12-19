@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Final
 
+from devops_cli.roadmap.adr_conflict_asked import ADR_CONFLICT_ASKED
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
 from devops_cli.roadmap.decision_point import Registry
 from devops_cli.roadmap.intake.intake_proposal import INTAKE_PROPOSAL
@@ -23,6 +24,7 @@ from devops_cli.roadmap.steps.premise import PREMISE_VERDICT
 REGISTRY: Final[Registry] = Registry(
     (
         REPLY_FIXABLE,
+        ADR_CONFLICT_ASKED,
         REFERENCE_RELEVANCE,
         PREMISE_VERDICT,
         PROSE_CLAIM_POINT,

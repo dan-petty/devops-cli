@@ -1,0 +1,15 @@
+{
+  "step": "alternatives.adr_conflict_asked",
+  "model": "typesafe/jev-1.14",
+  "fitted": "2026-12-19",
+  "cases": 0,
+  "cuts": {
+    "asks_rejected_option": {
+      "continue_below": 0.5,
+      "flag_at": 0.9
+    }
+  },
+  "report": {
+    "note": "Start cuts of the shadow run, set with no labelled case. The shadow records and the conflicts that a person labels give the cases of the first fit (#9028). The fit bar refuses the mode on until then."
+  }
+}

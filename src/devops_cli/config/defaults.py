@@ -1238,6 +1238,7 @@ DEFAULT_ROADMAP_DECISIONS: dict[str, DecisionMode] = {
     "implement.repair_rounds": "rule",
     "fix_conflict.soft_cap_rounds": "rule",
     "refine.max_tries": "rule",
+    "alternatives.adr_conflict_asked": "shadow",
 }
 
 
