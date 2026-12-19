@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.395.0](https://github.com/dan-petty/devops-cli/compare/v0.394.1...v0.395.0) (2026-12-19)
+
+
+### Features
+
+* **k8s:** read agentgateway names on the private plane ([#10794](https://github.com/dan-petty/devops-cli/issues/10794)) ([33a14e8](https://github.com/dan-petty/devops-cli/commit/33a14e82c20b23e293de46fd78238b9abf9f77cd))
+
 ## [0.394.1](https://github.com/dan-petty/devops-cli/compare/v0.394.0...v0.394.1) (2026-12-19)
 
 
