@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.382.1](https://github.com/dan-petty/devops-cli/compare/v0.382.0...v0.382.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **service:** export the state-unkept gauge from the start ([#10715](https://github.com/dan-petty/devops-cli/issues/10715)) ([4d86fdf](https://github.com/dan-petty/devops-cli/commit/4d86fdf05f6c1831fd5721834109e397e6da8293))
+
 ## [0.382.0](https://github.com/dan-petty/devops-cli/compare/v0.381.8...v0.382.0) (2026-12-19)
 
 
