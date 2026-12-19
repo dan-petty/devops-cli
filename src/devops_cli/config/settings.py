@@ -236,6 +236,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS,
     DEFAULT_ROADMAP_STALL_HOURS,
     DEFAULT_ROADMAP_TASK_MODE,
+    DEFAULT_ROADMAP_TASK_READ_MAX_CHARS,
     DEFAULT_ROADMAP_TASK_TIME_LIMIT_MINUTES,
     DEFAULT_ROADMAP_TASK_TOKEN_BUDGET,
     DEFAULT_ROADMAP_USAGE_ERRORS_MODE,
@@ -2601,6 +2602,15 @@ class RoadmapTaskConfig(BaseModel):
     time_limit_minutes: Annotated[int, Variable()] = Field(
         description="The most minutes that one task run may take",
         default=DEFAULT_ROADMAP_TASK_TIME_LIMIT_MINUTES,
+        ge=1,
+    )
+    read_max_chars: Annotated[int, Variable()] = Field(
+        description=(
+            "The most characters of one answer of a GitHub read tool of the task agent "
+            "(`read_issue`, `read_pull_request`, `search_issues`). A longer answer is cut and "
+            "says so"
+        ),
+        default=DEFAULT_ROADMAP_TASK_READ_MAX_CHARS,
         ge=1,
     )
 
