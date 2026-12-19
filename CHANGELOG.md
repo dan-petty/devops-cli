@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.383.0](https://github.com/dan-petty/devops-cli/compare/v0.382.1...v0.383.0) (2026-12-19)
+
+
+### Features
+
+* **repos:** check and record the release key of each repository ([#10716](https://github.com/dan-petty/devops-cli/issues/10716)) ([0a2e7fc](https://github.com/dan-petty/devops-cli/commit/0a2e7fceb3d00b8a97cc56de8e931b6221b1ac64))
+
 ## [0.382.1](https://github.com/dan-petty/devops-cli/compare/v0.382.0...v0.382.1) (2026-12-19)
 
 
