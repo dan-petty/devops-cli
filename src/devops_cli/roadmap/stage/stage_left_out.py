@@ -26,6 +26,7 @@ class LeftOutKind(StrEnum):
     NO_OPENSPEC = "no_openspec"
     NEEDS_SPLIT = "needs_split"
     TRACKER = "tracker"
+    TASK = "task"
     AUTHOR = "author"
     UNJUDGED = "unjudged"
     TITLE_TYPE = "title_type"

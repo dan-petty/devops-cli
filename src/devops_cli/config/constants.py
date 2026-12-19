@@ -4875,6 +4875,12 @@ CONST_ROADMAP_INBOX_DIGEST_APPLICATION: Final[str] = "devops"
 CONST_ROADMAP_TYPE_LABEL_PREFIX: Final[str] = "type/"
 CONST_ROADMAP_PRIORITY_LABEL_PREFIX: Final[str] = "priority/"
 CONST_ROADMAP_SCOPE_LABEL_PREFIX: Final[str] = "scope/"
+# The title type of a task: an item where no code and no test are written (#10722). It is no
+# commit type, so it is not in `CONST_BRANCH_TYPES`. Its scope names the kind of work, and gives no
+# `scope/*` label, so no undeclared `scope/research` label appears.
+CONST_ROADMAP_TASK_TYPE: Final[str] = "task"
+CONST_ROADMAP_TASK_LABEL: Final[str] = "type/task"
+CONST_ROADMAP_TASK_SCOPES: Final[tuple[str, ...]] = ("research", "investigate", "eval")
 # The `type/*` label of each Conventional Commit type of an item's title (#2715). The title is the
 # only source of an item's type label; the model picks a type only for a title with no type.
 CONST_ROADMAP_COMMIT_TYPE_LABELS: Final[dict[str, str]] = {
@@ -4889,6 +4895,7 @@ CONST_ROADMAP_COMMIT_TYPE_LABELS: Final[dict[str, str]] = {
     "chore": "type/chore",
     "style": "type/chore",
     "revert": "type/chore",
+    CONST_ROADMAP_TASK_TYPE: CONST_ROADMAP_TASK_LABEL,
 }
 # The label of a candidate an agent files.
 CONST_ROADMAP_SOURCE_AGENT_LABEL: Final[str] = "source/agent"

@@ -3297,6 +3297,10 @@ class RoadmapMessages:
         "The item is a tracker: it has open sub-issues or the label type/epic. Its sub-issues deliver "
         "it, so refine leaves it alone."
     )
+    refine_left_task: str = (
+        "The item is a task: it has the label type/task. No code and no test are written for it, "
+        "so refine leaves it alone."
+    )
     # Why a refine round leaves an item that an account that the jobs do not trust opened
     # (#2478, #3502), and the comment that tells its author once.
     refine_outside_author: str = (
@@ -3703,6 +3707,9 @@ class RoadmapMessages:
     runner_tools_ready: str = "All {count} runner tools are on PATH and run."
     implement_phase_left_out: str = "The run left item #{item} out: {reason}"
     # `devops roadmap implement` as a job (#2665): why it leaves an item out, and its plan.
+    implement_left_task: str = (
+        "The item is a task: it has the label type/task. No code and no test are written for it."
+    )
     implement_left_not_ready: str = "Its Status is {status}, not Ready or Planned."
     implement_left_not_staged: str = (
         "It is neither Staged nor Planned: its record holds no staged branch or pull request, "
@@ -3819,6 +3826,10 @@ class RoadmapMessages:
     implement_outside_claimed: str = (
         "Item #{number} is claimed by {owner}. The job takes no item that an agent or a person "
         "claimed. Release it first: devops roadmap release {number} --confirm"
+    )
+    implement_outside_task: str = (
+        "Item #{number} is a task: it has the label type/task. No code and no test are written "
+        "for it, so no runner Job takes it."
     )
     implement_outside_status: str = (
         "Item #{number} has the Status {status}. A runner Job takes an item that is Ready or "
@@ -4062,6 +4073,10 @@ class RoadmapMessages:
     stage_left_tracker: str = (
         "The item is a tracker: it has open sub-issues or the label type/epic. Its sub-issues deliver "
         "it, so it gets no plan of its own."
+    )
+    stage_left_task: str = (
+        "The item is a task: it has the label type/task. No code and no test are written for it, "
+        "so it gets no plan."
     )
     stage_left_author: str = (
         "The author is {author}, and its association with the repository is {association}. The "

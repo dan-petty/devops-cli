@@ -938,6 +938,7 @@ def _is_eligible(item: Item) -> bool:
         and claimed_by(item) is None
         and is_trusted(item)
         and not item.is_tracker
+        and not item.is_task
     )
 
 

@@ -309,6 +309,16 @@ def _takeable_status(item: Item) -> bool:
     return item.status == CONST_ROADMAP_STATUS_IN_PROGRESS and job_holds(item)
 
 
+def _task_or_claimed(item: Item) -> str | None:
+    """Why the job leaves `item`: it is a task (#10722) or an owner claimed it, else None."""
+    texts = MESSAGES.roadmap
+    if item.is_task:
+        return texts.implement_left_task
+    if (owner := claimed_by(item)) is not None:
+        return texts.item_left_claimed.format(owner=owner)
+    return None
+
+
 class _Judge:
     """Decides, for one item, whether the job may implement it. The checks run from the cheapest
     to the dearest: the record and the labels first, then git, then the pull request."""
@@ -340,8 +350,8 @@ class _Judge:
         texts = MESSAGES.roadmap
         if not _takeable_status(item):
             return texts.implement_left_not_ready.format(status=item.status or "none")
-        if (owner := claimed_by(item)) is not None:
-            return texts.item_left_claimed.format(owner=owner)
+        if (left := _task_or_claimed(item)) is not None:
+            return left
         if (stage_job := item.job_record.get(StageRecordKey.JOB)) is not None:
             return texts.stage_left_stage_job.format(job=stage_job)
         if (dependency := self._dependency(item)) is not None:

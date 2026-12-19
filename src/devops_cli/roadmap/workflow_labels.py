@@ -14,7 +14,11 @@ from collections.abc import Iterable
 from enum import StrEnum
 from typing import Final
 
-from devops_cli.config.constants import CONST_ROADMAP_EPIC_LABEL, CONST_ROADMAP_TYPE_LABEL_PREFIX
+from devops_cli.config.constants import (
+    CONST_ROADMAP_EPIC_LABEL,
+    CONST_ROADMAP_TASK_LABEL,
+    CONST_ROADMAP_TYPE_LABEL_PREFIX,
+)
 from devops_cli.github.labels import LabelSpec
 
 
@@ -64,6 +68,11 @@ WORKFLOW_LABELS: Final[tuple[LabelSpec, ...]] = (
     _label("type/infra", LabelColor.KEEPS_BEHAVIOR, "Type infra: the build, CI, images or cluster"),
     _label("type/test", LabelColor.KEEPS_BEHAVIOR, "Type test: a new or changed test"),
     _label("type/chore", LabelColor.RECORD, "Type chore: maintenance, such as a dependency update"),
+    _label(
+        CONST_ROADMAP_TASK_LABEL,
+        LabelColor.RECORD,
+        "Type task: no code or test is written; a person or an agent closes it with evidence",
+    ),
     _label(
         CONST_ROADMAP_EPIC_LABEL, LabelColor.RECORD, "Type epic: a tracker; its sub-issues do work"
     ),
@@ -154,9 +163,10 @@ WORKFLOW_TYPE_LABELS: Final[tuple[str, ...]] = tuple(
     spec.name
     for spec in WORKFLOW_LABELS
     if spec.name.startswith(CONST_ROADMAP_TYPE_LABEL_PREFIX)
-    and spec.name != CONST_ROADMAP_EPIC_LABEL
+    and spec.name not in (CONST_ROADMAP_EPIC_LABEL, CONST_ROADMAP_TASK_LABEL)
 )
-"""The `type/*` labels that an item may get, `type/epic` aside."""
+"""The `type/*` labels that a model may give an item: `type/epic` and `type/task` come from a
+person or from the title."""
 
 
 def with_workflow_labels(specs: Iterable[LabelSpec]) -> list[LabelSpec]:

@@ -12,7 +12,11 @@ from __future__ import annotations
 import re
 from typing import Final
 
-from devops_cli.config.constants import CONST_BRANCH_TYPES, CONST_COMMIT_SUBJECT_MAX_CHARS
+from devops_cli.config.constants import (
+    CONST_BRANCH_TYPES,
+    CONST_COMMIT_SUBJECT_MAX_CHARS,
+    CONST_ROADMAP_TASK_TYPE,
+)
 from devops_cli.lang import MESSAGES
 
 # A title type that `CONST_BRANCH_TYPES` does not list, and the listed type and scope that
@@ -29,10 +33,11 @@ _HEAD_SCOPE: Final[re.Pattern[str]] = re.compile(r"^([a-z]+)\([^()]*\)")
 
 
 def commit_type(title: str) -> str | None:
-    """The Conventional Commit type of `title`, or None when it has none."""
+    """The type of `title`, or None when it has none: a Conventional Commit type or `task`."""
     head, colon, _ = title.partition(":")
     kind = head.partition("(")[0].removesuffix("!")
-    return kind if colon and kind in CONST_BRANCH_TYPES else None
+    listed = kind in CONST_BRANCH_TYPES or kind == CONST_ROADMAP_TASK_TYPE
+    return kind if colon and listed else None
 
 
 def commit_scope(title: str) -> str | None:
@@ -79,7 +84,7 @@ def unlisted_type(title: str) -> str | None:
     `security(ssh): ...`, or None for a title with a listed type or with no type. The stage job
     cannot take an item with such a type, because its branch has no type (#4508)."""
     found = _HEAD.match(title.strip())
-    if found is None or found["type"] in CONST_BRANCH_TYPES:
+    if found is None or found["type"] in (*CONST_BRANCH_TYPES, CONST_ROADMAP_TASK_TYPE):
         return None
     return found["type"]
 

@@ -183,6 +183,7 @@ def _is_declined(item: Item) -> bool:
 def _is_excluded(item: Item) -> bool:
     return (
         item.is_tracker
+        or item.is_task
         or item.status in ("Started", "In Progress")
         or _is_claimed(item)
         or _is_declined(item)

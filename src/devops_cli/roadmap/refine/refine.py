@@ -3454,6 +3454,8 @@ def _select_single_candidate(
         ]
     if item.is_tracker:
         return [], [WaitingItem(item, NextStep.NONE, (texts.refine_left_tracker,))]
+    if item.is_task:
+        return [], [WaitingItem(item, NextStep.NONE, (texts.refine_left_task,))]
     title_wait = _title_type_wait(item)
     return ([], [title_wait]) if title_wait is not None else ([item], [])
 
@@ -4660,6 +4662,11 @@ class _Selection:
         if item.is_tracker:
             self.waiting.append(
                 WaitingItem(item, NextStep.NONE, (MESSAGES.roadmap.refine_left_tracker,))
+            )
+            return
+        if item.is_task:
+            self.waiting.append(
+                WaitingItem(item, NextStep.NONE, (MESSAGES.roadmap.refine_left_task,))
             )
             return
         outside = _outside_author(item)

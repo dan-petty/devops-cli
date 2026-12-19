@@ -109,6 +109,8 @@ def require_startable(store: RoadmapStore, number: int) -> None:
         raise RoadmapImplementError(texts.implement_outside_not_item.format(number=number))
     if item.state is not GitHubState.OPEN:
         raise RoadmapImplementError(texts.implement_outside_closed.format(number=number))
+    if item.is_task:
+        raise RoadmapImplementError(texts.implement_outside_task.format(number=number))
     if (owner := claimed_by(item)) is not None:
         raise RoadmapImplementError(
             texts.implement_outside_claimed.format(number=number, owner=owner)
