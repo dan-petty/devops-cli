@@ -226,16 +226,26 @@ def read_state_record[T](record: Path, adapter: TypeAdapter[T], empty: T) -> T:
 
 class StateRecord(StrEnum):
     """The state records that the Service keeps on its volume: the value is the label `record` of
-    the gauge `devops_cli_service_state_unkept` (#4048, #4563)."""
+    the gauge `devops_cli_service_state_unkept` (#4048, #4563). The Service sets the gauge to 0 for
+    each record when it starts, so each series exists before the first write of its record
+    (#10698)."""
 
     LEDGER = "ledger"
+
+
+def prime_state_gauges() -> None:
+    """Set the gauge `devops_cli_service_state_unkept` to 0 for each `StateRecord` when the Service
+    starts, so each series exists before the first write of its record (#10698)."""
+    for kind in StateRecord:
+        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_STATE_UNKEPT, 0.0, labels={"record": kind})
 
 
 def keep_state_record(record: Path, kind: StateRecord, payload: object) -> None:
     """Write `payload` to `record` atomically. A record that cannot be written is one error log
     line: the Service goes on with what it holds in memory, which a restart does not keep. The
     gauge `devops_cli_service_state_unkept` of `kind` is 1 after a write error and 0 after the
-    next write that works (#4048)."""
+    next write that works (#4048). The Service sets the gauge to 0 for each record when it starts,
+    so the series exists before the first write of a record (#10698)."""
     from devops_cli.output.file_writer import write_json_file
 
     try:
@@ -998,6 +1008,7 @@ class ServiceManager:
             config.lanes,
             identity=config.github_app.bot_login or "unknown",
         )
+        prime_state_gauges()
         self._stop_event = threading.Event()
         self._ready = False
         self._draining = False

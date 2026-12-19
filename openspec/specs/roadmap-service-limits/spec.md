@@ -326,7 +326,7 @@ The hourly budget SHALL leave out a request that GitHub answers with status 304,
 - **THEN** the window and the budget file hold 20 requests, and the poll interval is the one that a cost of 20 requests gives
 
 ### Requirement: The Service shows each state record that it could not write
-`devops_cli_service_state_unkept` SHALL be 1, with the label `record` set to `budget`, `halt` or `ledger`, after the last write of that record failed, and 0 after the next write of that record that works. A failed write SHALL stay one error log line, and the Service MUST NOT raise from the write. The first write of a record SHALL create the series of that record, and a record that was never written SHALL have no series.
+`devops_cli_service_state_unkept` SHALL be 1, with the label `record` set to `budget`, `halt` or `ledger`, after the last write of that record failed, and 0 after the next write of that record that works. A failed write SHALL stay one error log line, and the Service MUST NOT raise from the write. The Service SHALL set the gauge to 0 for each `StateRecord` when it starts, so each series exists before the first write of its record.
 
 #### Scenario: A budget write error
 - **WHEN** the budget record cannot be written and a request is admitted, then the record can be written and the next request is admitted
@@ -341,8 +341,12 @@ The hourly budget SHALL leave out a request that GitHub answers with status 304,
 - **THEN** the round is counted in memory, the series `ledger` reads 1, then 0
 
 #### Scenario: A record that cannot be read
-- **WHEN** the ledger record holds text that is not a record at start
-- **THEN** the start fails with an error that names the file, and the gauge has no series
+- **WHEN** the ledger record holds text that is not a record at Service start
+- **THEN** the start fails with an error that names the file, and the series `ledger` reads 0, not 1
+
+#### Scenario: A Service that starts with no write
+- **WHEN** an offline test starts the Service and writes no state record
+- **THEN** the series of `devops_cli_service_state_unkept` of each `StateRecord` reads 0
 
 ### Requirement: A suspended job runs a probe round after its wait
 At or past its limit of failed rounds on one input, a job's ledger entry SHALL get `retry_after`: the time of the round plus `RETRY_AFTER` of the class of the last failure. A job past that time SHALL run one probe round with no new input. A failed probe round SHALL add 1 to the count and set a new `retry_after`. A successful one SHALL clear the entry. A round below the limit SHALL set no `retry_after`.

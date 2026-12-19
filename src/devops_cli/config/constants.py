@@ -2040,7 +2040,8 @@ CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS: Final[str] = (
     "devops_cli_service_job_retry_after_seconds"
 )
 # 1 while the last write of a state record that the Service keeps on its volume failed, else 0, by
-# `record`: `ledger` (#4048, #4563). The first write of a record creates its series.
+# `record`: `ledger` (#4048, #4563). The Service sets the gauge to 0 for each state record when it
+# starts (#10698).
 CONST_SERVICE_METRIC_STATE_UNKEPT: Final[str] = "devops_cli_service_state_unkept"
 # The deliveries of the hooks of a repository that got no 2xx answer since the last read of the
 # metrics row, and at least in the last `DEFAULT_SERVICE_HOOK_DELIVERY_WINDOW_MINUTES`, by `repo`

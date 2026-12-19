@@ -1,23 +1,26 @@
 """A state record that the roadmap Service could not write shows on its /metrics (#4048).
 
-The Service keeps three records on its volume: the request budget, the halt and the failure
-ledger. A write error stays one error log line, and the Service goes on with memory only (#2474).
-The gauge `devops_cli_service_state_unkept` also shows it, by `record`: 1 after a write error, 0
-after the next write that works. The budget, the pause and the ledger are real; the fault is a
-record whose parent directory is a regular file, which the operating system refuses.
+The Service keeps its state records on its volume: the ledger of failed rounds. A write error
+stays one error log line, and the Service goes on with memory only (#2474). The gauge
+`devops_cli_service_state_unkept` also shows it, by `record`: the Service sets it to 0 for each
+record when it starts, 1 after a write error, and 0 after the next write that works. The fault is
+a record whose parent directory is a regular file, which the operating system refuses.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from devops_cli.config.constants import CONST_SERVICE_FAILURES_FILENAME
+from devops_cli.config.settings import GitHubAppConfig, ServiceConfig
 from devops_cli.exceptions import RoadmapRunError
 from devops_cli.roadmap.run import FailureLedger
+from devops_cli.server.service import ServiceManager, StateRecord
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.tracer import reset_tracer
 
@@ -42,8 +45,26 @@ def _refused(_: Exception) -> bool:
     return True
 
 
+def _manager(read_row_state: Callable[[], None] | None = None) -> ServiceManager:
+    """A Service manager of one repository that starts no thread, as the counter series tests
+    build it."""
+    config = ServiceConfig(repos=[REPO], github_app=GitHubAppConfig(slug="test-bot"), lanes={})
+    return ServiceManager(
+        config=config,
+        webhook_secret="",
+        jobs={},
+        clock=_clock,
+        sleep_func=lambda _seconds: _noop(),
+        read_row_state=read_row_state,
+    )
+
+
+async def _noop() -> None:
+    """A sleep that returns at once: the manager's tick loop never runs in these tests."""
+
+
 def _series() -> dict[str, float]:
-    """The series of the gauge that exist, by `record`: a record never written has none."""
+    """The series of the gauge that exist, by `record`."""
     found = {
         record: GLOBAL_METRICS.registry.get_sample_value(STATE_UNKEPT, {"record": record})
         for record in RECORDS
@@ -135,6 +156,28 @@ def test_a_good_write_after_a_write_error_sets_only_its_own_series_to_0(
     write(blocked)
 
     assert (failed, _series()) == ({record: 1.0}, {record: 0.0})
+
+
+def test_a_service_that_starts_with_no_write_exports_each_state_record_at_0() -> None:
+    """The Service sets the gauge to 0 for each state record when it starts, so the alert
+    `RoadmapServiceStateUnkept` reads a series before the first write of a record (#10698)."""
+    _manager()
+
+    assert _series() == {kind.value: 0.0 for kind in StateRecord}
+
+
+def test_a_service_that_starts_on_an_unreadable_ledger_exports_the_ledger_at_0(
+    tmp_path: Path,
+) -> None:
+    """The prime runs before the state read: a ledger record that is not JSON stops the start and
+    leaves the series of the ledger at 0 (#10698)."""
+    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
+    record.write_text("{not json", encoding="utf-8")
+
+    with pytest.raises(RoadmapRunError) as raised:
+        _manager(read_row_state=lambda: FailureLedger(record=record))
+
+    assert (str(record) in str(raised.value), _series()["ledger"]) == (True, 0.0)
 
 
 def test_a_record_that_cannot_be_read_still_raises_and_sets_no_gauge(tmp_path: Path) -> None:
