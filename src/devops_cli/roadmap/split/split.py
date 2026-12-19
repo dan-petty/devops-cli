@@ -495,6 +495,7 @@ def _file_part(
     )
     candidate.refuse_secrets()
     candidate.refuse_long_summary()
+    candidate.refuse_task_scope()
     priority = parent.priority or "P2-Medium"
     value = parent.value or "Medium"
     effort = parent.effort or "Medium"

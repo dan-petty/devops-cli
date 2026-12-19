@@ -5763,6 +5763,10 @@ class RoadmapMessages:
         "{repo} has no {path} at {ref}. Intake decides no candidate without it: the file must "
         "declare the scope/* labels intake may assign."
     )
+    intake_task_scope: str = (
+        "The scope {scope} is no scope of a task. A title that starts with task has one of these "
+        "scopes, or none: {scopes}."
+    )
     intake_scope_undeclared: str = (
         "The title has the scope `{scope}`, and {path} declares no {label} label. Add the label "
         "to the file to give the scope to this item."

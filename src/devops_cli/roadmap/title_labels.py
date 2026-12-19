@@ -19,7 +19,6 @@ from pydantic import TypeAdapter
 from devops_cli.config.constants import (
     CONST_ROADMAP_COMMIT_TYPE_LABELS,
     CONST_ROADMAP_SCOPE_LABEL_PREFIX,
-    CONST_ROADMAP_TASK_TYPE,
 )
 from devops_cli.github.labels import LabelSpec
 from devops_cli.roadmap.commit_title import commit_scope, commit_type
@@ -59,10 +58,9 @@ def declared_label_names(text: str) -> tuple[str, ...]:
 
 def requested_labels(title: str) -> tuple[str | None, str | None]:
     """The `type/*` label and the `scope/*` label that `title` asks for, declared or not. A title
-    with no type or no scope asks for nothing for it. The scope of a `task` title names its kind
-    of work, such as `research`, and asks for no `scope/*` label (#10722)."""
+    with no type or no scope asks for nothing for it."""
     kind = commit_type(title)
-    scope = None if kind == CONST_ROADMAP_TASK_TYPE else commit_scope(title)
+    scope = commit_scope(title)
     return (
         CONST_ROADMAP_COMMIT_TYPE_LABELS.get(kind) if kind else None,
         f"{CONST_ROADMAP_SCOPE_LABEL_PREFIX}{scope}" if scope else None,
