@@ -193,29 +193,47 @@ def test_a_worker_of_a_repository_outside_service_repos_counts_under_other() -> 
     assert _label_values(CONST_SERVICE_METRIC_JOB_SECONDS, "repo") == {"example/app", "other"}
 
 
+# The label sets of one row: an error has the class of its exception, which is one of the classes
+# that `CLASS_BY_EXCEPTION` gives but `plan_defect`, and any other end has none (#10640).
+_JOB_SERIES = {
+    ("success", "ok", "none"),
+    ("success", "warning", "none"),
+    ("stopped", "handled_error", "none"),
+    ("held", "handled_error", "none"),
+    ("error", "unhandled_error", "ci_infra"),
+    *(
+        ("error", "handled_error", klass)
+        for klass in (
+            "head_moved",
+            "parser",
+            "spend_limit",
+            "limit_reached",
+            "provider",
+            "network",
+            "ci_infra",
+        )
+    ),
+}
+
+
 def test_jobs_total_carries_row_label() -> None:
     _manager(REPOS)
 
     label_sets = [dict(key) for key in _series(CONST_SERVICE_METRIC_JOBS)]
 
     assert all(
-        set(labels) == {"repo", "lane", "row", "result", "severity"} for labels in label_sets
+        set(labels) == {"repo", "lane", "row", "result", "severity", "class"}
+        for labels in label_sets
     )
-    seeded = {(labels["result"], labels["severity"]) for labels in label_sets}
-    assert seeded == {
-        ("success", "ok"),
-        ("success", "warning"),
-        ("error", "handled_error"),
-        ("error", "unhandled_error"),
-        ("stopped", "handled_error"),
-        ("held", "handled_error"),
-    }
+    seeded = {(labels["result"], labels["severity"], labels["class"]) for labels in label_sets}
+    assert seeded == _JOB_SERIES
     assert {
         "repo": "example/app",
         "lane": "metrics",
         "row": "metrics",
         "result": "success",
         "severity": "ok",
+        "class": "none",
     } in label_sets
 
 
@@ -251,16 +269,10 @@ def test_jobs_total_exists_at_zero_for_each_result_of_a_row() -> None:
                 ("row", "metrics"),
                 ("result", result),
                 ("severity", severity),
+                ("class", klass),
             }
         )
-        for result, severity in (
-            ("success", "ok"),
-            ("success", "warning"),
-            ("error", "handled_error"),
-            ("error", "unhandled_error"),
-            ("stopped", "handled_error"),
-            ("held", "handled_error"),
-        )
+        for result, severity, klass in _JOB_SERIES
     }
 
     assert {key: series.get(key) for key in expected} == dict.fromkeys(expected, 0.0)

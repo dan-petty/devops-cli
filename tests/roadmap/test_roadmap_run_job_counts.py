@@ -10,14 +10,17 @@ from types import MappingProxyType
 
 import pytest
 
+from devops_cli.ai.client.models import AIClientError
 from devops_cli.config.constants import CONST_SERVICE_METRIC_JOBS
 from devops_cli.exceptions import (
+    GitNetworkError,
     RoadmapRunError,
     ServiceStoppingError,
     SharedStateUnavailableError,
     ended_by_stop,
 )
 from devops_cli.roadmap import run
+from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.run import (
     JobOutcome,
     ScopedUpdate,
@@ -45,15 +48,25 @@ LANE = "metrics"
 """The lane of the row `metrics`, whose job the tests run with a table of two rows (#5553)."""
 
 
-def _job_count(lane: str, row: str, result: str, severity: str | None = None) -> float:
+def _job_count(
+    lane: str, row: str, result: str, severity: str | None = None, klass: str | None = None
+) -> float:
     """The value of the job counter of the row `row` of `lane` under `result`, for the one
-    `severity` or, with none, for the four (#10631)."""
+    `severity` and the one class or, with none, for all of them (#10631, #10640)."""
     return sum(
         GLOBAL_METRICS.get_counter(
             CONST_SERVICE_METRIC_JOBS,
-            labels={"repo": REPO, "lane": lane, "row": row, "result": result, "severity": level},
+            labels={
+                "repo": REPO,
+                "lane": lane,
+                "row": row,
+                "result": result,
+                "severity": level,
+                "class": name,
+            },
         )
         for level in ([severity] if severity else [s.value for s in Severity])
+        for name in ([klass] if klass else ["none", *(c.value for c in FailureClass)])
     )
 
 
@@ -201,19 +214,22 @@ def test_a_scoped_update_that_raises_counts_under_the_result_of_its_error(
 
 @pytest.mark.usefixtures("roadmap_bot")
 @pytest.mark.parametrize(
-    ("raised", "result", "severity"),
+    ("raised", "result", "severity", "klass"),
     [
-        (None, "success", "ok"),
-        ("warns", "success", "warning"),
-        (ServiceStoppingError("the Service is stopping"), "stopped", "handled_error"),
-        (SharedStateUnavailableError("the store is down"), "held", "handled_error"),
-        (RuntimeError("the row broke"), "error", "unhandled_error"),
+        (None, "success", "ok", "none"),
+        ("warns", "success", "warning", "none"),
+        (ServiceStoppingError("the Service is stopping"), "stopped", "handled_error", "none"),
+        (SharedStateUnavailableError("the store is down"), "held", "handled_error", "none"),
+        (GitNetworkError("the remote hung up"), "error", "handled_error", "network"),
+        (AIClientError("the model call timed out"), "error", "handled_error", "provider"),
+        (RuntimeError("the row broke"), "error", "unhandled_error", "ci_infra"),
     ],
 )
 def test_a_row_counts_its_severity_beside_its_result(
     raised: Exception | str | None,
     result: str,
     severity: str,
+    klass: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -236,7 +252,7 @@ def test_a_row_counts_its_severity_beside_its_result(
     except RoadmapRunError:
         pass
 
-    assert _job_count(LANE, "implement", result, severity) == 1
+    assert _job_count(LANE, "implement", result, severity, klass) == 1
     assert _job_count(LANE, "implement", result) == 1
 
 

@@ -19,6 +19,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_JOB_RESULT_STOPPED,
 )
 from devops_cli.exceptions import DevOpsCLIError, SharedStateUnavailableError, ended_by_stop
+from devops_cli.roadmap.failure import FailureClass, failure_class_of
 from devops_cli.telemetry import trace_span
 from devops_cli.telemetry.severity import Severity, run_severity
 
@@ -41,6 +42,20 @@ def failed_severity(exc: BaseException) -> Severity:
     the stop and `SharedStateUnavailableError`, are handled; any other exception is not
     (#10631)."""
     return run_severity(handled=ended_by_stop(exc) or isinstance(exc, DevOpsCLIError))
+
+
+# The `class` of a job that ended with no error, a stop of the Service or a hold (#10640).
+NO_FAILURE_CLASS = "none"
+
+
+def failed_class(exc: BaseException) -> str:
+    """The `class` of a job that ended with `exc`: the value of its failure class, as the stage job
+    and the failure ledger read it. An error that is no `DevOpsCLIError` is `ci_infra`, as
+    `_count_failure` reads it. A stop and a hold are no error, so they have none (#10640)."""
+    if failed_result(exc) != CONST_SERVICE_JOB_RESULT_ERROR:
+        return NO_FAILURE_CLASS
+    klass = failure_class_of(exc) if isinstance(exc, DevOpsCLIError) else FailureClass.CI_INFRA
+    return klass.value
 
 
 @contextlib.contextmanager
