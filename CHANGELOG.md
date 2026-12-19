@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.380.4](https://github.com/dan-petty/devops-cli/compare/v0.380.3...v0.380.4) (2026-12-19)
+
+
+### Bug Fixes
+
+* **roadmap:** count handled tool outcomes apart from errors ([#10634](https://github.com/dan-petty/devops-cli/issues/10634)) ([#10646](https://github.com/dan-petty/devops-cli/issues/10646)) ([1d7dccd](https://github.com/dan-petty/devops-cli/commit/1d7dccd502e7dc6361ba20d5c447ecbff038a1ad))
+* **roadmap:** retry git network calls and class them network ([#10637](https://github.com/dan-petty/devops-cli/issues/10637)) ([#10644](https://github.com/dan-petty/devops-cli/issues/10644)) ([1c5bb2c](https://github.com/dan-petty/devops-cli/commit/1c5bb2c1b9888158365cae694ffc775f4563ab5f))
+
 ## [0.380.3](https://github.com/dan-petty/devops-cli/compare/v0.380.2...v0.380.3) (2026-12-19)
 
 
