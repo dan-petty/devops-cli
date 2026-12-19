@@ -58,3 +58,5 @@ Chosen option: "Enforced edge seams with `LIVE_ALLOWLIST` and `LIVE_EXTERNAL_ALL
 ## Status History
 
 2026-12-11: Host skip (`_missing_live_binary`) removed, `LIVE_EXTERNAL_ALLOWLIST` emptied, and opt-in `browser` marker (`make test-browser`) added (#8639).
+
+2026-12-19: The implicit `git` allowance of `_is_allowed_process` removed; a real git start needs `@pytest.mark.live("git")` (#8655).
