@@ -1,5 +1,5 @@
 """The setting `roadmap.project_review.namespaces` (#6615): the project namespaces whose workloads
-the project review can name. The load refuses an empty list, and a name that is not an RFC 1123
+the project review can name. An empty list means the namespaces come from the repo labels (#10659). The load refuses a name that is not an RFC 1123
 label, so a name cannot change the regular expression of a namespace matcher."""
 
 from __future__ import annotations
@@ -16,16 +16,20 @@ def test_a_list_of_labels_loads_in_its_order() -> None:
     assert loaded.namespaces == ["llm", "devops"]
 
 
+def test_an_empty_list_is_the_default_and_loads() -> None:
+    assert RoadmapProjectReviewConfig().namespaces == []
+    assert RoadmapProjectReviewConfig.model_validate({"namespaces": []}).namespaces == []
+
+
 @pytest.mark.parametrize(
     "namespaces",
     [
-        pytest.param([], id="empty"),
         pytest.param(["devops|.*"], id="regular-expression"),
         pytest.param(["Devops"], id="capital-letter"),
         pytest.param(["-devops"], id="leading-hyphen"),
     ],
 )
-def test_an_empty_list_or_a_name_that_is_not_a_label_is_refused(namespaces: list[str]) -> None:
+def test_a_name_that_is_not_a_label_is_refused(namespaces: list[str]) -> None:
     with pytest.raises(ValidationError) as caught:
         RoadmapProjectReviewConfig.model_validate({"namespaces": namespaces})
 
