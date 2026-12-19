@@ -107,8 +107,10 @@ data:
         # days to 2026-12-19 the job had 258 attempts at 98.8% (Wilson lower bound 96.6%), and its
         # p90 request was 31,245 tokens, 12% of the window, so the window was not the cause of the
         # first failures. Revert this task to DeepSeek if its 7-day grade falls below 90%, if its
-        # largest request passes 256,000 tokens, or if more than 5% of its runs end with no
-        # structured reply (devops roadmap eval grades --by-model).
+        # largest request passes 256,000 tokens, if more than 5% of its runs end with no
+        # structured reply (devops roadmap eval grades --by-model), or if more than 5% of its
+        # runs end refused with the reason no_facts (the reply names a tool that no tool read,
+        # #10759).
         alternatives:
           model: local/qwen3.8:27b
           context_window: 262144
