@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.381.5](https://github.com/dan-petty/devops-cli/compare/v0.381.4...v0.381.5) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** update node to 696012c ([#10690](https://github.com/dan-petty/devops-cli/issues/10690)) ([08d5f0f](https://github.com/dan-petty/devops-cli/commit/08d5f0f6675463c0691d5b8e9df271fe09d658dc))
+* **deps:** update python to edf7a16 ([#10691](https://github.com/dan-petty/devops-cli/issues/10691)) ([d0d64b7](https://github.com/dan-petty/devops-cli/commit/d0d64b7a80fec07d5e49beaf75fb7b288e981c73))
+
 ## [0.381.4](https://github.com/dan-petty/devops-cli/compare/v0.381.3...v0.381.4) (2026-12-19)
 
 
