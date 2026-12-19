@@ -398,3 +398,52 @@ def test_alternatives_and_refine_docs_name_adr_conflict_setting_and_gate() -> No
         assert "adr_conflict" in text
         assert "roadmap.alternatives.adr_conflicts" in text
         assert "30" in text
+
+
+def test_a_confirmed_conflict_is_asked_of_the_shadow_point_and_stays_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The point `alternatives.adr_conflict_asked` gets the confirmed conflict, and a no answer
+    changes no record while it runs in shadow (#10605)."""
+    from devops_cli.roadmap import alternatives
+    from devops_cli.roadmap.adr import Adr
+    from devops_cli.roadmap.decision_step import Band
+
+    asked: list[tuple[Any, Any]] = []
+
+    class _Chain:
+        def decide(self, given: Any, *, subject: Any) -> Any:
+            asked.append((given, subject))
+            return type("Record", (), {"band": Band.FLAG})()
+
+    monkeypatch.setattr(alternatives, "conflict_asked_of", lambda settings: _Chain())
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = store.seed_issue("Add a polling loop in memory", body="Add a polling loop in memory")
+    item = store.item(number) or store.issue(number)
+    adr = Adr(
+        number=9007,
+        title="Keep queue state in Valkey",
+        options="- **Valkey queue**: chosen.\n- **Polling loop in memory**: rejected.\n",
+    )
+    reply = AlternativesReply.model_validate(
+        {
+            "verdict": "none",
+            "reason": "r",
+            "adr_conflict": {
+                "adr": 9007,
+                "option": "Polling loop in memory",
+                "quote": "Add a polling loop in memory",
+            },
+        }
+    )
+
+    conflict = alternatives._confirmed_adr_conflict(item, reply, [adr], mode="on")
+
+    assert conflict is not None
+    assert conflict.option == "Polling loop in memory"
+    ((case, subject),) = asked
+    assert (case.option, case.adr_title, subject) == (
+        "Polling loop in memory",
+        "Keep queue state in Valkey",
+        f"#{number}",
+    )

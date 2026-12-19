@@ -164,6 +164,7 @@ from devops_cli.roadmap.adr import (
     read_adrs,
     rejects,
 )
+from devops_cli.roadmap.adr_conflict_asked import ConflictCase, conflict_asked_of
 from devops_cli.roadmap.agent_run import error_answer
 from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
 from devops_cli.roadmap.ask_tools import ResearchAsk, ResearchToolset, research_ask
@@ -1607,7 +1608,30 @@ def _confirmed_adr_conflict(
         )
         return None
     adr_num, option_text, quote_text = confirmed
+    _ask_conflict_asked(item, adrs, adr_num, option_text, quote_text)
     return AdrConflict(adr=adr_num, option=option_text, quote=quote_text)
+
+
+def _ask_conflict_asked(
+    item: Item, adrs: Sequence[Adr], number: int, option: str, quote: str
+) -> None:
+    """Ask the decision point `alternatives.adr_conflict_asked` whether the item asks for the
+    rejected option (#10605). The point runs in shadow: the answer writes its decision record and
+    its count, and the conflict is recorded for each band."""
+    chain = conflict_asked_of(load_settings())
+    adr = next((candidate for candidate in adrs if candidate.number == number), None)
+    if chain is None or adr is None:
+        return
+    chain.decide(
+        ConflictCase(
+            adr_title=adr.title,
+            option=option,
+            options_text=adr.options,
+            quote=quote,
+            need=item.title,
+        ),
+        subject=f"#{item.number}",
+    )
 
 
 def validate_reply(

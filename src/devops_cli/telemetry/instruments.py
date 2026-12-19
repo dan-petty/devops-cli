@@ -550,7 +550,7 @@ DECISION_POINT_TOTAL = Instrument(
     "brain.* points and 8 for resolve.question_class) and 36 for the three soft-cap points "
     "implement.repair_rounds, fix_conflict.soft_cap_rounds and refine.max_tries (12 series each, "
     "#9116). The registry holds "
-    "alternatives.reply_fixable (8 series), brain.reference_relevance (8 "
+    "alternatives.reply_fixable (8 series), alternatives.adr_conflict_asked (8 series), brain.reference_relevance (8 "
     "series) and intake.proposal (14 series). The "
     "decision record and the outcome record of each decision are log lines that share an "
     "identifier, and their join gives the false-clear rate of a point",
