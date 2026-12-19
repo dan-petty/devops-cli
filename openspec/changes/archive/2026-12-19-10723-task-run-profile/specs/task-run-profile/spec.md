@@ -10,13 +10,9 @@ The token set of a task run SHALL hold `contents: read`, `issues: write` and `pu
 - **WHEN** the set `CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS` is read
 - **THEN** it holds exactly those three permissions
 
-### Requirement: A task run pushes only reports
-A push of a task run SHALL be refused for each path that is not a Markdown file under a prefix of `CONST_TASK_WRITE_PATHS`.
+### Requirement: A task run pushes no file
+A task run SHALL report as an issue or pull request comment, or as an object-store artifact (#10725), and SHALL NOT push a file.
 
-#### Scenario: A push to source
-- **WHEN** a push names `src/devops_cli/cli.py`
-- **THEN** `task_push_refused_paths` returns that path
-
-#### Scenario: A report
-- **WHEN** a push names `docs/research/finding.md`
-- **THEN** `task_push_refused_paths` returns no path
+#### Scenario: The token has no Contents write
+- **WHEN** the set `CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS` is read
+- **THEN** `contents` is `read`
