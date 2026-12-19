@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.381.4](https://github.com/dan-petty/devops-cli/compare/v0.381.3...v0.381.4) (2026-12-19)
+
+
+### Bug Fixes
+
+* **k8s:** pass the clone path of review-data as an argument ([#10675](https://github.com/dan-petty/devops-cli/issues/10675)) ([d14be66](https://github.com/dan-petty/devops-cli/commit/d14be6662e7660351a8503e6ac2632373e643a10))
+
 ## [0.381.3](https://github.com/dan-petty/devops-cli/compare/v0.381.2...v0.381.3) (2026-12-19)
 
 
