@@ -9,6 +9,7 @@ registers the group once.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -27,6 +28,7 @@ from devops_cli.roadmap.project_review.catalog import load_catalog
 from devops_cli.roadmap.project_review.data import write_review
 from devops_cli.roadmap.project_review.dispatch import planned_sections
 from devops_cli.roadmap.project_review.due import (
+    DueReview,
     collect_due_reviews,
     execute_due_review,
     execute_version_review,
@@ -162,6 +164,21 @@ def publish_cmd(
     )
 
 
+def _run_due_reviews(selected: Sequence[DueReview], *, timeout_seconds: int) -> None:
+    """Run every selected week, then raise each failure together.
+
+    One failed week must not stop the others: the oldest week would block every repository
+    behind it on each run (#10656)."""
+    failures: list[str] = []
+    for item in selected:
+        try:
+            execute_due_review(item, timeout_seconds=timeout_seconds, publish=True, replace=True)
+        except RoadmapReviewError as exc:
+            failures.append(str(exc))
+    if failures:
+        raise RoadmapReviewError("\n".join(failures))
+
+
 @review_app.command("due", help=HELP.roadmap.review_due)
 @dry_run_class("request-plan")
 def due_cmd(
@@ -217,10 +234,4 @@ def due_cmd(
         for item in selected:
             write_stdout(f"{item.repo}\t{item.week_id}\n")
         return
-    for item in selected:
-        execute_due_review(
-            item,
-            timeout_seconds=review_cfg.review_timeout_seconds,
-            publish=True,
-            replace=True,
-        )
+    _run_due_reviews(selected, timeout_seconds=review_cfg.review_timeout_seconds)

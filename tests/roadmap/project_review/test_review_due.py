@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 from devops_cli.commands.roadmap_review import review_app
 from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
 from devops_cli.config.settings import RoadmapProjectReviewConfig
+from devops_cli.exceptions.roadmap import RoadmapReviewError
 from devops_cli.roadmap.project_review.due import (
     DueReview,
     select_due_weeks,
@@ -167,6 +168,44 @@ def test_due_cli_run_caps_at_three_and_passes_timeout_publish_replace(
         (four_due[1].repo, four_due[1].week_id, 480, ("--publish", "--replace")),
         (four_due[2].repo, four_due[2].week_id, 480, ("--publish", "--replace")),
     ]
+
+
+def test_due_cli_run_continues_after_a_failed_review_and_exits_with_the_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed review does not stop the later due weeks. The command runs every selected week,
+    then fails and names each failed week (#10656)."""
+    current_mon = _monday(datetime(2026, 12, 11, 14, 0, tzinfo=UTC))
+    due = [
+        DueReview(
+            repo=repo,
+            week_id="2026-W48",
+            start=current_mon - timedelta(weeks=2),
+            end=current_mon - timedelta(weeks=1),
+        )
+        for repo in ("example/first", "example/second", "example/third")
+    ]
+    ran: list[str] = []
+
+    monkeypatch.setattr(
+        "devops_cli.commands.roadmap_review.collect_due_reviews", lambda **_kwargs: list(due)
+    )
+
+    def _fake_runner(item: DueReview, **_kwargs: Any) -> None:
+        ran.append(item.repo)
+        if item.repo == "example/first":
+            raise RoadmapReviewError(
+                f"Project review failed for {item.repo} (2026-W48): clone failed"
+            )
+
+    monkeypatch.setattr("devops_cli.commands.roadmap_review.execute_due_review", _fake_runner)
+
+    res = CliRunner().invoke(review_app, ["due", "--run"])
+
+    assert ran == ["example/first", "example/second", "example/third"]
+    assert res.exit_code != 0
+    assert "example/first" in res.output
+    assert "example/second" not in res.output
 
 
 def test_due_cli_window_routes_version_review_with_publish_replace(

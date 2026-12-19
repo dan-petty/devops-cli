@@ -97,3 +97,10 @@ The due selector SHALL NOT select a week that starts before the time GitHub made
 #### Scenario: One read for the visibility and the creation time
 - **WHEN** a test collects the due reviews of two repositories
 - **THEN** each repository gets one `GET /repos/{owner}/{name}` and its creation time is the one of that answer
+
+### Requirement: A failed review does not stop the due run
+The command `devops roadmap review due --run` SHALL run every selected week, and SHALL exit with the failures after the last week.
+
+#### Scenario: A failed review does not stop the due run
+- **WHEN** A week fails
+- **THEN** one selected week fails
