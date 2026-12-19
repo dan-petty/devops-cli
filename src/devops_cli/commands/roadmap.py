@@ -29,6 +29,7 @@ from devops_cli.commands.roadmap_eval import eval_app
 from devops_cli.commands.roadmap_halt import halt_cmd
 from devops_cli.commands.roadmap_items import (
     claim_cmd,
+    close_after_cmd,
     explain_cmd,
     follow_cmd,
     inbox_cmd,
@@ -88,6 +89,7 @@ app.command("pause", help=HELP.roadmap.pause)(pause_cmd)
 app.command("resume", help=HELP.roadmap.resume)(resume_cmd)
 app.command("halt", help=HELP.roadmap.halt)(halt_cmd)
 app.command("return", help=HELP.roadmap.return_item)(return_cmd)
+app.command("close-after", help=HELP.roadmap.close_after)(close_after_cmd)
 app.command("claim", help=HELP.roadmap.claim)(claim_cmd)
 app.command("release", help=HELP.roadmap.release)(release_cmd)
 

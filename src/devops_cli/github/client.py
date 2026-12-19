@@ -408,6 +408,7 @@ class IssueComment(BaseModel):
     created_at: datetime | None = None
     updated_at: datetime | None = None
     html_url: str | None = None
+    author_association: str | None = None
 
     @property
     def url(self) -> str | None:

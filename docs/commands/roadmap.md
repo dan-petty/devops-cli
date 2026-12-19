@@ -454,6 +454,31 @@ devops roadmap return [OPTIONS] <item>
 
 ---
 
+## `devops roadmap close-after`
+
+**Post the close-after marker on an issue: the Service closes an alert issue only after the given UTC time, and then only when its alert is quiet. The latest marker of a person with write access wins.**
+
+```bash
+devops roadmap close-after [OPTIONS] <item> <when>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `<item>` | `integer` | Yes | The issue number to set the marker on. |
+| `<when>` | `string` | Yes | The UTC time in the form YYYY-MM-DDTHH:MMZ, such as 2026-12-18T23:04Z. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, in order, with placeholders for values a read gives. |
+| `--confirm` | `boolean` | - | Make the write to GitHub: post the marker comment. |
+
+---
+
 ## `devops roadmap claim`
 
 **Claim an item for an agent or a person with the label owner/agent or owner/human. An item has one owner. A person can take an item from the Service, and an agent can take one when it has no open pull request, branch, or passed publish job. The Service takes no item that an agent or a person claimed.**

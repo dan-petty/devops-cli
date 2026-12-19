@@ -34,6 +34,7 @@ from devops_cli.models.prometheus import PrometheusQueryResult
 from devops_cli.prometheus.client import PrometheusClient, PrometheusContentTypeError
 from devops_cli.prometheus.slo_render import DEFAULT_SLO_SPECS_DIR
 from devops_cli.prometheus.slo_specs import SLO_WINDOW_DAYS, SloSpec, load_slo_specs
+from devops_cli.roadmap.close_after import close_after_time
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.visibility import Visibility, visibility_of
@@ -1169,7 +1170,7 @@ def close_quiet_alert_issues(
     The issue holds the body of the incident job. The query `max_over_time(ALERTS{alertname=...}[24h])`
     must give no series while the same query for `Watchdog` gives one, so a broken read closes
     nothing. An open pull request that names the issue with a closing keyword, and a reopen less
-    than 24 hours old, keep it open. The comment names the query. The Service files a new issue
+    than 24 hours old, keep it open, and so does a close-after marker in the future (#10579). The comment names the query. The Service files a new issue
     when the alert fires again."""
     from devops_cli.lang import MESSAGES
     from devops_cli.roadmap.stage.stage_plan_checks import alert_name, is_incident_body
@@ -1189,6 +1190,9 @@ def close_quiet_alert_issues(
         if reopened is not None and (now - reopened).total_seconds() < _REOPEN_WAIT_SECONDS:
             continue
         if _names_in_closing_pull(client, repo, hit.number):
+            continue
+        not_before = close_after_time(client.list_issue_comments(repo, hit.number))
+        if not_before is not None and now < not_before:
             continue
         post_client_job_comment(
             repo,

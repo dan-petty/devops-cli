@@ -45,3 +45,7 @@ Until the sweep step (#4574), the poll of the Service does the work of the sweep
 - With `--dry-run`, a step sends no request.
 - A short step, such as `watch` or `ready`, runs in the sweep, because a pod for each tick costs more than the work.
 - `push` and `open` run in the unit of their producer: stage, implement, `fix-checks` and `fix-conflict`. `push` holds the latest default branch at each push, refuses a push that only catches up, and pushes with `--force-with-lease` on the head that its caller saw. `open` reads the open pull request of the head and the base before it creates one.
+
+## The close-after marker of an alert issue
+
+The incident step closes an alert issue only after the quiet alert rule of [the workflow](../ROADMAP_WORKFLOW.md) holds (#10577). A comment with the marker `<!-- devops-close-after <ISO-8601 UTC timestamp> -->` sets a not-before time (#10579). The time has the form `YYYY-MM-DDTHH:MMZ`. The Service closes the issue only after that time and only when the alert is quiet. The latest valid marker of a person with write access (`OWNER`, `MEMBER` or `COLLABORATOR`) wins, and any other marker has no effect. `devops roadmap close-after <issue> <timestamp>` posts the marker.
