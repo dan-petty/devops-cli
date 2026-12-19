@@ -531,6 +531,8 @@ def _warning_alert_signal(
     return IncidentSignal(
         incident_class="warning_alert",
         class_key=":".join(key_parts),
+        # `fix`, not `task` (#10727): the ticket of a warning alert may end in a change to a
+        # rule, a manifest or code, and a task item gets no refine, stage or implement run.
         title=sanitize_public_text(f"fix(monitoring): warning alert {alertname}"),
         summary=summary,
         details="\n\n".join(detail_lines),

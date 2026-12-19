@@ -18,7 +18,7 @@ Return one JSON object and nothing else, with these keys:
 - `duplicate_reason`: one line saying why, or why not.
 - `related_to`: the `number` of the nearest shortlist item that is related to the candidate but asks for a different change, such as its umbrella item, a sibling or a neighbour, or `null`. When `duplicate_of` is a number, return `null`.
 - `related_reason`: one line that says what the two items share and how their changes differ, or an empty string.
-- `type`: exactly one of the `types` values. Code takes the type from the Conventional Commit prefix of the title, and uses your `type` only for a title with no such prefix.
+- `type`: exactly one of the `types` values. Code takes the type from the Conventional Commit prefix of the title, and uses your `type` only for a title with no such prefix. Give `type/task` when no code and no test are written: a decision, a check of a live system, a research read, an evaluation, an audit, or a step that only a person does. The title type `task` has the form `task(<scope>): <summary>`, with the scope `research`, `investigate`, `eval`, `decide` or `audit`. An item that changes a file takes a build type.
 - `type_reason`: one line.
 - `priority_facts`: a list of urgency facts copied verbatim from the candidate's `title` or `body` (empty list `[]` when no P0 or P1 criterion holds). Each item is `{"criterion": <key>, "quote": <verbatim substring>}`. Code checks every quote against the full title and body, checks blocker criteria against the blocked issue under a `Dependencies` heading, and derives the Priority from the passing facts.
   P0 criterion keys:
@@ -49,6 +49,6 @@ Return one JSON object and nothing else, with these keys:
 - `effort_reason`: one line.
 - `evidence`: `null`, or one object `{"kind": ..., "value": ...}` naming evidence that the candidate is critical, copied character for character from the candidate's text. `kind` is `advisory` for a GitHub security advisory ID (`GHSA-xxxx-xxxx-xxxx`), `failed_run` for the numeric id of a failed GitHub Actions run of this repository, or `regression_commit` for the SHA of the commit the candidate says introduced a regression. Give no evidence the text does not contain.
 - `evidence_reason`: one line, or an empty string when there is no evidence.
-- `title_summary`: when the request includes `retitle_fault`, a clear Conventional Commit summary after the colon and space of at most 60 characters; otherwise an empty string.
+- `title_summary`: when the request includes `retitle_fault`, a clear Conventional Commit summary after the colon and space of at most 60 characters; otherwise an empty string. Keep the prefix of the title, also `task(<scope>)`: you write the summary only.
 
 Each reason is one short sentence of plain text.

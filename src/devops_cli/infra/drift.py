@@ -39,6 +39,7 @@ DRIFT_MARKER_PREFIX: Final[str] = "devops-infra-drift"
 _MARKER_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"<!--\s*devops-infra-drift:\s*(\S+)\s+(\S+)\s*-->"
 )
+# `fix`, not `task` (#10727): a drift issue ends in a change to the playbook or to the host config.
 DRIFT_ISSUE_TITLE: Final[str] = "fix(infra): drift detected on {repo}"
 
 
