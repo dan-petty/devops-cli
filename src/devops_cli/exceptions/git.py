@@ -38,6 +38,19 @@ class GitOperationError(DevOpsCLIError, ValueError):
         super().__init__(message, exit_code=exit_code, details=err_details)
 
 
+class GitNetworkError(GitOperationError):
+    """Raised when a git call to a remote kept failing on the network after its retries: a
+    timeout, a refused or reset connection, a failed name lookup or an HTTP 5xx answer (#10637).
+    The failure is handled: the next round tries again, and no row waits for it."""
+
+    error_code = "GIT_NETWORK_ERROR"
+
+    def __init__(self, message: str, *, operation: str | None = None) -> None:
+        super().__init__(
+            message, operation=operation, details={"class": "network", "severity": "handled"}
+        )
+
+
 class InvalidBranchNameError(GitOperationError):
     """Raised when a proposed Git branch name violates naming conventions."""
 

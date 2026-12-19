@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 import time_machine
@@ -531,17 +532,17 @@ def test_explain_reads_the_branches_and_the_plans_once_for_both_jobs(
 ) -> None:
     """The dry run lists each git read once, so a real run reads each once (#2911)."""
     reads: list[str] = []
-    run, git = worktree_add._run, planned.git
+    run, git = worktree_add.run_git_network, planned.git
 
-    def counting_run(argv: list[str]) -> str:
+    def counting_run(argv: list[str], **kwargs: Any) -> Any:
         reads.extend(arg for arg in argv if arg == "ls-remote")
-        return run(argv)
+        return run(argv, **kwargs)
 
     def counting_git(source: Path, *args: str, operation: str) -> str:
         reads.extend(arg for arg in args[:1] if arg in {"fetch", "ls-tree"})
         return git(source, *args, operation=operation)
 
-    monkeypatch.setattr(worktree_add, "_run", counting_run)
+    monkeypatch.setattr(worktree_add, "run_git_network", counting_run)
     monkeypatch.setattr(planned, "git", counting_git)
 
     _explain(job_world, _seed(job_world))

@@ -80,6 +80,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `GitHubUnauthenticatedError` | `GITHUB_UNAUTHENTICATED` | `1` | Git | Raised when the process has no GitHub identity, or GitHub refused its token (HTTP 401). |
 | `GitHubUnreadError` | `GITHUB_UNREAD` | `1` | Git | Raised when no answer from GitHub could be read, so what the request did is unknown. |
 | `GitHubWorkflowNotFoundError` | `GITHUB_WORKFLOW_NOT_FOUND` | `1` | Git | Raised when GitHub answers 404 for the run listing of a workflow: the repository holds no workflow of that file name (#10496). |
+| `GitNetworkError` | `GIT_NETWORK_ERROR` | `1` | Git | Raised when a git call to a remote kept failing on the network after its retries: a timeout, a refused or reset connection, a failed name lookup or an HTTP 5xx answer (#10637). The failure is handled: the next round tries again, and no row waits for it. |
 | `GitOperationError` | `GIT_OPERATION_ERROR` | `1` | Git | Base exception for Git repository and branch operation failures. |
 | `GiteaAccessBlocked` | `GITEA_ACCESS_BLOCKED` | `1` | Gitea | Raised when Cloudflare Access blocks a Gitea request with a redirect or challenge. |
 | `GiteaError` | `GITEA_ERROR` | `1` | Gitea | Base exception for Gitea forge operations. |

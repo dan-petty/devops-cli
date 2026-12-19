@@ -37,6 +37,17 @@ class RoadmapRunError(DevOpsCLIError):
             return match is not None and rest is None
         return isinstance(cause, ConfigurationError)
 
+    @property
+    def is_network_only(self) -> bool:
+        """Whether every job failure in the round's cause group was a `GitNetworkError` (#10637)."""
+        from devops_cli.exceptions.git import GitNetworkError
+
+        cause = self.__cause__
+        if isinstance(cause, BaseExceptionGroup):
+            match, rest = cause.split(GitNetworkError)
+            return match is not None and rest is None
+        return isinstance(cause, GitNetworkError)
+
 
 class ServiceStoppingError(RoadmapRunError):
     """Raised when a request ends because the Service is stopping (#2753).

@@ -213,9 +213,12 @@ def test_the_read_of_origin_uses_the_credential_helper_of_the_environment(
 
     credential = base64.b64encode(f"x-access-token:{pin_github_session}".encode()).decode()
     assert (result.exit_code, f"Basic {credential}" in seen, new_dir.exists()) == (1, True, False)
+    # The read of `origin` has the low-speed limit of every network git call (#10637), and no
+    # other `-c` value.
+    limits = ["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30"]
     assert (
-        ["git", "-C", str(repo), "ls-remote", "--heads", "origin"] in started,
-        [cmd for cmd in started if "-c" in cmd],
+        ["git", *limits, "-C", str(repo), "ls-remote", "--heads", "origin"] in started,
+        [cmd for cmd in started if "-c" in cmd and cmd[1:5] != limits],
     ) == (True, [])
     assert github_api.requested == []
 

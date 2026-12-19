@@ -82,6 +82,7 @@ from devops_cli.core import clock
 from devops_cli.exceptions import (
     ConfigurationError,
     DevOpsCLIError,
+    GitNetworkError,
     RoadmapRunError,
     SharedStateUnavailableError,
     ended_by_stop,
@@ -752,14 +753,34 @@ class RepoWorker:
                     is_config_only = isinstance(exc, ConfigurationError) or (
                         isinstance(exc, RoadmapRunError) and exc.is_configuration_only
                     )
-                    # A configuration fault has no traceback: the message names the setting (TRY400).
-                    logger.error(  # noqa: TRY400
-                        "Service job execution failed for %s: %s",
-                        self.repo,
-                        exc,
-                        extra={**self._labels, "result": "error"},
-                        exc_info=True if not is_config_only else None,
+                    is_network = isinstance(exc, GitNetworkError) or (
+                        isinstance(exc, RoadmapRunError) and exc.is_network_only
                     )
+                    if is_network:
+                        span.set_attribute("error.class", "network")
+                        # A network failure that stayed after the retries is handled: a warning
+                        # with no traceback, and the next round tries again (#10637).
+                        logger.warning(
+                            "Service job execution failed for %s: %s",
+                            self.repo,
+                            exc,
+                            extra={
+                                **self._labels,
+                                "result": "error",
+                                "error_class": "network",
+                                "severity": "handled",
+                            },
+                        )
+                    else:
+                        # A configuration fault has no traceback: the message names the setting
+                        # (TRY400).
+                        logger.error(  # noqa: TRY400
+                            "Service job execution failed for %s: %s",
+                            self.repo,
+                            exc,
+                            extra={**self._labels, "result": "error"},
+                            exc_info=True if not is_config_only else None,
+                        )
                     if not isinstance(exc, SharedStateUnavailableError):
                         self.pause.after(exc, self.repo)
             finally:
