@@ -26,16 +26,21 @@ _TEMPLATE_FILE: Final[str] = "workflowtemplate-roadmap-implement.yaml"
 _REFUSED: Final[int] = 422
 
 
+def _load(text: str) -> dict[str, Any]:
+    loaded: dict[str, Any] = yaml.safe_load(text)
+    return loaded
+
+
 def implement_template() -> dict[str, Any]:
     """The WorkflowTemplate `roadmap-implement`: the copy in the package data, else the file of the
     repository (a checkout)."""
     packaged = resources.files("devops_cli").joinpath("data", _TEMPLATE_FILE)
     if packaged.is_file():
-        return yaml.safe_load(packaged.read_text(encoding="utf-8"))
+        return _load(packaged.read_text(encoding="utf-8"))
     for parent in Path(__file__).resolve().parents:
         candidate = parent / "k8s" / "devops" / _TEMPLATE_FILE
         if candidate.is_file():
-            return yaml.safe_load(candidate.read_text(encoding="utf-8"))
+            return _load(candidate.read_text(encoding="utf-8"))
     raise FileNotFoundError(_TEMPLATE_FILE)
 
 
