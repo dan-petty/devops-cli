@@ -7198,7 +7198,8 @@
             "agent",
             "person",
             "ci",
-            "mcp"
+            "mcp",
+            "service"
           ],
           "type": "string"
         },
