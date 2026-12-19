@@ -51,7 +51,7 @@ from devops_cli.commands.rag import (
 from devops_cli.main import app
 from tests.support.dry_run_classes import misclassified
 
-pytestmark = pytest.mark.usefixtures("refuse_requests")
+pytestmark = [pytest.mark.usefixtures("refuse_requests"), pytest.mark.live("git")]
 
 runner = CliRunner()
 

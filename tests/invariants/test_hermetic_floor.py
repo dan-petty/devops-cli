@@ -23,6 +23,8 @@ from tests.support.fakes.keyring import FakeKeyring
 from tests.support.paths import REPO_ROOT
 from tests.support.sleep_budget import charged_seconds
 
+pytestmark = pytest.mark.live("git")
+
 _FLOOR_CONFTEST = """\
 from __future__ import annotations
 

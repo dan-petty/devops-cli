@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 Cli = Callable[..., Any]
 REPO = "example/project"

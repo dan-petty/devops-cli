@@ -15,6 +15,8 @@ from typer.testing import CliRunner
 from devops_cli.git.worktree_inventory import inventory_worktrees, prune_worktrees
 from devops_cli.main import app
 
+pytestmark = pytest.mark.live("git")
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ORIGIN_URL = "https://github.com/example-org/app.git"
 

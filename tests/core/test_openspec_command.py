@@ -13,6 +13,8 @@ import pytest
 from devops_cli.lang import MESSAGES
 from tests.support.fakes.openspec import VERSION_ARGS, OpenSpecFake
 
+pytestmark = pytest.mark.live("git")
+
 Cli = Callable[..., Any]
 
 ARCHIVE_COMMAND = ("archive", "1930-export-widgets", "--yes")

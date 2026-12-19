@@ -13,6 +13,8 @@ from devops_cli.commands.branches import app as branches_app
 from devops_cli.git.branch_clean import clean_branches
 from tests.support.fakes.process import ProcessAnswer
 
+pytestmark = pytest.mark.live("git")
+
 
 def _git(repo: Path, *args: str) -> str:
     env = {

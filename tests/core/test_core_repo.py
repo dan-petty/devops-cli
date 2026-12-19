@@ -23,6 +23,8 @@ from devops_cli.core.repo import (
 from devops_cli.core.untrusted_trees import reading_untrusted_trees
 from tests.support.fakes.git import GitFake
 
+pytestmark = pytest.mark.live("git")
+
 if TYPE_CHECKING:
     pass
 

@@ -15,6 +15,8 @@ import pytest
 
 from tests.support.paths import REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 # RFC 1918's three blocks. `ipaddress.is_private` also holds loopback and the RFC 5737
 # documentation blocks, which SECURITY.md allows, so the check tests membership of these blocks.
 _RFC1918_BLOCKS = tuple(

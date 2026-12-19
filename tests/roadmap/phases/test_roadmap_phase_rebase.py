@@ -21,6 +21,8 @@ from devops_cli.roadmap.phases.rebase import (
 from tests.support.fakes.model import ModelFake
 from tests.support.git_calls import git as run_git
 
+pytestmark = pytest.mark.live("git")
+
 OP = "test.rebase"
 
 

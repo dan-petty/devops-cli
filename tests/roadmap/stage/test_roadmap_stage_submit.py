@@ -55,7 +55,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.kubernetes import FakeCluster
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 STAGE_ROW = next(row for row in NO_MODEL_ROWS if row.name == "stage")
 JOBS = ("batch", "v1", "jobs")

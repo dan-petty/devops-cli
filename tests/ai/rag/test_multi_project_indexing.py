@@ -10,7 +10,7 @@ import pytest
 from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.indexer import WorkspaceIndexer, detect_project_name
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 
 def _indexer(tmp_path: Path, qdrant: Any, embedder: Any) -> WorkspaceIndexer:

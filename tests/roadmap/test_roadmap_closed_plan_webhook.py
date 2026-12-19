@@ -40,7 +40,7 @@ from tests.support.roadmap_stage import STAGE_REPO, StageRepo
 if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug")
+pytestmark = [pytest.mark.usefixtures("keyring_store", "app_slug"), pytest.mark.live("git")]
 
 IMPLEMENT_ROW = next(row for row in DEFAULT_DUE_TABLE if row.name == "implement")
 STAGE_ROW = next(row for row in DEFAULT_DUE_TABLE if row.name == "stage")

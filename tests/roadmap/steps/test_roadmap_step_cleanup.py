@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.otlp import FakeCollector
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
 BRANCH = "fix/1-the-job-drops-a-comment"

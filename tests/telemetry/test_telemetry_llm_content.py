@@ -27,6 +27,8 @@ from devops_cli.telemetry.tracer import (
 from tests.support.fakes.http import WebFake
 from tests.support.llm_stream_fakes import serve_llm
 
+pytestmark = pytest.mark.live("git")
+
 
 @pytest.fixture(autouse=True)
 def _clean_telemetry() -> Generator[None]:

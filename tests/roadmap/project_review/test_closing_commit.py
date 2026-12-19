@@ -6,12 +6,16 @@ import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from devops_cli.roadmap.project_review.closing_commit import (
     commits_matching_globs,
     first_release_tag,
     read_closing_commits,
     resolve_item_release,
 )
+
+pytestmark = pytest.mark.live("git")
 
 
 def _git(cwd: Path, *args: str) -> str:

@@ -8,6 +8,8 @@ import pytest
 
 from tests.support.paths import REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 
 def test_no_moved_stack_rows_remain() -> None:
     """The module cluster_secrets.py MUST contain no environment Secret rows after the change."""

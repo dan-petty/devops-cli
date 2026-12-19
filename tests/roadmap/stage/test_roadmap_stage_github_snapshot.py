@@ -40,7 +40,7 @@ from tests.support.roadmap_stage import (
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 NOW = datetime(2026, 11, 25, 9, 0, tzinfo=UTC)
 _SECRET = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"

@@ -36,6 +36,8 @@ from devops_cli.dry_run import get_dry_run_class
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
+pytestmark = pytest.mark.live("git")
+
 REQUEST_PLAN_COMMANDS = [
     ("issues_create", issues_create_cmd, ["gh", "issue", "create", "--title", "test"]),
     ("issues_edit", edit_issue_cmd, ["gh", "issue", "edit", "1", "--title", "new-title"]),

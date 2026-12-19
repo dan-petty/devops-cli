@@ -11,6 +11,8 @@ from devops_cli.roadmap.premise import definition_lines
 from devops_cli.roadmap.refine.refine import git_result
 from tests.support.paths import REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 if TYPE_CHECKING:
     from pathlib import Path
 

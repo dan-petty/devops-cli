@@ -48,6 +48,8 @@ from devops_cli.ai.run_store import (
 from devops_cli.main import app
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
+pytestmark = pytest.mark.live("git")
+
 cli = CliRunner(env={"COLUMNS": "250", "NO_COLOR": "1", "TERM": "dumb"})
 
 

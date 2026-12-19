@@ -80,6 +80,8 @@ from tests.support.roadmap_job_grades import (
 from tests.support.roadmap_stage import STAGE_REPO, StageRepo, seed_stageable
 from tests.support.roadmap_stage_phases import hand_over, plan_files, prepare_run
 
+pytestmark = pytest.mark.live("git")
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path

@@ -17,7 +17,7 @@ from tests.support.branch_current_hook import run_branch_current_hook, stub_git
 Git = Callable[..., None]
 
 # The entry of the hook is `sh -c`, so the test starts a real `sh`.
-pytestmark = pytest.mark.live("sh")
+pytestmark = [pytest.mark.live("sh"), pytest.mark.live("git")]
 
 
 @pytest.fixture

@@ -47,6 +47,8 @@ from tests.support.fakes.github import API, github_json, quota_headers
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.paths import REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.model import ModelFake

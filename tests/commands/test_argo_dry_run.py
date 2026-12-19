@@ -38,6 +38,8 @@ from devops_cli.main import app
 from tests.support.fakes.dns import DnsFake
 from tests.support.fakes.kubernetes import FakeCluster
 
+pytestmark = pytest.mark.live("git")
+
 runner = CliRunner()
 
 REQUEST_PLAN_COMMANDS = [

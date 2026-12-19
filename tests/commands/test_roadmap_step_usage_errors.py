@@ -17,7 +17,7 @@ from devops_cli.telemetry.usage_errors import LOG_BODY
 from tests.support.fakes.github import github_json, quota_headers
 from tests.support.fakes.http import WebFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 Cli = Callable[..., Any]
 

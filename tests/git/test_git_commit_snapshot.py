@@ -13,6 +13,8 @@ import pytest
 
 from devops_cli.git.operations import commit_snapshot
 
+pytestmark = pytest.mark.live("git")
+
 WHEN = datetime(2026, 10, 3, tzinfo=UTC)
 
 

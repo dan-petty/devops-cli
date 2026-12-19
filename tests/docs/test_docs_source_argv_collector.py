@@ -23,6 +23,8 @@ from devops_cli.docs.source_argv_collector import (
 from devops_cli.main import _COMMAND_SPECS
 from tests.support.paths import REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 FIXTURE_SOURCE = """\
 def ai_architecture(target: str = "src") -> str:
     return _run(["uv", "run", "devops", "analyze", "architecture", target])

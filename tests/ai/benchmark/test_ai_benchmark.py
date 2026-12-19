@@ -24,6 +24,8 @@ from devops_cli.models.benchmark import (
     TaskResponse,
 )
 
+pytestmark = pytest.mark.live("git")
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 

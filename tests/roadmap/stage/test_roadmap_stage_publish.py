@@ -62,7 +62,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.openspec import OpenSpecFake
     from tests.support.fakes.process import ProcessFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 JOB = "devops-cli-stage-roadmap-1-0123456789"
 BRANCH = "fix/1-the-job-drops-a-comment"

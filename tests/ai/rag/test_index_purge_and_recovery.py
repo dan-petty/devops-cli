@@ -13,7 +13,7 @@ from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from devops_cli.ai.rag.qdrant import QdrantClientError
 from devops_cli.config.constants import CONST_INDEX_CACHE_FILENAME
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 
 def _indexer(tmp_path: Path, qdrant: Any, embedder: Any) -> WorkspaceIndexer:

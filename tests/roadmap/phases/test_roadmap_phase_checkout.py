@@ -16,7 +16,7 @@ from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.git_calls import git_for_real
 from tests.support.roadmap_stage import STAGE_NAME, StageRepo
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 BRANCH = "fix/1-sample"
 

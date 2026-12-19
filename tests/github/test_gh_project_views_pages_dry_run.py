@@ -25,6 +25,8 @@ from devops_cli.dry_run import get_dry_run_class
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
+pytestmark = pytest.mark.live("git")
+
 REQUEST_PLAN_COMMANDS = [
     ("pages_status", pages_status_cmd, ["gh", "pages", "status"]),
     ("project_link", link_project, ["gh", "project", "link", "1"]),

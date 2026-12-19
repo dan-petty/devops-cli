@@ -17,6 +17,8 @@ from devops_cli.ai.research.edges import (
 )
 from devops_cli.commands.ai import app as ai_app
 
+pytestmark = pytest.mark.live("git")
+
 
 @pytest.fixture
 def forage_fixture_repo(tmp_path: Path, git: Callable[..., None]) -> Path:

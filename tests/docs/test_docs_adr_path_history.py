@@ -14,6 +14,8 @@ import pytest
 from devops_cli.docs.adr_path_history import main as adr_path_history_main
 from tests.support.paths import REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 
 def _git(repo: Path, *args: str) -> str:
     proc = subprocess.run(

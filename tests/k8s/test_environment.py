@@ -18,6 +18,8 @@ from devops_cli.k8s.environment import (
 )
 from tests.support.fakes.process import ProcessFake
 
+pytestmark = pytest.mark.live("git")
+
 
 def _checkout(folder: Path, *, project_file: str | None = None) -> Path:
     """A git checkout, with a `.devops/project.toml` when `project_file` is given."""

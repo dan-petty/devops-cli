@@ -28,7 +28,7 @@ from devops_cli.roadmap.refine.refine import (
 from devops_cli.roadmap.step_rules import GENERIC_RULES_HEADING, RULES_HEADING
 from tests.support.roadmap_refine import REPO
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 
 def test_extract_section_and_outside_and_hashes() -> None:

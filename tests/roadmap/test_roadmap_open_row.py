@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
     from tests.support.fakes.github import GitHubApiFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 OPEN_ROW = next(row for row in NO_MODEL_ROWS if row.name == "open")
 LABELS_YML = (

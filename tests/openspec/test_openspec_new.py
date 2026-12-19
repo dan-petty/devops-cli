@@ -18,6 +18,8 @@ from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.openspec import OpenSpecFake
 from tests.support.paths import REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 Cli = Callable[..., Any]
 TITLE = "feat(openspec): scaffold the change folder"
 CHANGE_NAME = "3203-scaffold-the-change-folder"

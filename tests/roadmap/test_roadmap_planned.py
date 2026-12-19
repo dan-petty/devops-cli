@@ -15,6 +15,8 @@ from tests.support.git_calls import git_for_real
 from tests.support.roadmap_implement import merge_plan
 from tests.support.roadmap_stage import StageRepo
 
+pytestmark = pytest.mark.live("git")
+
 OPERATION = "roadmap.test"
 
 

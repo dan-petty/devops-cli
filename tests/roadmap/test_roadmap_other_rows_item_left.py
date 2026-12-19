@@ -64,7 +64,7 @@ from tests.support.roadmap_stage import (
     seed_stageable,
 )
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 REPO = STAGE_REPO
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=UTC)

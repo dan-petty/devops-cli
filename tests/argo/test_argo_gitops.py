@@ -16,7 +16,7 @@ from tests.support.fakes.http import WebFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.waits import wait_until
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 ARGOCD = "https://example.com/argo"
 SYNC_URL = f"{ARGOCD}/api/v1/applications/root-app/sync"

@@ -43,6 +43,8 @@ from tests.support.fakes.github import (
 )
 from tests.support.paths import FIXTURES
 
+pytestmark = pytest.mark.live("git")
+
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.model import ModelFake

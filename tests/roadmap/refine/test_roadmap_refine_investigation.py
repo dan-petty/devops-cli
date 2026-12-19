@@ -92,7 +92,7 @@ from tests.support.length_stop import length_stopped_model
 from tests.support.roadmap_refine import record_alternatives_check
 from tests.support.scripted_model import Script, call
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 REPO = "example/roadmap"
 

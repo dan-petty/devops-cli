@@ -29,7 +29,7 @@ from devops_cli.main import app
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.process import ProcessAnswer
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 cli = CliRunner(env={"COLUMNS": "250", "NO_COLOR": "1", "TERM": "dumb"})
 

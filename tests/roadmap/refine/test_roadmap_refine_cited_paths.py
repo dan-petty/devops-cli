@@ -44,7 +44,7 @@ from tests.support.roadmap_refine import (
     seed_item_blocked_in_code,
 )
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 
 @pytest.mark.parametrize("blocked", [True, False], ids=["blocked", "suspected-block"])

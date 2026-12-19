@@ -5,7 +5,11 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from devops_cli.roadmap.implement.implement_parallel import change_files, conflicts
+
+pytestmark = pytest.mark.live("git")
 
 
 def test_two_items_that_share_a_path_conflict() -> None:

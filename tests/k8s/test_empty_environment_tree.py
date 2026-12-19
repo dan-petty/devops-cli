@@ -20,6 +20,8 @@ from tests.support.k8s_commands import (
     write_stack_paths,
 )
 
+pytestmark = pytest.mark.live("git")
+
 _APPLICATIONS = "argocd/apps"
 
 

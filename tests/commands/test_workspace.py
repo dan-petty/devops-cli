@@ -17,6 +17,8 @@ from devops_cli.config.defaults import DEFAULT_MAX_AST_FILE_SIZE_BYTES
 from devops_cli.main import app
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
+pytestmark = pytest.mark.live("git")
+
 runner = CliRunner()
 
 

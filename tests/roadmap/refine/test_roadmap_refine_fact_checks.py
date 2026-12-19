@@ -7,6 +7,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo
 
@@ -37,6 +38,8 @@ from tests.support.fakes.model import ModelFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_refine import CRITERION, NO_OPEN_TOOL, REPO, require_item, seed_item
 from tests.support.scripted_model import Script
+
+pytestmark = pytest.mark.live("git")
 
 
 def _git(cwd: Path, *args: str) -> None:

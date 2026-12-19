@@ -17,7 +17,7 @@ from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO, StageRepo, apply
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 BRANCH = "fix/1-the-job-drops-a-comment"
 PULL = 2
