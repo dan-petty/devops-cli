@@ -836,6 +836,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "new (#10748); the cap of the new tokens of one task run, set in `roadmap.task`",
     ),
+    "DEFAULT_ROADMAP_TASK_READ_MAX_CHARS": (
+        "setting",
+        "new (#10768); the cap of the characters of one GitHub read answer, set in `roadmap.task`",
+    ),
     "DEFAULT_ROADMAP_TASK_TIME_LIMIT_MINUTES": (
         "setting",
         "new (#10748); the cap of the minutes of one task run, set in `roadmap.task`",
