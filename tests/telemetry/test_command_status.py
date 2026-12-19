@@ -15,7 +15,6 @@ label reads the environment once for a process.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -24,6 +23,7 @@ from devops_cli import __version__
 from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.instruments import COMMAND_TOTAL, SUBCOMMAND_DURATION
 from tests.support.fakes.otlp import FakeCollector, metric_points, plain_attributes
+from tests.support.run_stub_commands import registered_as_stub
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -31,23 +31,11 @@ if TYPE_CHECKING:
 _STUB = "tests.support.command_status_commands:app"
 
 
-@contextmanager
-def _registered_as_stub(module_app: str) -> Iterator[None]:
-    """Register the command module `module_app` on the root app as `stub` while the block runs."""
-    from devops_cli.main import app
-
-    app.add_typer(module_app, name="stub")
-    try:
-        yield
-    finally:
-        app.registered_commands = [c for c in app.registered_commands if c.name != "stub"]
-
-
 @pytest.fixture
 def status_commands() -> Iterator[None]:
     """Register the stub command module (`tests/support/command_status_commands.py`) on the root
     app as `stub`."""
-    with _registered_as_stub(_STUB):
+    with registered_as_stub(_STUB):
         yield
 
 
@@ -87,6 +75,7 @@ def test_a_verdict_exit_records_the_status_verdict(
                 {
                     "command": "stub",
                     "status": "verdict",
+                    "severity": "ok",
                     "caller": _caller(),
                     "version": __version__,
                 },
@@ -157,7 +146,7 @@ def test_two_processes_with_one_instance_name_two_callers(
             caller_label.cache_clear()
             collector = FakeCollector()
             install_exporter(collector)
-            emit(COMMAND_TOTAL, 1.0, command_labels("stub", "ok"))
+            emit(COMMAND_TOTAL, 1.0, command_labels("stub", "ok", "ok"))
             get_tracer().flush()
             points.extend(_points(collector, COMMAND_TOTAL.name))
     finally:
@@ -188,7 +177,7 @@ def test_the_command_total_carries_the_version_and_the_resource_no_service_versi
     collector = FakeCollector()
     install_exporter(collector)
     try:
-        emit(COMMAND_TOTAL, 1.0, command_labels("stub", "ok"))
+        emit(COMMAND_TOTAL, 1.0, command_labels("stub", "ok", "ok"))
         get_tracer().flush()
     finally:
         remove_exporter()

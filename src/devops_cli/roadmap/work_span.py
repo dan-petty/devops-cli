@@ -17,8 +17,9 @@ from devops_cli.config.constants import (
     CONST_SERVICE_JOB_RESULT_ERROR,
     CONST_SERVICE_JOB_RESULT_STOPPED,
 )
-from devops_cli.exceptions import ended_by_stop
+from devops_cli.exceptions import DevOpsCLIError, ended_by_stop
 from devops_cli.telemetry import trace_span
+from devops_cli.telemetry.severity import Severity, run_severity
 
 if TYPE_CHECKING:
     from devops_cli.telemetry.tracer import SpanHandle
@@ -29,6 +30,13 @@ def failed_result(exc: BaseException) -> str:
     return (
         CONST_SERVICE_JOB_RESULT_STOPPED if ended_by_stop(exc) else CONST_SERVICE_JOB_RESULT_ERROR
     )
+
+
+def failed_severity(exc: BaseException) -> Severity:
+    """The `severity` of a job that ended with `exc`: a stop and a `DevOpsCLIError`, which covers
+    the stop and `SharedStateUnavailableError`, are handled; any other exception is not
+    (#10631)."""
+    return run_severity(handled=ended_by_stop(exc) or isinstance(exc, DevOpsCLIError))
 
 
 @contextlib.contextmanager

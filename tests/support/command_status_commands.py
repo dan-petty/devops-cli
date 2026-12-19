@@ -31,6 +31,29 @@ def failure() -> None:
     raise typer.Exit(1)
 
 
+def fine() -> None:
+    """End with the exit code 0 and log nothing."""
+
+
+def warns() -> None:
+    """End with the exit code 0 after a record at WARNING (#10631)."""
+    import logging
+
+    logging.getLogger("tests.command_status").warning("The cache is cold.")
+
+
+def designed() -> None:
+    """Raise a `DevOpsCLIError`, a failure that the code designed for (#10631)."""
+    from devops_cli.exceptions import ValidationError
+
+    raise ValidationError("The value is not valid.")
+
+
+def crash() -> None:
+    """Raise an exception that no code expected (#10631)."""
+    raise RuntimeError("The command broke.")
+
+
 def _group_callback() -> None:
     """Hold the stub app a group. Typer gives an app of one command and no callback as that
     command alone, and `_delegate` would then find no command to dispatch."""
@@ -43,6 +66,10 @@ def _stub_app() -> OTelTyper:
     stub.command("verdict")(verdict)
     stub.command("usage")(usage)
     stub.command("failure")(failure)
+    stub.command("fine")(fine)
+    stub.command("warns")(warns)
+    stub.command("designed")(designed)
+    stub.command("crash")(crash)
     return stub
 
 

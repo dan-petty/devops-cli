@@ -30,6 +30,7 @@ from devops_cli.roadmap.run import (
 )
 from devops_cli.telemetry.instruments import UPSTREAM_SERVICE_STATUS
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.severity import Severity
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.github_repository import GitHubFake
 from tests.support.fakes.http import WebFake
@@ -94,10 +95,20 @@ def _status_table() -> tuple[JobRow, ...]:
 
 
 def _jobs(row: str, result: str) -> float:
-    """The value of the job counter of the status row `row` under `result`."""
-    return GLOBAL_METRICS.get_counter(
-        CONST_SERVICE_METRIC_JOBS,
-        labels={"repo": REPO, "lane": LANE, "row": row, "result": result},
+    """The value of the job counter of the status row `row` under `result`, for the four
+    severities together (#10631)."""
+    return sum(
+        GLOBAL_METRICS.get_counter(
+            CONST_SERVICE_METRIC_JOBS,
+            labels={
+                "repo": REPO,
+                "lane": LANE,
+                "row": row,
+                "result": result,
+                "severity": severity.value,
+            },
+        )
+        for severity in Severity
     )
 
 
