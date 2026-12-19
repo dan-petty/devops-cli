@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.392.0](https://github.com/dan-petty/devops-cli/compare/v0.391.0...v0.392.0) (2026-12-19)
+
+
+### Features
+
+* **roadmap:** add GitHub read tools to the task agent ([#10768](https://github.com/dan-petty/devops-cli/issues/10768)) ([#10770](https://github.com/dan-petty/devops-cli/issues/10770)) ([4339ca8](https://github.com/dan-petty/devops-cli/commit/4339ca879359edd47e8da735ab8a5dd964a8b37d))
+
 ## [0.391.0](https://github.com/dan-petty/devops-cli/compare/v0.390.0...v0.391.0) (2026-12-19)
 
 
