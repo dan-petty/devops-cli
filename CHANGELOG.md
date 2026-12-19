@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.381.8](https://github.com/dan-petty/devops-cli/compare/v0.381.7...v0.381.8) (2026-12-19)
+
+
+### Bug Fixes
+
+* **k8s:** size the review-data job for the database fetch ([#10699](https://github.com/dan-petty/devops-cli/issues/10699)) ([176b8f9](https://github.com/dan-petty/devops-cli/commit/176b8f9a67bdf9c4106cd71629fa115db86b386a))
+* **roadmap:** find why calls to github.com fail at random ([#10692](https://github.com/dan-petty/devops-cli/issues/10692)) ([e3b2c4b](https://github.com/dan-petty/devops-cli/commit/e3b2c4b795674e872237fd266d512ba0c38cc20f))
+
 ## [0.381.7](https://github.com/dan-petty/devops-cli/compare/v0.381.6...v0.381.7) (2026-12-19)
 
 
