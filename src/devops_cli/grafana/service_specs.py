@@ -116,6 +116,10 @@ class ServiceSpec(BaseModel):
     # such a workload, so the catalog cannot find its service (#10402).
     catalog_service: str | None = Field(default=None, min_length=1)
     variables: bool = False
+    # The base URL of the roadmap API (`https://example.com`, no path). With it, the job column of
+    # the Service jobs table also links to the run record of the Job (#7272). Without it, the
+    # table has no run link, so it shows no dead link.
+    roadmap_api_url: str | None = Field(default=None, pattern=r"^https://[^\s\"\\?#]+[^/\s\"\\?#]$")
     # The repository of the folder `dan-petty/<repo>` that holds the dashboard. With it, the tags
     # start with the repository and the dashboard links to the others of the folder by that tag
     # (docs/DESIGN.md, "Dashboard folder"). Without it, the dashboard has neither (#9524).

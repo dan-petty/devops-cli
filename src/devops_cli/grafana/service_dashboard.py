@@ -1114,7 +1114,7 @@ def _link(title: str, url: str, *, blank: bool = True) -> dashboard_models.Dynam
 
 
 def _job_overrides(
-    dashboard_uid: str,
+    dashboard_uid: str, roadmap_api_url: str | None = None
 ) -> dict[str, list[dashboard_models.DynamicConfigValue]]:
     """The overrides of the columns of the Service jobs table, by column name: the links of the
     job, the item and the branch, the state words, the time and the duration. The job link sets
@@ -1130,14 +1130,24 @@ def _job_overrides(
             },
         }
     ]
+    job_links = [
+        {
+            "title": "Show the work log of this job",
+            "url": f"/d/{dashboard_uid}?${{__url_time_range}}&var-job=${{__value.raw}}",
+            "targetBlank": False,
+        }
+    ]
+    if roadmap_api_url:
+        job_links.append(
+            {
+                "title": "Open the run record",
+                "url": f"{roadmap_api_url}/api/v1/roadmap/runs/${{__value.raw}}"
+                "?repo=${__data.fields.owner}/${__data.fields.repo}",
+                "targetBlank": True,
+            }
+        )
     return {
-        "job": [
-            _link(
-                "Show the work log of this job",
-                f"/d/{dashboard_uid}?${{__url_time_range}}&var-job=${{__value.raw}}",
-                blank=False,
-            )
-        ],
+        "job": [dashboard_models.DynamicConfigValue(id_val="links", value=job_links)],
         "item": [_link("Open the item", f"{repository}/issues/${{__value.raw}}")],
         "branch": [_link("Open the branch", f"{repository}/tree/${{__value.raw}}")],
         "owner": [dashboard_models.DynamicConfigValue(id_val="custom.hidden", value=True)],
@@ -1200,7 +1210,7 @@ def _jobs_table(spec: ServiceSpec, ids: _Ids) -> Builder[Any]:
             .instant()
             .format(prometheus_models.PromQueryFormat.TABLE)
         )
-    for name, properties in _job_overrides(spec.uid).items():
+    for name, properties in _job_overrides(spec.uid, spec.roadmap_api_url).items():
         panel = panel.override_by_name(name, properties)
     return panel
 
