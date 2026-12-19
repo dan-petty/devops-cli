@@ -19,8 +19,9 @@ the Service keeps it on its own volume: the command does not read it.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Final, NamedTuple
 
@@ -33,7 +34,7 @@ from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.output.formatters.scalars import format_duration
 from devops_cli.roadmap.dependencies import TrackerEntry, TrackerWork, tracker_work
-from devops_cli.roadmap.due import DueSubject, due_jobs
+from devops_cli.roadmap.due import DueSubject, Job, due_jobs
 from devops_cli.roadmap.follow import follow_command
 from devops_cli.roadmap.implement.implement import (
     ImplementPlan,
@@ -47,6 +48,7 @@ from devops_cli.roadmap.plan_read import tree_files
 from devops_cli.roadmap.planned import PlannedChanges, read_planned_changes
 from devops_cli.roadmap.refine.refine import refine_due_reason, refine_left_out
 from devops_cli.roadmap.stage.stage import LeftOut, StageFilter, read_stage_selection
+from devops_cli.roadmap.stage.stage_left_out import LeftOutKind
 from devops_cli.roadmap.stop_state import StopState, stop_state_of
 from devops_cli.roadmap.stores.store import (
     GitHubState,
@@ -202,6 +204,99 @@ def _implement_verdict(
         if target is not None and target.plan_older:
             verdict = JobVerdict(True, MESSAGES.roadmap.implement_explain_plan_older)
     return verdict, _implement_effort_line(plan, item, efforts, filters)
+
+
+def waits_behind_throttle(
+    store: RoadmapStore,
+    *,
+    repo: str,
+    source: Path | str,
+    items: Iterable[Item],
+    stage_filters: StageFilter,
+    implement_filters: StageFilter,
+    stage_limit: int | None = None,
+    implement_limit: int | None = None,
+    planned_limit: int | None = None,
+    pulls: Mapping[int, PullStatus] | None = None,
+    running_units: Collection[int] = (),
+    now: datetime | None = None,
+) -> frozenset[int]:
+    """The numbers of `items` that wait behind the stage or implement throttle (#10771).
+
+    An item waits behind the throttle when at least one stage or implement job is due for it, each
+    such job selects the item by filter, and the selection of the job leaves it out only because
+    higher-priority items fill the run limit, or, for stage, because the Planned queue is at
+    `roadmap.stage.planned_limit`. The selection is the one that `devops roadmap explain` reports:
+    `read_stage_selection` and `plan_implement` judge each due item as a probe. An item that a rule
+    leaves out, and an item with no due stage or implement job, is not in the set.
+    """
+    listed = list(items)
+    by_number = {item.number: item for item in listed}
+    due = {
+        item.number: due_jobs(
+            DueSubject(item=item, pulls=pulls or {}, running_units=running_units, now=now)
+        )
+        for item in listed
+    }
+    stage_due = {
+        number
+        for number, jobs in due.items()
+        if Job.STAGE in jobs and stage_filters.matches(by_number[number])
+    }
+    implement_due = {
+        number
+        for number, jobs in due.items()
+        if Job.IMPLEMENT in jobs and implement_filters.matches(by_number[number])
+    }
+    if not stage_due and not implement_due:
+        return frozenset()
+    checkout = Path(source)
+    stage_settings = load_settings().roadmap.stage
+    reads = _Reads(
+        read_remote_heads(checkout), read_planned_changes(checkout, operation=_GIT_OPERATION)
+    )
+    stage_beyond: set[int] = set()
+    stage_kinds: dict[int, LeftOutKind] = {}
+    if stage_due:
+        selection = read_stage_selection(
+            store,
+            repo=repo,
+            source=checkout,
+            filters=stage_filters,
+            limit=stage_limit or stage_settings.limit,
+            planned_limit=planned_limit or stage_settings.planned_limit,
+            probes=tuple(stage_due),
+            heads=reads.heads,
+            planned=reads.planned,
+            now=now,
+        ).selection
+        stage_beyond = set(selection.beyond)
+        stage_kinds = {left.number: left.kind for left in selection.left_out}
+    implement_beyond: set[int] = set()
+    if implement_due:
+        plan = plan_implement(
+            store,
+            repo=repo,
+            source=checkout,
+            filters=implement_filters,
+            limit=implement_limit or DEFAULT_ROADMAP_IMPLEMENT_LIMIT,
+            probes=tuple(implement_due),
+            remote_heads=reads.heads,
+            planned=reads.planned,
+        )
+        implement_beyond = set(plan.beyond)
+    found: set[int] = set()
+    for number in due:
+        throttle: list[bool] = []
+        if number in stage_due:
+            throttle.append(
+                number in stage_beyond or stage_kinds.get(number) is LeftOutKind.QUEUE_FULL
+            )
+        if number in implement_due:
+            throttle.append(number in implement_beyond)
+        if throttle and all(throttle):
+            found.add(number)
+    return frozenset(found)
 
 
 def explain_item(
@@ -422,4 +517,5 @@ __all__ = [
     "JobVerdict",
     "explain_item",
     "render_explanation",
+    "waits_behind_throttle",
 ]

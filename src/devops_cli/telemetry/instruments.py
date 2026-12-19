@@ -690,7 +690,8 @@ ROADMAP_STALLED_ITEMS = Instrument(
     "age is over the stall limit, no unit runs, it has no person cause and no claim. A tracker "
     "is never stalled. A Ready or Planned item that neither the stage row nor the implement row "
     "selects is parked and is not stalled. The implement row selects only an item of the effort "
-    "set of the settings, so a Planned item of another effort or of no effort is parked",
+    "set of the settings, so a Planned item of another effort or of no effort is parked. An item "
+    "that waits behind the stage limit, the Planned limit or the implement limit is not stalled",
 )
 ROADMAP_PARKED_ITEMS = Instrument(
     "devops_cli_roadmap_parked_items",

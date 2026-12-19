@@ -89,6 +89,7 @@ from tests.support.fakes.github_repository import REPOSITORY_ID, GitHubFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.roadmap_stage import STAGE_REPO, StageRepo
 
 if TYPE_CHECKING:
     from tests.support.cli import CliRunnerFixture
@@ -2320,6 +2321,39 @@ def test_a_ready_bug_item_is_not_parked_and_stays_stalled(monkeypatch: pytest.Mo
     assert _phase_metric(phases, "ready") == ItemPhaseMetric(
         phase="ready", count=1, stalled_count=1, parked_count=0
     )
+
+
+@pytest.mark.live("git")
+@pytest.mark.usefixtures("openspec_passes")
+def test_a_ready_item_behind_the_stage_limit_is_not_stalled_with_the_clone(
+    stage_repo: StageRepo,
+) -> None:
+    """With the clone, an old Ready item that waits behind the stage limit is not stalled, and one
+    that a stage rule leaves out stays stalled (#10771)."""
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+
+    def ready(priority: str, title: str) -> int:
+        number = store.seed_issue(
+            title, labels=("type/bug", "effort/low"), fields={ItemField.PRIORITY: priority}
+        )
+        _write_field(store, number, ItemField.STATUS, "Ready")
+        return number
+
+    throttled = ready("P2-Medium", "fix(roadmap): the job drops a label")
+    failed = ready("P2-Medium", "wip(roadmap): the job drops a label")
+    clock.at(3600 * 30)
+    for index in range(3):
+        ready("P0-Critical", f"fix(roadmap): a higher item {index}")
+
+    _, _, phases, _ = get_item_age_metrics(store, STAGE_REPO, clock, source=stage_repo.clone)
+    listed = stalled_items(store, STAGE_REPO, clock, source=stage_repo.clone)
+
+    assert _phase_metric(phases, "ready") == ItemPhaseMetric(
+        phase="ready", count=5, stalled_count=1, parked_count=0
+    )
+    assert [entry.item.number for entry in listed] == [failed]
+    assert throttled not in [entry.item.number for entry in listed]
 
 
 def test_a_planned_feature_item_is_parked_and_not_stalled(

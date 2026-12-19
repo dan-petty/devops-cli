@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import tarfile
 import tempfile
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cached_property
@@ -628,11 +628,13 @@ def _walk_passes(
     judge: _Judge,
     limit: int,
     probe: int | None,
+    probes: Collection[int] = (),
 ) -> tuple[Walk[ImplementTarget], str]:
     """Walk the passes in order, and return the walk of the first pass that takes an item, with the
     effort of that pass, or `""` when no pass takes one (#3385). Until that pass takes an item, each
-    pass takes up to `limit` items. A pass after it takes none, and judges only `probe`: the probe
-    gets the reason that the run takes an earlier effort first."""
+    pass takes up to `limit` items. A pass after it takes none, and judges only `probe` and the
+    items in `probes`: each gets the reason that the run takes an earlier effort first when it
+    passes every rule (#2911, #10771)."""
     texts = MESSAGES.roadmap
     walked_all: list[LeftOut] = []
     taken: tuple[ImplementTarget, ...] = ()
@@ -641,7 +643,7 @@ def _walk_passes(
     for effort, pass_filter in passes:
         named = named_items(store, pass_filter)
         if taken:
-            walked = walk_named(named, judge.judge, 0, probe=probe)
+            walked = walk_named(named, judge.judge, 0, probe=probe, probes=probes)
             walked_all.extend(walked.left_out)
             walked_all.extend(
                 _left(item, texts.implement_job_effort_later.format(effort=in_use))
@@ -649,7 +651,7 @@ def _walk_passes(
                 if item.number in walked.beyond
             )
             continue
-        walked = walk_named(named, judge.judge, limit, probe=probe)
+        walked = walk_named(named, judge.judge, limit, probe=probe, probes=probes)
         walked_all.extend(walked.left_out)
         if walked.taken:
             taken, beyond, in_use = walked.taken, walked.beyond, effort
@@ -667,6 +669,7 @@ def plan_implement(
     planned: PlannedChanges | None = None,
     why: bool = False,
     probe: int | None = None,
+    probes: Collection[int] = (),
     remote_heads: str | None = None,
     check_reader: Callable[[str, str, str], CheckVerdictSummary] = read_check_runs,
 ) -> ImplementPlan:
@@ -675,7 +678,8 @@ def plan_implement(
     repository. `planned` is the plans on the default branch when the caller read them already
     (the Service reads them once for a round, #2920). With `why`, the plan also lists the open
     items that the filter does not name. `probe` is the issue that `walk_named` judges also after
-    the limit (#2911). `remote_heads` is the heads of `origin` when the caller read them already."""
+    the limit, and `probes` are the issues that it judges there too (#2911, #10771). `remote_heads`
+    is the heads of `origin` when the caller read them already."""
     checkout = Path(source)
     inspect_checkout(checkout, repo)
     client = get_github_session().client
@@ -694,7 +698,9 @@ def plan_implement(
         selected, left_out = _named(judge, store, item_number)
         return ImplementPlan(repo, selected, left_out)
     efforts = implement_efforts()
-    walked, in_use = _walk_passes(store, effort_passes(filters, efforts), judge, limit, probe)
+    walked, in_use = _walk_passes(
+        store, effort_passes(filters, efforts), judge, limit, probe, probes
+    )
     explicit = "effort" in filters.families
     return ImplementPlan(
         repo,

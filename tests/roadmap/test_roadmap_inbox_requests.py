@@ -81,6 +81,19 @@ def test_the_commit_of_the_labels_file_is_read_only_when_the_labels_differ() -> 
     assert [r.condition for r in commits] == [MESSAGES.roadmap.plan_conditions["labels_differ"]]
 
 
+def test_the_stalled_plan_reads_the_clone_and_the_selection_and_writes_nothing() -> None:
+    """`--kind stalled` reads the clone and the stage and implement selection (#10771)."""
+    reads, writes = inbox_requests(REPO, stalled=True)
+    clone = [r.argv[3:] for r in reads if r.argv[:3] == ("git", "-C", "<model-clone>")]
+
+    assert writes == ()
+    assert ("fetch", "--prune", "origin") in clone
+    assert ("ls-remote", "--heads", "origin") in clone
+    assert ("ls-tree", "-r", "--name-only", "-z", "origin/main") in clone
+    assert any(argv[:1] == ("archive",) for argv in clone)
+    assert any(r.argv[:1] == ("openspec",) for r in reads)
+
+
 def test_a_run_reads_three_listings_a_file_and_a_commit_that_differing_labels_make() -> None:
     """The page `docs/roadmap/inbox.md` states these reads: three listings that repeat for each
     page, one read of the labels file, one commit read that only differing labels make, one read

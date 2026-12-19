@@ -46,7 +46,7 @@ from tests.support.fakes.github import API, RunnerSession
 from tests.support.fakes.github_repository import REPOSITORY_ID, GitHubFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector
-from tests.support.fakes.process import ProcessFake
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import (
     NOW,
@@ -57,6 +57,7 @@ from tests.support.roadmap_run import (
     bare_remote,
     git_in,
     run_metrics_adapter,
+    serve_as,
 )
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -167,6 +168,8 @@ def test_the_metrics_row_keeps_the_label_times_in_the_state_directory_of_its_rep
     Item's age (#3634)."""
     row = next(row for row in DEFAULT_DUE_TABLE if row.name == "metrics")
     remote = bare_remote(tmp_path)
+    clone_url = f"https://github.com/{REPO}.git"
+    serve_as(clone_url, remote)
     github = GitHubFake(
         REPO,
         milestones=[{"number": 26, "title": PLANNED, "state": "open"}],
@@ -195,7 +198,7 @@ def test_the_metrics_row_keeps_the_label_times_in_the_state_directory_of_its_rep
     )
     store = GitHubRoadmapStore(REPO, runner=github, session=RunnerSession(github))
     data_dir = tmp_path / "data"
-    run_due_jobs(REPO, store, table=(row,), data_dir=data_dir, remote_url=str(remote), now=NOW)
+    run_due_jobs(REPO, store, table=(row,), data_dir=data_dir, remote_url=clone_url, now=NOW)
     otlp.clear()
 
     run_due_jobs(
@@ -203,7 +206,7 @@ def test_the_metrics_row_keeps_the_label_times_in_the_state_directory_of_its_rep
         store,
         table=(row,),
         data_dir=data_dir,
-        remote_url=str(remote),
+        remote_url=clone_url,
         now=NOW + timedelta(minutes=20),
     )
 
@@ -237,6 +240,14 @@ def test_the_metrics_row_sends_the_age_of_a_blocked_item_and_logs_no_collection_
     ready = seeded_store.item(number)
     assert ready is not None
     seeded_store.set_field(ready, ItemField.STATUS, "Ready")
+    process_fake.answer(
+        lambda call: call.argv[:1] == ("git",) and "get-url" in call.argv,
+        ProcessAnswer(stdout=f"https://github.com/{REPO}.git\n"),
+    )
+    process_fake.answer(
+        lambda call: call.argv[:1] == ("git",) and "rev-parse" in call.argv,
+        ProcessAnswer(stdout=f"{1:040x}\n"),
+    )
     with caplog.at_level(logging.WARNING):
         run_metrics_adapter(store=seeded_store, repo=REPO, clone_path=clone)
     ages = {
