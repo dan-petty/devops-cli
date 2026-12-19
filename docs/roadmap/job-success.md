@@ -17,7 +17,7 @@ roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> succes
 - **`job`**: `stage`, `implement`, `refine`, `refine_judge`, `alternatives`, `intake`, `fix_checks`, `fix_conflict`, `retitle`, `review`, `jev`, `code_review`, `grade_check`, `infra_apply`, `infra_plan`, `docs_audit`, `pages_health`.
 - **`success`**: `true` when `result` is in `SUCCESS_RESULTS[job]` (Intended result below).
 - **`class`**: failure class from `roadmap/failure.py`, or `none`.
-- **`infra`**: `true` when `class` is in `INFRA_CLASSES` (`ci_infra`, `limit_reached`, `oom`, `provider`, `spend_limit`).
+- **`infra`**: `true` when `class` is in `INFRA_CLASSES` (`ci_infra`, `limit_reached`, `oom`, `provider`, `spend_limit`, `unschedulable`).
 - **`first_pass`**: `true` when intended result and rule holds (`stage` (`plan_calls` <= `1`), `implement` (`repair_rounds` <= `0`), `refine` (`tries` <= `1`), `refine_judge` (`round` <= `1`, `findings` <= `0`), `alternatives` (`returns` <= `0`), `intake` (`fallbacks` <= `0`), `fix_checks` (`fix_checks_attempt` <= `1`), `fix_conflict` (`fix_conflict_attempt` <= `1`), `jev` (`retries` <= `0`), `code_review` (`chunk_retries` <= `0`, `fallbacks` <= `0`), `infra_apply` (`retries` <= `0`)).
 - **`effort`**: `high|low|medium|none` on `implement`, `stage` lines (#6008), read from the `effort/*` label of the item at the attempt.
 - **`pipeline`**: `PIPELINE_VERSION` (`1`), independent of release version.

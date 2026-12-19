@@ -2054,7 +2054,8 @@ CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES: Final[str] = (
 # Counts the stops of the implement job by failure `class` (#3065). The Service counts when a round
 # reports the Job that ended, because the pod of a runner Job is not scraped.
 CONST_SERVICE_METRIC_IMPLEMENT_FAILURES: Final[str] = "devops_cli_service_implement_failures_total"
-# Counts the runner Jobs that the implement row reports, by `repo`, `item_class` and `result` (#3069).
+# Counts the runner Jobs that the implement row reports, by `repo`, `item_class` and `result` (#3069):
+# `succeeded`, `failed`, `stopped` (a stop that the runner wrote), `evicted` and `gone` (#10639).
 CONST_SERVICE_METRIC_IMPLEMENT_JOBS: Final[str] = "devops_cli_service_implement_jobs_total"
 # Counts the stage Jobs of the stage row, by `repo`, `result` and `class` (#4559): `created` and
 # `existed` (a create that got 409) with the class `none`, and the end of a Job that the row
@@ -4475,6 +4476,8 @@ CONST_ROADMAP_IMPLEMENT_DEADLINE_LOG_LINES: Final[int] = 20
 CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS: Final[str] = "roadmap.devops-cli/progress"
 CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT: Final[str] = "roadmap.devops-cli/progress-at"
 CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED: Final[str] = "roadmap.devops-cli/stalled"
+# Marks a Workflow that the Service ended because its pod stayed unschedulable (#10639).
+CONST_ROADMAP_IMPLEMENT_ANNOTATION_UNSCHEDULABLE: Final[str] = "roadmap.devops-cli/unschedulable"
 # How long the pod of an implement Workflow may stay unschedulable before the Service ends the
 # Workflow and so frees its lane slot (#10615).
 CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS: Final[int] = 600

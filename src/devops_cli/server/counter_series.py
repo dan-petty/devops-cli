@@ -101,6 +101,7 @@ def prime_service_counters(
     )
     GLOBAL_METRICS.prime_counter(
         CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
+        # `evicted` is not primed: a fourth result would pass the budget of label sets (#10639).
         (
             {
                 "repo": repo,
@@ -111,7 +112,7 @@ def prime_service_counters(
             for repo in repo_names
             for item_class in CONST_BRANCH_TYPES
             for size_bucket in SIZE_BUCKETS
-            for result in ("succeeded", "failed", "gone")
+            for result in ("succeeded", "failed", "stopped", "gone")
         ),
     )
     GLOBAL_METRICS.prime_counter(

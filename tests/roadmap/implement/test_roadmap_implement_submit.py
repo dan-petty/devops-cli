@@ -1843,12 +1843,12 @@ def test_job_reporting_emits_pipeline_outcome_metrics_and_repair_rounds_and_toke
     assert _tokens_count("fix") - before_tokens == 1500
 
 
-def test_a_stop_that_the_runner_wrote_and_exited_zero_counts_once_as_a_failed_attempt(
+def test_a_stop_that_the_runner_wrote_and_exited_zero_counts_once_as_a_stopped_attempt(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
     """The runner writes its stop and exits 0, so the Job controller marks the Job Complete. The
-    attempt failed: the jobs counter counts it as `failed`, and the failures counter counts its
-    class, both with the repository of the round (#4703)."""
+    jobs counter counts the attempt as `stopped`, not `failed`, and the failures counter counts
+    its class, both with the repository of the round (#4703, #10639)."""
     number = seed_staged(store)
     _round(store, staged_repo)
     store.set_field(
@@ -1858,17 +1858,54 @@ def test_a_stop_that_the_runner_wrote_and_exited_zero_counts_once_as_a_failed_at
         marks={ImplementRecordKey.STOPPED: "group 2", ImplementRecordKey.FAILURE: "parser"},
     )
     _end(kube, "Complete")
-    before = (_implement_jobs("fix", "failed"), _implement_jobs("fix", "succeeded"))
+    results = ("stopped", "failed", "succeeded")
+    before = [_implement_jobs("fix", result) for result in results]
     before_failures = _failures("parser")
 
     _round(store, staged_repo)
     _round(store, staged_repo)
 
     assert (
-        _implement_jobs("fix", "failed") - before[0],
-        _implement_jobs("fix", "succeeded") - before[1],
+        *(_implement_jobs("fix", result) - before[i] for i, result in enumerate(results)),
         _failures("parser") - before_failures,
-    ) == (1, 0, 1)
+    ) == (1, 0, 0, 1)
+
+
+@pytest.mark.usefixtures("no_continuation")
+def test_an_evicted_pod_counts_as_an_evicted_attempt_not_a_failed_one(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    """The kubelet evicted the runner pod. The jobs counter counts `evicted`, and the failures
+    counter still counts the class once (#10639)."""
+    number = seed_staged(store)
+    _round(store, staged_repo)
+    name = _jobs(kube)[0]["metadata"]["name"]
+    store.set_field(_held(store, number), ItemField.STATUS, "In Progress")
+    _end(kube, "Failed")
+    kube.core.answers["list_namespaced_pod"] = [
+        pod(
+            f"{name}-x1",
+            namespace="devops",
+            phase="Failed",
+            reason="Evicted",
+            message="The node was low on resource: memory.",
+            statuses=[status("runner", terminated(137, "Error"))],
+        )
+    ]
+    kube.core.answers["read_namespaced_pod_log"] = b""
+    results = ("evicted", "failed", "stopped")
+    before = [_implement_jobs("fix", result) for result in results]
+
+    _round(store, staged_repo)
+    _round(store, staged_repo)
+
+    assert tuple(
+        _implement_jobs("fix", result) - before[i] for i, result in enumerate(results)
+    ) == (
+        1,
+        0,
+        0,
+    )
 
 
 def test_the_job_of_an_item_that_closed_before_the_report_counts_once_and_stops_nothing(

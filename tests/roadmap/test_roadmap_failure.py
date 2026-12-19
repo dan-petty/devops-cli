@@ -393,6 +393,8 @@ TYPED_BY_SITE = {
     FailureClass.INFRA_PLAN,
     # A git call that kept failing on the network raises `GitNetworkError` (#10637).
     FailureClass.NETWORK,
+    # The Service marks a Workflow that it ended for an unschedulable pod (#10639).
+    FailureClass.UNSCHEDULABLE,
     *(
         (getattr(FailureClass, "PLAN_UNREADABLE"),)
         if hasattr(FailureClass, "PLAN_UNREADABLE")

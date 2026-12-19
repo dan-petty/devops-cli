@@ -59,7 +59,8 @@ the Job.
 **Failure class** (#3065). Each Job that left a stop is counted once, in the counter
 `devops_cli_service_implement_failures_total` by `class` and `repo`, when the round reports it. The
 counter `devops_cli_service_implement_jobs_total` counts the same Job once with the `result`
-`failed`, whatever the state of the Job: a runner that writes its stop exits 0 (#4703). The runner
+`stopped` for a stop that a runner wrote and exited 0 with (#4703), `evicted` for a pod that the
+kubelet evicted, and `failed` for another Job that left a class (#10639). The runner
 records the class of its own stop in `implement.failure`. A Job that left the item without a result
 has only its log, so the round classifies that log (`failure.py`), records the class with the stop,
 and names the class and the action left in its comment. A Job that failed with no result on an item
@@ -87,6 +88,7 @@ from typing import Final
 from devops_cli.config.constants import (
     CONST_K8S_REASON_EVICTED,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED,
+    CONST_ROADMAP_IMPLEMENT_ANNOTATION_UNSCHEDULABLE,
     CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
     CONST_ROADMAP_IMPLEMENT_FREE_SKIPS,
     CONST_ROADMAP_IMPLEMENT_JOB_LABEL,
@@ -185,6 +187,7 @@ from devops_cli.telemetry.metrics import GLOBAL_METRICS
 logger = logging.getLogger(__name__)
 
 _GONE = "gone"
+IMPLEMENT_RESULT_EVICTED = "evicted"
 # The results of a run that ended on purpose and is no stop.
 _ENDS_WITHOUT_STOP = frozenset({ImplementResult.DRAFTED.value, ImplementResult.YIELDED.value})
 # The exit status of a Job that the Job controller ended for its active deadline (SIGTERM).
@@ -295,7 +298,14 @@ def _recorded_failure(item: Item) -> FailureClass | None:
 
 
 def _failure_of(
-    item: Item, log: str, *, pod: PodEnd, stops: bool, stalled: bool, failed: bool
+    item: Item,
+    log: str,
+    *,
+    pod: PodEnd,
+    stops: bool,
+    stalled: bool,
+    failed: bool,
+    unschedulable: bool = False,
 ) -> FailureClass | None:
     """The class of the failure that a Job left. A stop that the runner wrote has its class on
     record. A Job that left the item without a result has only its log and the status of its pod,
@@ -304,12 +314,15 @@ def _failure_of(
     Service ended for a stall went over its deadline, which is the exit status 143 of a Job over
     its active deadline (#3063). A Job that `failed` and left no result gets the class of its end
     also when the report stops nothing, as for an item that closed during the run (#8176). Each
-    other Job that the report does not stop has no failure."""
+    other Job that the report does not stop has no failure. A Workflow that the Service ended for an
+    unschedulable pod gets the class `unschedulable` (#10639)."""
     if not stops:
         if _record(item, ImplementRecordKey.STOPPED):
             return _recorded_failure(item)
         if not failed or _record(item, ImplementRecordKey.RESULT):
             return None
+    if unschedulable:
+        return FailureClass.UNSCHEDULABLE
     evidence = (
         FailureEvidence(text=log, exit_status=_DEADLINE_EXIT_STATUS)
         if stalled
@@ -435,8 +448,19 @@ def _report(
     stops = _settles_as_stop(item)
     stall = ended.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED) if ended else None
     stalled = stall is not None
+    unschedulable = bool(
+        ended and CONST_ROADMAP_IMPLEMENT_ANNOTATION_UNSCHEDULABLE in ended.annotations
+    )
     failed = ended is not None and ended.state is JobState.FAILED
-    failure = _failure_of(item, log, pod=pod, stops=stops, stalled=stalled, failed=failed)
+    failure = _failure_of(
+        item,
+        log,
+        pod=pod,
+        stops=stops,
+        stalled=stalled,
+        failed=failed,
+        unschedulable=unschedulable,
+    )
     digest = _record(item, ImplementRecordKey.JOB_DIGEST)
     if stops or ended is None:
         store.job_comment(
@@ -487,14 +511,28 @@ def _report(
                 },
             )
         else:
-            failure = _failure_of(item, log, pod=pod, stops=False, stalled=stalled, failed=failed)
+            failure = _failure_of(
+                item,
+                log,
+                pod=pod,
+                stops=False,
+                stalled=stalled,
+                failed=failed,
+                unschedulable=unschedulable,
+            )
             result = _attempt_result(item)
             if (
                 result in SUCCESS_RESULTS[RoadmapJob.IMPLEMENT]
                 and ImplementRecordKey.ATTEMPTS not in marks
             ):
                 store.set_marks(item, {ImplementRecordKey.ATTEMPTS: "0"})
-    _emit_implement_metrics(repo, item, _outcome(state, failure), failure, new_tokens)
+    _emit_implement_metrics(
+        repo,
+        item,
+        _outcome(state, failure, evicted=pod.reason == CONST_K8S_REASON_EVICTED),
+        failure,
+        new_tokens,
+    )
     log_implement_attempt(
         repo,
         item.number,
@@ -630,11 +668,18 @@ def _repair_rounds(item: Item) -> int:
     return int(recorded) if recorded.isdigit() else 0
 
 
-def _outcome(state: str, failure: FailureClass | None) -> str:
-    """The result of an attempt: `failed` when it left a failure class, else the state of its Job.
-    A runner that writes its own stop exits 0, so its Job is Complete and the attempt failed
-    (#4703)."""
-    return JobState.FAILED.value if failure is not None else state
+def _outcome(state: str, failure: FailureClass | None, *, evicted: bool = False) -> str:
+    """The result of an attempt: the state of its Job when it left no failure class, `evicted`
+    for a pod that the kubelet evicted, `stopped` for a stop that a runner wrote before it exited 0
+    (the Job is Complete, #4703), else `failed`. A stop and an eviction are no `failed` Job any
+    more, so each attempt has one result (#10639)."""
+    if failure is None:
+        return state
+    if evicted:
+        return IMPLEMENT_RESULT_EVICTED
+    if state == JobState.SUCCEEDED.value:
+        return ImplementResult.STOPPED.value
+    return JobState.FAILED.value
 
 
 def _emit_implement_metrics(
