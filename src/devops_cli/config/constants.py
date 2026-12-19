@@ -1838,6 +1838,18 @@ CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
     "metadata": "read",
 }
 
+# What the token of a `task` run asks for (#10723): the repository contents to read, and the issues,
+# pull requests and comments to write (Issues write covers comments; Pull requests write covers the
+# title, body, labels and reviews). It holds no Contents write. A push of a report file needs Contents
+# write, so the run that pushes one must use another token and `CONST_TASK_WRITE_PATHS` (#10723).
+CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
+    "contents": "read",
+    "issues": "write",
+    "pull_requests": "write",
+}
+# The only path prefixes where a `task` run may add a Markdown report through a pull request.
+CONST_TASK_WRITE_PATHS: Final[tuple[str, ...]] = ("docs/research/",)
+
 
 def publish_token_permissions(*, workflows: bool = False) -> dict[str, str]:
     """Return the GitHub App installation token permissions for the `publish` phase.
