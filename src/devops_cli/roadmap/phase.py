@@ -288,6 +288,7 @@ def is_stalled(
     times: Mapping[int, Mapping[str, datetime]] | None = None,
     pulls: Mapping[int, PullStatus] | None = None,
     now: datetime | None = None,
+    waits_for_throttle: bool = False,
 ) -> bool:
     """Whether an item is stalled (#5495).
 
@@ -298,9 +299,13 @@ def is_stalled(
 
     A tracker is never stalled: its sub-issues deliver it, so no job of its own moves its phase,
     and each open sub-issue keeps its own check (#6478). A parent whose sub-issues are all closed
-    is no tracker (#8226), so its check is unchanged.
+    is no tracker (#8226), so its check is unchanged. With `waits_for_throttle`, the due stage or
+    implement selection leaves the item out only because higher-priority items fill the limit
+    (#10771): the item waits its turn, so it is not stalled.
     """
     if item.state is GitHubState.CLOSED or item.is_tracker or item.is_task:
+        return False
+    if waits_for_throttle:
         return False
     moment = now or datetime.now(UTC)
     age = phase_age(item, times=times, pulls=pulls, now=moment)

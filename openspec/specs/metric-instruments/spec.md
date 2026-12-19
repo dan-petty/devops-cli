@@ -421,3 +421,10 @@ Each `resolve` or `split` row run, in `plan` mode and live, SHALL create the zer
 #### Scenario: A live run counts an item after the zero samples
 - **WHEN** a test calls the useful measure of a row with the write flag set and a store that holds one item whose 7 days ended, and reads the exporter
 - **THEN** the exporter holds the two samples with the value 0 and one sample with the value 1 for the `useful` value of that item
+
+### Requirement: The stalled items description names a throttle wait
+The description of `devops_cli_roadmap_stalled_items` SHALL say that an item that waits behind the stage or implement limit is not stalled. `docs/TELEMETRY.md` SHALL hold the same text.
+
+#### Scenario: The stalled description names the throttle wait
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
+- **THEN** both the instrument description and `docs/TELEMETRY.md` say that a throttle wait is not stalled

@@ -44,7 +44,11 @@ from devops_cli.config.settings import load_settings, setting_default
 from devops_cli.core import clock
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import find_worktree_root, get_repo_origin_name
-from devops_cli.exceptions.git import GitHubNotAnIssueError, GitHubOperationError
+from devops_cli.exceptions.git import (
+    GitHubNotAnIssueError,
+    GitHubOperationError,
+    GitOperationError,
+)
 from devops_cli.github.client import GhCliClient, PullStatus
 from devops_cli.github.error_classifier import is_gh_refused_by_token
 from devops_cli.github.item_label_times import (
@@ -55,6 +59,7 @@ from devops_cli.github.item_label_times import (
 )
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import GitHubSession, get_github_session
+from devops_cli.roadmap.explain import waits_behind_throttle
 from devops_cli.roadmap.implement.implement import effort_filter
 from devops_cli.roadmap.phase import (
     ACTIVE_PHASES,
@@ -821,6 +826,73 @@ def _stall_rules(stall_hours: int | None) -> tuple[int, StageFilter, StageFilter
     return hours, stage_filter, implement_filter
 
 
+_PARKED: Final[str] = "parked"
+_STALLED: Final[str] = "stalled"
+
+
+def _throttled_items(
+    store: RoadmapStore,
+    repo: str,
+    items: list[Item],
+    *,
+    source: Path | None,
+    pulls: Mapping[int, PullStatus] | None,
+    running_units: Collection[int] | None,
+    stage_filter: StageFilter,
+    implement_filter: StageFilter,
+    now: datetime.datetime,
+) -> frozenset[int]:
+    """The numbers of `items` that wait behind the stage or implement limit (#10771).
+
+    The check is the one of `devops roadmap explain`: the stage and implement selection. With no
+    `source`, there is no clone to select from, so no item waits behind the throttle.
+    """
+    if source is None:
+        return frozenset()
+    return waits_behind_throttle(
+        store,
+        repo=repo,
+        source=source,
+        items=items,
+        stage_filters=stage_filter,
+        implement_filters=implement_filter,
+        pulls=pulls,
+        running_units=running_units or (),
+        now=now,
+    )
+
+
+def _stall_state(
+    item: Item,
+    item_phase: str,
+    *,
+    stage_filter: StageFilter,
+    implement_filter: StageFilter,
+    throttled: Collection[int],
+    running_units: Collection[int] | None,
+    stall_hours: int,
+    times: Mapping[int, _LabelTimes],
+    pulls: Mapping[int, PullStatus] | None,
+    now: datetime.datetime,
+) -> str:
+    """Whether `item` is `parked`, `stalled` or neither (""). The metric and the list of
+    `stalled_items` both call this one check, so their counts agree (#10590, #10771). An item that
+    waits behind the stage or implement throttle is neither parked nor stalled."""
+    if _is_parked(item, item_phase, stage_filter, implement_filter):
+        return _PARKED
+    if is_stalled(
+        item,
+        running_units=running_units,
+        stall_hours=stall_hours,
+        times=times,
+        pulls=pulls,
+        now=now,
+        waits_for_throttle=item.number in throttled,
+    ):
+        return _STALLED
+    return ""
+
+
 @dataclass(frozen=True)
 class StalledItem:
     """An open item that the metric `devops_cli_roadmap_stalled_items` counts (#10590): its phase,
@@ -840,10 +912,14 @@ def stalled_items(
     pulls: Mapping[int, PullStatus] | None = None,
     running_units: Collection[int] | None = None,
     stall_hours: int | None = None,
+    source: Path | None = None,
 ) -> list[StalledItem]:
     """The open items that `get_item_age_metrics` counts as stalled, oldest first (#10590). The
     check is the one of the metric: not parked, and `is_stalled`. It reads the label events of
-    each open item, with no record. Raises when they cannot be read."""
+    each open item, with no record. Raises when they cannot be read.
+
+    With `source`, the clone of the repository, an item that waits behind the stage or implement
+    throttle is not stalled (#10771)."""
     now = clock()
     items = [item for item in store.items() if item.state is GitHubState.OPEN]
     if pulls is None:
@@ -851,11 +927,34 @@ def stalled_items(
     times, _ = _label_times(store, items, None)
     hours, stage_filter, implement_filter = _stall_rules(stall_hours)
     units = running_units if running_units is not None else find_running_units(repo)
+    throttled = _throttled_items(
+        store,
+        repo,
+        items,
+        source=source,
+        pulls=pulls,
+        running_units=units,
+        stage_filter=stage_filter,
+        implement_filter=implement_filter,
+        now=now,
+    )
     found: list[StalledItem] = []
     for item in items:
         phase = derive_phase(item, pulls=pulls).value
-        if _is_parked(item, phase, stage_filter, implement_filter) or not is_stalled(
-            item, running_units=units, stall_hours=hours, times=times, pulls=pulls, now=now
+        if (
+            _stall_state(
+                item,
+                phase,
+                stage_filter=stage_filter,
+                implement_filter=implement_filter,
+                throttled=throttled,
+                running_units=units,
+                stall_hours=hours,
+                times=times,
+                pulls=pulls,
+                now=now,
+            )
+            != _STALLED
         ):
             continue
         selected = tuple(
@@ -877,6 +976,7 @@ def get_item_age_metrics(
     running_units: Collection[int] | None = None,
     stall_hours: int | None = None,
     label_times_record: Path | None = None,
+    source: Path | None = None,
 ) -> tuple[list[ItemAgeMetric], float, list[ItemPhaseMetric], dict[str, int]]:
     """The age of the oldest open roadmap Item in each pipeline phase, with its number, the age
     of the oldest claim, the item, stalled and parked counts of each phase, and the open items of
@@ -898,6 +998,9 @@ def get_item_age_metrics(
 
     With no `pulls`, the round reads the draft state of each drafted delivery from one listing of
     the open pull requests (`_drafted_pulls`, #6559).
+
+    With `source`, the clone of the repository, an Item that waits behind the stage or implement
+    throttle is not stalled (#10771).
     """
     now = clock()
     all_items = list(store.items())
@@ -909,6 +1012,17 @@ def get_item_age_metrics(
     times, record = _label_times(store, items, held)
     hours, stage_filter, implement_filter = _stall_rules(stall_hours)
     units = running_units if running_units is not None else find_running_units(repo)
+    throttled = _throttled_items(
+        store,
+        repo,
+        items,
+        source=source,
+        pulls=pulls,
+        running_units=units,
+        stage_filter=stage_filter,
+        implement_filter=implement_filter,
+        now=now,
+    )
 
     oldest: dict[str, tuple[float, int]] = {}
     counts: dict[str, int] = {p.value: 0 for p in ACTIVE_PHASES}
@@ -924,16 +1038,21 @@ def get_item_age_metrics(
             _is_aging(item, now, aging_p85_seconds)
         )
         age = derive_phase_age(item, times=times, pulls=pulls, now=now)
-        if _is_parked(item, item_phase, stage_filter, implement_filter):
-            parked_counts[item_phase] = parked_counts.get(item_phase, 0) + 1
-        elif is_stalled(
+        state = _stall_state(
             item,
+            item_phase,
+            stage_filter=stage_filter,
+            implement_filter=implement_filter,
+            throttled=throttled,
             running_units=units,
             stall_hours=hours,
             times=times,
             pulls=pulls,
             now=now,
-        ):
+        )
+        if state == _PARKED:
+            parked_counts[item_phase] = parked_counts.get(item_phase, 0) + 1
+        elif state == _STALLED:
             stalled_counts[item_phase] = stalled_counts.get(item_phase, 0) + 1
 
         if item_phase in oldest:
@@ -988,16 +1107,21 @@ def _read_item_ages(
     repo: str,
     clock: Callable[[], datetime.datetime],
     label_times_record: Path | None = None,
+    *,
+    source: Path | None = None,
 ) -> tuple[list[ItemAgeMetric], float | None, list[ItemPhaseMetric], dict[str, int]]:
-    """The item ages of one round. A failed read of the label events logs a warning and sends no
-    age and no claim count this round, and the other sections of the report stay (#2919, #4579,
-    #5495). `label_times_record` is the record of the label times of the repository, which the
-    round keeps (#3634)."""
+    """The item ages of one round. A failed read of the label events, or of the selection of the
+    clone `source`, logs a warning and sends no age and no claim count this round, and the other
+    sections of the report stay (#2919, #4579, #5495, #10771). `label_times_record` is the record
+    of the label times of the repository, which the round keeps (#3634)."""
     try:
-        return get_item_age_metrics(store, repo, clock, label_times_record=label_times_record)
-    except GitHubOperationError as exc:
+        return get_item_age_metrics(
+            store, repo, clock, label_times_record=label_times_record, source=source
+        )
+    except (GitHubOperationError, GitOperationError) as exc:
         logger.warning(
-            "No item age is sent for %s this round, because its label events could not be read: %s",
+            "No item age is sent for %s this round, because its label events or its selection "
+            "could not be read: %s",
             repo,
             exc,
         )
@@ -1250,6 +1374,7 @@ def collect_project_metrics_report(
     label_times_record: Path | None = None,
     workflow_runs: bool = True,
     milestones: bool = True,
+    source: Path | None = None,
 ) -> ProjectMetricsReport:
     """Aggregate complete project metrics across releases, CI checks, milestones, and the
     roadmap's Items.
@@ -1263,6 +1388,9 @@ def collect_project_metrics_report(
     of the Service asks for it (#2919). With `label_times_record`, the round keeps that record,
     reads no label events of an Item whose entry holds its current `updated_at`, and reads the
     label events of at most `_MAX_ITEM_AGE_READS_PER_ROUND` Items (#3634).
+
+    With `source`, the clone of the repository, the round does not count an Item that waits behind
+    the stage or implement throttle as stalled (#10771).
 
     The releases are the `v*` tags of the git repository at `root`, taken as it is, so a clone
     nested in another checkout, as the roadmap jobs keep under the data directory, reports its
@@ -1301,7 +1429,7 @@ def collect_project_metrics_report(
     taxonomy_labels = get_label_taxonomy_metrics(roadmap)
     traffic = get_repository_traffic_metrics(target_repo)
     ages, claim_age, phases, claims = (
-        _read_item_ages(roadmap, target_repo, clock, label_times_record)
+        _read_item_ages(roadmap, target_repo, clock, label_times_record, source=source)
         if item_ages
         else ([], None, [], {})
     )

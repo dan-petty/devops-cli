@@ -1394,8 +1394,9 @@ def inbox_requests(
     the folders under `openspec/changes/` of that branch, and the newest commit that changed the
     labels file only when the labels differ. It reads the check runs of the head commit of each
     open draft of a job, one read for each draft (#3494). It reads the listing of every issue
-    never, makes no write and calls no model. With `stalled` (`--kind stalled`, #10590) it also
-    lists the label events of each open item and the listing of the Jobs of the cluster."""
+    never, makes no write and calls no model. With `stalled` (`--kind stalled`, #10590, #10771) it
+    also lists the label events of each open item, the reads of the stage and implement selection
+    in the clone, and the listing of the Jobs of the cluster."""
     store = StoreRequests(repo)
     differ = MESSAGES.roadmap.plan_conditions["labels_differ"]
     reads = [
@@ -1414,8 +1415,80 @@ def inbox_requests(
                 "--kind stalled",
                 repeat="for each open item",
             ),
+            *_stalled_selection_requests(repo),
         ]
     return tuple(reads), ()
+
+
+def _stalled_selection_requests(repo: str) -> list[PlannedRequest]:
+    """The clone reads of the stage and implement selection that `--kind stalled` runs
+    (#10771): the heads of `origin`, the change folders of the default branch, the tracked files
+    and the `openspec` checks of the due items. It makes no write."""
+    texts = MESSAGES.roadmap
+    req, cond = texts.implement_requests, texts.implement_request_conditions
+    clone, branch, change = "<model-clone>", _p("branch"), _p("change")
+    each_item = texts.plan_repeat["implement_item"]
+    pulls = f"{CONST_URL_GITHUB_API_BASE}/repos/{repo}/pulls/{_p('pull')}"
+
+    def git(
+        key: str, *args: str, when: str = "", repeat: str = each_item, stage: bool = False
+    ) -> PlannedRequest:
+        target = texts.stage_requests[key] if stage else req[key]
+        return PlannedRequest(
+            "git", target, argv=("git", "-C", clone, *args), condition=when, repeat=repeat
+        )
+
+    return [
+        git("update_clone", "fetch", "--prune", "origin", repeat=""),
+        git("remote_heads", "ls-remote", "--heads", "origin", repeat=""),
+        git("fetch_default", "fetch", "-q", "origin", "main", repeat=""),
+        git(
+            "default_plans",
+            "ls-tree",
+            "--name-only",
+            "origin/main",
+            "openspec/changes/",
+            "openspec/changes/archive/",
+            repeat="",
+        ),
+        _openspec_config_read(clone),
+        _default_tree_read(clone),
+        git(
+            "default_tree",
+            "ls-tree",
+            "-r",
+            "--name-only",
+            "-z",
+            branch,
+            when=cond["staged"],
+            stage=True,
+        ),
+        git("authors", "log", LOG_FORMAT, f"origin/main..origin/{branch}", when=cond["staged"]),
+        PlannedRequest(
+            "GET", req["pull"], argv=("GET", pulls), condition=cond["staged"], repeat=each_item
+        ),
+        git(
+            "planned_tasks",
+            "show",
+            f"origin/main:openspec/changes/{change}/tasks.md",
+            when=cond["planned"],
+        ),
+        git(
+            "plan_export",
+            "archive",
+            "--format=tar",
+            f"--output={_p('plan_tar')}",
+            "origin/main",
+            "--",
+            "openspec",
+        ),
+        PlannedRequest(
+            "process",
+            req["plan_validate"],
+            argv=("openspec", "validate", change, "--type", "change", "--no-interactive"),
+            repeat=each_item,
+        ),
+    ]
 
 
 def digest_requests() -> tuple[PlannedRequest, ...]:

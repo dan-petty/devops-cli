@@ -155,6 +155,7 @@ def inbox_cmd(
     )
     from devops_cli.roadmap.inbox_digest import read_digest_lines
     from devops_cli.roadmap.request_plan import digest_requests, inbox_requests
+    from devops_cli.roadmap.run import model_clone
 
     kinds = None if kind is None else frozenset({kind})
     settings = load_settings()
@@ -174,7 +175,15 @@ def inbox_cmd(
         with _exit_on_failure("Could not read the inbox"):
             _, store = _open_store(target)
             stalled = (
-                stalled_lines(stalled_items(store, target, lambda: datetime.now(UTC)), target)
+                stalled_lines(
+                    stalled_items(
+                        store,
+                        target,
+                        lambda: datetime.now(UTC),
+                        source=model_clone(target),
+                    ),
+                    target,
+                )
                 if kind is InboxKind.STALLED
                 else []
             )

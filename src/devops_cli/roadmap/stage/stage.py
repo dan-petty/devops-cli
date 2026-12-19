@@ -331,18 +331,21 @@ def walk_named[T](
     limit: int,
     *,
     probe: int | None = None,
+    probes: Collection[int] = (),
 ) -> Walk[T]:
     """Judge `named`, in order, until `limit` items are taken; both jobs select this way. A judge
     gives the target of an item it takes, or the reason it leaves the item out. After the limit the
-    walk judges no item, except the item numbered `probe` (`devops roadmap explain`, #2911): that
-    item is left out with its reason, or is `beyond` when it passes every rule."""
+    walk judges no item, except the item numbered `probe` (`devops roadmap explain`, #2911) and the
+    items numbered in `probes` (the stalled-item throttle check, #10771): each such item is left
+    out with its reason, or is `beyond` when it passes every rule."""
+    wanted = {*probes, *((probe,) if probe is not None else ())}
     taken: list[T] = []
     left_out: list[LeftOut] = []
     beyond: list[int] = []
     for item in named:
         full = len(taken) >= limit
-        if full and item.number != probe:
-            if probe is None:
+        if full and item.number not in wanted:
+            if not wanted:
                 break
             continue
         try:
@@ -707,6 +710,7 @@ def select_stageable(
     planned_limit: int,
     item_number: int | None = None,
     probe: int | None = None,
+    probes: Collection[int] = (),
     now: datetime | None = None,
     rejected: Mapping[int, RejectedPlan] | None = None,
     missing: tuple[str, ...] = (),
@@ -717,7 +721,8 @@ def select_stageable(
 
     `holder_of` tells who holds an issue and its new `branch` (`worktree_add.issue_holder`), or None. `planned` holds
     the change folders of the default branch (#2714). With `item_number` the filter and the limit
-    do not apply. `probe` is the issue that `walk_named` judges also after the limit. With
+    do not apply. `probe` is the issue that `walk_named` judges also after the limit, and `probes`
+    are the issues that the walk judges there too (#2911, #10771). With
     `planned_limit` Planned items or more, the job takes only a P0 or P1 item (#3487, #3692). An
     item that failed less than the wait of its failure class before `now` waits (#3493, #4060). An
     item whose plan a person rejected waits for a change of its text or of a file that the reason
@@ -753,7 +758,7 @@ def select_stageable(
         return text
 
     matched = [item for item in opened if filters.matches(item)]
-    walked = walk_named(matched, verdict, limit, probe=probe)
+    walked = walk_named(matched, verdict, limit, probe=probe, probes=probes)
     left_out = tuple(replace(left, kind=kinds[left.number]) for left in walked.left_out)
     return StageSelection(walked.taken, left_out, walked.beyond, len(matched))
 
@@ -1323,6 +1328,7 @@ def read_stage_selection(
     planned_limit: int,
     item_number: int | None = None,
     probe: int | None = None,
+    probes: Collection[int] = (),
     heads: str | None = None,
     planned: PlannedChanges | None = None,
     now: datetime | None = None,
@@ -1351,6 +1357,7 @@ def read_stage_selection(
         limit=limit,
         planned_limit=planned_limit,
         probe=probe,
+        probes=probes,
         now=now,
         rejected=rejected,
         missing=missing,
