@@ -7192,7 +7192,7 @@
       "properties": {
         "caller": {
           "default": "all",
-          "description": "Filter records by caller: agent, person, ci, mcp, or all.",
+          "description": "Filter records by caller: agent, person, service, ci, mcp, or all.",
           "enum": [
             "all",
             "agent",
