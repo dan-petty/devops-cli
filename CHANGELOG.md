@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.381.6](https://github.com/dan-petty/devops-cli/compare/v0.381.5...v0.381.6) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** update python to 5983850 ([#10703](https://github.com/dan-petty/devops-cli/issues/10703)) ([21087d8](https://github.com/dan-petty/devops-cli/commit/21087d84220b8eb88702b462fc7e793da7daf7bc))
+
 ## [0.381.5](https://github.com/dan-petty/devops-cli/compare/v0.381.4...v0.381.5) (2026-12-19)
 
 
