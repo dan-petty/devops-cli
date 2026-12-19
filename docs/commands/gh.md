@@ -51,6 +51,23 @@ devops gh rate-limit [OPTIONS]
 
 ---
 
+## `devops gh diagnose`
+
+**Report the GitHub core rate budget, or probe the DNS, TCP, TLS and HTTP phases of a call to github.com once with no retry.**
+
+```bash
+devops gh diagnose [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--probe-only` | `boolean` | - | Probe github.com with no GitHub credential and print the first failed phase. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
 ## `devops gh status`
 
 **Show issues, pull requests, and notifications across subscribed repositories via gh status.**

@@ -43,7 +43,7 @@ from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
 from devops_cli.exceptions import DevOpsCLIError
-from devops_cli.exceptions.git import GitHubOperationError
+from devops_cli.exceptions.git import GitHubOperationError, GitHubRateLimitError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.app_token import TokenApp
@@ -146,6 +146,7 @@ from devops_cli.output import (
     print_success,
     print_table,
     print_warning,
+    write_stdout,
     write_stream,
 )
 from devops_cli.output.serialization import (
@@ -1739,6 +1740,57 @@ def rate_limit_cmd(
     print_info(
         f"Rate Limiter Activity: {throttles} throttle(s), {wait_sec:.1f}s total backoff wait"
     )
+
+
+# =============================================================================
+# Command: devops gh diagnose
+# =============================================================================
+
+
+@app.command("diagnose", help=HELP.gh.diagnose)
+@dry_run_class("request-plan")
+def gh_diagnose_cmd(
+    probe_only: Annotated[
+        bool,
+        typer.Option("--probe-only", help=HELP.gh.diagnose_probe_only),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Report the GitHub core rate budget or probe the github.com phases once."""
+    from devops_cli.github.diagnose import diagnose_plan
+
+    if dry_run or is_dry_run():
+        planned, notes = diagnose_plan(probe_only=probe_only)
+        render_request_plan("Plan for gh diagnose", planned, notes)
+        return
+
+    if probe_only:
+        from devops_cli.github.diagnose import probe_github
+
+        phase = probe_github()
+        write_stdout(f"auth=none phase={phase}\n")
+        if phase != "ok":
+            raise typer.Exit(1)
+        return
+
+    from devops_cli.github.diagnose import read_core_budget
+    from devops_cli.github.session import get_github_session
+
+    try:
+        budget = read_core_budget(get_github_session())
+    except GitHubRateLimitError as exc:
+        status = exc.details.get("status")
+        write_stdout(f"auth=session github_status={status if status is not None else 'none'}\n")
+        raise typer.Exit(1) from exc
+
+    if budget.remaining <= 0:
+        write_stdout("auth=session rate_limit_exhausted\n")
+        raise typer.Exit(1)
+
+    write_stdout(f"auth=session core.limit={budget.limit} core.remaining={budget.remaining}\n")
 
 
 @app.command("status", help=HELP.gh.status)
