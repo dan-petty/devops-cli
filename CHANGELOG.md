@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.381.2](https://github.com/dan-petty/devops-cli/compare/v0.381.1...v0.381.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **telemetry:** add a failure class to the Service jobs counter ([#10640](https://github.com/dan-petty/devops-cli/issues/10640)) ([#10654](https://github.com/dan-petty/devops-cli/issues/10654)) ([b52ca1f](https://github.com/dan-petty/devops-cli/commit/b52ca1f37e51c150463a0c9ca9553cf6527c7b3a))
+
 ## [0.381.1](https://github.com/dan-petty/devops-cli/compare/v0.381.0...v0.381.1) (2026-12-19)
 
 
