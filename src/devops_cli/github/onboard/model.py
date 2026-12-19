@@ -29,9 +29,13 @@ class RowState(StrEnum):
 
 
 # The states that leave the repository off its baseline: the command exits 1 on each of them.
-_FAILING_STATES: Final[frozenset[RowState]] = frozenset(
-    {RowState.PENDING, RowState.FAILED, RowState.NOT_READABLE, RowState.MISSING, RowState.INVALID}
+# `_DRIFT_STATES` is the answer of a plan: the repository differs from the baseline.
+# `_FAILURE_STATES` is a run that went wrong: a write failed or a read could not finish (#10632).
+_DRIFT_STATES: Final[frozenset[RowState]] = frozenset(
+    {RowState.PENDING, RowState.MISSING, RowState.INVALID}
 )
+_FAILURE_STATES: Final[frozenset[RowState]] = frozenset({RowState.FAILED, RowState.NOT_READABLE})
+_FAILING_STATES: Final[frozenset[RowState]] = _DRIFT_STATES | _FAILURE_STATES
 
 
 @dataclass(frozen=True)
@@ -118,6 +122,16 @@ class Row:
         """Whether the row leaves the repository off its baseline."""
         return not self.informs_only and self.state in _FAILING_STATES
 
+    @property
+    def drifting(self) -> bool:
+        """Whether the row differs from the baseline, with no failure."""
+        return not self.informs_only and self.state in _DRIFT_STATES
+
+    @property
+    def failed(self) -> bool:
+        """Whether the row failed to write or could not be read."""
+        return not self.informs_only and self.state in _FAILURE_STATES
+
 
 @dataclass(frozen=True)
 class OnboardOptions:
@@ -168,12 +182,23 @@ class OnboardReport:
     answers: tuple[AnswerEntry, ...] = ()
 
     @property
-    def failing(self) -> bool:
-        """Whether a row leaves the repository off its baseline. In a plan, a template pull
-        request that waits for its merge also counts: the repository is not onboarded yet."""
+    def drifting(self) -> bool:
+        """Whether a row differs from the baseline. In a plan, a template pull request that waits
+        for its merge also counts: the repository is not onboarded yet."""
         return any(
-            row.failing or (not self.confirm and row.state is RowState.WAITING) for row in self.rows
+            row.drifting or (not self.confirm and row.state is RowState.WAITING)
+            for row in self.rows
         )
+
+    @property
+    def failed(self) -> bool:
+        """Whether a row failed to write or could not be read: a failure, not drift (#10632)."""
+        return any(row.failed for row in self.rows)
+
+    @property
+    def failing(self) -> bool:
+        """Whether a row leaves the repository off its baseline, by drift or by failure."""
+        return self.drifting or self.failed
 
     @property
     def agent_steps(self) -> tuple[AgentStep, ...]:

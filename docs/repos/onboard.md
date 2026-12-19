@@ -25,7 +25,7 @@ Run the command again at any time. On an onboarded repository it sends no write 
 
 ## Modes
 
-- `--plan` (the default) reads only: GET requests to the API, and the clone of the template by `copier`. It exits 1 when a row has a change to make, a failure or a read that failed. With `--all --exit-zero`, such a row does not change the exit code.
+- `--plan` (the default) reads only: GET requests to the API, and the clone of the template by `copier`. It exits 1 when a row has a change to make, a failure or a read that failed. With `--all --exit-zero`, such a row does not change the exit code. A change to make is a verdict: the command metrics record the status `verdict`. A failure or a read that failed records `error` (#10632).
 - `--dry-run` sends no request and starts no program. It lists the reads of each row and each write route with its owner.
 - `--confirm` writes each difference. It exits 1 when a row has a failure or a read that failed.
 - `devops repos onboard --all --plan` checks each repository of `service.repos`: the drift check that the [nightly Job](#the-nightly-job) runs. After the reports it prints one line for each repository with its state: `drift`, `not readable` or `clean`. `--all` refuses `--confirm`.

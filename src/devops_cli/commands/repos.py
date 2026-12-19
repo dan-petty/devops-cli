@@ -27,7 +27,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.core import clock
-from devops_cli.core.cli import new_typer, repo_label
+from devops_cli.core.cli import VerdictExit, new_typer, repo_label
 from devops_cli.core.paths import validate_no_path_traversal
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
@@ -1242,8 +1242,9 @@ def _run_onboard_targets(
     options_for: Callable[[str], OnboardOptions],
     *,
     all_repos: bool,
-) -> bool:
-    """Run onboarding for `targets`, consolidate once-only steps, and return whether any failed."""
+) -> tuple[bool, bool]:
+    """Run onboarding for `targets`, consolidate once-only steps, and return whether any report
+    drifts and whether any report failed (#10632)."""
     from devops_cli.github.onboard.drift import DriftCounts, drift_counts, record_drift
     from devops_cli.github.onboard.model import OnboardReport
     from devops_cli.github.onboard.run import (
@@ -1255,7 +1256,8 @@ def _run_onboard_targets(
 
     settings = load_settings()
     session = get_github_session()
-    failing = False
+    drifting = False
+    failed = False
     drift: list[DriftCounts] = []
     reports: list[OnboardReport] = []
     multi = len(targets) > 1
@@ -1263,7 +1265,8 @@ def _run_onboard_targets(
         report = onboard_repository(options_for(target), session=session, settings=settings)
         reports.append(report)
         write_stdout(render_report(report, include_once_only=not multi) + "\n")
-        failing = failing or report.failing
+        drifting = drifting or report.drifting
+        failed = failed or report.failed
         if all_repos:
             drift.append(drift_counts(report))
             record_drift(drift[-1])
@@ -1282,7 +1285,7 @@ def _run_onboard_targets(
             )
             + "\n"
         )
-    return failing
+    return drifting, failed
 
 
 @app.command("onboard", help=HELP.repos.onboard)
@@ -1387,5 +1390,11 @@ def onboard(
             render_request_plan(texts.onboard_plan_reads, reads)
             render_request_plan(texts.onboard_plan_writes, writes, [texts.onboard_plan_note])
         return
-    if _run_onboard_targets(targets, options_for, all_repos=all_repos) and not exit_zero:
+    drifting, failed = _run_onboard_targets(targets, options_for, all_repos=all_repos)
+    if exit_zero or not (drifting or failed):
+        return
+    # Drift in a plan is the answer of the check: exit 1, status `verdict`. A failure, or any
+    # finding of a `--confirm` run, is a command error (#10632).
+    if failed or confirm:
         raise typer.Exit(1)
+    raise VerdictExit(1)

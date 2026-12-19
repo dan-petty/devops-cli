@@ -12,8 +12,10 @@ from typing import Any
 
 import pytest
 
+from devops_cli.telemetry.exporter import OtlpSignal
+from devops_cli.telemetry.instruments import COMMAND_TOTAL
 from tests.support.fakes.github import API, github_json
-from tests.support.fakes.otlp import FakeCollector
+from tests.support.fakes.otlp import FakeCollector, metric_points
 from tests.support.github_repository import (
     REPO,
     TEMPLATE,
@@ -311,6 +313,46 @@ def test_a_row_that_is_not_readable_gives_its_own_state(
     assert [line.split(" (")[0] for line in _state_lines(result.stdout)] == [
         f"Drift check of {REPO}: not readable"
     ]
+
+
+def _command_statuses(otlp: FakeCollector) -> list[str]:
+    points = metric_points(otlp.payloads(OtlpSignal.METRICS), COMMAND_TOTAL.name)
+    return [str(labels["status"]) for labels, _val in points]
+
+
+def test_a_plan_with_a_pending_row_records_the_status_verdict(
+    cli: Callable[..., Any], onboard_github: OnboardHarness, otlp: FakeCollector
+) -> None:
+    """Drift is the answer of the check, not a command error: exit 1 stays, status is `verdict`
+    (#10632)."""
+    _onboarded(onboard_github, onboard_github.state)
+    onboard_github.state.payload["allow_merge_commit"] = True
+
+    result = cli("repos", "onboard", REPO, "--plan")
+
+    assert result.exit_code == 1, result.output
+    assert _command_statuses(otlp) == ["verdict"]
+
+
+def test_a_plan_with_a_row_that_is_not_readable_records_the_status_error(
+    cli: Callable[..., Any],
+    onboard_github: OnboardHarness,
+    otlp: FakeCollector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A row that the plan could not read is a failure of the command, not drift (#10632)."""
+    _onboarded(onboard_github, onboard_github.state)
+    real_which = shutil.which
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda name, *a, **k: None if name == "copier" else real_which(name, *a, **k),
+    )
+
+    result = cli("repos", "onboard", REPO, "--plan")
+
+    assert result.exit_code == 1, result.output
+    assert _command_statuses(otlp) == ["error"]
 
 
 def test_exit_zero_keeps_the_report_and_exits_0_on_drift(
