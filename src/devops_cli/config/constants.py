@@ -1838,6 +1838,15 @@ CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
     "metadata": "read",
 }
 
+# What the token of a `task` run asks for (#10723): the repository contents to read, and the issues,
+# pull requests and comments to write (Issues write covers comments; Pull requests write covers the
+# title, body, labels and reviews). It holds no Contents write, so a task run pushes no file.
+CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
+    "contents": "read",
+    "issues": "write",
+    "pull_requests": "write",
+}
+
 
 def publish_token_permissions(*, workflows: bool = False) -> dict[str, str]:
     """Return the GitHub App installation token permissions for the `publish` phase.

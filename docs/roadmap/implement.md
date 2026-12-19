@@ -55,6 +55,10 @@ The job watches no check, marks nothing ready and never merges. In mode `on` of 
 
 **Claims.** The job leaves out an item that an agent or a person claimed with the label `owner/agent` or `owner/human`. When one claims an item that a running job works on, `publish` ends the run before its push, with no push and no pull request.
 
+## The task run profile
+
+An item with `type/task` (#10722) needs no code. An agent that works it runs with the `task` profile (#10723). The profile reads the repository, issues, pull requests, checks and the internet through the checked fetch of `devops_cli.http.entry`. Its token set is `CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS`: `contents: read`, `issues: write` and `pull_requests: write`. The set is in `SERVICE_PERMISSION_SETS`, so the installation grant check covers it, and it needs no new App grant. The run writes issues, pull requests and comments. It pushes no file, because the token holds no Contents write. A report goes as an issue or pull request comment, or as an object-store artifact (#10725). The run changes no workflow, setting, secret, `config.yaml` or keyring entry. An agent claims a task with `owner/agent`. No Service lane works a task yet. The run ends with an evidence comment on the item, as `devops roadmap return` writes it.
+
 ## Where the job runs
 
 `--confirm` runs the agent only when the setting `roadmap.implement.in_runner` is true. Only the pod of a runner Job sets it.
