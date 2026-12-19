@@ -225,6 +225,10 @@ class SimulatedGit:
         return ProcessAnswer(returncode=0)
 
     def _op_remote(self, subcmd: list[str], clone_info: dict[str, Any] | None) -> ProcessAnswer:
+        if subcmd[1:] == ["get-url", "origin"]:
+            if not clone_info or not clone_info.get("remote_url"):
+                return ProcessAnswer(returncode=1, stderr="error: No such remote 'origin'\n")
+            return ProcessAnswer(returncode=0, stdout=f"{clone_info['remote_url']}\n")
         if subcmd[1:] == ["set-head", "origin", "--auto"]:
             if not clone_info:
                 return ProcessAnswer(returncode=0)
