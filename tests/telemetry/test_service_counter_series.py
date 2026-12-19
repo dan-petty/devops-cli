@@ -194,7 +194,7 @@ def test_a_worker_of_a_repository_outside_service_repos_counts_under_other() -> 
 
 
 # The label sets of one row: an error has the class of its exception, which is one of the classes
-# that `CLASS_BY_EXCEPTION` gives, and any other end has none (#10640).
+# that `CLASS_BY_EXCEPTION` gives but `plan_defect`, and any other end has none (#10640).
 _JOB_SERIES = {
     ("success", "ok", "none"),
     ("success", "warning", "none"),
@@ -209,7 +209,6 @@ _JOB_SERIES = {
             "spend_limit",
             "limit_reached",
             "provider",
-            "plan_defect",
             "network",
             "ci_infra",
         )

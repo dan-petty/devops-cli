@@ -37,10 +37,16 @@ from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.severity import SEVERITY_LABEL, Severity
 
 _SERVICE_JOB_ERROR_CLASSES = tuple(
-    dict.fromkeys(klass.value for _exception, klass in CLASS_BY_EXCEPTION)
+    dict.fromkeys(
+        klass.value
+        for _exception, klass in CLASS_BY_EXCEPTION
+        if klass is not FailureClass.PLAN_DEFECT
+    )
 )
-"""The classes of a job that ended in error: the classes of `CLASS_BY_EXCEPTION`, which is all that
-`failed_class` gives for an error."""
+"""The classes of a job that ended in error: the classes of `CLASS_BY_EXCEPTION`, but `plan_defect`,
+which only the stage job raises. A row has 12 label sets, so 9 repositories stay inside the budget
+of 2,000 label sets of one counter. A class that is not seeded still counts, from its first
+increment."""
 
 _SERVICE_JOB_SERIES = (
     (CONST_SERVICE_JOB_RESULT_SUCCESS, Severity.OK, NO_FAILURE_CLASS),
