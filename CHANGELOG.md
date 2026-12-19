@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.381.1](https://github.com/dan-petty/devops-cli/compare/v0.381.0...v0.381.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **roadmap:** count a shared-state outage as held, not error ([#10638](https://github.com/dan-petty/devops-cli/issues/10638)) ([#10651](https://github.com/dan-petty/devops-cli/issues/10651)) ([04ee3d0](https://github.com/dan-petty/devops-cli/commit/04ee3d06a2f4d0becf2387df05eb12e1beb0e0cf))
+* **roadmap:** count stops and evictions apart from failed Jobs ([#10639](https://github.com/dan-petty/devops-cli/issues/10639)) ([#10652](https://github.com/dan-petty/devops-cli/issues/10652)) ([5600247](https://github.com/dan-petty/devops-cli/commit/560024764ba1f879270302f5a6baaa0bba9b8a52))
+
 ## [0.381.0](https://github.com/dan-petty/devops-cli/compare/v0.380.4...v0.381.0) (2026-12-19)
 
 
