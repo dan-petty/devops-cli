@@ -96,7 +96,10 @@ The Service starts each label set of its counters at zero (#3495), and disables
 `_created` series at start through `prometheus_client.disable_created_metrics()`
 (#8023). So the first count of a label set is in its series, and `/metrics` exports
 no `_created` line. The identity refusal counter starts at zero for the identity of
-the App (#9153). A pod loses a count that it makes before its first scrape, because
+the App (#9153). The Service sets the gauge `devops_cli_service_state_unkept` to 0
+for each state record at start, so the alert `RoadmapServiceStateUnkept` reads a
+series before the first write of a record (#10698). A pod loses a count that it
+makes before its first scrape, because
 `increase()` does not count the first sample of a series. The labels of
 `devops_cli_service_implement_failures_total` are `class` and `repo`. The labels of
 `devops_cli_service_jobs_total` are `repo`, `lane`, `row`, `result`, `severity` and
