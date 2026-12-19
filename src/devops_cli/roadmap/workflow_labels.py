@@ -163,10 +163,10 @@ WORKFLOW_TYPE_LABELS: Final[tuple[str, ...]] = tuple(
     spec.name
     for spec in WORKFLOW_LABELS
     if spec.name.startswith(CONST_ROADMAP_TYPE_LABEL_PREFIX)
-    and spec.name != CONST_ROADMAP_EPIC_LABEL
+    and spec.name not in (CONST_ROADMAP_EPIC_LABEL, CONST_ROADMAP_TASK_LABEL)
 )
-"""The `type/*` labels that a model may give an item: `type/epic` comes from a person. `type/task`
-is offered for an item with no title type (#10727); a `task` title gives it too."""
+"""The `type/*` labels that a model may give an item: `type/epic` and `type/task` come from a
+person or from the title."""
 
 
 def with_workflow_labels(specs: Iterable[LabelSpec]) -> list[LabelSpec]:

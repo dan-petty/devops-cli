@@ -352,20 +352,6 @@
       }
     },
     {
-      "name": "task-decision",
-      "source": "synthetic, added by #10727: a decision that writes no code",
-      "candidate": {
-        "title": "task(decide): which model reads the warning alerts, and with what budget",
-        "body": "## Problem Two models could read the warning alerts of the monitoring stack. Nobody has compared their cost and their answers. ## Expected behavior Compare the two, record the choice and the reason in the issue, and close it. No file changes and no test is written."
-      },
-      "expected": {
-        "type": "type/task",
-        "priority": "P2-Medium",
-        "value": "Medium",
-        "effort": "Low"
-      }
-    },
-    {
       "name": "build-near-task",
       "source": "synthetic, added by #10727: a code change that names a decision",
       "candidate": {
