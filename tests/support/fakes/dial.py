@@ -60,12 +60,17 @@ class ConnectRecorder:
         self._timeouts: list[float | None] = []
         self.tls: list[tuple[str | None, ssl.SSLContext]] = []
         self.written: list[bytearray] = []
+        # An error to raise on each dial or TLS handshake, after the attempt is recorded.
+        self.connect_error: Exception | None = None
+        self.tls_error: Exception | None = None
 
     def _dial(self, host: str, port: int, timeout: float | None) -> tuple[list[bytes], bytearray]:
         """Record one dial; return its canned response and the buffer its writes go to."""
         self.dialled.append((host, port))
         self._timeouts.append(timeout)
         self.written.append(bytearray())
+        if self.connect_error is not None:
+            raise self.connect_error
         return ([self.responses.pop(0)] if self.responses else []), self.written[-1]
 
     def connect_tcp(
@@ -119,6 +124,8 @@ class RecordingStream(httpcore2.MockStream):
         timeout: float | None = None,
     ) -> httpcore2.NetworkStream:
         self.recorder.tls.append((server_hostname, ssl_context))
+        if self.recorder.tls_error is not None:
+            raise self.recorder.tls_error
         return self
 
 
@@ -140,6 +147,8 @@ class AsyncRecordingStream(httpcore2.AsyncMockStream):
         timeout: float | None = None,
     ) -> httpcore2.AsyncNetworkStream:
         self.recorder.tls.append((server_hostname, ssl_context))
+        if self.recorder.tls_error is not None:
+            raise self.recorder.tls_error
         return self
 
 
