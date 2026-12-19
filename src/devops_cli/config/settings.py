@@ -235,6 +235,9 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT,
     DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS,
     DEFAULT_ROADMAP_STALL_HOURS,
+    DEFAULT_ROADMAP_TASK_MODE,
+    DEFAULT_ROADMAP_TASK_TIME_LIMIT_MINUTES,
+    DEFAULT_ROADMAP_TASK_TOKEN_BUDGET,
     DEFAULT_ROADMAP_USAGE_ERRORS_MODE,
     DEFAULT_ROADMAP_VERDICT_PARTIAL_SCORE,
     DEFAULT_RUNS_DATA_DIR,
@@ -2575,6 +2578,32 @@ class RoadmapDocsAuditConfig(BaseModel):
     )
 
 
+class RoadmapTaskConfig(BaseModel):
+    """What the row `task` does and may spend (#10748)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[RowMode, Variable()] = Field(
+        description=(
+            "Mode of the row `task` and of `devops roadmap step task` (`off`, `plan`, or `on`). "
+            "`off` creates no Workflow; `plan` and `on` create one Workflow for one ready "
+            "`type/task` item. In this step the command ends with the result `planned` and makes "
+            "no model call and no write"
+        ),
+        default=DEFAULT_ROADMAP_TASK_MODE,
+    )
+    token_budget: Annotated[int, Variable()] = Field(
+        description="The most new tokens that the agent of one task run may use",
+        default=DEFAULT_ROADMAP_TASK_TOKEN_BUDGET,
+        ge=1,
+    )
+    time_limit_minutes: Annotated[int, Variable()] = Field(
+        description="The most minutes that one task run may take",
+        default=DEFAULT_ROADMAP_TASK_TIME_LIMIT_MINUTES,
+        ge=1,
+    )
+
+
 class RoadmapUsageErrorsConfig(BaseModel):
     """What the scheduled step `usage-errors` does (#8887)."""
 
@@ -2794,6 +2823,7 @@ class RoadmapConfig(BaseModel):
     pages_health: RoadmapPagesHealthConfig = Field(default_factory=RoadmapPagesHealthConfig)
     docs_audit: RoadmapDocsAuditConfig = Field(default_factory=RoadmapDocsAuditConfig)
     usage_errors: RoadmapUsageErrorsConfig = Field(default_factory=RoadmapUsageErrorsConfig)
+    task: RoadmapTaskConfig = Field(default_factory=RoadmapTaskConfig)
     finding_issues: RoadmapFindingIssuesConfig = Field(default_factory=RoadmapFindingIssuesConfig)
     grade_check: RoadmapGradeCheckConfig = Field(default_factory=RoadmapGradeCheckConfig)
     premise: RoadmapPremiseConfig = Field(default_factory=RoadmapPremiseConfig)

@@ -242,7 +242,7 @@ def test_a_run_with_no_lane_adds_the_row_seconds_sample_too(
 
 
 def test_the_row_seconds_series_of_a_repository_are_bounded_by_the_rows_and_results() -> None:
-    """The label `row` holds one of the 18 rows of the due table and `result` one of 4 values, so
+    """The label `row` holds one of the 19 rows of the due table and `result` one of 4 values, so
     one repository adds at most 72 series. The histogram is exponential, which Prometheus 3 stores
     as one native histogram per series, so the buckets add none."""
     from devops_cli.config.constants import (
@@ -259,7 +259,7 @@ def test_the_row_seconds_series_of_a_repository_are_bounded_by_the_rows_and_resu
         CONST_SERVICE_JOB_RESULT_HELD,
     }
 
-    assert (len({row.name for row in DEFAULT_DUE_TABLE}), len(results)) == (18, 4)
+    assert (len({row.name for row in DEFAULT_DUE_TABLE}), len(results)) == (19, 4)
 
 
 def test_the_row_seconds_instrument_is_declared_and_documented() -> None:

@@ -1969,6 +1969,10 @@ class RoadmapCommandHelp:
     step_inherit: str = "Raise priority of open blockers across blocked-by chains (#5510)."
     step_inherit_confirm: str = "Apply inherited priority labels and record marks."
     step_inherit_dry_run: str = "Make no write or network request and print planned raises."
+    step_task: str = (
+        "Plan the task job of one ready type/task item: no model call and no write (#10748)."
+    )
+    step_task_item: str = "The number of the item; the due item when omitted."
     step_premise: str = "Judge premise of due status/new triage items via GitHub API (#5508)."
     step_premise_confirm: str = "Apply premise verdict marks and repair fixable items."
     step_premise_dry_run: str = "Make no write and print planned premise verdicts."

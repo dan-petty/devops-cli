@@ -137,6 +137,7 @@ ROW_TOKEN_PERMISSIONS: Final[Mapping[ServiceRow, Mapping[str, str]]] = MappingPr
                 "pull_requests": "write",
             }
         ),
+        ServiceRow.TASK: _READ_ONLY_PERMISSIONS,
         ServiceRow.DOCS_AUDIT: MappingProxyType({**_READ_ONLY_PERMISSIONS, "issues": "write"}),
     }
 )

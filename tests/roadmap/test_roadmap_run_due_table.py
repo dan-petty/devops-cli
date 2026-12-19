@@ -456,6 +456,7 @@ def test_idle_records_zero_or_one_store_calls(
         inherit=recent,
         recover=recent,
         alternatives=recent,
+        task=recent,
         open=recent,
         cleanup=recent,
     )

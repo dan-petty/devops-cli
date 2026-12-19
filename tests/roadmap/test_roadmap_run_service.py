@@ -97,6 +97,7 @@ def test_service_wiring(cli: Callable[..., Any], server_starter: Any) -> None:
             "cloudflare_status",
             "refine",
             "alternatives",
+            "task",
         ],
         True,
         [row.name for row in DEFAULT_DUE_TABLE if row.name != "intake"],
