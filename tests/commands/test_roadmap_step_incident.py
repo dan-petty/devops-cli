@@ -610,7 +610,10 @@ def _serve_slo(
 
 
 def _prometheus_queries(web: WebFake) -> list[str]:
-    return [req.url.params["query"] for req in web.sent if str(req.url).startswith(_PROM_URL)]
+    """The queries of the SLO event counts: the `Watchdog` read of the close of quiet alert issues
+    (#10577) is no part of them."""
+    queries = [req.url.params["query"] for req in web.sent if str(req.url).startswith(_PROM_URL)]
+    return [query for query in queries if "ALERTS" not in query]
 
 
 @pytest.mark.usefixtures("sloth_on")
