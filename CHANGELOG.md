@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.381.3](https://github.com/dan-petty/devops-cli/compare/v0.381.2...v0.381.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **roadmap:** add headings and drop the model prefix in reviews ([#10628](https://github.com/dan-petty/devops-cli/issues/10628)) ([6528730](https://github.com/dan-petty/devops-cli/commit/6528730e795d1905e81f1ad72632cd8f1e01bfac))
+* **roadmap:** read the namespaces that carry the repo labels ([#10660](https://github.com/dan-petty/devops-cli/issues/10660)) ([df0b52a](https://github.com/dan-petty/devops-cli/commit/df0b52acfbd9d4ec9d1e08713c5a89b43fa22382))
+* **roadmap:** run every due review when one fails ([#10657](https://github.com/dan-petty/devops-cli/issues/10657)) ([8e38a09](https://github.com/dan-petty/devops-cli/commit/8e38a09c7862935983748c224cf90ae4f47cfe9f))
+
 ## [0.381.2](https://github.com/dan-petty/devops-cli/compare/v0.381.1...v0.381.2) (2026-12-19)
 
 
