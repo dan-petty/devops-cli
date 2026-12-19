@@ -15,9 +15,10 @@ from typing import TYPE_CHECKING, Any
 
 from devops_cli.config.constants import (
     CONST_SERVICE_JOB_RESULT_ERROR,
+    CONST_SERVICE_JOB_RESULT_HELD,
     CONST_SERVICE_JOB_RESULT_STOPPED,
 )
-from devops_cli.exceptions import DevOpsCLIError, ended_by_stop
+from devops_cli.exceptions import DevOpsCLIError, SharedStateUnavailableError, ended_by_stop
 from devops_cli.telemetry import trace_span
 from devops_cli.telemetry.severity import Severity, run_severity
 
@@ -26,10 +27,13 @@ if TYPE_CHECKING:
 
 
 def failed_result(exc: BaseException) -> str:
-    """The `result` of a job that ended with `exc`: a stop of the Service is no failure (#2753)."""
-    return (
-        CONST_SERVICE_JOB_RESULT_STOPPED if ended_by_stop(exc) else CONST_SERVICE_JOB_RESULT_ERROR
-    )
+    """The `result` of a job that ended with `exc`: a stop of the Service is no failure (#2753),
+    and a shared-state outage is held, not an error of the row (#10638)."""
+    if ended_by_stop(exc):
+        return CONST_SERVICE_JOB_RESULT_STOPPED
+    if isinstance(exc, SharedStateUnavailableError):
+        return CONST_SERVICE_JOB_RESULT_HELD
+    return CONST_SERVICE_JOB_RESULT_ERROR
 
 
 def failed_severity(exc: BaseException) -> Severity:

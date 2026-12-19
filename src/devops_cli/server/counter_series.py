@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from devops_cli.config.constants import (
     CONST_BRANCH_TYPES,
     CONST_SERVICE_JOB_RESULT_ERROR,
+    CONST_SERVICE_JOB_RESULT_HELD,
     CONST_SERVICE_JOB_RESULT_STOPPED,
     CONST_SERVICE_JOB_RESULT_SUCCESS,
     CONST_SERVICE_METRIC_BUDGET_HOLDS,
@@ -40,6 +41,7 @@ _SERVICE_JOB_SERIES = (
     (CONST_SERVICE_JOB_RESULT_ERROR, Severity.HANDLED_ERROR),
     (CONST_SERVICE_JOB_RESULT_ERROR, Severity.UNHANDLED_ERROR),
     (CONST_SERVICE_JOB_RESULT_STOPPED, Severity.HANDLED_ERROR),
+    (CONST_SERVICE_JOB_RESULT_HELD, Severity.HANDLED_ERROR),
 )
 """The values of the labels `result` and `severity` of a job that ended, as the roadmap run counts
 it: a stop is always a handled error (#10631)."""

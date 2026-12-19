@@ -667,8 +667,12 @@ class RepoWorker:
                 if ended_by_stop(exc):
                     result = self._end_in_stop()
                 else:
-                    result = "error"
-                    self._count_round_failure()
+                    # A shared-state outage holds the round: it is no failed round of its job
+                    # (#10638).
+                    is_held = isinstance(exc, SharedStateUnavailableError)
+                    result = "held" if is_held else "error"
+                    if not is_held:
+                        self._count_round_failure()
                     span.set_status("ERROR", str(exc)[:256])
                     span.set_attribute("error", True)
                     span.set_attribute("error.message", str(exc)[:256])
@@ -745,8 +749,12 @@ class RepoWorker:
                 if ended_by_stop(exc):
                     result = self._end_in_stop()
                 else:
-                    result = "error"
-                    self._count_round_failure()
+                    # A shared-state outage holds the round: it is no failed round of its job
+                    # (#10638).
+                    is_held = isinstance(exc, SharedStateUnavailableError)
+                    result = "held" if is_held else "error"
+                    if not is_held:
+                        self._count_round_failure()
                     span.set_status("ERROR", str(exc)[:256])
                     span.set_attribute("error", True)
                     span.set_attribute("error.message", str(exc)[:256])

@@ -104,7 +104,7 @@ The devops-cli dashboard SHALL have the row "Alternatives Check" with the panels
 - **THEN** it finds 18 rows and 3 results
 
 ### Requirement: Each row that ran adds its seconds
-A round of the roadmap SHALL send one sample of `devops_cli_roadmap_row_seconds` for each row that ran, with the seconds of its runner and the attributes `repo`, `row` and `result`, and `lane` when the round has a lane. The `result` SHALL be `success`, `error` or `stopped`, with the same meaning as in `devops_cli_service_jobs_total`. A row that is not due, a row that the failure ledger suspends and a row that a clone failure keeps from running SHALL add no sample.
+A round of the roadmap SHALL send one sample of `devops_cli_roadmap_row_seconds` for each row that ran, with the seconds of its runner and the attributes `repo`, `row` and `result`, and `lane` when the round has a lane. The `result` SHALL be `success`, `error`, `stopped` or `held`, with the same meaning as in `devops_cli_service_jobs_total`. A row that is not due, a row that the failure ledger suspends and a row that a clone failure keeps from running SHALL add no sample.
 
 #### Scenario: Two rows run
 - **WHEN** a round of the lane `status` runs the rows `metrics` and `implement`, and the first takes 2.5 seconds and the second 7 seconds

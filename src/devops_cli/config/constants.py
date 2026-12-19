@@ -1988,6 +1988,8 @@ CONST_SERVICE_METRIC_ROUND_FAILURES: Final[str] = "devops_cli_service_round_fail
 CONST_SERVICE_JOB_RESULT_SUCCESS: Final[str] = "success"
 CONST_SERVICE_JOB_RESULT_ERROR: Final[str] = "error"
 CONST_SERVICE_JOB_RESULT_STOPPED: Final[str] = "stopped"
+# A job that a shared-state outage ended: the outage is no defect of the row (#10638).
+CONST_SERVICE_JOB_RESULT_HELD: Final[str] = "held"
 # The time the last job of a lane started, or the time its worker started before its first job
 # (#2505).
 CONST_SERVICE_METRIC_JOB_START_TIMESTAMP: Final[str] = (

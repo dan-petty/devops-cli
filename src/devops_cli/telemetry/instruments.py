@@ -770,9 +770,9 @@ ROADMAP_ROW_SECONDS = Instrument(
     InstrumentKind.HISTOGRAM,
     "s",
     "Seconds that a roadmap row took to run, one sample for each run, by repo, row and result: "
-    "success, error or stopped, and by lane in a round of the Service. A row that is not due, "
+    "success, error, stopped or held, and by lane in a round of the Service. A row that is not due, "
     "that the failure ledger suspends, or that a clone failure keeps from running adds no "
-    "sample. One repository adds at most 54 series: 18 rows and 3 results, because the default "
+    "sample. One repository adds at most 72 series: 18 rows and 4 results, because the default "
     "lane of a row has the name of the row",
 )
 ROADMAP_P0_INFLOW_TOTAL = Instrument(
