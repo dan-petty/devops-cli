@@ -1673,3 +1673,35 @@ def test_per_engine_table_shows_infra_share_column(
         kilo_line.split()[-1],
         coder_line.split()[-1],
     ) == (True, "0.20", "0.00")
+
+
+def test_by_model_report_has_a_review_row_with_the_p90_request(web: WebFake) -> None:
+    """Two `review` lines with one model and route give one row with the interpolated p90 of `input_tokens_max` (#10689)."""
+    loki = LokiFake()
+    for item, tokens in ((1, 1000), (2, 3000)):
+        loki.push(
+            SERVICE_STREAM,
+            f"roadmap job result: job=review repo=example/app item=#{item} result=judged "
+            "success=true class=none infra=false first_pass=true attempt=1 model_calls=1 "
+            f"input_tokens_max={tokens} seconds=10 cost_usd_micros=1000 "
+            "model=qwen3.8:27b route=local/qwen3.8:27b pipeline=1 unit=- version=0.279.8",
+        )
+    web.serve(
+        lambda request: (
+            httpx2.Response(
+                200, json={"status": "success", "data": {"resultType": "streams", "result": []}}
+            )
+            if request.url.path == "/loki/api/v1/query_range"
+            else None
+        )
+    )
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL, by_model=True)
+
+    (row,) = [m for m in report.models if m.job == "review"]
+    assert (row.model, row.route, row.input_tokens_p90) == (
+        "qwen3.8:27b",
+        "local/qwen3.8:27b",
+        2800.0,
+    )
