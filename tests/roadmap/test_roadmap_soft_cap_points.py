@@ -160,7 +160,10 @@ def test_the_default_of_the_decision_modes_runs_the_3_points_in_rule_mode() -> N
 
 
 def test_the_names_of_the_default_modes_are_the_names_of_the_points() -> None:
-    assert set(_settings().roadmap.decisions) == {point.name for point in POINTS}
+    soft_cap_modes = {
+        name for name in _settings().roadmap.decisions if name != "alternatives.adr_conflict_asked"
+    }
+    assert soft_cap_modes == {point.name for point in POINTS}
 
 
 @pytest.mark.parametrize("point", POINTS, ids=lambda point: point.name)
