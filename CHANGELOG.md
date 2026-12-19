@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.387.0](https://github.com/dan-petty/devops-cli/compare/v0.386.0...v0.387.0) (2026-12-19)
+
+
+### Features
+
+* **k8s:** add the roadmap-task template, lane and sizes ([#10745](https://github.com/dan-petty/devops-cli/issues/10745)) ([#10749](https://github.com/dan-petty/devops-cli/issues/10749)) ([488f21c](https://github.com/dan-petty/devops-cli/commit/488f21c235ba7400b3157096d12a1375aa07b415))
+
 ## [0.386.0](https://github.com/dan-petty/devops-cli/compare/v0.385.1...v0.386.0) (2026-12-19)
 
 
