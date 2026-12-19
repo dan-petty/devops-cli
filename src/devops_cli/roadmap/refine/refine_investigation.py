@@ -32,6 +32,7 @@ from pydantic_ai import (
     capture_run_messages,
 )
 from pydantic_ai.capabilities import (
+    CompactionThreshold,
     Hooks,
     PrepareTools,
     RawToolArgs,
@@ -45,6 +46,7 @@ from pydantic_ai.exceptions import (
 )
 from pydantic_ai.messages import (
     CachePoint,
+    CompactionPart,
     ModelMessage,
     ModelRequest,
     ModelRequestPart,
@@ -62,6 +64,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.usage import UsageLimits
+from pydantic_ai_harness.compaction import ClearToolResults, SummarizingCompaction, TieredCompaction
 from typer._click.exceptions import UsageError
 
 from devops_cli.ai.client.factory import build_agent
@@ -71,6 +74,8 @@ from devops_cli.ai.context_budget import count_tokens
 from devops_cli.ai.web_search import web_search
 from devops_cli.config.commands import BIN_GIT
 from devops_cli.config.constants import (
+    CONST_ROADMAP_INVESTIGATION_COMPACT_FRACTION,
+    CONST_ROADMAP_INVESTIGATION_COMPACT_TARGET_FRACTION,
     CONST_ROADMAP_INVESTIGATION_MAX_BLOB_BYTES,
     CONST_ROADMAP_INVESTIGATION_REPLY_WINDOW_SHARE,
     CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS,
@@ -546,6 +551,23 @@ def tool_stop(window: int) -> int:
     return window - window // CONST_ROADMAP_INVESTIGATION_REPLY_WINDOW_SHARE
 
 
+def compaction(model: Any, window: int) -> list[Any]:
+    """The capabilities that compact the history of a run of `window` tokens (#10678): at 60% of
+    the window, `TieredCompaction` clears the old tool results and writes a summary with `model`
+    only while the history stays over its target. The share is below the share of `tool_stop`, so
+    the run keeps its tools."""
+    return [
+        CompactionThreshold(
+            fraction=CONST_ROADMAP_INVESTIGATION_COMPACT_FRACTION, context_window=window
+        ),
+        TieredCompaction(
+            tiers=[ClearToolResults(keep_pairs=1), SummarizingCompaction(model=model)],
+            target_fraction=CONST_ROADMAP_INVESTIGATION_COMPACT_TARGET_FRACTION,
+            context_window=window,
+        ),
+    ]
+
+
 def _limit_reached(ctx: RunContext[None], window: int | None) -> RunLimit | None:
     """The limit that takes the tools from this request, or None while the run has budget for one
     more turn of calls and an answer after it, and its messages and a share of the `window` for
@@ -588,16 +610,26 @@ def tokens_of(messages: Sequence[ModelMessage]) -> int:
     and that input holds every message up to the reply, so the estimate is the input and the
     output of the last reply that reports an input, and the text that came after it. With no such
     reply the estimate is the text of every message. The text is what the model reads, and not
-    the JSON form of the messages (#4221)."""
+    the JSON form of the messages (#4221). In a compacted run (#10678) the estimate is at most the
+    text of every message, since the reported input of the reply before a compaction still counts
+    the messages that it removed."""
     for index in range(len(messages) - 1, -1, -1):
         message = messages[index]
         if isinstance(message, ModelResponse) and message.usage.input_tokens:
-            return (
+            reported = (
                 message.usage.input_tokens
                 + message.usage.output_tokens
                 + _text_tokens(messages[index + 1 :], instructions=False)
             )
+            if _is_compacted(messages):
+                return min(reported, _text_tokens(messages, instructions=True))
+            return reported
     return _text_tokens(messages, instructions=True)
+
+
+def _is_compacted(messages: Sequence[ModelMessage]) -> bool:
+    """Whether a compaction capability changed the history of a run: it leaves a `CompactionPart`."""
+    return any(isinstance(part, CompactionPart) for message in messages for part in message.parts)
 
 
 def _text_tokens(messages: Sequence[ModelMessage], *, instructions: bool) -> int:
@@ -1042,6 +1074,7 @@ def investigate[T: StructuredReply](
         capabilities=[
             PrepareTools(_offering(window, offered, limits_hit)),
             _tool_error_hooks(active_trace),
+            *(compaction(model, window) if window is not None else ()),
             *capabilities,
         ],
         request_type=request_type,
@@ -1139,6 +1172,7 @@ __all__ = [
     "SearchAnswer",
     "ToolSet",
     "cited_web_search",
+    "compaction",
     "cut",
     "cut_with_cap",
     "investigate",

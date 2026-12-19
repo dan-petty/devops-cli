@@ -4123,6 +4123,10 @@ CONST_ROADMAP_PAGE_FETCH_RESULT_ERROR: Final[str] = "error"
 # window (#3037). The bytes bound the memory of one tool answer; the lines bound its text.
 CONST_ROADMAP_INVESTIGATION_MAX_BLOB_BYTES: Final[int] = 2_000_000
 CONST_ROADMAP_INVESTIGATION_REPLY_WINDOW_SHARE: Final[int] = 4
+# A run compacts its history when it fills this share of the window, and to the second share. Both
+# are below the share where the tools end, so the run keeps its tools (#10678).
+CONST_ROADMAP_INVESTIGATION_COMPACT_FRACTION: Final[float] = 0.6
+CONST_ROADMAP_INVESTIGATION_COMPACT_TARGET_FRACTION: Final[float] = 0.4
 # The ceiling of a setting that ends an attempt of a roadmap job (#5440): the settings load refuses
 # a value above this many times the default. The owner asked on 2026-11-13 to double the limits of
 # the jobs below 80 % success and to try values until one works, so a person can go to 4 times the
