@@ -1068,6 +1068,12 @@ class K8sMessages:
         "The Kubernetes API refused to create a Job of the row {row} for {repo}: {message}. "
         "Read the message, then compare the Job with the policy roadmap-service-jobs."
     )
+    # The implement template asks for more memory than the allocatable memory of any node (#10655).
+    implement_memory_unfit: str = (
+        "The implement template asks for {request} bytes of memory, and no node has more than "
+        "{largest} bytes allocatable, so no node can hold its pod. The Service creates no "
+        "Workflow."
+    )
     # Logged at the info level for each Job kind that the probe sent (#9493).
     job_probe_line: str = "Job create probe: row {row}, repository {repo}, result {result}."
     # Logged at the error level when the request of one Job kind of the probe fails (#9493).

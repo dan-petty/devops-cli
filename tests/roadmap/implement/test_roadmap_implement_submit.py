@@ -64,6 +64,7 @@ from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.kubernetes import (
     FakeCluster,
+    node,
     pod,
     running,
     status,
@@ -3046,3 +3047,34 @@ def test_implement_attempts_count_across_retries_and_reset_on_drafted(
     fields3 = [entry for entry in result_fields(caplog) if entry.get("job") == "implement"]
     assert len(fields3) == 1
     assert fields3[0]["attempt"] == "1"
+
+
+def test_a_create_is_refused_when_the_request_of_the_template_fits_no_node(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    """The agent pod of the template asks for more memory than any node holds, so the pod would
+    stay Pending to the deadline (#10655). The create is refused, and the item keeps no record."""
+    number = seed_staged(store)
+    kube.core.answers["list_node"] = [
+        node("small", allocatable={"memory": "8Gi"}),
+        node("tainted", unschedulable=True, allocatable={"memory": "512Gi"}),
+    ]
+
+    with pytest.raises(ClusterJobError, match="no node"):
+        _round(store, staged_repo)
+
+    assert (_creates(kube), _record(store, number).get("implement.job")) == ([], None)
+
+
+def test_a_create_goes_on_when_one_node_holds_the_request_of_the_template(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    seed_staged(store)
+    kube.core.answers["list_node"] = [
+        node("small", allocatable={"memory": "8Gi"}),
+        node("large", allocatable={"memory": "64Gi"}),
+    ]
+
+    _round(store, staged_repo)
+
+    assert len(_creates(kube)) == 1

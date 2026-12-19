@@ -79,3 +79,34 @@ subjects:
   - kind: ServiceAccount
     name: roadmap-service
     namespace: devops
+---
+# The Service reads the allocatable memory of the nodes before it creates an implement Workflow, and
+# refuses the create when the pod of the template fits no node (#10655). Nodes are cluster-scoped,
+# so this is a ClusterRole. It grants a read of nodes and nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: roadmap-service-nodes
+  labels:
+    app.kubernetes.io/name: roadmap-service
+    app.kubernetes.io/part-of: devops-cli-stack
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: roadmap-service-nodes
+  labels:
+    app.kubernetes.io/name: roadmap-service
+    app.kubernetes.io/part-of: devops-cli-stack
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: roadmap-service-nodes
+subjects:
+  - kind: ServiceAccount
+    name: roadmap-service
+    namespace: devops

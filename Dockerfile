@@ -54,6 +54,7 @@ FROM deps AS builder
 COPY pyproject.toml uv.lock .gitleaks.toml ./
 COPY src/ ./src/
 COPY k8s/devops/monitoring/slos/ ./k8s/devops/monitoring/slos/
+COPY k8s/devops/workflowtemplate-roadmap-implement.yaml ./k8s/devops/workflowtemplate-roadmap-implement.yaml
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable --extra review --link-mode copy
 
@@ -135,6 +136,7 @@ FROM runner-deps AS runner-builder
 COPY pyproject.toml uv.lock .gitleaks.toml ./
 COPY src/ ./src/
 COPY k8s/devops/monitoring/slos/ ./k8s/devops/monitoring/slos/
+COPY k8s/devops/workflowtemplate-roadmap-implement.yaml ./k8s/devops/workflowtemplate-roadmap-implement.yaml
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable --extra review --link-mode copy
 
