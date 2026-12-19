@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.384.0](https://github.com/dan-petty/devops-cli/compare/v0.383.1...v0.384.0) (2026-12-19)
+
+
+### Features
+
+* **roadmap:** add a task prefix that Planning skips ([#10722](https://github.com/dan-petty/devops-cli/issues/10722)) ([#10728](https://github.com/dan-petty/devops-cli/issues/10728)) ([1433262](https://github.com/dan-petty/devops-cli/commit/14332627a79c9e20a9042d26375ca863b8ddf2d7))
+
+
+### Bug Fixes
+
+* **roadmap:** compact the history of a tool-using agent run ([#10678](https://github.com/dan-petty/devops-cli/issues/10678)) ([#10729](https://github.com/dan-petty/devops-cli/issues/10729)) ([77cfbaa](https://github.com/dan-petty/devops-cli/commit/77cfbaa53acfbdc63302166d3ec94f50da77dba7))
+
 ## [0.383.1](https://github.com/dan-petty/devops-cli/compare/v0.383.0...v0.383.1) (2026-12-19)
 
 
