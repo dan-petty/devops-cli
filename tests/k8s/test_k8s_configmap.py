@@ -796,3 +796,25 @@ def test_the_sandbox_config_is_the_base_config_without_its_credentials() -> None
     assert _committed_config("configmap-sandbox.yaml") == drop_credential_keys(
         _committed_config("configmap.yaml")
     )
+
+
+# The window of the gateway groups of `local/qwen3.8:27b`: `max_input_tokens` of the tiers
+# ollama-48gib-fast and ollama-64gib-standard in the gateway config (#10683).
+_LOCAL_QWEN_WINDOW = 262_144
+
+
+@pytest.mark.parametrize("name", ["configmap.yaml", "configmap-sandbox.yaml"])
+def test_a_task_on_the_local_model_sets_no_window_above_its_tier(name: str) -> None:
+    """A task on `local/qwen3.8:27b` sends no prompt that the tiers refuse. The window of the task
+    is the budget of its prompts, so a window above the tier makes a request that Ollama cuts
+    without an error (#10683)."""
+    tasks = _committed_config(name)["ai"]["tasks"]
+
+    on_local = {
+        task: entry.get("context_window", 0)
+        for task, entry in tasks.items()
+        if entry.get("model") == "local/qwen3.8:27b"
+    }
+
+    assert "alternatives" in on_local or "intake" in on_local
+    assert {task: window for task, window in on_local.items() if window > _LOCAL_QWEN_WINDOW} == {}
