@@ -20,7 +20,7 @@
     "cross-spawn": "8.0.0",
     "tar": "8.1.9",
     "style-dictionary": {
-      "glob": "15.0.8",
+      "glob": "15.0.9",
       "minimatch": "11.0.19"
     }
   }
