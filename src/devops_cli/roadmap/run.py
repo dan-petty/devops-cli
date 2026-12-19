@@ -1099,6 +1099,26 @@ def _run_alternatives_adapter(
     return JobOutcome(queue=result.plan.queue)
 
 
+def _run_task_adapter(
+    store: RoadmapStore,
+    *,
+    repo: str,
+    jobs: ClusterJobs | None = None,
+    **_: Any,
+) -> JobOutcome:
+    """Submit one `roadmap-task` Workflow for the due `type/task` item, and none when the mode of
+    the row `task` is `off` (#10748). The Service makes no model call and writes nothing here."""
+    if load_settings().roadmap.task.mode == "off":
+        return JobOutcome()
+    from devops_cli.roadmap.task_due import task_candidate
+    from devops_cli.roadmap.task_submit import submit_task
+
+    picked = task_candidate(store.open_items())
+    if picked is not None:
+        submit_task(repo, picked.number, jobs=jobs)
+    return JobOutcome()
+
+
 def _run_metrics_adapter(
     store: RoadmapStore,
     repo: str = "",
@@ -1446,8 +1466,14 @@ MODEL_ROWS: tuple[JobRow, ...] = (
         needs_clone=True,
         first_run_due=True,
     ),
+    JobRow(
+        name="task",
+        interval=timedelta(minutes=DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES),
+        runner=_run_task_adapter,
+        first_run_due=True,
+    ),
 )
-"""The rows in `MODEL_ROWS`: refine and alternatives (#2652; alternatives submits per-item
+"""The rows in `MODEL_ROWS`: refine, alternatives and task (#10748) (#2652; alternatives submits per-item
 Workflows since #4573). A stage Job plans in a pod of its own, so stage holds no place in
 `MODEL_ROWS` (#4559). The split row runs only as CronWorkflow `roadmap-split`, which starts in
 `plan` mode, so it holds no place either (#8884)."""

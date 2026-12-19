@@ -1242,6 +1242,21 @@ devops roadmap step review [OPTIONS]
 | `--work` | `path` | - | The run folder of a phase: state/ for prepare and publish, work/ for the clone and the review input, and out/ for the verdict. |
 | `--dry-run` | `boolean` | - | Make no network request and change nothing. |
 
+### `devops roadmap step task`
+
+**Plan the task job of one ready type/task item: no model call and no write (#10748).**
+
+```bash
+devops roadmap step task [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--item` | `integer` | - | The number of the item; the due item when omitted. |
+
 ### `devops roadmap step usage-errors`
 
 **Reconcile ranked CLI usage-error proposals from Loki into finding issues (#8887).**

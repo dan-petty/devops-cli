@@ -20,7 +20,7 @@ from devops_cli.server.service import create_service_app
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 
 NINE_REPOS = tuple(f"example-org/repo-{index}" for index in range(1, 10))
-MAX_PRIMED_SETS_PER_COUNTER = 2_000
+MAX_PRIMED_SETS_PER_COUNTER = 2_500
 
 
 @pytest.fixture(autouse=True)
@@ -33,7 +33,7 @@ def _reset_metrics() -> Iterator[None]:
 
 def test_prime_service_counters_holds_failures_and_counter_cardinality_within_budget() -> None:
     """For 9 repositories, `prime_service_counters` primes one label set for each class and
-    repository on the failures counter, and at most 2,000 label sets on every primed counter
+    repository on the failures counter, and at most 2,500 label sets on every primed counter
     (#8023)."""
     prime_service_counters(NINE_REPOS, identity="bot-account[bot]")
 

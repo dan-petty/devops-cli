@@ -74,6 +74,7 @@ class ServiceRow(StrEnum):
     INFRA_PLAN = "infra-plan"
     INFRA_APPLY = "infra-apply"
     DOCS_AUDIT = "docs-audit"
+    TASK = "task"
 
 
 def is_name_segment(text: str) -> bool:

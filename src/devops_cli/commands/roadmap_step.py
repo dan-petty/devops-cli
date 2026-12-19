@@ -25,6 +25,7 @@ from devops_cli.commands.roadmap_step_ready import ready_cmd
 from devops_cli.commands.roadmap_step_recover import recover_cmd
 from devops_cli.commands.roadmap_step_retitle import retitle_step_cmd
 from devops_cli.commands.roadmap_step_review import review_cmd
+from devops_cli.commands.roadmap_step_task import task_cmd
 from devops_cli.commands.roadmap_step_usage_errors import usage_errors_cmd
 from devops_cli.commands.roadmap_step_watch import watch_cmd
 from devops_cli.core.cli import new_typer
@@ -49,5 +50,6 @@ step_app.command("ready", help=HELP.roadmap.step_ready)(ready_cmd)
 step_app.command("recover", help=HELP.roadmap.step_recover)(recover_cmd)
 step_app.command("retitle", help=HELP.roadmap.step_retitle)(retitle_step_cmd)
 step_app.command("review", help=HELP.roadmap.step_review)(review_cmd)
+step_app.command("task", help=HELP.roadmap.step_task)(task_cmd)
 step_app.command("usage-errors", help=HELP.roadmap.step_usage_errors)(usage_errors_cmd)
 step_app.command("watch", help=HELP.roadmap.step_watch)(watch_cmd)

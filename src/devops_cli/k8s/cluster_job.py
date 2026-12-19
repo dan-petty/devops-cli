@@ -51,6 +51,8 @@ IMPLEMENT_WORKFLOW_TEMPLATE = "roadmap-implement"
 ALTERNATIVES_WORKFLOW_TEMPLATE = "roadmap-alternatives"
 # The WorkflowTemplate of the intake and scoped intake unit (#4567).
 INTAKE_WORKFLOW_TEMPLATE = "roadmap-intake"
+# The WorkflowTemplate of the task unit of one item (#10748).
+TASK_WORKFLOW_TEMPLATE = "roadmap-task"
 # The labels of ADR 0022, section 3, on the Job of a row of the Service and on its pod.
 COMPONENT_LABEL = "app.kubernetes.io/component"
 PART_OF_LABEL = "app.kubernetes.io/part-of"
@@ -102,6 +104,7 @@ RUNNER_COMPONENT = f"roadmap-{ServiceRow.IMPLEMENT}"
 STAGE_COMPONENT = f"roadmap-{ServiceRow.STAGE}"
 ALTERNATIVES_COMPONENT = f"roadmap-{ServiceRow.ALTERNATIVES}"
 INTAKE_COMPONENT = f"roadmap-{ServiceRow.INTAKE}"
+TASK_COMPONENT = f"roadmap-{ServiceRow.TASK}"
 FIX_CHECKS_COMPONENT = f"roadmap-{ServiceRow.FIX_CHECKS}"
 FIX_CONFLICT_COMPONENT = f"roadmap-{ServiceRow.FIX_CONFLICT}"
 REVIEW_COMPONENT = f"roadmap-{ServiceRow.REVIEW}"
@@ -353,6 +356,57 @@ def intake_workflow(repo: RepoRef, name: str, *, item: int | None = None) -> dic
         },
         "spec": {
             "workflowTemplateRef": {"name": INTAKE_WORKFLOW_TEMPLATE},
+            "arguments": {
+                "parameters": [{"name": key, "value": value} for key, value in arguments.items()]
+            },
+        },
+    }
+
+
+def task_job_name(repo: RepoRef, item: int) -> str:
+    """The deterministic Workflow name of the task unit of `item` (ADR 0022, #10748)."""
+    return repo.unit_name(ServiceRow.TASK, f"item-{item}", item)
+
+
+def task_job_labels(repo: RepoRef, item: int) -> dict[str, str]:
+    """The ADR 0022 labels of the task Workflow of `item` (#10748)."""
+    return {
+        COMPONENT_LABEL: TASK_COMPONENT,
+        PART_OF_LABEL: PART_OF_LABEL_VALUE,
+        MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE,
+        OWNER_LABEL: repo.owner_label,
+        REPO_LABEL: repo.repo_label,
+        ITEM_LABEL: str(item),
+    }
+
+
+def task_jobs_selector() -> dict[str, str]:
+    """The label that selects every `roadmap-task` Workflow across repositories (#10748)."""
+    return {COMPONENT_LABEL: TASK_COMPONENT}
+
+
+def task_workflow(repo: RepoRef, item: int, name: str) -> dict[str, Any]:
+    """The Workflow `name` of the task unit of `item`, with only `workflowTemplateRef` and
+    `arguments`, as admission policy `roadmap-service-workflows` requires (#10748)."""
+    owner, repo_name = repo.path_parts
+    arguments = {
+        "repo": f"{owner}.{repo_name}",
+        "repo_path": repo.key,
+        "owner": repo.owner_label,
+        "name": repo.repo_label,
+        "item": str(item),
+    }
+    return {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Workflow",
+        "metadata": {
+            "name": name,
+            "namespace": JOB_NAMESPACE,
+            "labels": {JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE, **task_job_labels(repo, item)},
+            "annotations": {REPOSITORY_ANNOTATION: repo.key},
+        },
+        "spec": {
+            "workflowTemplateRef": {"name": TASK_WORKFLOW_TEMPLATE},
             "arguments": {
                 "parameters": [{"name": key, "value": value} for key, value in arguments.items()]
             },

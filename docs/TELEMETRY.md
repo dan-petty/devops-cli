@@ -122,7 +122,7 @@ metric series limits:
 - At the 1,000 to 1,200 short pods a day of ADR 0049, the short pods add at most 300,000 new series a day.
 - One CLI process adds at most 10 OTLP series at the median.
 - One `roadmap-service` pod exports at most 8,000 series on `/metrics`. Alert `DevopsCliMetricSeriesOverBudget` fires when `max(scrape_samples_scraped{job="roadmap-service"}) > 8000` holds for 30 minutes.
-- One primed counter of the Service holds at most 2,000 label sets for 9 repositories.
+- One primed counter of the Service holds at most 2,500 label sets for 9 repositories.
 
 The repository has one value in the three signals (#4576). The `repo` label of a Service
 metric is the casefolded `owner/name` of a repository of `service.repos`, and `other` for a
