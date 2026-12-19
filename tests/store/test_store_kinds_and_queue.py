@@ -62,6 +62,7 @@ def test_content_kind_lookup_resolves_buckets_prefixes_visibility_and_immutabili
         "report-assets",
         "report-assets-private",
         "gateway-failures",
+        "artifacts",
     }
     assert (
         resolve_content_kind("report-assets").bucket,
@@ -207,6 +208,7 @@ def test_bucket_index_helpers_and_rebuild_writes_root_index_with_populated_kinds
         "review-window",
     ]
     assert [spec.name for spec in kinds_for_bucket("reports-private")] == [
+        "artifacts",
         "report-assets-private",
         "gateway-failures",
         "project-review-private",

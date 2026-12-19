@@ -174,6 +174,16 @@ Grafana Pyroscope continuous profiling endpoint and service addressing settings.
 | :--- | :--- | :--- | :--- | :--- |
 | `url` | `Union` | - | - | - |
 
+## Artifacts configuration (`artifacts`)
+
+artifacts configuration settings.
+
+| Option | Type | Default | Environment Variable | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `enabled` | `bool` | `False` | `DEVOPS_CLI_ARTIFACTS_ENABLED` | Let Service jobs publish artifacts to the private object store bucket of the `artifacts` content kind |
+| `jobs` | `list` | `[]` | `DEVOPS_CLI_ARTIFACTS_JOBS` | Names of the Service jobs that may publish an artifact; an empty list allows no job |
+| `max_bytes` | `int` | `5242880` | `DEVOPS_CLI_ARTIFACTS_MAX_BYTES` | Largest artifact in bytes that a job may publish; a larger artifact is refused (Bounds: > 0) |
+
 ## Telemetry & metrics (`telemetry`)
 
 OpenTelemetry export and Logfire settings.

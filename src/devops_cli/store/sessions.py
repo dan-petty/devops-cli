@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential
@@ -57,6 +58,20 @@ def _require_cache_bucket(target: ContentKindSpec, *, key: str) -> None:
         )
 
 
+def with_store_retry[T](call: Callable[[], T]) -> T:
+    """Run `call`, retrying a `StoreError` up to `CONST_STORE_SESSION_UPLOAD_ATTEMPTS` times."""
+    for attempt in Retrying(
+        stop=stop_after_attempt(CONST_STORE_SESSION_UPLOAD_ATTEMPTS),
+        retry=retry_if_exception_type(StoreError),
+        wait=wait_exponential(multiplier=0.05, min=0.05, max=0.2),
+        sleep=clock.sleep,
+        reraise=True,
+    ):
+        with attempt:
+            return call()
+    raise AssertionError("unreachable: tenacity reraises the last StoreError")  # pragma: no cover
+
+
 def _upload_session_file_with_retry(
     client: StoreClient,
     *,
@@ -66,23 +81,17 @@ def _upload_session_file_with_retry(
     content_type: str,
     sha256: str,
 ) -> None:
-    for attempt in Retrying(
-        stop=stop_after_attempt(CONST_STORE_SESSION_UPLOAD_ATTEMPTS),
-        retry=retry_if_exception_type(StoreError),
-        wait=wait_exponential(multiplier=0.05, min=0.05, max=0.2),
-        sleep=clock.sleep,
-        reraise=True,
-    ):
-        with attempt:
-            client.upload_file(
-                bucket,
-                key,
-                file_path,
-                content_type=content_type,
-                sha256=sha256,
-                multipart_threshold=CONST_STORE_MULTIPART_BYTES,
-                multipart_chunksize=CONST_STORE_MULTIPART_BYTES,
-            )
+    with_store_retry(
+        lambda: client.upload_file(
+            bucket,
+            key,
+            file_path,
+            content_type=content_type,
+            sha256=sha256,
+            multipart_threshold=CONST_STORE_MULTIPART_BYTES,
+            multipart_chunksize=CONST_STORE_MULTIPART_BYTES,
+        )
+    )
 
 
 def publish_review_session(
