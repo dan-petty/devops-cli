@@ -1225,6 +1225,7 @@ DEFAULT_ROADMAP_TASK_TOKEN_BUDGET: int = 4_000_000
 DEFAULT_ROADMAP_TASK_TIME_LIMIT_MINUTES: int = 60
 # The most characters of one answer of a GitHub read tool of the task agent (#10768).
 DEFAULT_ROADMAP_TASK_READ_MAX_CHARS: int = 8000
+DEFAULT_ROADMAP_TASK_MAX_ACTIONS: int = 5
 DEFAULT_ROADMAP_REVIEW_ROUNDS: int = 3
 DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET: int = 16_000_000
 # The hours that the step review waits on a head whose only failed checks are of CI
