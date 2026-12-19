@@ -61,6 +61,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final
 
 from devops_cli.core.sigint_hold import SigintHold
+from devops_cli.telemetry.severity import SEVERITY_LABEL, Severity
 
 if TYPE_CHECKING:
     from types import FrameType
@@ -100,9 +101,9 @@ _PENDING_SIGTERM: tuple[SigtermExport, int, FrameType | None] | None = None
 _STOP_RUNNING = False
 
 
-def command_labels(name: str, status: str) -> dict[str, str]:
-    """The labels of one `devops_cli_command_total` point of the command `name`: its status, the
-    caller of the process and the release of the running build (#9220).
+def command_labels(name: str, status: str, severity: str) -> dict[str, str]:
+    """The labels of one `devops_cli_command_total` point of the command `name`: its status, its
+    severity, the caller of the process and the release of the running build (#9220, #10631).
 
     The imports stay in the function: the CLI starts with neither module, and this module loads
     before them. The `version` label keeps the series of two releases apart, because a Job gives
@@ -114,6 +115,7 @@ def command_labels(name: str, status: str) -> dict[str, str]:
     return {
         "command": name,
         "status": status,
+        SEVERITY_LABEL: severity,
         "caller": caller_label(),
         "version": __version__,
     }
@@ -228,7 +230,11 @@ def _record_terminated_exit(record: CommandInFlight) -> None:
     instruments = sys.modules.get(_INSTRUMENTS_MODULE)
     if record.counted or instruments is None:
         return
-    instruments.emit(instruments.COMMAND_TOTAL, 1.0, command_labels(record.name, "terminated"))
+    instruments.emit(
+        instruments.COMMAND_TOTAL,
+        1.0,
+        command_labels(record.name, "terminated", Severity.HANDLED_ERROR),
+    )
     instruments.emit(
         instruments.COMMAND_DURATION,
         time.perf_counter() - record.start_time,

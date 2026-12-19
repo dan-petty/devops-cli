@@ -68,6 +68,7 @@ def _command_labels(command: str, status: str) -> dict[str, str]:
     return {
         "command": command,
         "status": status,
+        "severity": {"ok": "ok", "terminated": "handled_error", "error": "unhandled_error"}[status],
         "caller": caller_label(),
         "version": __version__,
     }

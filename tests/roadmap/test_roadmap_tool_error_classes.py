@@ -119,7 +119,7 @@ def test_counter_label_set_and_closed_error_classes(otlp: FakeCollector) -> None
     points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
     assert len(points) == 2
     for attrs, _ in points:
-        assert set(attrs) == {"row", "tool", "toolset", "outcome", "error_class"}
+        assert set(attrs) == {"row", "tool", "toolset", "outcome", "error_class", "severity"}
         assert attrs["error_class"] in expected_classes
 
 
@@ -145,6 +145,7 @@ def test_refused_shell_call_emits_refused_outcome_and_class(otlp: FakeCollector)
             "toolset": "coder",
             "outcome": "refused",
             "error_class": "refused",
+            "severity": "handled_error",
         }
         and val == 1.0
         for attrs, val in points
@@ -173,6 +174,7 @@ def test_nonzero_exit_emits_exit_nonzero(otlp: FakeCollector) -> None:
             "toolset": "coder",
             "outcome": "error",
             "error_class": "exit_nonzero",
+            "severity": "handled_error",
         }
         and val == 1.0
         for attrs, val in points
@@ -430,6 +432,7 @@ def test_invalid_arguments_counted_in_tool_wrapper(tmp_path: Path, otlp: FakeCol
             "toolset": "base",
             "outcome": "error",
             "error_class": "invalid_args",
+            "severity": "handled_error",
         }
         and val >= 1.0
         for attrs, val in points
@@ -464,6 +467,7 @@ def test_usage_error_in_tool_call_emits_cli_usage_class(
             "toolset": "coder",
             "outcome": "error",
             "error_class": "cli_usage",
+            "severity": "handled_error",
         }
         and val == 1.0
         for attrs, val in points
@@ -805,6 +809,7 @@ def test_shell_call_records_command_class_on_the_tool_counter(otlp: FakeCollecto
                 "toolset": "coder",
                 "outcome": "error",
                 "error_class": "exit_nonzero",
+                "severity": "handled_error",
                 "command_class": "pytest",
             },
             1.0,
@@ -838,6 +843,7 @@ def test_refused_shell_call_records_command_class_on_the_tool_counter(
                 "toolset": "coder",
                 "outcome": "refused",
                 "error_class": "refused",
+                "severity": "handled_error",
                 "command_class": "pytest",
             },
             1.0,
@@ -882,3 +888,33 @@ def test_a_shell_exit_of_1_of_a_search_or_compare_command_is_empty(
     assert [(a["outcome"], a["error_class"]) for a in counts] == [(outcome, error_class)]
     shell = [a for a, val in otlp.points(ROADMAP_SHELL_CALLS_TOTAL.name) if val == 1]
     assert [a["error_class"] for a in shell] == [error_class]
+
+
+@pytest.mark.parametrize(
+    ("outcome", "error_class", "severity"),
+    [
+        (ToolOutcome.OK, ToolErrorClass.NONE, "ok"),
+        (ToolOutcome.EMPTY, ToolErrorClass.NONE, "ok"),
+        (ToolOutcome.REFUSED, ToolErrorClass.REFUSED, "handled_error"),
+        (ToolOutcome.ERROR, ToolErrorClass.EXIT_NONZERO, "handled_error"),
+        (ToolOutcome.ERROR, ToolErrorClass.TIMEOUT, "handled_error"),
+        (ToolOutcome.ERROR, ToolErrorClass.INVALID_ARGS, "handled_error"),
+        (ToolOutcome.ERROR, ToolErrorClass.CLI_USAGE, "handled_error"),
+        (ToolOutcome.ERROR, ToolErrorClass.INDEX_UNAVAILABLE, "handled_error"),
+        (ToolOutcome.ERROR, ToolErrorClass.FETCH_FAILED, "handled_error"),
+        (ToolOutcome.ERROR, ToolErrorClass.FETCH_LIMIT, "handled_error"),
+        (ToolOutcome.ERROR, ToolErrorClass.MODEL_ERROR, "unhandled_error"),
+        (ToolOutcome.ERROR, ToolErrorClass.OUTPUT_CAP, "unhandled_error"),
+    ],
+)
+def test_a_tool_call_carries_its_severity(
+    outcome: ToolOutcome, error_class: ToolErrorClass, severity: str, otlp: FakeCollector
+) -> None:
+    """A refusal and each designed failure is `handled_error`; an exception in the tool is
+    `unhandled_error`; a tool call has no warning level (#10631)."""
+    emit_tool_call(
+        "read_file", row="stage", toolset="base", outcome=outcome, error_class=error_class
+    )
+
+    ((attrs, _),) = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
+    assert attrs["severity"] == severity

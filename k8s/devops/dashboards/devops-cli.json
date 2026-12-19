@@ -480,12 +480,95 @@
       }
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "The runs that ended in each hour, by severity: ok, warning (the run logged a record at WARNING), handled_error (a usage error, an exit that the command printed, a refusal, a stop, a DevOpsCLIError) and unhandled_error (an exception that no code expected). Each bar is the hour before its time (Min interval 1h). Metrics: devops_cli_command_total, devops_cli_roadmap_tool_calls_total (no warning level) and devops_cli_service_jobs_total, each by its label severity (#10631). Approximate: increase() needs two samples of a series inside its window, so a count can come out low.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "axisLabel": "Runs (runs/h)",
+            "drawStyle": "bars",
+            "fillOpacity": 0,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "showPoints": "never",
+            "barAlignment": -1,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "unit": "short",
+          "min": 0,
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
+      },
+      "id": 69,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (severity) (increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__interval]))",
+          "refId": "A",
+          "legendFormat": "commands {{severity}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (severity) (increase(devops_cli_roadmap_tool_calls_total{job=~\"roadmap-.*\"}[$__interval]))",
+          "refId": "B",
+          "legendFormat": "tool calls {{severity}}"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (severity) (increase(devops_cli_service_jobs_total{job=\"roadmap-service\"}[$__interval]))",
+          "refId": "C",
+          "legendFormat": "service jobs {{severity}}"
+        }
+      ],
+      "title": "Severity: runs per hour by severity",
+      "type": "timeseries",
+      "interval": "1h",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 17
+      }
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 17
+        "y": 25
       },
       "id": 1,
       "title": "Breakdown by command",
@@ -557,7 +640,7 @@
         "h": 10,
         "w": 8,
         "x": 0,
-        "y": 18
+        "y": 26
       }
     },
     {
@@ -775,7 +858,7 @@
         "h": 10,
         "w": 16,
         "x": 8,
-        "y": 18
+        "y": 26
       }
     },
     {
@@ -788,7 +871,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 28
+        "y": 36
       },
       "id": 20,
       "options": {
@@ -826,7 +909,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 38
+        "y": 46
       },
       "id": 17,
       "title": "Sub-commands",
@@ -1047,7 +1130,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 39
+        "y": 47
       }
     },
     {
@@ -1056,7 +1139,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 49
+        "y": 57
       },
       "id": 21,
       "title": "GitHub API",
@@ -1270,7 +1353,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 50
+        "y": 58
       }
     },
     {
@@ -1435,7 +1518,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 50
+        "y": 58
       }
     },
     {
@@ -1489,7 +1572,7 @@
         "h": 8,
         "w": 3,
         "x": 0,
-        "y": 58
+        "y": 66
       }
     },
     {
@@ -1543,7 +1626,7 @@
         "h": 8,
         "w": 3,
         "x": 3,
-        "y": 58
+        "y": 66
       }
     },
     {
@@ -1652,7 +1735,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 58
+        "y": 66
       }
     },
     {
@@ -1863,7 +1946,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 58
+        "y": 66
       }
     },
     {
@@ -1982,7 +2065,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 66
+        "y": 74
       },
       "id": 26,
       "options": {
@@ -2229,7 +2312,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 74
+        "y": 82
       }
     }
   ],

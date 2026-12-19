@@ -198,10 +198,24 @@ def test_jobs_total_carries_row_label() -> None:
 
     label_sets = [dict(key) for key in _series(CONST_SERVICE_METRIC_JOBS)]
 
-    assert all(set(labels) == {"repo", "lane", "row", "result"} for labels in label_sets)
-    assert {"repo": "example/app", "lane": "metrics", "row": "metrics", "result": "success"} in (
-        label_sets
+    assert all(
+        set(labels) == {"repo", "lane", "row", "result", "severity"} for labels in label_sets
     )
+    seeded = {(labels["result"], labels["severity"]) for labels in label_sets}
+    assert seeded == {
+        ("success", "ok"),
+        ("success", "warning"),
+        ("error", "handled_error"),
+        ("error", "unhandled_error"),
+        ("stopped", "handled_error"),
+    }
+    assert {
+        "repo": "example/app",
+        "lane": "metrics",
+        "row": "metrics",
+        "result": "success",
+        "severity": "ok",
+    } in label_sets
 
 
 def test_jobs_total_exists_at_zero_under_the_lane_that_the_setting_gives_a_row() -> None:
@@ -230,9 +244,21 @@ def test_jobs_total_exists_at_zero_for_each_result_of_a_row() -> None:
     series = _series(CONST_SERVICE_METRIC_JOBS)
     expected = {
         frozenset(
-            {("repo", "example/app"), ("lane", "metrics"), ("row", "metrics"), ("result", result)}
+            {
+                ("repo", "example/app"),
+                ("lane", "metrics"),
+                ("row", "metrics"),
+                ("result", result),
+                ("severity", severity),
+            }
         )
-        for result in ("success", "error", "stopped")
+        for result, severity in (
+            ("success", "ok"),
+            ("success", "warning"),
+            ("error", "handled_error"),
+            ("error", "unhandled_error"),
+            ("stopped", "handled_error"),
+        )
     }
 
     assert {key: series.get(key) for key in expected} == dict.fromkeys(expected, 0.0)

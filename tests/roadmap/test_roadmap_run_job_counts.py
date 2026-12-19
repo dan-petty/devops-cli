@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from types import MappingProxyType
 
@@ -13,6 +14,7 @@ from devops_cli.config.constants import CONST_SERVICE_METRIC_JOBS
 from devops_cli.exceptions import (
     RoadmapRunError,
     ServiceStoppingError,
+    SharedStateUnavailableError,
     ended_by_stop,
 )
 from devops_cli.roadmap import run
@@ -25,6 +27,7 @@ from devops_cli.roadmap.run import (
 )
 from devops_cli.roadmap.service_stop import begin_service_stop, reset_service_stop
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.severity import Severity
 from tests.support.roadmap_run import (
     NOW,
     POLL,
@@ -42,11 +45,15 @@ LANE = "metrics"
 """The lane of the row `metrics`, whose job the tests run with a table of two rows (#5553)."""
 
 
-def _job_count(lane: str, row: str, result: str) -> float:
-    """The value of the job counter of the row `row` of `lane` under `result`."""
-    return GLOBAL_METRICS.get_counter(
-        CONST_SERVICE_METRIC_JOBS,
-        labels={"repo": REPO, "lane": lane, "row": row, "result": result},
+def _job_count(lane: str, row: str, result: str, severity: str | None = None) -> float:
+    """The value of the job counter of the row `row` of `lane` under `result`, for the one
+    `severity` or, with none, for the four (#10631)."""
+    return sum(
+        GLOBAL_METRICS.get_counter(
+            CONST_SERVICE_METRIC_JOBS,
+            labels={"repo": REPO, "lane": lane, "row": row, "result": result, "severity": level},
+        )
+        for level in ([severity] if severity else [s.value for s in Severity])
     )
 
 
@@ -166,3 +173,80 @@ def test_a_scoped_update_that_raises_counts_under_the_result_of_its_error(
         )
 
     assert (ended.value, _job_count("watch", "watch", result)) == (raised, 1)
+
+
+@pytest.mark.usefixtures("roadmap_bot")
+@pytest.mark.parametrize(
+    ("raised", "result", "severity"),
+    [
+        (None, "success", "ok"),
+        ("warns", "success", "warning"),
+        (ServiceStoppingError("the Service is stopping"), "stopped", "handled_error"),
+        (SharedStateUnavailableError("the store is down"), "error", "handled_error"),
+        (RuntimeError("the row broke"), "error", "unhandled_error"),
+    ],
+)
+def test_a_row_counts_its_severity_beside_its_result(
+    raised: Exception | str | None,
+    result: str,
+    severity: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A row that ends clean is `ok`, one that logged a WARNING is `warning`, a designed failure and
+    a stop are `handled_error`, and any other exception is `unhandled_error` (#10631)."""
+    GLOBAL_METRICS.reset()
+    github = service_github(labeled_changes(2, "alice"))
+    serve_over(tmp_path, monkeypatch, github, stamped=False)
+
+    def row(**_: object) -> JobOutcome:
+        if raised == "warns":
+            logging.getLogger("tests.row").warning("The cache is cold.")
+        elif isinstance(raised, Exception):
+            raise raised
+        return JobOutcome()
+
+    table = build_stub_table({"metrics": lambda **_: JobOutcome(), "implement": row})
+    try:
+        service_jobs(tmp_path)[LANE](POLL, table=table)
+    except RoadmapRunError:
+        pass
+
+    assert _job_count(LANE, "implement", result, severity) == 1
+    assert _job_count(LANE, "implement", result) == 1
+
+
+@pytest.mark.parametrize(
+    ("raised", "severity"),
+    [
+        (ServiceStoppingError("the Service is stopping"), "handled_error"),
+        (RuntimeError("the store failed"), "unhandled_error"),
+    ],
+)
+def test_a_scoped_update_counts_its_severity(
+    raised: Exception, severity: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A scoped update that raises counts the severity of its error as a row does (#10631)."""
+    GLOBAL_METRICS.reset()
+
+    def failing_runner(*_args: object, **_kwargs: object) -> JobOutcome:
+        raise raised
+
+    monkeypatch.setattr(
+        run,
+        "SCOPED_UPDATES",
+        MappingProxyType(
+            {("pull_request", "synchronize"): ScopedUpdate(job="watch", runner=failing_runner)}
+        ),
+    )
+    store, _, _ = make_candidates(1)
+    with pytest.raises(type(raised)) as ended:
+        run_scoped_update(
+            webhook_delivery("synchronize", 1, event="pull_request"),
+            store,
+            data_dir=tmp_path,
+            now=NOW,
+        )
+
+    result = "stopped" if isinstance(raised, ServiceStoppingError) else "error"
+    assert (ended.value, _job_count("watch", "watch", result, severity)) == (raised, 1)

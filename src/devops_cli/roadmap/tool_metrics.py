@@ -67,6 +67,7 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_TOOL_LIMIT_HITS_TOTAL,
     emit,
 )
+from devops_cli.telemetry.severity import SEVERITY_LABEL, Severity, run_severity
 from devops_cli.telemetry.usage_errors import usage_error_sequence
 
 # The last lines of a result of the shell tool of the harness: a command that exited with a
@@ -429,6 +430,21 @@ def error_class_from_exception(exc: BaseException) -> ToolErrorClass:
     return ToolErrorClass.EXIT_NONZERO
 
 
+# The error classes that an exception in the tool itself causes: the call raised, or a cap cut its
+# answer. Every other error class is a refusal or a designed failure, so it is handled (#10631).
+_UNHANDLED_ERROR_CLASSES: Final[frozenset[ToolErrorClass]] = frozenset(
+    {ToolErrorClass.MODEL_ERROR, ToolErrorClass.OUTPUT_CAP}
+)
+
+
+def tool_severity(outcome: ToolOutcome, error_class: ToolErrorClass) -> Severity:
+    """The severity of a tool call: `ok` for `ok` and `empty`, `unhandled_error` for an exception
+    in the tool, else `handled_error`. A tool call has no warning level (#10631)."""
+    if outcome in (ToolOutcome.OK, ToolOutcome.EMPTY):
+        return Severity.OK
+    return run_severity(handled=error_class not in _UNHANDLED_ERROR_CLASSES)
+
+
 def emit_tool_call(
     tool: str,
     *,
@@ -446,6 +462,7 @@ def emit_tool_call(
         "toolset": toolset,
         "outcome": outcome.value,
         "error_class": error_class.value,
+        SEVERITY_LABEL: tool_severity(outcome, error_class).value,
     }
     if command_class is not None:
         labels["command_class"] = command_class
@@ -463,6 +480,7 @@ def start_run(tools: Iterable[str], *, row: str, toolset: str) -> None:
             "toolset": toolset,
             "outcome": ToolOutcome.OK.value,
             "error_class": ToolErrorClass.NONE.value,
+            SEVERITY_LABEL: Severity.OK.value,
         }
         emit(ROADMAP_TOOL_CALLS_TOTAL, 0, labels)
 

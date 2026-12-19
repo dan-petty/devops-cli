@@ -80,9 +80,12 @@ COMMAND_TOTAL = Instrument(
     "devops_cli_command_total",
     InstrumentKind.COUNTER,
     "1",
-    "Commands run, by command, status, caller and version. The status is ok, verdict for a "
-    "command that reports a check result, usage for a usage error of Typer, error, or terminated "
-    "for a command that SIGTERM ends with the default action (#9219, #9220). The caller is "
+    "Commands run, by command, status, severity, caller and version. The status is ok, verdict for "
+    "a command that reports a check result, usage for a usage error of Typer, error, or terminated "
+    "for a command that SIGTERM ends with the default action (#9219, #9220). The severity is ok, "
+    "warning for a run that logged a record at WARNING, handled_error for a usage error, an exit "
+    "that the command printed itself, a DevOpsCLIError or a terminated command, or "
+    "unhandled_error for an exception that no code expected (#10631). The caller is "
     "person, agent, service, ci or mcp, and the version is the release of the running build",
 )
 COMMAND_DURATION = Instrument(
@@ -572,7 +575,10 @@ ROADMAP_TOOL_CALLS_TOTAL = Instrument(
     "devops_cli_roadmap_tool_calls_total",
     InstrumentKind.COUNTER,
     "1",
-    "Tool calls of roadmap agentic workflows, by tool, row, toolset, outcome and error_class. "
+    "Tool calls of roadmap agentic workflows, by tool, row, toolset, outcome, error_class and "
+    "severity. The severity is ok for the outcomes ok and empty, handled_error for a refusal or a "
+    "designed failure, and unhandled_error for the error_class model_error or output_cap, where "
+    "the tool raised (#10631); a tool call has no warning level. "
     "The outcome ok is a call that gave its result. The outcome empty is a call that ran and "
     "found nothing, such as a search with no match, a missing path at the commit, or a shell "
     "grep, rg, test or diff that exits 1. The outcome error is a call that could not "

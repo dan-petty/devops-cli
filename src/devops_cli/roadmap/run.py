@@ -179,7 +179,7 @@ from devops_cli.roadmap.stores.listing_snapshot import (
 from devops_cli.roadmap.stores.store import Change, ChangeKind, RoadmapStore
 from devops_cli.roadmap.trust import is_person_comment
 from devops_cli.roadmap.watch_row import watch_round
-from devops_cli.roadmap.work_span import failed_result, work_span
+from devops_cli.roadmap.work_span import failed_result, failed_severity, work_span
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.server.service import (
     LaneJob,
@@ -195,7 +195,9 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_ROW_SECONDS,
     emit,
 )
+from devops_cli.telemetry.logging_bridge import counted_warnings
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.severity import SEVERITY_LABEL, Severity, run_severity
 from devops_cli.telemetry.tracer import trace_span
 
 if TYPE_CHECKING:
@@ -1666,7 +1668,7 @@ def run_scoped_update(
         clone_path = (
             _scoped_clone(delivery.repo, resolved, counted_lane) if update.needs_clone else None
         )
-        with request_scope(row=update.job):
+        with request_scope(row=update.job), counted_warnings() as warned_of:
             outcome = update.runner(
                 store,
                 delivery,
@@ -1675,10 +1677,19 @@ def run_scoped_update(
                 model=model,
                 clone_path=clone_path,
             )
+            warnings = warned_of()
     except Exception as exc:
-        _count_job(delivery.repo, counted_lane, update.job, failed_result(exc))
+        _count_job(
+            delivery.repo, counted_lane, update.job, failed_result(exc), failed_severity(exc)
+        )
         raise
-    _count_job(delivery.repo, counted_lane, update.job, CONST_SERVICE_JOB_RESULT_SUCCESS)
+    _count_job(
+        delivery.repo,
+        counted_lane,
+        update.job,
+        CONST_SERVICE_JOB_RESULT_SUCCESS,
+        run_severity(warnings=warnings),
+    )
     return outcome
 
 
@@ -2359,13 +2370,19 @@ def _row_span(repo: str, row_name: str) -> Iterator[None]:
         span.set_attribute("service.result", CONST_SERVICE_JOB_RESULT_SUCCESS)
 
 
-def _count_job(repo: str, lane: str | None, row: str, result: str) -> None:
-    """Count one job that ended under its repository, lane, row and result (#3495). A run with
-    no lane, such as one of the command line, counts no job."""
+def _count_job(repo: str, lane: str | None, row: str, result: str, severity: Severity) -> None:
+    """Count one job that ended under its repository, lane, row, result and severity (#3495,
+    #10631). A run with no lane, such as one of the command line, counts no job."""
     if lane is not None:
         GLOBAL_METRICS.increment_counter(
             CONST_SERVICE_METRIC_JOBS,
-            labels={"repo": repo, "lane": lane, "row": row, "result": result},
+            labels={
+                "repo": repo,
+                "lane": lane,
+                "row": row,
+                "result": result,
+                SEVERITY_LABEL: severity.value,
+            },
         )
 
 
@@ -2442,12 +2459,18 @@ def _execute_due_rows(
         if row.needs_clone and clone_error is not None:
             failed_jobs.append(row.name)
             clone_jobs.append(row.name)
-            _count_job(repo, lane, row.name, failed_result(clone_error))
+            _count_job(
+                repo, lane, row.name, failed_result(clone_error), failed_severity(clone_error)
+            )
             continue
 
         started: float | None = None
         try:
-            with _row_span(repo, row.name), step_scope(row=row.name):
+            with (
+                _row_span(repo, row.name),
+                step_scope(row=row.name),
+                counted_warnings() as warned_of,
+            ):
                 if row.needs_clone and clone_path is None:
                     clone_path = ensure_checkout(repo, base_data, remote_url, clone_dirname)
 
@@ -2463,16 +2486,23 @@ def _execute_due_rows(
                         now=current_time,
                         subjects=tuple(subjects),
                     )
+                warnings = warned_of()
             outcomes[row.name] = outcome or JobOutcome()
             cadences.keep(repo, row.name, outcomes[row.name].queue)
             succeeded_jobs.append(row.name)
             _record_success(repo, schedule_path, row.name, current_time)
             failures.succeeded(repo, row.name)
-            _count_job(repo, lane, row.name, CONST_SERVICE_JOB_RESULT_SUCCESS)
+            _count_job(
+                repo,
+                lane,
+                row.name,
+                CONST_SERVICE_JOB_RESULT_SUCCESS,
+                run_severity(warnings=warnings),
+            )
             _observe_row(repo, lane, row.name, started, CONST_SERVICE_JOB_RESULT_SUCCESS)
         except Exception as exc:  # noqa: BLE001
             failed_jobs.append(row.name)
-            _count_job(repo, lane, row.name, failed_result(exc))
+            _count_job(repo, lane, row.name, failed_result(exc), failed_severity(exc))
             _observe_row(repo, lane, row.name, started, failed_result(exc))
             outcomes[row.name] = _outcome_of_failure(exc)
             _count_failure(failures, repo, row.name, inputs[row.name], exc, current_time)

@@ -216,7 +216,7 @@ def _log_failed_command(
     )
 
 
-def _count_command(command_name: str, status: str) -> None:
+def _count_command(command_name: str, status: str, severity: str) -> None:
     """Count one finished command, after the zero sample of its label set in a cluster pod.
 
     The SDK gives the label set the time of the count as its start time, and the flush of
@@ -227,17 +227,22 @@ def _count_command(command_name: str, status: str) -> None:
     from devops_cli.telemetry.instruments import COMMAND_TOTAL, emit, prime_counter
     from devops_cli.telemetry.sigterm_export import command_labels
 
-    labels = command_labels(command_name, status)
+    labels = command_labels(command_name, status, severity)
     if runs_in_cluster():
         prime_counter(COMMAND_TOTAL, [labels])
     emit(COMMAND_TOTAL, 1.0, labels)
 
 
-def _record_command_exit(command_name: str, status: str, duration: float) -> None:
+def _record_command_exit(
+    command_name: str, status: str, duration: float, severity: str | None = None
+) -> None:
     """Count and time one finished command, unless the SIGTERM handler recorded that exit (#9219).
     A signal that came while this function counts waits for the two points and runs after them
-    (#9487)."""
+    (#9487). `severity` is the severity of a failure; a command that did not fail gets `ok`, or
+    `warning` when the run logged a record at WARNING (#10631)."""
     from devops_cli.telemetry.instruments import COMMAND_DURATION, emit
+    from devops_cli.telemetry.logging_bridge import warning_count
+    from devops_cli.telemetry.severity import run_severity
     from devops_cli.telemetry.sigterm_export import (
         claim_command_exit,
         run_deferred_sigterm,
@@ -246,10 +251,35 @@ def _record_command_exit(command_name: str, status: str, duration: float) -> Non
     try:
         if not claim_command_exit():
             return
-        _count_command(command_name, status)
+        _count_command(
+            command_name, status, severity or run_severity(warnings=warning_count()).value
+        )
         emit(COMMAND_DURATION, duration, {"command": command_name})
     finally:
         run_deferred_sigterm()
+
+
+def _exit_severity(status: str) -> str | None:
+    """The severity of a command that reported its own end, or None when it did not fail.
+
+    A command that ends with `ok` or `verdict` did not fail: `_record_command_exit` gives it `ok`,
+    or `warning` when the run logged a record at WARNING. Any other status is a failure that the
+    command reported itself, a usage error or an exit it printed, which is a handled error
+    (#10631).
+    """
+    from devops_cli.telemetry.severity import Severity
+
+    return None if status in ("ok", "verdict") else Severity.HANDLED_ERROR.value
+
+
+def _failure_severity(exc: Exception) -> str:
+    """The severity of an exception that escaped a command: a `DevOpsCLIError` is a designed
+    failure and a declined prompt is the person's choice, so both are handled; any other exception
+    is unhandled (#10631)."""
+    from devops_cli.exceptions.base import DevOpsCLIError
+    from devops_cli.telemetry.severity import run_severity
+
+    return run_severity(handled=isinstance(exc, DevOpsCLIError | typer.Abort)).value
 
 
 def _exit_status(exit_code: int) -> str:
@@ -291,6 +321,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
 
     from devops_cli.core.untrusted_trees import reading_untrusted_trees
     from devops_cli.telemetry import trace_span
+    from devops_cli.telemetry.logging_bridge import end_warning_count, start_warning_count
     from devops_cli.telemetry.sigterm_export import (
         clear_command_in_flight,
         record_command_in_flight,
@@ -332,6 +363,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
         # Click gives only the exit code of a command, so the command records its own status here
         # and this one reads it for the span and the command total (#9220).
         status_token = COMMAND_STATUS.set(None)
+        warnings_token = start_warning_count()
         try:
             record_command_in_flight(command_name, start_time, span_h)
             result = command.main(
@@ -349,7 +381,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
                 "command_completed",
                 {"command": command_name, "exit_code": exit_code, "duration_seconds": dur},
             )
-            _record_command_exit(command_name, status, dur)
+            _record_command_exit(command_name, status, dur, _exit_severity(status))
         except typer.TyperException as exc:
             # Typer has its own copy of Click, and its usage errors (`UsageError`, `BadParameter`,
             # `NoSuchOption`) come from `typer.TyperException`, not from `click.ClickException`.
@@ -369,7 +401,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
                     "exit_code": exc.exit_code,
                 },
             )
-            _record_command_exit(command_name, "usage", dur)
+            _record_command_exit(command_name, "usage", dur, _exit_severity("usage"))
             raise
         except SystemExit as exc:
             dur = time.perf_counter() - start_time
@@ -382,7 +414,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
                 "command_exited",
                 {"command": command_name, "exit_code": code, "duration_seconds": dur},
             )
-            _record_command_exit(command_name, status, dur)
+            _record_command_exit(command_name, status, dur, _exit_severity(status))
             if code != 0:
                 _log_failed_command(command_name, code, error_type(exc))
             raise typer.Exit(code) from exc
@@ -404,7 +436,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
                     "exit_code": failure.exit_code,
                 },
             )
-            _record_command_exit(command_name, "error", dur)
+            _record_command_exit(command_name, "error", dur, _failure_severity(exc))
             _log_failed_command(
                 command_name, failure.exit_code, error_type(exc), unhandled=failure.unhandled
             )
@@ -425,6 +457,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
             clear_command_in_flight()
             COMMAND_RUN.reset(run_token)
             COMMAND_STATUS.reset(status_token)
+            end_warning_count(warnings_token)
             from devops_cli.telemetry.tracer import get_tracer
 
             get_tracer().flush()

@@ -6,7 +6,9 @@ import logging
 import threading
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar, Token
 from typing import TYPE_CHECKING, Any, Final, override
 
 from devops_cli.config.constants import (
@@ -283,12 +285,72 @@ class _TelemetryLastResortHandler(logging.Handler):
             for each in current.handlers:
                 if (
                     each is not self
-                    and not isinstance(each, OTelLoggingHandler | logging.NullHandler)
+                    and not isinstance(
+                        each, OTelLoggingHandler | WarningCountHandler | logging.NullHandler
+                    )
                     and record.levelno >= each.level
                 ):
                     return True
             current = current.parent if current.propagate else None
         return False
+
+
+# The records at WARNING that the run of this context has logged, in one cell that the handler
+# adds to. None outside a run (#10631).
+_RUN_WARNINGS: ContextVar[list[int] | None] = ContextVar("devops_run_warnings", default=None)
+
+
+class WarningCountHandler(logging.Handler):
+    """Count the records at WARNING into the run that logs them (#10631).
+
+    A record at ERROR or above does not count: `_log_failed_command` writes the failure of a
+    command at ERROR, and the severity of that failure comes from its cause. A record logs in the
+    context of its run, so a run counts only its own warnings.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        cell = _RUN_WARNINGS.get()
+        if cell is not None and logging.WARNING <= record.levelno < logging.ERROR:
+            cell[0] += 1
+
+
+def _ensure_warning_handler() -> None:
+    """Put one `WarningCountHandler` on the root logger."""
+    root = logging.getLogger()
+    if not any(isinstance(h, WarningCountHandler) for h in root.handlers):
+        root.addHandler(WarningCountHandler())
+
+
+def start_warning_count() -> Token[list[int] | None]:
+    """Start to count the warnings of one run in this context. Give the token to
+    `end_warning_count` when the run ends."""
+    _ensure_warning_handler()
+    return _RUN_WARNINGS.set([0])
+
+
+def warning_count() -> int:
+    """The records at WARNING that the run of this context has logged."""
+    cell = _RUN_WARNINGS.get()
+    return cell[0] if cell is not None else 0
+
+
+def end_warning_count(token: Token[list[int] | None]) -> None:
+    """End the count of the run that `start_warning_count` started."""
+    _RUN_WARNINGS.reset(token)
+
+
+@contextmanager
+def counted_warnings() -> Iterator[Callable[[], int]]:
+    """Run a block that counts its own warnings. The value is a function that gives the count."""
+    token = start_warning_count()
+    try:
+        yield warning_count
+    finally:
+        end_warning_count(token)
 
 
 def attach_otel_logging_handler(

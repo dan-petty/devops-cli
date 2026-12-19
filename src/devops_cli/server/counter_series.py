@@ -32,13 +32,17 @@ from devops_cli.config.constants import (
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.stage.stage_size import SIZE_BUCKETS
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.severity import SEVERITY_LABEL, Severity
 
-_SERVICE_JOB_RESULTS = (
-    CONST_SERVICE_JOB_RESULT_SUCCESS,
-    CONST_SERVICE_JOB_RESULT_ERROR,
-    CONST_SERVICE_JOB_RESULT_STOPPED,
+_SERVICE_JOB_SERIES = (
+    (CONST_SERVICE_JOB_RESULT_SUCCESS, Severity.OK),
+    (CONST_SERVICE_JOB_RESULT_SUCCESS, Severity.WARNING),
+    (CONST_SERVICE_JOB_RESULT_ERROR, Severity.HANDLED_ERROR),
+    (CONST_SERVICE_JOB_RESULT_ERROR, Severity.UNHANDLED_ERROR),
+    (CONST_SERVICE_JOB_RESULT_STOPPED, Severity.HANDLED_ERROR),
 )
-"""The value of the label `result` of a job that ended, as the roadmap run counts it."""
+"""The values of the labels `result` and `severity` of a job that ended, as the roadmap run counts
+it: a stop is always a handled error (#10631)."""
 
 _STAGE_JOB_SERIES = (
     ("created", "none"),
@@ -145,11 +149,17 @@ def prime_service_counters(
     GLOBAL_METRICS.prime_counter(
         CONST_SERVICE_METRIC_JOBS,
         (
-            {"repo": repo, "lane": lane, "row": row.name, "result": result}
+            {
+                "repo": repo,
+                "lane": lane,
+                "row": row.name,
+                "result": result,
+                SEVERITY_LABEL: severity.value,
+            }
             for lane, rows in lane_rows
             for row in rows
             for repo in repo_names
-            for result in _SERVICE_JOB_RESULTS
+            for result, severity in _SERVICE_JOB_SERIES
         ),
     )
     GLOBAL_METRICS.prime_counter(

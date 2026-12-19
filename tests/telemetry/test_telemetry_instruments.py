@@ -1117,9 +1117,9 @@ def test_count_command_in_a_cluster_pod_writes_a_zero_sample_first(
     from devops_cli.telemetry.sigterm_export import command_labels
 
     monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "192.0.2.1")
-    _count_command("roadmap", "ok")
+    _count_command("roadmap", "ok", "ok")
 
-    expected = command_labels("roadmap", "ok")
+    expected = command_labels("roadmap", "ok", "ok")
     points = otlp.points(COMMAND_TOTAL.name)
     assert points == [(expected, 0.0), (expected, 1.0)]
 
@@ -1133,11 +1133,11 @@ def test_count_command_writes_a_zero_sample_for_each_used_label_set(
     from devops_cli.telemetry.sigterm_export import command_labels
 
     monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "192.0.2.1")
-    _count_command("roadmap", "ok")
-    _count_command("roadmap", "error")
+    _count_command("roadmap", "ok", "ok")
+    _count_command("roadmap", "error", "handled_error")
 
-    ok_labels = command_labels("roadmap", "ok")
-    err_labels = command_labels("roadmap", "error")
+    ok_labels = command_labels("roadmap", "ok", "ok")
+    err_labels = command_labels("roadmap", "error", "handled_error")
     points = otlp.points(COMMAND_TOTAL.name)
     assert points == [
         (ok_labels, 0.0),
@@ -1156,9 +1156,9 @@ def test_count_command_outside_a_cluster_pod_writes_no_zero_sample(
     from devops_cli.telemetry.sigterm_export import command_labels
 
     monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
-    _count_command("roadmap", "ok")
+    _count_command("roadmap", "ok", "ok")
 
-    expected = command_labels("roadmap", "ok")
+    expected = command_labels("roadmap", "ok", "ok")
     points = otlp.points(COMMAND_TOTAL.name)
     assert points == [(expected, 1.0)]
 
