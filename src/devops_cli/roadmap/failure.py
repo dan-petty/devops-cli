@@ -71,6 +71,7 @@ from devops_cli.config.constants import (
 from devops_cli.exceptions import (
     DevOpsCLIError,
     GitHubOperationError,
+    GitNetworkError,
     GitOperationError,
     RoadmapItemChangedError,
     RoadmapStageError,
@@ -110,6 +111,7 @@ class FailureClass(StrEnum):
     SPEND_LIMIT = "spend_limit"
     INFRA_PLAN_PUBLISH = "infra_plan_publish"
     INFRA_PLAN = "infra_plan"
+    NETWORK = "network"
 
 
 class StepName(StrEnum):
@@ -181,6 +183,7 @@ ACTION_BY_CLASS: Final[Mapping[FailureClass, FailureAction]] = MappingProxyType(
         FailureClass.SPEND_LIMIT: FailureAction.WAIT,
         FailureClass.INFRA_PLAN_PUBLISH: FailureAction.WAIT,
         FailureClass.INFRA_PLAN: FailureAction.WAIT,
+        FailureClass.NETWORK: FailureAction.RETRY,
     }
 )
 
@@ -197,6 +200,7 @@ CLASS_BY_EXCEPTION: Final[tuple[tuple[type[DevOpsCLIError], FailureClass], ...]]
     (AgentLimitReachedError, FailureClass.LIMIT_REACHED),
     (AIClientError, FailureClass.PROVIDER),
     (RoadmapStageError, FailureClass.PLAN_DEFECT),
+    (GitNetworkError, FailureClass.NETWORK),
     (GitHubOperationError, FailureClass.CI_INFRA),
     (GitOperationError, FailureClass.CI_INFRA),
     (ToolExecutionError, FailureClass.CI_INFRA),
@@ -222,6 +226,7 @@ RETRY_AFTER: Final[Mapping[FailureClass, timedelta]] = MappingProxyType(
         FailureClass.LIMIT_REACHED: timedelta(hours=1),
         FailureClass.PLAN_UNREADABLE: timedelta(hours=6),
         FailureClass.SPEND_LIMIT: timedelta(hours=1),
+        FailureClass.NETWORK: timedelta(minutes=5),
     }
 )
 

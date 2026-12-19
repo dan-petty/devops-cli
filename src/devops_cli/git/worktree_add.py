@@ -23,6 +23,7 @@ before a job picks the item, so the job leaves the item out with the branch name
 from __future__ import annotations
 
 import logging
+import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -52,6 +53,7 @@ from devops_cli.git.branch_form import (
     parse_branch,
     slug_from_title,
 )
+from devops_cli.git.network import run_git_network
 from devops_cli.git.worktree_inventory import (
     CONST_REFS_HEADS_PREFIX,
     WorktreeEntry,
@@ -356,7 +358,10 @@ class PreReadOrigin:
 
 def _run(argv: list[str]) -> str:
     """Run one git command; its output, or the error that names the command and what git said."""
-    proc = run_subprocess(argv, check=False, quiet=True)
+    return _output(run_subprocess(argv, check=False, quiet=True), argv)
+
+
+def _output(proc: subprocess.CompletedProcess[str], argv: list[str]) -> str:
     if proc.returncode != 0:
         raise _failure(
             MESSAGES.repos.worktrees_add_git_failed.format(
@@ -703,7 +708,8 @@ def read_remote_heads(repo_root: Path) -> str:
     """The output of `git ls-remote --heads origin` for the clone at `repo_root`: one read of the
     branches of `origin`, for `issue_holder` to judge many issues with."""
     _require_origin(repo_root)
-    return _run([*_git(repo_root), "ls-remote", "--heads", CONST_GIT_REMOTE_ORIGIN])
+    argv = [*_git(repo_root), "ls-remote", "--heads", CONST_GIT_REMOTE_ORIGIN]
+    return _output(run_git_network(argv, operation=_OPERATION), argv)
 
 
 def issue_holder(

@@ -391,6 +391,8 @@ TYPED_BY_SITE = {
     FailureClass.INFRA_PLAN_PUBLISH,
     # The publish phase of `infra-plan` sets it for a posted plan with status `failed` (#10489).
     FailureClass.INFRA_PLAN,
+    # A git call that kept failing on the network raises `GitNetworkError` (#10637).
+    FailureClass.NETWORK,
     *(
         (getattr(FailureClass, "PLAN_UNREADABLE"),)
         if hasattr(FailureClass, "PLAN_UNREADABLE")
@@ -681,6 +683,7 @@ def test_retry_after_gives_each_class_its_wait() -> None:
         FailureClass.HEAD_MOVED: 0,
         FailureClass.LIMIT_REACHED: 1,
         FailureClass("spend_limit"): 1,
+        FailureClass.NETWORK: 5 / 60,
     }
     if hasattr(FailureClass, "PLAN_UNREADABLE"):
         expected[getattr(FailureClass, "PLAN_UNREADABLE")] = 6

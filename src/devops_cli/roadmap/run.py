@@ -139,6 +139,7 @@ from devops_cli.exceptions import (
     ended_by_stop,
 )
 from devops_cli.exceptions.git import GitHubUnauthenticatedError
+from devops_cli.git.network import run_git_network
 from devops_cli.github.request_scope import request_scope
 from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.models.webhooks import WebhookRelease
@@ -462,7 +463,7 @@ def _default_branch(clone_dir: Path) -> str:
     """Fetch origin with pruning and `remote.origin.followRemoteHEAD=always`, then return origin's
     default branch from `refs/remotes/origin/HEAD` (#1366, #9217). Any git failure raises
     `subprocess.CalledProcessError`."""
-    run_subprocess(
+    run_git_network(
         [
             CONST_GIT_CLI,
             "-c",
@@ -472,9 +473,8 @@ def _default_branch(clone_dir: Path) -> str:
             "origin",
         ],
         cwd=clone_dir,
-        check=True,
-        quiet=True,
-    )
+        operation="fetch",
+    ).check_returncode()
     return (
         run_subprocess(
             [CONST_GIT_CLI, "symbolic-ref", "refs/remotes/origin/HEAD"],
@@ -2284,11 +2284,15 @@ def _count_failure(
 ) -> None:
     """Count a failed round of `job` at `now`, and log once when it reaches the limit. A round
     that the stop of the Service ends is not at fault, so it leaves the count as it was (#2753).
+    So is a network failure that stayed after the retries of the git call: the next round reads
+    again, and no row waits for it (#10637).
     The cause is the value of the failure class of `exc`. An error that is no `DevOpsCLIError`
     is `ci_infra`, as `retry_after` reads an unknown record (#4065)."""
     if ended_by_stop(exc):
         return
     klass = failure_class_of(exc) if isinstance(exc, DevOpsCLIError) else FailureClass.CI_INFRA
+    if klass is FailureClass.NETWORK:
+        return
     rounds = failures.failed(repo, job, current, klass.value, now)
     retry_at = failures.retry_at(repo, job)
     if rounds == failures.limit and retry_at is not None:

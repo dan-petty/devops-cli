@@ -12,6 +12,7 @@ from devops_cli.config.constants import CONST_GIT_CLI
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import GitOperationError
 from devops_cli.git.branch_authors import LOG_FORMAT, person_authors
+from devops_cli.git.network import run_git_network
 from devops_cli.git.worktree_inventory import git_message
 from devops_cli.lang import MESSAGES
 from devops_cli.security.sanitizer import mask_secrets
@@ -19,8 +20,13 @@ from devops_cli.security.sanitizer import mask_secrets
 
 def git(cwd: Path, *args: str, operation: str) -> str:
     """The output of `git <args>` in `cwd`, stripped. A failure raises `GitOperationError` for
-    `operation` with git's reason, credentials masked."""
-    proc = run_subprocess([CONST_GIT_CLI, "-C", str(cwd), *args], check=False, quiet=True)
+    `operation` with git's reason, credentials masked. A `fetch` or `ls-remote` has the limits and
+    retries of `run_git_network` (#10637)."""
+    argv = [CONST_GIT_CLI, "-C", str(cwd), *args]
+    if args[:1] in (("fetch",), ("ls-remote",)):
+        proc = run_git_network(argv, operation=operation)
+    else:
+        proc = run_subprocess(argv, check=False, quiet=True)
     if proc.returncode != 0:
         raise GitOperationError(
             MESSAGES.roadmap.git_failed.format(
