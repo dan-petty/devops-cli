@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.394.0](https://github.com/dan-petty/devops-cli/compare/v0.393.0...v0.394.0) (2026-12-19)
+
+
+### Features
+
+* **roadmap:** run the ADR conflict decision point in shadow mode ([#10774](https://github.com/dan-petty/devops-cli/issues/10774)) ([76c8ad2](https://github.com/dan-petty/devops-cli/commit/76c8ad2202271dd58f402a352b26a7acfee68439))
+
 ## [0.393.0](https://github.com/dan-petty/devops-cli/compare/v0.392.0...v0.393.0) (2026-12-19)
 
 
