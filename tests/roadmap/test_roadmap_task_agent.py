@@ -268,7 +268,9 @@ def test_the_command_runs_the_agent_on_the_checkout_in_the_mode_on(
     assert result.exit_code == 0, result.output
     line = json.loads(result.stdout)
     assert (line["result"], line["reply"]["verdict"]) == ("partly", "partly")
-    assert store.job_writes() == []
+    # The publish step (#10747) writes the evidence comment and returns the item to New.
+    assert line["published"]["returned"] is True
+    assert store.job_writes() != []
 
 
 def test_a_stopped_run_of_the_due_item_holds_no_reply_in_its_line() -> None:

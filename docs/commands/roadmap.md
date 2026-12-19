@@ -1269,7 +1269,7 @@ devops roadmap step review [OPTIONS]
 
 ### `devops roadmap step task`
 
-**Work one ready type/task item: in the mode on, run the read-only agent; no write (#10746).**
+**Work one ready type/task item: in the mode on, run the read-only agent and publish its reply (#10747).**
 
 ```bash
 devops roadmap step task [OPTIONS]

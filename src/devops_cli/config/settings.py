@@ -235,6 +235,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT,
     DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS,
     DEFAULT_ROADMAP_STALL_HOURS,
+    DEFAULT_ROADMAP_TASK_MAX_ACTIONS,
     DEFAULT_ROADMAP_TASK_MODE,
     DEFAULT_ROADMAP_TASK_READ_MAX_CHARS,
     DEFAULT_ROADMAP_TASK_TIME_LIMIT_MINUTES,
@@ -2590,7 +2591,7 @@ class RoadmapTaskConfig(BaseModel):
             "`off` creates no Workflow; `plan` and `on` create one Workflow for one ready "
             "`type/task` item. The command runs the read-only agent in `on` and ends with its "
             "verdict or `stopped`; in `off` and `plan` it ends `planned` with no model call. "
-            "It makes no write"
+            "In `on` it then writes the evidence comment and the actions of the reply"
         ),
         default=DEFAULT_ROADMAP_TASK_MODE,
     )
@@ -2612,6 +2613,11 @@ class RoadmapTaskConfig(BaseModel):
         ),
         default=DEFAULT_ROADMAP_TASK_READ_MAX_CHARS,
         ge=1,
+    )
+    max_actions: Annotated[int, Variable()] = Field(
+        description="The most actions of one reply that the publish step makes. It skips the rest",
+        default=DEFAULT_ROADMAP_TASK_MAX_ACTIONS,
+        ge=0,
     )
 
 

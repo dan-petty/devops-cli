@@ -1,0 +1,197 @@
+"""Tests for the publish step of the task job: the writes that a reply makes (#10747)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from devops_cli.config.constants import (
+    CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS,
+    CONST_GITHUB_COMMENT_MAX_CHARS,
+    CONST_ROADMAP_STATUS_NEW,
+    CONST_ROADMAP_TASK_COMMENT_MARKER,
+)
+from devops_cli.exceptions import ValidationError
+from devops_cli.roadmap.stores.store import ItemField
+from devops_cli.roadmap.task_agent import TaskAction, TaskReply, TaskVerdict
+from devops_cli.roadmap.task_publish import publish_task
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+
+REPO = "example/repo"
+SECRET = "sk-not-a-real-key-0123456789abcdef"
+
+
+def _store() -> tuple[InMemoryRoadmapStore, int]:
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = store.seed_issue(
+        "task(research): which library parses TOML?",
+        labels=["type/task", "status/ready"],
+        fields={ItemField.PRIORITY: "P2-Medium"},
+    )
+    return store, number
+
+
+def _reply(**changes: Any) -> TaskReply:
+    base: dict[str, Any] = {
+        "finding": "The standard library has `tomllib`.",
+        "verdict": TaskVerdict.ANSWERED,
+        "sources": ["src/app.py:1"],
+        "actions": [],
+    }
+    return TaskReply(**(base | changes))
+
+
+def _marked(store: InMemoryRoadmapStore, number: int) -> list[str]:
+    return [
+        c.body for c in store.comments_on(number) if CONST_ROADMAP_TASK_COMMENT_MARKER in c.body
+    ]
+
+
+def test_answered_writes_one_comment_and_closes() -> None:
+    store, number = _store()
+    result = publish_task(store, REPO, number, _reply(), max_actions=5)
+    assert len(_marked(store, number)) == 1
+    assert "tomllib" in _marked(store, number)[0]
+    assert store.issue(number).state.value == "closed"
+    assert result.closed
+    assert not result.returned
+
+
+def test_partly_returns_to_new_and_stays_open() -> None:
+    store, number = _store()
+    result = publish_task(store, REPO, number, _reply(verdict=TaskVerdict.PARTLY), max_actions=5)
+    assert len(_marked(store, number)) == 1
+    item = store.item(number)
+    assert item is not None
+    assert item.status == CONST_ROADMAP_STATUS_NEW
+    assert store.issue(number).state.value == "open"
+    assert result.returned
+    assert not result.closed
+
+
+def test_secret_is_masked_in_every_write() -> None:
+    store, number = _store()
+    reply = _reply(
+        finding=f"The key is token: {SECRET}",
+        actions=[
+            TaskAction(kind="comment", body=f"token: {SECRET}"),
+            TaskAction(kind="file_issue", title="Follow up", body=f"token: {SECRET}"),
+        ],
+    )
+    publish_task(store, REPO, number, reply, max_actions=5)
+    texts = [c.body for c in store.comments_on(number)]
+    texts += [i.body for i in store.issues()]
+    assert texts
+    assert all(SECRET not in text for text in texts)
+
+
+def test_rerun_after_partial_write_adds_no_second_comment() -> None:
+    store, number = _store()
+    reply = _reply(
+        actions=[
+            TaskAction(kind="comment", body="Note one."),
+            TaskAction(kind="file_issue", title="Follow up", body="Do the work."),
+        ]
+    )
+    publish_task(store, REPO, number, reply, max_actions=5)
+    filed = len(store.issues())
+    written = len(store.comments_on(number))
+    # The partial write: the item is open again, as if the close never ran.
+    store.reopen_issue(number)
+    publish_task(store, REPO, number, reply, max_actions=5)
+    assert len(store.comments_on(number)) == written
+    assert len(store.issues()) == filed
+
+
+def test_large_report_goes_to_an_artifact_and_the_comment_holds_the_link() -> None:
+    store, number = _store()
+    long = "x " * CONST_GITHUB_COMMENT_MAX_CHARS
+    seen: dict[str, Any] = {}
+
+    def artifact(text: str, **kwargs: Any) -> str:
+        seen.update(kwargs, text=text)
+        return "artifacts/example/repo/task/issue-1/task-report.md"
+
+    publish_task(store, REPO, number, _reply(finding=long), max_actions=5, artifact=artifact)
+    body = _marked(store, number)[0]
+    assert "artifacts/example/repo/task/issue-1/task-report.md" in body
+    assert len(body) <= CONST_GITHUB_COMMENT_MAX_CHARS
+    assert seen["job"] == "task"
+    assert long.strip() in seen["text"]
+
+
+def test_large_report_with_artifacts_off_is_cut_and_says_so() -> None:
+    store, number = _store()
+    long = "x " * CONST_GITHUB_COMMENT_MAX_CHARS
+
+    def off(text: str, **kwargs: Any) -> str:
+        raise ValidationError("Artifact publishing is off.", field="artifacts.enabled")
+
+    publish_task(store, REPO, number, _reply(finding=long), max_actions=5, artifact=off)
+    body = _marked(store, number)[0]
+    assert len(body) <= CONST_GITHUB_COMMENT_MAX_CHARS
+    assert "cut" in body
+
+
+def test_actions_over_the_cap_are_skipped() -> None:
+    store, number = _store()
+    actions = [TaskAction(kind="file_issue", title=f"Job {n}", body="Do it.") for n in range(4)]
+    result = publish_task(store, REPO, number, _reply(actions=actions), max_actions=2)
+    assert len(store.issues()) == 1 + 2
+    assert result.skipped == 2
+
+
+def test_update_issue_writes_the_body_of_another_issue() -> None:
+    store, number = _store()
+    other = store.seed_issue("Other", body="Old.")
+    action = TaskAction(kind="update_issue", number=other, body="New.")
+    publish_task(store, REPO, number, _reply(actions=[action]), max_actions=5)
+    assert store.read_issue_body(other) == "New."
+
+
+def test_update_of_a_missing_issue_is_skipped() -> None:
+    store, number = _store()
+    action = TaskAction(kind="update_issue", number=9999, body="New.")
+    result = publish_task(store, REPO, number, _reply(actions=[action]), max_actions=5)
+    assert result.skipped == 1
+
+
+def test_task_token_holds_the_three_permissions_only() -> None:
+    assert CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS == {
+        "contents": "read",
+        "issues": "write",
+        "pull_requests": "write",
+    }
+
+
+def test_run_task_publishes_a_reply_and_a_stop_writes_nothing() -> None:
+    from devops_cli.roadmap.steps.task import run_task
+    from devops_cli.roadmap.task_agent import RESULT_STOPPED, TaskRun
+
+    store, number = _store()
+    calls: list[int] = []
+
+    def publish(item: Any, reply: TaskReply) -> Any:
+        calls.append(item.number)
+        return publish_task(store, REPO, item.number, reply, max_actions=5)
+
+    stopped = run_task(
+        store,
+        REPO,
+        mode="on",
+        item=number,
+        agent=lambda _i: TaskRun(RESULT_STOPPED),
+        publish=publish,
+    )
+    assert calls == []
+    assert stopped.published is None
+    result = run_task(
+        store,
+        REPO,
+        mode="on",
+        item=number,
+        agent=lambda _i: TaskRun("answered", _reply()),
+        publish=publish,
+    )
+    assert calls == [number]
+    assert result.published is not None
+    assert result.published["closed"] is True

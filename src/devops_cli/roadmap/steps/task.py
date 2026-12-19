@@ -1,7 +1,7 @@
-"""The step `task`: steps 1 and 2 of 3 of the task job (#10748, #10746). It picks the item. In the
-mode `on` it then runs the agent once, with read tools only, and ends with the verdict of its reply
-or `stopped`; in any other mode it makes no model call and ends `planned`. It makes no write: the
-publish step makes each write that the reply proposes."""
+"""The step `task`: the task job (#10748, #10746, #10747). It picks the item. In the mode `on` it
+then runs the agent once, with read tools only, and ends with the verdict of its reply or `stopped`;
+a reply goes to the publish step, which makes every write. In any other mode it makes no model call
+and no write, and ends `planned`."""
 
 from __future__ import annotations
 
@@ -17,6 +17,9 @@ from devops_cli.roadmap.task_due import task_candidate
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from devops_cli.roadmap.task_agent import TaskReply
+    from devops_cli.roadmap.task_publish import TaskPublish
+
 RESULT_PLANNED = "planned"
 
 
@@ -29,10 +32,12 @@ class TaskResult:
     item: int | None
     result: str = RESULT_PLANNED
     reply: dict[str, object] | None = None
+    published: dict[str, object] | None = None
 
     def to_json(self) -> str:
         """One JSON line: the repository, the mode, the item and the result. After an agent run
-        that gave a reply, the line holds the reply under `reply` for the publish step."""
+        that gave a reply, the line holds the reply under `reply` and, after the publish step, what it
+        wrote under `published`."""
         line: dict[str, object] = {
             "repo": self.repo,
             "mode": self.mode,
@@ -41,6 +46,8 @@ class TaskResult:
         }
         if self.reply is not None:
             line["reply"] = self.reply
+        if self.published is not None:
+            line["published"] = self.published
         return json.dumps(line)
 
 
@@ -51,9 +58,11 @@ def run_task(
     mode: RowMode,
     item: int | None,
     agent: Callable[[Item], TaskRun] | None = None,
+    publish: Callable[[Item, TaskReply], TaskPublish] | None = None,
 ) -> TaskResult:
     """Pick the item (`item`, else the due one). In the mode `on`, run `agent` on it and end with
-    its result. Else end `planned`. Nothing is written."""
+    its result, then give a reply to `publish`, which writes it. Else end `planned` and write
+    nothing. A stop gives no reply, so nothing is written."""
     items = store.open_items()
     if item is None:
         picked = task_candidate(items)
@@ -63,7 +72,18 @@ def run_task(
         return TaskResult(repo=repo, mode=mode, item=item)
     outcome = agent(chosen)
     reply = outcome.reply.model_dump(mode="json") if outcome.reply is not None else None
-    return TaskResult(repo=repo, mode=mode, item=item, result=outcome.result, reply=reply)
+    published: dict[str, object] | None = None
+    if outcome.reply is not None and publish is not None:
+        made = publish(chosen, outcome.reply)
+        published = {
+            "made": made.made,
+            "skipped": made.skipped,
+            "closed": made.closed,
+            "returned": made.returned,
+        }
+    return TaskResult(
+        repo=repo, mode=mode, item=item, result=outcome.result, reply=reply, published=published
+    )
 
 
 __all__ = ["RESULT_PLANNED", "TaskResult", "run_task"]

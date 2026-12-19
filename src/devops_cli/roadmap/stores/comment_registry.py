@@ -49,6 +49,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_SPLIT_COMMENT_MARKER,
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
     CONST_ROADMAP_STAGE_REJECTED_MARKER,
+    CONST_ROADMAP_TASK_COMMENT_MARKER,
     CONST_ROADMAP_WATCH_MARKER,
 )
 
@@ -88,6 +89,7 @@ class CommentJob(StrEnum):
     GRADE_CHECK = "grade_check"
     INHERIT = "inherit"
     PROJECT_REVIEW = "project_review"
+    TASK = "task"
 
 
 class CommentKind(StrEnum):
@@ -209,6 +211,7 @@ _SPECS: Final[tuple[CommentSpec, ...]] = (
     CommentSpec(CommentJob.FINDING_ISSUES, CONST_ROADMAP_FINDING_ISSUES_COMMENT_MARKER, "resolve"),
     CommentSpec(CommentJob.GRADE_CHECK, CONST_ROADMAP_GRADE_CHECK_COMMENT_MARKER, "watch"),
     CommentSpec(CommentJob.INHERIT, CONST_ROADMAP_INHERIT_COMMENT_MARKER, "stage"),
+    CommentSpec(CommentJob.TASK, CONST_ROADMAP_TASK_COMMENT_MARKER, "refine"),
     CommentSpec(
         CommentJob.PROJECT_REVIEW,
         CONST_ROADMAP_PROJECT_REVIEW_COMMENT_MARKER,

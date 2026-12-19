@@ -1,4 +1,4 @@
-"""`devops roadmap step task`: the plan and agent steps of the task job, with no write (#10748, #10746)."""
+"""`devops roadmap step task`: the plan, agent and publish steps of the task job (#10748, #10746, #10747)."""
 
 from __future__ import annotations
 
@@ -16,8 +16,9 @@ from devops_cli.output import print_error, write_stdout
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from devops_cli.roadmap.stores.store import Item
-    from devops_cli.roadmap.task_agent import TaskRun
+    from devops_cli.roadmap.stores.store import Item, RoadmapStore
+    from devops_cli.roadmap.task_agent import TaskReply, TaskRun
+    from devops_cli.roadmap.task_publish import TaskPublish
 
 
 @dry_run_class("no-external-request")
@@ -26,8 +27,11 @@ def task_cmd(
     item: Annotated[int | None, typer.Option("--item", help=HELP.roadmap.step_task_item)] = None,
 ) -> None:
     """Pick the item. In the mode `on`, run the read-only agent and end with its result; else end
-    `planned`. No write (#10748, #10746)."""
+    `planned` with no write. A reply is published with the token of the task permission set
+    (#10748, #10746, #10747)."""
+    from devops_cli.config.constants import CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS
     from devops_cli.config.settings import load_settings
+    from devops_cli.core.process import token_permissions_scope
     from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap.job_result import job_lines_to_stderr
     from devops_cli.roadmap.steps.task import TaskResult, run_task
@@ -43,18 +47,41 @@ def task_cmd(
         write_stdout(TaskResult(repo=target, mode=mode, item=item).to_json() + "\n")
         return
     try:
-        with job_lines_to_stderr(), request_scope(repo=target, row="task"):
+        store = get_roadmap_store(target)
+        with (
+            job_lines_to_stderr(),
+            request_scope(repo=target, row="task"),
+            token_permissions_scope(CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS),
+        ):
             result = run_task(
-                get_roadmap_store(target),
+                store,
                 target,
                 mode=mode,
                 item=item,
                 agent=_agent_of(find_repo_root(Path.cwd()), target) if mode == "on" else None,
+                publish=_publisher_of(store, target) if mode == "on" else None,
             )
     except DevOpsCLIError as exc:
         print_error(f"Could not run the task step for {target}: {exc}", safe=True)
         raise typer.Exit(1) from exc
     write_stdout(result.to_json() + "\n")
+
+
+def _publisher_of(store: RoadmapStore, repo: str) -> Callable[[Item, TaskReply], TaskPublish]:
+    """The publish of one reply on `store`, with the cap of `roadmap.task.max_actions`."""
+    from devops_cli.config.settings import load_settings
+    from devops_cli.roadmap.task_publish import publish_task
+
+    def publish(chosen: Item, reply: TaskReply) -> TaskPublish:
+        return publish_task(
+            store,
+            repo,
+            chosen.number,
+            reply,
+            max_actions=load_settings().roadmap.task.max_actions,
+        )
+
+    return publish
 
 
 def _agent_of(source: Path, repo: str) -> Callable[[Item], TaskRun]:
