@@ -3159,7 +3159,7 @@ class ArtifactsConfig(BaseModel):
     model_config = ConfigDict(frozen=False, validate_assignment=True, hide_input_in_errors=True)
     enabled: Annotated[bool, Variable()] = Field(
         default=False,
-        description="Let Service jobs publish artifacts to the private object store bucket of the `artifacts` content kind",
+        description="Let Service jobs publish artifacts to the object store bucket `artifacts`, which has no anonymous read; read one with `devops store get artifacts <key>` and your own store credentials",
     )
     jobs: Annotated[list[str], Variable()] = Field(
         default_factory=list,

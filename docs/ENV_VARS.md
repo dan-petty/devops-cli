@@ -116,7 +116,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_ARGOCD_ROOT_APPLICATIONS` | `argocd.root_applications` | No | The Argo CD Applications that sync the other Applications (app of apps), the outer one first. A volume move pauses them before the Applications of the claim, and the last one is the Application that 'devops argo cd gitops watch' and 'sync' sync when no --app-name is given |
 | `DEVOPS_CLI_ARGOCD_TOKEN` | `argocd.token` | Yes | ArgoCD API token (stored in OS keyring) |
 | `DEVOPS_CLI_ARGOCD_URL` | `argocd.url` | No | ArgoCD service URL |
-| `DEVOPS_CLI_ARTIFACTS_ENABLED` | `artifacts.enabled` | No | Let Service jobs publish artifacts to the private object store bucket of the `artifacts` content kind |
+| `DEVOPS_CLI_ARTIFACTS_ENABLED` | `artifacts.enabled` | No | Let Service jobs publish artifacts to the object store bucket `artifacts`, which has no anonymous read; read one with `devops store get artifacts <key>` and your own store credentials |
 | `DEVOPS_CLI_ARTIFACTS_JOBS` | `artifacts.jobs` | No | Names of the Service jobs that may publish an artifact; an empty list allows no job |
 | `DEVOPS_CLI_ARTIFACTS_MAX_BYTES` | `artifacts.max_bytes` | No | Largest artifact in bytes that a job may publish; a larger artifact is refused |
 | `DEVOPS_CLI_BROWSER_URL` | `browser.url` | No | WebSocket address of the Playwright browser server that loads a web page for its text, such as `ws://browser.research.svc.cluster.local:3000/` in the cluster. The server has no login, so the network controls who connects. It has no default |

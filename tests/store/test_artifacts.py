@@ -46,11 +46,11 @@ def _settings(
     return load_settings()
 
 
-def test_artifacts_kind_is_private_immutable_in_reports_private() -> None:
+def test_artifacts_kind_is_private_immutable_in_artifacts_bucket() -> None:
     """The `artifacts` kind owns the bucket and the prefix."""
     spec = resolve_content_kind("artifacts")
     assert (spec.bucket, spec.prefix, spec.visibility, spec.immutable) == (
-        "reports-private",
+        "artifacts",
         "artifacts/",
         "private",
         True,
@@ -106,7 +106,7 @@ def test_oversize_artifact_is_refused(
 def test_publish_writes_key_under_artifacts_in_kind_bucket(
     config: Callable[..., Path], keyring_store: FakeKeyring, store_client: InMemoryStoreClient
 ) -> None:
-    """A publish writes `artifacts/<owner>/<name>/<job>/<item>/<name>` in `reports-private`."""
+    """A publish writes `artifacts/<owner>/<name>/<job>/<item>/<name>` in `artifacts`."""
     settings = _settings(config, keyring_store)
     key = publish_artifact(
         "# Report", repo=_REPO, job="research", item="issue-1", name="report.md", settings=settings
@@ -114,7 +114,7 @@ def test_publish_writes_key_under_artifacts_in_kind_bucket(
     puts = store_client.calls_for("PutObject")
     assert (key, [(c.bucket, c.key) for c in puts]) == (
         f"{_PREFIX}report.md",
-        [("reports-private", f"{_PREFIX}report.md")],
+        [("artifacts", f"{_PREFIX}report.md")],
     )
 
 
@@ -132,7 +132,7 @@ def test_masked_secret_is_absent_from_uploaded_bytes(
         name="r.md",
         settings=settings,
     )
-    stored = store_client.objects[("reports-private", key)].data
+    stored = store_client.objects[("artifacts", key)].data
     assert (secret.encode() in stored, b"end" in stored) == (False, True)
 
 
@@ -142,7 +142,7 @@ def test_wrong_bucket_is_refused(
     store_client: InMemoryStoreClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A kind bucket other than `reports-private` is refused before any request."""
+    """A kind bucket other than `artifacts` is refused before any request."""
     from devops_cli.store import artifacts
 
     settings = _settings(config, keyring_store)
@@ -151,13 +151,13 @@ def test_wrong_bucket_is_refused(
         "resolve_content_kind",
         lambda _kind: ContentKindSpec(
             name="artifacts",
-            bucket="reports",
+            bucket="reports-private",
             prefix="artifacts/",
-            visibility="web",
+            visibility="private",
             immutable=True,
         ),
     )
-    with pytest.raises(StoreError, match="reports-private"):
+    with pytest.raises(StoreError, match="private bucket 'artifacts'"):
         publish_artifact(
             "t", repo=_REPO, job="research", item="issue-1", name="r.md", settings=settings
         )

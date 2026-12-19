@@ -180,7 +180,7 @@ artifacts configuration settings.
 
 | Option | Type | Default | Environment Variable | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `enabled` | `bool` | `False` | `DEVOPS_CLI_ARTIFACTS_ENABLED` | Let Service jobs publish artifacts to the private object store bucket of the `artifacts` content kind |
+| `enabled` | `bool` | `False` | `DEVOPS_CLI_ARTIFACTS_ENABLED` | Let Service jobs publish artifacts to the object store bucket `artifacts`, which has no anonymous read; read one with `devops store get artifacts <key>` and your own store credentials |
 | `jobs` | `list` | `[]` | `DEVOPS_CLI_ARTIFACTS_JOBS` | Names of the Service jobs that may publish an artifact; an empty list allows no job |
 | `max_bytes` | `int` | `5242880` | `DEVOPS_CLI_ARTIFACTS_MAX_BYTES` | Largest artifact in bytes that a job may publish; a larger artifact is refused (Bounds: > 0) |
 
