@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.383.1](https://github.com/dan-petty/devops-cli/compare/v0.383.0...v0.383.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **roadmap:** refuse an implement Workflow that fits no node ([#10655](https://github.com/dan-petty/devops-cli/issues/10655)) ([#10724](https://github.com/dan-petty/devops-cli/issues/10724)) ([9973ee0](https://github.com/dan-petty/devops-cli/commit/9973ee004d58988205e24fb3efa6085aebbf4670))
+
 ## [0.383.0](https://github.com/dan-petty/devops-cli/compare/v0.382.1...v0.383.0) (2026-12-19)
 
 
