@@ -825,3 +825,10 @@ The self-improvement section SHALL read the listing snapshot from the roadmap st
 #### Scenario: Seven-day topk regex count_over_time query is sliced and summed accurately
 - **WHEN** `read_loki()` executes `topk(2, sum by (namespace, container) (count_over_time({namespace=~"a|b"} |~ "(?i)error" [172800s])))` at window end `at`.
 - **THEN** `read_loki()` sends 4 contiguous `43200s` sub-queries without outer `topk`, sums values per `(namespace, container)` across all 4 slices, returns only the top 2 combined series sorted descending, and records 4 Loki reads.
+
+### Requirement: The review reads the namespaces of its repository
+A review SHALL read workloads only from the namespaces whose labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` name its repository, unless the setting `roadmap.project_review.namespaces` lists namespaces. With no namespace, each workload fact SHALL be skipped with a reason.
+
+#### Scenario: The review reads the namespaces of its repository
+- **WHEN** No namespace carries the labels
+- **THEN** a review runs for a repository with no labeled namespace

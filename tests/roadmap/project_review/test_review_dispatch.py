@@ -589,6 +589,51 @@ def test_a_workload_query_reads_only_the_namespaces_of_the_setting(
     ]
 
 
+LABELED = (
+    'kube_namespace_labels{label_roadmap_devops_cli_owner="example",'
+    'label_roadmap_devops_cli_repo="project"}'
+)
+WORKLOAD = 'max by (namespace, pod) (redis_memory_max_bytes{namespace=~"{namespaces}"} == 0)'
+
+
+def test_a_workload_query_reads_the_namespaces_that_carry_the_labels_of_the_repository(
+    tmp_path: Path, web: WebFake, config: Callable[..., Path]
+) -> None:
+    """With no `namespaces` setting, the namespaces of a review are those that carry the labels
+    `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` of its repository (#10659)."""
+    config(prometheus={"url": PROMETHEUS}, roadmap={"project_review": {"namespaces": []}})
+
+    def answer(query: str) -> httpx2.Response:
+        if query == LABELED:
+            return _vector(({"namespace": "llm"}, 1.0), ({"namespace": "devops"}, 1.0))
+        return _vector(({"namespace": "devops", "pod": "valkey-0"}, 1.0))
+
+    web.serve(_by_query(answer))
+    catalog = _catalog(tmp_path, [_prometheus_fact("prometheus.valkey_pods", WORKLOAD, "rows")])
+
+    [fact] = read_catalog(catalog, _context(tmp_path)).facts
+
+    assert [request.url.params["query"] for request in web.sent] == [
+        LABELED,
+        'max by (namespace, pod) (redis_memory_max_bytes{namespace=~"devops|llm"} == 0)',
+    ]
+    assert fact.status is FactStatus.OK
+
+
+def test_a_repository_with_no_labeled_namespace_skips_each_workload_fact(
+    tmp_path: Path, web: WebFake, config: Callable[..., Path]
+) -> None:
+    """No namespace of another repository stands in: the fact says why it has no value (#10659)."""
+    config(prometheus={"url": PROMETHEUS}, roadmap={"project_review": {"namespaces": []}})
+    web.serve(_by_query(lambda _query: _vector()))
+    catalog = _catalog(tmp_path, [_prometheus_fact("prometheus.valkey_pods", WORKLOAD, "rows")])
+
+    [fact] = read_catalog(catalog, _context(tmp_path)).facts
+
+    assert [request.url.params["query"] for request in web.sent] == [LABELED]
+    assert (fact.status, "roadmap.devops-cli/repo" in fact.reason) == (FactStatus.SKIPPED, True)
+
+
 # A query that the loader accepts, but whose rows keep every label of the series: the guard on the
 # result rows does not depend on the form of the query (#6615).
 EVERY_LABEL = "sort_desc(sum without (instance) (redis_memory_used_bytes))"

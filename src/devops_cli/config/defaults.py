@@ -907,28 +907,6 @@ DEFAULT_ROADMAP_INTAKE_SNAPSHOT_OVERLAP_SECONDS: int = 60
 # The project review catalog (#4692). The OpenSpec reader runs `openspec show` in these workers: a
 # 7-day window archived 406 changes at about 0.2 s each.
 DEFAULT_ROADMAP_REVIEW_OPENSPEC_WORKERS: int = 4
-# The project namespaces whose workloads the project review can name (#6615): the 15 objects of
-# `kind: Namespace` in namespaces.yaml of the environment tree. The `namespace:` of each
-# kustomization there is one of them, except `object-store-build-test`: the build test of
-# object-store/build-test makes that namespace for its run and deletes it after (#4750). A `rows`
-# fact that groups or joins by namespace or pod reads only these namespaces.
-DEFAULT_ROADMAP_PROJECT_REVIEW_NAMESPACES: Final[tuple[str, ...]] = (
-    "agents",
-    "argo-workflows",
-    "argocd",
-    "cert-manager",
-    "cloudflared",
-    "cnpg-system",
-    "devops",
-    "gitea",
-    "llm",
-    "logging",
-    "mattermost",
-    "mattermost-operator",
-    "monitoring",
-    "object-store",
-    "otel",
-)
 # Project review incident trigger defaults decided by the owner on 2026-11-11 (#4714).
 DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_TRIGGER: float = 14.4
 DEFAULT_ROADMAP_PROJECT_REVIEW_BURN_RATE_HOURS: float = 1.0
