@@ -200,7 +200,10 @@ def test_valid_statements_render_fact_numbers_label_and_count_model(otlp: FakeCo
     assert "<h2>Functional changes</h2>" in html
     assert "Merged pull requests remained steady" in html
     assert 'class="narrative-list"' in html
-    assert '<span class="narrative-ref">[listing.merged_prs: 12; issues: #4578]</span>' in html
+    assert (
+        '<span class="narrative-ref text-xs text-muted">[listing.merged_prs: 12; issues: #4578]</span>'
+        in html
+    )
 
 
 @pytest.mark.parametrize(

@@ -58,8 +58,6 @@
   line-height: 1.55;
 }
 .narrative-ref {
-  color: var(--text-muted, #6b7280);
-  font-size: 0.75rem;
   white-space: nowrap;
 }
 .section-summary {
@@ -136,7 +134,7 @@
           {% if item.statements %}
           <ul class="narrative-list">
             {% for stmt in item.statements %}
-            <li>{{ stmt.text }}{% if stmt.ref %} <span class="narrative-ref">{{ stmt.ref }}</span>{% endif %}</li>
+            <li>{{ stmt.text }}{% if stmt.ref %} <span class="narrative-ref text-xs text-muted">{{ stmt.ref }}</span>{% endif %}</li>
             {% endfor %}
           </ul>
           {% else %}
