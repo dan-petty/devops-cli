@@ -52,11 +52,11 @@ spec:
             for clone in /home/devops/.data/roadmap/*/*/clone; do
               if [ -d "$clone" ]; then
                 found=1;
-                devops review fetch-databases --path "$clone";
+                devops review fetch-databases "$clone";
               fi;
             done;
             if [ "$found" -eq 0 ]; then
-              devops review fetch-databases --path /tmp;
+              devops review fetch-databases /tmp;
             fi;
             devops review rules fetch
         securityContext:
