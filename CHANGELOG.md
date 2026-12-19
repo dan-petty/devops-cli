@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.388.1](https://github.com/dan-petty/devops-cli/compare/v0.388.0...v0.388.1) (2026-12-19)
+
+
+### Performance Improvements
+
+* **k8s:** cover no_facts refusals in the alternatives revert rule ([#10760](https://github.com/dan-petty/devops-cli/issues/10760)) ([153fa9d](https://github.com/dan-petty/devops-cli/commit/153fa9d9172b79f6e73656cc95d835d0159b5428))
+
 ## [0.388.0](https://github.com/dan-petty/devops-cli/compare/v0.387.0...v0.388.0) (2026-12-19)
 
 
