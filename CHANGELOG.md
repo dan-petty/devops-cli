@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.381.0](https://github.com/dan-petty/devops-cli/compare/v0.380.4...v0.381.0) (2026-12-19)
+
+
+### Features
+
+* **telemetry:** add a severity label to three counters ([#10631](https://github.com/dan-petty/devops-cli/issues/10631)) ([#10650](https://github.com/dan-petty/devops-cli/issues/10650)) ([4cf4395](https://github.com/dan-petty/devops-cli/commit/4cf4395f3a174448291082603b09de3723a8f076))
+
 ## [0.380.4](https://github.com/dan-petty/devops-cli/compare/v0.380.3...v0.380.4) (2026-12-19)
 
 
