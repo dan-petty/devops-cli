@@ -355,6 +355,9 @@ class RepositoryState:
     app_hook_config: dict[str, Any] | None = field(
         default_factory=lambda: {"url": WEBHOOK_URL, "content_type": "json", "secret": "********"}
     )
+    # `GET /app` answers the release App with `CLIENT_ID`, or refuses its key with a 401 (#6769).
+    release_app: bool = True
+    release_app_refused: bool = False
     app_events: list[str] | None = field(
         default_factory=lambda: sorted(CONST_ROADMAP_WEBHOOK_EVENTS)
     )
@@ -564,11 +567,7 @@ class RepositoryState:
             (
                 "GET",
                 r"/app",
-                lambda *_: (
-                    github_json({"id": 12345, "slug": "example-service", "events": self.app_events})
-                    if self.app_events is not None
-                    else github_json({"message": "Not Found"}, status=404)
-                ),
+                self._app,
             ),
             (
                 "GET",
@@ -581,6 +580,24 @@ class RepositoryState:
             ),
             ("POST", r"/graphql", self._graphql),
         ]
+
+    def _app(self, *_: Any) -> Any:
+        """`GET /app`: the answer to the JWT of the release App when `release_app` is set, a 401 when
+        the key is refused, else the Service App or a 404."""
+        if self.release_app_refused:
+            return github_json({"message": "A JSON web token could not be decoded"}, status=401)
+        if self.app_events is not None:
+            return github_json(
+                {
+                    "id": 12345,
+                    "slug": "example-service",
+                    "client_id": CLIENT_ID,
+                    "events": self.app_events,
+                }
+            )
+        if self.release_app:
+            return github_json({"id": 1, "slug": "example-release", "client_id": CLIENT_ID})
+        return github_json({"message": "Not Found"}, status=404)
 
     def _toggle_routes(
         self, repo: str
@@ -1053,7 +1070,20 @@ def _agent_files(repo: str) -> dict[str, str]:
 
 
 REPO = "example-org/app"
-RELEASE_KEY = "TEST-RELEASE-KEY-VALUE-6773"
+
+
+def _new_pem() -> str:
+    """A private key in PEM form, made for this run."""
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+
+
+# The key of the release App: a real RSA key, because row 6 signs a JWT with it (#6769).
+RELEASE_KEY = _new_pem()
 APP_SETTINGS = {
     "app_id": 1001,
     "installation_ids": {"example-org": 42},

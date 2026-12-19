@@ -102,6 +102,8 @@ _OPENTOFU_REASON: Final[str] = (
 )
 # A PEM key is a few KiB; a larger file is no key.
 _KEY_FILE_MAX_BYTES: Final[int] = 64 * 1024
+_RELEASE_CLIENT_ID_VARIABLE: Final[str] = "RELEASE_APP_CLIENT_ID"
+_RELEASE_FINGERPRINT_VARIABLE: Final[str] = "RELEASE_APP_KEY_FINGERPRINT"
 _REQUIRED_CHECKS_RULE: Final[str] = "required_status_checks"
 # A matrix leg reports `<job> (<values>)`, such as `Tests & Coverage (shard 1 of 5)`. The values
 # vary by job, so only the shape of the name holds (#7318).
@@ -630,6 +632,57 @@ def _secret_value(secret: str, ctx: RowContext, settings: Settings) -> str | Non
     return get_release_app_private_key(settings)
 
 
+def release_key_fingerprint(pem: str) -> str:
+    """The fingerprint that GitHub shows for a private key of an App: `SHA256:` and the base64 of
+    the SHA-256 of the DER public key, the line that `openssl rsa -pubout -outform DER` gives
+    (GitHub docs, "Verifying private keys"). A fingerprint is no secret (#6769)."""
+    import base64
+    import hashlib
+
+    from cryptography.hazmat.primitives import serialization
+
+    key = serialization.load_pem_private_key(pem.encode(), password=None)
+    der = key.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    return "SHA256:" + base64.b64encode(hashlib.sha256(der).digest()).decode()
+
+
+def _release_key_problem(
+    session: GitHubSession, ctx: RowContext, environment: str, value: str
+) -> str | None:
+    """Why `value` is no key of the release App for this repository, or None when it is one (#6769).
+
+    The key signs a JWT with the client ID of the environment variable as the issuer. `GET /app`
+    must answer with the same client ID, and the App must be installed on the repository. The
+    answer names the cause and never the key."""
+    from devops_cli.github.app_installation import GitHubApp, app_get_page, repository_installed
+
+    variable = _read_or_none(
+        session,
+        f"{_environment_path(ctx.repo, environment)}/variables/{_RELEASE_CLIENT_ID_VARIABLE}",
+    )
+    client_id = str((variable or {}).get("value") or "")
+    if not client_id:
+        return f"the environment {environment} has no variable {_RELEASE_CLIENT_ID_VARIABLE}"
+    app = GitHubApp(
+        app_id=client_id,
+        installation_id=0,
+        slug="release",
+        private_key=value,
+        key_source=f"--release-key-file or {_RELEASE_KEY_CREDENTIAL}",
+    )
+    try:
+        data, _ = app_get_page(app, "/app")
+        if not isinstance(data, Mapping) or data.get("client_id") != client_id:
+            return f"the release key belongs to no App with the client ID {client_id}"
+        if not repository_installed(app, ctx.repo):
+            return f"the release App is not installed on {ctx.repo}"
+    except DevOpsCLIError as exc:
+        return f"GitHub refused the release key: {type(exc).__name__}"
+    return None
+
+
 def _secret_present(session: GitHubSession, path: str) -> bool:
     """Whether GitHub holds a secret of the name. GitHub never gives the value."""
     return _read_or_none(session, path) is not None
@@ -698,6 +751,51 @@ def _unready_release_environment(repo: str, fault: str) -> Row:
     )
 
 
+def _seal_release_secret(
+    session: GitHubSession,
+    writer: RouteWriter,
+    ctx: RowContext,
+    settings: Settings,
+    name: str,
+    secret: str,
+) -> tuple[list[str], PersonStep | None, Row | None]:
+    """Seal `secret` into the environment `name` when it is absent or a rotation is asked. It
+    returns the changes, the person step for a missing value and the failed row, if any."""
+    from devops_cli.github.secrets import sync_repository_secrets
+
+    base = _environment_path(ctx.repo, name)
+    path = f"{base}/secrets/{secret}"
+    if _secret_present(session, path) and not ctx.options.rotate_release_key:
+        return [], None, None
+    value = _secret_value(secret, ctx, settings)
+    if not value:
+        step = PersonStep(
+            f"Store the value of {secret}: devops config set "
+            f"{_RELEASE_KEY_CREDENTIAL} --from-file <file>, or give --release-key-file. "
+            "One command serves each later repository; GitHub never gives a secret "
+            "value back.",
+            DOC_SECRETS,
+            once_only=True,
+        )
+        return [], step, None
+    if secret == _RELEASE_KEY_SECRET and ctx.options.confirm:
+        problem = _release_key_problem(session, ctx, name, value)
+        if problem is not None:
+            return [], None, Row(6, "Release secret", RowState.FAILED, reason=problem)
+    result = writer.run(
+        "release-secret",
+        partial(sync_repository_secrets, ctx.repo, [secret], environment=name, value=value),
+        target=path,
+    )
+    if result is not None and (result.failed_secrets or result.missing_secrets):
+        failure = Row(6, "Release secret", RowState.FAILED, reason=f"GitHub refused {secret}")
+        return [], None, failure
+    changes = [f"secret {secret} of environment {name}: sealed"]
+    if secret == _RELEASE_KEY_SECRET:
+        changes.extend(_write_fingerprint(session, writer, base, name, value))
+    return changes, None, None
+
+
 def release_secret_row(
     session: GitHubSession,
     writer: RouteWriter,
@@ -707,8 +805,6 @@ def release_secret_row(
 ) -> Row:
     """Row 6: each secret of the release flow, sealed into its environment by the code of
     `devops gh secret sync --env`. Its value comes by reference and goes into no output."""
-    from devops_cli.github.secrets import sync_repository_secrets
-
     skipped = _no_release_flow(6, "Release secret", ctx, baseline)
     if skipped is not None:
         return skipped
@@ -721,38 +817,40 @@ def release_secret_row(
     steps: list[PersonStep] = []
     for environment in environments:
         name = environment["name"]
-        base = _environment_path(ctx.repo, name)
         for secret in environment.get("secrets") or []:
-            path = f"{base}/secrets/{secret}"
-            if _secret_present(session, path) and not ctx.options.rotate_release_key:
-                continue
-            value = _secret_value(secret, ctx, settings)
-            if not value:
-                steps.append(
-                    PersonStep(
-                        f"Store the value of {secret}: devops config set "
-                        f"{_RELEASE_KEY_CREDENTIAL} --from-file <file>, or give --release-key-file. "
-                        "One command serves each later repository; GitHub never gives a secret "
-                        "value back.",
-                        DOC_SECRETS,
-                        once_only=True,
-                    )
-                )
-                continue
-            result = writer.run(
-                "release-secret",
-                partial(sync_repository_secrets, ctx.repo, [secret], environment=name, value=value),
-                target=path,
+            sealed, step, failure = _seal_release_secret(
+                session, writer, ctx, settings, name, secret
             )
-            if result is not None and (result.failed_secrets or result.missing_secrets):
-                return Row(6, "Release secret", RowState.FAILED, reason=f"GitHub refused {secret}")
-            changes.append(f"secret {secret} of environment {name}: sealed")
+            if failure is not None:
+                return failure
+            changes.extend(sealed)
+            if step is not None:
+                steps.append(step)
     if changes:
         return Row(
             6, "Release secret", _write_state(writer), changes=tuple(changes), steps=tuple(steps)
         )
     state = RowState.PERSON if steps else RowState.PRESENT
     return Row(6, "Release secret", state, steps=tuple(steps))
+
+
+def _write_fingerprint(
+    session: GitHubSession, writer: RouteWriter, base: str, name: str, value: str
+) -> list[str]:
+    """Set the variable that records which key of the App this repository holds (#6769)."""
+    try:
+        wanted = release_key_fingerprint(value)
+    except ValueError, TypeError:
+        return []
+    body = {"name": _RELEASE_FINGERPRINT_VARIABLE, "value": wanted}
+    live = _read_or_none(session, f"{base}/variables/{_RELEASE_FINGERPRINT_VARIABLE}")
+    if live is None:
+        writer.rest("variable-create", f"{base}/variables", body)
+    elif live.get("value") != wanted:
+        writer.rest("variable-update", f"{base}/variables/{_RELEASE_FINGERPRINT_VARIABLE}", body)
+    else:
+        return []
+    return [f"variable {_RELEASE_FINGERPRINT_VARIABLE} of environment {name}: {wanted}"]
 
 
 def _checks_rules(ruleset: dict[str, Any] | None) -> list[dict[str, Any]]:

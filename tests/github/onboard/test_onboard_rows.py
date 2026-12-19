@@ -205,8 +205,8 @@ def test_the_release_key_reaches_no_output_log_or_argv(
     onboard_github: OnboardHarness, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     key_file = tmp_path / "release.pem"
-    known = "KNOWN-TEST-VALUE-FROM-A-FILE"
-    key_file.write_text(known, encoding="utf-8")
+    known = RELEASE_KEY.splitlines()[1]
+    key_file.write_text(RELEASE_KEY, encoding="utf-8")
     caplog.set_level(logging.DEBUG)
 
     report = _run(onboard_github, confirm=True, release_key_file=key_file)
@@ -319,6 +319,7 @@ def _release_environment(
         deployment_branch_policy=copy.deepcopy(policy),
         policies=[dict(item) for item in policies],
         secrets=set(secrets),
+        variables={"RELEASE_APP_CLIENT_ID": CLIENT_ID},
     )
 
 
@@ -349,7 +350,7 @@ def test_row_6_seals_the_release_key_when_the_baseline_names_no_environment(
         call.argv[4].endswith("/environments/release/secrets/RELEASE_APP_PRIVATE_KEY")
         for call in onboard_github.calls("PUT")
     )
-    assert onboard_github.writes() == []
+    assert onboard_github.writes() == ["POST /repos/example-org/app/environments/release/variables"]
 
 
 def test_row_6_is_present_when_the_environment_holds_the_release_key(
@@ -804,6 +805,7 @@ def test_row_12_is_not_readable_when_app_endpoint_fails(
     """An unreadable GET /app makes row 12 NOT_READABLE with a setup step (#7274)."""
     _store_hook_secret(onboard_github)
     onboard_github.state.app_events = None
+    onboard_github.state.release_app = False
 
     report = _run(onboard_github, only=frozenset({12}))
 
@@ -3576,3 +3578,145 @@ def test_row_9_lists_each_file_for_a_default_branch_whose_commit_holds_none(
     row = _row(report, 9)
     assert row.state is RowState.PENDING, render_report(report)
     assert "add AGENTS.md" in row.changes
+
+
+def _row_6_run(harness: OnboardHarness, **options: Any) -> OnboardReport:
+    """Row 6 alone, confirmed, over a render with no OpenTofu keys (#6769)."""
+    _render_without_opentofu_keys(harness)
+    return _run(harness, confirm=True, only=frozenset({6}), **options)
+
+
+def test_row_6_fails_and_writes_nothing_when_github_refuses_the_release_key(
+    onboard_github: OnboardHarness,
+) -> None:
+    _release_environment(onboard_github)
+    onboard_github.state.release_app_refused = True
+
+    report = _row_6_run(onboard_github)
+
+    assert _row(report, 6).state is RowState.FAILED, render_report(report)
+    assert "refused the release key" in str(_row(report, 6).reason)
+    assert onboard_github.calls("PUT") == []
+    assert onboard_github.writes() == []
+
+
+def test_row_6_fails_and_writes_nothing_when_the_release_app_is_not_installed(
+    onboard_github: OnboardHarness,
+) -> None:
+    _release_environment(onboard_github)
+    onboard_github.state.installed = False
+
+    report = _row_6_run(onboard_github)
+
+    assert _row(report, 6).state is RowState.FAILED, render_report(report)
+    assert "not installed" in str(_row(report, 6).reason)
+    assert onboard_github.calls("PUT") == []
+    assert onboard_github.writes() == []
+
+
+def test_row_6_fails_and_names_the_missing_client_id_variable(
+    onboard_github: OnboardHarness,
+) -> None:
+    _release_environment(onboard_github)
+    onboard_github.state.environments["release"].variables.clear()
+
+    report = _row_6_run(onboard_github)
+
+    assert _row(report, 6).state is RowState.FAILED, render_report(report)
+    assert "RELEASE_APP_CLIENT_ID" in str(_row(report, 6).reason)
+    assert onboard_github.calls("PUT") == []
+    assert onboard_github.writes() == []
+
+
+@pytest.mark.parametrize("from_file", [True, False], ids=["--release-key-file", "credential"])
+def test_row_6_checks_the_key_before_the_seal_and_records_its_fingerprint_after(
+    onboard_github: OnboardHarness, tmp_path: Path, from_file: bool
+) -> None:
+    import base64
+    import hashlib
+
+    from cryptography.hazmat.primitives import serialization
+
+    _release_environment(onboard_github)
+    options: dict[str, Any] = {}
+    if from_file:
+        key_file = tmp_path / "release.pem"
+        key_file.write_text(RELEASE_KEY, encoding="utf-8")
+        options["release_key_file"] = key_file
+
+    report = _row_6_run(onboard_github, **options)
+
+    assert _states(report) == {6: RowState.APPLIED}, render_report(report)
+    public = (
+        serialization.load_pem_private_key(RELEASE_KEY.encode(), password=None)
+        .public_key()
+        .public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    )
+    expected = "SHA256:" + base64.b64encode(hashlib.sha256(public).digest()).decode()
+    variables = onboard_github.state.environments["release"].variables
+    assert variables["RELEASE_APP_KEY_FINGERPRINT"] == expected
+    paths = [request.url.path for request in onboard_github.api.sent]
+    app = paths.index("/app")
+    installation = paths.index(f"/repos/{REPO}/installation")
+    variable = next(
+        index
+        for index, request in enumerate(onboard_github.api.sent)
+        if request.method == "POST" and request.url.path.endswith("/variables")
+    )
+    seal = next(
+        index for index, call in enumerate(onboard_github.processes.calls) if "PUT" in call.argv
+    )
+    assert app < installation < variable
+    assert seal >= 0
+
+
+def test_row_6_fails_when_the_release_app_has_another_client_id(
+    onboard_github: OnboardHarness,
+) -> None:
+    _release_environment(onboard_github)
+    onboard_github.state.environments["release"].variables["RELEASE_APP_CLIENT_ID"] = "Iv23other"
+
+    report = _row_6_run(onboard_github)
+
+    assert _row(report, 6).state is RowState.FAILED, render_report(report)
+    assert "Iv23other" in str(_row(report, 6).reason)
+    assert onboard_github.writes() == []
+
+
+def test_row_6_updates_a_different_fingerprint_and_keeps_an_equal_one(
+    onboard_github: OnboardHarness,
+) -> None:
+    _release_environment(onboard_github)
+    variables = onboard_github.state.environments["release"].variables
+    variables["RELEASE_APP_KEY_FINGERPRINT"] = "SHA256:old"
+
+    _row_6_run(onboard_github)
+
+    assert variables["RELEASE_APP_KEY_FINGERPRINT"] != "SHA256:old"
+    assert onboard_github.writes()[-1].startswith("PATCH ")
+    onboard_github.state.environments["release"].secrets.clear()
+
+    second = _run(onboard_github, confirm=True, only=frozenset({6}), rotate_release_key=True)
+
+    assert _states(second) == {6: RowState.APPLIED}, render_report(second)
+    assert [w for w in onboard_github.writes() if "variables" in w] == [
+        "PATCH /repos/example-org/app/environments/release/variables/RELEASE_APP_KEY_FINGERPRINT"
+    ]
+
+
+def test_row_6_fails_when_github_refuses_the_seal_of_a_good_key(
+    onboard_github: OnboardHarness,
+) -> None:
+    _release_environment(onboard_github)
+    onboard_github.processes.answer(
+        lambda call: call.argv[:4] == ("gh", "api", "-X", "PUT"),
+        ProcessAnswer(returncode=1, stderr="refused"),
+    )
+
+    report = _row_6_run(onboard_github)
+
+    assert _row(report, 6).state is RowState.FAILED, render_report(report)
+    assert "GitHub refused RELEASE_APP_PRIVATE_KEY" in str(_row(report, 6).reason)
+    assert (
+        "RELEASE_APP_KEY_FINGERPRINT" not in onboard_github.state.environments["release"].variables
+    )
