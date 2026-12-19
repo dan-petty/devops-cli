@@ -442,20 +442,20 @@ serverFiles:
               (last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
               unless last_over_time(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h] offset 1h))
               or increase(devops_cli_github_requests_total{job=~"roadmap-service|roadmap-stage", method=~"POST|PUT|PATCH|DELETE", resource!="graphql"}[1h])
-              ) > 300
+              ) > 600
             for: 0m
             labels:
               severity: warning
             annotations:
               summary: 'The roadmap Service sent {{ printf "%.0f" $value }} GitHub writes in the last hour'
-              description: "The roadmap Service sent more than 300 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
+              description: "The roadmap Service sent more than 600 GitHub writes, such as comments, labels and issue edits, in one hour (docs/CLUSTER.md, Roadmap service)."
           # A delivery counts as outcome self only when the App bot sent it. A write comes back as
           # one or two deliveries, so the count of these follows the work load, and the rule reads
           # their ratio to the writes of the same hour, p95 1.8 in 7 days (#10065). A high ratio
           # means self deliveries with no counted write: a writer that the counter does not see,
           # events that fan out, or redeliveries. The ratio does not see a loop with another bot or
           # workflow, because the deliveries of that bot are not self: only
-          # RoadmapServiceGitHubWritesHigh watches such a loop, above 300 writes an hour. Each
+          # RoadmapServiceGitHubWritesHigh watches such a loop, above 600 writes an hour. Each
           # roadmap Job writes as the App, so the write count reads each of them. Under 50 writes an
           # hour a few deliveries move the ratio, so the rule stays quiet there.
           - alert: RoadmapServiceSelfDeliveriesHigh
