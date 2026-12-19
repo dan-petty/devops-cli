@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.385.1](https://github.com/dan-petty/devops-cli/compare/v0.385.0...v0.385.1) (2026-12-19)
+
+
+### Code Refactoring
+
+* **adr:** adopt agentgateway and the Gateway API for HTTP routes ([#10736](https://github.com/dan-petty/devops-cli/issues/10736)) ([2b437ab](https://github.com/dan-petty/devops-cli/commit/2b437abd649427fe75cd8cfc2cda4673d0c39f93)), closes [#10733](https://github.com/dan-petty/devops-cli/issues/10733)
+
 ## [0.385.0](https://github.com/dan-petty/devops-cli/compare/v0.384.0...v0.385.0) (2026-12-19)
 
 
