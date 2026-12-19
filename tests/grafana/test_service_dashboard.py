@@ -1069,6 +1069,16 @@ def _transformation(panel: dict[str, Any], name: str) -> dict[str, Any]:
     return options
 
 
+def _links(panel: dict[str, Any], column: str) -> list[dict[str, Any]]:
+    """The data links of the column `column` of a table."""
+    (override,) = [
+        item for item in panel["fieldConfig"]["overrides"] if item["matcher"]["options"] == column
+    ]
+    (prop,) = [prop for prop in override["properties"] if prop["id"] == "links"]
+    links: list[dict[str, Any]] = prop["value"]
+    return links
+
+
 def _link(panel: dict[str, Any], column: str) -> str:
     """The url of the one link of the column `column` of a table."""
     (override,) = [
@@ -1810,3 +1820,25 @@ def test_a_mean_latency_of_a_metric_that_is_no_histogram_is_refused() -> None:
     """The template finds the sum and the count by the `_bucket` name of the histogram (#10457)."""
     with pytest.raises(ValidationError, match="_bucket"):
         _spec(latency='request_seconds{namespace="shop"}', latency_mean=True)
+
+
+def test_the_job_column_links_to_the_run_record_when_the_api_url_is_set() -> None:
+    """The job column holds the run id, and the `repo` query comes from the owner and repo fields (#7272)."""
+    table = _by_title(
+        service_dashboard(_spec(jobs=True, roadmap_api_url="https://example.com")), JOBS_TABLE
+    )
+
+    links = {link["title"]: link["url"] for link in _links(table, "job")}
+
+    assert links["Open the run record"] == (
+        "https://example.com/api/v1/roadmap/runs/${__value.raw}"
+        "?repo=${__data.fields.owner}/${__data.fields.repo}"
+    )
+    assert "Show the work log of this job" in links
+
+
+def test_the_job_column_has_no_run_link_when_the_api_url_is_empty() -> None:
+    """With no base URL the table shows the work log link only: no dead link (#7272)."""
+    table = _by_title(service_dashboard(_spec(jobs=True)), JOBS_TABLE)
+
+    assert [link["title"] for link in _links(table, "job")] == ["Show the work log of this job"]
