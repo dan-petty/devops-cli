@@ -112,6 +112,7 @@ class FailureClass(StrEnum):
     INFRA_PLAN_PUBLISH = "infra_plan_publish"
     INFRA_PLAN = "infra_plan"
     NETWORK = "network"
+    UNSCHEDULABLE = "unschedulable"
 
 
 class StepName(StrEnum):
@@ -184,6 +185,7 @@ ACTION_BY_CLASS: Final[Mapping[FailureClass, FailureAction]] = MappingProxyType(
         FailureClass.INFRA_PLAN_PUBLISH: FailureAction.WAIT,
         FailureClass.INFRA_PLAN: FailureAction.WAIT,
         FailureClass.NETWORK: FailureAction.RETRY,
+        FailureClass.UNSCHEDULABLE: FailureAction.RETRY,
     }
 )
 

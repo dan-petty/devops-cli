@@ -51,6 +51,7 @@ NAME = "devops-cli-runner-20261102-100000-ab12"
 PROGRESS = "roadmap.devops-cli/progress"
 PROGRESS_AT = "roadmap.devops-cli/progress-at"
 STALLED = "roadmap.devops-cli/stalled"
+UNSCHEDULABLE = "roadmap.devops-cli/unschedulable"
 STALL, EXTENSION, CEILING = 4200, 5400, 14400
 TICK = 450  # a round of the row, in seconds: 7 minutes and a tick of the Service, rounded
 
@@ -585,6 +586,30 @@ def test_the_report_of_a_stalled_workflow_patches_shutdown_and_names_the_silence
     ) == (True, "timeout")
 
 
+@pytest.mark.usefixtures("no_continuation")
+def test_the_report_of_an_unschedulable_workflow_names_the_class_unschedulable(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+) -> None:
+    """A pod that the scheduler never placed is no timeout of the code: it gets its own class
+    (#10639)."""
+    number = seed_staged(store)
+    _round(store, staged_repo)
+    _pending_pod(kube, _unschedulable_pod(START))
+    now.shift(11 * 60)
+    _round(store, staged_repo)
+    _created(kube)["status"]["phase"] = "Failed"
+
+    _round(store, staged_repo)
+
+    held = store.item(number)
+    assert held is not None
+    assert held.job_record.get(ImplementRecordKey.FAILURE) == "unschedulable"
+
+
 def _pending_pod_status(started: datetime) -> dict[str, Any]:
     """The status of a Workflow whose step pod started at `started` and stays `Pending`."""
     held = _running_workflow_status(started)
@@ -689,10 +714,11 @@ def test_an_unschedulable_pod_ends_its_workflow_after_ten_minutes(
     _round(store, staged_repo)
 
     wf = _created(kube)
-    assert (wf["spec"].get("shutdown"), STALLED in wf["metadata"]["annotations"]) == (
-        ("Terminate" if stops else None),
-        stops,
-    )
+    assert (
+        wf["spec"].get("shutdown"),
+        STALLED in wf["metadata"]["annotations"],
+        UNSCHEDULABLE in wf["metadata"]["annotations"],
+    ) == (("Terminate" if stops else None), stops, stops)
 
 
 @pytest.mark.parametrize(

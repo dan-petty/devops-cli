@@ -577,7 +577,7 @@ facts:
     section: service
     query: >-
       sum(increase(devops_cli_service_implement_jobs_total{repo="{repo}",
-      result="failed"}[{range}]))
+      result=~"failed|stopped|evicted"}[{range}]))
     shape: scalar
     base: 'devops_cli_service_implement_jobs_total{repo="{repo}"}'
     unit: jobs

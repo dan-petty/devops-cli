@@ -268,6 +268,7 @@ INFRA_CLASSES: Final[frozenset[FailureClass]] = frozenset(
         FailureClass.OOM,
         FailureClass.LIMIT_REACHED,
         FailureClass.SPEND_LIMIT,
+        FailureClass.UNSCHEDULABLE,
     }
 )
 

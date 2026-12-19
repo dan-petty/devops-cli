@@ -27,7 +27,8 @@ it keeps its deadline. A restart of the Service loses nothing.
 **Unschedulable.** A Workflow whose pod has had the condition `PodScheduled=False` with the reason
 `Unschedulable` for more than `CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS` ends as for a stall:
 the pod holds a slot of the lane `agent` and writes no log. The report counts the run like a stall,
-so a new attempt follows (#10615).
+so a new attempt follows (#10615). The Workflow also gets the annotation `unschedulable`, so the
+report gives the run the class `unschedulable`, not `timeout` (#10639).
 
 Each change of the deadline is a span `implement.deadline` and a log line.
 """
@@ -45,6 +46,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED,
+    CONST_ROADMAP_IMPLEMENT_ANNOTATION_UNSCHEDULABLE,
     CONST_ROADMAP_IMPLEMENT_DEADLINE_LOG_LINES,
     CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS,
 )
@@ -169,6 +171,8 @@ def _stall(
     Workflow with `spec.shutdown: Terminate` (#3105), and mark the unit with silence seconds."""
     ended = min(deadline, elapsed)
     marks = {CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED: str(silence)}
+    if reason == REASON_UNSCHEDULABLE:
+        marks[CONST_ROADMAP_IMPLEMENT_ANNOTATION_UNSCHEDULABLE] = "true"
     if job.workflow:
         api.patch_workflow(job.name, shutdown="Terminate", annotations=marks)
     else:
