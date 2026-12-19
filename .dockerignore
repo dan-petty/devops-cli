@@ -5,6 +5,7 @@
 !.gitleaks.toml
 !k8s/devops/monitoring/slos
 !k8s/devops/monitoring/slos/**
+!k8s/devops/workflowtemplate-roadmap-implement.yaml
 !README.md
 !src
 !src/**

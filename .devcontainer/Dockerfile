@@ -55,6 +55,7 @@ FROM venv AS builder
 COPY pyproject.toml README.md .gitleaks.toml /tmp/devops-cli/
 COPY src/ /tmp/devops-cli/src/
 COPY k8s/devops/monitoring/slos/ /tmp/devops-cli/k8s/devops/monitoring/slos/
+COPY k8s/devops/workflowtemplate-roadmap-implement.yaml /tmp/devops-cli/k8s/devops/workflowtemplate-roadmap-implement.yaml
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --python /opt/devops-cli/.venv/bin/python --no-deps /tmp/devops-cli
 

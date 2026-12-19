@@ -607,6 +607,23 @@ class ClusterJobs:
         return tuple(_listed(job) for job in listed.get("items", []))
 
     @_one_error
+    def largest_node_memory(self) -> int | None:
+        """The largest allocatable memory, in bytes, of a schedulable node; none when the cluster
+        lists no node with a memory value (#10655)."""
+        from devops_cli.infra.status import memory_bytes
+
+        try:
+            nodes = self._core().list_node().items
+        except api_error_type() as error:
+            raise self._refused("list nodes", error) from error
+        sizes = [
+            memory_bytes(getattr(node.status, "allocatable", None))
+            for node in nodes
+            if not getattr(node.spec, "unschedulable", False)
+        ]
+        return max((size for size in sizes if size is not None), default=None)
+
+    @_one_error
     def create_workflow(
         self,
         workflow: dict[str, Any],

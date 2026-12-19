@@ -142,6 +142,7 @@ from devops_cli.roadmap.implement.implement import (
 )
 from devops_cli.roadmap.implement.implement_deadline import manage_deadlines
 from devops_cli.roadmap.implement.implement_parallel import change_files, conflicts
+from devops_cli.roadmap.implement.memory_fit import require_fit
 from devops_cli.roadmap.job_launcher import (
     is_service_poll_paused,
     model_slots,
@@ -795,6 +796,7 @@ def _create(
     )
     try:
         with refusal_noted(ServiceRow.IMPLEMENT, ref):
+            require_fit(jobs)
             jobs.create_workflow(
                 workflow,
                 created=workflow_start_recorder(
