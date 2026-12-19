@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.385.0](https://github.com/dan-petty/devops-cli/compare/v0.384.0...v0.385.0) (2026-12-19)
+
+
+### Features
+
+* **roadmap:** add a read and report run profile for task items ([#10723](https://github.com/dan-petty/devops-cli/issues/10723)) ([#10730](https://github.com/dan-petty/devops-cli/issues/10730)) ([813901b](https://github.com/dan-petty/devops-cli/commit/813901bb4ac7b3261273aa19311a5469ba2682f7))
+* **store:** add an artifacts setting for Service job output ([#10725](https://github.com/dan-petty/devops-cli/issues/10725)) ([#10734](https://github.com/dan-petty/devops-cli/issues/10734)) ([c2a6a21](https://github.com/dan-petty/devops-cli/commit/c2a6a218c0f11949b33adae50b542a73d6307931))
+
 ## [0.384.0](https://github.com/dan-petty/devops-cli/compare/v0.383.1...v0.384.0) (2026-12-19)
 
 
