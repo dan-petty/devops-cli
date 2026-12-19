@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.380.2](https://github.com/dan-petty/devops-cli/compare/v0.380.1...v0.380.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **repos:** record an onboard drift verdict as verdict ([#10632](https://github.com/dan-petty/devops-cli/issues/10632)) ([#10643](https://github.com/dan-petty/devops-cli/issues/10643)) ([131ae3d](https://github.com/dan-petty/devops-cli/commit/131ae3daa2e8f313ddebf8268822023fe6be49ef))
+
 ## [0.380.1](https://github.com/dan-petty/devops-cli/compare/v0.380.0...v0.380.1) (2026-12-18)
 
 
