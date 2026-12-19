@@ -1434,6 +1434,13 @@ class GHCommandHelp:
     rate_limit: str = (
         "Display GitHub REST and GraphQL API rate limits, quotas, and reset countdowns."
     )
+    diagnose: str = (
+        "Report the GitHub core rate budget, or probe the DNS, TCP, TLS and HTTP phases of a"
+        " call to github.com once with no retry."
+    )
+    diagnose_probe_only: str = (
+        "Probe github.com with no GitHub credential and print the first failed phase."
+    )
     run_app: str = "Inspect GitHub Actions workflow runs and diagnostic failure logs."
     run_list: str = "List recent workflow runs for the repository or branch via gh run list."
     run_view: str = "View details and failure logs of a specific workflow run via gh run view."
