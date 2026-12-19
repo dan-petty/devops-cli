@@ -187,7 +187,7 @@ def is_premise_due(item: Item, *, outside_hash: str | None = None) -> bool:
     Requires: open non-tracker item with `status/new`, a `priority/*` label, no claim or
     person cause, and no recorded `premise.verdict` matching the current outside hash.
     """
-    if item.state is not GitHubState.OPEN or item.is_tracker:
+    if item.state is not GitHubState.OPEN or item.is_tracker or item.is_task:
         return False
     if claim_labels(item.labels) or has_person_cause(item):
         return False

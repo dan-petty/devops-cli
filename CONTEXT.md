@@ -10,7 +10,11 @@ _Avoid_: plan, board
 
 **Item**:
 One unit of planned work on the roadmap, tracked as one issue and delivered by one pull request that closes it and any related items that edit the same files. An open issue becomes an item when intake places it on the roadmap: an item is an issue with a `priority/*` label. One label family holds each of its Status, Priority, Value and Effort.
-_Avoid_: task, deliverable, card, ticket, work item, tracking issue
+_Avoid_: deliverable, card, ticket, work item, tracking issue
+
+**Task**:
+An item where no code and no test are written, such as a decision, a person-only step, a check of a live system or a record of a result. Its title starts with `task:` or `task(research):`, `task(investigate):`, `task(eval):`, `task(decide):` or `task(audit):`, and it has the label `type/task`. The scope of a task title names its kind of work. A scope that `.github/labels.yml` declares gives its `scope/*` label as for any title (`task(research):` gives `scope/research`); an undeclared one (`investigate`, `eval`, `decide`, `audit`) gives no label, and the reason comment of intake names it. `decide` ends in an ADR or a comment and `audit` is a read of items or settings that ends in a report. Intake refuses any other task scope. Planning and Implementation skip a task as they skip a tracker; it keeps its Priority, Status and milestone, and a person or an agent closes it with an evidence comment. What a task run may read and write is set in #10723.
+_Avoid_: ticket, chore
 
 **Change**:
 The in-repo plan and record of one item: the OpenSpec folder `openspec/changes/<issue>-<slug>/`, with its proposal, spec deltas, design and `tasks.md`, the checklist of the change. The pull request that delivers the item writes it and archives it into `openspec/changes/archive/` in its last commit.

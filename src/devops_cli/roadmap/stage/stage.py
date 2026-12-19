@@ -447,6 +447,7 @@ class _Judge:
             (kind.NO_OPENSPEC, self._no_openspec),
             (kind.NEEDS_SPLIT, self._needs_split),
             (kind.TRACKER, self._tracker),
+            (kind.TASK, self._task),
             (kind.AUTHOR, self._author),
             (kind.UNJUDGED, self._unjudged),
             (kind.TITLE_TYPE, self._title_type),
@@ -497,6 +498,10 @@ class _Judge:
         """A tracker has open sub-issues or the label `type/epic`: its sub-issues deliver it, so no
         plan of its own makes sense (#1985). `Item.is_tracker` holds the one test of it (#3703)."""
         return MESSAGES.roadmap.stage_left_tracker if item.is_tracker else None
+
+    def _task(self, item: Item) -> str | None:
+        """A task has the label `type/task`: no code is written for it, so no plan is (#10722)."""
+        return MESSAGES.roadmap.stage_left_task if item.is_task else None
 
     def _author(self, item: Item) -> str | None:
         """An account that the jobs do not trust opened the item (#3502)."""

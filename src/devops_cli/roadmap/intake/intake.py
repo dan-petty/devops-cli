@@ -132,6 +132,8 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_SCOPE_LABEL_PREFIX,
     CONST_ROADMAP_SIZE_OPTIONS,
     CONST_ROADMAP_SOURCE_AGENT_LABEL,
+    CONST_ROADMAP_TASK_SCOPES,
+    CONST_ROADMAP_TASK_TYPE,
     CONST_ROADMAP_TRUSTED_AUTHORS,
     CONST_ROADMAP_TYPE_LABEL_PREFIX,
     CONST_ROADMAP_URGENT_PRIORITIES,
@@ -301,6 +303,20 @@ class NewCandidate:
         if length > SUMMARY_MAX_CHARS:
             raise ValidationError(
                 MESSAGES.pr.form_summary_long.format(length=length, limit=SUMMARY_MAX_CHARS),
+                field="title",
+            )
+
+    def refuse_task_scope(self) -> None:
+        """Raise `ValidationError` when the title has the type `task` and a scope that is not in
+        `CONST_ROADMAP_TASK_SCOPES` (#10722). A task with no scope is accepted."""
+        scope = commit_scope(self.title)
+        if commit_type(self.title) == CONST_ROADMAP_TASK_TYPE and (
+            scope is not None and scope not in CONST_ROADMAP_TASK_SCOPES
+        ):
+            raise ValidationError(
+                MESSAGES.roadmap.intake_task_scope.format(
+                    scope=scope, scopes=", ".join(CONST_ROADMAP_TASK_SCOPES)
+                ),
                 field="title",
             )
 

@@ -63,6 +63,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_SIZE_OPTIONS,
     CONST_ROADMAP_STATUS_BLOCKED,
     CONST_ROADMAP_STATUS_VALUES,
+    CONST_ROADMAP_TASK_LABEL,
 )
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError
@@ -760,6 +761,13 @@ class Item(BaseModel):
         return (
             self.sub_issues > self.sub_issues_completed or CONST_ROADMAP_EPIC_LABEL in self.labels
         )
+
+    @property
+    def is_task(self) -> bool:
+        """Whether the Item is a task: it has the label `type/task`, so no code and no test are
+        written for it and no planning or build job takes it (#10722). A person or an agent closes
+        it with an evidence comment."""
+        return CONST_ROADMAP_TASK_LABEL in self.labels
 
     @property
     def is_parent(self) -> bool:

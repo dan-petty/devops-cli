@@ -251,7 +251,7 @@ def _is_eligible_item(item: Item, comments: Sequence[IssueComment], now: datetim
         return False
     if claimed_by(item) is not None:
         return False
-    if not is_trusted(item) or item.is_tracker:
+    if not is_trusted(item) or item.is_tracker or item.is_task:
         return False
     if CONSOLIDATE_SECTION_START in item.body:
         return False

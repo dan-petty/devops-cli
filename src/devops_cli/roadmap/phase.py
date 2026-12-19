@@ -300,7 +300,7 @@ def is_stalled(
     and each open sub-issue keeps its own check (#6478). A parent whose sub-issues are all closed
     is no tracker (#8226), so its check is unchanged.
     """
-    if item.state is GitHubState.CLOSED or item.is_tracker:
+    if item.state is GitHubState.CLOSED or item.is_tracker or item.is_task:
         return False
     moment = now or datetime.now(UTC)
     age = phase_age(item, times=times, pulls=pulls, now=moment)

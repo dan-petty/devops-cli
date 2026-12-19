@@ -218,7 +218,7 @@ def due_jobs(subject: DueSubject | Item) -> frozenset[Job]:
 
     item = normalized.item
     watch = _watch_jobs(normalized.watch_states)
-    if item.state is GitHubState.CLOSED or item.is_tracker:
+    if item.state is GitHubState.CLOSED or item.is_tracker or item.is_task:
         return frozenset(watch)
 
     current_phase = phase(item, pulls=normalized.pulls)

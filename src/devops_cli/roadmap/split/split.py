@@ -183,6 +183,7 @@ def _is_declined(item: Item) -> bool:
 def _is_excluded(item: Item) -> bool:
     return (
         item.is_tracker
+        or item.is_task
         or item.status in ("Started", "In Progress")
         or _is_claimed(item)
         or _is_declined(item)
@@ -494,6 +495,7 @@ def _file_part(
     )
     candidate.refuse_secrets()
     candidate.refuse_long_summary()
+    candidate.refuse_task_scope()
     priority = parent.priority or "P2-Medium"
     value = parent.value or "Medium"
     effort = parent.effort or "Medium"

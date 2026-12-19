@@ -314,6 +314,7 @@ def _open_new_refine_item(item: Item) -> bool:
         item.state is GitHubState.OPEN
         and item.status == CONST_ROADMAP_STATUS_NEW
         and not item.is_tracker
+        and not item.is_task
     )
 
 
