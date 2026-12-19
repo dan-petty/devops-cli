@@ -1165,7 +1165,7 @@ CONST_GITHUB_HEADER_OAUTH_SCOPES: Final[str] = "x-oauth-scopes"
 CONST_GITHUB_HEADER_ACCEPTED_OAUTH_SCOPES: Final[str] = "x-accepted-oauth-scopes"
 CONST_URL_CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4"
 CONST_CLOUDFLARE_CFARGOTUNNEL_SUFFIX = ".cfargotunnel.com"
-CONST_CLOUDFLARE_DEFAULT_SERVICE = "http://traefik.kube-system.svc.cluster.local:80"
+CONST_CLOUDFLARE_DEFAULT_SERVICE = "http://private.ingress.svc.cluster.local:8080"
 CONST_CLOUDFLARE_CATCHALL_SERVICE = "http_status:404"
 CONST_CLOUDFLARE_DEFAULT_SUBDOMAINS: tuple[str, ...] = ("*", "@")
 # The only wildcard a tunnel ingress hostname takes: a leading `*.` (cloudflared ingress/rule.go).

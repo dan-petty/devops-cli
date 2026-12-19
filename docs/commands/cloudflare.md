@@ -146,7 +146,7 @@ devops cloudflare tunnel configurations sync [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--tunnel-id`, `-t` | `string` | - | Cloudflare Tunnel ID |
 | `--domain`, `-d` | `string` | - | Domain to route through tunnel (e.g. example.com) |
-| `--service` | `string` | `http://traefik.kube-system.svc.cluster.local:80` | Cluster ingress destination service URL |
+| `--service` | `string` | `http://private.ingress.svc.cluster.local:8080` | Cluster ingress destination service URL |
 | `--subdomains`, `-s` | `string` | - | Comma-separated subdomains to route to service |
 | `--account-id`, `-a` | `string` | - | Override Cloudflare Account ID |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |

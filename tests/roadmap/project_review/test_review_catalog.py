@@ -964,3 +964,14 @@ def test_shipped_catalog_capacity_facts_and_sre_guideline_toil_sources() -> None
     assert "pending_person_count" in sre_doc
     assert "implement: retry" in sre_doc
     assert "hand steps of the runbooks" not in sre_doc
+
+
+def test_the_shipped_catalog_reads_the_private_gateway() -> None:
+    """The review reads the latency and the 5xx share of the Gateway `ingress/private`."""
+    queries = {fact.id: fact.query for fact in load_catalog().facts}
+
+    for fact_id in (
+        "prometheus.private_ingress_latency_p95",
+        "prometheus.private_ingress_5xx_share",
+    ):
+        assert 'gateway="ingress/private"' in queries.get(fact_id, "")

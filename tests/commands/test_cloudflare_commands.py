@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -1247,3 +1248,15 @@ def test_cli_cloudflare_refused_address_is_reported(
         "SSRF blocked" in result.output,
         [host for host, _ in recorder.dialled if host in {"10.0.0.1", "api.cloudflare.com"}],
     ) == (2, SystemExit, True, [])
+
+
+def test_tunnel_sync_routes_to_the_private_gateway_by_default(cli: Callable[..., Any]) -> None:
+    """With no `--service`, the sync plan sends each hostname to the Gateway `private`."""
+    result = cli(
+        "cloudflare", "tunnel", "configurations", "sync", "-t", "homelab",
+        "-d", "example.com", "-s", "grafana", "--dry-run",
+    )  # fmt: skip
+
+    assert result.exit_code == 0, result.output
+    planned = re.findall(r'"service": "(http://[^"]+)"', result.output)
+    assert planned == ["http://private.ingress.svc.cluster.local:8080"]
