@@ -76,7 +76,7 @@ dependencies = [
     "boto3==1.44.23",
     "python-ulid==4.2.0",
     "loky==3.7.0",
-    "playwright==1.66.0",
+    "playwright==1.66.1",
     "limits[valkey]==5.8.0",
     "psutil==7.2.2",
     "filelock==4.5.3",
