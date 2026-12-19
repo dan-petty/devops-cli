@@ -6,6 +6,7 @@ import base64
 import binascii
 import json
 import shlex
+import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -974,7 +975,7 @@ def _evaluate_command_row(
             timeout=_DEVOPS_CMD_TIMEOUT_SECONDS,
             isolate_env=False,
         )
-    except (OSError, DevOpsCLIError) as exc:
+    except (OSError, DevOpsCLIError, subprocess.TimeoutExpired) as exc:
         return ReadinessState.NOT_READABLE, template, shown, str(exc)
     state = _state_from_command_output(proc.returncode, proc.stdout)
     reason = "" if state is not ReadinessState.NOT_READABLE else "command did not yield readiness"

@@ -386,6 +386,42 @@ def test_command_row_own6_inherits_parent_github_app_credentials(
     assert _state(report.facts[0]) == ReadinessState.MET.value
 
 
+def test_command_row_timeout_gives_not_readable_instead_of_failing_the_run(
+    github_api: GitHubApiFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A child command that runs out of time marks its row not readable; the run goes on (#10740)."""
+    import subprocess
+
+    from devops_cli.github.session import get_github_session
+    from devops_cli.roadmap.project_review import readiness
+
+    repo = "example/service-a"
+    github_api.route("GET", f"/repos/{repo}", github_json({"private": False}))
+
+    def _too_slow(argv: Any, **call: Any) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(argv, call["timeout"])
+
+    monkeypatch.setattr(readiness, "run_subprocess", _too_slow)
+    rows = (
+        ReadinessRowSpec(
+            id="OWN-6",
+            scope=ReadinessScope.REPO,
+            level="Required for a repository in `service.repos`",
+            kind=CheckKind.COMMAND,
+            commands=("devops repos onboard <owner>/<name> --plan",),
+            definition="Onboarding prerequisites.",
+            runnable=True,
+        ),
+    )
+
+    report, _ = evaluate_repository_readiness(
+        repo, session=get_github_session(), now=NOW, rows=rows
+    )
+
+    assert _state(report.facts[0]) == ReadinessState.NOT_READABLE.value
+
+
 @pytest.mark.usefixtures("refuse_requests")
 def test_manual_row_gets_not_readable_and_sends_no_request(
     process_fake: ProcessFake,
