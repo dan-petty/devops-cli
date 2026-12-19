@@ -20,7 +20,8 @@ queries of its body only (#4672).
 **The run.** For every other item, `investigate` of refine's investigation runs the agent with
 three tools: a web search, a GitHub repository read and a deps.dev package read. A reply
 that follows no answered search gets one more turn to search; the job refuses a second reply that
-follows no answered search, and refuses `not-applicable` from the model. The tools are the only sources. They
+follows no answered search, and refuses `not-applicable` from the model. A tool verdict that names a
+tool whose facts no tool read gets one more turn to read them (#10762). The tools are the only sources. They
 keep the URLs they returned, the facts they read and the searches they ran, and the job writes
 those into the record: the model writes only the verdict, its reason, the URL of the tool, and what it
 covers and lacks. The job refuses a reply that cites a URL no tool returned, and sets `maintained` from
@@ -1177,6 +1178,8 @@ def _retry_message(code: str, text: str, reply: AlternativesReply, tools: Altern
         return texts.alternatives_retry_verdict.format(verdict=reply.verdict.value)
     if code == "no_search":
         return texts.alternatives_retry_search
+    if code == "no_facts":
+        return texts.alternatives_retry_facts.format(url=reply.tool_url)
     return text
 
 
@@ -1774,7 +1777,7 @@ class _OutputChecker:
                 self.returns += 1
                 return _retry_message(code, text, answer, self.tools)
             return None
-        if code in ("job_verdict", "no_search", "skip_only"):
+        if code in ("job_verdict", "no_search", "no_facts", "skip_only"):
             self.returns += 1
             return _retry_message(code, text, answer, self.tools)
         return None

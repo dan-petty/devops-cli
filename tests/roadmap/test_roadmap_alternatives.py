@@ -3037,6 +3037,26 @@ def test_search_first_a_reply_with_no_search_gets_one_more_turn_and_the_search_c
     ) == (3, number, ["scanner"], True, True)
 
 
+def test_a_reply_that_names_a_tool_with_no_facts_gets_one_more_turn_to_read_them(
+    store: InMemoryRoadmapStore, web_key: None
+) -> None:
+    number = _item(store, "feat(roadmap): point argo cd at gitea")
+    script = Script(_SEARCH, _covers(), _READ_THE_TOOL, _covers())
+
+    plan = _plan(store, script)
+
+    (check,) = plan.checks
+    assert (
+        plan.failures,
+        check.item.number,
+        check.tool.url,
+        any(
+            f"Read the facts of {TOOL_URL}" in text and "github_repository" in text
+            for text in _retry_prompts(script)
+        ),
+    ) == ([], number, TOOL_URL, True)
+
+
 def test_search_first_two_replies_with_no_search_end_as_a_failed_check(
     store: InMemoryRoadmapStore, web_key: None, web: WebFake
 ) -> None:

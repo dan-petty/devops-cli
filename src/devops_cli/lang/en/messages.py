@@ -3558,6 +3558,11 @@ class RoadmapMessages:
         "no answered search. A search that fails does not count: search again. Give the verdict "
         "none when an answered search finds no tool."
     )
+    alternatives_retry_facts: str = (
+        "Read the facts of {url} before you name it: call github_repository or deps_dev_package "
+        "for that tool. The job refuses a tool verdict that follows no read of the tool. Give the "
+        "verdict none when no tool covers the need."
+    )
     alternatives_retry_verdict: str = (
         "The verdict {verdict} is set by the job. Give the verdict covers, partly or none. "
         "To say that an ADR rejected the tool, set adr. To say that the item names the tool, "
