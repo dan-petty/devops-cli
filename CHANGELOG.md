@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.382.0](https://github.com/dan-petty/devops-cli/compare/v0.381.8...v0.382.0) (2026-12-19)
+
+
+### Features
+
+* **monitoring:** link Service jobs to run history ([#10710](https://github.com/dan-petty/devops-cli/issues/10710)) ([c0b733e](https://github.com/dan-petty/devops-cli/commit/c0b733e1395ba00f0420f2fe90bd54ee6a02448a))
+
+
+### Bug Fixes
+
+* **deps:** update python to 614f360 ([#10711](https://github.com/dan-petty/devops-cli/issues/10711)) ([0b125e1](https://github.com/dan-petty/devops-cli/commit/0b125e198310f5a1daa8b4fbb8835f557b4c80dd))
+
+
+### Performance Improvements
+
+* **k8s:** run the alternatives job on local/qwen3.8:27b ([#10684](https://github.com/dan-petty/devops-cli/issues/10684)) ([c53c1de](https://github.com/dan-petty/devops-cli/commit/c53c1dec624b70f888caf592a4c74c857a05f9c2))
+
 ## [0.381.8](https://github.com/dan-petty/devops-cli/compare/v0.381.7...v0.381.8) (2026-12-19)
 
 
