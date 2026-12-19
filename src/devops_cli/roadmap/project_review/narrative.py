@@ -165,14 +165,19 @@ def _numeric_from_fact(fact: Fact) -> str:
     return str(fact.value)
 
 
-def _render_statement(stmt: Statement, facts_by_id: Mapping[str, Fact]) -> str:
-    """Render one validated statement alongside verified numbers and issue refs."""
+def statement_parts(stmt: Statement, facts_by_id: Mapping[str, Fact]) -> tuple[str, str]:
+    """Return the statement text and its tag of verified numbers and issue refs (`[id: n]`)."""
     parts = [f"{fid}: {_numeric_from_fact(facts_by_id[fid])}" for fid in stmt.fact_ids]
     if stmt.issue_refs:
         refs = ", ".join(f"#{ref}" for ref in stmt.issue_refs)
         parts.append(f"issues: {refs}")
-    suffix = f" [{'; '.join(parts)}]" if parts else ""
-    return f"{stmt.text.strip()}{suffix}"
+    return stmt.text.strip(), (f"[{'; '.join(parts)}]" if parts else "")
+
+
+def _render_statement(stmt: Statement, facts_by_id: Mapping[str, Fact]) -> str:
+    """Render one validated statement alongside verified numbers and issue refs."""
+    text, tag = statement_parts(stmt, facts_by_id)
+    return f"{text} {tag}" if tag else text
 
 
 def _fallback_paragraphs(
@@ -372,7 +377,7 @@ def generate_review_narrative(
             paragraphs.append(
                 NarrativeParagraph(
                     kind=kind,
-                    text=f"model-written ({model_name}): {rendered}",
+                    text=rendered,
                     statements=statements,
                     source="model",
                     model_name=model_name,
@@ -406,4 +411,5 @@ __all__ = [
     "Statement",
     "effective_narrative_timeout",
     "generate_review_narrative",
+    "statement_parts",
 ]

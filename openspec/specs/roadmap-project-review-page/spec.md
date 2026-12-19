@@ -216,3 +216,10 @@ The compiled `devops-ui.{css,iife.js}` bundle SHALL style Project Review reports
 #### Scenario: Shared UI bundle builds cleanly and passes review and docs site checks
 - **WHEN** `make web-ui` compiles `web/src/styles.css`, `web/src/theme.ts`, and `web/src/chartRenderer.ts`.
 - **THEN** `src/devops_cli/roadmap/project_review/assets/ui/devops-ui.{css,iife.js}` compile with zero errors and `tests/roadmap/project_review/test_review_page.py` and `tests/docs/test_vue_pages.py` pass.
+
+### Requirement: The page groups the narrative by section
+The review page SHALL show the narrative in sections headed Overview, Functional changes and Reliability summary, with no model name and no text-generation instruction.
+
+#### Scenario: The page groups the narrative by section
+- **WHEN** A narrative has model paragraphs
+- **THEN** the page renders a narrative

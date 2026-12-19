@@ -186,17 +186,24 @@ def test_valid_statements_render_fact_numbers_label_and_count_model(otlp: FakeCo
 
     assert (narrative.result, len(narrative.paragraphs), len(calls)) == ("model", 2, 2)
     lead = narrative.paragraphs[1]
-    assert "model-written" in lead.text
-    assert "deepseek/deepseek-chat" in lead.text
+    assert "model-written" not in lead.text
+    assert "deepseek/deepseek-chat" not in lead.text
+    assert lead.model_name == "deepseek/deepseek-chat"
     assert "12" in lead.text
     assert "4578" in lead.text
     assert otlp.points(PROJECT_REVIEW_NARRATIVE_TOTAL.name) == [({"result": "model"}, 1.0)]
 
     data_with_narrative = _sample_data().model_copy(update={"narrative": narrative})
     html = render_review_page(data_with_narrative)
-    assert "model-written" in html
-    assert "deepseek/deepseek-chat" in html
+    assert "model-written" not in html
+    assert "<h2>Overview</h2>" in html
+    assert "<h2>Functional changes</h2>" in html
     assert "Merged pull requests remained steady" in html
+    assert 'class="narrative-list"' in html
+    assert (
+        '<span class="narrative-ref text-xs text-muted">[listing.merged_prs: 12; issues: #4578]</span>'
+        in html
+    )
 
 
 @pytest.mark.parametrize(
