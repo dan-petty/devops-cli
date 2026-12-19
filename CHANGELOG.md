@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.390.0](https://github.com/dan-petty/devops-cli/compare/v0.389.0...v0.390.0) (2026-12-19)
+
+
+### Features
+
+* **roadmap:** add the task agent step ([#10746](https://github.com/dan-petty/devops-cli/issues/10746)) ([#10765](https://github.com/dan-petty/devops-cli/issues/10765)) ([09708bb](https://github.com/dan-petty/devops-cli/commit/09708bbbe3a3c58284a31feecad2c95c2e774248))
+
 ## [0.389.0](https://github.com/dan-petty/devops-cli/compare/v0.388.1...v0.389.0) (2026-12-19)
 
 
