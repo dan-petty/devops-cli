@@ -373,6 +373,7 @@ def test_host_sandbox_nested_clone_cannot_read_parent_workspace(tmp_path: Path) 
 
 
 @pytest.mark.bwrap
+@pytest.mark.live("git")
 def test_host_sandbox_linked_worktree_runs_git(tmp_path: Path) -> None:
     """Verify linked worktree binds common git directory so git commands succeed (#663)."""
 

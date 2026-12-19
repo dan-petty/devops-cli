@@ -41,7 +41,7 @@ from tests.support.roadmap_refine import proposal_calls
 if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 REPO = "example/roadmap"
 FILLER_REFUSAL = "Not yet: I need to inspect the repository first."

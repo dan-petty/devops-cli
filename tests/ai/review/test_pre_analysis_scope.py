@@ -15,6 +15,8 @@ import pytest
 from devops_cli.ai.analyze import load_cached_analysis, save_analysis_metadata
 from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
 
+pytestmark = pytest.mark.live("git")
+
 _REVIEWED = ["src/app.py", "src/util.py"]
 
 

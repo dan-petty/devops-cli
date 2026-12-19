@@ -17,6 +17,8 @@ from devops_cli.roadmap.stage.stage_probe import (
     probe_premise,
 )
 
+pytestmark = pytest.mark.live("git")
+
 if TYPE_CHECKING:
     from pathlib import Path
 

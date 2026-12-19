@@ -35,6 +35,8 @@ from tests.support.workspace_tripwire import (
     worker_home_locations,
 )
 
+pytestmark = pytest.mark.live("git")
+
 pytest_plugins = ("pytester",)
 
 _BOOTSTRAP_CONFTEST = 'pytest_plugins = ("tests.support.bootstrap",)\n'

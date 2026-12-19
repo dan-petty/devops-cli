@@ -11,7 +11,7 @@ from devops_cli.roadmap.stores.store import ItemField
 from tests.support.roadmap_implement import JobWorld
 from tests.support.roadmap_stage import STAGE_REPO
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 Cli = Callable[..., Any]
 

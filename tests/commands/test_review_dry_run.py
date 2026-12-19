@@ -81,7 +81,7 @@ from devops_cli.commands.review import (
 from devops_cli.dry_run import get_dry_run_class
 from devops_cli.main import app
 
-pytestmark = pytest.mark.usefixtures("refuse_requests")
+pytestmark = [pytest.mark.usefixtures("refuse_requests"), pytest.mark.live("git")]
 
 runner = CliRunner()
 

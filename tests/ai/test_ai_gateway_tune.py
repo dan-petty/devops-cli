@@ -35,6 +35,8 @@ from devops_cli.config.settings import AIConfig
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
+pytestmark = pytest.mark.live("git")
+
 runner = CliRunner()
 
 REMOTE_OPENAI = "http://remote.example.com:8000/v1"

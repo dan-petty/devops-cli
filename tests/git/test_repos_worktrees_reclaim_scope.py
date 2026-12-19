@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
 
 # The command also claims the issue on the roadmap (#2910). The roadmap is in memory.
-pytestmark = pytest.mark.usefixtures("roadmap_store")
+pytestmark = [pytest.mark.usefixtures("roadmap_store"), pytest.mark.live("git")]
 
 Git = Callable[..., None]
 Cli = Callable[..., Any]

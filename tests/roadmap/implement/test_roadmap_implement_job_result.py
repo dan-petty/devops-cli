@@ -19,7 +19,10 @@ from tests.support.roadmap_implement import route_pull_status, seed_staged
 from tests.support.roadmap_job_result import result_fields
 from tests.support.roadmap_stage import STAGE_REPO, StageRepo
 
-pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug", "openspec_passes")
+pytestmark = [
+    pytest.mark.usefixtures("keyring_store", "app_slug", "openspec_passes"),
+    pytest.mark.live("git"),
+]
 
 IMPLEMENT_ROW = next(row for row in NO_MODEL_ROWS if row.name == "implement")
 WORKFLOWS = ("argoproj.io", "v1alpha1", "workflows")

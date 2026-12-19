@@ -30,6 +30,8 @@ from devops_cli.docs.generator import DocGenerator, iter_settings_fields
 from devops_cli.roadmap.adr import adr_of
 from tests.support.paths import REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 
 def test_command_facts_lists_each_registered_command_and_no_absent_one() -> None:
     generator = DocGenerator()

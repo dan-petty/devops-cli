@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from devops_cli.docs.generator import DocGenerator
 from devops_cli.docs.path_collector import (
     check_documented_env_vars,
@@ -16,6 +18,8 @@ from devops_cli.docs.path_collector import (
 )
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.paths import REPO_ROOT
+
+pytestmark = pytest.mark.live("git")
 
 
 def _seed_tracked(process_fake: ProcessFake, tracked_paths: list[str]) -> None:

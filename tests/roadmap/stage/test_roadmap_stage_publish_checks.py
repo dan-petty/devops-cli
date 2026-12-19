@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.openspec import OpenSpecFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 BRANCH = "fix/1-the-job-drops-a-comment"
 SECRET = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"

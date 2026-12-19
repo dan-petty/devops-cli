@@ -23,6 +23,8 @@ from tests.support.fakes.git import GitFake
 from tests.support.fakes.github import github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessCall
 
+pytestmark = pytest.mark.live("git")
+
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
 

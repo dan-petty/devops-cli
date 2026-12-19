@@ -14,6 +14,8 @@ from devops_cli.commands import review as review_commands
 from devops_cli.config.settings import reset_settings_cache
 from devops_cli.main import app
 
+pytestmark = pytest.mark.live("git")
+
 runner = CliRunner()
 
 

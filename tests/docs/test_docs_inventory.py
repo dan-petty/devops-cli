@@ -38,6 +38,8 @@ from devops_cli.docs.markdown_argv_collector import (
 from devops_cli.docs.source_argv_collector import describe_unresolved_references
 from tests.support.paths import REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 
 def _matches(path: str, globs: Iterable[str]) -> bool:
     return any(PurePosixPath(path).full_match(glob) for glob in globs)

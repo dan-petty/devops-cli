@@ -18,7 +18,7 @@ from devops_cli.ai.rag.retriever import SemanticRetriever
 from devops_cli.docs.inventory import document_class
 from tests.support.fakes.qdrant import FakeQdrantClient
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 
 def _all_points(qdrant: FakeQdrantClient) -> list[dict[str, Any]]:

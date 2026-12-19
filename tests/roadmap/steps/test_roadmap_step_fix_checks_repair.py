@@ -53,7 +53,7 @@ from tests.support.roadmap_implement import (
 from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO, StageRepo, advance_origin, run_git
 from tests.support.run_folders import read_only_run
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 SOURCE = "src/devops_cli/shout.py"
 LOG = f"{SOURCE}:1: error: Incompatible return value type\n"

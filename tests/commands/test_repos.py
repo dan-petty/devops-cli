@@ -32,6 +32,8 @@ from tests.support.fakes.github import github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.paths import FIXTURES
 
+pytestmark = pytest.mark.live("git")
+
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
 

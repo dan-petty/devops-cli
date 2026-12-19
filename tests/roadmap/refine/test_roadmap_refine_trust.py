@@ -45,7 +45,7 @@ from devops_cli.roadmap.trust import is_approved
 from tests.support.fakes.model import ModelFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 REPO = "example/roadmap"
 APP = "devops-cli-service[bot]"

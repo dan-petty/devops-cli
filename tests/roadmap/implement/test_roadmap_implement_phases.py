@@ -52,7 +52,7 @@ from tests.support.roadmap_implement import (
 )
 from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO, advance_origin
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 SECRET = "ghp_" + "a" * 36
 

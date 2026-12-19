@@ -11,6 +11,8 @@ import pytest
 from devops_cli.config.constants import CONST_REVIEW_STAGING_DIRNAME
 from devops_cli.core.cleanup import cleanup_data_tier
 
+pytestmark = pytest.mark.live("git")
+
 
 @pytest.fixture(autouse=True)
 def default_data_dir(monkeypatch: pytest.MonkeyPatch) -> None:

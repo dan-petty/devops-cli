@@ -28,7 +28,7 @@ from devops_cli.commands.ai import (
 from devops_cli.config.defaults import DEFAULT_CHAT_INVARIANTS
 from devops_cli.config.settings import AIConfig
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 
 def _setup_telemetry_and_ollama(

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from devops_cli.ai.spec.verifier import verify_architecture_spec
 from devops_cli.commands.ai import app
 from devops_cli.main import app as root_app
+
+pytestmark = pytest.mark.live("git")
 
 runner = CliRunner()
 

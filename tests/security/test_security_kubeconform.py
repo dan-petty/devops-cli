@@ -22,6 +22,8 @@ from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer
 from tests.support.paths import FIXTURES
 
+pytestmark = pytest.mark.live("git")
+
 # The manifest of both recorded runs: a valid Deployment, a Service whose port is a string, a
 # ConfigMap with a key that its schema does not allow, and a custom resource with no schema.
 _MANIFESTS = """apiVersion: apps/v1

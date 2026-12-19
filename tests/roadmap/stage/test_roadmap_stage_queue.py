@@ -20,7 +20,7 @@ from tests.support.roadmap_stage import STAGE_REPO, seed_stageable, stage_plan
 if TYPE_CHECKING:
     from tests.support.roadmap_stage import StageRepo
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 
 def _seed_ready(store: InMemoryRoadmapStore, title: str) -> int:

@@ -44,6 +44,8 @@ from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.github_identity import faked_children, token_seen
 
+pytestmark = pytest.mark.live("git")
+
 
 @pytest.fixture(autouse=True)
 def _rate_limiter_process_fake(process_fake: ProcessFake) -> ProcessFake:

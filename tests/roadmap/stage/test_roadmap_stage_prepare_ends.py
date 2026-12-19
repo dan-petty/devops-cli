@@ -48,7 +48,7 @@ from tests.support.roadmap_stage import STAGE_REPO, StageRepo, seed_stageable
 if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
 JOB = "devops-cli-stage-roadmap-1-0123456789"

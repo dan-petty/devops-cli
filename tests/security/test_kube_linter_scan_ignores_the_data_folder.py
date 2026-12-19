@@ -5,10 +5,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from devops_cli.security.kubelinter import run_kubelinter_scan
 from tests.support.fakes.scanners import ScannerFake, ScannerRun
 from tests.support.fakes.tool_executor import ToolAnswer
 from tests.support.paths import FIXTURES
+
+pytestmark = pytest.mark.live("git")
 
 # The finding of each report of the recorded run over the fixture: one Deployment of the `app`
 # folder, which kube-linter names by its path in this checkout.

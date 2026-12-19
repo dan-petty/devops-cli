@@ -33,6 +33,8 @@ from tests.support.fakes.keyring import FakeKeyring
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.store import InMemoryStoreClient
 
+pytestmark = pytest.mark.live("git")
+
 _S3_ENDPOINT = "https://store.example.com"
 _EXTRA_ENDPOINT = "https://s3.example.com"
 _WEB_BASE = "https://files.example.com"

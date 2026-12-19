@@ -19,6 +19,8 @@ from devops_cli.ai.research.marginalia import (
 from devops_cli.ai.research.models import MarginaliaRecord
 from devops_cli.main import app
 
+pytestmark = pytest.mark.live("git")
+
 runner = CliRunner()
 
 

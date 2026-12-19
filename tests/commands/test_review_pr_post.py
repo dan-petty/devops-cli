@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.model import ModelFake
 
-pytestmark = [pytest.mark.usefixtures("keyring_store", "scanner_fake")]
+pytestmark = [pytest.mark.usefixtures("keyring_store", "scanner_fake"), pytest.mark.live("git")]
 
 
 def test_zero_findings_comment_names_files_and_analyzers() -> None:

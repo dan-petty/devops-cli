@@ -40,7 +40,7 @@ from tests.support.roadmap_job_result import result_fields
 from tests.support.roadmap_refine import REPO, MockLLMClient, record_alternatives_check, seed_item
 from tests.support.scripted_model import Script, call
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 _CANNOT_BUILD = CannotBuild(reason="Missing helper", evidence="No helper in the code.")
 

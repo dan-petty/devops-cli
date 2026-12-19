@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
     from tests.support.fakes.openspec import OpenSpecFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 NOW = datetime(2026, 11, 4, 12, 0, tzinfo=UTC)
 PULLS = f"/repos/{STAGE_REPO}/pulls"

@@ -21,6 +21,8 @@ from devops_cli.roadmap.workflow_labels import WORKFLOW_LABELS
 from tests.support.fakes.github import API
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
+pytestmark = pytest.mark.live("git")
+
 REPO = "example/roadmap"
 
 

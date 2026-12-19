@@ -586,7 +586,8 @@ def prevent_external_network_calls() -> Iterator[None]:
 
 
 def _is_allowed_process(words: list[str]) -> bool:
-    """Report whether `words` names an allowed process (`git`, `bwrap` in a `bwrap` test, or `@pytest.mark.live`).
+    """Report whether `words` names an allowed process (`bwrap` in a `bwrap` test, or `@pytest.mark.live`,
+    which names `git` too: no test starts a real git without the mark, #8655).
 
     A review runs its tools in the sandbox by default (#2096), so a real tool would start as the
     program that bubblewrap confines, where a refusal by its name does not see it. Bubblewrap
@@ -599,8 +600,6 @@ def _is_allowed_process(words: list[str]) -> bool:
         return True
     raw_program = words[0]
     program = Path(raw_program).name
-    if program == "git":
-        return True
     if program == "bwrap":
         return _BWRAP_TEST[0]
     if program == "openspec" and _OPENSPEC_CONTRACT_TEST[0]:
@@ -788,20 +787,35 @@ def _register_live_binary(raw_binary: Any) -> None:
         )
 
 
-@pytest.fixture(autouse=True)
-def configure_edge_markers(request: pytest.FixtureRequest) -> Iterator[None]:
-    """Populate `_ALLOWED_LIVE_BINARIES` and `_UNREACHABLE_TARGETS` from the test's markers (#1310)."""
+def _read_edge_markers(node: pytest.Item) -> None:
+    """Populate `_ALLOWED_LIVE_BINARIES` and `_UNREACHABLE_TARGETS` from the markers of `node` (#1310)."""
     _ALLOWED_LIVE_BINARIES.clear()
     _UNREACHABLE_TARGETS.clear()
-    _BWRAP_TEST[0] = request.node.get_closest_marker("bwrap") is not None
-    _OPENSPEC_CONTRACT_TEST[0] = request.node.get_closest_marker("openspec_contract") is not None
-    _RECORD_TEST[0] = request.node.get_closest_marker("record") is not None
-    for marker in request.node.iter_markers("live"):
+    _BWRAP_TEST[0] = node.get_closest_marker("bwrap") is not None
+    _OPENSPEC_CONTRACT_TEST[0] = node.get_closest_marker("openspec_contract") is not None
+    _RECORD_TEST[0] = node.get_closest_marker("record") is not None
+    for marker in node.iter_markers("live"):
         for binary in marker.args:
             _register_live_binary(binary)
-    for marker in request.node.iter_markers("unreachable"):
+    for marker in node.iter_markers("unreachable"):
         for target in marker.args:
             _UNREACHABLE_TARGETS.add(str(target))
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Read the edge markers before pytest sets up any fixture of the test (#8655).
+
+    A session-scoped fixture, such as `stage_repo_template`, starts real git when the first test
+    that requests it sets up. The marks of that test must hold by then.
+    """
+    _read_edge_markers(item)
+
+
+@pytest.fixture(autouse=True)
+def configure_edge_markers(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Keep the edge markers of the test in force, and clear them after it (#1310)."""
+    _read_edge_markers(request.node)
     yield
     _ALLOWED_LIVE_BINARIES.clear()
     _UNREACHABLE_TARGETS.clear()

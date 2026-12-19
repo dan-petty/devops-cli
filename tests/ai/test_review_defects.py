@@ -30,6 +30,8 @@ from devops_cli.exceptions.validation import ValidationError
 from devops_cli.main import app
 from devops_cli.review.session import ReviewSession, ReviewSessionStore
 
+pytestmark = pytest.mark.live("git")
+
 cli = CliRunner(env={"COLUMNS": "250", "NO_COLOR": "1", "TERM": "dumb"})
 
 BOUNDS = """def take(items, n):

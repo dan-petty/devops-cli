@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.otlp import FakeCollector
     from tests.support.fakes.process import ProcessFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store", "stage_pre_commit")
+pytestmark = [pytest.mark.usefixtures("keyring_store", "stage_pre_commit"), pytest.mark.live("git")]
 
 CHANGE = "1-the-job-drops-a-comment"
 ROOT = f"openspec/changes/{CHANGE}"

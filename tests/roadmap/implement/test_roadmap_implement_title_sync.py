@@ -22,6 +22,8 @@ from devops_cli.roadmap.stores.store import Item
 from devops_cli.roadmap.title_labels import declared_label_names
 from tests.support.paths import REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 _TESTS_ONLY = ("tests/roadmap/implement/test_roadmap_implement_title_sync.py",)
 _SOURCE_ONLY = ("src/devops_cli/roadmap/implement/implement_phases.py",)
 

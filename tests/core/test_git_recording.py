@@ -15,6 +15,8 @@ from tests.support.git_recording import (
 )
 from tests.support.git_scenarios import Workspace
 
+pytestmark = pytest.mark.live("git")
+
 
 def test_the_recording_reads_no_git_configuration_file_of_the_host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

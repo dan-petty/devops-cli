@@ -49,7 +49,7 @@ from tests.support.roadmap_implement import (
 )
 from tests.support.roadmap_stage import STAGE_REPO
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 LOW = ("type/bug", "effort/low")
 TEXTS = MESSAGES.roadmap

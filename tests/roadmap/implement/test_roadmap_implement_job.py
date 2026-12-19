@@ -31,6 +31,8 @@ from tests.support.roadmap_implement import (
     run_implement_phases,
 )
 
+pytestmark = pytest.mark.live("git")
+
 MARKER = "<!-- devops roadmap implement -->"
 
 

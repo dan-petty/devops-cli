@@ -11,7 +11,7 @@ import pytest
 
 from devops_cli.ai.review.flags import ReviewStageFlags, resolve_stage_flags
 
-pytestmark = [pytest.mark.usefixtures("keyring_store", "scanner_fake")]
+pytestmark = [pytest.mark.usefixtures("keyring_store", "scanner_fake"), pytest.mark.live("git")]
 
 
 def test_review_stage_flags_defaults() -> None:

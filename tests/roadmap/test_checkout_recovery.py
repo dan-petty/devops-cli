@@ -65,7 +65,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.kubernetes import FakeCluster
     from tests.support.fakes.model import ModelFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 REPO = STAGE_REPO
 JOBS = ("batch", "v1", "jobs")

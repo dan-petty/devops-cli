@@ -18,6 +18,8 @@ from devops_cli.ai.prompt_eval import evaluate_persona_prompts
 from devops_cli.commands.ai import app as ai_app
 from devops_cli.exceptions import SecurityError
 
+pytestmark = pytest.mark.live("git")
+
 runner = CliRunner()
 
 

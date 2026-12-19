@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from typer.testing import CliRunner
 
 from devops_cli.commands.docs import app as docs_app
@@ -26,6 +27,8 @@ from devops_cli.docs.source_argv_collector import (
     describe_unresolved_references,
 )
 from devops_cli.main import _COMMAND_SPECS
+
+pytestmark = pytest.mark.live("git")
 
 FIXTURE_MARKDOWN = """\
 # Knowledge Base Sample

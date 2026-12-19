@@ -29,6 +29,8 @@ from devops_cli.docs.inventory import documents_of_class
 from tests.support.markdown_tables import routing_rows, tables, where_to_look
 from tests.support.paths import REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 CONST_DELETED_PROCESS_TERMS: Final[tuple[str, ...]] = (
     "release branch",
     "`release/",

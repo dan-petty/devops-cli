@@ -25,6 +25,8 @@ from devops_cli.telemetry.instruments import INSTRUMENTS
 from devops_cli.telemetry.semconv import load_genai_snapshot
 from tests.support.paths import REPO_ROOT
 
+pytestmark = pytest.mark.live("git")
+
 
 @pytest.fixture
 def runner() -> CliRunner:

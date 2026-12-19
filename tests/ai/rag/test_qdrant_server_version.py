@@ -26,6 +26,7 @@ from tests.support.fakes.qdrant import FakeQdrantClient, serving_qdrant
 pytestmark = [
     pytest.mark.usefixtures("keyring_store"),
     pytest.mark.filterwarnings("ignore:Api key is used with an insecure connection"),
+    pytest.mark.live("git"),
 ]
 
 

@@ -33,6 +33,8 @@ from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
+pytestmark = pytest.mark.live("git")
+
 GATEWAY_URL = "https://gateway.example.com"
 
 

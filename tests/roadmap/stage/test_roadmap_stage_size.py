@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from tests.support.fakes.collector import FakeCollector
     from tests.support.fakes.github import GitHubApiFake
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 NOW = datetime(2026, 11, 15, 12, 0, tzinfo=UTC)
 CHANGE_ROOT = "openspec/changes/1-sample-change"
