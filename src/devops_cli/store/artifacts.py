@@ -1,4 +1,4 @@
-"""Service job artifact publication to the private `reports-private` bucket (#10725)."""
+"""Service job artifact publication to the private `artifacts` bucket (#10725, #10744)."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from devops_cli.store.ops import (
 from devops_cli.store.sessions import with_store_retry
 
 ARTIFACTS_KIND = "artifacts"
-ARTIFACTS_BUCKET = "reports-private"
+ARTIFACTS_BUCKET = "artifacts"
 
 
 def _segment(value: str, field: str) -> str:
@@ -42,7 +42,7 @@ def artifact_store_prefix(repo: RepoRef, job: str, item: str, *, prefix: str | N
 
 
 def _require_artifacts_bucket(target: ContentKindSpec, *, key: str) -> None:
-    """Refuse any artifact bucket other than private `reports-private` before any request."""
+    """Refuse any artifact bucket other than private `artifacts` before any request."""
     if target.bucket != ARTIFACTS_BUCKET:
         raise StoreError(
             f"Refusing to publish an artifact to bucket '{target.bucket}'; "

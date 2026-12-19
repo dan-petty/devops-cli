@@ -386,3 +386,14 @@ def test_workspace_clean_preserves_pending_store_queue_and_referenced_file(
     assert pending_file.exists()
     assert queued_artifact.exists()
     assert store_app is not None
+
+
+def test_url_refuses_artifacts_kind(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    keyring_store: FakeKeyring,
+) -> None:
+    """`devops store url` refuses the `artifacts` kind: it has no web URL."""
+    _configure_store(config, keyring_store)
+    res = cli("store", "url", "artifacts", "o/r/research/issue-1/report.md")
+    assert (res.exit_code, "no web URL" in res.output) == (1, True)

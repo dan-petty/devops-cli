@@ -88,7 +88,7 @@ CONTENT_KINDS: Final[dict[str, ContentKindSpec]] = {
     ),
     "artifacts": ContentKindSpec(
         name="artifacts",
-        bucket="reports-private",
+        bucket="artifacts",
         prefix="artifacts/",
         visibility="private",
         immutable=True,
