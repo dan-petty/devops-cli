@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.381.7](https://github.com/dan-petty/devops-cli/compare/v0.381.6...v0.381.7) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** update node to fc3d17e ([#10707](https://github.com/dan-petty/devops-cli/issues/10707)) ([0c23b1a](https://github.com/dan-petty/devops-cli/commit/0c23b1aceae83a76e63b9bcb3b66d2de652f6169))
+
 ## [0.381.6](https://github.com/dan-petty/devops-cli/compare/v0.381.5...v0.381.6) (2026-12-19)
 
 
