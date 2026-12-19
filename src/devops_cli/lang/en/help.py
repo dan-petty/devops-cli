@@ -1970,7 +1970,7 @@ class RoadmapCommandHelp:
     step_inherit_confirm: str = "Apply inherited priority labels and record marks."
     step_inherit_dry_run: str = "Make no write or network request and print planned raises."
     step_task: str = (
-        "Plan the task job of one ready type/task item: no model call and no write (#10748)."
+        "Work one ready type/task item: in the mode on, run the read-only agent; no write (#10746)."
     )
     step_task_item: str = "The number of the item; the due item when omitted."
     step_premise: str = "Judge premise of due status/new triage items via GitHub API (#5508)."

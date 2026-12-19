@@ -2587,8 +2587,9 @@ class RoadmapTaskConfig(BaseModel):
         description=(
             "Mode of the row `task` and of `devops roadmap step task` (`off`, `plan`, or `on`). "
             "`off` creates no Workflow; `plan` and `on` create one Workflow for one ready "
-            "`type/task` item. In this step the command ends with the result `planned` and makes "
-            "no model call and no write"
+            "`type/task` item. The command runs the read-only agent in `on` and ends with its "
+            "verdict or `stopped`; in `off` and `plan` it ends `planned` with no model call. "
+            "It makes no write"
         ),
         default=DEFAULT_ROADMAP_TASK_MODE,
     )

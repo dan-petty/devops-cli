@@ -1244,7 +1244,7 @@ devops roadmap step review [OPTIONS]
 
 ### `devops roadmap step task`
 
-**Plan the task job of one ready type/task item: no model call and no write (#10748).**
+**Work one ready type/task item: in the mode on, run the read-only agent; no write (#10746).**
 
 ```bash
 devops roadmap step task [OPTIONS]
