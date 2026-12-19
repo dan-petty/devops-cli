@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.393.0](https://github.com/dan-petty/devops-cli/compare/v0.392.0...v0.393.0) (2026-12-19)
+
+
+### Features
+
+* **roadmap:** add the task publish step ([#10747](https://github.com/dan-petty/devops-cli/issues/10747)) ([#10772](https://github.com/dan-petty/devops-cli/issues/10772)) ([1d47b33](https://github.com/dan-petty/devops-cli/commit/1d47b335f358439fa9ef5483a8c27d25aa9316fd))
+
 ## [0.392.0](https://github.com/dan-petty/devops-cli/compare/v0.391.0...v0.392.0) (2026-12-19)
 
 
