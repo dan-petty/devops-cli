@@ -3668,3 +3668,55 @@ def test_row_6_checks_the_key_before_the_seal_and_records_its_fingerprint_after(
     )
     assert app < installation < variable
     assert seal >= 0
+
+
+def test_row_6_fails_when_the_release_app_has_another_client_id(
+    onboard_github: OnboardHarness,
+) -> None:
+    _release_environment(onboard_github)
+    onboard_github.state.environments["release"].variables["RELEASE_APP_CLIENT_ID"] = "Iv23other"
+
+    report = _row_6_run(onboard_github)
+
+    assert _row(report, 6).state is RowState.FAILED, render_report(report)
+    assert "Iv23other" in str(_row(report, 6).reason)
+    assert onboard_github.writes() == []
+
+
+def test_row_6_updates_a_different_fingerprint_and_keeps_an_equal_one(
+    onboard_github: OnboardHarness,
+) -> None:
+    _release_environment(onboard_github)
+    variables = onboard_github.state.environments["release"].variables
+    variables["RELEASE_APP_KEY_FINGERPRINT"] = "SHA256:old"
+
+    _row_6_run(onboard_github)
+
+    assert variables["RELEASE_APP_KEY_FINGERPRINT"] != "SHA256:old"
+    assert onboard_github.writes()[-1].startswith("PATCH ")
+    onboard_github.state.environments["release"].secrets.clear()
+
+    second = _run(onboard_github, confirm=True, only=frozenset({6}), rotate_release_key=True)
+
+    assert _states(second) == {6: RowState.APPLIED}, render_report(second)
+    assert [w for w in onboard_github.writes() if "variables" in w] == [
+        "PATCH /repos/example-org/app/environments/release/variables/RELEASE_APP_KEY_FINGERPRINT"
+    ]
+
+
+def test_row_6_fails_when_github_refuses_the_seal_of_a_good_key(
+    onboard_github: OnboardHarness,
+) -> None:
+    _release_environment(onboard_github)
+    onboard_github.processes.answer(
+        lambda call: call.argv[:4] == ("gh", "api", "-X", "PUT"),
+        ProcessAnswer(returncode=1, stderr="refused"),
+    )
+
+    report = _row_6_run(onboard_github)
+
+    assert _row(report, 6).state is RowState.FAILED, render_report(report)
+    assert "GitHub refused RELEASE_APP_PRIVATE_KEY" in str(_row(report, 6).reason)
+    assert (
+        "RELEASE_APP_KEY_FINGERPRINT" not in onboard_github.state.environments["release"].variables
+    )
