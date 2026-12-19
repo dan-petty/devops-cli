@@ -5,7 +5,7 @@ decision-makers: [owner]
 issue: 10733
 amends: ["0064"]
 kind: tool
-body-hash: b129c71ac70f8b2ac8787936374923d67b360134cf10edcb031bd324b25f5916
+body-hash: 689b2b095e558c518c61f215197f3401e93c9785b371eeaafbe281de054273be
 ---
 
 # agentgateway serves HTTP routes through the Gateway API
@@ -35,7 +35,7 @@ These conventions apply:
 - **Planes.** Each plane has one `Gateway` in its own namespace. The private and the public plane of ADR 0064 stay apart, and the listener of each `Gateway` names the namespaces that can attach a route.
 - **Limits.** `AgentgatewayPolicy` sets rate, body size, in-flight, retry and authorization limits. A limit for each client has a key on the client address that the edge sets.
 - **Headers.** `HTTPRoute` filters or `AgentgatewayPolicy` set them, from one shared base in `dan-petty/infra`.
-- **Guardrails.** An admission policy refuses a public `HTTPRoute` with no rate limit or with no explicit host, before the first public route moves.
+- **Guardrails.** The public `Gateway` carries a default rate limit, so each of its routes has one. An admission policy refuses a public `HTTPRoute` with no explicit host. Both exist before the first public route moves.
 - **Network policies.** They select the data plane by the Gateway API label `gateway.networking.k8s.io/gateway-name`, not by the name of a controller.
 - **Order.** Shared bases, then the private plane, then the public plane. Both controllers run while a plane moves.
 
