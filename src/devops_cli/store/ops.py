@@ -140,7 +140,7 @@ def _public_url_if_web(settings: Settings, spec: ContentKindSpec, full_key: str)
     return f"{str(web_base).rstrip('/')}/{full_key}"
 
 
-def _upload_with_immutable_guard(
+def upload_with_immutable_guard(
     client: StoreClient,
     spec: ContentKindSpec,
     source: Path,
@@ -196,7 +196,7 @@ def publish_file(
     content_type = guess_content_type(source)
 
     try:
-        outcome = _upload_with_immutable_guard(
+        outcome = upload_with_immutable_guard(
             client,
             spec,
             source,
@@ -274,7 +274,7 @@ def sync_pending(*, settings: Settings | None = None) -> SyncResult:
                 )
             sha256 = compute_file_sha256(local_file)
             size = local_file.stat().st_size
-            outcome = _upload_with_immutable_guard(
+            outcome = upload_with_immutable_guard(
                 client,
                 spec,
                 local_file,

@@ -86,6 +86,13 @@ CONTENT_KINDS: Final[dict[str, ContentKindSpec]] = {
         immutable=False,
         listed_in_bucket_index=False,
     ),
+    "artifacts": ContentKindSpec(
+        name="artifacts",
+        bucket="reports-private",
+        prefix="artifacts/",
+        visibility="private",
+        immutable=True,
+    ),
     "gateway-failures": ContentKindSpec(
         name="gateway-failures",
         bucket="reports-private",

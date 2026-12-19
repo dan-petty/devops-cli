@@ -822,6 +822,16 @@ S3-compatible content store endpoint, public web base URL, and signing region.
 | `region` | `str` | `us-east-1` | `DEVOPS_CLI_STORE_REGION` | AWS SigV4 region for content store signing (default: us-east-1) |
 | `request_timeout_seconds` | `float` | `30.0` | `DEVOPS_CLI_STORE_REQUEST_TIMEOUT_SECONDS` | Connect and read timeout in seconds for content store requests (#4733). Keeps store operations within the surrounding job deadline. (Bounds: > 0) |
 
+## Artifacts configuration (`artifacts`)
+
+artifacts configuration settings.
+
+| Option | Type | Default | Environment Variable | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `enabled` | `bool` | `False` | `DEVOPS_CLI_ARTIFACTS_ENABLED` | Let Service jobs publish artifacts to the private object store bucket of the `artifacts` content kind |
+| `jobs` | `list` | `[]` | `DEVOPS_CLI_ARTIFACTS_JOBS` | Names of the Service jobs that may publish an artifact; an empty list allows no job |
+| `max_bytes` | `int` | `5242880` | `DEVOPS_CLI_ARTIFACTS_MAX_BYTES` | Largest artifact in bytes that a job may publish; a larger artifact is refused (Bounds: > 0) |
+
 ## Tf configuration (`tf`)
 
 tf configuration settings.

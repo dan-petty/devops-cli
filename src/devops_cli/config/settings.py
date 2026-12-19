@@ -88,6 +88,7 @@ from devops_cli.config.defaults import (
     DEFAULT_AI_TOP_P,
     DEFAULT_ANALYSIS_DATA_DIR,
     DEFAULT_ARGOCD_ROOT_APPLICATIONS,
+    DEFAULT_ARTIFACTS_MAX_BYTES,
     DEFAULT_AUDIT_LOG_PATH,
     DEFAULT_BENCHMARKS_DATA_DIR,
     DEFAULT_CACHE_DATA_DIR,
@@ -3152,6 +3153,25 @@ class StoreConfig(BaseModel):
         return value
 
 
+class ArtifactsConfig(BaseModel):
+    """Where Service jobs publish artifacts: the `artifacts` content kind owns bucket and prefix (#10725)."""
+
+    model_config = ConfigDict(frozen=False, validate_assignment=True, hide_input_in_errors=True)
+    enabled: Annotated[bool, Variable()] = Field(
+        default=False,
+        description="Let Service jobs publish artifacts to the private object store bucket of the `artifacts` content kind",
+    )
+    jobs: Annotated[list[str], Variable()] = Field(
+        default_factory=list,
+        description="Names of the Service jobs that may publish an artifact; an empty list allows no job",
+    )
+    max_bytes: Annotated[int, Variable()] = Field(
+        default=DEFAULT_ARTIFACTS_MAX_BYTES,
+        gt=0,
+        description="Largest artifact in bytes that a job may publish; a larger artifact is refused",
+    )
+
+
 class TFStackConfig(BaseModel):
     """One entry in `tf.stacks` giving the agent access level of an OpenTofu stack (#5320)."""
 
@@ -3367,6 +3387,7 @@ class Settings(BaseSettings):
     search: SearchConfig = SearchConfig()
     infra: InfraConfig = InfraConfig()
     store: StoreConfig = StoreConfig()
+    artifacts: ArtifactsConfig = ArtifactsConfig()
     tf: TFConfig = TFConfig()
     output: OutputConfig = OutputConfig()
     ui: UIConfig = UIConfig()
