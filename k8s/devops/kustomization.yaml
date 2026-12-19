@@ -80,6 +80,7 @@ resources:
 - workflowtemplate-roadmap-resolve.yaml
 - cronworkflow-roadmap-resolve.yaml
 - workflowtemplate-roadmap-split.yaml
+- workflowtemplate-roadmap-task.yaml
 - cronworkflow-roadmap-split.yaml
 - workflowtemplate-roadmap-docs.yaml
 - cronworkflow-roadmap-pages-health.yaml
