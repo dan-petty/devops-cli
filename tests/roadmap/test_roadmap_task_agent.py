@@ -38,6 +38,11 @@ def _answer(**changes: Any) -> dict[str, Any]:
     return reply | changes
 
 
+@pytest.fixture(autouse=True)
+def _no_research_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("devops_cli.roadmap.ask_tools._try_build_store", lambda: None)
+
+
 @pytest.fixture
 def checkout(tmp_path: Path) -> tuple[Path, str]:
     (tmp_path / "src").mkdir()
@@ -219,3 +224,73 @@ def test_the_step_runs_the_agent_only_in_the_mode_on() -> None:
     on = run_task(store, repo, mode="on", item=number, agent=agent)
     line = json.loads(on.to_json())
     assert (on.result, calls, line["reply"]["verdict"]) == ("answered", [number], "answered")
+
+
+def test_a_run_with_fetch_offers_the_web_tools_and_still_no_write_tool(
+    checkout: tuple[Path, str],
+) -> None:
+    script = ModelScript(tool_call("final_result", **_answer()))
+
+    outcome = _run(script, checkout, fetch=True)
+
+    offered = {name for names in script.tools_offered for name in names} - {"final_result"}
+    assert {"search_web", "fetch_page"} <= offered
+    assert not [n for n in offered if any(word in n for word in WRITE_WORDS)]
+    assert outcome.result == "answered"
+
+
+def test_the_command_runs_the_agent_on_the_checkout_in_the_mode_on(
+    checkout: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typer.testing import CliRunner
+
+    from devops_cli.commands.roadmap import app as roadmap_app
+    from devops_cli.roadmap.stores.store import ItemField, install_roadmap_store
+    from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+
+    repo = "example-org/example-repo"
+    store = InMemoryRoadmapStore(repo=repo)
+    number = store.seed_issue(
+        "task: check it",
+        labels=["type/task"],
+        fields={ItemField.STATUS: "Ready", ItemField.PRIORITY: "P2-Medium"},
+    )
+    install_roadmap_store(lambda _repo, **_: store)
+    script = ModelScript(tool_call("final_result", **_answer(verdict="partly")))
+    monkeypatch.setattr("devops_cli.ai.client.factory.get_task_model", lambda _task: script.model())
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_TASK_MODE", "on")
+    monkeypatch.chdir(checkout[0])
+
+    result = CliRunner().invoke(
+        roadmap_app, ["step", "task", "--repo", repo, "--item", str(number)]
+    )
+
+    assert result.exit_code == 0, result.output
+    line = json.loads(result.stdout)
+    assert (line["result"], line["reply"]["verdict"]) == ("partly", "partly")
+    assert store.job_writes() == []
+
+
+def test_a_stopped_run_of_the_due_item_holds_no_reply_in_its_line() -> None:
+    from devops_cli.roadmap.steps.task import run_task
+    from devops_cli.roadmap.stores.store import ItemField
+    from devops_cli.roadmap.task_agent import TaskRun
+    from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+
+    store = InMemoryRoadmapStore(repo="example-org/example-repo")
+    number = store.seed_issue(
+        "task: check it",
+        labels=["type/task"],
+        fields={ItemField.STATUS: "Ready", ItemField.PRIORITY: "P2-Medium"},
+    )
+
+    result = run_task(
+        store,
+        "example-org/example-repo",
+        mode="on",
+        item=None,
+        agent=lambda _item: TaskRun(RESULT_STOPPED, reason="time limit"),
+    )
+
+    line = json.loads(result.to_json())
+    assert (line["item"], line["result"], "reply" in line) == (number, "stopped", False)

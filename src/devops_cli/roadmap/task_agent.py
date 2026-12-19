@@ -31,7 +31,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_INVESTIGATION_MAX_TOOL_CALLS,
 )
 from devops_cli.roadmap.agent_run import RunTrace
-from devops_cli.roadmap.ask_tools import research_ask
 from devops_cli.roadmap.page_fetch import TOOLSET_REFINE, PageFetch, named_urls
 from devops_cli.roadmap.refine.refine_investigation import (
     InvestigationStopped,
@@ -118,13 +117,7 @@ def task_tools(source: Path, sha: str, pages: PageFetch | None = None) -> Invest
     """The read tools of the run on commit `sha` of the checkout at `source`: the existing tools of
     the investigation, with the web search and the checked fetch when `pages` is set. No tool
     writes."""
-    return InvestigationTools(
-        source=source,
-        sha=sha,
-        web=pages is not None,
-        pages=pages,
-        research=research_ask(pages, TOOLSET_REFINE) if pages is not None else None,
-    )
+    return InvestigationTools(source=source, sha=sha, web=pages is not None, pages=pages)
 
 
 def _deadline(limit_seconds: float, clock: Callable[[], float]) -> Hooks[Any]:
