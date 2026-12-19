@@ -179,7 +179,13 @@ from devops_cli.roadmap.stores.listing_snapshot import (
 from devops_cli.roadmap.stores.store import Change, ChangeKind, RoadmapStore
 from devops_cli.roadmap.trust import is_person_comment
 from devops_cli.roadmap.watch_row import watch_round
-from devops_cli.roadmap.work_span import failed_result, failed_severity, work_span
+from devops_cli.roadmap.work_span import (
+    NO_FAILURE_CLASS,
+    failed_class,
+    failed_result,
+    failed_severity,
+    work_span,
+)
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.server.service import (
     LaneJob,
@@ -1680,7 +1686,12 @@ def run_scoped_update(
             warnings = warned_of()
     except Exception as exc:
         _count_job(
-            delivery.repo, counted_lane, update.job, failed_result(exc), failed_severity(exc)
+            delivery.repo,
+            counted_lane,
+            update.job,
+            failed_result(exc),
+            failed_severity(exc),
+            failed_class(exc),
         )
         raise
     _count_job(
@@ -2370,9 +2381,17 @@ def _row_span(repo: str, row_name: str) -> Iterator[None]:
         span.set_attribute("service.result", CONST_SERVICE_JOB_RESULT_SUCCESS)
 
 
-def _count_job(repo: str, lane: str | None, row: str, result: str, severity: Severity) -> None:
-    """Count one job that ended under its repository, lane, row, result and severity (#3495,
-    #10631). A run with no lane, such as one of the command line, counts no job."""
+def _count_job(
+    repo: str,
+    lane: str | None,
+    row: str,
+    result: str,
+    severity: Severity,
+    failure_class: str = NO_FAILURE_CLASS,
+) -> None:
+    """Count one job that ended under its repository, lane, row, result, severity and failure
+    class (#3495, #10631, #10640). A run with no lane, such as one of the command line, counts no
+    job."""
     if lane is not None:
         GLOBAL_METRICS.increment_counter(
             CONST_SERVICE_METRIC_JOBS,
@@ -2382,6 +2401,7 @@ def _count_job(repo: str, lane: str | None, row: str, result: str, severity: Sev
                 "row": row,
                 "result": result,
                 SEVERITY_LABEL: severity.value,
+                "class": failure_class,
             },
         )
 
@@ -2460,7 +2480,12 @@ def _execute_due_rows(
             failed_jobs.append(row.name)
             clone_jobs.append(row.name)
             _count_job(
-                repo, lane, row.name, failed_result(clone_error), failed_severity(clone_error)
+                repo,
+                lane,
+                row.name,
+                failed_result(clone_error),
+                failed_severity(clone_error),
+                failed_class(clone_error),
             )
             continue
 
@@ -2502,7 +2527,9 @@ def _execute_due_rows(
             _observe_row(repo, lane, row.name, started, CONST_SERVICE_JOB_RESULT_SUCCESS)
         except Exception as exc:  # noqa: BLE001
             failed_jobs.append(row.name)
-            _count_job(repo, lane, row.name, failed_result(exc), failed_severity(exc))
+            _count_job(
+                repo, lane, row.name, failed_result(exc), failed_severity(exc), failed_class(exc)
+            )
             _observe_row(repo, lane, row.name, started, failed_result(exc))
             outcomes[row.name] = _outcome_of_failure(exc)
             _count_failure(failures, repo, row.name, inputs[row.name], exc, current_time)

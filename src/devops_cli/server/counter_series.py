@@ -30,21 +30,32 @@ from devops_cli.config.constants import (
     CONST_SERVICE_SOURCE_POLL,
     CONST_SERVICE_SOURCE_WEBHOOK,
 )
-from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.failure import CLASS_BY_EXCEPTION, FailureClass
 from devops_cli.roadmap.stage.stage_size import SIZE_BUCKETS
+from devops_cli.roadmap.work_span import NO_FAILURE_CLASS
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.severity import SEVERITY_LABEL, Severity
 
-_SERVICE_JOB_SERIES = (
-    (CONST_SERVICE_JOB_RESULT_SUCCESS, Severity.OK),
-    (CONST_SERVICE_JOB_RESULT_SUCCESS, Severity.WARNING),
-    (CONST_SERVICE_JOB_RESULT_ERROR, Severity.HANDLED_ERROR),
-    (CONST_SERVICE_JOB_RESULT_ERROR, Severity.UNHANDLED_ERROR),
-    (CONST_SERVICE_JOB_RESULT_STOPPED, Severity.HANDLED_ERROR),
-    (CONST_SERVICE_JOB_RESULT_HELD, Severity.HANDLED_ERROR),
+_SERVICE_JOB_ERROR_CLASSES = tuple(
+    dict.fromkeys(klass.value for _exception, klass in CLASS_BY_EXCEPTION)
 )
-"""The values of the labels `result` and `severity` of a job that ended, as the roadmap run counts
-it: a stop is always a handled error (#10631)."""
+"""The classes of a job that ended in error: the classes of `CLASS_BY_EXCEPTION`, which is all that
+`failed_class` gives for an error."""
+
+_SERVICE_JOB_SERIES = (
+    (CONST_SERVICE_JOB_RESULT_SUCCESS, Severity.OK, NO_FAILURE_CLASS),
+    (CONST_SERVICE_JOB_RESULT_SUCCESS, Severity.WARNING, NO_FAILURE_CLASS),
+    *(
+        (CONST_SERVICE_JOB_RESULT_ERROR, Severity.HANDLED_ERROR, klass)
+        for klass in _SERVICE_JOB_ERROR_CLASSES
+    ),
+    (CONST_SERVICE_JOB_RESULT_ERROR, Severity.UNHANDLED_ERROR, FailureClass.CI_INFRA.value),
+    (CONST_SERVICE_JOB_RESULT_STOPPED, Severity.HANDLED_ERROR, NO_FAILURE_CLASS),
+    (CONST_SERVICE_JOB_RESULT_HELD, Severity.HANDLED_ERROR, NO_FAILURE_CLASS),
+)
+"""The values of the labels `result`, `severity` and `class` of a job that ended, as the roadmap run
+counts it: a stop and a hold are always handled errors, and an exception that is no
+`DevOpsCLIError` is `ci_infra` (#10631, #10640)."""
 
 _STAGE_JOB_SERIES = (
     ("created", "none"),
@@ -158,11 +169,12 @@ def prime_service_counters(
                 "row": row.name,
                 "result": result,
                 SEVERITY_LABEL: severity.value,
+                "class": klass,
             }
             for lane, rows in lane_rows
             for row in rows
             for repo in repo_names
-            for result, severity in _SERVICE_JOB_SERIES
+            for result, severity, klass in _SERVICE_JOB_SERIES
         ),
     )
     GLOBAL_METRICS.prime_counter(
