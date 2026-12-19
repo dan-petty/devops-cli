@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -1257,5 +1258,5 @@ def test_tunnel_sync_routes_to_the_private_gateway_by_default(cli: Callable[...,
     )  # fmt: skip
 
     assert result.exit_code == 0, result.output
-    assert "http://private.ingress.svc.cluster.local:8080" in result.output
-    assert "traefik" not in result.output
+    planned = re.findall(r'"service": "(http://[^"]+)"', result.output)
+    assert planned == ["http://private.ingress.svc.cluster.local:8080"]
