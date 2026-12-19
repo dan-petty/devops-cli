@@ -206,7 +206,7 @@ def test_a_scoped_update_that_raises_counts_under_the_result_of_its_error(
         (None, "success", "ok"),
         ("warns", "success", "warning"),
         (ServiceStoppingError("the Service is stopping"), "stopped", "handled_error"),
-        (SharedStateUnavailableError("the store is down"), "error", "handled_error"),
+        (SharedStateUnavailableError("the store is down"), "held", "handled_error"),
         (RuntimeError("the row broke"), "error", "unhandled_error"),
     ],
 )

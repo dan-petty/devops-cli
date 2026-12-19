@@ -208,6 +208,7 @@ def test_jobs_total_carries_row_label() -> None:
         ("error", "handled_error"),
         ("error", "unhandled_error"),
         ("stopped", "handled_error"),
+        ("held", "handled_error"),
     }
     assert {
         "repo": "example/app",
@@ -258,6 +259,7 @@ def test_jobs_total_exists_at_zero_for_each_result_of_a_row() -> None:
             ("error", "handled_error"),
             ("error", "unhandled_error"),
             ("stopped", "handled_error"),
+            ("held", "handled_error"),
         )
     }
 

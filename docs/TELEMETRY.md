@@ -99,8 +99,7 @@ no `_created` line. The identity refusal counter starts at zero for the identity
 the App (#9153). A pod loses a count that it makes before its first scrape, because
 `increase()` does not count the first sample of a series. The labels of
 `devops_cli_service_implement_failures_total` are `class` and `repo`. The labels of
-`devops_cli_service_jobs_total` are `repo`, `lane`, `row`, `result` and `severity`. The result
-is success, error, stopped, or held for a job that an outage of `valkey-roadmap` ended (#10638).
+`devops_cli_service_jobs_total` are `repo`, `lane`, `row`, `result` and `severity`.
 The labels of `devops_cli_service_round_failures_total` are `repo` and `lane` (#3666).
 The labels of `devops_cli_service_implement_jobs_total` are `repo`, `item_class`, `size_bucket` and `result`.
 The labels of `devops_cli_service_stage_jobs_total` are `repo`, `result` and `class`
