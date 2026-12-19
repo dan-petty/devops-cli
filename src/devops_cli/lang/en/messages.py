@@ -4829,7 +4829,10 @@ class RoadmapMessages:
             ),
             "blocked": (
                 "Fix the cause, then an agent sets the status: `devops gh issue edit {number} "
-                "--repo {repo} --add-label status/ready --remove-label status/blocked`."
+                "--repo {repo} --add-label status/ready --remove-label status/blocked`. "
+                "To delay the auto-close of an alert issue, run `devops roadmap close-after "
+                "{number} <ISO-8601 UTC timestamp>` or comment "
+                "`<!-- devops-close-after <ISO-8601 UTC timestamp> -->`."
             ),
             "refine": (
                 "Reply in a comment on #{number} or edit its body. "

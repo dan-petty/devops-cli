@@ -2303,6 +2303,18 @@ class RoadmapCommandHelp:
         "Make no request: print the requests a run makes, in order, with placeholders for "
         "values a read gives."
     )
+    close_after: str = (
+        "Post the close-after marker on an issue: the Service closes an alert issue only after the "
+        "given UTC time, and then only when its alert is quiet. The latest marker of a person with "
+        "write access wins."
+    )
+    close_after_item: str = "The issue number to set the marker on."
+    close_after_time: str = "The UTC time in the form YYYY-MM-DDTHH:MMZ, such as 2026-12-18T23:04Z."
+    close_after_confirm: str = "Make the write to GitHub: post the marker comment."
+    close_after_dry_run: str = (
+        "Make no request: print the requests a run makes, in order, with placeholders for "
+        "values a read gives."
+    )
     claim: str = (
         "Claim an item for an agent or a person with the label owner/agent or owner/human. An "
         "item has one owner. A person can take an item from the Service, and an agent can take "

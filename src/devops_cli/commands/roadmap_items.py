@@ -353,6 +353,47 @@ def return_cmd(
         print_success(f"Returned item #{item} to New and posted evidence comment.")
 
 
+@dry_run_class("request-plan")
+def close_after_cmd(
+    item: Annotated[int, typer.Argument(help=HELP.roadmap.close_after_item)],
+    when: Annotated[str, typer.Argument(help=HELP.roadmap.close_after_time)],
+    repo: RepoOption = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help=HELP.roadmap.close_after_dry_run)
+    ] = False,
+    confirm: Annotated[
+        bool, typer.Option("--confirm", help=HELP.roadmap.close_after_confirm)
+    ] = False,
+) -> None:
+    """Post the close-after marker of an issue."""
+    from devops_cli.roadmap.close_after import parse_close_after, render_close_after
+
+    _one_mode(dry_run=dry_run, confirm=confirm)
+    moment = parse_close_after(f"<!-- devops-close-after {when} -->")
+    if moment is None:
+        print_error(f"{when} is not a UTC time in the form YYYY-MM-DDTHH:MMZ.")
+        raise typer.Exit(2)
+    target = _target(repo)
+    body = render_close_after(moment)
+    if dry_run or is_dry_run():
+        from devops_cli.roadmap.request_plan import StoreRequests
+
+        subject = f"#{item}"
+        render_dry_run(
+            "close-after", target, [], list(StoreRequests(target).person_comment(subject))
+        )
+        return
+    if not confirm:
+        write_stdout(
+            f"Item #{item}: post the marker\n{body}\n\nPlan only: pass --confirm to apply.\n"
+        )
+        return
+    with _exit_on_failure("Could not post the close-after marker"):
+        _, store = _open_store(target)
+        store.person_comment(item, body)
+    print_success(f"Posted the close-after marker on #{item}.")
+
+
 def _claim_or_release(
     item: int, claimant: Claimant | None, repo: str | None, *, dry_run: bool, confirm: bool
 ) -> None:

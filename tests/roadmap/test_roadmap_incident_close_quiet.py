@@ -42,6 +42,7 @@ class _Status:
 class _Client:
     hits: list[_Hit] = field(default_factory=list)
     reopened: datetime | None = None
+    markers: list[Any] = field(default_factory=list)
     pulls: dict[int, str] = field(default_factory=dict)
     comments: list[tuple[int, str]] = field(default_factory=list)
     closed: list[int] = field(default_factory=list)
@@ -59,7 +60,7 @@ class _Client:
         return _Status(self.pulls[number])
 
     def list_issue_comments(self, repo: str, number: int) -> list[Any]:
-        return []
+        return self.markers
 
     def create_issue_comment(self, repo: str, number: int, body: str) -> None:
         self.comments.append((number, body))
@@ -129,6 +130,40 @@ def test_a_pull_request_that_only_mentions_the_issue_does_not_keep_it_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _Client(hits=[_Hit(10, BODY)], pulls={50: "Related to #10"})
+    _series(monkeypatch, firing=False)
+
+    assert _run(client) == [10]
+
+
+@dataclass
+class _Marker:
+    body: str
+    author_association: str | None = "OWNER"
+
+
+@pytest.mark.parametrize(
+    ("stamp", "closes"),
+    [("2026-12-19T13:00Z", False), ("2026-12-19T11:00Z", True)],
+    ids=["future marker", "past marker"],
+)
+def test_a_close_after_marker_sets_a_not_before_time(
+    monkeypatch: pytest.MonkeyPatch, stamp: str, closes: bool
+) -> None:
+    client = _Client(
+        hits=[_Hit(10, BODY)], markers=[_Marker(f"<!-- devops-close-after {stamp} -->")]
+    )
+    _series(monkeypatch, firing=False)
+
+    assert _run(client) == ([10] if closes else [])
+
+
+def test_a_future_marker_of_a_user_without_write_access_does_not_delay_the_close(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _Client(
+        hits=[_Hit(10, BODY)],
+        markers=[_Marker("<!-- devops-close-after 2026-12-19T13:00Z -->", "NONE")],
+    )
     _series(monkeypatch, firing=False)
 
     assert _run(client) == [10]
