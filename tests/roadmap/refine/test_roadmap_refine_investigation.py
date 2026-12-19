@@ -269,14 +269,24 @@ def test_the_function_tools_go_when_the_budget_is_nearly_spent(
     ) == (NextStep.READY, [3] * (CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS - 1) + [0])
 
 
+class _SummarizingScript(Script):
+    """A script whose model also writes the summary when the compaction asks it for one: a request
+    with no output tool is that call, and it takes no scripted reply of the run."""
+
+    def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if not info.output_tools:
+            return ModelResponse(parts=[TextPart("Summary of the earlier reads.")])
+        return super().__call__(messages, info)
+
+
 def test_the_window_of_the_refine_task_ends_the_tools_before_the_counts_do(
     git_repo: Path, store: InMemoryRoadmapStore, window: Callable[[int], None]
 ) -> None:
     """A refine investigation reads the context window of the `refine` task, so a run on a
-    small window ends its tools after a few turns and not after the 30 requests that the counts
+    small window, whose call arguments compaction cannot clear, ends its tools after a few turns and not after the 30 requests that the counts
     allow (#3206)."""
     window(6000)
-    script = Script(
+    script = _SummarizingScript(
         call("read_file", path="../" + "word " * 300), without_tools=_SETTLED, reports_input=True
     )
 
@@ -1432,6 +1442,25 @@ def test_a_run_that_fills_the_window_names_the_window_limit(git_repo: Path) -> N
     result = _run(git_repo, script, window=1000, trace=trace)
 
     assert (result, trace.limit) == (_SETTLED, RunLimit.WINDOW)
+
+
+def test_a_run_that_fills_the_window_compacts_its_history_and_keeps_its_tools(
+    git_repo: Path,
+) -> None:
+    """The run clears old tool results at 60% of the window, so it offers its tools to the end and
+    no window limit takes them (#10678)."""
+    trace = RunTrace()
+    (git_repo / "src" / "big.py").write_text(
+        "\n".join(f"line{n} " + "word " * 10 for n in range(400)), encoding="utf-8"
+    )
+    _git(git_repo, "add", "-A")
+    _git(git_repo, "commit", "-q", "-m", "big file")
+    big = call("read_file", path="src/big.py")
+    script = _SummarizingScript(big, big, big, big, big, _SETTLED, reports_input=True)
+
+    result = _run(git_repo, script, window=12000, trace=trace)
+
+    assert (result, trace.limit, all(script.tools_offered)) == (_SETTLED, None, True)
 
 
 def test_a_reply_over_the_call_limit_names_the_calls_limit_and_leaves_each_call_with_no_answer(

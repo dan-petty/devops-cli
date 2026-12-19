@@ -163,6 +163,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "window",
         "the share of the window kept for the reply",
     ),
+    "CONST_ROADMAP_INVESTIGATION_COMPACT_FRACTION": (
+        "window",
+        "the share of the window at which a run compacts its history (#10678)",
+    ),
+    "CONST_ROADMAP_INVESTIGATION_COMPACT_TARGET_FRACTION": (
+        "window",
+        "the share of the window that a compaction leaves (#10678)",
+    ),
     "CONST_ROADMAP_INVESTIGATION_MAX_BLOB_BYTES": ("kept", "the memory of one tool answer"),
     "CONST_ROADMAP_PHASE_PATCH_MAX_BYTES": (
         "guard",
