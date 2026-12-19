@@ -380,11 +380,6 @@ def task_job_labels(repo: RepoRef, item: int) -> dict[str, str]:
     }
 
 
-def task_jobs_selector() -> dict[str, str]:
-    """The label that selects every `roadmap-task` Workflow across repositories (#10748)."""
-    return {COMPONENT_LABEL: TASK_COMPONENT}
-
-
 def task_workflow(repo: RepoRef, item: int, name: str) -> dict[str, Any]:
     """The Workflow `name` of the task unit of `item`, with only `workflowTemplateRef` and
     `arguments`, as admission policy `roadmap-service-workflows` requires (#10748)."""

@@ -158,3 +158,74 @@ def test_the_step_ends_planned_with_no_model_call_and_no_write(
     assert result.exit_code == 0, result.output
     assert '"result": "planned"' in result.stdout
     assert store.job_writes() == []
+
+
+def test_a_second_submit_of_one_item_gets_existed_and_a_pause_makes_no_unit(
+    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from devops_cli.roadmap.task_submit import submit_task
+
+    first = submit_task(REPO, 7)
+    second = submit_task(REPO, 7)
+
+    assert (first.created is not None, second.existed == first.created) == (True, True)
+    monkeypatch.setattr("devops_cli.roadmap.task_submit.is_service_poll_paused", lambda: True)
+    assert submit_task(REPO, 8).paused is True
+    assert {body["metadata"]["name"] for body in _creates(cluster)} == {first.created}
+
+
+def test_the_step_names_no_item_when_none_is_due(monkeypatch: pytest.MonkeyPatch) -> None:
+    from devops_cli.roadmap.stores.store import install_roadmap_store
+
+    store = InMemoryRoadmapStore(repo=REPO)
+    install_roadmap_store(lambda _repo, **_: store)
+
+    result = CliRunner().invoke(roadmap_app, ["step", "task", "--repo", REPO])
+
+    assert result.exit_code == 0, result.output
+    assert '"item": null' in result.stdout
+    assert '"mode": "off"' in result.stdout
+
+
+def test_the_step_in_a_dry_run_reads_nothing_and_names_the_given_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("devops_cli.commands.roadmap_step_task.is_dry_run", lambda: True)
+
+    result = CliRunner().invoke(roadmap_app, ["step", "task", "--repo", REPO, "--item", "5"])
+
+    assert result.exit_code == 0, result.output
+    assert '"item": 5' in result.stdout
+
+
+def test_the_step_refuses_a_repository_that_is_no_owner_and_name() -> None:
+    result = CliRunner().invoke(roadmap_app, ["step", "task", "--repo", "noslash"])
+
+    assert result.exit_code == 1
+
+
+def test_the_step_reports_a_store_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    from devops_cli.exceptions import DevOpsCLIError
+    from devops_cli.roadmap.stores.store import install_roadmap_store
+
+    def broken(_repo: str, **_: Any) -> Any:
+        raise DevOpsCLIError("store down")
+
+    install_roadmap_store(broken)
+
+    result = CliRunner().invoke(roadmap_app, ["step", "task", "--repo", REPO])
+
+    assert result.exit_code == 1
+
+
+def test_the_step_names_the_due_item_when_none_is_given() -> None:
+    from devops_cli.roadmap.stores.store import install_roadmap_store
+
+    store = InMemoryRoadmapStore(repo=REPO)
+    number = store.seed_issue("task: check it", labels=["type/task"], fields=READY)
+    install_roadmap_store(lambda _repo, **_: store)
+
+    result = CliRunner().invoke(roadmap_app, ["step", "task", "--repo", REPO])
+
+    assert result.exit_code == 0, result.output
+    assert f'"item": {number}' in result.stdout
