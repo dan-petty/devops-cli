@@ -125,7 +125,7 @@ devops telemetry usage-errors [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--since` | `string` | `7d` | Start of window as a duration (e.g. '7d', '24h') or ISO-8601 UTC timestamp. |
 | `--until` | `string` | - | End of window as an ISO-8601 UTC timestamp (default: now). |
-| `--caller` | `choice (all|agent|person|ci|mcp)` | `all` | Filter records by caller: agent, person, ci, mcp, or all. |
+| `--caller` | `choice (all|agent|person|ci|mcp|service)` | `all` | Filter records by caller: agent, person, service, ci, mcp, or all. |
 | `--source` | `choice (ledger|loki)` | `ledger` | Read records from the local JSONL ledger or Loki. |
 | `--limit` | `integer` | `30` | Maximum number of ranked groups to print. |
 | `--loki-url` | `string` | - | The Loki to query. Without it, the loki.url setting. |

@@ -1316,7 +1316,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
 
 @functools.cache
 def caller_label() -> str:
-    """The caller of this process for the command metrics: `person`, `agent`, `ci` or `mcp`.
+    """The caller of this process for the command metrics: `person`, `agent`, `service`, `ci` or `mcp`.
 
     `usage_caller()` reads only the environment, so the process reads it once and keeps the value
     (#9220). A test that changes the environment clears the cache.
