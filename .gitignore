@@ -87,6 +87,7 @@ secrets/
 !.claude/skills/devops-openspec-new/
 !.claude/skills/devops-pr-ci/
 !.claude/skills/devops-review/
+!.claude/skills/devops-pr-review/
 !.claude/skills/devops-roadmap/
 !.claude/skills/ask-jev/
 !.claude/skills/project-brain/

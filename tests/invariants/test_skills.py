@@ -19,6 +19,7 @@ PROJECT_SKILLS = (
     "devops-openspec-new/SKILL.md",
     "devops-pr-ci/SKILL.md",
     "devops-review/SKILL.md",
+    "devops-pr-review/SKILL.md",
     "ask-jev/SKILL.md",
     "devops-roadmap/SKILL.md",
     "project-brain/SKILL.md",
