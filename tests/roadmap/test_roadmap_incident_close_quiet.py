@@ -58,6 +58,9 @@ class _Client:
     def get_pull_status(self, repo: str, number: int) -> _Status:
         return _Status(self.pulls[number])
 
+    def list_issue_comments(self, repo: str, number: int) -> list[Any]:
+        return []
+
     def create_issue_comment(self, repo: str, number: int, body: str) -> None:
         self.comments.append((number, body))
 

@@ -1190,8 +1190,17 @@ def close_quiet_alert_issues(
             continue
         if _names_in_closing_pull(client, repo, hit.number):
             continue
-        client.create_issue_comment(
-            repo, hit.number, MESSAGES.roadmap.incident_closed_quiet_alert.format(alert=name)
+        post_client_job_comment(
+            repo,
+            hit.number,
+            JobComment(
+                job=CommentJob.INCIDENT,
+                key=f"<!-- {INCIDENT_SEARCH_MARKER}: quiet-close -->",
+                kind=CommentKind.EVENT,
+                body=MESSAGES.roadmap.incident_closed_quiet_alert.format(alert=name),
+                facts={"alert": name, "window": window},
+            ),
+            client=client,
         )
         client.close_issue(repo, hit.number)
         logger.info(MESSAGES.roadmap.incident_closed_quiet_alert_log, hit.number, name)
