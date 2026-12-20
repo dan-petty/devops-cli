@@ -1281,22 +1281,10 @@
     }
   },
   "brain_add": {
-    "description": "Add a pending proposal to the project brain.",
+    "description": "Add a pending proposal to the project brain, as the client ws-1.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
-        "author": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The author of the proposal (default: the login of the process)."
-        },
         "body": {
           "description": "The text of the proposal.",
           "type": "string"
@@ -1310,6 +1298,11 @@
           "default": false,
           "description": "Print the result as JSON.",
           "type": "boolean"
+        },
+        "kind": {
+          "default": "insight",
+          "description": "The kind of the entry: insight, lesson, decision, reference or environment.",
+          "type": "string"
         },
         "repo": {
           "anyOf": [
@@ -1336,10 +1329,10 @@
             }
           ],
           "default": null,
-          "description": "A source link of the proposal. Repeat the option for each link."
+          "description": "A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link."
         },
         "title": {
-          "description": "The title of the proposal.",
+          "description": "The title of the proposal. It is the handle of the note: a new body under the same title updates the same note.",
           "type": "string"
         }
       },
@@ -1399,7 +1392,7 @@
           "type": "boolean"
         },
         "entry_id": {
-          "description": "The id of the entry, such as item:7.",
+          "description": "The id of the entry to update: 16 hex characters.",
           "type": "string"
         },
         "json_output": {
@@ -1427,22 +1420,10 @@
     }
   },
   "brain_update": {
-    "description": "Write a pending proposal that updates a brain entry.",
+    "description": "Write a pending proposal that updates a brain entry, as the client ws-1.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
-        "author": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "The author of the proposal (default: the login of the process)."
-        },
         "body": {
           "description": "The text of the proposal.",
           "type": "string"
@@ -1453,7 +1434,7 @@
           "type": "boolean"
         },
         "entry_id": {
-          "description": "The id of the entry, such as item:7.",
+          "description": "The id of the entry to update: 16 hex characters.",
           "type": "string"
         },
         "json_output": {
@@ -1486,7 +1467,7 @@
             }
           ],
           "default": null,
-          "description": "A source link of the proposal. Repeat the option for each link."
+          "description": "A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link."
         },
         "title": {
           "anyOf": [
@@ -1498,7 +1479,7 @@
             }
           ],
           "default": null,
-          "description": "The title of the proposal."
+          "description": "The title of the proposal. It is the handle of the note: a new body under the same title updates the same note."
         }
       },
       "required": [
