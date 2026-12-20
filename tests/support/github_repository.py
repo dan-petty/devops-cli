@@ -327,6 +327,8 @@ class RepositoryState:
     private_reporting: bool | int = False
     immutable_releases: bool | int = False
     code_scanning: dict[str, Any] = field(default_factory=lambda: {"state": "not-configured"})
+    # The status of `GET /repos/<repo>/code-scanning/default-setup`; None answers HTTP 200.
+    code_scanning_status: int | None = None
     workflow_permissions: dict[str, Any] = field(
         default_factory=lambda: {
             "default_workflow_permissions": "write",
@@ -501,7 +503,11 @@ class RepositoryState:
             (
                 "GET",
                 rf"{repo}/code-scanning/default-setup",
-                lambda *_: github_json(self.code_scanning),
+                lambda *_: (
+                    github_json(self.code_scanning)
+                    if self.code_scanning_status is None
+                    else github_json({"message": "Not available"}, status=self.code_scanning_status)
+                ),
             ),
             ("PATCH", rf"{repo}/code-scanning/default-setup", self._set("code_scanning")),
             (
