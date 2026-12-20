@@ -13,7 +13,7 @@ The owner decided on 2026-12-13 that agents, jobs and local clients share one ho
 
 ## What Changes
 
-- Add one visibility function, `allowed_visibility(caller, scope)`, in a new module `src/devops_cli/roadmap/brain_visibility.py`. The brain server, repair and the router digest call it.
+- Add one visibility function, `allowed_visibility(caller, scope)`, in a new module `src/devops_cli/roadmap/brain_visibility.py`. `search`, `show`, `list` and `digest` call it. The brain server (#9693) and the job digest (#9695) call it when they read entries. The repair step and `brain_digest.py` read only the old index kinds, so they stay as they are.
 - Add the entries tier to `search_brain`. It reads `roadmap:v1:brain-rev` with one `HGETALL`, reloads only the scopes whose rev changed (at most once in 30 s for each scope, at once when `purged_at` changes), filters by visibility, `state` and `review_state`, and ranks with `bm25_scores`.
 - Run the tiers in parallel under one deadline. Add the settings `roadmap.brain.tier_timeout_seconds` (2 s), `embed_timeout_seconds` (3 s) and `server_budget_seconds` (8 s). Pass the limits to the Qdrant and embedding clients. A settings check refuses a tier limit that is not below the server budget. A tier that fails or stalls is `unavailable` and does not fail the call.
 - Give each hit the hit form of decision 4 of `design.md`. Mark a decision entry as a claim. Render each body as a JSON string in a data block with its origin.

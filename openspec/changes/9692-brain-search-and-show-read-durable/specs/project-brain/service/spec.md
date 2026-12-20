@@ -14,6 +14,10 @@ The brain show command SHALL print one entry that the caller may read, with the 
 - **WHEN** A test stores one entry with two references in the fake tier and runs the brain show command with the id of the entry.
 - **THEN** The command exits 0 and prints the verdict, the time of the check and the two reference URLs.
 
+#### Scenario: Show a proposal
+- **WHEN** A test stores a pending proposal of `ws-1` and runs the brain show command with `proposal:<id>` as `ws-1` and then as `ws-2`.
+- **THEN** The run as `ws-1` prints the proposal marked `pending`, and the run as `ws-2` prints the same `not found` answer as for an unknown id.
+
 #### Scenario: Unknown and unreadable ids look the same
 - **WHEN** A test runs the brain show command with an unknown `entry:<id>` and then with the id of a private entry that the caller cannot read.
 - **THEN** Both runs print the same `not found` text and exit with the same code.
@@ -26,12 +30,16 @@ A read of the brain SHALL give only the entries whose scope is the repository of
 - **THEN** The result holds no entry of the private repository.
 
 ### Requirement: Brain search merges digest, docs citations, index, and checkout fallback
-`search_brain` and `devops brain search` SHALL give `digest`, then `docs`, `index` and `entries` as one ranked list, then `checkout`, tagging each record's `source` and keeping `tier` for the brain index. Repo commands, settings, pins and ADRs are `digest` records at `head_commit`. `docs` keeps the `generated`, `hand-written` and `record` classes. With Qdrant or embeddings down, `checkout` greps tracked Markdown at `HEAD`.
+`search_brain` and `devops brain search` SHALL give `digest`, then `docs`, `index` and `entries` as one ranked list, then `checkout`, tagging each record's `source` and keeping `tier` (`shared`, `local`, `unavailable`). Repo commands, settings, pins and ADRs are `digest` records at `head_commit`. `docs` keeps the `generated`, `hand-written` and `record` classes outside excluded prefixes. With Qdrant or embeddings down, `checkout` greps tracked Markdown at `HEAD`.
 
 #### Scenario: Digest fact leads before docs passages and excluded paths stay out
 - **WHEN** `search_brain` runs on `org/a` for `roadmap.state.url` with a fake docs retriever that returns a `hand-written` passage of `docs/CLUSTER.md` and a `hand-written` passage of `tests/fixtures/guide.md`
 - **THEN** the first two records have the sources `digest` and `docs`, and the `digest` record carries the `head_commit` SHA and the text `roadmap.state.url`
 - **AND** the `docs` passage carries `source="docs"` and the citation fields `path`, `lines`, `commit` and `doc_class`, and the `docs` records hold the path `docs/CLUSTER.md` only
+
+#### Scenario: Entries are ranked by BM25 and the pending tier joins the list
+- **WHEN** a test stores two durable entries and one pending proposal of the caller's client that match the text, and searches with the dense setting off
+- **THEN** the `entries` records are in BM25 order, the pending record is marked `pending`, and the fake embedding engine records no call
 
 #### Scenario: Temporary git checkout answers when stores are down
 - **WHEN** `valkey-roadmap` and Qdrant do not answer and `devops brain search --json <text>` runs in a temporary git repository matching the search target containing tracked Markdown and `openspec/changes/` files
@@ -40,7 +48,7 @@ A read of the brain SHALL give only the entries whose scope is the repository of
 ## ADDED Requirements
 
 ### Requirement: One visibility function decides what each caller reads
-The library SHALL give one function `allowed_visibility(reader, scope)`. The brain search, show, list and digest and the router digest SHALL call it, and it SHALL return for each caller class exactly the rows of the caller table of the issue #9692.
+The library SHALL give one function `allowed_visibility(reader, scope)`. The brain search, show, list and digest SHALL call it, and it SHALL return for each caller class exactly the rows of the caller table of the issue #9692.
 
 #### Scenario: Each caller class
 - **WHEN** a test calls `allowed_visibility` for each caller class over a fake store that holds public and private entries of workstation, job and curator origin
@@ -78,12 +86,27 @@ A read SHALL show a pending proposal only to the client that sent it, marked `pe
 - **WHEN** a test stores a job entry and a curator entry for the repository and runs the digest
 - **THEN** the digest holds neither
 
+#### Scenario: Private entries stay out for a public session repository
+- **WHEN** a test stores an entry of client `ws-1` with `gate_private` true and runs the digest for a public session repository
+- **THEN** the digest does not hold the entry
+
+#### Scenario: Order, cut and line form
+- **WHEN** a test stores entries of two kinds and two ages for `ws-1` and runs the digest with `max_chars` of 200, and then with `max_chars` of 9,000
+- **THEN** the entries are in kind priority and then recency order, each line carries `entry:<id>`, the first output is at most 200 characters, and the second call is refused because the limit is 8,000
+
 ### Requirement: A decision entry is marked as a claim in every result
 Each search, show and digest result of a decision entry SHALL carry the text "claim, not a rule" and its `recorded_in` path when one exists, or "possibly replaced".
 
 #### Scenario: Decision entry in three reads
 - **WHEN** a test stores a decision entry and reads it through search, show and digest
 - **THEN** each result carries the claim mark
+
+### Requirement: A marked entry stays out of each digest
+An entry with an injection mark or an action-text mark SHALL stay out of each digest. It SHALL appear only in an explicit search, marked.
+
+#### Scenario: Injection mark
+- **WHEN** a test stores an entry with an injection mark and an entry with an action-text mark, runs the digest, and then searches for their text
+- **THEN** the digest holds neither, and the search holds both, each marked
 
 ### Requirement: Each entry body is a JSON string inside a data block marked with its origin
 Each read SHALL render an entry body as a JSON string inside a fenced data block marked with the origin of the entry. A body with a code fence or with characters of the U+E0000 block SHALL stay inside the block.
@@ -127,3 +150,10 @@ The entries tier SHALL read `roadmap:v1:brain-rev` with one `HGETALL` for each c
 #### Scenario: Defaults
 - **WHEN** a test searches with the default settings over a fake embedding engine
 - **THEN** the engine records no call and the result holds no collapsed or grouped hit
+
+### Requirement: Each new brain command keeps JSON output and the dry run
+`devops brain list` and `devops brain digest` SHALL print JSON when `--json` is set and SHALL send no request when `--dry-run` is set.
+
+#### Scenario: Dry run of list and digest
+- **WHEN** a test runs each command with `--dry-run` over a fake tier
+- **THEN** each command exits 0, prints the request that it would send, and the fake tier records no command
