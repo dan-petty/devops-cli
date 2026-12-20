@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.399.0](https://github.com/dan-petty/devops-cli/compare/v0.398.0...v0.399.0) (2026-12-20)
+
+
+### Features
+
+* **k8s:** find service URLs from HTTPRoute objects ([#10825](https://github.com/dan-petty/devops-cli/issues/10825)) ([2a4b0a3](https://github.com/dan-petty/devops-cli/commit/2a4b0a3ce73169d449462ab98101dc0881d14996)), closes [#10823](https://github.com/dan-petty/devops-cli/issues/10823)
+
 ## [0.398.0](https://github.com/dan-petty/devops-cli/compare/v0.397.1...v0.398.0) (2026-12-20)
 
 
