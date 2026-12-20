@@ -261,13 +261,12 @@ def store_client() -> ValkeyClient:
     return tier.client
 
 
-def entries_of(scope: str, *, client: Any = None) -> dict[str, dict[str, Any]]:
-    """The durable entries of `scope`, by identifier, from `HGETALL` of its entries hash. A field
-    that starts `_` (the canary) and a value that holds no JSON object are left out. A store that
-    does not answer raises `BrainStoreError`."""
+def hash_fields(key: str, *, client: Any = None) -> dict[str, Any]:
+    """The fields of the hash `key` as text, each with its raw value, from one `HGETALL`. A store
+    that does not answer raises `BrainStoreError`."""
     connection = client or store_client()
     try:
-        raw = connection.execute("HGETALL", entries_key(scope.casefold()))
+        raw = connection.execute("HGETALL", key)
     except ValkeyError as exc:
         raise BrainStoreError(f"The brain store failed HGETALL: {type(exc).__name__}") from exc
     if isinstance(raw, Mapping):
@@ -275,9 +274,18 @@ def entries_of(scope: str, *, client: Any = None) -> dict[str, dict[str, Any]]:
     else:
         flat = list(raw) if isinstance(raw, (list, tuple)) else []
         pairs = list(zip(flat[::2], flat[1::2], strict=False))
+    return {
+        (name.decode("utf-8", "replace") if isinstance(name, bytes) else str(name)): value
+        for name, value in pairs
+    }
+
+
+def entries_of(scope: str, *, client: Any = None) -> dict[str, dict[str, Any]]:
+    """The durable entries of `scope`, by identifier, from `HGETALL` of its entries hash. A field
+    that starts `_` (the canary) and a value that holds no JSON object are left out. A store that
+    does not answer raises `BrainStoreError`."""
     found: dict[str, dict[str, Any]] = {}
-    for raw_name, raw_value in pairs:
-        name = raw_name.decode("utf-8", "replace") if isinstance(raw_name, bytes) else str(raw_name)
+    for name, raw_value in hash_fields(entries_key(scope.casefold()), client=client).items():
         record = _json(raw_value)
         if name.startswith("_") or record is None:
             continue

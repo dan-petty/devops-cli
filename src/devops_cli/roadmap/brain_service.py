@@ -28,6 +28,7 @@ raises (ADR 0071 item 4).
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import threading
@@ -36,6 +37,7 @@ from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final
 
@@ -52,8 +54,13 @@ from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import _repo_root_candidates, get_repo_origin_name
 from devops_cli.docs.inventory import document_class
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.github.repo_ref import RepoRef
+from devops_cli.roadmap import brain_durable
+from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_index import BrainIndex, HeldEntry, item_entry_id
+from devops_cli.roadmap.brain_store import WORKSTATION_CLIENT
+from devops_cli.roadmap.brain_visibility import Reader
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
 from devops_cli.valkey.cache import roadmap_state_tier
 
@@ -67,6 +74,7 @@ _TIER_UNAVAILABLE: Final[str] = "unavailable"
 _SOURCE_DIGEST: Final[str] = "digest"
 _SOURCE_DOCS: Final[str] = "docs"
 _SOURCE_INDEX: Final[str] = "index"
+_SOURCE_ENTRIES: Final[str] = "entries"
 _SOURCE_CHECKOUT: Final[str] = "checkout"
 _ALLOWED_DOC_CLASSES: Final[frozenset[str]] = frozenset(
     {
@@ -112,6 +120,7 @@ class BrainRecord:
     source: str = _SOURCE_INDEX
     text: str = ""
     citation: dict[str, Any] | None = None
+    hit: dict[str, Any] | None = None
 
     @property
     def sources(self) -> tuple[str, ...]:
@@ -122,6 +131,8 @@ class BrainRecord:
 
     def value(self) -> dict[str, Any]:
         """The entry as the JSON of a command holds it."""
+        if self.hit is not None:
+            return {"source": self.source, **self.hit}
         if self.source != _SOURCE_INDEX:
             return {
                 "source": self.source,
@@ -566,17 +577,18 @@ def _rerank_text(record: BrainRecord) -> str:
     return " ".join(word for word in words if word)
 
 
-def _fused(
-    docs: tuple[BrainRecord, ...], index: tuple[BrainRecord, ...]
-) -> tuple[BrainRecord, ...]:
-    """The reciprocal rank fusion of the two ranked lists, a docs hit first on a tie."""
+def _fused(*lists: tuple[BrainRecord, ...]) -> tuple[BrainRecord, ...]:
+    """The reciprocal rank fusion of the ranked lists, a hit of an earlier list first on a tie."""
     from qdrant_client.http.models import ScoredPoint
     from qdrant_client.hybrid.fusion import reciprocal_rank_fusion
 
-    pool = (*docs, *index)
+    pool = tuple(record for ranked in lists for record in ranked)
     points = [ScoredPoint(id=position, version=0, score=0.0) for position in range(len(pool))]
+    cuts = [0]
+    for ranked in lists:
+        cuts.append(cuts[-1] + len(ranked))
     merged = reciprocal_rank_fusion(
-        [points[: len(docs)], points[len(docs) :]],
+        [points[start:end] for start, end in pairwise(cuts)],
         limit=len(pool),
         ranking_constant_k=CONST_RAG_RRF_K,
     )
@@ -588,10 +600,12 @@ def _one_ranking(
     retriever: Any | None,
     docs: tuple[BrainRecord, ...],
     index: tuple[BrainRecord, ...],
+    entries: tuple[BrainRecord, ...] = (),
 ) -> tuple[BrainRecord, ...]:
-    """The docs hits and the index entries as one list: in the order of one call to the rerank
-    route of `retriever`, and by reciprocal rank fusion with no route or when the call fails."""
-    pool = (*docs, *index)
+    """The docs hits, the index entries and the durable entries as one list: in the order of one
+    call to the rerank route of `retriever`, and by reciprocal rank fusion with no route or when
+    the call fails."""
+    pool = (*docs, *index, *entries)
     reranker = None if retriever is None else retriever.reranker
     if reranker is not None and pool:
         from devops_cli.ai.rag.retriever import observe_rerank
@@ -601,21 +615,57 @@ def _one_ranking(
         observe_rerank(start, "fallback" if ranked is None else "ok")
         if ranked is not None:
             return tuple(pool[position] for position, _ in ranked)
-    return _fused(docs, index)
+    return _fused(docs, index, entries)
 
 
-def search_brain(text: str, repo: str, *, retriever: Any | None = None) -> BrainSearch:
-    """The digest facts, then the RAG docs and the brain index as one ranked list (#10244), then
-    the git checkout fallback (#8888)."""
+def _default_reader(repo: str) -> Reader:
+    """The reader of a workstation search of `repo`. A repository whose visibility is unknown counts
+    as public, so a lookup that fails hides the private entries and never shows them."""
+    visibility = rag_scope.repository_visibility(repo)
+    return Reader(
+        GateOrigin.WORKSTATION, WORKSTATION_CLIENT, repo, repo_public=visibility != "private"
+    )
+
+
+def _entry_record(hit: dict[str, Any]) -> BrainRecord:
+    text = f"{hit['title']} {json.loads(hit['snippet'])}"
+    return BrainRecord(
+        source=_SOURCE_ENTRIES,
+        text=text,
+        refs=tuple(str(link) for link in hit["links"]),
+        hit=hit,
+    )
+
+
+def _entries_records(text: str, repo: str, reader: Reader | None) -> tuple[BrainRecord, ...]:
+    """The durable entries and the own pending proposals that match `text`, ranked by BM25. A store
+    that is not configured or does not answer gives none, and the other tiers go on."""
+    if not text.strip() or not _can_read_shared_index(repo):
+        return ()
+    try:
+        hits = brain_durable.search_entries(text, reader or _default_reader(repo))
+    except (BrainStoreError, DevOpsCLIError, OSError) as exc:
+        logger.debug("The entries tier of the project brain failed: %s", exc)
+        return ()
+    return tuple(_entry_record(hit) for hit in hits[:_RANKED_HITS_PER_SOURCE])
+
+
+def search_brain(
+    text: str, repo: str, *, retriever: Any | None = None, reader: Reader | None = None
+) -> BrainSearch:
+    """The digest facts, then the RAG docs, the brain index and the durable entries as one ranked
+    list (#10244, #9692), then the git checkout fallback (#8888). `reader` says who reads: it
+    defaults to the workstation client of the session repository."""
     root = _checkout_root(repo)
     digest_recs = _digest_records(text, repo, root)
     if retriever is None and text.strip():
         retriever = _open_retriever()
     docs_recs, docs_ok = _docs_records(text, repo, retriever)
     index_found = _index_search(text, repo)
+    entries_recs = _entries_records(text, repo, reader)
     checkout_recs = () if docs_ok else _checkout_records(text, repo, root)
     index_recs = index_found.records[:_RANKED_HITS_PER_SOURCE]
-    ranked = _one_ranking(text, retriever, docs_recs, index_recs)[:_MAX_HITS_PER_LIST]
+    ranked = _one_ranking(text, retriever, docs_recs, index_recs, entries_recs)[:_MAX_HITS_PER_LIST]
     return BrainSearch((*digest_recs, *ranked, *checkout_recs), index_found.tier)
 
 

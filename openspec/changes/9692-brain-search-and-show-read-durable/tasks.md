@@ -25,9 +25,9 @@ Changes: `src/devops_cli/roadmap/brain_visibility.py` (new), `tests/roadmap/test
 Kind: behavior. Reads: `src/devops_cli/roadmap/brain_service.py`, `src/devops_cli/roadmap/brain_store.py` (`entries_of`, `rev_key`), `src/devops_cli/ai/lexical.py`.
 Changes: `src/devops_cli/roadmap/brain_service.py`, `tests/roadmap/test_brain_service.py`, `tests/support/fakes/valkey.py` if the fake lacks `HGETALL` of `brain-rev`.
 
-- [ ] 3.1 Add the failing tests with a fake tier: a rev change reloads only that scope; a `purged_at` change reloads at once; only the caller's own pending entries appear; a decision entry carries the claim mark in search; a body with a code fence or with a payload in the U+E0000 block stays inside its data block; an entry with an injection mark or an action-text mark shows in an explicit search, marked; a hit holds the fields tier, id, title, snippet, links, kind, decision mark, visibility, validity, state, review_state and origin_class; the entry cache holds at most the 11 MiB budget; the entries are in BM25 order and the dense arm makes no embedding call by default.
+- [x] 3.1 Add the failing tests with a fake tier: a rev change reloads only that scope; a `purged_at` change reloads at once; only the caller's own pending entries appear; a decision entry carries the claim mark in search; a body with a code fence or with a payload in the U+E0000 block stays inside its data block; an entry with an injection mark or an action-text mark shows in an explicit search, marked; a hit holds the fields tier, id, title, snippet, links, kind, decision mark, visibility, validity, state, review_state and origin_class; the entry cache holds at most the 11 MiB budget; the entries are in BM25 order and the dense arm makes no embedding call by default.
   - Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_service.py -k "entries or claim or fence or pending"`
-- [ ] 3.2 Implement the entries tier, the rank with `bm25_scores`, the filter and the hit form.
+- [x] 3.2 Implement the entries tier, the rank with `bm25_scores`, the filter and the hit form.
   - Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_service.py`
 
 ## 4. Time limits of the tiers (behavior)

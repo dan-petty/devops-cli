@@ -794,3 +794,98 @@ def test_search_brain_merges_by_reciprocal_rank_when_the_rerank_route_fails(
         "Gateway rerank returned HTTP 500; falling back to fused order"
     ]
     assert web.requested == [f"{GATEWAY_URL}/v1/rerank"]
+
+
+def _durable_reader(**fields: Any) -> Any:
+    from devops_cli.roadmap.brain_gate import GateOrigin
+    from devops_cli.roadmap.brain_visibility import Reader
+
+    base: dict[str, Any] = {
+        "origin": GateOrigin.WORKSTATION,
+        "client": "ws-1",
+        "repo": REPO,
+        "repo_public": False,
+    }
+    base.update(fields)
+    return Reader(**base)
+
+
+def _put_durable(tier: ValkeyCacheTier, identifier: str, body: str, **fields: Any) -> None:
+    from devops_cli.roadmap.brain_store import entries_key, rev_key
+
+    entry = {
+        "identifier": identifier,
+        "kind": "insight",
+        "title": f"title {identifier}",
+        "body": body,
+        "scope": REPO,
+        "visibility": "private",
+        "review_state": "pending_review",
+        "origin_class": "workstation",
+        "state": "active",
+        "marks": [],
+        "links": [],
+        "provenance": {"client": "ws-1", "harness": "claude-code"},
+    }
+    entry.update(fields)
+    tier.client.execute("HSET", entries_key(REPO), identifier, json.dumps(entry))
+    tier.client.execute("HINCRBY", rev_key(), REPO, 1)
+
+
+def test_search_brain_gives_the_durable_entries_next_to_the_index_entries(
+    brain: BrainIndex, roadmap_state_valkey: ValkeyCacheTier
+) -> None:
+    """The brain holds an index entry of the tool and a durable entry that names the same text. The
+    search gives both, and the durable entry has the form `entry:<id>` and the source `entries`."""
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    brain.write(_entry(7), Related())
+    _put_durable(roadmap_state_valkey, "e1", "The token budget of a job is a hard limit.")
+
+    with repo_scope(REPO):
+        found = _service().search_brain("token budget", REPO, reader=_durable_reader())
+
+    sources = {record.source for record in found.records}
+    assert {"index", "entries"} <= sources
+    (durable,) = [record for record in found.records if record.source == "entries"]
+    assert durable.hit is not None
+    assert durable.hit["id"] == "entry:e1"
+    value = durable.value()
+    assert value["source"] == "entries"
+    assert value["id"] == "entry:e1"
+    assert value["body"].startswith("```data origin=workstation")
+
+
+def test_search_brain_gives_no_durable_entry_to_a_public_session(
+    brain: BrainIndex, roadmap_state_valkey: ValkeyCacheTier
+) -> None:
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    _put_durable(roadmap_state_valkey, "e1", "token budget notes")
+
+    with repo_scope(REPO):
+        found = _service().search_brain(
+            "token budget", REPO, reader=_durable_reader(repo_public=True)
+        )
+
+    assert [record for record in found.records if record.source == "entries"] == []
+
+
+def test_search_brain_answers_when_the_entries_hash_cannot_be_read(
+    brain: BrainIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store error in the entries tier does not fail the search: the index entries still come."""
+    from devops_cli.exceptions.roadmap import BrainStoreError
+    from devops_cli.roadmap import brain_durable
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    def _fail(*_args: Any, **_kwargs: Any) -> Any:
+        raise BrainStoreError("The brain store failed HGETALL: ValkeyError")
+
+    monkeypatch.setattr(brain_durable, "search_entries", _fail)
+    brain.write(_entry(7), Related())
+
+    with repo_scope(REPO):
+        found = _service().search_brain("token budget", REPO, reader=_durable_reader())
+
+    assert [record.number for record in found.records if record.source == "index"] == [7]
