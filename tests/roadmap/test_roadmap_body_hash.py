@@ -17,6 +17,8 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_ALTERNATIVES_START_MARKER,
     CONST_ROADMAP_REFINE_END_MARKER,
     CONST_ROADMAP_REFINE_START_MARKER,
+    CONST_ROADMAP_TASK_UPDATE_END_MARKER,
+    CONST_ROADMAP_TASK_UPDATE_START_MARKER,
 )
 from devops_cli.roadmap import body_hash
 from devops_cli.roadmap.body_hash import extract_section_and_outside, without_alternatives
@@ -38,6 +40,29 @@ _REAL_REFINE_BLOCK = (
     f"{CONST_ROADMAP_REFINE_END_MARKER}\n"
     "\nOutro"
 )
+
+
+def test_the_task_update_markers_bound_a_block_and_a_fenced_quote_is_no_bound() -> None:
+    """The task update marker pair bounds the section of an update_issue action. A marker that a
+    person quotes in a fenced code block stays their text."""
+    block = (
+        f"Old body\n\n{CONST_ROADMAP_TASK_UPDATE_START_MARKER}\n"
+        f"New text\n{CONST_ROADMAP_TASK_UPDATE_END_MARKER}"
+    )
+    fenced = f"```\n{CONST_ROADMAP_TASK_UPDATE_START_MARKER}\n{CONST_ROADMAP_TASK_UPDATE_END_MARKER}\n```"
+    start = block.index(CONST_ROADMAP_TASK_UPDATE_START_MARKER)
+    end = block.index(CONST_ROADMAP_TASK_UPDATE_END_MARKER) + len(
+        CONST_ROADMAP_TASK_UPDATE_END_MARKER
+    )
+    assert body_hash.job_block_bounds(
+        block, CONST_ROADMAP_TASK_UPDATE_START_MARKER, CONST_ROADMAP_TASK_UPDATE_END_MARKER
+    ) == (start, end)
+    assert (
+        body_hash.block_marker_spans(
+            fenced, (CONST_ROADMAP_TASK_UPDATE_START_MARKER, CONST_ROADMAP_TASK_UPDATE_END_MARKER)
+        )
+        == []
+    )
 
 
 def test_a_quoted_marker_pair_is_no_block() -> None:

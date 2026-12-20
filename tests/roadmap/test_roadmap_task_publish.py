@@ -9,6 +9,8 @@ from devops_cli.config.constants import (
     CONST_GITHUB_COMMENT_MAX_CHARS,
     CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_TASK_COMMENT_MARKER,
+    CONST_ROADMAP_TASK_UPDATE_END_MARKER,
+    CONST_ROADMAP_TASK_UPDATE_START_MARKER,
 )
 from devops_cli.exceptions import ValidationError
 from devops_cli.roadmap.stores.store import ItemField
@@ -140,12 +142,67 @@ def test_actions_over_the_cap_are_skipped() -> None:
     assert result.skipped == 2
 
 
-def test_update_issue_writes_the_body_of_another_issue() -> None:
+def _between_markers(body: str) -> str:
+    start = body.index(CONST_ROADMAP_TASK_UPDATE_START_MARKER)
+    end = body.index(CONST_ROADMAP_TASK_UPDATE_END_MARKER)
+    return body[start + len(CONST_ROADMAP_TASK_UPDATE_START_MARKER) : end].strip()
+
+
+def test_update_issue_keeps_the_old_body_before_the_marked_section() -> None:
     store, number = _store()
     other = store.seed_issue("Other", body="Old.")
     action = TaskAction(kind="update_issue", number=other, body="New.")
     publish_task(store, REPO, number, _reply(actions=[action]), max_actions=5)
-    assert store.read_issue_body(other) == "New."
+    body = store.read_issue_body(other)
+    assert "Old." in body
+    assert body.index("Old.") < body.index(CONST_ROADMAP_TASK_UPDATE_START_MARKER)
+    assert _between_markers(body) == "New."
+
+
+def test_rerun_of_update_issue_adds_no_second_section() -> None:
+    store, number = _store()
+    other = store.seed_issue("Other", body="Old.")
+    action = TaskAction(kind="update_issue", number=other, body="New.")
+    publish_task(store, REPO, number, _reply(actions=[action]), max_actions=5)
+    first = store.read_issue_body(other)
+    publish_task(store, REPO, number, _reply(actions=[action]), max_actions=5)
+    second = store.read_issue_body(other)
+    assert second == first
+    assert second.count(CONST_ROADMAP_TASK_UPDATE_START_MARKER) == 1
+    assert second.count(CONST_ROADMAP_TASK_UPDATE_END_MARKER) == 1
+
+
+def test_changed_update_issue_text_replaces_only_the_marked_section() -> None:
+    store, number = _store()
+    other = store.seed_issue("Other", body="Old.\n\nTail.")
+    publish_task(
+        store,
+        REPO,
+        number,
+        _reply(actions=[TaskAction(kind="update_issue", number=other, body="New.")]),
+        max_actions=5,
+    )
+    publish_task(
+        store,
+        REPO,
+        number,
+        _reply(actions=[TaskAction(kind="update_issue", number=other, body="Newer.")]),
+        max_actions=5,
+    )
+    body = store.read_issue_body(other)
+    assert body.startswith("Old.\n\nTail.\n\n")
+    assert _between_markers(body) == "Newer."
+    assert "New." not in body.split(CONST_ROADMAP_TASK_UPDATE_START_MARKER)[0]
+
+
+def test_update_issue_of_an_issue_with_no_body_holds_only_the_marked_section() -> None:
+    store, number = _store()
+    other = store.seed_issue("Other")
+    action = TaskAction(kind="update_issue", number=other, body="New.")
+    publish_task(store, REPO, number, _reply(actions=[action]), max_actions=5)
+    assert store.read_issue_body(other) == (
+        f"{CONST_ROADMAP_TASK_UPDATE_START_MARKER}\nNew.\n{CONST_ROADMAP_TASK_UPDATE_END_MARKER}"
+    )
 
 
 def test_update_of_a_missing_issue_is_skipped() -> None:

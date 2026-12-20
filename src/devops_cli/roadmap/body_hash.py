@@ -50,6 +50,8 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_ALTERNATIVES_START_MARKER,
     CONST_ROADMAP_REFINE_END_MARKER,
     CONST_ROADMAP_REFINE_START_MARKER,
+    CONST_ROADMAP_TASK_UPDATE_END_MARKER,
+    CONST_ROADMAP_TASK_UPDATE_START_MARKER,
 )
 
 # The store loads at the call of the two functions that read a job record. The ADR reader imports
@@ -62,6 +64,7 @@ if TYPE_CHECKING:
 _JOB_BLOCKS: Final[tuple[tuple[str, str], ...]] = (
     (CONST_ROADMAP_REFINE_START_MARKER, CONST_ROADMAP_REFINE_END_MARKER),
     (CONST_ROADMAP_ALTERNATIVES_START_MARKER, CONST_ROADMAP_ALTERNATIVES_END_MARKER),
+    (CONST_ROADMAP_TASK_UPDATE_START_MARKER, CONST_ROADMAP_TASK_UPDATE_END_MARKER),
 )
 _END_OF: Final[dict[str, str]] = dict(_JOB_BLOCKS)
 _START_OF: Final[dict[str, str]] = {end: start for start, end in _JOB_BLOCKS}
