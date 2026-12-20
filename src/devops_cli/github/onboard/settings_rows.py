@@ -74,6 +74,25 @@ _CODE_QUALITY_RULE: Final[str] = "code_quality"
 _NO_CODE_QUALITY_REASON: Final[str] = (
     "GitHub answers 404: the plan of the account has no Code Quality"
 )
+_CODE_SCANNING_RULE: Final[str] = "code_scanning"
+_NO_CODE_SCANNING_REASON: Final[str] = "not available on this plan: GitHub answers 403 or 404"
+# A rule type of the baseline that needs a feature that some plans do not have: the probe suffix
+# under the repository, the HTTP statuses that mean the feature is absent, and the reason (#10423,
+# #10827).
+_RULE_FEATURES: Final[tuple[tuple[str, str, frozenset[int], str], ...]] = (
+    (
+        _CODE_QUALITY_RULE,
+        "code-quality/setup",
+        frozenset({HTTPStatus.NOT_FOUND}),
+        _NO_CODE_QUALITY_REASON,
+    ),
+    (
+        _CODE_SCANNING_RULE,
+        "code-scanning/default-setup",
+        frozenset({HTTPStatus.FORBIDDEN, HTTPStatus.NOT_FOUND}),
+        _NO_CODE_SCANNING_REASON,
+    ),
+)
 # The setting that gives the value of each variable that the baseline names.
 _VARIABLE_SETTINGS: Final[dict[str, str]] = {
     "RELEASE_APP_CLIENT_ID": "github.release_app_client_id"
@@ -1179,32 +1198,49 @@ def _ruleset_change_lines(
     return lines or [f"ruleset {name}: {line}" for line in change_lines(diff)]
 
 
+def _feature_absent(session: GitHubSession, path: str, statuses: frozenset[int]) -> bool:
+    """Whether a GET of a feature endpoint answers one of `statuses`, which mean that the plan of
+    the repository has no such feature. Another error reaches the row guard."""
+    try:
+        session.rest("GET", path)
+    except DevOpsCLIError as exc:
+        if _status(exc) in statuses:
+            return True
+        raise
+    return False
+
+
 def _available_rulesets(
     session: GitHubSession, ctx: RowContext, baseline: Baseline
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """The rulesets of `baseline` without a rule that needs a feature the repository does not
     have, and the warning line of each rule left out. A `code_quality` rule needs Code Quality,
-    which row 4 reads in the same way (#10423)."""
-    rulesets = list(baseline.settings.get("rulesets") or [])
-    holds = [
-        ruleset
-        for ruleset in rulesets
-        if any(rule.get("type") == _CODE_QUALITY_RULE for rule in ruleset.get("rules") or [])
+    which row 4 reads in the same way (#10423). A `code_scanning` rule needs code scanning, which
+    row 3 reads at the same endpoint (#10827)."""
+    rulesets: list[dict[str, Any]] = [
+        dict(ruleset) for ruleset in baseline.settings.get("rulesets") or []
     ]
-    if not holds or _read_or_none(session, f"/repos/{ctx.repo}/code-quality/setup") is not None:
-        return rulesets, []
-    warnings = [
-        f"ruleset {ruleset.get('name')}: the baseline adds no {_CODE_QUALITY_RULE}: {_NO_CODE_QUALITY_REASON}"
-        for ruleset in holds
-    ]
-    without = [
-        {
-            **ruleset,
-            "rules": [r for r in ruleset.get("rules") or [] if r.get("type") != _CODE_QUALITY_RULE],
-        }
-        for ruleset in rulesets
-    ]
-    return without, warnings
+    warnings: list[str] = []
+    for rtype, suffix, statuses, reason in _RULE_FEATURES:
+        holds = [
+            ruleset
+            for ruleset in rulesets
+            if any(rule.get("type") == rtype for rule in ruleset.get("rules") or [])
+        ]
+        if not holds or not _feature_absent(session, f"/repos/{ctx.repo}/{suffix}", statuses):
+            continue
+        warnings.extend(
+            f"ruleset {ruleset.get('name')}: the baseline adds no {rtype}: {reason}"
+            for ruleset in holds
+        )
+        rulesets = [
+            {
+                **ruleset,
+                "rules": [rule for rule in ruleset.get("rules") or [] if rule.get("type") != rtype],
+            }
+            for ruleset in rulesets
+        ]
+    return rulesets, warnings
 
 
 def _read_quality_ruleset(session: GitHubSession, ctx: RowContext) -> Any | None:

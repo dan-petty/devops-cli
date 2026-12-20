@@ -26,6 +26,7 @@ from devops_cli.github.onboard.model import (
     DOC_SECRETS,
     OnboardOptions,
     OnboardReport,
+    Row,
     RowState,
 )
 from devops_cli.github.onboard.routes import ROUTES
@@ -1960,6 +1961,82 @@ def _serve_baseline_with_rules(harness: OnboardHarness, *rules: dict[str, Any]) 
     serve_template(harness.processes, extra={"rulesets": [ruleset]})
 
 
+def _mark_private(harness: OnboardHarness, *, ghas: bool) -> None:
+    """REPO as a private repository, without or with GitHub Advanced Security."""
+    harness.state.private = True
+    harness.state.payload["private"] = True
+    harness.state.payload["visibility"] = "private"
+    harness.state.payload["security_and_analysis"] = (
+        copy.deepcopy(REPOSITORY_SETTINGS["security_and_analysis"]) if ghas else None
+    )
+
+
+_CODE_SCANNING_WARNING = (
+    "ruleset main: the baseline adds no code_scanning: not available on this plan: "
+    "GitHub answers 403 or 404"
+)
+
+
+@pytest.mark.parametrize("status", [403, 404], ids=["403", "404"])
+def test_row_10_code_scanning_is_not_available_without_ghas(
+    onboard_github: OnboardHarness, config: Any, status: int
+) -> None:
+    """A private repository without GitHub Advanced Security cannot have code scanning, so row 10
+    leaves the `code_scanning` rule out and counts no drift (#10827)."""
+    _onboarded(onboard_github, config)
+    _serve_baseline_with_rules(onboard_github, _CODE_SCANNING)
+    _mark_private(onboard_github, ghas=False)
+    onboard_github.state.code_scanning_status = status
+
+    planned = _run(onboard_github, only=frozenset({10}))
+    row = _row(planned, 10)
+
+    assert row.state is P, render_report(planned)
+    assert not any("code_scanning" in line for line in row.changes), row.changes
+    assert any("code_scanning" in line and "not available" in line for line in row.warnings), (
+        row.warnings
+    )
+    assert _CODE_SCANNING_WARNING in row.warnings, row.warnings
+    assert drift_counts(planned).drift == 0
+
+    confirmed = _run(onboard_github, confirm=True, only=frozenset({10}))
+    assert (_row(confirmed, 10).state, _row(confirmed, 10).changes) == (P, ()), render_report(
+        confirmed
+    )
+    assert onboard_github.writes() == []
+
+
+def test_row_10_code_scanning_stays_pending_for_a_public_repository(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A public repository can have code scanning, so row 10 keeps the `code_scanning` rule
+    (#10827)."""
+    _onboarded(onboard_github, config)
+    _serve_baseline_with_rules(onboard_github, _CODE_SCANNING)
+
+    planned = _run(onboard_github, only=frozenset({10}))
+    row = _row(planned, 10)
+
+    assert row.state is RowState.PENDING, render_report(planned)
+    assert any("rules.code_scanning" in line for line in row.changes), row.changes
+
+
+def test_row_10_code_scanning_stays_pending_for_a_private_repository_with_ghas(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A private repository with GitHub Advanced Security can have code scanning, so row 10 keeps
+    the `code_scanning` rule (#10827)."""
+    _onboarded(onboard_github, config)
+    _serve_baseline_with_rules(onboard_github, _CODE_SCANNING)
+    _mark_private(onboard_github, ghas=True)
+
+    planned = _run(onboard_github, only=frozenset({10}))
+    row = _row(planned, 10)
+
+    assert row.state is RowState.PENDING, render_report(planned)
+    assert any("rules.code_scanning" in line for line in row.changes), row.changes
+
+
 def _seed_quality_ruleset(
     harness: OnboardHarness, rules: list[dict[str, Any]], **overrides: Any
 ) -> None:
@@ -2547,6 +2624,56 @@ def test_unavailable_security_toggle_is_not_available_not_drift(
     confirmed = _run(onboard_github, confirm=True, only=frozenset({3}))
     assert _row(confirmed, 3).state is P
     assert onboard_github.writes() == []
+
+
+def test_row_3_code_scanning_unavailable_keeps_immutable_releases_pending(
+    onboard_github: OnboardHarness,
+    config: Any,
+) -> None:
+    """A private repository without GitHub Advanced Security names its unavailable settings and
+    keeps `immutable_releases` as a pending difference that a person can fix (#10827)."""
+    _onboarded(onboard_github, config)
+    _mark_private(onboard_github, ghas=False)
+    onboard_github.state.private_reporting = 404
+    onboard_github.state.code_scanning_status = 404
+    onboard_github.state.immutable_releases = False
+    reason = (
+        "not available on this plan: private_vulnerability_reporting, code_scanning_default_setup"
+    )
+
+    planned = _run(onboard_github, only=frozenset({3}))
+    row = _row(planned, 3)
+
+    assert (row.state, row.changes, row.reason) == (
+        RowState.PENDING,
+        ("immutable_releases: true",),
+        reason,
+    ), render_report(planned)
+
+    onboard_github.state.immutable_releases = True
+    planned = _run(onboard_github, only=frozenset({3}))
+    row = _row(planned, 3)
+
+    assert (row.state, row.changes, row.reason) == (P, (), reason), render_report(planned)
+    assert drift_counts(planned).drift == 0
+
+    confirmed = _run(onboard_github, confirm=True, only=frozenset({3}))
+    assert _row(confirmed, 3).state is P, render_report(confirmed)
+    assert onboard_github.writes() == []
+
+
+def test_drift_count_not_available_row_is_no_drift() -> None:
+    """The drift count includes the pending rows and leaves out a row that the plan cannot
+    provide (#10827)."""
+    pending = Row(3, "Security", RowState.PENDING, changes=("immutable_releases: true",))
+    unavailable = Row(4, "Code Quality", RowState.NOT_AVAILABLE, reason="not available")
+    report = OnboardReport(repo=REPO, template_ref=TEMPLATE_TAG, rows=(pending, unavailable))
+
+    counts = drift_counts(report)
+
+    assert (counts.drift, counts.not_readable, counts.state) == (1, 0, DriftState.DRIFT)
+    only = OnboardReport(repo=REPO, template_ref=TEMPLATE_TAG, rows=(unavailable,))
+    assert drift_counts(only).drift == 0
 
 
 def test_disabled_vulnerability_alerts_404_still_reports_pending(
