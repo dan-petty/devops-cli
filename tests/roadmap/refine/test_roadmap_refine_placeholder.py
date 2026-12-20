@@ -21,7 +21,6 @@ from pydantic import ValidationError
 
 from devops_cli.ai.client.models import StructuredOutputValidationError
 from devops_cli.exceptions import RoadmapRefineError
-from devops_cli.roadmap import run
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.pull_form import PLACEHOLDER_ERROR_TYPE
 from devops_cli.roadmap.refine.refine import (
@@ -35,6 +34,7 @@ from devops_cli.roadmap.refine.refine import (
 )
 from devops_cli.roadmap.run import FailureLedger, _count_failure
 from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
+from tests.support import roadmap_refine as roadmap_refine_support
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_refine import proposal_calls, run_refine_adapter
 
@@ -356,7 +356,7 @@ def test_a_placeholder_failure_three_rounds_in_a_row_does_not_suspend_the_refine
                 writer.settle(failure)
             return plan
 
-        monkeypatch.setattr(run, "plan_refine", planned)
+        monkeypatch.setattr(roadmap_refine_support, "plan_refine", planned)
         ledger = FailureLedger()
         for _ in range(ledger.limit):
             try:

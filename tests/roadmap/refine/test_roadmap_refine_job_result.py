@@ -156,7 +156,7 @@ def test_a_form_check_failure_records_the_same_class_in_the_job_record(
     model_fake.answer(_form_check_failure())
 
     with caplog.at_level(logging.INFO):
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
     (line,) = lines

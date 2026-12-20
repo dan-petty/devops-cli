@@ -77,6 +77,7 @@ resources:
 - cronworkflow-github-settings-drift.yaml
 - workflowtemplate-roadmap-alternatives.yaml
 - workflowtemplate-roadmap-intake.yaml
+- workflowtemplate-roadmap-refine.yaml
 - workflowtemplate-roadmap-resolve.yaml
 - cronworkflow-roadmap-resolve.yaml
 - workflowtemplate-roadmap-split.yaml
