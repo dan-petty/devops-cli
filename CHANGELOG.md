@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.400.3](https://github.com/dan-petty/devops-cli/compare/v0.400.2...v0.400.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **k8s:** accept a dashboard of a Gateway-made workload ([#10836](https://github.com/dan-petty/devops-cli/issues/10836)) ([c78070c](https://github.com/dan-petty/devops-cli/commit/c78070c27d23a0da9898b98c8fcb2ea9c96bf120)), closes [#10834](https://github.com/dan-petty/devops-cli/issues/10834)
+
 ## [0.400.2](https://github.com/dan-petty/devops-cli/compare/v0.400.1...v0.400.2) (2026-12-20)
 
 
