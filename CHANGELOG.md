@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.400.2](https://github.com/dan-petty/devops-cli/compare/v0.400.1...v0.400.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **roadmap:** the brain upkeep accepts or refuses pending ([#10826](https://github.com/dan-petty/devops-cli/issues/10826)) ([0471a7e](https://github.com/dan-petty/devops-cli/commit/0471a7eb159e4315b3109be7c35dd1b15cefdd61))
+
 ## [0.400.1](https://github.com/dan-petty/devops-cli/compare/v0.400.0...v0.400.1) (2026-12-20)
 
 
