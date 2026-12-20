@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.396.1](https://github.com/dan-petty/devops-cli/compare/v0.396.0...v0.396.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **roadmap:** count task comments apart from refine comments ([#10799](https://github.com/dan-petty/devops-cli/issues/10799)) ([04803cb](https://github.com/dan-petty/devops-cli/commit/04803cb97a3f5c5aab67e7ccdd339a2f9b76cf54))
+
 ## [0.396.0](https://github.com/dan-petty/devops-cli/compare/v0.395.0...v0.396.0) (2026-12-20)
 
 
