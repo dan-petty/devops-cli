@@ -917,3 +917,35 @@ def test_a_body_with_a_line_break_cannot_forge_a_line_of_plain_output(
         lines = result.stdout.splitlines()
         assert not any(line.startswith(("deny", "forged-source")) for line in lines)
         assert "\x1b" not in result.stdout
+
+
+def test_a_deny_record_with_a_control_character_cannot_forge_a_row_of_list(
+    roadmap_state_valkey: ValkeyCacheTier, private_repo: None
+) -> None:
+    from devops_cli.roadmap.brain_store import deny_key
+
+    roadmap_state_valkey.client.execute(
+        "HSET",
+        deny_key(REPO),
+        "gone\nentry-forged",
+        json.dumps({"reason": "wrong\x1b[31m\nentry-forged-2", "rev": "r0"}),
+    )
+
+    result = _run("list", "--client", "self")
+
+    assert result.exit_code == 0
+    lines = result.stdout.splitlines()
+    assert len([line for line in lines if line.startswith("deny")]) == 1
+    assert not any(line.startswith("entry-forged") for line in lines)
+    assert "\x1b" not in result.stdout
+
+
+def test_a_digest_line_escapes_an_id_with_a_control_character(
+    roadmap_state_valkey: ValkeyCacheTier, private_repo: None
+) -> None:
+    _seed(roadmap_state_valkey, "odd\nid", kind="decision")
+
+    payload = json.loads(_digest("kilo").stdout)
+
+    assert len(payload["lines"]) == 1
+    assert "\n" not in payload["lines"][0]

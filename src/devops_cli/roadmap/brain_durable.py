@@ -501,9 +501,23 @@ def digest_lines(
     return lines
 
 
+def _plain(value: object) -> str:
+    """A field of a digest line: itself when it is printable text with no space, else a JSON string,
+    so no stored field can end the line or start another."""
+    text = str(value)
+    return (
+        text
+        if text.isprintable() and not any(char.isspace() for char in text)
+        else json.dumps(text)
+    )
+
+
 def _digest_line(hit: Mapping[str, Any]) -> str:
     mark = f" ({hit['decision']})" if hit["decision"] else ""
-    return f"- {hit['id']} [{hit['kind']}] {json.dumps(hit['title'])}: {hit['snippet']}{mark}"
+    return (
+        f"- {_plain(hit['id'])} [{_plain(hit['kind'])}] {json.dumps(hit['title'])}: "
+        f"{hit['snippet']}{mark}"
+    )
 
 
 def _kind_rank(record: Mapping[str, Any]) -> int:
