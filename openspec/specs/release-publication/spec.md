@@ -24,25 +24,6 @@ release-please SHALL create the git tag of a release at the commit of the releas
 - **WHEN** the `Release` run of a release merge created the draft
 - **THEN** the live check `devops gh api repos/dan-petty/devops-cli/git/ref/tags/<tag> --jq .object.sha` gives the commit of the release merge
 
-### Requirement: A release is published only after its images are tagged
-The job `Publish / Upload Release Assets` SHALL start only after each job of the `Release` run that pushes or tags an image passed: the three `DevContainer Image` jobs of `publish.yml`, and the `Build`, `Verify` and `Attest & Tag` jobs of each image of `release-image.yml`. A failed or skipped image job SHALL leave the release a draft. After a passed release job, "Re-run failed jobs" SHALL publish the release when the failed jobs pass.
-
-#### Scenario: The images are tagged before the publication
-- **WHEN** the `Release` run of a release merge ends with each job passed
-- **THEN** the live check `devops gh api repos/dan-petty/devops-cli/actions/runs/<run>/jobs --jq '[.jobs[] | select(.name | test("Attest & Tag")) | .completed_at] | max'` gives a time earlier than the live check `devops gh api repos/dan-petty/devops-cli/releases/tags/<tag> --jq .published_at`
-
-#### Scenario: A failed image job keeps the draft
-- **WHEN** an image job of the `Release` run of a release merge fails
-- **THEN** the job `Publish / Upload Release Assets` is skipped, and the live check `devops gh api repos/dan-petty/devops-cli/releases/tags/<tag> --jq .draft` gives `true`
-
-#### Scenario: A re-run publishes the draft
-- **WHEN** a person clicks **Re-run failed jobs** on that run and the failed jobs pass
-- **THEN** the job `Publish / Upload Release Assets` runs, and the live check `devops gh api repos/dan-petty/devops-cli/releases/tags/<tag> --jq .draft` gives `false`
-
-#### Scenario: The job graph
-- **WHEN** a maintainer runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files` on `.github/workflows/publish.yml`
-- **THEN** both checks pass, and the `needs` of the job `assets` hold each job of `publish.yml` with the permission `packages: write`
-
 ### Requirement: Release pull request review guard reads GitHub REST pull request fields
 The step `Request review on the release pull request` of the job `Release / Release Please`, which `.github/workflows/release.yml` calls from the library `github-workflows`, SHALL read `.user.login` and `.requested_reviewers` from `gh api "repos/$REPOSITORY/pulls/$number"` rather than from the release-please `pr` output.
 
@@ -131,3 +112,14 @@ The job `assets` (`Publish / Upload Release Assets`) of `.github/workflows/publi
 #### Scenario: Workflow call passes actionlint, zizmor, and contract checks
 - **WHEN** `uv run pre-commit run actionlint --hook-stage manual --all-files`, `uv run pre-commit run zizmor --hook-stage manual --all-files`, and `uv run devops docs check` run
 - **THEN** all three checks exit 0 and `assets` holds only `if`, `name`, `needs`, `permissions`, `uses`, and `with`
+
+### Requirement: The publication waits for no image job
+The job `Publish / Upload Release Assets` SHALL need only the job `Publish / Guard the Published Version`. A failed image job SHALL NOT leave the release a draft.
+
+#### Scenario: A failed image job
+- **WHEN** an image job of the `Release` run of a release merge fails and the upload passes
+- **THEN** the live check `devops gh api repos/dan-petty/devops-cli/releases/tags/<tag> --jq .draft` gives `false`
+
+#### Scenario: The job graph
+- **WHEN** a maintainer runs `uv run pytest tests/invariants/test_workflow_contracts.py`
+- **THEN** the tests pass
