@@ -1343,6 +1343,109 @@
       "type": "object"
     }
   },
+  "brain_digest": {
+    "description": "Print the start digest of one harness: the entries of the client from other harnesses.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Print the request that the command would send, and send nothing.",
+          "type": "boolean"
+        },
+        "harness": {
+          "description": "The harness that the digest is for. It holds the entries that other harnesses wrote.",
+          "type": "string"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Print the result as JSON.",
+          "type": "boolean"
+        },
+        "max_chars": {
+          "default": 8000,
+          "description": "The most characters of the digest. It stops between two lines.",
+          "maximum": 8000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Repository as owner/name (default: this checkout's origin)."
+        }
+      },
+      "required": [
+        "harness"
+      ],
+      "type": "object"
+    }
+  },
+  "brain_list": {
+    "description": "List the durable brain entries that the caller may read, one page at a time.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "client": {
+          "default": "",
+          "description": "Read the entries of one client only. `self` names the client of the caller and adds its deny records.",
+          "type": "string"
+        },
+        "cursor": {
+          "default": "",
+          "description": "The `next_cursor` of the page before.",
+          "type": "string"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Print the request that the command would send, and send nothing.",
+          "type": "boolean"
+        },
+        "fields": {
+          "default": "identifier,scope,rev,kind,title,state,review_state,visibility",
+          "description": "The fields of each row, separated by commas.",
+          "type": "string"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Print the result as JSON.",
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 50,
+          "description": "The most rows of one page.",
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Repository as owner/name (default: this checkout's origin)."
+        },
+        "scope": {
+          "default": "",
+          "description": "Read one scope only: a repository (owner/name) or `owner`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
   "brain_search": {
     "description": "Search the project brain and print the ranked entries with their sources.",
     "input_schema": {
@@ -1382,7 +1485,7 @@
     }
   },
   "brain_show": {
-    "description": "Show one brain entry with its sources.",
+    "description": "Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

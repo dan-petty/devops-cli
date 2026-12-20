@@ -369,3 +369,11 @@ def test_a_store_that_does_not_answer_raises_the_store_error(client: Any) -> Non
 
     with pytest.raises(BrainStoreError, match="HGETALL"):
         _search("retry", _reader(), Broken())
+
+
+def test_a_digest_of_more_than_the_limit_is_refused(client: Any) -> None:
+    from devops_cli.exceptions.validation import ValidationError
+    from devops_cli.roadmap import brain_durable
+
+    with pytest.raises(ValidationError, match="at most 8000"):
+        brain_durable.digest_lines(_reader(harness="kilo"), 8_001, client=client)

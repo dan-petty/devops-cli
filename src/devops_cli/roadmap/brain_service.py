@@ -36,7 +36,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from concurrent.futures import wait
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
@@ -762,16 +762,70 @@ def search_brain(
     )
 
 
-def read_brain_entry(entry_id: str, repo: str) -> BrainRecord | None:
-    """The entry of `entry_id`, such as `item:7`, in `repo`, with its sources; None when `repo` is
-    outside the run's access scope, for an id of another kind, for an item that the index holds no
-    entry for, and while the store does not answer."""
+def read_brain_entry(
+    entry_id: str, repo: str, *, reader: Reader | None = None
+) -> BrainRecord | None:
+    """The entry of `entry_id` in `repo`, with its sources. The id is `item:<n>` for an index entry,
+    `entry:<id>` for a durable entry and `proposal:<id>` for a pending proposal of the client of
+    the reader. None when `repo` is outside the run's access scope, for an id of another kind, for
+    an item that the index holds no entry for, for an entry that the reader may not read, and
+    while the store does not answer: an unknown id and an unreadable id look the same."""
+    if not _can_read_shared_index(repo):
+        return None
+    if entry_id.partition(":")[0] in {"entry", "proposal"}:
+        try:
+            hit = brain_durable.read_entry(entry_id, reader or _default_reader(repo))
+        except (BrainStoreError, DevOpsCLIError, OSError) as exc:
+            logger.debug("The entries tier of the project brain failed: %s", exc)
+            return None
+        return None if hit is None else _entry_record(hit)
     number = _item_number(entry_id)
-    if number is None or not _can_read_shared_index(repo):
+    if number is None:
         return None
     index = brain_index_for(repo)
     held = None if index is None else index.held_entry(number)
     return None if held is None else _record(held)
+
+
+def list_brain_entries(
+    repo: str,
+    *,
+    scope: str = "",
+    client_name: str = "",
+    cursor: str = "",
+    limit: int = 50,
+    fields: tuple[str, ...] = brain_durable.LIST_DEFAULT_FIELDS,
+    reader: Reader | None = None,
+) -> dict[str, Any]:
+    """A page of the durable entries that the reader of `repo` may read (`brain list`). A store that
+    does not answer raises `BrainStoreError`. A repository outside the access scope gives an empty
+    page."""
+    if not _can_read_shared_index(repo):
+        return {"entries": [], "next_cursor": None}
+    return brain_durable.list_entries(
+        reader or _default_reader(repo),
+        scope=scope,
+        client_name=client_name,
+        cursor=cursor,
+        limit=limit,
+        fields=fields,
+    )
+
+
+def brain_digest(
+    repo: str,
+    harness: str,
+    max_chars: int = brain_durable.DIGEST_MAX_CHARS,
+    *,
+    reader: Reader | None = None,
+) -> dict[str, Any]:
+    """The start digest of `harness` for `repo` (`brain digest`): the lines, and the text of them.
+    A store that does not answer raises `BrainStoreError`."""
+    if not _can_read_shared_index(repo):
+        return {"harness": harness, "lines": [], "text": ""}
+    base = reader or _default_reader(repo)
+    lines = brain_durable.digest_lines(replace(base, harness=harness), max_chars)
+    return {"harness": harness, "lines": lines, "text": "\n".join(lines)}
 
 
 def reset_local_searches() -> None:
@@ -787,7 +841,9 @@ def reset_local_searches() -> None:
 __all__ = [
     "BrainRecord",
     "BrainSearch",
+    "brain_digest",
     "brain_index_for",
+    "list_brain_entries",
     "read_brain_entry",
     "reset_local_searches",
     "search_brain",

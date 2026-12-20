@@ -3282,9 +3282,22 @@ class StoreCommandHelp:
 
 @dataclass(frozen=True)
 class BrainCommandHelp:
-    app: str = "Search, show, add and update the project brain."
+    app: str = "Search, show, list, digest, add and update the project brain."
     search: str = "Search the project brain and print the ranked entries with their sources."
-    show: str = "Show one brain entry with its sources."
+    show: str = "Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID."
+    list: str = "List the durable brain entries that the caller may read, one page at a time."
+    digest: str = (
+        "Print the start digest of one harness: the entries of the client from other harnesses."
+    )
+    list_scope: str = "Read one scope only: a repository (owner/name) or `owner`."
+    list_client: str = "Read the entries of one client only. `self` names the client of the caller and adds its deny records."
+    list_cursor: str = "The `next_cursor` of the page before."
+    list_limit: str = "The most rows of one page."
+    list_fields: str = "The fields of each row, separated by commas."
+    digest_harness: str = (
+        "The harness that the digest is for. It holds the entries that other harnesses wrote."
+    )
+    digest_max: str = "The most characters of the digest. It stops between two lines."
     add: str = "Add a pending proposal to the project brain, as the client ws-1."
     update: str = "Write a pending proposal that updates a brain entry, as the client ws-1."
     gate: str = "Check text against the brain privacy gate without making any network request."

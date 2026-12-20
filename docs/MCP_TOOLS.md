@@ -39,8 +39,10 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`argo_cd_fleet_sync`](#argo_cd_fleet_sync) | `false` | Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency. |
 | [`argo_rollouts_analyze`](#argo_rollouts_analyze) | `false` | Evaluate metric rollback gates and trigger automated rollback on threshold violation. |
 | [`brain_add`](#brain_add) | `false` | Add a pending proposal to the project brain, as the client ws-1. |
+| [`brain_digest`](#brain_digest) | `true` | Print the start digest of one harness: the entries of the client from other harnesses. |
+| [`brain_list`](#brain_list) | `true` | List the durable brain entries that the caller may read, one page at a time. |
 | [`brain_search`](#brain_search) | `true` | Search the project brain and print the ranked entries with their sources. |
-| [`brain_show`](#brain_show) | `true` | Show one brain entry with its sources. |
+| [`brain_show`](#brain_show) | `true` | Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID. |
 | [`brain_update`](#brain_update) | `false` | Write a pending proposal that updates a brain entry, as the client ws-1. |
 | [`branches_list`](#branches_list) | `true` | List branches across all repos. |
 | [`config_audit_keys`](#config_audit_keys) | `true` | Audit OS Keyring token health, backend status, and zero-plaintext secret compliance. The audit scans each config file that the settings merge: the global config file and the project config file. It also scans config.yaml and .devops/config.yaml in the current directory. Exits 0 only when the audit is compliant. Exits 1 when a config file holds a plaintext secret, or when a config file cannot be read or parsed, reporting it unaudited. The full report prints before the exit. The alert of a leak names two commands. `devops config set <key>` stores a credential in the keyring. Add `--from-file <path>` for a multi-line credential, such as a PEM key. `DEVOPS_CLI_CONFIG=<file> devops config unset <key>` removes the value from the file of the leak. |
@@ -656,6 +658,41 @@ Add a pending proposal to the project brain, as the client ws-1.
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |
 | `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
 
+### `brain_digest`
+
+Print the start digest of one harness: the entries of the client from other harnesses.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `harness` | `string` | Yes | - | The harness that the digest is for. It holds the entries that other harnesses wrote. |
+| `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
+| `max_chars` | `integer` | No | `8000` | The most characters of the digest. It stops between two lines. |
+| `json_output` | `boolean` | No | `False` | Print the result as JSON. |
+| `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
+
+### `brain_list`
+
+List the durable brain entries that the caller may read, one page at a time.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
+| `scope` | `string` | No | `` | Read one scope only: a repository (owner/name) or `owner`. |
+| `client` | `string` | No | `` | Read the entries of one client only. `self` names the client of the caller and adds its deny records. |
+| `cursor` | `string` | No | `` | The `next_cursor` of the page before. |
+| `limit` | `integer` | No | `50` | The most rows of one page. |
+| `fields` | `string` | No | `identifier,scope,rev,kind,title,state,review_state,visibility` | The fields of each row, separated by commas. |
+| `json_output` | `boolean` | No | `False` | Print the result as JSON. |
+| `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
+
 ### `brain_search`
 
 Search the project brain and print the ranked entries with their sources.
@@ -673,7 +710,7 @@ Search the project brain and print the ranked entries with their sources.
 
 ### `brain_show`
 
-Show one brain entry with its sources.
+Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID.
 
 **Annotations:** `readOnlyHint: true`
 
