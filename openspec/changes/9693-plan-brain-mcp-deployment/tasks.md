@@ -82,7 +82,7 @@ Changes: those files, `tests/prometheus/test_k8s_monitoring_alerting.py`, `k8s/d
 
 Kind: behavior. Reads: `k8s/devops/mcp-server/*`. Changes: `k8s/devops/brain-mcp/*` (new), `k8s/devops/kustomization.yaml`, `k8s/README.md`, `docs/CLUSTER.md`.
 
-- [ ] 9.1 Write the manifests as the issue says: image and args of `mcp-server`, port 8001, label `valkey-client: "true"`, `automountServiceAccountToken: false`, a ServiceAccount with no binding, `RollingUpdate` 1 and 0, no PDB, `/healthz`, a Secret reference with 4 keys and no `envFrom`, requests 100m and 256Mi with a limit of 1Gi, and a NetworkPolicy with no in-cluster ingress and egress only to `valkey-roadmap` 6379, Qdrant 6333, the gateway 4000, OTLP 4318 and DNS. The failing step is a `kubeconform` and `kube-linter` run that fails while the folder is absent from `kustomization.yaml`. No test asserts a manifest value.
+- [ ] 9.1 Write the manifests as the issue says: image and args of `mcp-server`, port 8001, label `valkey-client: "true"`, `automountServiceAccountToken: false`, a ServiceAccount with no binding, `RollingUpdate` 1 and 0, no PDB, `/healthz`, a Secret reference with 4 keys and no `envFrom`, requests 100m and 256Mi with a limit of 1Gi, and a NetworkPolicy with no in-cluster ingress and egress only to `valkey-roadmap` 6379, Qdrant 6333, the gateway 4000, OTLP 4318 and DNS. The failing step is a `kubeconform` and `kube-linter` run that fails while the folder is absent from `kustomization.yaml`. No test asserts a manifest value. The reviewing agent renders the NetworkPolicy and confirms that it holds no ingress rule and the 5 egress targets.
   - Verification: `$ uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files`
 
 ## 10. Documents and spec
@@ -96,5 +96,5 @@ Kind: behavior. Reads: `k8s/devops/mcp-server/*`. Changes: `k8s/devops/brain-mcp
 
 ## 12. After the release
 
-- Pending an agent: after the release that holds this change is live, at the earliest 1 hour after it and at the latest 24 hours after it, an agent runs `uv run devops k8s mcp-server-check --target brain`. The command lists the 7 brain tools. The agent posts the result in one comment on #9693.
+- Pending an agent: after the release that holds this change is live, at the earliest 1 hour after it and at the latest 24 hours after it, an agent runs `uv run devops k8s mcp-server-check --target brain`. The command lists the 7 brain tools. The agent also connects to port 8001 of Service `brain-mcp` from a pod of another workload of namespace `devops` and confirms that the connection times out. The agent posts the result in one comment on #9693.
 - Pending an agent: after the release is live and a rollout of Deployment `brain-mcp` has run, at the earliest 1 hour after the release and at the latest 7 days after it, an agent runs the PromQL query `max_over_time(container_memory_working_set_bytes{namespace="devops",container="brain-mcp"}[1h])`. The agent files a follow-up item that holds the peak and the new limit (the peak plus 30 %, at most 1Gi).

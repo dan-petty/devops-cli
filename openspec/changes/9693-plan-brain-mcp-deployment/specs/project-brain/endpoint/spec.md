@@ -99,6 +99,17 @@ The manifests of `brain-mcp` SHALL set `automountServiceAccountToken` to false, 
 - **WHEN** An agent runs `kubeconform` and `kube-linter` on the tree.
 - **THEN** Both pass with the new Deployment, Service, ServiceAccount and NetworkPolicy.
 
+### Requirement: The brain-mcp NetworkPolicy allows no in-cluster ingress and 5 egress targets
+The product base NetworkPolicy of `brain-mcp` SHALL allow no ingress from a pod of the cluster, because jobs use the library. It SHALL allow egress only to `valkey-roadmap` on 6379, Qdrant on 6333, the gateway on 4000, OTLP on 4318 and DNS. No test asserts these values (`docs/TESTING.md`), so an agent reads the rendered policy in the review, and the live check proves the ingress rule.
+
+#### Scenario: The rendered policy
+- **WHEN** A reviewing agent renders the policy with `uv run devops k8s lint` and reads it.
+- **THEN** The policy has no ingress rule and lists exactly the 5 egress targets.
+
+#### Scenario: The live ingress rule
+- **WHEN** After the release, an agent connects to port 8001 of Service `brain-mcp` from a pod of another workload of namespace `devops`.
+- **THEN** The connection times out.
+
 ### Requirement: The exact-value gate covers the 4 values
 The exact-value gate SHALL refuse a text that holds the value of one of the 4 credential variables of the pod, with the label `secret_value`.
 
@@ -121,7 +132,7 @@ The brain role SHALL export `entries`, `hash_bytes`, `hash_bytes_total`, `pendin
 - **THEN** The check fails and names the missing tool.
 
 ### Requirement: The push of the Secret is a step before the merge
-The `tasks.md` of the change SHALL hold the push of Secret `devops/brain-mcp` as a `Pending an agent:` bullet under a heading that says `before the merge`, and the pre-merge check SHALL report the pull request as not ready while the bullet is unticked.
+The `tasks.md` of the change SHALL hold the push of Secret `devops/brain-mcp` as a `Pending an agent:` bullet under a heading that says `before the merge`. A second agent SHALL read only the plan of the push, and the push SHALL print no value. The pre-merge check the pre-merge check SHALL report the pull request as not ready while the bullet is unticked.
 
 #### Scenario: The gate holds the step
 - **WHEN** A test runs `read_pre_merge` on the change folder.
