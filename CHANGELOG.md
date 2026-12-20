@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.400.4](https://github.com/dan-petty/devops-cli/compare/v0.400.3...v0.400.4) (2026-12-20)
+
+
+### Bug Fixes
+
+* **repos:** drift counts rows the plan cannot provide ([#10842](https://github.com/dan-petty/devops-cli/issues/10842)) ([434e6f9](https://github.com/dan-petty/devops-cli/commit/434e6f922c2216ae7dae7f2ee218b012048e23cd))
+
 ## [0.400.3](https://github.com/dan-petty/devops-cli/compare/v0.400.2...v0.400.3) (2026-12-20)
 
 
