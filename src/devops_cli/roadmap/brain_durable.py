@@ -17,14 +17,19 @@ snippet is escaped the same way.
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any, Final
 
-from devops_cli.ai.lexical import bm25_scores
+from devops_cli.ai.lexical import bm25_scores, tokenize
+from devops_cli.ai.vector_similarity import cosine_similarity
+from devops_cli.config.constants import CONST_RAG_RRF_K
 from devops_cli.config.defaults import DEFAULT_ROADMAP_BRAIN_ENTRIES_BYTES_MAX
+from devops_cli.config.settings import RoadmapBrainConfig, load_settings
+from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_store import (
@@ -37,6 +42,8 @@ from devops_cli.roadmap.brain_store import (
     store_client,
 )
 from devops_cli.roadmap.brain_visibility import Purpose, Reader, allowed_visibility
+
+logger = logging.getLogger(__name__)
 
 TIER_ENTRIES: Final = "entries"
 TIER_PENDING: Final = "pending"
@@ -80,6 +87,10 @@ LIST_DEFAULT_FIELDS: Final[tuple[str, ...]] = (
 )
 LIST_MAX_LIMIT: Final[int] = 200
 SELF: Final = "self"
+# The share of words that two entries hold in common before the collapse treats them as one hit.
+DUPLICATE_JACCARD: Final[float] = 0.8
+# The most hits that the dense arm adds to the fusion.
+_DENSE_TOP: Final[int] = 25
 
 
 class _Loaded:
@@ -144,22 +155,35 @@ class EntriesCache:
 
 
 _CACHE = EntriesCache()
+_EMBEDDER: tuple[float, Any] | None = None
+_EMBEDDER_LOCK = threading.Lock()
 
 
 def reset_entries_cache() -> None:
-    """Forget the entries of the process, as a test or a purge does."""
-    global _CACHE
+    """Forget the entries and the embedder of the process, as a test or a purge does."""
+    global _CACHE, _EMBEDDER
     _CACHE = EntriesCache()
+    with _EMBEDDER_LOCK:
+        _EMBEDDER = None
 
 
 def search_entries(
-    text: str, reader: Reader, *, client: Any = None, cache: EntriesCache | None = None
+    text: str,
+    reader: Reader,
+    *,
+    client: Any = None,
+    cache: EntriesCache | None = None,
+    config: RoadmapBrainConfig | None = None,
+    embedder: Any = None,
 ) -> list[dict[str, Any]]:
     """The hits of the durable entries and of the own pending proposals that match `text`, best
-    first. A store that does not answer raises `BrainStoreError`."""
+    first. BM25 ranks them. `roadmap.brain.dense` adds the dense arm and fuses the two orders,
+    `collapse_duplicates` joins near-duplicates, and `group_by_file` joins the hits of one file.
+    A store that does not answer raises `BrainStoreError`."""
     if not text.strip():
         return []
     connection = client or store_client()
+    settings = config or load_settings().roadmap.brain
     scopes = _scopes(reader)
     loaded = (cache or _CACHE).read(connection, scopes)
     candidates: list[dict[str, Any]] = []
@@ -171,8 +195,108 @@ def search_entries(
             if _readable(entry) and rule.admits(entry):
                 candidates.append(hit_of(entry, TIER_ENTRIES))
         candidates.extend(_pending(connection, reader, scope))
-    ranked = bm25_scores(text, [_haystack(hit) for hit in candidates])
-    return [candidates[match.index] for match in ranked]
+    haystacks = [_haystack(hit) for hit in candidates]
+    order = [match.index for match in bm25_scores(text, haystacks)]
+    if settings.dense and candidates:
+        order = _dense_order(text, haystacks, order, settings, embedder)
+    hits = [candidates[index] for index in order]
+    if settings.collapse_duplicates:
+        hits = _collapse(hits)
+    if settings.group_by_file:
+        hits = _group_by_file(hits)
+    return hits
+
+
+def fuse_rankings(rankings: Sequence[Sequence[int]]) -> list[int]:
+    """The positions of `rankings` in the order of their reciprocal rank fusion (k=61), a position
+    of an earlier list first on a tie."""
+    from qdrant_client.http.models import ScoredPoint
+    from qdrant_client.hybrid.fusion import reciprocal_rank_fusion
+
+    lists = [
+        [ScoredPoint(id=position, version=0, score=0.0) for position in ranking]
+        for ranking in rankings
+        if ranking
+    ]
+    merged = reciprocal_rank_fusion(
+        lists, limit=sum(len(ranking) for ranking in rankings), ranking_constant_k=CONST_RAG_RRF_K
+    )
+    return [int(point.id) for point in merged]
+
+
+def _dense_order(
+    text: str, haystacks: list[str], lexical: list[int], settings: Any, embedder: Any
+) -> list[int]:
+    """The BM25 order fused with the order of the cosine of each entry to the query. The vectors
+    come from the embedding caches and are never stored with an entry. An embedder that fails
+    leaves the BM25 order."""
+    try:
+        engine = embedder or _embedder(settings)
+        query = engine.embed_query(text)
+        vectors = engine.embed_texts(haystacks)
+    except (DevOpsCLIError, OSError) as exc:
+        logger.debug("The dense arm of the entries tier failed: %s", exc)
+        return lexical
+    nearest = sorted(
+        range(len(vectors)),
+        key=lambda index: cosine_similarity(vectors[index], query),
+        reverse=True,
+    )
+    return fuse_rankings([lexical, nearest[:_DENSE_TOP]])
+
+
+def _embedder(settings: Any) -> Any:
+    """The embedder of the dense arm, with the limit of a brain read. It is kept, so its caches
+    serve the next read."""
+    global _EMBEDDER
+    from devops_cli.ai.rag.embeddings import create_embedder
+    from devops_cli.config.settings import get_ai_api_key
+
+    limit = settings.embed_timeout_seconds
+    with _EMBEDDER_LOCK:
+        if _EMBEDDER is None or _EMBEDDER[0] != limit:
+            st = load_settings()
+            ai = st.ai.model_copy(deep=True)
+            ai.timeout = limit
+            ai.tasks.embedding.timeout = limit
+            _EMBEDDER = (limit, create_embedder(ai, api_key=get_ai_api_key(st)))
+        return _EMBEDDER[1]
+
+
+def _words(hit: Mapping[str, Any]) -> set[str]:
+    return set(tokenize(_haystack(hit)))
+
+
+def _collapse(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Join each hit that shares at least `DUPLICATE_JACCARD` of its words with a better hit into
+    that hit, which names the ids of the hits that it took in."""
+    kept: list[tuple[dict[str, Any], set[str]]] = []
+    for hit in hits:
+        words = _words(hit)
+        for better, held in kept:
+            union = words | held
+            if union and len(words & held) / len(union) >= DUPLICATE_JACCARD:
+                better.setdefault("duplicates", []).append(hit["id"])
+                break
+        else:
+            kept.append((hit, words))
+    return [hit for hit, _ in kept]
+
+
+def _group_by_file(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Join the hits that cite the same file (their first `path:` link) into the best of them,
+    which names the ids of the hits that it took in. A hit with no `path:` link stays alone."""
+    first: dict[str, dict[str, Any]] = {}
+    kept: list[dict[str, Any]] = []
+    for hit in hits:
+        path = next((str(link) for link in hit["links"] if str(link).startswith("path:")), "")
+        if path and path in first:
+            first[path].setdefault("grouped", []).append(hit["id"])
+            continue
+        if path:
+            first[path] = hit
+        kept.append(hit)
+    return kept
 
 
 def hit_of(record: Mapping[str, Any], tier: str) -> dict[str, Any]:

@@ -12,10 +12,22 @@ through this module, so the rank, the fallback and the repository scope live in 
   names the text in its tool first, then one that names it in a reference URL, then one that names
   it in its verdict. The newest check comes first, then the lowest number. The text is compared
   as lowercase words, so `Token-budget` and `token budget` are the same text.
-- **The order.** `search_brain` gives the digest facts first. It then sends the top docs passages
-  and the top index entries to the gateway cross-encoder in one call, and gives the first hits of
-  that order as one list. With no rerank route, or when it fails, reciprocal rank fusion merges the
-  two lists.
+- **The order.** `search_brain` gives the digest facts first. It then sends the top docs passages,
+  the top index entries and the top durable entries to the gateway cross-encoder in one call, and
+  gives the first hits of that order as one list. With no rerank route, or when it fails,
+  reciprocal rank fusion merges the lists.
+- **The durable entries.** The entries tier (`devops_cli.roadmap.brain_durable`) reads the durable
+  entries of the repository and of the owner scope, and the pending proposals of the client of
+  the reader, and ranks them with BM25. `devops_cli.roadmap.brain_visibility.allowed_visibility`
+  decides what a reader may read: a session of a public repository reads public entries only,
+  unless the call names a private scope. `show` reads `item:<n>`, `entry:<id>` and
+  `proposal:<id>`, `list` pages the readable entries and `digest` gives the entries of the client
+  from other harnesses. An unknown id and an unreadable id look the same.
+- **The limits.** The digest, docs, index and entries tiers run in parallel under
+  `roadmap.brain.server_budget_seconds`. The docs tier holds its own Qdrant and embedding limits
+  (`tier_timeout_seconds`, `embed_timeout_seconds`), so the socket stops a stalled call, and a tier
+  that fails or stops is named in `unavailable` while the others answer. The digest tier opens no
+  socket and has no deadline.
 - **The tiers.** A search reads the shared tier of `valkey-roadmap` (`roadmap_state_tier`). It
   keeps its last result in the local tier of the process, and while the store does not answer,
   that result answers, marked `local`. With no such result the search gives no entry and marks
@@ -49,7 +61,6 @@ from devops_cli.config.constants import (
     CONST_DOCS_CLASS_HAND_WRITTEN,
     CONST_DOCS_CLASS_RECORD,
     CONST_RAG_DEFAULT_EXCLUDED_PREFIXES,
-    CONST_RAG_RRF_K,
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import _repo_root_candidates, get_repo_origin_name
@@ -622,20 +633,12 @@ def _rerank_text(record: BrainRecord) -> str:
 
 def _fused(*lists: tuple[BrainRecord, ...]) -> tuple[BrainRecord, ...]:
     """The reciprocal rank fusion of the ranked lists, a hit of an earlier list first on a tie."""
-    from qdrant_client.http.models import ScoredPoint
-    from qdrant_client.hybrid.fusion import reciprocal_rank_fusion
-
     pool = tuple(record for ranked in lists for record in ranked)
-    points = [ScoredPoint(id=position, version=0, score=0.0) for position in range(len(pool))]
     cuts = [0]
     for ranked in lists:
         cuts.append(cuts[-1] + len(ranked))
-    merged = reciprocal_rank_fusion(
-        [points[start:end] for start, end in pairwise(cuts)],
-        limit=len(pool),
-        ranking_constant_k=CONST_RAG_RRF_K,
-    )
-    return tuple(pool[int(point.id)] for point in merged)
+    order = brain_durable.fuse_rankings([range(start, end) for start, end in pairwise(cuts)])
+    return tuple(pool[position] for position in order)
 
 
 def _one_ranking(

@@ -56,14 +56,14 @@ Changes: `src/devops_cli/commands/brain.py`, `src/devops_cli/roadmap/brain_servi
 
 Kind: behavior. Changes: `src/devops_cli/roadmap/brain_service.py`, `tests/roadmap/test_brain_service.py`.
 
-- [ ] 6.1 Add the failing tests: with the three settings at their default, the search makes no embedding call, collapses no near-duplicate and groups no file; with each one on, its arm runs (dense with RRF k=61, collapse, grouping by file).
+- [x] 6.1 Add the failing tests: with the three settings at their default, the search makes no embedding call, collapses no near-duplicate and groups no file; with each one on, its arm runs (dense with RRF k=61, collapse, grouping by file).
   - Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_service.py -k "dense or collapse or group"`
-- [ ] 6.2 Implement the dense arm through `EmbeddingsEngine`, the collapse and the grouping behind the settings.
+- [x] 6.2 Implement the dense arm through `EmbeddingsEngine`, the collapse and the grouping behind the settings.
   - Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_service.py`
 
 ## 7. Documents
 
-- [ ] 7.1 Make the documents true: the module docstring of `brain_service.py` (tiers and visibility), `docs/CLI_REFERENCE.md` and `docs/commands/brain.md` for `brain list` and `brain digest`, and the project-brain skill `.agents/skills/project-brain/SKILL.md` with its copies under `.claude/skills/` and `.kilocode/skills/`.
+- [x] 7.1 Make the documents true: the module docstring of `brain_service.py` (tiers and visibility), `docs/CLI_REFERENCE.md` and `docs/commands/brain.md` for `brain list` and `brain digest`, and the project-brain skill `.agents/skills/project-brain/SKILL.md` with its copies under `.claude/skills/` and `.kilocode/skills/`.
   - Verification: `$ uv run devops docs generate && uv run devops docs check`
-- [ ] 7.2 Run the gates.
+- [x] 7.2 Run the gates.
   - Verification: `$ uv run pre-commit run --files $(git diff --name-only origin/main) && openspec validate 9692-brain-search-and-show-read-durable --strict`

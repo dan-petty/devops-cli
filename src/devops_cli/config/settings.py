@@ -2223,11 +2223,11 @@ class RoadmapBrainConfig(BaseModel):
         default=DEFAULT_ROADMAP_BRAIN_DENSE,
     )
     collapse_duplicates: Annotated[bool, Variable()] = Field(
-        description="Whether a brain read collapses near-duplicate entries into one hit. Off until the eval arm measures it (#9692)",
+        description="Whether a brain read joins each entry that shares at least 80 % of its words with a better hit into that hit, which names the ids that it took in as `duplicates`. Off until the eval arm measures it (#9692)",
         default=DEFAULT_ROADMAP_BRAIN_COLLAPSE_DUPLICATES,
     )
     group_by_file: Annotated[bool, Variable()] = Field(
-        description="Whether a brain read groups the hits of one file. Off until the eval arm measures it (#9692)",
+        description="Whether a brain read joins the entries that cite the same file (the first `path:` link) into the best of them, which names the ids that it took in as `grouped`. Off until the eval arm measures it (#9692)",
         default=DEFAULT_ROADMAP_BRAIN_GROUP_BY_FILE,
     )
 

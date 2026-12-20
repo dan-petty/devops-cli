@@ -377,3 +377,104 @@ def test_a_digest_of_more_than_the_limit_is_refused(client: Any) -> None:
 
     with pytest.raises(ValidationError, match="at most 8000"):
         brain_durable.digest_lines(_reader(harness="kilo"), 8_001, client=client)
+
+
+# ── the switches that stay off ────────────────────────────────────────────────────────────
+
+
+class _Embedder:
+    """An embedder that gives each text a vector by the words in it, and keeps its calls."""
+
+    def __init__(self, axes: dict[str, list[float]]) -> None:
+        self.axes = axes
+        self.calls: list[tuple[list[str], bool]] = []
+
+    def _vector(self, text: str) -> list[float]:
+        for word, vector in self.axes.items():
+            if word in text:
+                return vector
+        return [0.0, 0.0, 1.0]
+
+    def embed_texts(self, texts: list[str], *, is_query: bool = False) -> list[list[float]]:
+        self.calls.append((list(texts), is_query))
+        return [self._vector(text) for text in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self.embed_texts([text], is_query=True)[0]
+
+
+def _config(**fields: Any) -> Any:
+    from devops_cli.config.settings import RoadmapBrainConfig
+
+    return RoadmapBrainConfig(**fields)
+
+
+def test_the_defaults_make_no_embedding_call_and_no_collapse_and_no_group(client: Any) -> None:
+    embedder = _Embedder({})
+    _put(client, REPO, _entry("a", body="retry budget", links=["path:docs/A.md"]))
+    _put(client, REPO, _entry("b", body="retry budget", links=["path:docs/A.md"]))
+
+    hits = _search("retry", _reader(), client, config=_config(), embedder=embedder)
+
+    assert sorted(hit["id"] for hit in hits) == ["entry:a", "entry:b"]
+    assert embedder.calls == []
+    assert not any({"duplicates", "grouped"} & set(hit) for hit in hits)
+
+
+def test_the_dense_arm_fuses_its_order_with_bm25(client: Any) -> None:
+    """BM25 ranks A, B, C. The dense arm ranks B, C, A. Reciprocal rank fusion puts B first."""
+    embedder = _Embedder(
+        {"alpha": [0.0, 1.0, 0.0], "beta": [1.0, 0.0, 0.0], "gamma": [0.9, 0.1, 0.0]}
+    )
+    _put(client, REPO, _entry("A", body="retry retry retry retry alpha"))
+    _put(client, REPO, _entry("B", body="retry retry retry beta"))
+    _put(client, REPO, _entry("C", body="retry retry gamma"))
+    # The query vector is [1, 0, 0]: B is the nearest, then C, then A.
+    embedder.axes["retry"] = [1.0, 0.0, 0.0]
+
+    plain = _search("retry", _reader(), client, config=_config(), embedder=embedder)
+    fused = _search("retry", _reader(), client, config=_config(dense=True), embedder=embedder)
+
+    assert [hit["id"] for hit in plain] == ["entry:A", "entry:B", "entry:C"]
+    assert [hit["id"] for hit in fused] == ["entry:B", "entry:A", "entry:C"]
+    assert any(is_query for _, is_query in embedder.calls)
+
+
+def test_a_failing_embedder_leaves_the_bm25_order(client: Any) -> None:
+    from devops_cli.ai.rag.embeddings import EmbeddingsError
+
+    class _Down(_Embedder):
+        def embed_texts(self, texts: list[str], *, is_query: bool = False) -> list[list[float]]:
+            raise EmbeddingsError("down")
+
+    _put(client, REPO, _entry("A", body="retry retry alpha"))
+    _put(client, REPO, _entry("B", body="retry beta"))
+
+    hits = _search("retry", _reader(), client, config=_config(dense=True), embedder=_Down({}))
+
+    assert [hit["id"] for hit in hits] == ["entry:A", "entry:B"]
+
+
+def test_near_duplicates_collapse_into_the_better_hit(client: Any) -> None:
+    _put(client, REPO, _entry("a", body="retry the stage plan with a budget of 40k tokens"))
+    _put(client, REPO, _entry("b", body="retry the stage plan with a budget of 40k tokens"))
+    _put(client, REPO, _entry("c", body="retry of a different kind of job entirely"))
+
+    hits = _search("retry", _reader(), client, config=_config(collapse_duplicates=True))
+
+    by_id = {hit["id"]: hit for hit in hits}
+    assert set(by_id) == {"entry:a", "entry:c"} or set(by_id) == {"entry:b", "entry:c"}
+    kept = next(hit for hit in hits if hit["id"] in {"entry:a", "entry:b"})
+    assert len(kept["duplicates"]) == 1
+
+
+def test_the_hits_of_one_file_group_under_the_best_one(client: Any) -> None:
+    _put(client, REPO, _entry("a", body="retry retry notes", links=["path:docs/A.md"]))
+    _put(client, REPO, _entry("b", body="retry other words", links=["path:docs/A.md"]))
+    _put(client, REPO, _entry("c", body="retry elsewhere", links=["path:docs/B.md"]))
+    _put(client, REPO, _entry("d", body="retry without a file"))
+
+    hits = _search("retry", _reader(), client, config=_config(group_by_file=True))
+
+    assert [hit["id"] for hit in hits] == ["entry:a", "entry:c", "entry:d"]
+    assert hits[0]["grouped"] == ["entry:b"]
