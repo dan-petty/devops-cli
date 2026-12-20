@@ -529,9 +529,6 @@ def run_consolidate(
         record_task_metrics("consolidate", "off", now=moment)
         return BrainRunResult(task="consolidate", mode=active_mode, result="off")
 
-    if active_mode == "on" and (store is None or edges is None):
-        raise ValidationError(MESSAGES.roadmap.brain_consolidate_needs_store, field="store")
-
     try:
         active = _active_entries(repo, getattr(tier, "client", None))
     except BrainStoreError, ValkeyError:
@@ -581,8 +578,8 @@ def run_consolidate(
             cases_recorded=cases,
         )
 
-    assert store is not None
-    assert edges is not None
+    if store is None or edges is None:
+        raise ValidationError(MESSAGES.roadmap.brain_consolidate_needs_store, field="store")
     plan = consolidate_job.run_consolidate(
         store,
         edges,
