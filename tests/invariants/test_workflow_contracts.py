@@ -145,6 +145,20 @@ def test_every_publish_image_and_assets_job_needs_guard() -> None:
         assert missing == [], f"publish.yml:{job_id} missing guard condition terms: {missing}"
 
 
+def test_publication_waits_for_no_image_job() -> None:
+    """A release is a draft only while `assets` attaches its files: a failed image job leaves no
+    draft behind (#10831)."""
+    jobs = _load_workflow(PUBLISH_PATH)["jobs"]
+    assert _needs_list(jobs["assets"]) == ["guard"]
+
+
+def test_publish_deletes_no_release() -> None:
+    """With no draft left behind, `publish.yml` needs no code that deletes a release (#10831)."""
+    jobs = _load_workflow(PUBLISH_PATH)["jobs"]
+    assert not any("-X DELETE" in run for run in _run_blocks(jobs))
+    assert jobs["guard"]["permissions"] == {"contents": "read"}
+
+
 # ── Every `devops` command the automation runs (#861) ─────────────────────────
 
 GITHUB_DIR = Path(".github")

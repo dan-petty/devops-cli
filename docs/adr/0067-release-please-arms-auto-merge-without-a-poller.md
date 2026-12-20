@@ -57,3 +57,4 @@ Chosen option: "Let the shared release workflow arm auto-merge, keep `release_fi
 ## Status History
 
 2026-12-11: Supersedes ADR 0050 (#8548).
+2026-12-20: Fact out of date: section Decision Outcome, `Upload Release Assets` waits for no image job, so a failed image job leaves no draft release (#10831).
