@@ -183,8 +183,8 @@ def list_cmd(
     for row in page["entries"]:
         write_stdout("  ".join(_cell(row[name]) for name in chosen) + "\n")
     for denied in page.get("deny", []):
-        fields = (_cell(denied[name]) for name in ("scope", "identifier", "reason"))
-        write_stdout("deny  " + "  ".join(fields) + "\n")
+        cells = (_cell(denied[name]) for name in ("scope", "identifier", "reason"))
+        write_stdout("deny  " + "  ".join(cells) + "\n")
     if page["next_cursor"]:
         write_stdout(f"next cursor: {_cell(page['next_cursor'])}\n")
 

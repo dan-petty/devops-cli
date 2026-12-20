@@ -2219,15 +2219,15 @@ class RoadmapBrainConfig(BaseModel):
         gt=0,
     )
     dense: Annotated[bool, Variable()] = Field(
-        description="Whether the entries tier of a brain read adds the dense arm: it embeds each entry at load time through the embedding caches and fuses the two lists with reciprocal rank fusion. Off until the eval arm of #5496 measures it (#9692)",
+        description="Whether the entries tier of a brain read adds the dense arm: it embeds each entry at load time through the embedding caches and fuses the two lists with reciprocal rank fusion. Off by default. The eval arm of #5496 decides when it goes on (#9692)",
         default=DEFAULT_ROADMAP_BRAIN_DENSE,
     )
     collapse_duplicates: Annotated[bool, Variable()] = Field(
-        description="Whether a brain read joins each entry that shares at least 80 % of its words with a better hit into that hit, which names the ids that it took in as `duplicates`. Off until the eval arm measures it (#9692)",
+        description="Whether a brain read joins each entry that shares at least 80 % of its words with a better hit into that hit, which names the ids that it took in as `duplicates`. Off by default. The eval arm of #5496 decides when it goes on (#9692)",
         default=DEFAULT_ROADMAP_BRAIN_COLLAPSE_DUPLICATES,
     )
     group_by_file: Annotated[bool, Variable()] = Field(
-        description="Whether a brain read joins the entries that cite the same file (the first `path:` link) into the best of them, which names the ids that it took in as `grouped`. Off until the eval arm measures it (#9692)",
+        description="Whether a brain read joins the entries that cite the same file (the first `path:` link) into the best of them, which names the ids that it took in as `grouped`. Off by default. The eval arm of #5496 decides when it goes on (#9692)",
         default=DEFAULT_ROADMAP_BRAIN_GROUP_BY_FILE,
     )
 
