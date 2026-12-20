@@ -7,6 +7,7 @@ A release stays a draft until every image job passes (#7444). One failed image j
 - `Upload Release Assets` needs only the guard job. It attaches the files and publishes the release.
 - A failed image job fails that job alone.
 - The guard deletes no draft release, and its token only reads.
+- The row `release_comments` treats a release with no image as not live, at any age.
 
 ## Capabilities
 - `release-publication`: the publication no longer waits for the images.

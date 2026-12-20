@@ -81,7 +81,7 @@ gh attestation verify oci://ghcr.io/<owner>/devops-cli/devcontainer:latest \
 2. Read the log of each failed job. Look at the result of the job `Release / Release Please`.
 3. If the cause is in the repository, fix it in a pull request into `main`. The fix ships in the next release.
 4. If the job `Release / Release Please` also failed, do not click **Re-run failed jobs** first. Follow [The Release Job Also Failed](#the-release-job-also-failed).
-5. If the cause is outside the repository, such as a registry outage or a connection reset, click **Re-run failed jobs**. The jobs that passed keep their results. A re-run of a `Verify` job pulls and scans the same digest again. GitHub also runs each job that needs a failed job.
+5. If the cause is outside the repository, such as a registry outage or a connection reset, click **Re-run failed jobs**. Do not re-run an image job when a newer release is published: its `Attest & Tag` job moves `latest` back to the older image. The jobs that passed keep their results. A re-run of a `Verify` job pulls and scans the same digest again. GitHub also runs each job that needs a failed job.
 6. If the scan of an image finds a vulnerability that a new package outside the repository fixes, open the `Build` job of that image and re-run that job. GitHub also re-runs the `Verify` and `Attest & Tag` jobs of the image, so `Verify` scans the new digest.
 7. When only `Publish / Link Project Review` (`review-link`) fails, the release stays published. A re-run of the failed job runs `review-link` again and writes the link into the release body.
 
@@ -96,7 +96,7 @@ release-please can report a release and then fail, for example at the next relea
 1. Do not click **Re-run failed jobs** or **Re-run all jobs**. The release job then runs again and finds no new release, so the run skips `Publish`.
 2. Open one failed publish job and re-run only that job. GitHub also runs each job that needs it.
 3. Wait for the end of that attempt. Then do step 2 for the next failed publish job.
-4. After the release is published, click **Re-run failed jobs** to run the release job again. The next push to `main` does the same work.
+4. After each job of `Publish` passed, click **Re-run failed jobs** to run the release job again. The next push to `main` does the same work.
 
 ### A Release that stays a draft
 

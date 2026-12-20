@@ -391,17 +391,16 @@ def test_a_new_release_gets_its_live_comment_in_the_round_after_its_images_are_p
     assert len(_live_comments(github, 103, "v1.1.0")) == 1
 
 
-def test_a_404_on_a_release_at_the_limit_fails_the_round(
+def test_a_404_on_an_old_release_fails_no_round_and_posts_no_live_comment(
     github: GitHubFake, ledger: Path, web: WebFake
 ) -> None:
-    """v1.0.0 is 150 minutes old, far past the limit of 20 minutes."""
+    """v1.0.0 is 150 minutes old. An image job of a public release can fail (#10831)."""
     web.serve(RegistryFake({}))
 
-    with (
-        http_client(EgressLevel.PUBLIC) as client,
-        pytest.raises(RoadmapRunError, match=r"v1\.0\.0"),
-    ):
+    with http_client(EgressLevel.PUBLIC) as client:
         _round(github, ledger, roll=lambda: _rolled("v1.0.0"), client=client)
+
+    assert _live_comments(github, 101, "v1.0.0") == []
 
 
 def test_a_registry_status_other_than_404_fails_the_round_for_a_new_release(

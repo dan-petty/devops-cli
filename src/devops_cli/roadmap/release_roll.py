@@ -12,12 +12,10 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
 
 import httpx2
 
 from devops_cli.config.constants import (
-    CONST_ROADMAP_RELEASE_IMAGE_GRACE_MINUTES,
     CONST_ROADMAP_RELEASE_IMAGE_PREFIX,
     CONST_ROADMAP_SERVICE_CONTAINER,
     CONST_ROADMAP_SERVICE_DEPLOYMENT,
@@ -56,29 +54,20 @@ def live_release(
     releases: Sequence[ReleaseInfo],
     cluster: RolledDigests,
     client: httpx2.Client,
-    *,
-    now: datetime,
 ) -> ReleaseInfo | None:
     """The first of `releases`, newest first, whose two tags name the digests of `cluster`, or
-    None. It reads no tag of a release older than the one it returns. A tag that the registry does
-    not hold (HTTP 404) on a release published less than `CONST_ROADMAP_RELEASE_IMAGE_GRACE_MINUTES`
-    before `now` means that the build has not ended: the walk skips that release and goes on to
-    the older ones (#3507). Raises RegistryTagNotFoundError for a missing tag of an older release,
-    and RegistryReadError when the registry gives no digest for another reason."""
+    None. It reads no tag of a release older than the one it returns. A release is public before
+    its images, and an image job can fail, so a release with a tag that the registry does not hold
+    (HTTP 404) is not live: the walk goes on to the older ones (#10831). Raises RegistryReadError
+    when the registry gives no digest for another reason."""
     if cluster.service is None or cluster.runner is None:
         return None
-    grace = timedelta(minutes=CONST_ROADMAP_RELEASE_IMAGE_GRACE_MINUTES)
     for release in releases:
         try:
             service = _digest("service", release.tag, client)
             runner = _digest("runner", release.tag, client)
         except RegistryTagNotFoundError:
-            if now - release.published_at >= grace:
-                raise
-            logger.info(
-                "Release %s has no image tag in the registry yet; the build may still run.",
-                release.tag,
-            )
+            logger.info("Release %s has no image tag in the registry.", release.tag)
             continue
         if (service, runner) == (cluster.service, cluster.runner):
             return release
