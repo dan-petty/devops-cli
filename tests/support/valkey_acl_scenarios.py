@@ -42,6 +42,7 @@ from devops_cli.valkey.endpoint import parse_valkey_url
 # Test values: no store uses them, and the record holds them.
 ACL_PASSWORDS = {
     "brain": "brain-test-password",
+    "brainmcp": "brainmcp-test-password",
     "agent": "agent-test-password",
     "metrics": "metrics-test-password",
     "router": "router-test-password",
@@ -331,6 +332,62 @@ def router_writes_a_run_record_that_agent_cannot_read(
     return wrote, set_ttl, indexed, listed, trimmed, found, of_all, cleaned, refused
 
 
+ENTRIES_KEY = "roadmap:v1:brain-entries:x"
+PENDING_WS_KEY = "roadmap:v1:brain-pending-ws:x"
+LIMITS_WS_KEY = "roadmap:v1:brain-limits:ws:x"
+PENDING_JOB_KEY = "roadmap:v1:brain-pending-job:x"
+
+
+def only_brain_and_brainmcp_read_the_entries(client: valkey.Valkey) -> tuple[Any, ...]:
+    """brain writes one durable entry, and each of the six users reads it: only brain and brainmcp
+    get the value (#9691)."""
+    wrote = client.hset(ENTRIES_KEY, "f", "v")
+    reads: list[str] = []
+    for user in ("brain", "brainmcp", "agent", "router", "sweep", "metrics"):
+        _auth(client, user)
+        reads.append(f"{user}:{_read(lambda: client.hget(ENTRIES_KEY, 'f'))}")
+    _auth(client, "brain")
+    cleaned = client.delete(ENTRIES_KEY)
+    return wrote, *reads, cleaned
+
+
+def _read(call: Callable[[], Any]) -> str:
+    """The value that a call reads, or the class of the error that it raises."""
+    try:
+        return str(call())
+    except ResponseError as exc:
+        return type(exc).__name__
+
+
+def the_brain_roles_keep_to_their_pending_hash(client: valkey.Valkey) -> tuple[Any, ...]:
+    """sweep may not write the pending hash of a workstation or its window, brainmcp may not
+    write the pending hash of a job and reads the size of an entry hash, and brain reads INFO
+    (#9691)."""
+    wrote = client.hset(ENTRIES_KEY, "f", "v")
+    _auth(client, "sweep")
+    sweep_pending = _refusal(lambda: client.hset(PENDING_WS_KEY, "f", "v"))
+    sweep_limits = _refusal(lambda: client.hset(LIMITS_WS_KEY, "f", "v"))
+    _auth(client, "brainmcp")
+    mcp_job = _refusal(lambda: client.hset(PENDING_JOB_KEY, "f", "v"))
+    mcp_size = client.execute_command("MEMORY", "USAGE", ENTRIES_KEY, "SAMPLES", "0")
+    mcp_pending = client.hset(PENDING_WS_KEY, "f", "v")
+    mcp_window = client.hset(LIMITS_WS_KEY, "f", "v")
+    _auth(client, "brain")
+    reads_info = "valkey_version" in client.execute_command("INFO", "server")
+    cleaned = client.delete(ENTRIES_KEY, PENDING_WS_KEY, LIMITS_WS_KEY)
+    return (
+        wrote,
+        sweep_pending,
+        sweep_limits,
+        mcp_job,
+        isinstance(mcp_size, int) and mcp_size > 0,
+        mcp_pending,
+        mcp_window,
+        reads_info,
+        cleaned,
+    )
+
+
 @dataclass(frozen=True)
 class AclScenario:
     """A scenario: its name, the user that it connects as, and its calls."""
@@ -372,5 +429,15 @@ ACL_SCENARIOS: tuple[AclScenario, ...] = (
         "router_writes_a_run_record_that_agent_cannot_read",
         "router",
         router_writes_a_run_record_that_agent_cannot_read,
+    ),
+    AclScenario(
+        "only_brain_and_brainmcp_read_the_entries",
+        "brain",
+        only_brain_and_brainmcp_read_the_entries,
+    ),
+    AclScenario(
+        "the_brain_roles_keep_to_their_pending_hash",
+        "brain",
+        the_brain_roles_keep_to_their_pending_hash,
     ),
 )

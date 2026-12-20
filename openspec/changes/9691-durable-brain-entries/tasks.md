@@ -43,14 +43,14 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/brain_gate.py`, `src/devops_cli/r
 `src/devops_cli/http/entry.py`. Changes: `src/devops_cli/roadmap/brain_store.py` (new),
 `src/devops_cli/exceptions/`, `tests/roadmap/test_brain_store.py` (new).
 
-- [ ] 3.1 Add the failing tests of `propose` in `tests/roadmap/test_brain_store.py` on the Valkey fake: the origin class
+- [x] 3.1 Add the failing tests of `propose` in `tests/roadmap/test_brain_store.py` on the Valkey fake: the origin class
   comes from the caller; one id for 2 sends; `known:<state>` and no cap charge; the rights table for `ws-1`, a job and a
   curator; the secret refusal that names a rule and no value; the 4 deny reasons and `restore`; the count caps and the
   reason `total`; the 3 variants of a job topic; no TTL on a pending counter key; the check order with `monkeypatch`; a
   failed write raises `BrainStoreError`; and the 2 INFO cases on `serving_valkey` (`store full` at 0.70, `redis_version`
   8.1.0, and the real pair 7.2.4 and 9.2.2).
   Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_store.py -k "propose"`
-- [ ] 3.2 Add `src/devops_cli/roadmap/brain_store.py` with `Caller`, `ProposalRequest`, `ProposeResult`, the rights
+- [x] 3.2 Add `src/devops_cli/roadmap/brain_store.py` with `Caller`, `ProposalRequest`, `ProposeResult`, the rights
   table, the key builders, the checks of decision 3 of this design, `record_deny`, `lift_deny` and `BrainStoreError`.
   Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_store.py -k "propose or deny"`
 
@@ -61,13 +61,13 @@ Changes: `src/devops_cli/roadmap/brain_store.py`, `src/devops_cli/roadmap/brain_
 `src/devops_cli/roadmap/brain_upkeep.py`, `tests/roadmap/test_brain_store.py`,
 `tests/roadmap/test_brain_proposals.py`, `tests/roadmap/test_roadmap_brain_daily.py`.
 
-- [ ] 4.1 Add the failing tests: no TTL on an entry; unknown fields kept; one `MULTI` for a scope change; one
+- [x] 4.1 Add the failing tests: no TTL on an entry; unknown fields kept; one `MULTI` for a scope change; one
   `HINCRBY` after a batch; a failed write raises; no write of a retire of a decision entry; the 2 link rules on the fake
   HTTP edge; the unsourced refusal and the durable copy of the accept step; the source scan for the callers of the
   writer; stale 61 days is retired, retired 31 days is deleted, a decision entry stays; the canary of `run_repair`;
   and the report of `_merge_insights_by_jaccard`.
   Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_store.py tests/roadmap/test_brain_proposals.py tests/roadmap/test_roadmap_brain_daily.py -k "writer or accept or link or expire or canary or merge or caller"`
-- [ ] 4.2 Add `write_entries`, `check_links`, `expire_entries` and `write_canary` to `brain_store.py`. Rewrite
+- [x] 4.2 Add `write_entries`, `check_links`, `expire_entries` and `write_canary` to `brain_store.py`. Rewrite
   `brain_proposals.py` around the pending and entries hashes (delete the 45-day `EXPIRE`, `propose_entry`, the
   `brain-proposal` and `brain-insight` writes and the old id) and delete
   `CONST_ROADMAP_BRAIN_DECLINED_RETENTION_DAYS`. Rewrite `_delete_stale_keys` and
@@ -79,12 +79,12 @@ Changes: `src/devops_cli/roadmap/brain_store.py`, `src/devops_cli/roadmap/brain_
 Kind: behavior. Reads: `src/devops_cli/commands/brain.py`, `tests/commands/test_brain_commands.py`.
 Changes: `src/devops_cli/commands/brain.py`, `src/devops_cli/lang/en/help.py`, `tests/commands/test_brain_commands.py`.
 
-- [ ] 5.1 Add the failing tests: `devops brain add` and `devops brain update` write one pending field of
+- [x] 5.1 Add the failing tests: `devops brain add` and `devops brain update` write one pending field of
   `brain-pending-ws:<scope>` as the author `ws-1`, send the same text twice into one field, print the id and the
   answer `known:pending`, exit nonzero with the rule name for a refusal, exit nonzero for a store that does not
   answer, and take no `--author` option.
   Verification: `$ uv run pytest -n 2 tests/commands/test_brain_commands.py`
-- [ ] 5.2 Call `propose` from both commands as the client `ws-1`, delete the option `--author` and `getpass`, and
+- [x] 5.2 Call `propose` from both commands as the client `ws-1`, delete the option `--author` and `getpass`, and
   regenerate the command documents.
   Verification: `$ uv run pytest -n 2 tests/commands/test_brain_commands.py && uv run devops docs generate && uv run devops docs check`
 
@@ -96,16 +96,16 @@ Changes: `src/devops_cli/k8s/cluster_secrets.py`, `tests/k8s/test_cluster_secret
 `tests/roadmap/stores/test_item_read_model.py`, `tests/roadmap/test_roadmap_state_stores.py`,
 `tests/fixtures/valkey/recorded_acl_exchanges.json`.
 
-- [ ] 6.1 Add the failing tests: the plan holds 7 `users.acl` lines in order and the key `brainmcp` (43 URL-safe
+- [x] 6.1 Add the failing tests: the plan holds 7 `users.acl` lines in order and the key `brainmcp` (43 URL-safe
   characters, 7 keys, all `unchanged` in a second plan); the ACL scenarios of the issue (only `brain` and `brainmcp`
   read `brain-entries:x`; `sweep` gets `NOPERM` on `brain-pending-ws:x` and `brain-limits:ws:x`; `brainmcp` gets `NOPERM`
   on `HSET brain-pending-job:x` and runs `MEMORY USAGE`; `brain` runs `INFO`).
   Verification: `$ uv run pytest -n 2 tests/k8s/test_cluster_secret_plan.py tests/valkey/test_roadmap_state_acl_contract.py`
-- [ ] 6.2 Change `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` to the 7 users of the capability `roadmap-state/store`, add the
+- [x] 6.2 Change `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` to the 7 users of the capability `roadmap-state/store`, add the
   key `valkey_roadmap_brainmcp` and its entry, and fix the comments of `cluster_secrets.py`. Render the new key in the
   tests that format the template.
   Verification: `$ uv run pytest -n 2 tests/k8s tests/roadmap/stores/test_item_read_model.py tests/roadmap/test_roadmap_state_stores.py -k "cluster_secret or acl or valkey_roadmap or read_model or state_stores"`
-- [ ] 6.3 Start a new empty server from the image `valkey/valkey:9.2.2` that loads the aclfile of the template with the
+- [x] 6.3 Start a new empty server from the image `valkey/valkey:9.2.2` that loads the aclfile of the template with the
   test passwords, record the ACL scenarios again (`uv run pytest -m record tests/security/test_scanner_record.py -k "valkey and acl"`),
   and stop the server.
   Verification: `$ uv run pytest -n 2 tests/valkey/test_roadmap_state_acl_contract.py`
@@ -116,11 +116,11 @@ Kind: docs. Changes: `CONTEXT.md`, `docs/CLUSTER.md`, `k8s/README.md`, `src/devo
 (docstring), `src/devops_cli/k8s/cluster_secrets.py` (comments), `docs/CONFIGURATION.md`, `docs/ENV_VARS.md`,
 `docs/commands/brain.md`, `docs/adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md`.
 
-- [ ] 7.1 Add the term `durable entry` to `CONTEXT.md`, replace the Users bullet of `docs/CLUSTER.md` with the ACL
+- [x] 7.1 Add the term `durable entry` to `CONTEXT.md`, replace the Users bullet of `docs/CLUSTER.md` with the ACL
   table, update the key table and the rows of `k8s/README.md`, and update the confirmation line of ADR 0072. Regenerate
   the documents that the settings and the command change.
   Verification: `$ uv run devops docs generate && uv run devops docs check && uv run pytest -n 2 tests/docs -q`
-- [ ] 7.2 Validate the change folder.
+- [x] 7.2 Validate the change folder.
   Verification: `$ uv run devops openspec validate 9691-durable-brain-entries --strict`
 
 ## 8. Steps before the merge

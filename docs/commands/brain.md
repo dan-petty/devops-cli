@@ -42,7 +42,7 @@ devops brain show [OPTIONS] <entry_id>
 
 | Argument | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `<entry_id>` | `string` | Yes | The id of the entry, such as item:7. |
+| `<entry_id>` | `string` | Yes | The id of the entry to update: 16 hex characters. |
 
 **Options:**
 
@@ -56,7 +56,7 @@ devops brain show [OPTIONS] <entry_id>
 
 ## `devops brain add`
 
-**Add a pending proposal to the project brain.**
+**Add a pending proposal to the project brain, as the client ws-1.**
 
 ```bash
 devops brain add [OPTIONS]
@@ -66,11 +66,11 @@ devops brain add [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--title` | `string` | - | The title of the proposal. |
+| `--title` | `string` | - | The title of the proposal. It is the handle of the note: a new body under the same title updates the same note. |
 | `--body` | `string` | - | The text of the proposal. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--source` | `string` | - | A source link of the proposal. Repeat the option for each link. |
-| `--author` | `string` | - | The author of the proposal (default: the login of the process). |
+| `--kind` | `string` | `insight` | The kind of the entry: insight, lesson, decision, reference or environment. |
+| `--source` | `string` | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
 
@@ -78,7 +78,7 @@ devops brain add [OPTIONS]
 
 ## `devops brain update`
 
-**Write a pending proposal that updates a brain entry.**
+**Write a pending proposal that updates a brain entry, as the client ws-1.**
 
 ```bash
 devops brain update [OPTIONS] <entry_id>
@@ -88,7 +88,7 @@ devops brain update [OPTIONS] <entry_id>
 
 | Argument | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `<entry_id>` | `string` | Yes | The id of the entry, such as item:7. |
+| `<entry_id>` | `string` | Yes | The id of the entry to update: 16 hex characters. |
 
 **Options:**
 
@@ -96,9 +96,8 @@ devops brain update [OPTIONS] <entry_id>
 | :--- | :--- | :--- | :--- |
 | `--body` | `string` | - | The text of the proposal. |
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--title` | `string` | - | The title of the proposal. |
-| `--source` | `string` | - | A source link of the proposal. Repeat the option for each link. |
-| `--author` | `string` | - | The author of the proposal (default: the login of the process). |
+| `--title` | `string` | - | The title of the proposal. It is the handle of the note: a new body under the same title updates the same note. |
+| `--source` | `string` | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
 

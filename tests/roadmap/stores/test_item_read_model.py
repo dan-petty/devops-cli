@@ -97,7 +97,7 @@ def test_router_acl_line_grants_read_model_keys_and_rename_after_minus_dangerous
     """Requirement: Router ACL holds `~roadmap:v1:item:*`, `~roadmap:v1:items:*`, and `+rename`
     after `+@all -@dangerous`, and every read-model key matches its patterns."""
     rendered = ROADMAP_STATE_VALKEY_ACL_TEMPLATE.format(
-        brain="b", agent="a", metrics="m", router="r", sweep="s"
+        brain="b", brainmcp="bm", agent="a", metrics="m", router="r", sweep="s"
     )
     router_line = next(line for line in rendered.splitlines() if line.startswith("user router "))
     tokens = router_line.split()

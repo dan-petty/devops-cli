@@ -87,6 +87,27 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
         3,
         "NoPermissionError",
     ),
+    "only_brain_and_brainmcp_read_the_entries": (
+        1,
+        "brain:v",
+        "brainmcp:v",
+        "agent:NoPermissionError",
+        "router:NoPermissionError",
+        "sweep:NoPermissionError",
+        "metrics:NoPermissionError",
+        1,
+    ),
+    "the_brain_roles_keep_to_their_pending_hash": (
+        1,
+        "NoPermissionError",
+        "NoPermissionError",
+        "NoPermissionError",
+        True,
+        1,
+        1,
+        True,
+        3,
+    ),
 }
 
 
@@ -242,3 +263,16 @@ def test_router_writes_a_run_record_that_agent_cannot_read() -> None:
         [],
         0,
     )
+
+
+def test_only_brain_and_brainmcp_read_the_entries() -> None:
+    """Requirement: only `brain` and `brainmcp` read `roadmap:v1:brain-entries:<scope>` (#9691)."""
+    name = "only_brain_and_brainmcp_read_the_entries"
+    assert _replay(_scenario(name)) == (EXPECTED[name], [], 0)
+
+
+def test_the_brain_roles_keep_to_their_pending_hash() -> None:
+    """Requirement: sweep and brainmcp are refused the writes of the other roles, brainmcp reads
+    the size of an entry hash and brain reads INFO (#9691)."""
+    name = "the_brain_roles_keep_to_their_pending_hash"
+    assert _replay(_scenario(name)) == (EXPECTED[name], [], 0)

@@ -72,3 +72,5 @@ Design and slices: the OpenSpec design of #9643.
 ## Status History
 
 2026-12-13: Supersedes ADR 0023 (#9643).
+
+2026-12-20: Durable entries, the caps and the rights table land with the ACL of 7 users (#9691).

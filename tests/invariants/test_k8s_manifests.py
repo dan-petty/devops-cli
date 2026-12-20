@@ -68,6 +68,7 @@ def test_keyring_sources_are_managed_keys_or_declared_keyring_only() -> None:
                 "seaweedfs_admin_password",
                 # The passwords of the users of valkey-roadmap (#7294), by their names.
                 "valkey_roadmap_brain",
+                "valkey_roadmap_brainmcp",
                 "valkey_roadmap_agent",
                 "valkey_roadmap_metrics",
                 # The passwords of the users router and sweep of valkey-roadmap (#4563).
