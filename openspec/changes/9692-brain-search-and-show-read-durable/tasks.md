@@ -37,9 +37,9 @@ Changes: `src/devops_cli/roadmap/brain_service.py`, the Qdrant and embedding cli
 
 - [x] 4.1 Read the signatures of the Qdrant and embedding calls. If one cannot take a per-call limit, stop and return the item with the evidence. Write no thread wrapper.
   - Verification: `$ rg -n "timeout" src/devops_cli/ai/rag/retriever.py src/devops_cli/ai/rag/embeddings.py`
-- [ ] 4.2 Add the failing test: a stalled fake Qdrant gives `unavailable` for the docs tier within `tier_timeout_seconds`, and the call returns the entries.
+- [x] 4.2 Add the failing test: a stalled fake Qdrant gives `unavailable` for the docs tier within `tier_timeout_seconds`, and the call returns the entries.
   - Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_service.py -k stalled`
-- [ ] 4.3 Run the tiers in parallel under `server_budget_seconds` and pass the limits to the clients.
+- [x] 4.3 Run the tiers in parallel under `server_budget_seconds` and pass the limits to the clients.
   - Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_service.py`
 
 ## 5. Show, list and digest (behavior)

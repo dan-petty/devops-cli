@@ -889,3 +889,138 @@ def test_search_brain_answers_when_the_entries_hash_cannot_be_read(
         found = _service().search_brain("token budget", REPO, reader=_durable_reader())
 
     assert [record.number for record in found.records if record.source == "index"] == [7]
+
+
+class _StalledRetriever(_FakeDocsRetriever):
+    """A docs retriever that waits until a test releases it, as a stalled Qdrant does."""
+
+    def __init__(self, release: Any) -> None:
+        super().__init__([])
+        self._release = release
+
+    def search(self, query: str, **kwargs: Any) -> list[Any]:
+        self._release.wait(10)
+        return []
+
+
+def test_a_stalled_docs_tier_is_unavailable_and_the_call_returns_the_entries(
+    brain: BrainIndex,
+    roadmap_state_valkey: ValkeyCacheTier,
+    config: Callable[..., Path],
+) -> None:
+    """The docs tier waits on a stalled Qdrant. The call stops at the budget of the server while the
+    worker still waits, marks the docs tier unavailable and gives the durable entries and the index
+    entries."""
+    import threading
+
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    config(
+        roadmap={
+            "brain": {
+                "tier_timeout_seconds": 0.1,
+                "embed_timeout_seconds": 0.1,
+                "server_budget_seconds": 0.5,
+            }
+        }
+    )
+    brain.write(_entry(7), Related())
+    _put_durable(roadmap_state_valkey, "e1", "The token budget of a job is a hard limit.")
+    release = threading.Event()
+
+    try:
+        with repo_scope(REPO):
+            found = _service().search_brain(
+                "token budget",
+                REPO,
+                retriever=_StalledRetriever(release),
+                reader=_durable_reader(),
+            )
+        released_before_return = release.is_set()
+    finally:
+        release.set()
+
+    assert not released_before_return
+    assert {record.source for record in found.records} >= {"index", "entries"}
+    assert "docs" in found.value()["unavailable"]
+
+
+def test_the_tiers_of_a_read_run_in_parallel(
+    brain: BrainIndex, config: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The docs tier and the index tier each wait for the other at a barrier. The barrier opens
+    only when both run at the same time, so a serial read breaks it."""
+    import threading
+
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    config(roadmap={"brain": {"server_budget_seconds": 5.0}})
+    service = _service()
+    real_index = service._index_search
+    barrier = threading.Barrier(2, timeout=3)
+
+    class _Waiting(_FakeDocsRetriever):
+        def search(self, query: str, **kwargs: Any) -> list[Any]:
+            barrier.wait()
+            return []
+
+    def _waiting_index(text: str, repo: str) -> Any:
+        barrier.wait()
+        return real_index(text, repo)
+
+    monkeypatch.setattr(service, "_index_search", _waiting_index)
+
+    with repo_scope(REPO):
+        found = service.search_brain(
+            "token budget", REPO, retriever=_Waiting([]), reader=_durable_reader()
+        )
+
+    assert not barrier.broken
+    assert "unavailable" not in found.value()
+
+
+def test_the_worker_of_a_tier_sees_the_repository_of_the_run(
+    brain: BrainIndex, roadmap_state_valkey: ValkeyCacheTier
+) -> None:
+    """The scope of the run is a context variable. A tier that runs on a worker thread reads it, so
+    a search of a private repository gives its entries with the run in scope and none without."""
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    brain.write(_entry(7), Related())
+    with repo_scope(REPO):
+        found = _service().search_brain("token budget", REPO, reader=_durable_reader())
+
+    assert [record.number for record in found.records if record.source == "index"] == [7]
+
+
+def test_the_docs_retriever_of_a_read_holds_the_tier_limits(
+    qdrant: Any, embedder: Any, config: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The settings that build the Qdrant client and the embedder of the docs tier carry the tier
+    limit and the embedding limit, so the socket stops the call. The settings of the process are
+    not changed."""
+    from devops_cli.ai.rag import indexer
+    from devops_cli.config.settings import load_settings
+
+    config(
+        qdrant={"url": "http://192.0.2.10:6333"},
+        ai={"rag": {"enabled": True}},
+        roadmap={"brain": {"tier_timeout_seconds": 1.5, "embed_timeout_seconds": 2.5}},
+    )
+    seen: list[Any] = []
+    real = indexer.resolve_rag_components
+
+    def _spy(settings: Any = None) -> Any:
+        seen.append(settings)
+        return real(settings)
+
+    monkeypatch.setattr(indexer, "resolve_rag_components", _spy)
+
+    retriever = _service()._open_retriever()
+
+    assert retriever is not None
+    (bounded,) = seen
+    assert bounded.qdrant.timeout == 1.5
+    assert bounded.ai.timeout == 2.5
+    assert bounded.ai.tasks.embedding.timeout == 2.5
+    assert load_settings().qdrant.timeout == 300.0

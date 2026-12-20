@@ -34,7 +34,8 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from concurrent.futures import wait
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import pairwise
@@ -62,6 +63,7 @@ from devops_cli.roadmap.brain_index import BrainIndex, HeldEntry, item_entry_id
 from devops_cli.roadmap.brain_store import WORKSTATION_CLIENT
 from devops_cli.roadmap.brain_visibility import Reader
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
+from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 from devops_cli.valkey.cache import roadmap_state_tier
 
 logger = logging.getLogger(__name__)
@@ -159,10 +161,18 @@ class BrainSearch:
 
     records: tuple[BrainRecord, ...] = ()
     tier: str = _TIER_UNAVAILABLE
+    unavailable: tuple[str, ...] = ()
 
     def value(self) -> dict[str, Any]:
-        """The search as the JSON of a command holds it."""
-        return {"records": [record.value() for record in self.records], "tier": self.tier}
+        """The search as the JSON of a command holds it. The key `unavailable` names the tiers
+        that failed or stopped at their limit, and shows only when one did."""
+        value: dict[str, Any] = {
+            "records": [record.value() for record in self.records],
+            "tier": self.tier,
+        }
+        if self.unavailable:
+            value["unavailable"] = list(self.unavailable)
+        return value
 
 
 def _normalized(text: str) -> str:
@@ -426,15 +436,48 @@ def _is_allowed_doc(path: str, doc_class: str) -> bool:
     return _is_allowed_path(path) and doc_class in _ALLOWED_DOC_CLASSES
 
 
+_BOUNDED: tuple[tuple[Any, ...], Any] | None = None
+_BOUNDED_LOCK = threading.Lock()
+
+
 def _open_retriever() -> Any | None:
-    """The retriever of the RAG collection; None when `ai.rag.enabled` is off or the store does
-    not answer."""
+    """The retriever of the docs tier; None when `ai.rag.enabled` is off or the store does not
+    answer. Its Qdrant client and its embedder carry the limits of a brain read
+    (`roadmap.brain.tier_timeout_seconds` and `embed_timeout_seconds`), so the socket stops the
+    call: an outer deadline cannot stop a worker thread. The retriever that other callers share
+    keeps the settings of the process."""
+    global _BOUNDED
     try:
-        from devops_cli.ai.rag.investigator import _get_or_create_retriever
+        from devops_cli.ai.rag.indexer import resolve_rag_components
+        from devops_cli.ai.rag.retriever import SemanticRetriever
         from devops_cli.config.settings import load_settings
 
         st = load_settings()
-        return _get_or_create_retriever(st) if st.ai.rag.enabled else None
+        if not st.ai.rag.enabled or not st.qdrant.url:
+            return None
+        limits = (
+            st.qdrant.url,
+            st.roadmap.brain.tier_timeout_seconds,
+            st.roadmap.brain.embed_timeout_seconds,
+        )
+        with _BOUNDED_LOCK:
+            if _BOUNDED is not None and _BOUNDED[0] == limits:
+                return _BOUNDED[1]
+            bounded = st.model_copy(deep=True)
+            bounded.qdrant.timeout = limits[1]
+            bounded.ai.timeout = limits[2]
+            bounded.ai.tasks.embedding.timeout = limits[2]
+            components = resolve_rag_components(bounded)
+            if not components.qdrant.is_alive():
+                return None
+            retriever = SemanticRetriever(
+                qdrant=components.qdrant,
+                embedder=components.embedder,
+                collection=components.collection,
+                default_top_k=st.ai.rag.top_k,
+            )
+            _BOUNDED = (limits, retriever)
+            return retriever
     except (DevOpsCLIError, OSError) as exc:
         logger.debug("The docs search of the project brain failed: %s", exc)
         return None
@@ -637,17 +680,51 @@ def _entry_record(hit: dict[str, Any]) -> BrainRecord:
     )
 
 
-def _entries_records(text: str, repo: str, reader: Reader | None) -> tuple[BrainRecord, ...]:
-    """The durable entries and the own pending proposals that match `text`, ranked by BM25. A store
-    that is not configured or does not answer gives none, and the other tiers go on."""
-    if not text.strip() or not _can_read_shared_index(repo):
-        return ()
+def _entries_records(
+    text: str, repo: str, reader: Reader | None
+) -> tuple[tuple[BrainRecord, ...], bool]:
+    """The durable entries and the own pending proposals that match `text`, ranked by BM25, and
+    whether the tier answered. A store that is not configured gives none and counts as answered,
+    and a store that fails gives none and does not: the other tiers go on in both cases."""
+    if not text.strip() or roadmap_state_tier() is None or not _can_read_shared_index(repo):
+        return (), True
     try:
         hits = brain_durable.search_entries(text, reader or _default_reader(repo))
     except (BrainStoreError, DevOpsCLIError, OSError) as exc:
         logger.debug("The entries tier of the project brain failed: %s", exc)
-        return ()
-    return tuple(_entry_record(hit) for hit in hits[:_RANKED_HITS_PER_SOURCE])
+        return (), False
+    return tuple(_entry_record(hit) for hit in hits[:_RANKED_HITS_PER_SOURCE]), True
+
+
+def _docs_tier(
+    text: str, repo: str, retriever: Any | None
+) -> tuple[tuple[BrainRecord, ...], bool, Any | None]:
+    """The docs records, whether the tier answered, and the retriever that it used."""
+    if retriever is None and text.strip():
+        retriever = _open_retriever()
+    records, answered = _docs_records(text, repo, retriever)
+    return records, answered, retriever
+
+
+def _run_tiers(
+    calls: dict[str, Callable[[], Any]], budget: float, *, local: frozenset[str] = frozenset()
+) -> tuple[dict[str, Any], tuple[str, ...]]:
+    """Run the tiers in parallel under one deadline. A tier that is not done at the deadline is left
+    out and named: its worker stops at the limit of its client, because a thread cannot be
+    stopped from outside. A `local` tier opens no socket, so it has no deadline: its cold build
+    can take longer than the budget, and it runs beside the other tiers. The pool gives each worker
+    a copy of the context, so it reads the repository of the run."""
+    pool = ContextPropagatingThreadPoolExecutor(
+        max_workers=len(calls), thread_name_prefix="brain-tier"
+    )
+    futures = {name: pool.submit(call) for name, call in calls.items()}
+    remote = [future for name, future in futures.items() if name not in local]
+    done, _ = wait(remote, timeout=budget)
+    results = {
+        name: future.result() for name, future in futures.items() if name in local or future in done
+    }
+    pool.shutdown(wait=False, cancel_futures=True)
+    return results, tuple(name for name in futures if name not in results)
 
 
 def search_brain(
@@ -655,18 +732,34 @@ def search_brain(
 ) -> BrainSearch:
     """The digest facts, then the RAG docs, the brain index and the durable entries as one ranked
     list (#10244, #9692), then the git checkout fallback (#8888). `reader` says who reads: it
-    defaults to the workstation client of the session repository."""
+    defaults to the workstation client of the session repository. The digest, docs, index and
+    entries tiers run in parallel under `roadmap.brain.server_budget_seconds`. A tier that fails
+    or stops at its limit is named in `unavailable`, and the call goes on."""
+    from devops_cli.config.settings import load_settings
+
     root = _checkout_root(repo)
-    digest_recs = _digest_records(text, repo, root)
-    if retriever is None and text.strip():
-        retriever = _open_retriever()
-    docs_recs, docs_ok = _docs_records(text, repo, retriever)
-    index_found = _index_search(text, repo)
-    entries_recs = _entries_records(text, repo, reader)
+    key = (repo, _normalized(text))
+    tiers, late = _run_tiers(
+        {
+            "digest": lambda: _digest_records(text, repo, root),
+            "docs": lambda: _docs_tier(text, repo, retriever),
+            "index": lambda: _index_search(text, repo),
+            "entries": lambda: _entries_records(text, repo, reader),
+        },
+        load_settings().roadmap.brain.server_budget_seconds,
+        local=frozenset({"digest"}),
+    )
+    digest_recs = tiers.get("digest", ())
+    docs_recs, docs_ok, retriever = tiers.get("docs", ((), False, retriever))
+    index_found = tiers["index"] if "index" in tiers else _local_search(key)
+    entries_recs, entries_ok = tiers.get("entries", ((), False))
     checkout_recs = () if docs_ok else _checkout_records(text, repo, root)
     index_recs = index_found.records[:_RANKED_HITS_PER_SOURCE]
     ranked = _one_ranking(text, retriever, docs_recs, index_recs, entries_recs)[:_MAX_HITS_PER_LIST]
-    return BrainSearch((*digest_recs, *ranked, *checkout_recs), index_found.tier)
+    failed = (*late, *(["entries"] if "entries" in tiers and not entries_ok else []))
+    return BrainSearch(
+        (*digest_recs, *ranked, *checkout_recs), index_found.tier, tuple(dict.fromkeys(failed))
+    )
 
 
 def read_brain_entry(entry_id: str, repo: str) -> BrainRecord | None:
@@ -684,8 +777,11 @@ def read_brain_entry(entry_id: str, repo: str) -> BrainRecord | None:
 def reset_local_searches() -> None:
     """Empty the local tier of the process, as a new process starts; a test starts each case with
     an empty local tier."""
+    global _BOUNDED
     with _LOCAL_LOCK:
         _LOCAL_SEARCHES.clear()
+    with _BOUNDED_LOCK:
+        _BOUNDED = None
 
 
 __all__ = [
