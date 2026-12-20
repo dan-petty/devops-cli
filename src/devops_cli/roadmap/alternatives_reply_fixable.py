@@ -2,12 +2,16 @@
 
 The point resolves whether a refused reply is fixable with one return to the model:
 - *review*: the refusal reason is a fixable form or schema error, and the reason code does not
-  match an earlier refusal recorded on the item. The job sends the reason back once when `on`.
+  match an earlier refusal recorded on the item. The job sends the reason back once when `on`,
+  and the job returns once for each code of the table when the mode is not `on`.
 - *continue*: the refusal is not fixable or the reason code repeated. The job makes no second
   model call and keeps the 3-day retry wait.
 - *flag*: unused by the rule.
 
-The rule reads its fixable codes table from the cuts file `alternatives_cuts.json`.
+The rule reads its fixable codes table from the cuts file `alternatives_cuts.json`. A run that
+stops on a reply that broke the output schema is no refused reply: `_stopped_code` gives it the
+code `schema_broken`, no path returns a stopped run, and `investigate` already gives a broken reply
+the two output retries, so `schema_broken` stays out of the table.
 """
 
 from __future__ import annotations

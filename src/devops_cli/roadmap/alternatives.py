@@ -166,7 +166,7 @@ from devops_cli.roadmap.adr import (
 )
 from devops_cli.roadmap.adr_conflict_asked import ConflictCase, conflict_asked_of
 from devops_cli.roadmap.agent_run import error_answer
-from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE
+from devops_cli.roadmap.alternatives_reply_fixable import REPLY_FIXABLE, load_fixable_codes
 from devops_cli.roadmap.ask_tools import ResearchAsk, ResearchToolset, research_ask
 from devops_cli.roadmap.body_hash import (
     block_marker_spans,
@@ -806,6 +806,7 @@ class Check:
     adr_hash: str | None = None
     in_repository: bool = False
     returns: int = 0
+    band: Band | None = None
     reference_queries: tuple[str, ...] = ()
     reference_sources: tuple[str, ...] = ()
     references: References = field(default_factory=References)
@@ -1181,6 +1182,12 @@ def _retry_message(code: str, text: str, reply: AlternativesReply, tools: Altern
         return texts.alternatives_retry_search
     if code == "no_facts":
         return texts.alternatives_retry_facts.format(url=reply.tool_url)
+    if code == "no_tool":
+        return texts.alternatives_retry_no_tool.format(verdict=reply.verdict.value)
+    if code == "url":
+        unknown = _unknown_urls(reply, tools)
+        if unknown:
+            return texts.alternatives_retry_url.format(url=unknown[0])
     return text
 
 
@@ -1722,6 +1729,7 @@ def validate_reply(
             new_body="",
             comment="",
             returns=returns,
+            band=band,
             reference_queries=tuple(
                 reply.reference_queries[:CONST_ROADMAP_ALTERNATIVES_REFERENCE_MAX_CODE_SEARCHES]
             ),
@@ -1801,7 +1809,11 @@ class _OutputChecker:
                 self.returns += 1
                 return _retry_message(code, text, answer, self.tools)
             return None
-        if code in ("job_verdict", "no_search", "no_facts", "skip_only"):
+        # The codes of the cuts table are the only codes of the one return in the modes rule,
+        # shadow and off. `no_tool` and `url` stay in the table after #10786 also when a 7-day
+        # count of refused runs is 0: `_refusal_reason` yields both from a reply, and the checker
+        # sends each back once with a message of its own.
+        if code in load_fixable_codes():
             self.returns += 1
             return _retry_message(code, text, answer, self.tools)
         return None
@@ -2047,7 +2059,7 @@ def _verdict_check(
                 inventory=inventory,
                 returns=checker.returns,
                 chain=chain,
-                band=checker.last_band if checker.returns == 0 else None,
+                band=checker.last_band,
                 repo=repo,
                 brain_used=digest.used,
                 adr_conflicts_mode=adr_conflicts_mode,
@@ -2422,8 +2434,6 @@ class AlternativesWriter:
                 outcome.returns,
             )
             references = 0
-            if outcome.band is not None:
-                names["band"] = outcome.band.value
         else:
             result, failure = outcome.verdict.value, None
             searches, reason, returns = (
@@ -2432,6 +2442,8 @@ class AlternativesWriter:
                 outcome.returns,
             )
             references = outcome.references_found
+        if outcome.band is not None:
+            names["band"] = outcome.band.value
         names["reason"] = reason
         if isinstance(outcome, Check) and outcome.adr_conflict is not None:
             names["adr_conflict"] = f"{outcome.adr_conflict.adr:04d}"

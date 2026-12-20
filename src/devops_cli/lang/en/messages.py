@@ -3563,6 +3563,15 @@ class RoadmapMessages:
         "for that tool. The job refuses a tool verdict that follows no read of the tool. Give the "
         "verdict none when no tool covers the need."
     )
+    alternatives_retry_no_tool: str = (
+        "Set tool_url to the URL of the tool that covers the need, after a read of its facts, or "
+        "give the verdict none. The job refuses the verdict {verdict} with no tool."
+    )
+    alternatives_retry_url: str = (
+        "Cite only a URL that a tool returned: a search result, the source URL of a page that "
+        "fetch_page read, or the URL on the first line of a fact read. The job refuses the URL "
+        "{url}, which no tool returned."
+    )
     alternatives_retry_verdict: str = (
         "The verdict {verdict} is set by the job. Give the verdict covers, partly or none. "
         "To say that an ADR rejected the tool, set adr. To say that the item names the tool, "

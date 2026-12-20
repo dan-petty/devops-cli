@@ -27,6 +27,7 @@ os.environ.pop("DEVOPS_CLI_CONFIG_OVERRIDE", None)
 # file failed in that shell (#10353). The fixture below removes the variable of every test.
 os.environ.pop("DEVOPS_CLI_AI_GATEWAY_URL", None)
 
+import ctypes
 import errno
 import functools
 import gc
@@ -201,6 +202,28 @@ def reset_process_wide_state() -> Iterator[None]:
     """
     yield
     _reset_loaded_process_state()
+
+
+# `PR_GET_DUMPABLE` and `PR_SET_DUMPABLE` of <linux/prctl.h>.
+_PR_GET_DUMPABLE = 3
+_PR_SET_DUMPABLE = 4
+
+
+@pytest.fixture(autouse=True)
+def restore_dumpable_flag() -> Iterator[None]:
+    """Set the dumpable flag of the process back after every test, on Linux (#2667).
+
+    A roadmap phase that runs code of a clone clears the flag of the process
+    (`deny_environment_reads`). Another test of the same xdist worker then starts with a flag that
+    a phase already cleared, and a test that checks the flag of the process fails.
+    """
+    if sys.platform != "linux":
+        yield
+        return
+    libc = ctypes.CDLL(None, use_errno=True)
+    before = int(libc.prctl(_PR_GET_DUMPABLE, 0, 0, 0, 0))
+    yield
+    libc.prctl(_PR_SET_DUMPABLE, before, 0, 0, 0)
 
 
 @pytest.fixture(autouse=True)

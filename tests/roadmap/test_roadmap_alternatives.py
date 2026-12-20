@@ -3203,10 +3203,18 @@ def test_a_refused_reply_skips_its_item_and_the_others_are_written(
     assert (
         [c.item.number for c in plan.checks],
         [(f.item.number, f.reason) for f in plan.failures],
+        [(f.item.number, f.returns) for f in plan.failures],
         written,
         store.comments_on(refused),
         _failure_record(store, refused),
-    ) == ([kept], [(refused, reason)], 1, [], (NOW.isoformat(), "RefusedReply"))
+    ) == (
+        [kept],
+        [(refused, reason)],
+        [(refused, 1)],
+        1,
+        [],
+        (NOW.isoformat(), "RefusedReply"),
+    )
 
 
 def test_a_failed_model_call_skips_its_item_and_names_the_error_class(
