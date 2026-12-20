@@ -419,6 +419,6 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops store doctor [OPTIONS]` | Run put, list, get, presign, and delete canary checks on configured endpoints. |
 | [**brain**](commands/brain.md) | `devops brain search [OPTIONS] <text>` | Search the project brain and print the ranked entries with their sources. |
 | | `devops brain show [OPTIONS] <entry_id>` | Show one brain entry with its sources. |
-| | `devops brain add [OPTIONS]` | Add a pending proposal to the project brain. |
-| | `devops brain update [OPTIONS] <entry_id>` | Write a pending proposal that updates a brain entry. |
+| | `devops brain add [OPTIONS]` | Add a pending proposal to the project brain, as the client ws-1. |
+| | `devops brain update [OPTIONS] <entry_id>` | Write a pending proposal that updates a brain entry, as the client ws-1. |
 | | `devops brain gate [OPTIONS]` | Check text against the brain privacy gate without making any network request. |

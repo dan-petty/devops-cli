@@ -1050,10 +1050,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "at most five triage items judged per premise pass (#5508)",
     ),
     # ── Daily project brain upkeep (#4687) ───────────────────────────────────────────────
-    "CONST_ROADMAP_BRAIN_DECLINED_RETENTION_DAYS": (
-        "other",
-        "retention window before repair deletes declined brain proposals/insights (#4687)",
-    ),
     "DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_CHANGES": (
         "kept",
         "per-run cap on consolidate brain entry mutations (#4687)",
@@ -1065,6 +1061,90 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_ENTRIES": (
         "kept",
         "per-run cap on entries scored by evaluate (#4687)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES": (
+        "setting",
+        "hard cap `roadmap.brain.entry_max_bytes`: most bytes of the body of one brain entry or proposal (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_VARIANT_MAX_BYTES": (
+        "setting",
+        "hard cap `roadmap.brain.variant_max_bytes`: most bytes of the body of one variant of a job topic (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_WS_PER_DAY": (
+        "setting",
+        "hard cap `roadmap.brain.ws_per_day`: most brain proposals of one workstation client in a day (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_JOB_PER_DAY": (
+        "setting",
+        "hard cap `roadmap.brain.job_per_day`: most brain proposals of the jobs of one repository in a day (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_JOB_PER_RUN": (
+        "setting",
+        "hard cap `roadmap.brain.job_per_run`: most brain proposals of one job run (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_PENDING_WS_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.pending_ws_max`: most pending workstation proposals in the hash of one scope (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_PENDING_JOB_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.pending_job_max`: most pending job proposals in the hash of one scope (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.pending_curator_max`: most pending curator proposals in the hash of one scope (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_ENTRIES_OWNER_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.entries_owner_max`: most durable entries in the hash of the owner scope (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_ENTRIES_REPO_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.entries_repo_max`: most durable entries in the hash of one repository scope (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_ENTRIES_BYTES_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.entries_bytes_max`: most bytes of all durable entries (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_ENTRIES_OWNER_BYTES_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.entries_owner_bytes_max`: most bytes of the entries hash of the owner scope (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_ENTRIES_REPO_BYTES_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.entries_repo_bytes_max`: most bytes of the entries hash of one repository scope (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_PENDING_WS_BYTES_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.pending_ws_bytes_max`: most bytes of all pending workstation proposals (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_PENDING_WS_SCOPE_BYTES_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.pending_ws_scope_bytes_max`: most bytes of the pending workstation proposals of one scope (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_PENDING_JOB_BYTES_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.pending_job_bytes_max`: most bytes of all pending job proposals (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_PENDING_JOB_SCOPE_BYTES_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.pending_job_scope_bytes_max`: most bytes of the pending job proposals of one scope (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_BYTES_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.pending_curator_bytes_max`: most bytes of all pending curator proposals (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_DENY_BYTES_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.deny_bytes_max`: most bytes of all brain deny hashes (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_JOBDIGEST_BYTES_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.jobdigest_bytes_max`: most bytes of all job digests (#9691)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_TOTAL_BYTES_MAX": (
+        "setting",
+        "hard cap `roadmap.brain.total_bytes_max`: most bytes of all brain hashes that the caps measure (#9691)",
     ),
     "DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE": (
         "kept",

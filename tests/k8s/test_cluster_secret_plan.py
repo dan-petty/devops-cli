@@ -469,6 +469,15 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
         ),
         (
             "devops/valkey-roadmap-auth",
+            "brainmcp",
+            "devops",
+            True,
+            SecretGenerator(encoding="urlsafe", nbytes=32, prefix=""),
+            None,
+            ("deployment/valkey-roadmap", "deployment/roadmap-service"),
+        ),
+        (
+            "devops/valkey-roadmap-auth",
             "agent",
             "devops",
             True,
@@ -858,43 +867,71 @@ def test_valkey_roadmap_user_passwords_and_derived_aclfile(
     (row,) = [s for s in load_cluster_secrets_table() if s.ref == "devops/valkey-roadmap-auth"]
     plan = plan_push([row], PushOptions(context="test-ctx"))
     values = {entry.entry.key: entry.value or "" for entry in plan.secrets[0].entries}
-    users = ("brain", "agent", "metrics", "router", "sweep")
+    users = ("brain", "brainmcp", "agent", "metrics", "router", "sweep")
     passwords = [values.get(key, "") for key in users]
     hex_digits = set("0123456789abcdef")
     urlsafe = set(string.ascii_letters + string.digits + "-_")
+    old_kinds = ("item", "tool", "ref", "sync", "events", "proposal", "insight", "judged", "run")
+    read_old = " ".join(f"%R~roadmap:v1:brain-{kind}*" for kind in old_kinds)
+    write_old = " ".join(f"~roadmap:v1:brain-{kind}*" for kind in old_kinds)
+    lines = values.get("users.acl", "").splitlines()
     assert (
         list(values),
         [len(password) for password in passwords],
-        [password for password in passwords[:3] if not set(password) <= hex_digits],
-        [password for password in passwords[3:] if not set(password) <= urlsafe],
+        [
+            password
+            for password in (passwords[0], passwords[2], passwords[3])
+            if not set(password) <= hex_digits
+        ],
+        [
+            password
+            for password in (passwords[1], passwords[4], passwords[5])
+            if not set(password) <= urlsafe
+        ],
         len(set(passwords)),
-        values.get("users.acl", "").splitlines(),
+        len(lines),
+        [line.split()[1] for line in lines],
+        lines[1],
+        lines[3],
+        lines[4],
+        lines[6],
     ) == (
         [*users, "users.acl"],
-        [64, 64, 64, 43, 43],
+        [64, 43, 64, 64, 43, 43],
         [],
         [],
-        5,
-        [
-            "user default off",
-            f"user brain on >{values.get('brain')} ~roadmap:v1:brain-* %R~roadmap:pause "
-            "+@all -@dangerous",
-            f"user agent on >{values.get('agent')} %R~roadmap:v1:brain-* %R~roadmap:pause "
-            "+@read +@connection -@dangerous",
-            f"user metrics on >{values.get('metrics')} +info +config|get +latency|latest "
-            "+latency|histogram +slowlog|len +slowlog|get +commandlog|len +command|info "
-            "+client|setname",
-            f"user router on >{values.get('router')} ~roadmap:v1:brain-* ~roadmap:v1:limits:* "
-            "~roadmap:v1:hold:* ~roadmap:v1:halt:* ~roadmap:v1:delivery:* ~roadmap:v1:sentinel "
-            "~roadmap:pause ~roadmap:v1:sched:* ~roadmap:v1:intake:* ~roadmap:v1:release:* "
-            "~roadmap:v1:failures:* ~roadmap:v1:lock:record:* ~roadmap:v1:item:* "
-            "~roadmap:v1:items:* ~roadmap:v1:run:* ~roadmap:v1:runs:* +@all -@dangerous +rename",
-            f"user sweep on >{values.get('sweep')} ~roadmap:v1:limits:* ~roadmap:v1:hold:* "
-            "~roadmap:v1:halt:* ~roadmap:v1:intake:* ~roadmap:v1:failures:* "
-            "~roadmap:v1:lock:record:* %R~roadmap:v1:sentinel %R~roadmap:v1:brain-* "
-            "%R~roadmap:pause +@all -@dangerous",
-        ],
+        6,
+        7,
+        ["default", "brain", "brainmcp", "agent", "metrics", "router", "sweep"],
+        f"user brain on >{values.get('brain')} ~roadmap:v1:brain-* %R~roadmap:pause "
+        "+@all -@dangerous +info +bgsave +bgrewriteaof",
+        f"user agent on >{values.get('agent')} {read_old.replace('brain-run*', 'brain-run*')} "
+        "%R~roadmap:pause +@read +@connection -@dangerous",
+        f"user metrics on >{values.get('metrics')} +info +config|get +latency|latest "
+        "+latency|histogram +slowlog|len +slowlog|get +commandlog|len +command|info "
+        "+client|setname",
+        f"user sweep on >{values.get('sweep')} ~roadmap:v1:limits:* ~roadmap:v1:hold:* "
+        "~roadmap:v1:halt:* ~roadmap:v1:intake:* ~roadmap:v1:failures:* "
+        f"~roadmap:v1:lock:record:* %R~roadmap:v1:sentinel {read_old} "
+        "%R~roadmap:v1:brain-jobdigest* %R~roadmap:v1:brain-deny* "
+        "~roadmap:v1:brain-pending-job* ~roadmap:v1:brain-limits:job:* %R~roadmap:pause "
+        "+@all -@dangerous +info",
     )
+    brainmcp_line = lines[2]
+    router_line = lines[5]
+    assert all(
+        token in brainmcp_line.split()
+        for token in (
+            "%R~roadmap:v1:brain-entries*",
+            "~roadmap:v1:brain-pending-ws*",
+            "~roadmap:v1:brain-limits:ws:*",
+            "+@scripting",
+            "-@dangerous",
+        )
+    )
+    assert write_old in router_line
+    assert "~roadmap:v1:brain-*" not in router_line.split()
+    assert "~roadmap:v1:brain-*" not in lines[6].split()
 
     backend.values.update(
         {

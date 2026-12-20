@@ -427,6 +427,22 @@ class ValkeyClient:
         """
         return self._run_watched(lambda pipe: _watched_write(pipe, key, field, decide), lost=False)
 
+    def watch_and_run(
+        self,
+        keys: Sequence[str],
+        decide: Callable[[Callable[..., Any]], Sequence[Sequence[Any]]],
+    ) -> bool:
+        """Write the commands that `decide` gives in one MULTI/EXEC, unless a watched key changed.
+
+        The client WATCHes each of `keys` and calls `decide` with `read`, a function that sends one
+        command at once and gives its reply (a bulk reply as bytes, as `hget` does). `decide` gives
+        the commands to write, or none. When `decide` gives no command, nothing is written. When
+        another client changed a watched key after the WATCH, EXEC writes nothing. In both cases the
+        result is False, and the client does not try again (see `watch_and_write`). A connection
+        that fails raises the `ValkeyError` of its kind, never a lost race.
+        """
+        return self._run_watched(lambda pipe: _watched_run(pipe, keys, decide), lost=False)
+
     def unlink_if_expiring(self, key: str, within_ms: int) -> int:
         """Remove `key` in one WATCH/MULTI/EXEC transaction when its TTL is below `within_ms` ms.
 
@@ -514,6 +530,28 @@ def _watched_write(
     pipe.watch(key)
     value = pipe.execute_command("HGET", key, field, **{NEVER_DECODE: True})
     commands = decide(None if value is None else bytes(value))
+    if not commands:
+        return False
+    pipe.multi()
+    for command in commands:
+        pipe.execute_command(*command)
+    pipe.execute()
+    return True
+
+
+def _watched_run(
+    pipe: Any,
+    keys: Sequence[str],
+    decide: Callable[[Callable[..., Any]], Sequence[Sequence[Any]]],
+) -> bool:
+    """WATCH `keys`, give `decide` a function that reads on `pipe`, and send its commands in one
+    MULTI/EXEC. False when `decide` gives no command; a lost race raises `WatchError`."""
+    pipe.watch(*keys)
+
+    def read(*words: Any) -> Any:
+        return pipe.execute_command(*words, **{NEVER_DECODE: True})
+
+    commands = decide(read)
     if not commands:
         return False
     pipe.multi()

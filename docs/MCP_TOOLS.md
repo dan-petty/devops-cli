@@ -38,10 +38,10 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`argo_cd_applications_list`](#argo_cd_applications_list) | `true` | devops argo cd applications list: List all ArgoCD applications.  The Repo column shows the first source of an Application with several sources. A failed read of Argo CD, such as a refused token, ends the command with the error and a non-zero exit status. With --watch, a failed refresh shows the error in place of the table, and the next refresh reads again. |
 | [`argo_cd_fleet_sync`](#argo_cd_fleet_sync) | `false` | Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency. |
 | [`argo_rollouts_analyze`](#argo_rollouts_analyze) | `false` | Evaluate metric rollback gates and trigger automated rollback on threshold violation. |
-| [`brain_add`](#brain_add) | `false` | Add a pending proposal to the project brain. |
+| [`brain_add`](#brain_add) | `false` | Add a pending proposal to the project brain, as the client ws-1. |
 | [`brain_search`](#brain_search) | `true` | Search the project brain and print the ranked entries with their sources. |
 | [`brain_show`](#brain_show) | `true` | Show one brain entry with its sources. |
-| [`brain_update`](#brain_update) | `false` | Write a pending proposal that updates a brain entry. |
+| [`brain_update`](#brain_update) | `false` | Write a pending proposal that updates a brain entry, as the client ws-1. |
 | [`branches_list`](#branches_list) | `true` | List branches across all repos. |
 | [`config_audit_keys`](#config_audit_keys) | `true` | Audit OS Keyring token health, backend status, and zero-plaintext secret compliance. The audit scans each config file that the settings merge: the global config file and the project config file. It also scans config.yaml and .devops/config.yaml in the current directory. Exits 0 only when the audit is compliant. Exits 1 when a config file holds a plaintext secret, or when a config file cannot be read or parsed, reporting it unaudited. The full report prints before the exit. The alert of a leak names two commands. `devops config set <key>` stores a credential in the keyring. Add `--from-file <path>` for a multi-line credential, such as a PEM key. `DEVOPS_CLI_CONFIG=<file> devops config unset <key>` removes the value from the file of the leak. |
 | [`config_output`](#config_output) | `true` | Output environment variables available for devops-cli configuration. |
@@ -640,7 +640,7 @@ Evaluate metric rollback gates and trigger automated rollback on threshold viola
 
 ### `brain_add`
 
-Add a pending proposal to the project brain.
+Add a pending proposal to the project brain, as the client ws-1.
 
 **Annotations:** `readOnlyHint: false`
 
@@ -648,11 +648,11 @@ Add a pending proposal to the project brain.
 
 | Parameter | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `title` | `string` | Yes | - | The title of the proposal. |
+| `title` | `string` | Yes | - | The title of the proposal. It is the handle of the note: a new body under the same title updates the same note. |
 | `body` | `string` | Yes | - | The text of the proposal. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
-| `source` | `array[string]` | No | - | A source link of the proposal. Repeat the option for each link. |
-| `author` | `string` | No | - | The author of the proposal (default: the login of the process). |
+| `kind` | `string` | No | `insight` | The kind of the entry: insight, lesson, decision, reference or environment. |
+| `source` | `array[string]` | No | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |
 | `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
 
@@ -681,14 +681,14 @@ Show one brain entry with its sources.
 
 | Parameter | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `entry_id` | `string` | Yes | - | The id of the entry, such as item:7. |
+| `entry_id` | `string` | Yes | - | The id of the entry to update: 16 hex characters. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |
 | `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
 
 ### `brain_update`
 
-Write a pending proposal that updates a brain entry.
+Write a pending proposal that updates a brain entry, as the client ws-1.
 
 **Annotations:** `readOnlyHint: false`
 
@@ -696,12 +696,11 @@ Write a pending proposal that updates a brain entry.
 
 | Parameter | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `entry_id` | `string` | Yes | - | The id of the entry, such as item:7. |
+| `entry_id` | `string` | Yes | - | The id of the entry to update: 16 hex characters. |
 | `body` | `string` | Yes | - | The text of the proposal. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
-| `title` | `string` | No | - | The title of the proposal. |
-| `source` | `array[string]` | No | - | A source link of the proposal. Repeat the option for each link. |
-| `author` | `string` | No | - | The author of the proposal (default: the login of the process). |
+| `title` | `string` | No | - | The title of the proposal. It is the handle of the note: a new body under the same title updates the same note. |
+| `source` | `array[string]` | No | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |
 | `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
 

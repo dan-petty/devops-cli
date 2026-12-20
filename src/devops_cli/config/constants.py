@@ -3223,7 +3223,6 @@ CONST_ROADMAP_BRAIN_ITEM_MAX_USES: Final[int] = 10
 # The most tokens of the brain digest that the alternatives check adds to the request of its model
 # (#4682, ADR 0071 item 1). The cut takes whole entries.
 CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS: Final[int] = 2000
-CONST_ROADMAP_BRAIN_DECLINED_RETENTION_DAYS: Final[int] = 30
 
 
 class BrainStore(StrEnum):

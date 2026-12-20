@@ -94,6 +94,7 @@ ROADMAP_API_KEYS = (
 # The keyring entries of the users of valkey-roadmap, whose passwords a push generates (#7294).
 VALKEY_ROADMAP_KEYS = (
     "valkey_roadmap_brain",
+    "valkey_roadmap_brainmcp",
     "valkey_roadmap_agent",
     "valkey_roadmap_metrics",
     "valkey_roadmap_router",
@@ -333,6 +334,7 @@ def test_apply_is_one_server_side_apply_of_a_list_on_stdin(
             "devops/valkey-roadmap-auth": [
                 "agent",
                 "brain",
+                "brainmcp",
                 "metrics",
                 "router",
                 "sweep",

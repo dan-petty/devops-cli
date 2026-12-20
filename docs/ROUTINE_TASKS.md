@@ -349,7 +349,7 @@ An agent runs this routine each week. It puts the owner decisions of agent memor
      Owner decision YYYY-MM-DD (#<item>): "<quote>"
      ```
   9. A second agent checks each draft against its note. It also checks the coverage: each note of the census has one disposition. It posts one comment on the item. The retry limit is 1 ([SECURITY.md](../SECURITY.md#agent-steps)).
-  10. After each merge, find each confirmed claim that the brain holds as a decision entry. Send an update that sets `recorded_in` to the `path:` link of the docs line. Until #9691 and the first push of #9696 finish, the brain holds no decision entry, and this step has no work.
+  10. After each merge, find each confirmed claim that the brain holds as a decision entry. Send an update that sets `recorded_in` to the `path:` link of the docs line. Until the first push of #9696 finishes, the brain holds no decision entry, and this step has no work.
 - **Commands**:
   ```bash
   cat <draft> | devops brain gate --stdin --origin workstation --json

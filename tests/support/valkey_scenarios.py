@@ -176,6 +176,78 @@ def expire_hdel_unlink(client: valkey.Valkey) -> tuple[Any, ...]:
     return expired, 0 < ttl <= TTL_SECONDS, removed, fields, unlinked, client.exists(key)
 
 
+def hsetex_fnx_ex(client: valkey.Valkey) -> tuple[Any, ...]:
+    """`HSETEX ... FNX EX` sets a new hash field with its own TTL, and refuses a field that exists
+    (#9691)."""
+    key = _key("hsetex_fnx_ex", "hash")
+    words = ("HSETEX", key, "FNX", "EX", TTL_SECONDS, "FIELDS", 1, "f")
+    first = client.execute_command(*words, "first")
+    second = client.execute_command(*words, "second")
+    (field_ttl,) = client.execute_command("HTTL", key, "FIELDS", 1, "f")
+    return (
+        first,
+        second,
+        client.hget(key, "f"),
+        0 < field_ttl <= TTL_SECONDS,
+        client.ttl(key),
+        client.delete(key),
+    )
+
+
+def hsetex_keepttl(client: valkey.Valkey) -> tuple[Any, ...]:
+    """`HSETEX ... KEEPTTL` changes a field and keeps its TTL; a field with no TTL stays with none
+    (#9691)."""
+    key = _key("hsetex_keepttl", "hash")
+    client.execute_command("HSETEX", key, "EX", TTL_SECONDS, "FIELDS", 1, "timed", "first")
+    client.hset(key, "plain", "first")
+    kept = client.execute_command("HSETEX", key, "KEEPTTL", "FIELDS", 1, "timed", "second")
+    plain = client.execute_command("HSETEX", key, "KEEPTTL", "FIELDS", 1, "plain", "second")
+    timed_ttl, plain_ttl = (
+        client.execute_command("HTTL", key, "FIELDS", 1, name)[0] for name in ("timed", "plain")
+    )
+    return (
+        kept,
+        plain,
+        sorted(client.hgetall(key).items()),
+        0 < timed_ttl <= TTL_SECONDS,
+        plain_ttl,
+        client.delete(key),
+    )
+
+
+def hlen(client: valkey.Valkey) -> tuple[Any, ...]:
+    """`HLEN` counts the fields of a hash and gives 0 for a key that is missing (#9691)."""
+    key = _key("hlen", "hash")
+    client.hset(key, mapping={"1": "a", "2": "b", "3": "c"})
+    before = client.hlen(key)
+    client.hdel(key, "2")
+    return before, client.hlen(key), client.hlen(_key("hlen", "missing")), client.delete(key)
+
+
+def memory_usage_samples_0(client: valkey.Valkey) -> tuple[Any, ...]:
+    """`MEMORY USAGE <key> SAMPLES 0` gives the bytes of a whole hash, nil for a missing key, and a
+    pipeline of two such commands gives both answers (#9691). The size is not recorded: it
+    changes with the server version, so the scenario reads only that it grows with the value."""
+    small, large = _key("memory_usage_samples_0", "small"), _key("memory_usage_samples_0", "large")
+    client.hset(small, "f", "x")
+    client.hset(large, mapping={str(number): "x" * 100 for number in range(20)})
+    usage_small = client.execute_command("MEMORY", "USAGE", small, "SAMPLES", 0)
+    usage_large = client.execute_command("MEMORY", "USAGE", large, "SAMPLES", 0)
+    with client.pipeline(transaction=False) as pipe:
+        pipe.execute_command("MEMORY", "USAGE", small, "SAMPLES", 0)
+        pipe.execute_command(
+            "MEMORY", "USAGE", _key("memory_usage_samples_0", "missing"), "SAMPLES", 0
+        )
+        piped = pipe.execute()
+    return (
+        usage_small > 0,
+        usage_large > usage_small,
+        piped[0] == usage_small,
+        piped[1],
+        client.delete(small, large),
+    )
+
+
 @dataclass(frozen=True)
 class ValkeyScenario:
     """A scenario: its name and its calls."""
@@ -193,4 +265,8 @@ SCENARIOS: tuple[ValkeyScenario, ...] = (
     ValkeyScenario("hscan_bytes", hscan_bytes),
     ValkeyScenario("rename_hash_ttl", rename_hash_ttl),
     ValkeyScenario("expire_hdel_unlink", expire_hdel_unlink),
+    ValkeyScenario("hsetex_fnx_ex", hsetex_fnx_ex),
+    ValkeyScenario("hsetex_keepttl", hsetex_keepttl),
+    ValkeyScenario("hlen", hlen),
+    ValkeyScenario("memory_usage_samples_0", memory_usage_samples_0),
 )

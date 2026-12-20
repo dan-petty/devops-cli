@@ -8,8 +8,9 @@ of failures onto `ValkeyError`. Nothing opens a socket.
 Its contract suite, `tests/valkey/test_valkey_contract.py`, runs each scenario of
 `tests/support/valkey_scenarios.py` over the fake and over the recorded replies of a real
 `valkey-server` (#4557). fakeredis holds its server to Valkey's behaviour in its own test suite
-(without the optional `lua` extra). It answers no INFO, and
-holds a silent or slow server only as a connection that fails; a test of a timeout binds a
+(without the optional `lua` extra). `valkey_commands` gives it the hash-field commands, `MEMORY USAGE`
+and `INFO` of Valkey 9 that fakeredis lacks (#9691). It holds a silent or slow server only as a
+connection that fails; a test of a timeout binds a
 loopback listener that never answers (`silent_valkey`), as the floor's `refusing_port` does for a
 refused port. `shared_valkey` installs a cache tier over the fake as the one tier of the process,
 which the shared tier of the project brain reads (#4668), and `roadmap_state_valkey` installs one
@@ -21,8 +22,8 @@ the world between a WATCH and its EXEC, or between two `HSCAN` steps, with no do
 The pool is the fake's own, so a test of what the client's own password, the database of its
 endpoint and its decoding send and read binds a loopback listener that records the commands it
 receives. That
-listener is `serving_valkey`. A test of INFO uses it too. It replies with the text of a server,
-and the client's own parser turns that text into the mapping the test reads. A test of a
+listener is `serving_valkey`. A test of INFO that needs a reply of its own uses it too. It replies with the text
+of a server, and the client's own parser turns that text into the mapping the test reads. A test of a
 `valkeys://` endpoint gives `serving_valkey` a TLS context from `tests/support/certificates.py`.
 """
 
@@ -45,6 +46,7 @@ from valkey import exceptions as valkey_exceptions
 from valkey.lock import Lock as ValkeyPyLock
 
 from devops_cli.valkey.client import ValkeyClient
+from tests.support.fakes import valkey_commands  # noqa: F401  (adds the commands to fakeredis)
 from tests.support.waits import POLL_INTERVAL_SECONDS, THREAD_HANDOFF_BOUND_SECONDS
 
 if TYPE_CHECKING:

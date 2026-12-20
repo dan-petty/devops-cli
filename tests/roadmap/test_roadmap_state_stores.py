@@ -340,7 +340,7 @@ def test_acl_template_grants_each_writer_only_its_key_kinds_without_wildcard() -
     """Each key kind built via `RepoRef.valkey_key` matches its writer's ACL patterns, and no user
     holds `~roadmap:v1:*` (#4565)."""
     rendered = ROADMAP_STATE_VALKEY_ACL_TEMPLATE.format(
-        brain="b", agent="a", metrics="m", router="r", sweep="s"
+        brain="b", brainmcp="bm", agent="a", metrics="m", router="r", sweep="s"
     )
     user_patterns: dict[str, list[str]] = {}
     for line in rendered.splitlines():

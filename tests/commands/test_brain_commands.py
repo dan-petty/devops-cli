@@ -8,6 +8,7 @@ store is the in-memory Valkey, which a second client reads.
 
 from __future__ import annotations
 
+import inspect
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +18,7 @@ import pytest
 from fakeredis import FakeServer, FakeValkey
 from typer.testing import CliRunner
 
+from devops_cli.commands import brain as brain_command
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.main import app
 from devops_cli.roadmap.brain_entries import BrainEntry
@@ -35,8 +37,8 @@ pytestmark = [
 
 REPO = "acme/widgets"
 OTHER = "other/repo"
-AUTHOR = "claude-code"
-SOURCE = "https://github.com/acme/widgets/issues/7"
+PENDING = f"roadmap:v1:brain-pending-ws:{REPO}"
+SOURCE = "gh:acme/widgets#7"
 CHECKED_AT = datetime(2026, 11, 26, 5, 10, 18, tzinfo=UTC)
 TOOL_ID = "github.com/acme/token-budget"
 TOOL_URL = "https://github.com/acme/token-budget"
@@ -82,6 +84,12 @@ def brain(roadmap_state_valkey: ValkeyCacheTier) -> Any:
 
     with repo_scope(REPO):
         yield BrainIndex(roadmap_state_valkey, RepoRef(REPO))
+
+
+@pytest.fixture(autouse=True)
+def _service_repos(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A brain write names a repository of `service.repos`."""
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([REPO]))
 
 
 @pytest.fixture
@@ -186,10 +194,9 @@ def test_brain_search_keeps_the_entry_of_another_repository_out(
     assert [record["number"] for record in json.loads(result.stdout)["records"]] == [3]
 
 
-def test_brain_add_stores_a_pending_proposal(reader: FakeValkey) -> None:
-    """`brain add --json` stores a pending proposal with the author, the source link and the
-    repository scope."""
-    result = CliRunner().invoke(
+def _add(*extra: str) -> Result:
+    """Run `brain add` with the title, the body and the source of the tests."""
+    return CliRunner().invoke(
         app,
         [
             "brain",
@@ -200,56 +207,95 @@ def test_brain_add_stores_a_pending_proposal(reader: FakeValkey) -> None:
             BODY,
             "--source",
             SOURCE,
-            "--author",
-            AUTHOR,
-            "--json",
             "--repo",
             REPO,
+            *extra,
         ],
     )
 
+
+def _only_pending(reader: FakeValkey) -> dict[str, Any]:
+    """The one proposal that the pending hash of the repository holds."""
+    fields = reader.hgetall(PENDING)
+    assert len(fields) == 1
+    return dict(json.loads(next(iter(fields.values()))))
+
+
+def test_brain_add_stores_a_pending_proposal_as_the_client_ws_1(reader: FakeValkey) -> None:
+    """`brain add --json` writes one pending field of `brain-pending-ws:<scope>` with the author
+    `ws-1`, the source link, the scope and a TTL, and prints its id."""
+    result = _add("--json")
+
     payload = json.loads(result.stdout)
-    assert (result.exit_code, payload["state"]) == (0, "pending")
-    assert (payload["proposal"]["author"], payload["proposal"]["sources"]) == (AUTHOR, [SOURCE])
-    assert payload["proposal"]["scope"] == REPO
-    key = f"roadmap:v1:brain-proposal:{REPO}:{payload['proposal']['id']}"
-    assert reader.hget(key, "state") == "pending"
+    record = _only_pending(reader)
+    assert (result.exit_code, payload["answer"], payload["id"]) == (0, "pending", record["id"])
+    assert (record["author"], record["sources"], record["scope"], record["op"]) == (
+        "ws-1",
+        [SOURCE],
+        REPO,
+        "add",
+    )
+    assert reader.execute_command("HTTL", PENDING, "FIELDS", 1, record["id"])[0] > 0
 
 
-def test_brain_update_stores_a_pending_proposal(reader: FakeValkey) -> None:
-    """`brain update item:7 --json` stores a pending proposal whose title names the entry."""
+def test_brain_add_sent_twice_gives_one_field_and_the_answer_known(reader: FakeValkey) -> None:
+    """The second send of the same text prints `known:pending` with the same id, and the hash keeps
+    one field."""
+    first = json.loads(_add("--json").stdout)
+    second = json.loads(_add("--json").stdout)
+
+    assert (first["answer"], second["answer"], second["id"]) == (
+        "pending",
+        "known:pending",
+        first["id"],
+    )
+    assert reader.hlen(PENDING) == 1
+
+
+def test_brain_add_and_update_take_no_author_option() -> None:
+    """The author is the client of the caller: both commands refuse `--author`."""
+    added = _add("--author", "someone")
+    updated = CliRunner().invoke(
+        app, ["brain", "update", "e" * 16, "--body", BODY, "--author", "someone", "--repo", REPO]
+    )
+
+    assert (added.exit_code, updated.exit_code) == (2, 2)
+    assert "No such option: --author" in added.output
+    assert "getpass" not in inspect.getsource(brain_command)
+
+
+def test_brain_update_stores_a_pending_update_of_the_entry(reader: FakeValkey) -> None:
+    """`brain update <id> --json` writes an `update` proposal for the entry id, with the title
+    `Update of <id>` and the author `ws-1`."""
     result = CliRunner().invoke(
         app,
         [
             "brain",
             "update",
-            "item:7",
+            "e" * 16,
             "--body",
             "The token budget changed.",
             "--source",
             SOURCE,
-            "--author",
-            AUTHOR,
             "--json",
             "--repo",
             REPO,
         ],
     )
 
-    payload = json.loads(result.stdout)
-    assert (result.exit_code, payload["state"], payload["proposal"]["title"]) == (
-        0,
-        "pending",
-        "Update of item:7",
+    record = _only_pending(reader)
+    assert (result.exit_code, json.loads(result.stdout)["answer"]) == (0, "pending")
+    assert (record["op"], record["identifier"], record["author"], record["title"]) == (
+        "update",
+        "e" * 16,
+        "ws-1",
+        f"Update of {'e' * 16}",
     )
-    assert reader.keys("roadmap:v1:brain-proposal:acme/widgets:*") == [
-        f"roadmap:v1:brain-proposal:{REPO}:{payload['proposal']['id']}"
-    ]
 
 
-def test_brain_add_refuses_a_secret_and_writes_no_key(reader: FakeValkey) -> None:
+def test_brain_add_refuses_a_secret_with_its_rule_and_writes_no_key(reader: FakeValkey) -> None:
     """A body with an AWS access key id of the documented example form, built at run time, exits
-    nonzero with the reason, and the store holds no proposal."""
+    nonzero with the rule, prints no part of the value, and the store holds no pending field."""
     example = "AKIA" + "IOSFODNN7EXAMPLE"
 
     result = CliRunner().invoke(
@@ -269,11 +315,32 @@ def test_brain_add_refuses_a_secret_and_writes_no_key(reader: FakeValkey) -> Non
         ],
     )
 
-    assert (
-        result.exit_code != 0,
-        "secret" in result.output,
-        reader.keys("roadmap:v1:brain-proposal:*"),
-    ) == (True, True, [])
+    assert (result.exit_code != 0, "secret" in result.output, example in result.output) == (
+        True,
+        True,
+        False,
+    )
+    assert reader.keys("roadmap:v1:brain-pending*") == []
+
+
+def test_brain_add_refuses_a_repository_that_service_repos_does_not_name(
+    reader: FakeValkey,
+) -> None:
+    """A repository outside `service.repos` gets the rule `rights`, and nothing is written."""
+    result = CliRunner().invoke(
+        app,
+        ["brain", "add", "--title", TITLE, "--body", BODY, "--source", SOURCE, "--repo", OTHER],
+    )
+
+    assert (result.exit_code != 0, "rights" in result.output) == (True, True)
+    assert reader.keys("roadmap:v1:brain-pending*") == []
+
+
+def test_brain_add_names_the_kind_of_the_entry(reader: FakeValkey) -> None:
+    """`--kind lesson` sets the kind of the proposal, and the default is `insight`."""
+    _add("--kind", "lesson")
+
+    assert _only_pending(reader)["kind"] == "lesson"
 
 
 def test_brain_add_dry_run_prints_the_request_and_writes_nothing(reader: FakeValkey) -> None:
@@ -298,7 +365,7 @@ def test_brain_add_dry_run_prints_the_request_and_writes_nothing(reader: FakeVal
 
     payload = _json(result)
     assert (result.exit_code, payload["command"], payload["target"]) == (0, "brain add", REPO)
-    assert reader.keys("roadmap:v1:brain-proposal:*") == []
+    assert reader.keys("roadmap:v1:brain-pending*") == []
 
 
 def test_brain_search_prints_plain_text_empty_local_and_unavailable(
@@ -334,47 +401,33 @@ def test_brain_show_prints_plain_entry(brain: BrainIndex) -> None:
 
 
 def test_brain_add_plain_output_and_store_down_error(valkey_server: FakeServer) -> None:
-    """Plain `brain add` reports the pending proposal, and exits nonzero when the store fails."""
-    added = CliRunner().invoke(
-        app,
-        [
-            "brain",
-            "add",
-            "--title",
-            TITLE,
-            "--body",
-            BODY,
-            "--source",
-            SOURCE,
-            "--author",
-            AUTHOR,
-            "--repo",
-            REPO,
-        ],
-    )
+    """Plain `brain add` reports the pending proposal, and exits nonzero with the error of the
+    store when the store does not answer: it never reports a proposal that was not written."""
+    added = _add()
     valkey_server.connected = False
     down = CliRunner().invoke(
         app,
-        [
-            "brain",
-            "add",
-            "--title",
-            TITLE,
-            "--body",
-            BODY,
-            "--source",
-            SOURCE,
-            "--repo",
-            REPO,
-        ],
+        ["brain", "add", "--title", "Other", "--body", BODY, "--source", SOURCE, "--repo", REPO],
     )
     valkey_server.connected = True
 
-    assert (added.exit_code, "is pending in" in added.stdout, down.exit_code != 0) == (
-        0,
+    assert (added.exit_code, "is pending in" in added.stdout) == (0, True)
+    assert (down.exit_code, "brain store failed" in down.output, "is pending" in down.output) == (
+        1,
         True,
-        True,
+        False,
     )
+
+
+def test_brain_add_names_the_setting_when_no_store_is_configured() -> None:
+    """With no tier of the roadmap state the command exits nonzero and names the setting."""
+    from devops_cli.valkey.cache import install_roadmap_state_tier
+
+    install_roadmap_state_tier(None)
+
+    result = _add()
+
+    assert (result.exit_code, "roadmap.state.url" in result.output) == (1, True)
 
 
 def test_brain_search_show_and_update_dry_run_print_requests() -> None:
@@ -390,7 +443,7 @@ def test_brain_search_show_and_update_dry_run_print_requests() -> None:
         [
             "brain",
             "update",
-            "item:7",
+            "e" * 16,
             "--body",
             "Updated note.",
             "--source",

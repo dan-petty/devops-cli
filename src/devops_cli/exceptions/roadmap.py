@@ -73,6 +73,17 @@ class SharedStateUnavailableError(RoadmapRunError):
     exit_code = CONST_EXIT_TEMPFAIL
 
 
+class BrainStoreError(DevOpsCLIError):
+    """Raised when the project brain in `valkey-roadmap` cannot take or give a write (#9691).
+
+    A failed write is an error to its writer, never a silent miss (ADR 0072 item 3): the message
+    names the step and the command, and never a value of an entry. A retry is safe, because the
+    proposal id is a hash of its content.
+    """
+
+    error_code = "BRAIN_STORE_ERROR"
+
+
 def ended_by_stop(exc: BaseException) -> bool:
     """Whether `exc` is the error of a request that ended because the Service is stopping
     (`ServiceStoppingError`), or has it as its cause. A group is a stop when each member is: a
