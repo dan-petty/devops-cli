@@ -1,6 +1,6 @@
 # The success of the roadmap jobs
 
-Each roadmap job writes one result line for each attempt and gets a job grade from its lines. Each grade has one action, and each workflow follows the held-grade rule ([the held-grade rule](#the-held-grade-rule)) with daily `devops roadmap step grade-check` runs. The [agentic jobs guideline](../guidelines/agentic-jobs.md#measure-the-success-of-a-job) gives the method: why a log line and not a counter, the ratio `p`, the Wilson interval, the efficiency, and [the tuning loop](../guidelines/agentic-jobs.md#the-tuning-loop). This page gives the contract of devops-cli: the result line, the attempt and the intended result of each job, the queries and the grade table. The rules that a test checks are in the specs named at the end of this page.
+Each roadmap job writes one result line for each attempt and gets a job grade from its lines. Each grade has one action, and each workflow follows the held-grade rule ([the held-grade rule](#the-held-grade-rule)) with `devops roadmap step grade-check` runs every 6 hours. The [agentic jobs guideline](../guidelines/agentic-jobs.md#measure-the-success-of-a-job) gives the method: why a log line and not a counter, the ratio `p`, the Wilson interval, the efficiency, and [the tuning loop](../guidelines/agentic-jobs.md#the-tuning-loop). This page gives the contract of devops-cli: the result line, the attempt and the intended result of each job, the queries and the grade table. The rules that a test checks are in the specs named at the end of this page.
 
 The counters of the roadmap jobs give no common ratio. Each job counts other results, the review of refine counts no approval, and the alternatives check counts no refused reply. So each job writes a line, and Loki counts the lines.
 
@@ -66,7 +66,7 @@ A change that adds a cap extension to a job adds the count `extensions` to the l
 
 ## The query
 
-The dashboard `Roadmap Service Telemetry` (`k8s/devops/dashboards/roadmap-service-telemetry.json`) has the row `Roadmap Job Success`. It shows the 7-day ratio of each job against the line at 0.80, the attempts of each job with `too few` under 30, the share of the infrastructure cuts, the ratio at each daily check, and the failed checks (`failed_1` counts from `job=refine` failures with `infra=false` in panel `Refine: failed checks (7 d)`, #8197). Each panel holds its LogQL query. The label of the job is `roadmap_job`, because the stream already has the label `job`.
+The dashboard `Roadmap Service Telemetry` (`k8s/devops/dashboards/roadmap-service-telemetry.json`) has the row `Roadmap Job Success`. It shows the 7-day ratio of each job against the line at 0.80, the attempts of each job with `too few` under 30, the share of the infrastructure cuts, the ratio of each day, and the failed checks (`failed_1` counts from `job=refine` failures with `infra=false` in panel `Refine: failed checks (7 d)`, #8197). Each panel holds its LogQL query. The label of the job is `roadmap_job`, because the stream already has the label `job`.
 
 Each query reads the result lines with this base:
 
@@ -119,7 +119,7 @@ Each roadmap workflow gets a job grade from its result lines: `100`, `90`, `80`,
 
 A workflow holds a floor `F` (`90`, `80`, `70`, `60`, or `100` for every attempt being a first pass) when its 7-day ratio `p >= F` with 30 or more attempts at 3 daily checks in a row, and keeps `F` until the Wilson 95% upper bound falls strictly below `F`. The held grade is the highest floor that the workflow holds.
 
-`devops roadmap step grade-check` tracks held-grade transitions across 14 daily 7-day checks (#5173) and reads recorded limits and efficiency signals from Prometheus (#5174) instead of running 4-week Loki baseline queries.
+`devops roadmap step grade-check` tracks held-grade transitions across 14 daily 7-day snapshots (#5173), 1 day apart (a run every 6 hours counts each day once), and reads recorded limits and efficiency signals from Prometheus (#5174) instead of running 4-week Loki baseline queries.
 
 ## The forge outcome of implement
 

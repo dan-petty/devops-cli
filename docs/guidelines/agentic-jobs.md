@@ -84,7 +84,7 @@ The counters of the jobs give no common ratio. Each job counts other results, an
 
 A job holds 80% when, at 3 daily checks in a row, its 7-day ratio is 0.80 or more and it has 30 attempts or more in the 7 days. Under 30 attempts, the ratio is too few to judge, and the job does not hold 80%.
 
-A job that holds 80% keeps it until the evidence is clear that it fell. At each daily check, compute the Wilson upper bound of the 7-day ratio with z = 1.96 (95%), for `s` successes in `n` attempts and `p = s / n`:
+A job that holds 80% keeps it until the evidence is clear that it fell. At each check, compute the Wilson upper bound of the 7-day ratio with z = 1.96 (95%), for `s` successes in `n` attempts and `p = s / n`:
 
 ```text
 upper = (p + z²/(2n) + z·√(p(1 − p)/n + z²/(4n²))) / (1 + z²/n)
@@ -117,11 +117,11 @@ Count the lines with metric queries of the log store at one instant, such as Log
 
 ## The tuning loop
 
-The loop takes a job from under 80 % success to 80 %, and then to a lower cost. The grade report gives the input at each daily check.
+The loop takes a job from under 80 % success to 80 %, and then to a lower cost. The grade report gives the input at each check, which runs every 6 hours.
 
 ```mermaid
 flowchart TD
-    A["Daily check: grade, interval, top 3 classes"] --> B{"Under 0.80?"}
+    A["Check: grade, interval, top 3 classes"] --> B{"Under 0.80?"}
     B -- "yes" --> C["Fix each defect of the measure or the code"]
     C --> D["Double each limit once, for one trial"]
     D --> E{"0.80 at the end of the trial?"}
@@ -140,7 +140,7 @@ flowchart TD
     L --> A
 ```
 
-_Figure 1. The tuning loop. Each tuning pass starts at the daily check._
+_Figure 1. The tuning loop. Each tuning pass starts at a check._
 
 1. **Read the grade.** Read p, the interval, the top 3 failure classes and the signals of a broken job and of an infrastructure cut. A class whose action is to raise a limit shows a limit that is too small, such as a used budget, an output cap or a kill for memory.
 2. **Fix the measure first.** A defect of the measure gives a wrong p. An example is a line that counts a skip as a failure. Fix the defect before you change a limit.
