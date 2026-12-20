@@ -1,110 +1,105 @@
-"""The proposal queue of the project brain in `valkey-roadmap` (#4671, ADR 0072 item 3).
+"""The accept step of the project brain in `valkey-roadmap` (#4671, #9691, ADR 0072 item 3).
 
-The brain index (`devops_cli.roadmap.brain_index`) holds the findings of the alternatives check.
 An agent that finds a cross-item insight, a tool decision or a checked reference implementation
-records it here instead of in the index: the brain keeps one writer, the accept step of its
-upkeep.
+sends it through `propose` (`devops_cli.roadmap.brain_store`), which writes a pending proposal
+and never a durable entry. This module is the other half: `accept_proposals` reads the pending
+proposals of a scope and decides each one. It is the only caller of the writer function
+`write_entries` and of `record_deny`, so the brain keeps one writer.
 
 | Key | Type | Holds | Ends |
 | :--- | :--- | :--- | :--- |
-| `roadmap:v1:brain-proposal:<owner>/<name>:<h16>` | hash | a proposal and its state | TTL 45 days |
-| `roadmap:v1:brain-insight:<owner>/<name>:<h16>` | hash | the durable copy of an accepted proposal | TTL 45 days |
+| `roadmap:v1:brain-pending-ws\\|curator[:<owner>/<name>]` | hash | pending proposals, one field for each id | field TTL 45 days |
+| `roadmap:v1:brain-entries[:<owner>/<name>]` | hash | durable entries, one field for each entry id | no TTL |
 
-`<h16>` is 16 hex characters of the hash of the scope, the author, the time and the title of the
-proposal. `RepoRef` builds each key, so a scan of one repository finds no key of another.
+**One decision, one transaction.** An `add` or `update` proposal with no source is refused. One
+that the gate of #9687 refuses a second time is refused. Any other is accepted: its links get the
+checks of `check_links`, and the writer function writes the entry in one `WATCH`/`MULTI` that also
+deletes the pending field. A refusal deletes the pending field and gives the reason. A proposal
+that does not fit its scope gets a deny of the reason `capacity` for its rev, so the same text does
+not come back until it changes. Each other op that `propose` takes waits in its pending hash for
+the review of #9640.
 
-**A write is a pending proposal.** `propose_entry` refuses a title or a body that `mask_secrets`
-changes, and it writes no key for it: the project's detector is the one pattern list. A proposal
-that the store holds stays as it is, so a repeated add of the same text keeps the first one.
-
-**One decision, one transaction.** `accept_proposals` reads the pending proposals of the
-repository and decides each one. A proposal with no source link, or with a secret, is refused; a
-proposal with a source link is accepted and gets its durable insight. The transaction watches the
-`state` of the proposal, so a decision that another writer made first stays. It writes the state
-and the reason on the proposal hash.
-
-**Fail soft.** Each command goes through the breaker of the tier (ADR 0071 item 3). While the
-store does not answer, a read gives None, with no error. A write also gives None, with no error,
-until #9691. ADR 0072 item 3 makes a failed write an error to the writer, and #9691 moves this
-queue to that rule.
+**A failed write is an error.** A store that does not answer raises `BrainStoreError` (ADR 0072
+item 3). The decision of a proposal that another writer took first is left out of the result.
 """
 
 from __future__ import annotations
 
-import hashlib
+import json
+import logging
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from itertools import chain
-from typing import TYPE_CHECKING, Any, Final
+from typing import Any, Final
 
-from devops_cli.config.constants import CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS
-from devops_cli.github.repo_ref import RepoRef
-from devops_cli.security.sanitizer import mask_secrets
-from devops_cli.valkey.cache import roadmap_state_tier
+from devops_cli.config.settings import load_settings
+from devops_cli.exceptions.roadmap import BrainStoreError
+from devops_cli.exceptions.valkey import ValkeyError
+from devops_cli.roadmap import brain_store
+from devops_cli.roadmap.brain_gate import GateOrigin, gate_text
+from devops_cli.valkey.client import ValkeyClient
 
-if TYPE_CHECKING:
-    from devops_cli.valkey.cache import ValkeyCacheTier
+logger = logging.getLogger("devops_cli.roadmap.brain")
 
-SCHEMA: Final[str] = "1"
-_KIND_PROPOSAL: Final[str] = "brain-proposal"
-_KIND_INSIGHT: Final[str] = "brain-insight"
-# The reason that the accept step writes for each decision.
-_REASON_NO_SOURCE: Final[str] = "the proposal holds no source link"
-_REASON_SECRET: Final[str] = "the proposal holds a secret"
-_REASON_SOURCED: Final[str] = "the proposal holds a source link"
-_KEY_ID_CHARS: Final[int] = 16
+SCHEMA: Final[int] = brain_store.SCHEMA
+# The reason that the accept step gives for each decision.
+_REASON_NO_SOURCE: Final[str] = "the proposal names no source"
+_REASON_SOURCED: Final[str] = "the proposal names a source"
+_REASON_MISSING: Final[str] = "the entry that the proposal updates does not exist"
+_REASON_CAPACITY: Final[str] = "the scope holds no room for the entry"
 _SCAN_COUNT: Final[int] = 500
-Command = tuple[Any, ...]
+# The pending hashes that this step decides. A job topic waits for the review of #9640.
+_ACCEPTED_ORIGINS: Final = (GateOrigin.WORKSTATION, GateOrigin.CURATOR)
 
 
 class ProposalState(StrEnum):
-    """Where a proposal is: `PENDING` until the accept step decides it, and then `ACCEPTED`, with
-    its durable insight, or `REFUSED`, with the reason on the proposal hash."""
+    """What the accept step decided: `ACCEPTED`, with its durable entry, or `REFUSED`, with the
+    reason that the decision holds."""
 
-    PENDING = "pending"
     ACCEPTED = "accepted"
     REFUSED = "refused"
 
 
 @dataclass(frozen=True)
-class BrainProposal:
-    """One proposal of the brain: its text, its author and the time of the write, the links that
-    it cites, the repository scope that it belongs to, and its state with the reason of a
-    refusal. `id` names its key, and it is empty before the store gives one."""
+class PendingProposal:
+    """One pending proposal as the accept step reads it: the ids, the op and the kind, the text,
+    the author, the time of the write, the links that it cites, and the whole record."""
 
+    id: str
+    identifier: str
+    rev: str
+    op: str
+    kind: str
     title: str
     body: str
+    scope: str
     author: str
     created_at: datetime
-    sources: tuple[str, ...] = ()
-    scope: str = ""
-    state: ProposalState = ProposalState.PENDING
-    reason: str = ""
-    id: str = ""
+    sources: tuple[str, ...]
+    origin: GateOrigin
+    record: Mapping[str, Any]
 
     def value(self) -> dict[str, Any]:
-        """The proposal as the JSON of a command holds it."""
+        """The proposal as the JSON of a command holds it: its ids and its metadata, and never its
+        text, because a proposal that the gate refuses holds the value that it refused."""
         return {
             "id": self.id,
-            "title": self.title,
-            "body": self.body,
+            "identifier": self.identifier,
+            "op": self.op,
+            "kind": self.kind,
+            "scope": self.scope,
             "author": self.author,
             "created_at": self.created_at.isoformat(),
-            "sources": list(self.sources),
-            "scope": self.scope,
-            "state": self.state.value,
-            "reason": self.reason,
+            "origin_class": self.origin.value,
         }
 
 
 @dataclass(frozen=True)
 class ProposalDecision:
-    """What a write or a decision gave: the proposal with its state, the state, and the reason that
-    the audit trail holds. A write that the store did not take gives no decision."""
+    """What the accept step decided for one proposal: the proposal, the state and the reason."""
 
-    proposal: BrainProposal
+    proposal: PendingProposal
     state: ProposalState
     reason: str
 
@@ -117,22 +112,9 @@ class ProposalDecision:
         }
 
 
-def _key(repo: RepoRef, kind: str, ident: str = "") -> str:
-    """The key of `kind` in `repo`, with `ident` when it names one entry."""
-    return repo.valkey_key(kind, ident) if ident else repo.valkey_key(kind)
-
-
-def _hash_write(key: str, fields: Mapping[str, str]) -> list[Command]:
-    """The two commands that write the hash at `key` whole and set its TTL."""
-    return [
-        ("HSET", key, *chain.from_iterable(fields.items())),
-        ("EXPIRE", key, CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS),
-    ]
-
-
-def _time(text: str | None) -> datetime | None:
+def _time(text: Any) -> datetime | None:
     """The time that `text` gives, a time with no zone as UTC; None when it gives none."""
-    if not text:
+    if not isinstance(text, str):
         return None
     try:
         parsed = datetime.fromisoformat(text)
@@ -141,236 +123,144 @@ def _time(text: str | None) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-def _fields(tier: ValkeyCacheTier, key: str) -> dict[str, str] | None:
-    """Each field of the hash at `key` as text, none for a key that the store does not hold; None
-    when the store does not answer."""
-    found: dict[str, bytes] = {}
-    cursor = 0
-    while True:
-        step = tier.hscan(key, cursor, _SCAN_COUNT)
-        if step is None:
-            return None
-        cursor, fields = step
-        found |= fields
-        if cursor == 0:
-            return {name: value.decode("utf-8", "replace") for name, value in found.items()}
-
-
-def _keys(tier: ValkeyCacheTier, pattern: str) -> list[str] | None:
-    """Each key that `pattern` matches, in order; None when the store does not answer."""
-    found: set[str] = set()
-    cursor = 0
-    while True:
-        step = tier.scan(cursor, pattern, _SCAN_COUNT)
-        if step is None:
-            return None
-        cursor, keys = step
-        found.update(keys)
-        if cursor == 0:
-            return sorted(found)
-
-
-def _proposal_id(proposal: BrainProposal) -> str:
-    """The id of `proposal`: 16 hex characters of the hash of its scope, its author, its time and
-    its title, so the same text of the same author gives the same key."""
-    text = "\x00".join(
-        (proposal.scope, proposal.author, proposal.created_at.isoformat(), proposal.title)
-    )
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:_KEY_ID_CHARS]
-
-
-def _proposal_fields(proposal: BrainProposal) -> dict[str, str]:
-    """Each field of the hash of `proposal`."""
-    return {
-        "schema": SCHEMA,
-        "id": proposal.id,
-        "title": proposal.title,
-        "body": proposal.body,
-        "author": proposal.author,
-        "created_at": proposal.created_at.isoformat(),
-        "sources": " ".join(proposal.sources),
-        "scope": proposal.scope,
-        "state": proposal.state.value,
-        "reason": proposal.reason,
-    }
-
-
-def _insight_fields(proposal: BrainProposal, now: datetime) -> dict[str, str]:
-    """Each field of the durable copy of the accepted `proposal`."""
-    return {
-        "schema": SCHEMA,
-        "id": proposal.id,
-        "title": proposal.title,
-        "body": proposal.body,
-        "author": proposal.author,
-        "created_at": proposal.created_at.isoformat(),
-        "sources": " ".join(proposal.sources),
-        "scope": proposal.scope,
-        "decided_at": now.isoformat(),
-    }
-
-
-def _proposal(fields: Mapping[str, str], ident: str) -> BrainProposal | None:
-    """The proposal that the fields of its hash give; None for a hash of another schema, or with a
-    state or a time of a wrong form."""
-    created_at = _time(fields.get("created_at"))
-    if fields.get("schema") != SCHEMA or created_at is None:
+def _proposal(record: Mapping[str, Any], origin: GateOrigin) -> PendingProposal | None:
+    """The proposal that a pending record gives; None for a record of a newer schema, or without
+    an id, an identifier, a rev or a time of the right form. The accept step leaves such a record
+    alone: a newer release can read it."""
+    created_at = _time(record.get("created_at"))
+    schema = record.get("schema")
+    needed = ("id", "identifier", "rev", "op", "scope")
+    if not isinstance(schema, int) or schema > SCHEMA or created_at is None:
         return None
-    try:
-        state = ProposalState(fields.get("state", ""))
-    except ValueError:
+    if not all(isinstance(record.get(name), str) and record[name] for name in needed):
         return None
-    return BrainProposal(
-        title=fields.get("title", ""),
-        body=fields.get("body", ""),
-        author=fields.get("author", ""),
+    return PendingProposal(
+        id=record["id"],
+        identifier=record["identifier"],
+        rev=record["rev"],
+        op=record["op"],
+        kind=str(record.get("kind", "")),
+        title=str(record.get("title", "")),
+        body=str(record.get("body", "")),
+        scope=record["scope"],
+        author=str(record.get("author", "")),
         created_at=created_at,
-        sources=tuple(fields.get("sources", "").split()),
-        scope=fields.get("scope", ""),
-        state=state,
-        reason=fields.get("reason", ""),
-        id=fields.get("id", ident),
+        sources=tuple(str(source) for source in record.get("sources", ())),
+        origin=origin,
+        record=record,
     )
 
 
-def _secret_refusal(proposal: BrainProposal) -> str | None:
-    """The reason that the text of `proposal` holds a secret; None when it holds none."""
-    if (
-        mask_secrets(proposal.title) != proposal.title
-        or mask_secrets(proposal.body) != proposal.body
-    ):
-        return _REASON_SECRET
-    return None
-
-
-def _reason(proposal: BrainProposal) -> str:
-    """The reason of the decision of `proposal`: a proposal with no source link, or with a secret,
-    is refused, and one with a source link is accepted."""
-    if not proposal.sources:
-        return _REASON_NO_SOURCE
-    if _secret_refusal(proposal) is not None:
-        return _REASON_SECRET
-    return _REASON_SOURCED
-
-
-def propose_entry(repo: str, proposal: BrainProposal) -> ProposalDecision | None:
-    """Write `proposal` as a pending proposal of `repo`; None when the store does not answer.
-
-    A title or a body that `mask_secrets` changes names a secret: the decision is `refused` and
-    the store gets no key. A proposal of the same id that the store holds stays as it is, so a
-    repeated write keeps the first one and its state.
-    """
-    refusal = _secret_refusal(proposal)
-    if refusal is not None:
-        return ProposalDecision(proposal, ProposalState.REFUSED, refusal)
-    tier = roadmap_state_tier()
-    if tier is None:
-        return None
-    target = RepoRef(repo)
-    stored = replace(proposal, scope=proposal.scope or repo, state=ProposalState.PENDING, reason="")
-    stored = replace(stored, id=_proposal_id(stored))
-    key = _key(target, _KIND_PROPOSAL, stored.id)
-    written = tier.watch_and_write(
-        key,
-        "state",
-        lambda held: [] if held is not None else _hash_write(key, _proposal_fields(stored)),
-    )
-    if written is None:
-        return None
-    fields = _fields(tier, key)
-    held = None if fields is None else _proposal(fields, stored.id)
-    if fields is None:
-        return None
-    kept = stored if held is None else held
-    return ProposalDecision(kept, kept.state, kept.reason)
-
-
-def pending_proposals(repo: str) -> tuple[BrainProposal, ...] | None:
-    """The pending proposals of `repo`, the oldest first; None when the store does not answer."""
-    tier = roadmap_state_tier()
-    if tier is None:
-        return None
-    target = RepoRef(repo)
-    keys = _keys(tier, f"{_key(target, _KIND_PROPOSAL)}:*")
-    if keys is None:
-        return None
-    found: list[BrainProposal] = []
-    for key in keys:
-        fields = _fields(tier, key)
-        if fields is None:
-            return None
-        proposal = _proposal(fields, key.rpartition(":")[2])
-        if proposal is not None and proposal.state is ProposalState.PENDING:
-            found.append(proposal)
+def pending_proposals(scope: str) -> tuple[PendingProposal, ...]:
+    """The pending workstation and curator proposals of `scope`, the oldest first. A store that
+    does not answer raises `BrainStoreError`."""
+    client = brain_store.store_client()
+    found: list[PendingProposal] = []
+    for origin in _ACCEPTED_ORIGINS:
+        key, cursor = brain_store.pending_key(origin, scope), 0
+        while True:
+            try:
+                cursor, fields = client.hscan(key, cursor, _SCAN_COUNT)
+            except ValkeyError as exc:
+                raise BrainStoreError(
+                    f"The brain store failed HSCAN: {type(exc).__name__}"
+                ) from exc
+            for raw in fields.values():
+                try:
+                    record = json.loads(raw)
+                except ValueError:
+                    continue
+                proposal = _proposal(record, origin) if isinstance(record, dict) else None
+                if proposal is not None:
+                    found.append(proposal)
+            if cursor == 0:
+                break
     found.sort(key=lambda proposal: (proposal.created_at, proposal.id))
     return tuple(found)
 
 
-def _commands(
-    repo: RepoRef, proposal: BrainProposal, held: bytes | None, now: datetime
-) -> list[Command]:
-    """The commands of the decision of `proposal`: the state and the reason on its hash, and the
-    durable insight of an accepted proposal; none when the store holds a proposal that another
-    writer decided."""
-    if held is not None and held.decode("utf-8", "replace") != ProposalState.PENDING.value:
-        return []
-    key = _key(repo, _KIND_PROPOSAL, proposal.id)
-    fields = {
-        "state": proposal.state.value,
-        "reason": proposal.reason,
-        "decided_at": now.isoformat(),
-    }
-    commands = _hash_write(key, fields)
-    if proposal.state is ProposalState.ACCEPTED:
-        commands += _hash_write(
-            _key(repo, _KIND_INSIGHT, proposal.id), _insight_fields(proposal, now)
+def _refusal(proposal: PendingProposal) -> str | None:
+    """The reason to refuse `proposal` before any write: no source, or a text that the gate of
+    #9687 refuses again; None when it can pass."""
+    if not proposal.sources:
+        return _REASON_NO_SOURCE
+    text = "\n".join([proposal.title, proposal.body, *proposal.sources])
+    return gate_text(text, origin=proposal.origin).refused
+
+
+def _drop(client: ValkeyClient, proposal: PendingProposal) -> None:
+    """Delete the pending field of a refused proposal."""
+    key = brain_store.pending_key(proposal.origin, proposal.scope)
+    try:
+        client.hdel(key, proposal.id)
+    except ValkeyError as exc:
+        raise BrainStoreError(f"The brain store failed HDEL: {type(exc).__name__}") from exc
+
+
+def _log(decision: ProposalDecision) -> None:
+    """One log line of the decision, with ids and the reason only."""
+    logger.info(
+        json.dumps(
+            {
+                "event": "brain_accept",
+                "id": decision.proposal.id,
+                "identifier": decision.proposal.identifier,
+                "scope": decision.proposal.scope,
+                "state": decision.state.value,
+                "reason": decision.reason,
+            }
         )
-    return commands
+    )
 
 
-def _decide(
-    tier: ValkeyCacheTier, repo: RepoRef, proposal: BrainProposal, now: datetime
-) -> tuple[ProposalDecision | None, bool]:
-    """The decision of `proposal`, and whether the store answered. The decision is None when
-    another writer decided the proposal first."""
-    reason = _reason(proposal)
-    state = ProposalState.REFUSED if reason != _REASON_SOURCED else ProposalState.ACCEPTED
-    decided = replace(proposal, state=state, reason=reason)
-    key = _key(repo, _KIND_PROPOSAL, proposal.id)
-    written = tier.watch_and_write(key, "state", lambda held: _commands(repo, decided, held, now))
-    if written is None:
-        return (None, False)
-    if not written:
-        return (None, True)
-    return (ProposalDecision(decided, state, reason), True)
+def _decide(proposal: PendingProposal, now: datetime) -> ProposalDecision | None:
+    """The decision of one `add` or `update` proposal, and its write; None when another writer
+    took the proposal first."""
+    client = brain_store.store_client()
+    refusal = _refusal(proposal)
+    if refusal is not None:
+        _drop(client, proposal)
+        return ProposalDecision(proposal, ProposalState.REFUSED, refusal)
+    links = brain_store.check_links(
+        brain_store.source_links(proposal.sources),
+        proposal.origin,
+        load_settings().roadmap.brain.url_hosts,
+    )
+    (outcome,) = brain_store.write_entries([{**proposal.record, "links": links}], now=now)
+    if outcome.status == "written":
+        return ProposalDecision(proposal, ProposalState.ACCEPTED, _REASON_SOURCED)
+    if outcome.status == "missing":
+        _drop(client, proposal)
+        return ProposalDecision(proposal, ProposalState.REFUSED, _REASON_MISSING)
+    if outcome.status == "refused_cap":
+        _drop(client, proposal)
+        brain_store.record_deny(proposal.scope, proposal.identifier, "capacity", proposal.rev)
+        return ProposalDecision(proposal, ProposalState.REFUSED, _REASON_CAPACITY)
+    return None
 
 
-def accept_proposals(repo: str, now: datetime) -> tuple[ProposalDecision, ...] | None:
-    """Decide each pending proposal of `repo`, and write the reason of each decision to the audit
-    trail of the brain; None when the store does not answer. A proposal that another writer
-    decided first is left out of the result."""
-    pending = pending_proposals(repo)
-    if pending is None:
-        return None
-    tier = roadmap_state_tier()
-    if tier is None:
-        return None
-    target = RepoRef(repo)
+def accept_proposals(scope: str, now: datetime) -> tuple[ProposalDecision, ...]:
+    """Decide each pending `add` and `update` proposal of `scope`, and write the entry of each
+    accepted one through the writer function.
+
+    A proposal that another writer decided first is left out of the result. Another op waits in
+    its pending hash. A store that does not answer raises `BrainStoreError`.
+    """
     decided: list[ProposalDecision] = []
-    for proposal in pending:
-        decision, answered = _decide(tier, target, proposal, now)
-        if not answered:
-            return None
+    for proposal in pending_proposals(scope):
+        if proposal.op not in brain_store.CONTENT_OPS:
+            continue
+        decision = _decide(proposal, now)
         if decision is not None:
+            _log(decision)
             decided.append(decision)
     return tuple(decided)
 
 
 __all__ = [
-    "BrainProposal",
+    "PendingProposal",
     "ProposalDecision",
     "ProposalState",
     "accept_proposals",
     "pending_proposals",
-    "propose_entry",
 ]

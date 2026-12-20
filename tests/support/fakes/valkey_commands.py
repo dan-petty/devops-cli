@@ -17,7 +17,7 @@ fakeredis. It lets the `valkey` type answer the hash-field commands that Valkey 
 grows with the data as the real size does. `INFO` gives the version pair of a real Valkey
 (`redis_version:7.2.4` and `valkey_version:9.2.2`), a fixed `used_memory` and `maxmemory:134217728`,
 and a test changes any of them with `server.info_overrides`, a mapping from the field to its
-text.
+text, or to None to leave the field out.
 """
 
 from __future__ import annotations
@@ -39,9 +39,10 @@ _MAXMEMORY = 134_217_728
 
 
 def _enable_valkey_hash_field_commands() -> None:
-    """Let the `valkey` type answer each hash-field command that Valkey 9 has."""
+    """Let the `valkey` type, and the default `redis` type that a test of the brain builds with
+    `FakeServer()`, answer each hash-field command that Valkey 9 has."""
     for name in _VALKEY_HASH_FIELD_COMMANDS:
-        SUPPORTED_COMMANDS[name].server_types.add("valkey")
+        SUPPORTED_COMMANDS[name].server_types.update(("redis", "valkey"))
 
 
 def _keep_the_field_ttl(hsetex: Any) -> Any:
@@ -75,14 +76,14 @@ def _estimate(name: bytes, value: Any) -> int:
     fixed=(Key(missing_return=None),),
     repeat=(bytes,),
     flags=msgs.FLAG_DO_NOT_CREATE,
-    server_types=("valkey",),
+    server_types=("redis", "valkey"),
 )
 def memory_usage(self: Any, key: CommandItem, *args: bytes) -> int | None:
     """`MEMORY USAGE <key> [SAMPLES n]`: the bytes of the key, nil for a key that is missing."""
     return _estimate(key.key, key.value)
 
 
-@command(name="INFO", fixed=(), repeat=(bytes,), server_types=("valkey",))
+@command(name="INFO", fixed=(), repeat=(bytes,), server_types=("redis", "valkey"))
 def info(self: Any, *sections: bytes) -> bytes:
     """`INFO`: the server and the memory section of a Valkey 9.2.2 with a 128 MiB `maxmemory`."""
     fields = {
@@ -91,7 +92,7 @@ def info(self: Any, *sections: bytes) -> bytes:
         "used_memory": str(_USED_MEMORY),
         "maxmemory": str(_MAXMEMORY),
     } | dict(getattr(self._server, "info_overrides", {}))
-    lines = "".join(f"{name}:{text}\r\n" for name, text in fields.items())
+    lines = "".join(f"{name}:{text}\r\n" for name, text in fields.items() if text is not None)
     return f"# Server\r\n{lines}".encode()
 
 

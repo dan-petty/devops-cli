@@ -1050,10 +1050,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "at most five triage items judged per premise pass (#5508)",
     ),
     # ── Daily project brain upkeep (#4687) ───────────────────────────────────────────────
-    "CONST_ROADMAP_BRAIN_DECLINED_RETENTION_DAYS": (
-        "other",
-        "retention window before repair deletes declined brain proposals/insights (#4687)",
-    ),
     "DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_CHANGES": (
         "kept",
         "per-run cap on consolidate brain entry mutations (#4687)",

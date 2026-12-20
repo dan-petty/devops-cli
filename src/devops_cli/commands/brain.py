@@ -1,17 +1,17 @@
 """The `devops brain` command group: search, show, add and update (#4671).
 
 `search` reads the ranked entries of the brain index of `valkey-roadmap`, `show` reads one entry,
-and `add` and `update` write a pending proposal that the accept step of the brain upkeep decides.
-Each command carries `--json` and `--dry-run`, and a dry run prints the request that it would
-send and calls no service function.
+and `add` and `update` write a pending proposal that the accept step of the brain upkeep decides
+(#9691). Both call `propose` as the client `ws-1`: the author is the client of the caller, so the
+commands take no `--author` option, and the repository must be in `service.repos`. Each command
+carries `--json` and `--dry-run`, and a dry run prints the request that it would send and calls no
+service function.
 """
 
 from __future__ import annotations
 
-import getpass
 import json
 import sys
-from datetime import UTC, datetime
 from typing import Annotated, Final
 
 import typer
@@ -19,26 +19,27 @@ import typer
 from devops_cli.commands.roadmap_shared import RepoOption, _refuse, _target
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_dry_run_result
+from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.lang import HELP
 from devops_cli.output import write_stdout
 from devops_cli.roadmap.brain_gate import GateOrigin, gate_text
-from devops_cli.roadmap.brain_proposals import (
-    BrainProposal,
-    ProposalDecision,
-    ProposalState,
-    propose_entry,
-)
 from devops_cli.roadmap.brain_service import (
     BrainRecord,
     BrainSearch,
     read_brain_entry,
     search_brain,
 )
+from devops_cli.roadmap.brain_store import (
+    KINDS,
+    WORKSTATION_CALLER,
+    ProposalRequest,
+    ProposeResult,
+    propose,
+)
 
 # The text of a command, which is emitted output and lives beside the command that emits it.
 _ENTRY_MISSING: Final[str] = "The brain of {repo} holds no entry {entry}."
 _NO_ENTRY: Final[str] = "No brain entry of {repo} names that text."
-_STORE_DOWN: Final[str] = "The brain store did not answer. Check the setting roadmap.state.url."
 _TIER_LOCAL: Final[str] = "The result is from the local tier: valkey-roadmap did not answer."
 _TIER_UNAVAILABLE: Final[str] = (
     "The brain index is unavailable: valkey-roadmap did not answer and the local tier holds no result."
@@ -124,36 +125,28 @@ def show_cmd(
         write_stdout(f"  {source}\n")
 
 
-def _proposal(
-    target: str,
-    *,
-    title: str,
-    body: str,
-    sources: tuple[str, ...],
-    author: str | None,
-) -> BrainProposal:
-    """The pending proposal that a write of `target` holds."""
-    return BrainProposal(
-        title=title,
-        body=body,
-        author=author or getpass.getuser(),
-        created_at=datetime.now(UTC),
-        sources=sources,
-        scope=target,
-    )
-
-
-def _report(decision: ProposalDecision | None, json_output: bool) -> None:
-    """Print the decision of a brain write, and stop with an error when the text is refused or the
-    store does not answer."""
-    if decision is None:
-        _refuse(_STORE_DOWN)
-    if decision.state is not ProposalState.PENDING:
-        _refuse(decision.reason)
+def _report(result: ProposeResult, json_output: bool) -> None:
+    """Print the answer of the store for a brain write, and stop with the rule when the proposal
+    is refused. The text and the value of the proposal are never printed."""
+    if not result.ok:
+        _refuse(f"The brain refused the proposal: {result.answer}.")
     if json_output:
-        write_stdout(json.dumps(decision.value()) + "\n")
+        write_stdout(json.dumps(result.value()) + "\n")
         return
-    write_stdout(f"Proposal {decision.proposal.id} is pending in {decision.proposal.scope}.\n")
+    if result.status == "known":
+        write_stdout(f"Proposal {result.id} is known as {result.state} in {result.scope}.\n")
+        return
+    write_stdout(f"Proposal {result.id} is pending in {result.scope}.\n")
+
+
+def _send(request: ProposalRequest, json_output: bool) -> None:
+    """Send `request` as the client `ws-1`. A store that does not answer, or is not configured,
+    stops the command with its error, so a proposal that was not written is never reported."""
+    try:
+        result = propose(WORKSTATION_CALLER, request)
+    except BrainStoreError as exc:
+        _refuse(f"{exc} Check the setting roadmap.state.url.")
+    _report(result, json_output)
 
 
 @dry_run_class("request-plan")
@@ -161,23 +154,34 @@ def add_cmd(
     title: Annotated[str, typer.Option("--title", help=HELP.brain.title)],
     body: Annotated[str, typer.Option("--body", help=HELP.brain.body)],
     repo: RepoOption = None,
+    kind: Annotated[str, typer.Option("--kind", help=HELP.brain.kind)] = "insight",
     source: Annotated[list[str] | None, typer.Option("--source", help=HELP.brain.source)] = None,
-    author: Annotated[str | None, typer.Option("--author", help=HELP.brain.author)] = None,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
 ) -> None:
     """Add a pending proposal to the project brain."""
     target = _target(repo)
-    proposal = _proposal(target, title=title, body=body, sources=tuple(source or ()), author=author)
+    if kind not in KINDS:
+        _refuse(f"The kind is one of {', '.join(KINDS)}.")
+    # The title is the stable handle of a note: a note keeps its identifier when its body changes.
+    request = ProposalRequest(
+        op="add",
+        kind=kind,
+        scope=target,
+        title=title,
+        body=body,
+        origin_key=title,
+        sources=tuple(source or ()),
+    )
     if dry_run or is_dry_run():
         render_dry_run_result(
             command="brain add",
             action="write a pending proposal to the brain of valkey-roadmap",
             target=target,
-            details=proposal.value(),
+            details=request.value(),
         )
         return
-    _report(propose_entry(target, proposal), json_output)
+    _send(request, json_output)
 
 
 @dry_run_class("request-plan")
@@ -187,28 +191,29 @@ def update_cmd(
     repo: RepoOption = None,
     title: Annotated[str | None, typer.Option("--title", help=HELP.brain.title)] = None,
     source: Annotated[list[str] | None, typer.Option("--source", help=HELP.brain.source)] = None,
-    author: Annotated[str | None, typer.Option("--author", help=HELP.brain.author)] = None,
     json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
 ) -> None:
     """Write a pending proposal that updates a brain entry."""
     target = _target(repo)
-    proposal = _proposal(
-        target,
+    request = ProposalRequest(
+        op="update",
+        kind="",
+        scope=target,
         title=title or f"Update of {entry_id}",
         body=body,
+        identifier=entry_id,
         sources=tuple(source or ()),
-        author=author,
     )
     if dry_run or is_dry_run():
         render_dry_run_result(
             command="brain update",
             action="write a pending proposal to the brain of valkey-roadmap",
             target=target,
-            details=proposal.value(),
+            details=request.value(),
         )
         return
-    _report(propose_entry(target, proposal), json_output)
+    _send(request, json_output)
 
 
 @dry_run_class("no-external-request")

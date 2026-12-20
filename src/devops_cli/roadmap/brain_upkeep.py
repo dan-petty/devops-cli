@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +12,6 @@ from valkey.exceptions import ValkeyError
 
 from devops_cli.config.constants import (
     CONST_EXIT_TEMPFAIL,
-    CONST_ROADMAP_BRAIN_DECLINED_RETENTION_DAYS,
     CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS,
     CONST_VALKEY_ROADMAP_PREFIX,
 )
@@ -50,6 +49,7 @@ from devops_cli.roadmap.brain_entries import (
     tool_key_id,
 )
 from devops_cli.roadmap.brain_index import SCHEMA
+from devops_cli.roadmap.brain_store import OWNER_SCOPE, expire_entries, write_canary
 from devops_cli.roadmap.consolidate import Edges
 from devops_cli.roadmap.stores.store import IssueRecord, Item, RoadmapStore
 from devops_cli.valkey.cache import roadmap_state_tier, shared_cache_tier
@@ -228,46 +228,20 @@ def _delete_off_repo_keys(tier: Any, off_repos: Sequence[str], now: datetime) ->
 
 
 def _delete_stale_keys(tier: Any, repo_ref: RepoRef, *, max_delete: int, now: datetime) -> int:
-    """Delete up to `max_delete` old-kind, orphan, superseded, or expired declined keys."""
+    """Delete up to `max_delete` orphan or old-kind keys, then apply the lifecycle expiry to the
+    durable entries of `repo_ref` (#9691): an entry stale for 60 days becomes `retired`, and an
+    entry retired for 30 days is deleted. The expiry skips decision entries. The result counts the
+    keys and the entries that were deleted."""
     if tier is None or max_delete <= 0:
         return 0
-    cutoff = now - timedelta(days=CONST_ROADMAP_BRAIN_DECLINED_RETENTION_DAYS)
     candidates: list[str] = []
     for prefix in ("brain-orphan", "brain-old"):
         candidates.extend(scan_keys(tier, f"{repo_ref.valkey_key(prefix)}:*"))
-    for key in scan_keys(tier, f"{repo_ref.valkey_key('brain-proposal')}:*"):
-        if len(candidates) >= max_delete:
-            break
-        state = tier.hget(key, "state")
-        updated = tier.hget(key, "updated_at")
-        if state in (b"superseded", b"refused", b"declined") and _is_older_than(updated, cutoff):
-            candidates.append(key)
-    for key in scan_keys(tier, f"{repo_ref.valkey_key('brain-insight')}:*"):
-        if len(candidates) >= max_delete:
-            break
-        status = tier.hget(key, "status")
-        updated = tier.hget(key, "updated_at")
-        if status in (b"superseded", b"declined") and _is_older_than(updated, cutoff):
-            candidates.append(key)
     batch = candidates[:max_delete]
-    if not batch:
-        return 0
-    deleted = int(tier.unlink(*batch) or 0)
-    count_removed_keys("orphan", deleted)
-    return deleted
-
-
-def _is_older_than(raw_ts: bytes | None, cutoff: datetime) -> bool:
-    """Return whether UTF-8 ISO timestamp `raw_ts` is older than `cutoff`."""
-    if not raw_ts:
-        return False
-    try:
-        dt = datetime.fromisoformat(raw_ts.decode("utf-8", "replace"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=UTC)
-        return dt <= cutoff
-    except ValueError:
-        return False
+    deleted = int(tier.unlink(*batch) or 0) if batch else 0
+    expired = expire_entries(tier.client, repo_ref.key, now, max_changes=max_delete - deleted)
+    count_removed_keys("orphan", deleted + expired.deleted)
+    return deleted + expired.deleted
 
 
 def _repair_devops_ttls(devops_tier: Any) -> int:
@@ -367,6 +341,7 @@ def run_repair(
             tier, repo_ref, max_delete=DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE, now=moment
         )
         _repair_devops_ttls(devops_tier)
+        deleted_orphans += _repair_owner_entries(tier, moment)
 
     write_run_record(tier, repo_ref, task="repair", result="ok", mode=active_mode, now=moment)
     record_task_metrics("repair", "ok", now=moment)
@@ -377,6 +352,19 @@ def run_repair(
         deleted_off_repo=deleted_off,
         deleted_orphans=deleted_orphans,
     )
+
+
+def _repair_owner_entries(tier: Any, now: datetime) -> int:
+    """Write the canary of the owner scope and apply the lifecycle expiry to its entries (#9691).
+    The result counts the entries that were deleted. A restore test reads the canary."""
+    if tier is None:
+        return 0
+    write_canary(tier.client, now)
+    expired = expire_entries(
+        tier.client, OWNER_SCOPE, now, max_changes=DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE
+    )
+    count_removed_keys("orphan", expired.deleted)
+    return expired.deleted
 
 
 def _merge_refs_by_repo_path(refs: Sequence[Mapping[str, Any]]) -> tuple[int, list[str]]:
@@ -395,11 +383,19 @@ def _merge_refs_by_repo_path(refs: Sequence[Mapping[str, Any]]) -> tuple[int, li
 
 
 def _merge_insights_by_jaccard(insights: Sequence[Mapping[str, Any]]) -> tuple[int, list[str]]:
-    """Merge insight entries whose member sets share Jaccard similarity >= 0.5."""
-    groups: list[set[int]] = []
+    """Report the entries whose link sets share Jaccard similarity >= 0.5 with an earlier group.
+
+    Only an active entry that is not a decision joins a group: a retired, stale or superseded
+    entry has ended, and no brain run merges a decision entry (#9691). The function reads the
+    validity fields and writes nothing. The curator proposes the merge, and the writer function
+    applies it.
+    """
+    groups: list[set[str]] = []
     merged_ids: list[str] = []
     for entry in insights:
-        members = {int(m) for m in entry.get("members", ())}
+        if entry.get("kind") == "decision" or entry.get("state", "active") != "active":
+            continue
+        members = {str(link) for link in entry.get("links", ())}
         matched = False
         for existing in groups:
             union = existing | members

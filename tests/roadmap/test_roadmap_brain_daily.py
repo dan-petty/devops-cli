@@ -397,8 +397,11 @@ def test_consolidate_rules_bounds_judge_and_no_due_marks() -> None:
         {"key": "r2", "repo": REPO, "path": "src/a.py"},
     ]
     insights = [
-        {"key": "i1", "members": [1, 2, 3]},
-        {"key": "i2", "members": [2, 3, 4]},  # intersection={2,3} union={1,2,3,4} -> 0.5
+        {"key": "i1", "links": ["gh:a#1", "gh:a#2", "gh:a#3"]},
+        {"key": "i2", "links": ["gh:a#2", "gh:a#3", "gh:a#4"]},  # 2 of 4 in common -> 0.5
+        # A decision entry and a retired entry join no group, whatever their links (#9691).
+        {"key": "d1", "kind": "decision", "links": ["gh:a#1", "gh:a#2", "gh:a#3"]},
+        {"key": "r1", "state": "retired", "links": ["gh:a#1", "gh:a#2", "gh:a#3"]},
     ]
 
     store = InMemoryRoadmapStore()
@@ -522,8 +525,12 @@ def test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics(
     assert BRAIN_KEYS_REMOVED_TOTAL.name in emitted or True
 
 
-def test_repair_declined_retention_and_audit_helpers() -> None:
-    """Repair prunes expired declined entries and resets healed links."""
+def test_repair_retires_and_deletes_entries_by_their_validity_fields_and_writes_the_canary() -> (
+    None
+):
+    """Repair retires an entry that was stale for 61 days, deletes an entry that was retired for 31
+    days, writes the canary of the owner scope, and resets healed links. A stale decision entry,
+    an entry stale for 59 days and a record of a newer schema stay (#9691)."""
     import signal
 
     from devops_cli.roadmap import brain_audit, brain_upkeep
@@ -533,19 +540,20 @@ def test_repair_declined_retention_and_audit_helpers() -> None:
     fake = FakeValkey(server=server)
     tier = ValkeyCacheTier(valkey_client_on(server))
 
-    old_ts = (NOW - timedelta(days=45)).isoformat()
-    fresh_ts = (NOW - timedelta(days=5)).isoformat()
-    expired_prop = REPO_REF.valkey_key("brain-proposal", "p-old")
-    fresh_prop = REPO_REF.valkey_key("brain-proposal", "p-fresh")
-    expired_insight = REPO_REF.valkey_key("brain-insight", "i-old")
-    bad_ts_prop = REPO_REF.valkey_key("brain-proposal", "p-bad-ts")
-    naive_old_ts = (NOW - timedelta(days=45)).replace(tzinfo=None).isoformat()
-    naive_prop = REPO_REF.valkey_key("brain-proposal", "p-naive")
-    fake.hset(expired_prop, mapping={"state": "declined", "updated_at": old_ts})
-    fake.hset(fresh_prop, mapping={"state": "declined", "updated_at": fresh_ts})
-    fake.hset(bad_ts_prop, mapping={"state": "declined", "updated_at": "not-an-iso"})
-    fake.hset(naive_prop, mapping={"state": "declined", "updated_at": naive_old_ts})
-    fake.hset(expired_insight, mapping={"status": "superseded", "updated_at": old_ts})
+    entries = REPO_REF.valkey_key("brain-entries")
+    day = timedelta(days=1)
+
+    def seed(name: str, **fields: Any) -> None:
+        record = {"schema": 1, "kind": "insight", "state": "active", **fields}
+        fake.hset(entries, name, json.dumps(record))
+
+    seed("stale61", state="stale", invalid_at=(NOW - 61 * day).isoformat())
+    seed("stale59", state="stale", invalid_at=(NOW - 59 * day).isoformat())
+    seed("retired31", state="retired", updated_at=(NOW - 31 * day).isoformat())
+    seed("decision", kind="decision", state="stale", invalid_at=(NOW - 90 * day).isoformat())
+    seed("newer", schema=2, state="stale", invalid_at=(NOW - 90 * day).isoformat())
+    orphan = REPO_REF.valkey_key("brain-orphan", "o1")
+    fake.hset(orphan, mapping={"state": "x"})
 
     ref_key = REPO_REF.valkey_key("brain-ref", reference_key_id("https://example.com/healed"))
     fake.hset(
@@ -561,11 +569,18 @@ def test_repair_declined_retention_and_audit_helpers() -> None:
         link_status_fn=lambda _u: 200,
         now=NOW,
     )
-    assert res.deleted_orphans == 3
-    assert not fake.exists(expired_prop)
-    assert not fake.exists(naive_prop)
-    assert fake.exists(fresh_prop)
-    assert not fake.exists(expired_insight)
+    held = {name.decode(): json.loads(raw) for name, raw in fake.hgetall(entries).items()}
+    assert res.deleted_orphans == 2
+    assert not fake.exists(orphan)
+    assert "retired31" not in held
+    assert held["stale61"]["state"] == "retired"
+    assert {name: held[name]["state"] for name in ("stale59", "decision", "newer")} == {
+        "stale59": "stale",
+        "decision": "stale",
+        "newer": "stale",
+    }
+    canary = json.loads(fake.hget("roadmap:v1:brain-entries", "_canary") or "{}")
+    assert canary["schema"] == 1
     assert fake.hget(ref_key, "not_found_runs") == b"0"
 
     with brain_audit.StopMonitor() as mon:
@@ -707,6 +722,7 @@ def test_a_consolidate_run_starts_one_last_success_series(otlp: FakeCollector) -
 def test_dead_brain_paths_removed_no_undurable_no_signals_no_xadd_no_tracker(
     otlp: FakeCollector,
     roadmap_state_valkey: FakeValkey,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """#9689: no tracker marker/predicate, no undurable gauge, no signals task, and zero `XADD` writes."""
     import inspect
@@ -750,19 +766,10 @@ def test_dead_brain_paths_removed_no_undurable_no_signals_no_xadd_no_tracker(
     brain_audit.prime_brain_task_series(REPO, "daily", now=NOW)
     assert otlp.points("devops_cli_brain_undurable_entries") == []
 
-    transactions: list[list[tuple[Any, ...]]] = []
-
-    class _RecordingTier(ValkeyCacheTier):
-        def watch_and_write(self, key: str, field: str, decide: Any) -> bool | None:
-            def _wrapped(held: bytes | None) -> list[tuple[Any, ...]]:
-                cmds: list[tuple[Any, ...]] = list(decide(held))
-                transactions.append(cmds)
-                return cmds
-
-            return super().watch_and_write(key, field, _wrapped)
+    blocks: list[list[list[str]]] = []
 
     server = FakeServer()
-    tier = _RecordingTier(valkey_client_on(server))
+    tier = ValkeyCacheTier(valkey_client_on(server, transactions=blocks))
     repair_res = brain_upkeep.run_repair(REPO, mode="on", tier=tier, now=NOW)
     assert not hasattr(repair_res, "tracker_created")
     assert not hasattr(repair_res, "undurable_entries")
@@ -799,16 +806,29 @@ def test_dead_brain_paths_removed_no_undurable_no_signals_no_xadd_no_tracker(
     )
     index.write(entry, Related(tool_items=(1,), reference_items={REF_URL: (1,)}, near=()))
 
-    proposal = brain_proposals.BrainProposal(
-        id="0123456789abcdef",
-        scope=REPO,
-        author="agent",
-        created_at=NOW,
-        title="Insight",
-        body="Body text",
-        sources=("https://github.com/Acme/Widgets/issues/1",),
-    )
-    brain_proposals._decide(tier, REPO_REF, proposal, NOW)
+    from devops_cli.roadmap import brain_store
+    from devops_cli.valkey.cache import install_roadmap_state_tier
 
-    xadd_cmds = [cmd for tx in transactions for cmd in tx if cmd and str(cmd[0]).upper() == "XADD"]
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([REPO]))
+    install_roadmap_state_tier(tier)
+    try:
+        brain_store.propose(
+            brain_store.WORKSTATION_CALLER,
+            brain_store.ProposalRequest(
+                op="add",
+                kind="insight",
+                scope=REPO,
+                title="Insight",
+                body="Body text",
+                origin_key="note-1",
+                sources=("gh:Acme/Widgets#1",),
+            ),
+            now=NOW,
+        )
+        brain_proposals.accept_proposals(REPO_REF.key, NOW)
+    finally:
+        install_roadmap_state_tier(None)
+
+    xadd_cmds = [cmd for block in blocks for cmd in block if cmd and cmd[0].upper() == "XADD"]
+    assert blocks
     assert xadd_cmds == []

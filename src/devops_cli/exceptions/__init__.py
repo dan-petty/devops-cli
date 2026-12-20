@@ -64,6 +64,7 @@ from devops_cli.exceptions.k8s import (
     LokiRouteNotConfiguredError,
 )
 from devops_cli.exceptions.roadmap import (
+    BrainStoreError,
     RoadmapAlternativesError,
     RoadmapClaimError,
     RoadmapImplementError,
@@ -172,6 +173,7 @@ __all__ = [
     "ArgoError",
     "ArgoResourceNotFoundError",
     "ArgoWorkflowTimeoutError",
+    "BrainStoreError",
     "BranchAlreadyExistsError",
     "ChaosExecutionError",
     "ClientLifecycleError",

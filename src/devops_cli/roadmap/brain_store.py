@@ -1,0 +1,1099 @@
+"""The durable entries of the project brain in `valkey-roadmap`: the one proposal function and the
+one writer function (#9691, ADR 0072 items 1 to 3 and 5).
+
+| Key | Holds | Lifetime |
+| :--- | :--- | :--- |
+| `roadmap:v1:brain-entries[:<owner>/<name>]` | durable entries, one field for each entry id | no TTL |
+| `roadmap:v1:brain-pending-ws\\|curator[:<scope>]`, `brain-pending-job:<scope>` | pending proposals | field TTL |
+| `roadmap:v1:brain-deny[:<scope>]` | denies: identifier to reason and rev | by reason |
+| `roadmap:v1:brain-rev` | one revision counter for each scope | none |
+| `roadmap:v1:brain-limits:ws\\|job:*` | the windows of the rate caps | window |
+
+The owner scope has no `<owner>/<name>` suffix (ADR 0022). `<scope>` is `owner` in a record.
+
+**`propose`** is the one door of a proposal. It runs, in this order: caller, schema, rights of the
+origin class, the privacy gate of #9687, deny, dedupe, caps, fill guard, version guard, write and
+one ids-only log line. A refusal names its rule and never the value. A write that the store does
+not take raises `BrainStoreError`.
+
+**`write_entries`** is the one writer of an entry. The accept step of `brain_proposals` is its
+only caller. For each proposal it watches the entries hashes and the pending hash, sets the entry
+field with no TTL, keeps each field of the old record that it does not name, deletes the pending
+field and, when the scope changed, the field in the old hash, in one `MULTI`. After the batch of a
+scope it adds 1 to the counter of the scope in `brain-rev`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+import unicodedata
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from typing import Any, Final
+from urllib.parse import urljoin, urlsplit
+
+from limits import RateLimitItemPerDay
+from limits.storage import RedisStorage
+from limits.strategies import MovingWindowRateLimiter
+
+from devops_cli.config.settings import RoadmapBrainConfig, load_settings
+from devops_cli.exceptions.roadmap import BrainStoreError
+from devops_cli.exceptions.valkey import ValkeyError
+from devops_cli.github.repo_ref import RepoRef, service_key
+from devops_cli.http.egress import EgressLevel
+from devops_cli.http.entry import http_client
+from devops_cli.roadmap.brain_gate import GateOrigin, gate_text
+from devops_cli.valkey.cache import roadmap_state_tier
+from devops_cli.valkey.client import ValkeyClient
+
+logger = logging.getLogger("devops_cli.roadmap.brain")
+
+SCHEMA: Final[int] = 1
+OWNER_SCOPE: Final[str] = "owner"
+WORKSTATION_CLIENT: Final[str] = "ws-1"
+
+KINDS: Final[tuple[str, ...]] = ("insight", "lesson", "decision", "reference", "environment")
+CONTENT_OPS: Final[frozenset[str]] = frozenset({"add", "update"})
+# A curator op that changes the lifecycle of an entry. It never touches a decision entry.
+DECISION_PROTECTED_OPS: Final[frozenset[str]] = frozenset({"retire", "supersede", "merge"})
+_WORKSTATION_OPS: Final = frozenset({"add", "update", "tombstone", "stale", "wrong", "confirm"})
+_JOB_OPS: Final = frozenset({"add", "wrong"})
+_CURATOR_OPS: Final = frozenset(
+    {"add", "update", "retire", "supersede", "merge", "publish", "approve", "confirm", "restore"}
+)
+_JOB_KINDS: Final = frozenset({"insight", "lesson"})
+_TOPIC_RE: Final = re.compile(r"(?:check|test|tool|path|items):\S[^\n]*")
+_LINK_KINDS: Final = ("gh:", "adr:", "path:", "url:")
+_DAY: Final[int] = 86_400
+_PENDING_TTL: Final = {
+    GateOrigin.WORKSTATION: 45 * _DAY,
+    GateOrigin.CURATOR: 45 * _DAY,
+    GateOrigin.JOB: 7 * _DAY,
+}
+_DENY_TTL: Final = {"tombstone": 30 * _DAY, "capacity": 90 * _DAY}
+_DENY_REASONS: Final = frozenset({"wrong", "purged", "tombstone", "capacity"})
+_STATE_NAMES: Final = {"active": "accepted"}
+_MAX_VARIANTS: Final[int] = 3
+_MAX_TITLE: Final[int] = 200
+_MAX_LINKS: Final[int] = 20
+_FILL_LIMIT: Final[float] = 0.70
+_MIN_MAJOR: Final[int] = 9
+_WRITE_TRIES: Final[int] = 3
+_SCAN_COUNT: Final[int] = 500
+_STALE_DAYS: Final[int] = 60
+_RETIRED_DAYS: Final[int] = 30
+_LINK_HOPS: Final[int] = 3
+_REDIRECTS: Final = frozenset({301, 302, 303, 307, 308})
+_MARKS: Final = ("injection", "action", "security")
+
+
+@dataclass(frozen=True)
+class Caller:
+    """Who calls `propose`. The library sets the origin class and the client from it, never from
+    the request: the brain server is `workstation` with the client of its token, `publish` is
+    `job` with the engine, a run of the brain is `curator`. A job names the repository and the
+    run uid of its run."""
+
+    origin: GateOrigin
+    client: str
+    scope: str = ""
+    run: str = ""
+    harness: str = ""
+    session: str = ""
+
+
+WORKSTATION_CALLER: Final = Caller(GateOrigin.WORKSTATION, WORKSTATION_CLIENT, harness="devops-cli")
+CURATOR_CALLER: Final = Caller(GateOrigin.CURATOR, "curator")
+
+
+@dataclass(frozen=True)
+class ProposalRequest:
+    """One proposal that a caller sends. `identifier` names the entry of an op on an entry that
+    exists (`update`, `tombstone`, the feedback ops and each curator op but `add`). `origin_key`
+    gives the identifier of a new workstation note, and `topic` the one of a job topic."""
+
+    op: str
+    kind: str
+    scope: str
+    title: str = ""
+    body: str = ""
+    identifier: str = ""
+    origin_key: str = ""
+    topic: str = ""
+    sources: tuple[str, ...] = ()
+    schema: int = SCHEMA
+
+    def value(self) -> dict[str, Any]:
+        """The request as the JSON of a command holds it."""
+        return {
+            "op": self.op,
+            "kind": self.kind,
+            "scope": self.scope,
+            "title": self.title,
+            "body": self.body,
+            "identifier": self.identifier,
+            "sources": list(self.sources),
+        }
+
+
+@dataclass(frozen=True)
+class ProposeResult:
+    """What `propose` gave. `status` is `pending` (written), `known` (the store holds the rev, in
+    `state`), `refused` (with `rule`), `refused_cap` (with the cap in `rule`) or `store full`."""
+
+    status: str
+    id: str = ""
+    state: str = ""
+    rule: str = ""
+    scope: str = ""
+
+    @property
+    def ok(self) -> bool:
+        """Whether the proposal is held, new or known."""
+        return self.status in ("pending", "known")
+
+    @property
+    def answer(self) -> str:
+        """The answer as one word: `pending`, `known:<state>`, or the refusal with its rule."""
+        if self.status == "known":
+            return f"known:{self.state}"
+        if self.ok:
+            return self.status
+        return f"{self.status}:{self.rule}" if self.rule else self.status
+
+    def value(self) -> dict[str, Any]:
+        """The result as the JSON of a command holds it."""
+        return {
+            "status": self.status,
+            "answer": self.answer,
+            "id": self.id,
+            "state": self.state,
+            "rule": self.rule,
+            "scope": self.scope,
+        }
+
+
+@dataclass(frozen=True)
+class WriteOutcome:
+    """What `write_entries` did with one proposal: `written`, `skipped` (the pending field was
+    gone, so another writer took it), `missing` (an `update` of an entry that the store does not
+    hold) or `refused_cap` (the entry does not fit its hash)."""
+
+    id: str
+    status: str
+
+
+@dataclass(frozen=True)
+class _Right:
+    kinds: frozenset[str]
+    ops: frozenset[str]
+    limits: str
+
+
+_RIGHTS: Final[Mapping[GateOrigin, _Right]] = {
+    GateOrigin.WORKSTATION: _Right(frozenset(KINDS), _WORKSTATION_OPS, "ws"),
+    GateOrigin.JOB: _Right(_JOB_KINDS, _JOB_OPS, "job"),
+    GateOrigin.CURATOR: _Right(frozenset(KINDS), _CURATOR_OPS, ""),
+}
+
+
+def h16(*parts: str) -> str:
+    """16 hex characters of the hash of `parts`."""
+    return hashlib.sha256("\x00".join(parts).encode("utf-8")).hexdigest()[:16]
+
+
+def rev_of(body: str, op: str = "add") -> str:
+    """The rev of a body: the sha256 of its normalized text. An op that carries no body takes the
+    op in the hash, so its rev never equals the rev of an entry."""
+    text = unicodedata.normalize("NFC", body).replace("\r\n", "\n").replace("\r", "\n")
+    text = "\n".join(line.rstrip() for line in text.strip().split("\n"))
+    return hashlib.sha256((text if op in CONTENT_OPS else f"{op}\x00{text}").encode()).hexdigest()
+
+
+def scope_key(kind: str, scope: str) -> str:
+    """The key of `kind` for `scope`: the owner scope has the installation form."""
+    return service_key(kind) if scope == OWNER_SCOPE else RepoRef(scope).valkey_key(kind)
+
+
+def entries_key(scope: str) -> str:
+    """The key of the hash of the durable entries of `scope`."""
+    return scope_key("brain-entries", scope)
+
+
+def pending_key(origin: GateOrigin, scope: str) -> str:
+    """The key of the pending hash of an origin class in `scope`."""
+    return scope_key(f"brain-pending-{_pending_kind(origin)}", scope)
+
+
+def deny_key(scope: str) -> str:
+    """The key of the deny hash of `scope`."""
+    return scope_key("brain-deny", scope)
+
+
+def rev_key() -> str:
+    """The key of the hash of the revision counters, one field for each scope."""
+    return service_key("brain-rev")
+
+
+def _pending_kind(origin: GateOrigin) -> str:
+    return {GateOrigin.WORKSTATION: "ws", GateOrigin.JOB: "job", GateOrigin.CURATOR: "curator"}[
+        origin
+    ]
+
+
+def known_scopes() -> tuple[str, ...]:
+    """The owner scope and each repository of `service.repos`: the scopes that the caps measure."""
+    repos = dict.fromkeys(repo.casefold() for repo in load_settings().service.repos)
+    return (OWNER_SCOPE, *repos)
+
+
+def store_client() -> ValkeyClient:
+    """The client of `valkey-roadmap`, or `BrainStoreError` when no store is configured."""
+    tier = roadmap_state_tier()
+    if tier is None:
+        raise BrainStoreError(
+            "The brain store is not configured: roadmap.state.url names no Valkey"
+        )
+    return tier.client
+
+
+def _send(client: ValkeyClient, *words: Any) -> Any:
+    """Send one command. A failure raises `BrainStoreError` with the command name."""
+    try:
+        return client.execute(*words)
+    except ValkeyError as exc:
+        raise BrainStoreError(f"The brain store failed {words[0]}: {type(exc).__name__}") from exc
+
+
+def _batch(client: ValkeyClient, commands: Sequence[Sequence[Any]]) -> list[Any]:
+    """Send commands in one round trip. A failure raises `BrainStoreError` with the first command."""
+    try:
+        return client.pipeline(commands)
+    except ValkeyError as exc:
+        raise BrainStoreError(
+            f"The brain store failed {commands[0][0]}: {type(exc).__name__}"
+        ) from exc
+
+
+def _json(raw: bytes | str | None) -> dict[str, Any] | None:
+    """The record that `raw` holds, or None for a missing or foreign field."""
+    if raw is None:
+        return None
+    try:
+        record = json.loads(raw)
+    except ValueError:
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def _now_text(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat(timespec="seconds")
+
+
+# ── propose ───────────────────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class _Draft:
+    """What the checks of `propose` share: the request, the ids that it gives, and the gate marks."""
+
+    caller: Caller
+    request: ProposalRequest
+    config: RoadmapBrainConfig
+    moment: datetime
+    identifier: str = ""
+    rev: str = ""
+    pid: str = ""
+    marks: list[str] = field(default_factory=list)
+    gate_private: bool = False
+    variants: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def scope(self) -> str:
+        return self.request.scope
+
+    @property
+    def origin(self) -> GateOrigin:
+        return self.caller.origin
+
+
+def _refuse(rule: str, draft: _Draft | None = None) -> ProposeResult:
+    return ProposeResult(
+        "refused", id=draft.pid if draft else "", rule=rule, scope=draft.scope if draft else ""
+    )
+
+
+def _check_caller(caller: Caller) -> ProposeResult | None:
+    """The origin class and the client come from the caller; a job also names its repository and
+    its run."""
+    if not caller.client:
+        return _refuse("caller")
+    if caller.origin is GateOrigin.JOB and not (caller.scope and caller.run):
+        return _refuse("caller")
+    return None
+
+
+def _check_schema(draft: _Draft) -> ProposeResult | None:
+    """One record a call: a known op and kind, a title and a body in the limits, a schema that
+    this release reads, and sources of a known form."""
+    request, config = draft.request, draft.config
+    limit = config.variant_max_bytes if draft.origin is GateOrigin.JOB else config.entry_max_bytes
+    if request.schema > SCHEMA:
+        return _refuse("schema", draft)
+    if len(request.title) > _MAX_TITLE or request.kind not in (
+        *KINDS,
+        *(("",) if request.op != "add" else ()),
+    ):
+        return _refuse("schema", draft)
+    if request.op in CONTENT_OPS and not (request.title.strip() and request.body.strip()):
+        return _refuse("schema", draft)
+    if len(request.body.encode("utf-8")) > limit or len(request.sources) > _MAX_LINKS:
+        return _refuse("schema", draft)
+    if draft.origin is GateOrigin.JOB and not _TOPIC_RE.fullmatch(request.topic):
+        return _refuse("schema", draft)
+    if request.op not in CONTENT_OPS and not request.identifier:
+        return _refuse("schema", draft)
+    return None
+
+
+def _check_rights(draft: _Draft) -> ProposeResult | None:
+    """The rights table: each origin class writes only its kinds, scopes and ops."""
+    right, request, caller = _RIGHTS[draft.origin], draft.request, draft.caller
+    if (request.kind and request.kind not in right.kinds) or request.op not in right.ops:
+        return _refuse("rights", draft)
+    allowed = (caller.scope.casefold(),) if draft.origin is GateOrigin.JOB else known_scopes()
+    if request.scope.casefold() not in allowed:
+        return _refuse("rights", draft)
+    return None
+
+
+def _identify(draft: _Draft) -> None:
+    """The identifier, the rev and the proposal id of the request."""
+    request, caller = draft.request, draft.caller
+    scope = request.scope.casefold()
+    if request.identifier:
+        draft.identifier = request.identifier
+    elif draft.origin is GateOrigin.JOB:
+        draft.identifier = h16("jobs", scope, request.kind, request.topic)
+    elif draft.origin is GateOrigin.CURATOR:
+        draft.identifier = h16("curator", scope, request.origin_key or request.title)
+    else:
+        draft.identifier = h16(caller.client, caller.harness, request.origin_key or request.title)
+    draft.rev = rev_of(request.body, request.op)
+    draft.pid = h16(scope, draft.identifier, draft.rev)
+
+
+def _check_gate(draft: _Draft) -> ProposeResult | None:
+    """The gate of #9687 over each text of the request. A refusal gives its rule; a mark goes to
+    the record, and a private finding makes the entry private."""
+    request = draft.request
+    text = "\n".join([request.title, request.body, request.topic, *request.sources])
+    result = gate_text(text, origin=draft.origin)
+    if result.refused is not None:
+        return _refuse(result.refused, draft)
+    draft.marks = [mark for mark in _MARKS if getattr(result, mark)]
+    draft.gate_private = bool(result.private_rules)
+    return None
+
+
+def _check_deny(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
+    """A deny of `wrong` or `purged` refuses each rev; `capacity` refuses its rev; `tombstone`
+    refuses nothing. Only the curator op `restore` passes a deny."""
+    if draft.request.op == "restore":
+        return None
+    denied = _json(_send(client, "HGET", deny_key(draft.scope.casefold()), draft.identifier))
+    if denied is None:
+        return None
+    reason = str(denied.get("reason", ""))
+    if reason in ("wrong", "purged") or (reason == "capacity" and denied.get("rev") == draft.rev):
+        return _refuse(f"deny:{reason}", draft)
+    return None
+
+
+def _known(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
+    """The rev in a state that the store holds: pending in any pending hash, or the rev of an entry
+    of the scope. It answers `known:<state>` and charges no cap."""
+    scope = draft.scope.casefold()
+    keys = [pending_key(origin, scope) for origin in GateOrigin]
+    replies = _batch(
+        client,
+        [
+            *(("HEXISTS", key, draft.pid) for key in keys),
+            ("HGET", entries_key(scope), draft.identifier),
+        ],
+    )
+    if any(replies[: len(keys)]):
+        return ProposeResult("known", id=draft.pid, state="pending", scope=scope)
+    entry = _json(replies[-1])
+    if draft.request.op in CONTENT_OPS and entry is not None and entry.get("rev") == draft.rev:
+        state = str(entry.get("state", "active"))
+        return ProposeResult(
+            "known", id=draft.pid, state=_STATE_NAMES.get(state, state), scope=scope
+        )
+    return None
+
+
+def _check_decision_ops(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
+    """A curator op that retires, supersedes or merges a decision entry is refused."""
+    if draft.request.op not in DECISION_PROTECTED_OPS:
+        return None
+    entry = _json(_send(client, "HGET", entries_key(draft.scope.casefold()), draft.identifier))
+    if entry is not None and entry.get("kind") == "decision":
+        return _refuse("decision", draft)
+    return None
+
+
+def _check_confirm(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
+    """A workstation client confirms only its own entries."""
+    if draft.origin is not GateOrigin.WORKSTATION or draft.request.op != "confirm":
+        return None
+    entry = _json(_send(client, "HGET", entries_key(draft.scope.casefold()), draft.identifier))
+    provenance = (entry or {}).get("provenance")
+    if not isinstance(provenance, dict) or provenance.get("client") != draft.caller.client:
+        return _refuse("rights", draft)
+    return None
+
+
+def _job_topic(client: ValkeyClient, draft: _Draft) -> ProposeResult | None:
+    """A job record with a known topic adds its run to the variant of the same rev, or adds a
+    variant (at most 3 for each topic); it makes no new proposal. A fourth body joins the variant
+    with the most runs."""
+    key = pending_key(GateOrigin.JOB, draft.scope.casefold())
+    found: tuple[str, dict[str, Any]] | None = None
+    cursor = 0
+    while found is None:
+        cursor, fields = client.hscan(key, cursor, _SCAN_COUNT)
+        for name, raw in fields.items():
+            record = _json(raw)
+            if record is not None and record.get("identifier") == draft.identifier:
+                found = (name, record)
+                break
+        if cursor == 0:
+            break
+    if found is None:
+        return None
+    name, record = found
+    run = draft.caller.run
+    variants: list[dict[str, Any]] = list(record.get("variants", []))
+    match = next((v for v in variants if v.get("rev") == draft.rev), None)
+    if match is None and len(variants) < _MAX_VARIANTS:
+        variants.append({"rev": draft.rev, "body": draft.request.body, "runs": [run]})
+    else:
+        match = match or max(variants, key=lambda v: len(v.get("runs", [])))
+        if run not in match["runs"]:
+            match["runs"] = [*match["runs"], run]
+    record["variants"] = variants
+    payload = json.dumps(record, sort_keys=True)
+    try:
+        client.watch_and_run(
+            (key,),
+            lambda read: (
+                [("HSETEX", key, "KEEPTTL", "FIELDS", 1, name, payload)]
+                if read("HEXISTS", key, name)
+                else []
+            ),
+        )
+    except ValkeyError as exc:
+        raise BrainStoreError(f"The brain store failed HSETEX: {type(exc).__name__}") from exc
+    return ProposeResult("known", id=name, state="pending", scope=draft.scope.casefold())
+
+
+def _measure(client: ValkeyClient, scopes: Sequence[str]) -> dict[str, int]:
+    """The bytes of each brain hash of the scopes, in one pipeline of `MEMORY USAGE <key> SAMPLES 0`
+    (a missing key gives 0)."""
+    keys: list[str] = []
+    for scope in scopes:
+        keys.append(entries_key(scope))
+        keys.extend(pending_key(origin, scope) for origin in GateOrigin)
+        keys.append(deny_key(scope))
+        if scope != OWNER_SCOPE:
+            keys.append(RepoRef(scope).valkey_key("brain-jobdigest"))
+    replies = _batch(client, [("MEMORY", "USAGE", key, "SAMPLES", 0) for key in keys])
+    return {key: int(reply or 0) for key, reply in zip(keys, replies, strict=True)}
+
+
+type _Window = tuple[RateLimitItemPerDay, tuple[str, ...]]
+
+
+def _windows(client: ValkeyClient, draft: _Draft) -> tuple[MovingWindowRateLimiter, list[_Window]]:
+    """The moving windows of the caller (`limits` over the pool of the client): a workstation
+    client has one window a day, and a job has one for its repository and one for its run."""
+    config, caller = draft.config, draft.caller
+    storage = RedisStorage(
+        "valkey://",
+        connection_pool=client.connection_pool,  # type: ignore[arg-type]
+        key_prefix=service_key(f"brain-limits:{_RIGHTS[draft.origin].limits}"),
+    )
+    windows: list[_Window]
+    if draft.origin is GateOrigin.WORKSTATION:
+        windows = [(RateLimitItemPerDay(config.ws_per_day), (caller.client,))]
+    else:
+        windows = [
+            (RateLimitItemPerDay(config.job_per_day), (caller.scope.casefold(),)),
+            (RateLimitItemPerDay(config.job_per_run), ("run", caller.run)),
+        ]
+    return MovingWindowRateLimiter(storage), windows
+
+
+def _rate_full(client: ValkeyClient, draft: _Draft) -> bool:
+    """Whether a window of the caller is full. It takes nothing from a window. A curator has no
+    rate cap."""
+    if draft.origin is GateOrigin.CURATOR:
+        return False
+    limiter, windows = _windows(client, draft)
+    try:
+        return not all(client.call(limiter.test, item, *names) for item, names in windows)
+    except ValkeyError as exc:
+        raise BrainStoreError(
+            f"The brain store failed the rate caps: {type(exc).__name__}"
+        ) from exc
+
+
+def _rate_charge(client: ValkeyClient, draft: _Draft) -> None:
+    """Take a place in each window of the caller, as the write of a new proposal does."""
+    if draft.origin is GateOrigin.CURATOR:
+        return
+    limiter, windows = _windows(client, draft)
+    try:
+        for item, names in windows:
+            client.call(limiter.hit, item, *names)
+    except ValkeyError as exc:
+        raise BrainStoreError(
+            f"The brain store failed the rate caps: {type(exc).__name__}"
+        ) from exc
+
+
+def _caps(draft: _Draft) -> tuple[str, str, str, str]:
+    """The names of the count cap, the scope byte cap, the kind byte cap and the total cap of the
+    pending hash of the origin class (an empty name for a cap that the class has none of)."""
+    return {
+        GateOrigin.WORKSTATION: (
+            "pending_ws_max",
+            "pending_ws_scope_bytes_max",
+            "pending_ws_bytes_max",
+            "total_bytes_max",
+        ),
+        GateOrigin.JOB: (
+            "pending_job_max",
+            "pending_job_scope_bytes_max",
+            "pending_job_bytes_max",
+            "total_bytes_max",
+        ),
+        GateOrigin.CURATOR: (
+            "pending_curator_max",
+            "",
+            "pending_curator_bytes_max",
+            "total_bytes_max",
+        ),
+    }[draft.origin]
+
+
+def _check_caps(client: ValkeyClient, draft: _Draft, size: int) -> ProposeResult | None:
+    """The rate caps, the count of the pending hash and the byte caps, with the total of all brain
+    hashes. A proposal that does not fit gives `refused_cap` and the reason."""
+    config = draft.config
+    scope = draft.scope.casefold()
+    count_cap, scope_cap, kind_cap, total_cap = _caps(draft)
+    if _rate_full(client, draft):
+        return ProposeResult("refused_cap", id=draft.pid, rule="rate", scope=scope)
+    key = pending_key(draft.origin, scope)
+    if int(_send(client, "HLEN", key) or 0) >= getattr(config, count_cap):
+        return ProposeResult("refused_cap", id=draft.pid, rule="pending_count", scope=scope)
+    usage = _measure(client, known_scopes())
+    kind_keys = [pending_key(draft.origin, s) for s in known_scopes()]
+    if scope_cap and usage.get(key, 0) + size > getattr(config, scope_cap):
+        return ProposeResult("refused_cap", id=draft.pid, rule="pending_scope_bytes", scope=scope)
+    if sum(usage.get(k, 0) for k in kind_keys) + size > getattr(config, kind_cap):
+        return ProposeResult("refused_cap", id=draft.pid, rule="pending_bytes", scope=scope)
+    if sum(usage.values()) + size > getattr(config, total_cap):
+        return ProposeResult("refused_cap", id=draft.pid, rule="total", scope=scope)
+    return None
+
+
+def check_store(client: ValkeyClient) -> ProposeResult | None:
+    """The guards of the store, read from one `INFO` call: `store full` when `used_memory` is 0.70
+    of `maxmemory` or more, and the rule `version` when the server is older than Valkey 9.0.
+
+    Hash field expiry needs Valkey 9.0. The version comes from `valkey_version`, because Valkey
+    answers `redis_version:7.2.4` for compatibility, and from `redis_version` only for a server
+    that gives no `valkey_version`.
+    """
+    try:
+        info = client.info()
+    except ValkeyError as exc:
+        raise BrainStoreError(f"The brain store failed INFO: {type(exc).__name__}") from exc
+    used, limit = int(info.get("used_memory", 0)), int(info.get("maxmemory", 0))
+    if limit > 0 and used / limit >= _FILL_LIMIT:
+        return ProposeResult("store full", rule="store_full")
+    version = str(info.get("valkey_version") or info.get("redis_version") or "0")
+    major = version.partition(".")[0]
+    if not major.isdigit() or int(major) < _MIN_MAJOR:
+        return ProposeResult("refused", rule="version")
+    return None
+
+
+def _record(draft: _Draft) -> dict[str, Any]:
+    """The pending record of the request."""
+    request, caller = draft.request, draft.caller
+    record: dict[str, Any] = {
+        "schema": SCHEMA,
+        "id": draft.pid,
+        "identifier": draft.identifier,
+        "rev": draft.rev,
+        "op": request.op,
+        "kind": request.kind,
+        "title": request.title,
+        "body": request.body,
+        "scope": request.scope.casefold(),
+        "author": caller.client,
+        "created_at": _now_text(draft.moment),
+        "sources": list(request.sources),
+        "origin_class": draft.origin.value,
+        "provenance": {
+            "client": caller.client,
+            "harness": caller.harness,
+            "session": h16(caller.session) if caller.session else "",
+            "adapter": "devops-cli",
+        },
+        "gate_private": draft.gate_private,
+        "marks": draft.marks,
+    }
+    if draft.origin is GateOrigin.JOB:
+        record["topic"] = request.topic
+        record["variants"] = [{"rev": draft.rev, "body": request.body, "runs": [caller.run]}]
+    return record
+
+
+def _log(draft: _Draft, outcome: str, rule: str = "") -> None:
+    """One log line with ids and rule names only: no title, no body and no link."""
+    logger.info(
+        json.dumps(
+            {
+                "event": "brain_propose",
+                "id": draft.pid,
+                "identifier": draft.identifier,
+                "scope": draft.scope.casefold(),
+                "origin": draft.origin.value,
+                "op": draft.request.op,
+                "outcome": outcome,
+                "rule": rule,
+            }
+        )
+    )
+
+
+def propose(
+    caller: Caller, request: ProposalRequest, *, now: datetime | None = None
+) -> ProposeResult:
+    """Write `request` as a pending proposal, or give the answer of the store or the refusal.
+
+    The checks run in this order: caller, schema, rights of the origin class, gate, deny, dedupe,
+    caps, fill guard, version guard, write. A refusal gives its rule, never the value. A write
+    that the store does not take raises `BrainStoreError`.
+    """
+    draft = _Draft(caller, request, load_settings().roadmap.brain, now or datetime.now(UTC))
+    refusal = _check_caller(caller) or _check_schema(draft) or _check_rights(draft)
+    if refusal is None:
+        _identify(draft)
+        refusal = _check_gate(draft)
+    if refusal is not None:
+        _log(draft, refusal.status, refusal.rule)
+        return refusal
+    client = store_client()
+    for check in (_check_deny, _check_decision_ops, _check_confirm):
+        refusal = check(client, draft)
+        if refusal is not None:
+            _log(draft, refusal.status, refusal.rule)
+            return refusal
+    answer = _job_topic(client, draft) if draft.origin is GateOrigin.JOB else None
+    answer = answer or _known(client, draft)
+    if answer is not None:
+        _log(draft, "known", answer.state)
+        return answer
+    payload = json.dumps(_record(draft), sort_keys=True)
+    size = len(payload.encode("utf-8"))
+    refusal = _check_caps(client, draft, size)
+    if refusal is None and (guard := check_store(client)) is not None:
+        refusal = replace(guard, id=draft.pid, scope=draft.scope.casefold())
+    if refusal is not None:
+        _log(draft, refusal.status, refusal.rule)
+        return refusal
+    scope = draft.scope.casefold()
+    _rate_charge(client, draft)
+    written = _send(
+        client,
+        "HSETEX",
+        pending_key(draft.origin, scope),
+        "FNX",
+        "EX",
+        _PENDING_TTL[draft.origin],
+        "FIELDS",
+        1,
+        draft.pid,
+        payload,
+    )
+    result = (
+        ProposeResult("pending", id=draft.pid, scope=scope)
+        if written
+        else ProposeResult("known", id=draft.pid, state="pending", scope=scope)
+    )
+    _log(draft, result.status)
+    return result
+
+
+# ── deny ──────────────────────────────────────────────────────────────────────────────────
+
+
+def record_deny(scope: str, identifier: str, reason: str, rev: str = "") -> None:
+    """Deny `identifier` in `scope`. `wrong` and `purged` have no TTL and refuse each rev,
+    `capacity` has a field TTL of 90 days and refuses `rev`, `tombstone` has one of 30 days and
+    refuses nothing. Only the accept step calls it."""
+    if reason not in _DENY_REASONS:
+        raise BrainStoreError(f"The brain store knows no deny reason {reason}")
+    client = store_client()
+    key, payload = deny_key(scope.casefold()), json.dumps({"reason": reason, "rev": rev})
+    if reason in _DENY_TTL:
+        _send(client, "HSETEX", key, "EX", _DENY_TTL[reason], "FIELDS", 1, identifier, payload)
+    else:
+        _send(client, "HSET", key, identifier, payload)
+
+
+def lift_deny(scope: str, identifier: str) -> int:
+    """Clear the deny of `identifier` in `scope`, and give the count of fields deleted. Only the
+    accept step calls it, for a curator op `restore`."""
+    return int(_send(store_client(), "HDEL", deny_key(scope.casefold()), identifier) or 0)
+
+
+# ── links ─────────────────────────────────────────────────────────────────────────────────
+
+
+def _link_host(ref: str) -> str:
+    return (urlsplit(ref.removeprefix("url:")).hostname or "").casefold()
+
+
+def check_links(
+    refs: Sequence[str], origin: GateOrigin, hosts: Sequence[str]
+) -> list[dict[str, Any]]:
+    """Each link of an entry with its `checked` flag. A `url:` link of a job entry is not checked
+    and no request goes out. For any other origin, a `url:` link to a host of
+    `roadmap.brain.url_hosts` gets one `HEAD` at the public level, and it follows a redirect to the
+    same host only. A link to another host gets no request. `gh:`, `adr:` and `path:` links stay
+    as they are: their review resolves them."""
+    allowed = {host.casefold() for host in hosts}
+    links: list[dict[str, Any]] = []
+    client = None
+    try:
+        for ref in refs:
+            checked = False
+            if ref.startswith("url:") and origin is not GateOrigin.JOB:
+                if _link_host(ref) in allowed:
+                    client = client or http_client(EgressLevel.PUBLIC)
+                    checked = _head_resolves(client, ref.removeprefix("url:"))
+            links.append({"ref": ref, "checked": checked})
+    finally:
+        if client is not None:
+            client.close()
+    return links
+
+
+def _head_resolves(client: Any, url: str) -> bool:
+    """Whether one `HEAD` of `url` answers with a 2xx status, with at most 3 redirects to its own
+    host."""
+    host = (urlsplit(url).hostname or "").casefold()
+    for _ in range(_LINK_HOPS + 1):
+        response = client.head(url, follow_redirects=False)
+        if response.status_code in _REDIRECTS:
+            url = urljoin(url, response.headers.get("location", ""))
+            if (urlsplit(url).hostname or "").casefold() != host:
+                return False
+            continue
+        return bool(200 <= response.status_code < 300)
+    return False
+
+
+def source_links(sources: Sequence[str]) -> list[str]:
+    """The typed links of the sources of a proposal: a link that starts `gh:`, `adr:`, `path:` or
+    `url:` stays, and an `http` or `https` source becomes a `url:` link."""
+    typed = [s for s in sources if s.startswith(_LINK_KINDS)]
+    typed += [f"url:{s}" for s in sources if urlsplit(s).scheme in {"http", "https"}]
+    return typed
+
+
+# ── the writer ────────────────────────────────────────────────────────────────────────────
+
+
+def _entry(
+    pending: Mapping[str, Any], old: Mapping[str, Any] | None, moment: datetime
+) -> dict[str, Any]:
+    """The record of an entry: the old record, then the fields that this release names. A field
+    that the writer does not name stays, so a newer release keeps its optional fields."""
+    now = _now_text(moment)
+    known = {
+        "schema": SCHEMA,
+        "identifier": pending["identifier"],
+        "rev": pending["rev"],
+        "kind": pending["kind"] or (old or {}).get("kind", ""),
+        "title": pending["title"],
+        "body": pending["body"],
+        "scope": pending["scope"],
+        "visibility": "private",
+        "gate_private": bool(pending.get("gate_private")),
+        "review_state": "pending_review",
+        "links": list(pending.get("links", [])),
+        "origin_class": pending["origin_class"],
+        "provenance": dict(pending.get("provenance", {})),
+        "marks": list(pending.get("marks", [])),
+        "state": "active",
+        "updated_at": now,
+    }
+    if "variants" in pending:
+        known["variants"] = list(pending["variants"])
+        known["topic"] = pending.get("topic", "")
+    entry: dict[str, Any] = dict(old or {})
+    entry.update(known)
+    entry.setdefault("created_at", pending.get("created_at", now))
+    entry.setdefault("valid_from", now)
+    return entry
+
+
+def _entry_caps(config: RoadmapBrainConfig, scope: str) -> tuple[int, int]:
+    """The count cap and the byte cap of the entries hash of `scope`."""
+    if scope == OWNER_SCOPE:
+        return config.entries_owner_max, config.entries_owner_bytes_max
+    return config.entries_repo_max, config.entries_repo_bytes_max
+
+
+def _stored(
+    read: Callable[..., Any], scopes: Sequence[str], identifier: str
+) -> tuple[str | None, dict[str, Any] | None]:
+    """The scope and the record of the entry `identifier`, searched in `scopes` in order, or
+    `(None, None)` when no hash holds it."""
+    for scope in scopes:
+        record = _json(read("HGET", entries_key(scope), identifier))
+        if record is not None:
+            return scope, record
+    return None, None
+
+
+def _over_caps(
+    read: Callable[..., Any], config: RoadmapBrainConfig, scope: str, grown: int
+) -> bool:
+    """Whether one more field of `grown` bytes takes the entries hash of `scope` over its count
+    cap, its byte cap, or the byte cap of all entries."""
+    count_cap, bytes_cap = _entry_caps(config, scope)
+    if int(read("HLEN", entries_key(scope)) or 0) >= count_cap:
+        return True
+    usage = {
+        name: int(read("MEMORY", "USAGE", entries_key(name), "SAMPLES", 0) or 0)
+        for name in dict.fromkeys([scope, *known_scopes()])
+    }
+    return (
+        usage[scope] + grown > bytes_cap or sum(usage.values()) + grown > config.entries_bytes_max
+    )
+
+
+def _write_one(
+    client: ValkeyClient, config: RoadmapBrainConfig, pending: Mapping[str, Any], moment: datetime
+) -> WriteOutcome:
+    """One proposal in one `WATCH`/`MULTI`: the entry field with no TTL, the delete of the pending
+    field and, for a scope change, the delete of the field in the old hash."""
+    scope, identifier, pid, op = (
+        pending["scope"],
+        pending["identifier"],
+        pending["id"],
+        pending["op"],
+    )
+    hash_key = entries_key(scope)
+    wait_key = pending_key(GateOrigin(pending["origin_class"]), scope)
+    scopes = tuple(dict.fromkeys([scope, *known_scopes()]))
+    keys = list(dict.fromkeys([hash_key, wait_key, *(entries_key(name) for name in scopes)]))
+    status = ["skipped"]
+
+    def decide(read: Callable[..., Any]) -> list[tuple[Any, ...]]:
+        status[0] = "skipped"
+        if not read("HEXISTS", wait_key, pid):
+            return []
+        old_scope, old = _stored(read, scopes, identifier)
+        if old is None and op == "update":
+            status[0] = "missing"
+            return []
+        payload = json.dumps(_entry(pending, old, moment), sort_keys=True)
+        if old_scope != scope and _over_caps(read, config, scope, len(payload.encode("utf-8"))):
+            status[0] = "refused_cap"
+            return []
+        commands: list[tuple[Any, ...]] = [("HSET", hash_key, identifier, payload)]
+        if old_scope is not None and old_scope != scope:
+            commands.append(("HDEL", entries_key(old_scope), identifier))
+        commands.append(("HDEL", wait_key, pid))
+        status[0] = "written"
+        return commands
+
+    for _ in range(_WRITE_TRIES):
+        try:
+            written = client.watch_and_run(keys, decide)
+        except ValkeyError as exc:
+            raise BrainStoreError(f"The brain store failed MULTI: {type(exc).__name__}") from exc
+        if written:
+            return WriteOutcome(pid, "written")
+        if status[0] != "written":
+            return WriteOutcome(pid, status[0])
+    raise BrainStoreError("The brain store lost the write to another writer 3 times")
+
+
+def write_entries(
+    proposals: Sequence[Mapping[str, Any]], *, now: datetime | None = None
+) -> tuple[WriteOutcome, ...]:
+    """Write each pending proposal as an entry, and give the outcome of each.
+
+    This is the one writer of durable entries. Only the accept step calls it. A proposal whose
+    pending field is gone is skipped. An op other than `add` and `update` raises, and so does a
+    change of the lifecycle of a decision entry. After the batch of a scope, one `HINCRBY brain-rev
+    <scope> 1` tells the readers that the scope changed.
+    """
+    moment = now or datetime.now(UTC)
+    client, config = store_client(), load_settings().roadmap.brain
+    outcomes: list[WriteOutcome] = []
+    changed: dict[str, None] = {}
+    for pending in proposals:
+        if pending["op"] not in CONTENT_OPS and pending["op"] not in DECISION_PROTECTED_OPS:
+            raise BrainStoreError(f"The brain writer does not apply the op {pending['op']}")
+        if pending["op"] in DECISION_PROTECTED_OPS:
+            raise BrainStoreError("The brain writer does not apply this op in this release")
+        outcome = _write_one(client, config, pending, moment)
+        outcomes.append(outcome)
+        if outcome.status == "written":
+            changed[pending["scope"]] = None
+    for scope in changed:
+        _send(client, "HINCRBY", rev_key(), scope, 1)
+    return tuple(outcomes)
+
+
+# ── hygiene ───────────────────────────────────────────────────────────────────────────────
+
+
+def _parse_time(text: Any) -> datetime | None:
+    if not isinstance(text, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _lifecycle(record: Mapping[str, Any], now: datetime) -> str | None:
+    """`retire` for an entry stale for 60 days or more, `delete` for an entry retired for 30 days
+    or more, None otherwise. A decision entry and a record of a schema that this release does not
+    read are left alone."""
+    schema = record.get("schema")
+    if not isinstance(schema, int) or schema > SCHEMA or record.get("kind") == "decision":
+        return None
+    if record.get("state") == "stale":
+        since = _parse_time(record.get("invalid_at"))
+        return "retire" if since and since <= now - timedelta(days=_STALE_DAYS) else None
+    if record.get("state") == "retired":
+        since = _parse_time(record.get("updated_at"))
+        return "delete" if since and since <= now - timedelta(days=_RETIRED_DAYS) else None
+    return None
+
+
+@dataclass(frozen=True)
+class ExpireResult:
+    """The entries that the lifecycle expiry retired and deleted."""
+
+    retired: int = 0
+    deleted: int = 0
+
+
+def expire_entries(
+    client: ValkeyClient, scope: str, now: datetime, *, max_changes: int
+) -> ExpireResult:
+    """The lifecycle expiry of the entries of `scope`: an entry stale for 60 days becomes
+    `retired`, and an entry retired for 30 days is deleted, at most `max_changes` in a call. It
+    skips a field that starts `_`, a decision entry and a newer schema. It changes a lifecycle
+    state by age only, and writes no content."""
+    key, retired, deleted, cursor = entries_key(scope), 0, 0, 0
+    while retired + deleted < max_changes:
+        try:
+            cursor, fields = client.hscan(key, cursor, _SCAN_COUNT)
+        except ValkeyError as exc:
+            raise BrainStoreError(f"The brain store failed HSCAN: {type(exc).__name__}") from exc
+        for name, raw in fields.items():
+            record = _json(raw)
+            if name.startswith("_") or record is None or _lifecycle(record, now) is None:
+                continue
+            if retired + deleted >= max_changes:
+                break
+            done = _expire_one(client, key, name, now)
+            retired += done == "retire"
+            deleted += done == "delete"
+        if cursor == 0:
+            break
+    return ExpireResult(retired, deleted)
+
+
+def _expire_one(client: ValkeyClient, key: str, name: str, now: datetime) -> str | None:
+    """Apply the lifecycle to one field in a `WATCH`, deciding again on the value that it holds."""
+    verdict: list[str | None] = [None]
+
+    def decide(held: bytes | None) -> list[tuple[Any, ...]]:
+        record = _json(held)
+        verdict[0] = None if record is None else _lifecycle(record, now)
+        if record is None or verdict[0] is None:
+            return []
+        if verdict[0] == "delete":
+            return [("HDEL", key, name)]
+        record |= {"state": "retired", "updated_at": _now_text(now)}
+        return [("HSET", key, name, json.dumps(record, sort_keys=True))]
+
+    try:
+        written = client.watch_and_write(key, name, decide)
+    except ValkeyError as exc:
+        raise BrainStoreError(f"The brain store failed MULTI: {type(exc).__name__}") from exc
+    return verdict[0] if written else None
+
+
+def write_canary(client: ValkeyClient, now: datetime) -> None:
+    """Write the field `_canary` of the hash of the owner scope, with the schema and the time. A
+    restore test reads it. The expiry and each reader leave a field that starts `_` alone."""
+    payload = json.dumps({"schema": SCHEMA, "at": _now_text(now)})
+    _send(client, "HSET", entries_key(OWNER_SCOPE), "_canary", payload)
+
+
+__all__ = [
+    "CONTENT_OPS",
+    "CURATOR_CALLER",
+    "DECISION_PROTECTED_OPS",
+    "KINDS",
+    "OWNER_SCOPE",
+    "SCHEMA",
+    "WORKSTATION_CALLER",
+    "WORKSTATION_CLIENT",
+    "Caller",
+    "ExpireResult",
+    "ProposalRequest",
+    "ProposeResult",
+    "WriteOutcome",
+    "check_links",
+    "check_store",
+    "deny_key",
+    "entries_key",
+    "expire_entries",
+    "h16",
+    "known_scopes",
+    "lift_deny",
+    "pending_key",
+    "propose",
+    "record_deny",
+    "rev_key",
+    "rev_of",
+    "scope_key",
+    "source_links",
+    "store_client",
+    "write_canary",
+    "write_entries",
+]
