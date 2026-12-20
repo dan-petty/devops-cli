@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.401.0](https://github.com/dan-petty/devops-cli/compare/v0.400.4...v0.401.0) (2026-12-20)
+
+
+### Features
+
+* **roadmap:** brain search and show read durable entries ([#10847](https://github.com/dan-petty/devops-cli/issues/10847)) ([3848101](https://github.com/dan-petty/devops-cli/commit/384810179b7f7e084053de465458074fa0b6f9db))
+
 ## [0.400.4](https://github.com/dan-petty/devops-cli/compare/v0.400.3...v0.400.4) (2026-12-20)
 
 
