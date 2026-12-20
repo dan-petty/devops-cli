@@ -702,14 +702,14 @@ def _extract_rule_hosts(
                 _record_host_for_service(svc_hosts, svc_name, host, namespace)
 
 
-def _discover_ingress_hosts(effective_ctx: str | None = None) -> dict[str, list[str]]:
-    """Discover service-to-hostname mappings from Kubernetes Ingress resources."""
+def _kubectl_items(resource: str, effective_ctx: str | None) -> list[dict[str, Any]]:
+    """List `resource` in every namespace. A cluster without the resource gives an empty list."""
     import json
 
     ctx_args = ["--context", effective_ctx] if effective_ctx else []
     try:
         res = runtime.run_subprocess(
-            ["kubectl", "get", "ingress", "-A", "-o", "json"] + ctx_args,
+            ["kubectl", "get", resource, "-A", "-o", "json"] + ctx_args,
             capture_output=True,
             text=True,
             check=False,
@@ -717,15 +717,38 @@ def _discover_ingress_hosts(effective_ctx: str | None = None) -> dict[str, list[
             timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
         )
         if res.returncode != 0 or not res.stdout.strip():
-            return {}
-        svc_hosts: dict[str, list[str]] = {}
-        for item in json.loads(res.stdout).get("items", []):
-            ns = item.get("metadata", {}).get("namespace")
-            _extract_rule_hosts(item.get("spec", {}).get("rules", []), svc_hosts, namespace=ns)
-        return svc_hosts
+            return []
+        return list(json.loads(res.stdout).get("items", []))
     except Exception as exc:  # noqa: BLE001
-        logger.debug("Failed discovering Ingress hosts: %s", exc)
-        return {}
+        logger.debug("Failed discovering %s hosts: %s", resource, exc)
+        return []
+
+
+def _extract_route_hosts(route: dict[str, Any], svc_hosts: dict[str, list[str]]) -> None:
+    """Extract backend service host mappings from a Gateway API HTTPRoute."""
+    spec = route.get("spec", {})
+    route_namespace = route.get("metadata", {}).get("namespace")
+    # A wildcard hostname is no address that a client can open.
+    hosts = [host for host in spec.get("hostnames", []) if not host.startswith("*")]
+    for rule in spec.get("rules", []):
+        for backend in rule.get("backendRefs", []):
+            if backend.get("kind", "Service") != "Service" or not backend.get("name"):
+                continue
+            for host in hosts:
+                _record_host_for_service(
+                    svc_hosts, backend["name"], host, backend.get("namespace", route_namespace)
+                )
+
+
+def _discover_ingress_hosts(effective_ctx: str | None = None) -> dict[str, list[str]]:
+    """Discover service-to-hostname mappings from Ingress and HTTPRoute resources."""
+    svc_hosts: dict[str, list[str]] = {}
+    for item in _kubectl_items("ingress", effective_ctx):
+        namespace = item.get("metadata", {}).get("namespace")
+        _extract_rule_hosts(item.get("spec", {}).get("rules", []), svc_hosts, namespace=namespace)
+    for route in _kubectl_items("httproute", effective_ctx):
+        _extract_route_hosts(route, svc_hosts)
+    return svc_hosts
 
 
 def _select_best_ingress_host(hosts: list[str], preferred_domain: str | None = None) -> str | None:

@@ -322,7 +322,7 @@ devops k8s configure-urls [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--stack`, `-s` | `string` | `infra` | Stack to operate on: infra \| llm \| logging \| research \| devops \| gitea \| chat \| all. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
-| `--addressing`, `-a` | `string` | - | How to record endpoints: 'nodeport' writes a cluster-specific host and port, 'proxy' writes portable k8s:// service addresses needing no port-forward, only for the Services that the API server reaches, 'fqdn' discovers Ingress hostnames and writes domain-based URLs. |
+| `--addressing`, `-a` | `string` | - | How to record endpoints: 'nodeport' writes a cluster-specific host and port, 'proxy' writes portable k8s:// service addresses needing no port-forward, only for the Services that the API server reaches, 'fqdn' discovers Ingress and HTTPRoute hostnames and writes domain-based URLs. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -1037,7 +1037,7 @@ devops k8s doctor [OPTIONS]
 | `--tail`, `-t` | `integer` | `20` | Number of container log lines to tail per flagged container. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table, json, or yaml. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--stack` | `string` | - | Check one stack end to end in place of the cluster rules: gitea. The gitea checks read Applications gitea and gitea-manifests, the volume of claim gitea-shared-storage, the Pod Security of namespace gitea and the host of Ingress gitea-ingress. Through that host, they check the sign-in page, the refusal of an anonymous API read, the token challenge of the registry, and the clone URL of a temporary private repository, which they make as gitea_admin with keyring gitea_admin_password and then delete. Last, they check that the pod reaches no address outside the cluster. Exits 2 when a check fails. |
+| `--stack` | `string` | - | Check one stack end to end in place of the cluster rules: gitea. The gitea checks read Applications gitea and gitea-manifests, the volume of claim gitea-shared-storage, the Pod Security of namespace gitea and the host of Ingress or HTTPRoute gitea-ingress. Through that host, they check the sign-in page, the refusal of an anonymous API read, the token challenge of the registry, and the clone URL of a temporary private repository, which they make as gitea_admin with keyring gitea_admin_password and then delete. Last, they check that the pod reaches no address outside the cluster. Exits 2 when a check fails. |
 
 ---
 

@@ -838,3 +838,24 @@ def test_an_unknown_stack_is_refused(cli: Callable[..., Any], process_fake: Proc
     assert result.exit_code == 2
     assert "Invalid value for '--stack'" in result.stdout + result.stderr
     assert process_fake.calls == []
+
+
+def test_the_host_comes_from_the_httproute_when_no_ingress_is_there(
+    process_fake: ProcessFake,
+) -> None:
+    """A cluster whose Gitea route is an HTTPRoute passes the host check (#10823)."""
+    from devops_cli.k8s.gitea_doctor import _ingress_check
+
+    get = ("kubectl", "get")
+    process_fake.answer(
+        (*get, "ingress", "gitea-ingress", "-n", "gitea"),
+        ProcessAnswer(returncode=1, stderr="NotFound"),
+    )
+    process_fake.answer(
+        (*get, "httproute", "gitea-ingress", "-n", "gitea"),
+        ProcessAnswer(stdout=json.dumps({"spec": {"hostnames": [HOST]}})),
+    )
+
+    check, host = _ingress_check(None)
+
+    assert (host, check.resource) == (HOST, "HTTPRoute/gitea/gitea-ingress")

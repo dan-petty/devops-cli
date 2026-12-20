@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -729,3 +730,48 @@ def test_configure_urls_writes_embedding_ollama_urls(
     assert settings.ai.ollama_urls == ["http://192.0.2.10:11434"]
     assert configured["ai.embedding_ollama_urls"] == "http://192.0.2.11:11434"
     assert configured["ai.ollama_urls"] == "http://192.0.2.10:11434"
+
+
+def test_configure_fqdn_urls_reads_httproutes(process_fake: ProcessFake) -> None:
+    """A cluster with HTTPRoutes and no Ingress gets its service URLs from the routes (#10823)."""
+    from devops_cli.commands.k8s.networking import _configure_fqdn_urls
+
+    answer_ingresses(process_fake)
+    routes = [
+        {
+            "metadata": {"namespace": "monitoring", "name": "grafana"},
+            "spec": {
+                "hostnames": ["*.example.com", "grafana.example.com"],
+                "rules": [{"backendRefs": [{"name": "grafana", "port": 80}]}],
+            },
+        },
+        {
+            "metadata": {"namespace": "gateway", "name": "prometheus"},
+            "spec": {
+                "hostnames": ["prometheus.example.com"],
+                "rules": [
+                    {"filters": []},
+                    {"backendRefs": [{"name": "prometheus-server", "namespace": "monitoring"}]},
+                    {"backendRefs": [{"name": "argocd-server", "kind": "ServiceImport"}]},
+                ],
+            },
+        },
+    ]
+    process_fake.answer(
+        "kubectl get httproute", ProcessAnswer(stdout=json.dumps({"items": routes}))
+    )
+    configured: dict[str, str] = {}
+
+    _configure_fqdn_urls(None, Settings(), configured, ["infra"])
+
+    assert configured == {
+        "grafana.url": "https://grafana.example.com",
+        "prometheus.url": "https://prometheus.example.com",
+    }
+
+
+def test_infra_stack_does_not_require_the_ingress_file() -> None:
+    """A tree whose routes belong to the Application `ingress` still deploys stack infra (#10823)."""
+    from devops_cli.commands.k8s.stack_lifecycle import MANIFESTS_BY_STACK
+
+    assert Path("ingress", "ingress-routes.yaml") not in MANIFESTS_BY_STACK["infra"]
