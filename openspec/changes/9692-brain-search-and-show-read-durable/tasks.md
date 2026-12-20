@@ -5,9 +5,9 @@
 Kind: behavior. Reads: `src/devops_cli/config/settings.py` (`RoadmapBrainConfig`), `tests/roadmap/test_roadmap_limit_classes.py`.
 Changes: `src/devops_cli/config/defaults.py`, `src/devops_cli/config/settings.py`, `tests/config/test_roadmap_brain_tiers.py` (new), `tests/roadmap/test_roadmap_limit_classes.py`, `tests/security/test_config_declarations.py`, `docs/CONFIGURATION.md`, `docs/ENV_VARS.md`.
 
-- [ ] 1.1 Add the failing tests in `tests/config/test_roadmap_brain_tiers.py`. They assert the defaults (`tier_timeout_seconds` 2, `embed_timeout_seconds` 3, `server_budget_seconds` 8, `dense`, `collapse_duplicates` and `group_by_file` false), and that `tier_timeout_seconds` of 8 with `server_budget_seconds` of 8 is refused.
+- [x] 1.1 Add the failing tests in `tests/config/test_roadmap_brain_tiers.py`. They assert the defaults (`tier_timeout_seconds` 2, `embed_timeout_seconds` 3, `server_budget_seconds` 8, `dense`, `collapse_duplicates` and `group_by_file` false), and that `tier_timeout_seconds` of 8 with `server_budget_seconds` of 8 is refused.
   - Verification: `$ uv run pytest -n 2 tests/config/test_roadmap_brain_tiers.py`
-- [ ] 1.2 Add the `DEFAULT_ROADMAP_BRAIN_*` constants, the 6 fields and the validator. Give each constant a row in `tests/roadmap/test_roadmap_limit_classes.py`. Declare the variables in `tests/security/test_config_declarations.py`. Regenerate `docs/CONFIGURATION.md` and `docs/ENV_VARS.md`.
+- [x] 1.2 Add the `DEFAULT_ROADMAP_BRAIN_*` constants, the 6 fields and the validator. Give each constant a row in `tests/roadmap/test_roadmap_limit_classes.py`. Declare the variables in `tests/security/test_config_declarations.py`. Regenerate `docs/CONFIGURATION.md` and `docs/ENV_VARS.md`.
   - Verification: `$ uv run pytest -n 2 tests/config/test_roadmap_brain_tiers.py tests/roadmap/test_roadmap_limit_classes.py tests/security/test_config_declarations.py`
 
 ## 2. One visibility function (behavior)
@@ -35,7 +35,7 @@ Changes: `src/devops_cli/roadmap/brain_service.py`, `tests/roadmap/test_brain_se
 Kind: behavior. Reads: `src/devops_cli/ai/rag/retriever.py`, `src/devops_cli/ai/rag/embeddings.py`, `src/devops_cli/config/defaults.py` (`DEFAULT_QDRANT_TIMEOUT_SECONDS`).
 Changes: `src/devops_cli/roadmap/brain_service.py`, the Qdrant and embedding client call sites, `tests/roadmap/test_brain_service.py`.
 
-- [ ] 4.1 Read the signatures of the Qdrant and embedding calls. If one cannot take a per-call limit, stop and return the item with the evidence. Write no thread wrapper.
+- [x] 4.1 Read the signatures of the Qdrant and embedding calls. If one cannot take a per-call limit, stop and return the item with the evidence. Write no thread wrapper.
   - Verification: `$ rg -n "timeout" src/devops_cli/ai/rag/retriever.py src/devops_cli/ai/rag/embeddings.py`
 - [ ] 4.2 Add the failing test: a stalled fake Qdrant gives `unavailable` for the docs tier within `tier_timeout_seconds`, and the call returns the entries.
   - Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_service.py -k stalled`

@@ -142,15 +142,19 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_ALTERNATIVES_RECHECK_DAYS,
     DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES,
     DEFAULT_ROADMAP_ALTERNATIVES_RETRY_DAYS,
+    DEFAULT_ROADMAP_BRAIN_COLLAPSE_DUPLICATES,
     DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
+    DEFAULT_ROADMAP_BRAIN_DENSE,
     DEFAULT_ROADMAP_BRAIN_DENY_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_DIGEST,
+    DEFAULT_ROADMAP_BRAIN_EMBED_TIMEOUT_SECONDS,
     DEFAULT_ROADMAP_BRAIN_ENTRIES_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_ENTRIES_OWNER_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_ENTRIES_OWNER_MAX,
     DEFAULT_ROADMAP_BRAIN_ENTRIES_REPO_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_ENTRIES_REPO_MAX,
     DEFAULT_ROADMAP_BRAIN_ENTRY_MAX_BYTES,
+    DEFAULT_ROADMAP_BRAIN_GROUP_BY_FILE,
     DEFAULT_ROADMAP_BRAIN_JOB_PER_DAY,
     DEFAULT_ROADMAP_BRAIN_JOB_PER_RUN,
     DEFAULT_ROADMAP_BRAIN_JOBDIGEST_BYTES_MAX,
@@ -163,6 +167,8 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_PENDING_WS_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_PENDING_WS_MAX,
     DEFAULT_ROADMAP_BRAIN_PENDING_WS_SCOPE_BYTES_MAX,
+    DEFAULT_ROADMAP_BRAIN_SERVER_BUDGET_SECONDS,
+    DEFAULT_ROADMAP_BRAIN_TIER_TIMEOUT_SECONDS,
     DEFAULT_ROADMAP_BRAIN_TOTAL_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_VARIANT_MAX_BYTES,
     DEFAULT_ROADMAP_BRAIN_WS_PER_DAY,
@@ -2197,6 +2203,43 @@ class RoadmapBrainConfig(BaseModel):
         DEFAULT_ROADMAP_BRAIN_TOTAL_BYTES_MAX,
         "The most bytes of all brain hashes that the caps measure. A write that takes the sum over it is refused with the rule `cap:total` (#9691)",
     )
+    tier_timeout_seconds: Annotated[float, Variable()] = Field(
+        description="The most seconds that one tier of a brain read (entries, index, docs) waits for its store. The limit goes to the client of the tier, so the socket stops the call. A tier that waits longer is `unavailable` and the read goes on with the other tiers. It must be below `server_budget_seconds` (#9692)",
+        default=DEFAULT_ROADMAP_BRAIN_TIER_TIMEOUT_SECONDS,
+        gt=0,
+    )
+    embed_timeout_seconds: Annotated[float, Variable()] = Field(
+        description="The most seconds that the embedding call of a brain read waits for the embedding route. It must be below `server_budget_seconds` (#9692)",
+        default=DEFAULT_ROADMAP_BRAIN_EMBED_TIMEOUT_SECONDS,
+        gt=0,
+    )
+    server_budget_seconds: Annotated[float, Variable()] = Field(
+        description="The most seconds that one brain read takes in all. The tiers run in parallel inside this budget (#9692)",
+        default=DEFAULT_ROADMAP_BRAIN_SERVER_BUDGET_SECONDS,
+        gt=0,
+    )
+    dense: Annotated[bool, Variable()] = Field(
+        description="Whether the entries tier of a brain read adds the dense arm: it embeds each entry at load time through the embedding caches and fuses the two lists with reciprocal rank fusion. Off until the eval arm of #5496 measures it (#9692)",
+        default=DEFAULT_ROADMAP_BRAIN_DENSE,
+    )
+    collapse_duplicates: Annotated[bool, Variable()] = Field(
+        description="Whether a brain read collapses near-duplicate entries into one hit. Off until the eval arm measures it (#9692)",
+        default=DEFAULT_ROADMAP_BRAIN_COLLAPSE_DUPLICATES,
+    )
+    group_by_file: Annotated[bool, Variable()] = Field(
+        description="Whether a brain read groups the hits of one file. Off until the eval arm measures it (#9692)",
+        default=DEFAULT_ROADMAP_BRAIN_GROUP_BY_FILE,
+    )
+
+    @model_validator(mode="after")
+    def _tier_limits_below_budget(self) -> RoadmapBrainConfig:
+        """A tier limit that is not below the budget of the server cannot stop a stalled tier in time."""
+        for name in ("tier_timeout_seconds", "embed_timeout_seconds"):
+            if getattr(self, name) >= self.server_budget_seconds:
+                raise ValueError(
+                    f"roadmap.brain.{name} must be below roadmap.brain.server_budget_seconds"
+                )
+        return self
 
 
 class RoadmapInboxConfig(BaseModel):

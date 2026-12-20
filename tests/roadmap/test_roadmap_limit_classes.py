@@ -1145,6 +1145,18 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "hard cap `roadmap.brain.total_bytes_max`: most bytes of all brain hashes that the caps measure (#9691)",
     ),
+    "DEFAULT_ROADMAP_BRAIN_TIER_TIMEOUT_SECONDS": (
+        "setting",
+        "`roadmap.brain.tier_timeout_seconds`: most seconds that one tier of a brain read waits (#9692)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_EMBED_TIMEOUT_SECONDS": (
+        "setting",
+        "`roadmap.brain.embed_timeout_seconds`: most seconds that the embedding call of a brain read waits (#9692)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_SERVER_BUDGET_SECONDS": (
+        "setting",
+        "`roadmap.brain.server_budget_seconds`: most seconds that one brain read takes (#9692)",
+    ),
     "DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE": (
         "kept",
         "per-run cap on orphan/expired key deletions in repair (#4687)",

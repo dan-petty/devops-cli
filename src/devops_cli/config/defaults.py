@@ -1203,6 +1203,15 @@ DEFAULT_ROADMAP_BRAIN_PENDING_CURATOR_BYTES_MAX: int = 512 * 1024
 DEFAULT_ROADMAP_BRAIN_DENY_BYTES_MAX: int = 512 * 1024
 DEFAULT_ROADMAP_BRAIN_JOBDIGEST_BYTES_MAX: int = 448 * 1024
 DEFAULT_ROADMAP_BRAIN_TOTAL_BYTES_MAX: int = 16 * 1024 * 1024
+# The time limits of a brain read (#9692, decisions 5 and 6 of #9643). Each tier stops at its own
+# limit, because the limit goes to its client, and the tiers run in parallel inside the budget of the
+# server. Three switches stay off until the eval arm measures them.
+DEFAULT_ROADMAP_BRAIN_TIER_TIMEOUT_SECONDS: float = 2.0
+DEFAULT_ROADMAP_BRAIN_EMBED_TIMEOUT_SECONDS: float = 3.0
+DEFAULT_ROADMAP_BRAIN_SERVER_BUDGET_SECONDS: float = 8.0
+DEFAULT_ROADMAP_BRAIN_DENSE: bool = False
+DEFAULT_ROADMAP_BRAIN_COLLAPSE_DUPLICATES: bool = False
+DEFAULT_ROADMAP_BRAIN_GROUP_BY_FILE: bool = False
 # The cadence and mode of the row open, which opens the pull request of a pushed bot branch that
 # has none (#5974). A round reads the heads of `origin` with git and sends no GitHub request while
 # no branch waits, so it runs often. It starts in `plan`, as each new row does.
