@@ -20,9 +20,16 @@ from typing import TYPE_CHECKING, Final
 from devops_cli.config.constants import (
     CONST_GITHUB_COMMENT_MAX_CHARS,
     CONST_ROADMAP_SOURCE_AGENT_LABEL,
+    CONST_ROADMAP_TASK_UPDATE_END_MARKER,
+    CONST_ROADMAP_TASK_UPDATE_START_MARKER,
 )
 from devops_cli.exceptions import ValidationError
 from devops_cli.github.repo_ref import RepoRef
+from devops_cli.roadmap.body_hash import (
+    close_blocks_before_markers,
+    close_open_block,
+    job_block_bounds,
+)
 from devops_cli.roadmap.status_sync import StatusFacts, write_status
 from devops_cli.roadmap.stores.comment_registry import (
     CommentJob,
@@ -107,6 +114,23 @@ def _file_issue(store: RoadmapStore, number: int, index: int, action: TaskAction
     return True
 
 
+def _with_update_section(body: str, text: str) -> str:
+    """`body` with its marked update section replaced by `text`, or with a marked update section
+    at its end when no pair of HTML-block markers delimits one. The old body stays unchanged
+    before the section, and a rerun keeps one section of the issue."""
+    block = (
+        f"{CONST_ROADMAP_TASK_UPDATE_START_MARKER}\n{text}\n{CONST_ROADMAP_TASK_UPDATE_END_MARKER}"
+    )
+    body = close_blocks_before_markers(body)
+    bounds = job_block_bounds(
+        body, CONST_ROADMAP_TASK_UPDATE_START_MARKER, CONST_ROADMAP_TASK_UPDATE_END_MARKER
+    )
+    if bounds is None:
+        return f"{close_open_block(body.rstrip())}\n\n{block}" if body.strip() else block
+    start, end = bounds
+    return f"{body[:start]}{block}{body[end:]}"
+
+
 def _run_action(store: RoadmapStore, number: int, index: int, action: TaskAction) -> bool | None:
     """Make one action: True when it wrote, False when an earlier run made it, None when it is
     invalid and nothing was written."""
@@ -128,7 +152,9 @@ def _run_action(store: RoadmapStore, number: int, index: int, action: TaskAction
     if target is None or target.pull_request:
         logger.warning("The task action %s names #%s, which is no issue.", index, action.number)
         return None
-    store.write_issue_body(action.number, redact_text(action.body))
+    store.write_issue_body(
+        action.number, _with_update_section(target.body, redact_text(action.body))
+    )
     return True
 
 

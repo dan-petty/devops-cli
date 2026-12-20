@@ -12,6 +12,6 @@ Read what the title asks you to find out, and return one JSON object with these 
 - `actions`: the writes that you propose, or an empty list. Each action has `kind` and:
   - `comment`: `body`, the evidence comment for this item;
   - `file_issue`: `title` and `body`, for work that the finding shows is needed;
-  - `update_issue`: `number` and `body`, the new body of another item.
+  - `update_issue`: `number` and `body`, the text for a marked section that the publish step adds to another item.
 
   Leave the key that an action does not use empty (`""` or `0`). Propose no action that the finding does not need.
