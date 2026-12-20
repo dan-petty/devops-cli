@@ -306,13 +306,10 @@ MANIFESTS_BY_STACK: dict[str, list[Path]] = {
         # The build of Application `argo-workflows-manifests` also holds the WorkflowTemplate of
         # `POST_HELM_BY_STACK`, which needs the CRD of the chart.
         Path("argo-workflows", "networkpolicy.yaml"),
-        # The build of Application `ingress` also holds the CORS origins of Open WebUI, which
-        # stack `llm` applies.
-        Path("ingress", "ingress-routes.yaml"),
     ],
     # The build of Application `llm` also holds the gateway database and the ServiceMonitor of
     # `POST_HELM_BY_STACK`, which need the CRDs of the charts, and the CORS origins of Open WebUI
-    # are in the build of Application `ingress`.
+    # are in the build of Application `ingress`, which also owns the routes of each service.
     "llm": [
         Path("llm", "networkpolicy.yaml"),
         Path("llm", "valkey"),

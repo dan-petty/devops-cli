@@ -176,7 +176,8 @@ def test_a_placeholder_in_a_configmap_of_devops_fails_only_outside_its_data_valu
 
 
 def test_a_placeholder_in_each_host_field_of_a_patched_application_passes(tmp_path: Path) -> None:
-    """The infra repo patches the hosts of an Ingress, an IngressRoute and a Mattermost, so the
+    """The infra repo patches the hosts of an Ingress, an IngressRoute, an HTTPRoute and a
+    Mattermost, so the
     gate allows the placeholder there and refuses it in each other field (#7257)."""
     _write_app(tmp_path, "ingress", path="k8s/ingress")
     folder = tmp_path / "k8s" / "ingress"
@@ -215,7 +216,14 @@ def test_a_placeholder_in_each_host_field_of_a_patched_application_passes(tmp_pa
         "  name: chat\n"
         "spec:\n"
         "  ingress:\n"
-        "    host: chat.example.com\n",
+        "    host: chat.example.com\n"
+        "---\n"
+        "apiVersion: gateway.networking.k8s.io/v1\n"
+        "kind: HTTPRoute\n"
+        "metadata:\n"
+        "  name: gateway\n"
+        "spec:\n"
+        "  hostnames: [gw.example.com]\n",
         encoding="utf-8",
     )
 

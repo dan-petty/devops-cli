@@ -179,7 +179,7 @@ def _data_fields(config_map: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def _host_fields(doc: dict[str, Any]) -> list[tuple[str, str]]:
-    """The JSON pointer and value of every host an Ingress, IngressRoute, or Mattermost routes,
+    """The JSON pointer and value of every host an Ingress, IngressRoute, HTTPRoute, or Mattermost routes,
     of each environment value of a Deployment's containers that holds the placeholder (#4542),
     and of each ConfigMap data value that holds it, such as the CORS origins of Open WebUI (#5306).
     """
@@ -201,6 +201,9 @@ def _host_fields(doc: dict[str, Any]) -> list[tuple[str, str]]:
             for j, host in enumerate(entry.get("hosts") or [])
         ]
         return rules + tls
+    if doc.get("kind") == "HTTPRoute":
+        hostnames = spec.get("hostnames") or []
+        return [(f"/spec/hostnames/{i}", host) for i, host in enumerate(hostnames)]
     if doc.get("kind") == "IngressRoute":
         return [
             (f"/spec/routes/{i}/match", route["match"])

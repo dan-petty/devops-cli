@@ -683,7 +683,8 @@ def gitea_connect(
         discovered = _find_service_ingress_url("gitea-http", ingress_map, namespace="gitea")
         if not discovered:
             print_error(
-                "No Ingress found for Gitea service 'gitea-http'. Pass --url.", prefix=False
+                "No Ingress or HTTPRoute found for Gitea service 'gitea-http'. Pass --url.",
+                prefix=False,
             )
             raise typer.Exit(1)
         try:

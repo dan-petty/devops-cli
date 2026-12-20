@@ -139,6 +139,10 @@ def _ingress_args() -> list[str]:
     ]
 
 
+def _httproute_args() -> list[str]:
+    return ["get", "httproute", *_ingress_args()[2:]]
+
+
 def _probe_args() -> list[str]:
     """curl in the Gitea container, to an address outside the cluster that it must not reach."""
     return [
@@ -306,30 +310,43 @@ def _pod_security(context: str | None) -> str:
     return f"Pod Security enforce is {level}"
 
 
-def _ingress_host(context: str | None) -> str:
-    ingress = _kubectl_json(_ingress_args(), context)
-    spec = ingress.get("spec")
-    rules = spec.get("rules") if isinstance(spec, dict) else None
-    hosts = [_text(rule, "host") for rule in (rules if isinstance(rules, list) else [])]
-    host = next((name for name in hosts if name), "")
+def _route_host(context: str | None) -> tuple[str, str]:
+    """The resource and the host of the Gitea route: the Ingress, else the HTTPRoute."""
+    resource = f"Ingress/{_INGRESS_REF}"
+    try:
+        ingress = _kubectl_json(_ingress_args(), context)
+    except DoctorCheckError as missing:
+        try:
+            route = _kubectl_json(_httproute_args(), context)
+        except DoctorCheckError:
+            raise missing from None
+        resource = f"HTTPRoute/{_INGRESS_REF}"
+        hostnames = route.get("spec", {}).get("hostnames", [])
+    else:
+        spec = ingress.get("spec")
+        rules = spec.get("rules") if isinstance(spec, dict) else None
+        hostnames = [_text(rule, "host") for rule in (rules if isinstance(rules, list) else [])]
+    host = next((name for name in hostnames if name), "")
     if not host:
-        raise DoctorCheckError(f"Ingress {_INGRESS_REF} has no host")
+        raise DoctorCheckError(f"{resource.replace('/', ' ', 1)} has no host")
     if host == CONST_K8S_GITEA_PLACEHOLDER_HOST:
         raise DoctorCheckError(
             f"the host is {host}, the placeholder from git: run "
             "`devops k8s deploy-stack --stack gitea`"
         )
-    return host
+    return resource, host
 
 
 def _ingress_check(context: str | None) -> tuple[DoctorCheck, str | None]:
-    """The Ingress check, and the host that the HTTP checks go to, or None when it has none."""
-    resource = f"Ingress/{_INGRESS_REF}"
+    """The route check, and the host that the HTTP checks go to, or None when it has none."""
     try:
-        host = _ingress_host(context)
+        resource, host = _route_host(context)
     except DoctorCheckError as exc:
         return _result(
-            CONST_K8S_DOCTOR_CHECK_INGRESS_HOST, resource, passed=False, reason=str(exc)
+            CONST_K8S_DOCTOR_CHECK_INGRESS_HOST,
+            f"Ingress/{_INGRESS_REF}",
+            passed=False,
+            reason=str(exc),
         ), None
     reason = f"the host is {host}"
     return _result(CONST_K8S_DOCTOR_CHECK_INGRESS_HOST, resource, passed=True, reason=reason), host

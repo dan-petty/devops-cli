@@ -319,7 +319,7 @@ class K8sCommandHelp:
     doctor_stack: str = (
         "Check one stack end to end in place of the cluster rules: gitea. The gitea checks read "
         "Applications gitea and gitea-manifests, the volume of claim gitea-shared-storage, the "
-        "Pod Security of namespace gitea and the host of Ingress gitea-ingress. Through that "
+        "Pod Security of namespace gitea and the host of Ingress or HTTPRoute gitea-ingress. Through that "
         "host, they check the sign-in page, the refusal of an anonymous API read, the token "
         "challenge of the registry, and the clone URL of a temporary private repository, which "
         "they make as gitea_admin with keyring gitea_admin_password and then delete. Last, they "
@@ -421,7 +421,7 @@ class K8sCommandHelp:
         "How to record endpoints: 'nodeport' writes a cluster-specific host and port, "
         "'proxy' writes portable k8s:// service addresses needing no port-forward, only for "
         "the Services that the API server reaches, "
-        "'fqdn' discovers Ingress hostnames and writes domain-based URLs."
+        "'fqdn' discovers Ingress and HTTPRoute hostnames and writes domain-based URLs."
     )
     proxy_service: str = "Service name to address through the Kubernetes API server."
     proxy_port: str = "Service port name or number (a Service may expose several)."
@@ -769,8 +769,10 @@ class ReposCommandHelp:
     )
     gitea_app: str = "Manage Gitea forge connection, remotes, and credentials."
     gitea_connect: str = "Connect devops-cli to Gitea, verify credentials, and store settings."
-    gitea_connect_url: str = "Gitea instance HTTPS URL (defaults to discovered Ingress host)."
-    gitea_connect_context: str = "Kubernetes context to query for Gitea Ingress."
+    gitea_connect_url: str = (
+        "Gitea instance HTTPS URL (defaults to the discovered Ingress or HTTPRoute host)."
+    )
+    gitea_connect_context: str = "Kubernetes context to query for the Gitea route."
     gitea_credential_app: str = "Git credential helper for Gitea (called by git)."
     remotes: str = (
         "Ensure Gitea remotes, organizations, repositories, protections, and default branch seeds."

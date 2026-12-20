@@ -318,8 +318,8 @@ devops repos gitea connect [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--url` | `string` | - | Gitea instance HTTPS URL (defaults to discovered Ingress host). |
-| `--context` | `string` | - | Kubernetes context to query for Gitea Ingress. |
+| `--url` | `string` | - | Gitea instance HTTPS URL (defaults to the discovered Ingress or HTTPRoute host). |
+| `--context` | `string` | - | Kubernetes context to query for the Gitea route. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
