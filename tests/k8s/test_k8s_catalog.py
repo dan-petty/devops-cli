@@ -934,3 +934,37 @@ def test_a_dashboard_that_names_a_wrong_catalog_service_is_refused(
 
     assert result.exit_code == 1
     assert named in str(result.exception or "") + result.output
+
+
+@pytest.mark.parametrize(("gateway", "code"), [("seaweedfs-s3", 0), ("other", 1)])
+def test_a_gateway_counts_as_the_workload_that_its_controller_makes(
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    cli: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+    gateway: str,
+    code: int,
+) -> None:
+    """A service that renders only a Gateway owns the dashboard of the Deployment of that name
+    (#10834). A Gateway of another name does not."""
+    from devops_cli.k8s import catalog
+
+    k8s_dir = _seed_base_fixture(
+        tmp_path, process_fake, dashboard_workload="seaweedfs-s3", dashboard_service="metrics-store"
+    )
+    renders = catalog.application_renders
+
+    def with_gateway(*args: Any) -> Any:
+        yield from renders(*args)
+        if args[1] == "metrics-store":
+            yield (
+                "apiVersion: gateway.networking.k8s.io/v1\nkind: Gateway\n"
+                f"metadata:\n  name: {gateway}\n  namespace: devops\n",
+                None,
+            )
+
+    monkeypatch.setattr(catalog, "application_renders", with_gateway)
+
+    result = cli("k8s", "catalog", "--format", "json", "--k8s-dir", str(k8s_dir))
+
+    assert result.exit_code == code, result.output

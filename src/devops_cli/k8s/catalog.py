@@ -303,6 +303,8 @@ class _AppObjects:
     cluster_classes: tuple[ClusterClassSummary, ...]
     service_selectors: dict[tuple[str, str], dict[str, str]]
     ui_bindings: tuple[_UiBinding, ...]
+    # `(namespace, name)` of each Gateway. Its controller makes the Deployment of that name.
+    gateways: tuple[tuple[str, str], ...]
 
 
 def _uses_ref_value_file(documents: Sequence[tuple[str, dict[str, Any]]]) -> bool:
@@ -715,6 +717,14 @@ def _parse_ui_binding(default_ns: str, doc: Mapping[str, Any]) -> _UiBinding | N
     return _UiBinding(namespace=ns, name=name, description=description, services=refs)
 
 
+def _gateway_names(default_ns: str, doc: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """`(namespace, name)` of `doc` when it is a Gateway."""
+    if str(doc.get("kind") or "") != "Gateway":
+        return []
+    meta = _sub(doc, "metadata")
+    return [(str(meta.get("namespace") or default_ns), str(meta.get("name") or ""))]
+
+
 def _render_app_objects(
     trees: SourceTrees, app_name: str, app_doc: dict[str, Any], workdir: Path
 ) -> _AppObjects:
@@ -726,6 +736,7 @@ def _render_app_objects(
     cluster_classes: list[ClusterClassSummary] = []
     service_selectors: dict[tuple[str, str], dict[str, str]] = {}
     ui_bindings: list[_UiBinding] = []
+    gateways: list[tuple[str, str]] = []
 
     for rendered, _ in application_renders(trees, app_name, app_doc, workdir):
         for doc in yaml.load_all(rendered, Loader=YAML_SAFE_LOADER):
@@ -743,6 +754,7 @@ def _render_app_objects(
                 if svc_name and selector:
                     service_selectors[(svc_ns, svc_name)] = selector
             stores.extend(_extract_stores(app_name, default_ns, doc))
+            gateways.extend(_gateway_names(default_ns, doc))
             if kind in _CLUSTER_CLASS_KINDS:
                 cluster_classes.append(_parse_cluster_class(doc))
             if kind in _UI_KINDS:
@@ -757,6 +769,7 @@ def _render_app_objects(
         cluster_classes=tuple(cluster_classes),
         service_selectors=service_selectors,
         ui_bindings=tuple(ui_bindings),
+        gateways=tuple(gateways),
     )
 
 
@@ -971,6 +984,7 @@ def _dashboard_owners(
     specs_file: Path,
     entries: tuple[CatalogServiceEntry, ...],
     workload_owners: dict[tuple[str, str, str], set[str]],
+    gateways: set[tuple[str, str, str]],
 ) -> set[str]:
     """The catalog services of the dashboard `spec`: those that claim its rendered workload, else
     its `catalog_service`, for a workload that an operator makes and no render holds (#10402)."""
@@ -996,7 +1010,9 @@ def _dashboard_owners(
     if named not in {entry.name for entry in entries}:
         raise CatalogError(f"{refused} names unknown service '{named}' not in catalog.toml.")
     namespaces = {ns for (_app, ns, _name), found in workload_owners.items() if named in found}
-    if spec.namespace not in namespaces:
+    applications = next(entry.applications for entry in entries if entry.name == named)
+    made = any((app, spec.namespace, spec.workload) in gateways for app in applications)
+    if spec.namespace not in namespaces and not made:
         raise CatalogError(
             f"{refused} names service '{named}', which has no workload in the namespace "
             f"'{spec.namespace}'."
@@ -1008,6 +1024,7 @@ def _load_and_join_dashboards(
     env: EnvironmentTree,
     entries: tuple[CatalogServiceEntry, ...],
     workload_owners: dict[tuple[str, str, str], set[str]],
+    gateways: set[tuple[str, str, str]],
 ) -> dict[str, tuple[DashboardSummary, ...]]:
     """Load `monitoring/dashboards/services.toml` and join each dashboard to its services."""
     specs_file = env.dashboards / DASHBOARD_SPEC_FILE
@@ -1017,7 +1034,7 @@ def _load_and_join_dashboards(
     specs: list[ServiceSpec] = load_dashboard_specs(specs_file)
 
     for spec in specs:
-        owners = _dashboard_owners(spec, specs_file, entries, workload_owners)
+        owners = _dashboard_owners(spec, specs_file, entries, workload_owners, gateways)
         dash = DashboardSummary(
             uid=spec.uid,
             title=spec.title,
@@ -1103,7 +1120,8 @@ def build_catalog(
         ui_bindings,
     )
     slos_by_service, all_slos = _load_and_join_slos(env, entries, product_root=product_root)
-    dashboards_by_service = _load_and_join_dashboards(env, entries, workload_owners)
+    gateways = {(obj.application, *gateway) for obj in app_objects for gateway in obj.gateways}
+    dashboards_by_service = _load_and_join_dashboards(env, entries, workload_owners, gateways)
 
     resolved_services = tuple(
         ResolvedService(
