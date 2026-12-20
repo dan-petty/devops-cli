@@ -12,7 +12,7 @@ The design of #9643 (decisions 2, 3, 5, 6, 8 and 12, archived in `openspec/chang
 | `roadmap/brain_service.py` | `search_brain`, `read_brain_entry`, the entries tier, the parallel run, `list_entries`, `digest_for` | `commands/brain.py`, the MCP brain domain |
 | `commands/brain.py` | `list` and `digest`, the new ids of `show` | the CLI and the MCP generator |
 
-`brain_service.py` is 648 lines. The entries tier, the list and the digest go to a new module `roadmap/brain_entries.py` if `brain_service.py` passes 800 lines. The visibility function stays in its own module in every case, because #9693 calls it from the server.
+The entries tier (the cache, the filter, the rank and the hit form) is in a new module `roadmap/brain_durable.py`, because the name `brain_entries.py` is taken by the index entry type. The list and the digest go there too. The visibility function stays in its own module, because #9693 calls it from the server.
 
 ### 2. One visibility function
 
@@ -33,7 +33,7 @@ Each hit has: `tier`, `entry:<id>`, `title`, `snippet`, `links`, `kind`, `decisi
 
 ### 5. Time limits
 
-The tiers run in parallel under one deadline `server_budget_seconds`. Each tier limit is passed to its client, so the socket stops the call. An outer deadline cannot stop a worker thread. A tier that fails or times out is `unavailable`. A validator of `RoadmapBrainConfig` refuses `tier_timeout_seconds >= server_budget_seconds` and `embed_timeout_seconds >= server_budget_seconds`.
+The tiers run in parallel under one deadline `server_budget_seconds`. Each tier limit is passed to its client, so the socket stops the call. An outer deadline cannot stop a worker thread. A tier that fails or times out is `unavailable`. The digest tier opens no socket, so it runs beside the other tiers and has no deadline: its first build of a commit took 10.7 s on this repository (measured 2026-12-20) and a cache holds the next ones. A validator of `RoadmapBrainConfig` refuses `tier_timeout_seconds >= server_budget_seconds` and `embed_timeout_seconds >= server_budget_seconds`.
 
 ### 6. Other reads
 

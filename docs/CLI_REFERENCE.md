@@ -48,7 +48,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | [`devops survey`](commands/survey.md) | Outward-facing capability and upstream maturity survey. |
 | [`devops research`](commands/research.md) | Read what the project pins and watch the upstream of each pin. |
 | [`devops store`](commands/store.md) | Publish, sync, list, fetch, and verify content-store objects. |
-| [`devops brain`](commands/brain.md) | Search, show, add and update the project brain. |
+| [`devops brain`](commands/brain.md) | Search, show, list, digest, add and update the project brain. |
 
 ## Command matrix
 
@@ -418,7 +418,9 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops store presign [OPTIONS] <kind> <key>` | Generate a temporary SigV4 presigned GET URL (at most 7 days). |
 | | `devops store doctor [OPTIONS]` | Run put, list, get, presign, and delete canary checks on configured endpoints. |
 | [**brain**](commands/brain.md) | `devops brain search [OPTIONS] <text>` | Search the project brain and print the ranked entries with their sources. |
-| | `devops brain show [OPTIONS] <entry_id>` | Show one brain entry with its sources. |
+| | `devops brain show [OPTIONS] <entry_id>` | Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID. |
+| | `devops brain list [OPTIONS]` | List the durable brain entries that the caller may read, one page at a time. |
+| | `devops brain digest [OPTIONS]` | Print the start digest of one harness: the entries of the client from other harnesses. |
 | | `devops brain add [OPTIONS]` | Add a pending proposal to the project brain, as the client ws-1. |
 | | `devops brain update [OPTIONS] <entry_id>` | Write a pending proposal that updates a brain entry, as the client ws-1. |
 | | `devops brain gate [OPTIONS]` | Check text against the brain privacy gate without making any network request. |

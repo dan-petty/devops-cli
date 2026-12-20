@@ -1,7 +1,8 @@
-"""The `devops brain` command group: search, show, add and update (#4671).
+"""The `devops brain` command group: search, show, list, digest, add and update (#4671, #9692).
 
-`search` reads the ranked entries of the brain index of `valkey-roadmap`, `show` reads one entry,
-and `add` and `update` write a pending proposal that the accept step of the brain upkeep decides
+`search` reads the ranked entries of the brain index and the durable entries of `valkey-roadmap`,
+`show` reads one entry (`item:<n>`, `entry:<id>` or `proposal:<id>`), `list` pages the durable
+entries that the caller may read, `digest` prints the start digest of one harness, and `add` and `update` write a pending proposal that the accept step of the brain upkeep decides
 (#9691). Both call `propose` as the client `ws-1`: the author is the client of the caller, so the
 commands take no `--author` option, and the repository must be in `service.repos`. Each command
 carries `--json` and `--dry-run`, and a dry run prints the request that it would send and calls no
@@ -22,10 +23,18 @@ from devops_cli.dry_run import dry_run_class, is_dry_run, render_dry_run_result
 from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.lang import HELP
 from devops_cli.output import write_stdout
+from devops_cli.roadmap.brain_durable import (
+    DIGEST_MAX_CHARS,
+    LIST_DEFAULT_FIELDS,
+    LIST_FIELDS,
+    LIST_MAX_LIMIT,
+)
 from devops_cli.roadmap.brain_gate import GateOrigin, gate_text
 from devops_cli.roadmap.brain_service import (
     BrainRecord,
     BrainSearch,
+    brain_digest,
+    list_brain_entries,
     read_brain_entry,
     search_brain,
 )
@@ -87,7 +96,7 @@ def _print_search(found: BrainSearch, target: str) -> None:
     for record in found.records:
         write_stdout(_entry_line(record) + "\n")
         for source in record.sources:
-            write_stdout(f"  {source}\n")
+            write_stdout(f"  {_cell(source)}\n")
     if found.tier == "unavailable":
         write_stdout(_TIER_UNAVAILABLE + "\n")
         return
@@ -122,7 +131,93 @@ def show_cmd(
         return
     write_stdout(_entry_line(record) + "\n")
     for source in record.sources:
-        write_stdout(f"  {source}\n")
+        write_stdout(f"  {_cell(source)}\n")
+
+
+def _cell(value: object) -> str:
+    """One field of a row of plain output. A text with a control character, such as a line break,
+    prints as a JSON string, so a title cannot start a line of its own."""
+    if isinstance(value, str) and not value.isprintable():
+        return json.dumps(value)
+    return str(value)
+
+
+@dry_run_class("request-plan")
+def list_cmd(
+    repo: RepoOption = None,
+    scope: Annotated[str, typer.Option("--scope", help=HELP.brain.list_scope)] = "",
+    client: Annotated[str, typer.Option("--client", help=HELP.brain.list_client)] = "",
+    cursor: Annotated[str, typer.Option("--cursor", help=HELP.brain.list_cursor)] = "",
+    limit: Annotated[
+        int, typer.Option("--limit", min=1, max=LIST_MAX_LIMIT, help=HELP.brain.list_limit)
+    ] = 50,
+    fields: Annotated[str, typer.Option("--fields", help=HELP.brain.list_fields)] = ",".join(
+        LIST_DEFAULT_FIELDS
+    ),
+    json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
+) -> None:
+    """List the durable brain entries that the caller may read, one page at a time."""
+    target = _target(repo)
+    chosen = tuple(name.strip() for name in fields.split(",") if name.strip())
+    unknown = [name for name in chosen if name not in LIST_FIELDS]
+    if unknown or not chosen:
+        _refuse(f"The fields are some of {', '.join(LIST_FIELDS)}.")
+    if dry_run or is_dry_run():
+        render_dry_run_result(
+            command="brain list",
+            action="read the readable durable entries of valkey-roadmap",
+            target=target,
+            details={"scope": scope, "client": client, "cursor": cursor, "fields": list(chosen)},
+        )
+        return
+    try:
+        page = list_brain_entries(
+            target, scope=scope, client_name=client, cursor=cursor, limit=limit, fields=chosen
+        )
+    except BrainStoreError as exc:
+        _refuse(f"{exc} Check the setting roadmap.state.url.")
+    if json_output:
+        write_stdout(json.dumps(page) + "\n")
+        return
+    for row in page["entries"]:
+        write_stdout("  ".join(_cell(row[name]) for name in chosen) + "\n")
+    for denied in page.get("deny", []):
+        cells = (_cell(denied[name]) for name in ("scope", "identifier", "reason"))
+        write_stdout("deny  " + "  ".join(cells) + "\n")
+    if page["next_cursor"]:
+        write_stdout(f"next cursor: {_cell(page['next_cursor'])}\n")
+
+
+@dry_run_class("request-plan")
+def digest_cmd(
+    harness: Annotated[str, typer.Option("--harness", help=HELP.brain.digest_harness)],
+    repo: RepoOption = None,
+    max_chars: Annotated[
+        int, typer.Option("--max-chars", min=1, max=DIGEST_MAX_CHARS, help=HELP.brain.digest_max)
+    ] = DIGEST_MAX_CHARS,
+    json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
+) -> None:
+    """Print the start digest of one harness: the entries of the client from other harnesses."""
+    target = _target(repo)
+    if dry_run or is_dry_run():
+        render_dry_run_result(
+            command="brain digest",
+            action="read the entries of the client from other harnesses of valkey-roadmap",
+            target=target,
+            details={"harness": harness, "max_chars": max_chars},
+        )
+        return
+    try:
+        digest = brain_digest(target, harness, max_chars)
+    except BrainStoreError as exc:
+        _refuse(f"{exc} Check the setting roadmap.state.url.")
+    if json_output:
+        write_stdout(json.dumps(digest) + "\n")
+        return
+    if digest["text"]:
+        write_stdout(digest["text"] + "\n")
 
 
 def _report(result: ProposeResult, json_output: bool) -> None:
@@ -248,6 +343,8 @@ def gate_cmd(
 
 app.command("search", help=HELP.brain.search)(search_cmd)
 app.command("show", help=HELP.brain.show)(show_cmd)
+app.command("list", help=HELP.brain.list)(list_cmd)
+app.command("digest", help=HELP.brain.digest)(digest_cmd)
 app.command("add", help=HELP.brain.add)(add_cmd)
 app.command("update", help=HELP.brain.update)(update_cmd)
 app.command("gate", help=HELP.brain.gate)(gate_cmd)
