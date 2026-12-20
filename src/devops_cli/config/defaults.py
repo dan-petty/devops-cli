@@ -1177,6 +1177,7 @@ DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE: int = 1_000
 DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_LINKS: int = 100
 DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_ITEM_WRITES: int = 10
 DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_CHANGES: int = 200
+DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_PAIR_CASES: int = 5
 DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_ENTRIES: int = 300
 # The caps of the brain writes and the sizes of an entry (#9691, ADR 0048, decision 4 of #9643). A
 # cap is hard: a setting lowers it and never raises it. The sum of the budgets of the kinds is

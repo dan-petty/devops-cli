@@ -975,6 +975,14 @@ BRAIN_KEYS_REMOVED_TOTAL = Instrument(
     "1",
     "Stale or orphan brain keys removed by repair (#4687), by reason",
 )
+BRAIN_PROPOSALS_TOTAL = Instrument(
+    "devops_cli_brain_proposals_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Decisions of pending project brain proposals (#9640), by outcome: accepted, "
+    "refused_no_source, refused_gate or refused_cap in mode on, and planned_accept, "
+    "planned_refuse or planned_refused_cap in mode plan",
+)
 EMBEDDING_CACHE_SIZE = Instrument(
     "devops_cli_embedding_cache_size",
     InstrumentKind.GAUGE,
@@ -1289,6 +1297,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
     BRAIN_ENTRIES_CHANGED_TOTAL,
     BRAIN_KEYS_REMOVED_TOTAL,
+    BRAIN_PROPOSALS_TOTAL,
     EMBEDDING_CACHE_SIZE,
     RAG_EMBEDDING_BATCH_SIZE,
     RAG_EMBEDDING_BATCH_RESIZES_TOTAL,
@@ -1441,6 +1450,7 @@ __all__ = [
     "BRAIN_FIRST_READS_TOTAL",
     "BRAIN_GITHUB_REQUESTS_SAVED_TOTAL",
     "BRAIN_KEYS_REMOVED_TOTAL",
+    "BRAIN_PROPOSALS_TOTAL",
     "BRAIN_READS_TOTAL",
     "BRAIN_REFERENCES_TOTAL",
     "BRAIN_SYNC_LAG",

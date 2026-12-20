@@ -248,6 +248,102 @@ def test_a_store_that_does_not_answer_raises_an_error(valkey_server: FakeServer)
         accept_proposals(REPO, NOW)
 
 
+def test_plan_proposals_decides_each_proposal_and_writes_nothing(reader: FakeValkey) -> None:
+    """A plan names the verdict, the support and the reason of each proposal and leaves the store
+    as it was: both pending fields stay, and no entry or event exists."""
+    _propose()
+    _propose(origin_key="note-2", title="Unsourced", sources=())
+
+    planned = brain_proposals.plan_proposals(REPO, NOW)
+
+    by_verdict = {item.verdict: item for item in planned}
+    assert set(by_verdict) == {"accept", "refuse"}
+    assert by_verdict["accept"].support == 1
+    assert by_verdict["accept"].reason == SOURCED
+    assert by_verdict["accept"].proposal.rev
+    assert by_verdict["refuse"].reason == NO_SOURCE
+    assert reader.hlen(PENDING) == 2
+    assert reader.exists(ENTRIES) == 0
+    assert reader.keys("roadmap:v1:brain-events:*") == []
+
+
+def test_plan_proposals_refuses_a_proposal_over_the_entry_cap(
+    reader: FakeValkey, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a cap of one entry, a plan refuses the second proposal for capacity and writes no
+    entry."""
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_ENTRIES_REPO_MAX", "1")
+    _propose()
+    accept_proposals(REPO, NOW)
+    _propose(origin_key="note-2", title="Second")
+
+    (planned,) = brain_proposals.plan_proposals(REPO, NOW)
+
+    assert (planned.verdict, planned.outcome) == ("refuse", "planned_refused_cap")
+    assert "no room" in planned.reason
+    assert reader.hlen(ENTRIES) == 1
+
+
+def test_the_accept_step_counts_each_outcome(reader: FakeValkey, otlp: Any) -> None:
+    """Mode `on` counts an accepted proposal and a refused proposal with no source."""
+    _propose()
+    accept_proposals(REPO, NOW)
+    _propose(origin_key="note-2", title="Unsourced", sources=())
+    accept_proposals(REPO, NOW)
+
+    points = otlp.points("devops_cli_brain_proposals_total")
+    outcomes = {attrs["outcome"]: value for attrs, value in points}
+    assert outcomes["accepted"] == 1.0
+    assert outcomes["refused_no_source"] == 1.0
+
+
+def test_the_accept_step_counts_a_gate_refusal(reader: FakeValkey, otlp: Any) -> None:
+    """A pending text that the gate refuses again counts under `refused_gate`."""
+    key_id = "AKIA" + "IOSFODNN7EXAMPLE"
+    sent = _propose()
+    record = json.loads(reader.hget(PENDING, sent.id) or "{}")
+    reader.hset(PENDING, sent.id, json.dumps(record | {"body": f"The key {key_id} works."}))
+    accept_proposals(REPO, NOW)
+
+    points = otlp.points("devops_cli_brain_proposals_total")
+    outcomes = {attrs["outcome"]: value for attrs, value in points}
+    assert outcomes["refused_gate"] == 1.0
+
+
+def test_a_cap_refusal_counts_in_mode_on(
+    reader: FakeValkey, monkeypatch: pytest.MonkeyPatch, otlp: Any
+) -> None:
+    """A refusal at the entry cap counts under `refused_cap`."""
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_ENTRIES_REPO_MAX", "1")
+    _propose()
+    accept_proposals(REPO, NOW)
+    _propose(origin_key="note-2", title="Second")
+    accept_proposals(REPO, NOW)
+
+    points = otlp.points("devops_cli_brain_proposals_total")
+    cap = [value for attrs, value in points if attrs["outcome"] == "refused_cap"]
+    assert cap == [1.0]
+
+
+def test_a_plan_cap_refusal_counts_planned_refused_cap(
+    reader: FakeValkey, monkeypatch: pytest.MonkeyPatch, otlp: Any
+) -> None:
+    """A plan run that refuses a proposal for capacity counts `planned_refused_cap`."""
+    from devops_cli.roadmap import brain_upkeep
+
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_BRAIN_ENTRIES_REPO_MAX", "1")
+    _propose()
+    accept_proposals(REPO, NOW)
+    _propose(origin_key="note-2", title="Second")
+
+    brain_upkeep.run_proposals(REPO, mode="plan", now=NOW)
+
+    outcomes = {
+        attrs["outcome"]: value for attrs, value in otlp.points("devops_cli_brain_proposals_total")
+    }
+    assert outcomes["planned_refused_cap"] == 1.0
+
+
 def test_the_decision_prints_as_json_with_ids_and_no_text(reader: FakeValkey) -> None:
     """`value()` gives the ids, the op, the author and the state, and none of the text."""
     _propose()

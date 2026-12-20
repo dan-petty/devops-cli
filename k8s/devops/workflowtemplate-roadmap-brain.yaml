@@ -1,5 +1,5 @@
-# Daily project brain upkeep WorkflowTemplate (#4687, ADR 0072 item 6, ADR 0048).
-# Runs repair, signals, consolidate, and evaluate in a single pod (`row=brain`).
+# Daily project brain upkeep WorkflowTemplate (#4687, #9640, ADR 0072 item 6, ADR 0048).
+# Runs repair, proposals, consolidate, and evaluate in a single pod (`row=brain`).
 #
 # The pod reaches its stores as the pod of the Service does (#6596). The label
 # valkey-client: "true" admits it to valkey-roadmap, whose policy valkey-ingress-roadmap names it
@@ -73,17 +73,16 @@ spec:
         image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
         imagePullPolicy: IfNotPresent
         command: [devops]
-        # --repo names the repository: the pod holds no checkout, so the command cannot read it
-        # from a git origin and exits 1 without it (#6596). --confirm permits the mode of the
-        # setting roadmap.brain.mode. The setting stays plan until the cluster drill of #4687
-        # passes, so the run judges no shortlist yet.
+        # --all-scopes runs the daily step for each repository of service.repos and the proposals
+        # step for the owner scope (#9640). --confirm permits the mode of the setting
+        # roadmap.brain.mode. The setting stays plan until the cluster drill of #4687 passes, so
+        # the run judges no shortlist yet.
         # --skip-if-paused stops the run while the maintenance pause is in force (#8979).
         args:
           - "roadmap"
           - "brain"
           - "daily"
-          - "--repo"
-          - "dan-petty/devops-cli"
+          - "--all-scopes"
           - "--confirm"
           - "--skip-if-paused"
         securityContext:

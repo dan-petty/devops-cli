@@ -12,7 +12,7 @@ metadata:
     row: brain
 spec:
   schedules:
-    - "30 2 * * *"
+    - "45 20 * * *"
   timezone: UTC
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600

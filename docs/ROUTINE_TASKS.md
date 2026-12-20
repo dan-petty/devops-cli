@@ -373,7 +373,6 @@ An agent runs this routine each week. It puts the owner decisions of agent memor
   2. Read the weekly counts of the plan runs of `brain_daily` and `brain_weekly` from `devops roadmap eval grades --window 7d`. Post them in one comment on #4624.
   3. When the conditions of a row hold and no open item comes from that row, file the item. The item is S24 for the daily row, S24 for the weekly row, or S3b. Use the command below.
   4. Write the new issue number in the State column of that row, so the next week does not file the item again.
-  5. The job brain-daily runs in mode `plan` now, but it writes no `brain_daily` result line until #9640 adds the job name. Until then, the counts are 0 and this step has no work.
 - **Commands**:
   ```bash
   devops roadmap eval grades --window 7d

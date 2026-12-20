@@ -19,6 +19,10 @@ that does not fit its scope gets a deny of the reason `capacity` for its rev, so
 not come back until it changes. Each other op that `propose` takes waits in its pending hash for
 the review of #9640.
 
+**A plan writes nothing.** `plan_proposals` gives the same verdict, support and reason for each
+pending `add` and `update` proposal and writes no entry, no pending field and no event. The daily
+run writes the planned fields into the pending record with `HSETEX ... KEEPTTL`.
+
 **A failed write is an error.** A store that does not answer raises `BrainStoreError` (ADR 0072
 item 3). The decision of a proposal that another writer took first is left out of the result.
 """
@@ -38,6 +42,7 @@ from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.roadmap import brain_store
 from devops_cli.roadmap.brain_gate import GateOrigin, gate_text
+from devops_cli.telemetry.instruments import BRAIN_PROPOSALS_TOTAL, emit
 from devops_cli.valkey.client import ValkeyClient
 
 logger = logging.getLogger("devops_cli.roadmap.brain")
@@ -109,6 +114,35 @@ class ProposalDecision:
             "proposal": self.proposal.value(),
             "state": self.state.value,
             "reason": self.reason,
+        }
+
+
+@dataclass(frozen=True)
+class PlannedProposal:
+    """What a plan run would decide for one proposal: `accept` or `refuse`, the support count and
+    the reason, with the proposal and its rev. A plan writes no entry."""
+
+    proposal: PendingProposal
+    verdict: str
+    support: int
+    reason: str
+
+    @property
+    def outcome(self) -> str:
+        """The `devops_cli_brain_proposals_total` outcome of this planned decision."""
+        if self.verdict == "accept":
+            return "planned_accept"
+        if self.reason == _REASON_CAPACITY:
+            return "planned_refused_cap"
+        return "planned_refuse"
+
+    def fields(self, moment: datetime) -> dict[str, Any]:
+        """The planned fields that the pending record holds after a plan run."""
+        return {
+            "planned_at": moment.astimezone(UTC).isoformat(),
+            "planned_verdict": self.verdict,
+            "planned_support": self.support,
+            "planned_rev": self.proposal.rev,
         }
 
 
@@ -213,6 +247,17 @@ def _log(decision: ProposalDecision) -> None:
     )
 
 
+def _planned_outcome(decision: ProposalDecision) -> str:
+    """The `devops_cli_brain_proposals_total` outcome of one decision of mode `on`."""
+    if decision.state is ProposalState.ACCEPTED:
+        return "accepted"
+    if decision.reason == _REASON_NO_SOURCE:
+        return "refused_no_source"
+    if decision.reason == _REASON_CAPACITY:
+        return "refused_cap"
+    return "refused_gate"
+
+
 def _decide(proposal: PendingProposal, now: datetime) -> ProposalDecision | None:
     """The decision of one `add` or `update` proposal, and its write; None when another writer
     took the proposal first."""
@@ -253,14 +298,47 @@ def accept_proposals(scope: str, now: datetime) -> tuple[ProposalDecision, ...]:
         decision = _decide(proposal, now)
         if decision is not None:
             _log(decision)
+            emit(BRAIN_PROPOSALS_TOTAL, 1, {"outcome": _planned_outcome(decision)})
             decided.append(decision)
     return tuple(decided)
 
 
+def plan_proposals(scope: str, now: datetime) -> tuple[PlannedProposal, ...]:
+    """The planned decision of each pending `add` and `update` proposal of `scope`: `accept` or
+    `refuse`, the support count (the distinct sources) and the reason. It reads the pending hash
+    and the entries hash and writes nothing. `now` is kept for a caller that stamps a plan.
+
+    Another op waits in its pending hash. A store that does not answer raises `BrainStoreError`."""
+    _ = now
+    entries = brain_store.entries_of(scope)
+    planned: list[PlannedProposal] = []
+    for proposal in pending_proposals(scope):
+        if proposal.op not in brain_store.CONTENT_OPS:
+            continue
+        support = len(set(proposal.sources))
+        refusal = _refusal(proposal)
+        if refusal is not None:
+            verdict, reason = "refuse", refusal
+        elif proposal.op == "update" and proposal.identifier not in entries:
+            verdict, reason = "refuse", _REASON_MISSING
+        elif (
+            proposal.op == "add"
+            and proposal.identifier not in entries
+            and brain_store.entries_at_cap(scope, len(json.dumps(proposal.record).encode("utf-8")))
+        ):
+            verdict, reason = "refuse", _REASON_CAPACITY
+        else:
+            verdict, reason = "accept", _REASON_SOURCED
+        planned.append(PlannedProposal(proposal, verdict, support, reason))
+    return tuple(planned)
+
+
 __all__ = [
     "PendingProposal",
+    "PlannedProposal",
     "ProposalDecision",
     "ProposalState",
     "accept_proposals",
     "pending_proposals",
+    "plan_proposals",
 ]

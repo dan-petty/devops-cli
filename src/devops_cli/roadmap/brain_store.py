@@ -261,6 +261,41 @@ def store_client() -> ValkeyClient:
     return tier.client
 
 
+def entries_of(scope: str, *, client: Any = None) -> dict[str, dict[str, Any]]:
+    """The durable entries of `scope`, by identifier, from `HGETALL` of its entries hash. A field
+    that starts `_` (the canary) and a value that holds no JSON object are left out. A store that
+    does not answer raises `BrainStoreError`."""
+    connection = client or store_client()
+    try:
+        raw = connection.execute("HGETALL", entries_key(scope.casefold()))
+    except ValkeyError as exc:
+        raise BrainStoreError(f"The brain store failed HGETALL: {type(exc).__name__}") from exc
+    if isinstance(raw, Mapping):
+        pairs: list[tuple[Any, Any]] = list(raw.items())
+    else:
+        flat = list(raw) if isinstance(raw, (list, tuple)) else []
+        pairs = list(zip(flat[::2], flat[1::2], strict=False))
+    found: dict[str, dict[str, Any]] = {}
+    for raw_name, raw_value in pairs:
+        name = raw_name.decode("utf-8", "replace") if isinstance(raw_name, bytes) else str(raw_name)
+        record = _json(raw_value)
+        if name.startswith("_") or record is None:
+            continue
+        found[name] = record
+    return found
+
+
+def entries_at_cap(scope: str, grown: int = 0) -> bool:
+    """Whether one more entry of `grown` bytes in `scope` passes the count cap, the byte cap of the
+    scope, or the byte cap of all entries. The check reads only, so a plan writes nothing."""
+    client, config = store_client(), load_settings().roadmap.brain
+    try:
+        found = _over_caps(client.execute, config, scope.casefold(), grown)
+    except ValkeyError as exc:
+        raise BrainStoreError(f"The brain store failed HLEN: {type(exc).__name__}") from exc
+    return found
+
+
 def _send(client: ValkeyClient, *words: Any) -> Any:
     """Send one command. A failure raises `BrainStoreError` with the command name."""
     try:
@@ -1081,7 +1116,9 @@ __all__ = [
     "check_links",
     "check_store",
     "deny_key",
+    "entries_at_cap",
     "entries_key",
+    "entries_of",
     "expire_entries",
     "h16",
     "known_scopes",

@@ -108,6 +108,7 @@ class RoadmapJob(StrEnum):
     INFRA_PLAN = "infra_plan"
     DOCS_AUDIT = "docs_audit"
     PAGES_HEALTH = "pages_health"
+    BRAIN_DAILY = "brain_daily"
 
 
 class InfraApplyResult(StrEnum):
@@ -148,6 +149,15 @@ class JevResult(StrEnum):
 
     DECIDED = "decided"
     FAILED_OPEN = "failed_open"
+
+
+class BrainDailyResult(StrEnum):
+    """Outcomes written on the `brain_daily` result line (#9640): `applied` in mode `on`,
+    `planned` in mode `plan`, and `failed` when a step fails."""
+
+    APPLIED = "applied"
+    PLANNED = "planned"
+    FAILED = "failed"
 
 
 class CodeReviewResult(StrEnum):
@@ -208,6 +218,9 @@ SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
         ),
         RoadmapJob.PAGES_HEALTH: frozenset(
             {FindingStepResult.SYNCED.value, FindingStepResult.PLANNED.value}
+        ),
+        RoadmapJob.BRAIN_DAILY: frozenset(
+            {BrainDailyResult.APPLIED.value, BrainDailyResult.PLANNED.value}
         ),
     }
 )
@@ -860,6 +873,17 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         ),
         results="`synced`, `planned`, `partial`, `failed`",
         counts_and_names="`groups`, `filed`, `edited`, `closed`",
+    ),
+    JobResultContract(
+        job=RoadmapJob.BRAIN_DAILY,
+        source=(
+            "Each repository run of `devops roadmap brain daily` (#9640); a run in mode `off` "
+            "writes no line."
+        ),
+        results="`applied`, `planned`, `failed`",
+        counts_and_names=(
+            "`proposals_accepted`, `proposals_refused`, `entries_scored`, `cases_recorded`"
+        ),
     ),
 )
 

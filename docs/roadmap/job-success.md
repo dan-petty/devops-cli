@@ -14,7 +14,7 @@ Each roadmap job writes one line for each attempt:
 roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> success=<true|false> class=<class> infra=<true|false> first_pass=<true|false> [effort=<high|low|medium|none>] <count>=<n> ... pipeline=1 unit=<unit|-> version=<version>
 ```
 
-- **`job`**: `stage`, `implement`, `refine`, `refine_judge`, `alternatives`, `intake`, `fix_checks`, `fix_conflict`, `retitle`, `review`, `jev`, `code_review`, `grade_check`, `infra_apply`, `infra_plan`, `docs_audit`, `pages_health`.
+- **`job`**: `stage`, `implement`, `refine`, `refine_judge`, `alternatives`, `intake`, `fix_checks`, `fix_conflict`, `retitle`, `review`, `jev`, `code_review`, `grade_check`, `infra_apply`, `infra_plan`, `docs_audit`, `pages_health`, `brain_daily`.
 - **`success`**: `true` when `result` is in `SUCCESS_RESULTS[job]` (Intended result below).
 - **`class`**: failure class from `roadmap/failure.py`, or `none`.
 - **`infra`**: `true` when `class` is in `INFRA_CLASSES` (`ci_infra`, `limit_reached`, `oom`, `provider`, `spend_limit`, `unschedulable`).
@@ -42,6 +42,7 @@ roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> succes
 | `infra_plan` | Each run of `devops roadmap step infra-plan` that posts the plan comment, or the `publish` phase of its runner Job (#9286). | `planned`, `failed` | `planned` | `playbook` |
 | `docs_audit` | Each repository run of `devops roadmap step docs-audit`, or the `publish` phase of its runner Job; a phase that an error stops writes `failed`, mode `off` writes no line (#8889), and a run that skips for a pause with `--skip-if-paused` writes no line (#8979). The grade reads the line of a scheduled run (container `main`) and of the `prepare` and `publish` phases, not the `failed` line of an `agent` phase (#9542). | `synced`, `planned`, `partial`, `failed` | `planned`, `synced` | `groups`, `filed`, `edited`, `closed` |
 | `pages_health` | Each repository run of `devops roadmap step pages-health`; mode `off` writes no line (#8889), and a run that skips for a pause with `--skip-if-paused` writes no line (#8979). The grade reads the line from the container `main` (#9542). | `synced`, `planned`, `partial`, `failed` | `planned`, `synced` | `groups`, `filed`, `edited`, `closed` |
+| `brain_daily` | Each repository run of `devops roadmap brain daily` (#9640); a run in mode `off` writes no line. | `applied`, `planned`, `failed` | `applied`, `planned` | `proposals_accepted`, `proposals_refused`, `entries_scored`, `cases_recorded` |
 
 <!-- JOB_RESULTS_END -->
 

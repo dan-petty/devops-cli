@@ -1,20 +1,59 @@
 # promtool rule unit tests of the alert group project-brain in
-# k8s/devops/monitoring/prometheus-rules-values.yaml (#4699).
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#4699, #9640).
 rule_files:
   - project_brain.rules.yaml
 
 evaluation_interval: 5m
 
 tests:
-  - name: BrainTaskLate fires after 26h without success and respects job selector across pod changes
-    interval: 5m
+  - name: BrainTaskLate and BrainTaskFailing stay quiet on a planned sample a day
+    interval: 1h
     input_series:
       - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-1", task="repair"}'
-        values: '0x330'
-      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-2", task="repair"}'
-        values: '_x330 0x20'
+        values: '86400x30'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-1", task="proposals"}'
+        values: '86400x30'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-1", task="consolidate"}'
+        values: '86400x30'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-1", task="evaluate"}'
+        values: '86400x30'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-1", task="daily"}'
+        values: '86400x30'
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-1", task="repair", result="planned"}'
+        values: '1x30'
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-1", task="proposals", result="planned"}'
+        values: '1x30'
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-1", task="consolidate", result="planned"}'
+        values: '1x30'
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-1", task="evaluate", result="planned"}'
+        values: '1x30'
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-1", task="daily", result="planned"}'
+        values: '1x30'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="devops-cli", pod="ws-1", task="stale"}'
+        values: '0x30'
     alert_rule_test:
-      - eval_time: 27h15m
+      - eval_time: 25h
+        alertname: BrainTaskLate
+        exp_alerts: []
+      - eval_time: 25h
+        alertname: BrainTaskFailing
+        exp_alerts: []
+
+  - name: BrainTaskLate fires after a 27h gap for each task across pod changes
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-1", task="repair"}'
+        values: '1000x28'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-2", task="proposals"}'
+        values: '1000x28'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-2", task="consolidate"}'
+        values: '1000x28'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-2", task="evaluate"}'
+        values: '1000x28'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-2", task="daily"}'
+        values: '1000x28'
+    alert_rule_test:
+      - eval_time: 27h
         alertname: BrainTaskLate
         exp_alerts:
           - exp_labels:
@@ -23,25 +62,60 @@ tests:
             exp_annotations:
               summary: "Project brain task repair has not started or succeeded for over 26 hours"
               description: "The daily project brain upkeep task repair has not started or succeeded within the last 26 hours on job roadmap-brain. The gauge holds the process start time until the first successful run. Inspect CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
+          - exp_labels:
+              severity: warning
+              task: proposals
+            exp_annotations:
+              summary: "Project brain task proposals has not started or succeeded for over 26 hours"
+              description: "The daily project brain upkeep task proposals has not started or succeeded within the last 26 hours on job roadmap-brain. The gauge holds the process start time until the first successful run. Inspect CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
+          - exp_labels:
+              severity: warning
+              task: consolidate
+            exp_annotations:
+              summary: "Project brain task consolidate has not started or succeeded for over 26 hours"
+              description: "The daily project brain upkeep task consolidate has not started or succeeded within the last 26 hours on job roadmap-brain. The gauge holds the process start time until the first successful run. Inspect CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
+          - exp_labels:
+              severity: warning
+              task: evaluate
+            exp_annotations:
+              summary: "Project brain task evaluate has not started or succeeded for over 26 hours"
+              description: "The daily project brain upkeep task evaluate has not started or succeeded within the last 26 hours on job roadmap-brain. The gauge holds the process start time until the first successful run. Inspect CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
+          - exp_labels:
+              severity: warning
+              task: daily
+            exp_annotations:
+              summary: "Project brain task daily has not started or succeeded for over 26 hours"
+              description: "The daily project brain upkeep task daily has not started or succeeded within the last 26 hours on job roadmap-brain. The gauge holds the process start time until the first successful run. Inspect CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
 
-  - name: BrainTaskLate stays quiet while task succeeds within 26h and ignores workstation job
-    interval: 5m
+  - name: BrainTaskLate fires the absent rule of a task with no sample for 30h
+    interval: 1h
     input_series:
-      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", pod="roadmap-brain-1", task="repair"}'
-        values: '0 300 600 900 1200 1500 1800 2100 2400 2700 3000 3300 3600'
-      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="devops-cli", pod="ws-1", task="stale"}'
-        values: '0x20'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", task="repair"}'
+        values: '108000x32'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", task="proposals"}'
+        values: '108000x32'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", task="consolidate"}'
+        values: '108000x32'
+      - series: 'devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain", task="evaluate"}'
+        values: '108000x32'
     alert_rule_test:
-      - eval_time: 1h
+      - eval_time: 31h
         alertname: BrainTaskLate
-        exp_alerts: []
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: roadmap-brain
+              task: daily
+            exp_annotations:
+              summary: "Project brain task daily has no success sample"
+              description: "The daily project brain upkeep task daily has no success sample in the last 30 hours on job roadmap-brain. Check that CronWorkflow brain-daily runs and writes its metrics (k8s/README.md, Alerting)."
 
-  - name: BrainTaskFailing fires on non-ok non-partial run across pod change
+  - name: BrainTaskFailing fires on a tempfail run across pod change
     interval: 5m
     input_series:
-      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-a", task="signals", result="error"}'
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-a", task="proposals", result="tempfail"}'
         values: '1 1 1'
-      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-b", task="signals", result="error"}'
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-b", task="proposals", result="tempfail"}'
         values: '_ _ _ 0 1 1 1'
     alert_rule_test:
       - eval_time: 15m
@@ -49,20 +123,22 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              task: signals
-              result: error
+              task: proposals
+              result: tempfail
             exp_annotations:
-              summary: "Project brain task signals ended with result error"
-              description: "A project brain upkeep run of signals finished with result error rather than ok or partial in the last 24 hours. Check CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
+              summary: "Project brain task proposals ended with result tempfail"
+              description: "A project brain upkeep run of proposals finished with result tempfail rather than ok, partial or planned in the last 24 hours. Check CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
 
-  - name: BrainTaskFailing stays quiet on ok or partial runs and ignores workstation
+  - name: BrainTaskFailing stays quiet on ok, partial or planned runs and ignores workstation
     interval: 5m
     input_series:
-      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-a", task="signals", result="ok"}'
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-a", task="proposals", result="ok"}'
         values: '1x6'
       - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-a", task="consolidate", result="partial"}'
         values: '1x6'
-      - series: 'devops_cli_brain_task_runs_total{job="devops-cli", pod="ws-1", task="signals", result="error"}'
+      - series: 'devops_cli_brain_task_runs_total{job="roadmap-brain", pod="roadmap-brain-a", task="daily", result="planned"}'
+        values: '1x6'
+      - series: 'devops_cli_brain_task_runs_total{job="devops-cli", pod="ws-1", task="proposals", result="error"}'
         values: '1x6'
     alert_rule_test:
       - eval_time: 20m
@@ -123,4 +199,33 @@ tests:
               description: "The brain_index sync lag for dan-petty/devops-cli stayed above 6 hours for 30 minutes. Inspect alternatives brain-sync logs and valkey-roadmap connectivity (k8s/README.md, Alerting)."
       - eval_time: 65m
         alertname: BrainSyncLagHigh
+        exp_alerts: []
+
+  - name: BrainCapRefusals fires on one refused_cap sample
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_brain_proposals_total{job="roadmap-brain", outcome="refused_cap"}'
+        values: '0 1'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BrainCapRefusals
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: roadmap-brain
+              outcome: refused_cap
+            exp_annotations:
+              summary: "Project brain refused a proposal at its capacity cap"
+              description: "A project brain proposals step refused at least one proposal because the entries cap of its scope or of the store was reached. Check the cap in `brain.entries_repo_max` and `brain.entries_owner_max` settings, review the entries of the scope, and retire or merge old entries to make room (k8s/README.md, Alerting)."
+
+  - name: BrainCapRefusals stays quiet for accepted and planned_accept outcomes
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_brain_proposals_total{job="roadmap-brain", outcome="accepted"}'
+        values: '0 1'
+      - series: 'devops_cli_brain_proposals_total{job="roadmap-brain", outcome="planned_accept"}'
+        values: '0 1'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BrainCapRefusals
         exp_alerts: []
