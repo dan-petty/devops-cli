@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.396.2](https://github.com/dan-petty/devops-cli/compare/v0.396.1...v0.396.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **roadmap:** keep the old body when a task updates an issue ([#10801](https://github.com/dan-petty/devops-cli/issues/10801)) ([fa5cd8b](https://github.com/dan-petty/devops-cli/commit/fa5cd8ba5d159795b79c4d7c426fabc747432d5f))
+
 ## [0.396.1](https://github.com/dan-petty/devops-cli/compare/v0.396.0...v0.396.1) (2026-12-20)
 
 
