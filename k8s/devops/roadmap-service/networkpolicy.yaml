@@ -21,6 +21,14 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: traefik
+        # The Gateway public of agentgateway in ingress-public (ADR 0078, #10850). The proxy pods
+        # carry the Gateway API label, whatever the controller.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-public
+          podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: public
       ports:
         - protocol: TCP
           port: 8000
