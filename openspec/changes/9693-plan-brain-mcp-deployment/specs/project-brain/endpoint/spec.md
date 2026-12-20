@@ -1,0 +1,128 @@
+## ADDED Requirements
+
+### Requirement: Deployment brain-mcp serves the role brain at /brain/mcp
+`devops mcp serve --transport streamable-http --role brain` SHALL serve only the stateless endpoint `/brain/mcp`. The paths `/planning/mcp` and `/ops/mcp` SHALL give 404. With no `--role`, the three job role paths SHALL answer as before and `/brain/mcp` SHALL give 404.
+
+#### Scenario: Only the brain path answers
+- **WHEN** A test starts the server with `--role brain` and posts to `/brain/mcp`, `/planning/mcp` and `/ops/mcp`.
+- **THEN** `/brain/mcp` answers, and the other two paths give 404.
+
+#### Scenario: No role option keeps the job paths
+- **WHEN** A test starts the server with no `--role` and calls the three job paths with `mcp.token`.
+- **THEN** each path answers and `/brain/mcp` gives 404.
+
+### Requirement: The brain role holds 7 tools and the write tools carry the proposal-write flag
+The brain role SHALL hold `brain_search`, `brain_show`, `brain_list`, `brain_digest`, `brain_add`, `brain_update` and `brain_feedback`. The 3 write tools SHALL carry `proposal_write`, and `tools_for_role` SHALL admit a write tool only with that flag. No job role SHALL hold a brain write tool.
+
+#### Scenario: Tools of the brain role
+- **WHEN** A test asks `tools_for_role("brain", tools)` and then asks the job roles.
+- **THEN** The brain role gives the 7 names, a write tool with no flag stays out, and no job role holds a write tool.
+
+### Requirement: The server checks the token of roadmap.brain.token in constant time and names the client
+With `--role brain`, the server SHALL compare the bearer token only with `roadmap.brain.token`, in constant time, and SHALL name the client `ws-1`. It SHALL set the origin class `workstation` and the client from the token. A tool argument SHALL NOT change either.
+
+#### Scenario: The token names the client
+- **WHEN** A test calls `brain_add` with the brain token and with an argument that names the client `ws-2`.
+- **THEN** The proposal in the store has the client `ws-1` and the origin class `workstation`.
+
+### Requirement: A request with no known token gets 401 before a tool runs
+A request with no token, or with a token other than `roadmap.brain.token` (including the value of `mcp.token`), SHALL get 401 before a tool runs. A client of the brain role SHALL NOT retry a 401.
+
+#### Scenario: Unknown tokens
+- **WHEN** A test sends one request with the value of `mcp.token` and one with no token.
+- **THEN** Both get 401 and no tool runs.
+
+#### Scenario: No retry
+- **WHEN** A test points the brain client at a fake that answers 401.
+- **THEN** The fake sees one request.
+
+### Requirement: The server refuses to start with no token
+With `--role brain`, the server SHALL refuse to start when `roadmap.brain.token` is missing or has fewer than 32 characters.
+
+#### Scenario: Token length
+- **WHEN** A test starts the brain role with a token of 31 characters, and then with a token of 32 characters.
+- **THEN** The first start exits with code 1 and opens no port, and the second start serves.
+
+### Requirement: The health route needs no store
+The route `/healthz` SHALL answer 200 when the brain store does not answer.
+
+#### Scenario: Health with the store down
+- **WHEN** A test makes the store fake fail and calls `/healthz`.
+- **THEN** The answer is 200.
+
+### Requirement: A store outage gives a partial search, not an error
+A call of `brain_search` SHALL answer with the tiers that work and SHALL NOT give an error when the brain store does not answer.
+
+#### Scenario: Valkey does not answer
+- **WHEN** A test makes the store fake fail and calls `brain_search`.
+- **THEN** The answer holds the results of the other tiers, names the failed tier in `unavailable`, and holds no error.
+
+### Requirement: The server budget is shorter than the client timeout
+The request timeout of the brain target of the endpoint check SHALL be longer than `roadmap.brain.server_budget_seconds`.
+
+#### Scenario: Timeouts
+- **WHEN** A test reads the two values.
+- **THEN** The client timeout is greater than the server budget.
+
+### Requirement: No tool parameter takes a secret or a URL
+No parameter of the 7 brain tools SHALL take a secret or a URL.
+
+#### Scenario: Tool schemas
+- **WHEN** A test reads the schemas of the 7 tools.
+- **THEN** No parameter name holds `secret` or `url`, and no description asks for a credential or a URL.
+
+### Requirement: The server logs tool, client and outcome, and no argument or entry text
+A log record and a span of a brain tool call SHALL name the tool, the client and the outcome, and SHALL hold no argument value and no entry text.
+
+#### Scenario: A write call holds no text
+- **WHEN** A test calls `brain_add` with a body that holds the text `canary-body` and reads the log records and the spans.
+- **THEN** They name the tool, the client and the outcome, and none holds `canary-body`.
+
+### Requirement: Each answer carries the contract and the highest record schema
+Each JSON answer of the brain role SHALL hold an integer `contract` and an integer `max_schema`. The server SHALL accept the current and the previous contract and SHALL refuse an older contract with an upgrade message.
+
+#### Scenario: Previous contract
+- **WHEN** A test calls a tool with the current contract, with the previous contract, and with a contract two below the current one.
+- **THEN** The first two calls answer with `contract` and `max_schema`, and the third gives the upgrade message.
+
+### Requirement: The Secret of brain-mcp holds exactly 4 keys
+The row of Secret `devops/brain-mcp` in the cluster Secret table SHALL hold exactly 4 keys: `roadmap.brain.token`, `roadmap.state.password`, `qdrant.api_key` (a JWT with the read-only claim for `devops_rag`) and `ai.api_key` (an embedding-only gateway key). The rows of Secret `devops/mcp-server` SHALL NOT change. No ESO copy of the Secret SHALL go to another namespace.
+
+#### Scenario: The plan holds 4 keys
+- **WHEN** A test builds the push plan of `devops/brain-mcp`.
+- **THEN** The plan names the 4 keys and no other, prints no value, and the rows of `devops/mcp-server` are the same as before.
+
+### Requirement: The brain-mcp pod has no cluster rights
+The manifests of `brain-mcp` SHALL set `automountServiceAccountToken` to false, SHALL use no `envFrom`, SHALL bind no Role or ClusterRole to the ServiceAccount, and SHALL pass `kubeconform` and `kube-linter`.
+
+#### Scenario: Manifests validate
+- **WHEN** An agent runs `kubeconform` and `kube-linter` on the tree.
+- **THEN** Both pass with the new Deployment, Service, ServiceAccount and NetworkPolicy.
+
+### Requirement: The exact-value gate covers the 4 values
+The exact-value gate SHALL refuse a text that holds the value of one of the 4 credential variables of the pod, with the label `secret_value`.
+
+#### Scenario: A credential value in a text
+- **WHEN** A test sends a text that holds the value of each of the 4 variables to the gate.
+- **THEN** The gate refuses each text with the label `secret_value`.
+
+### Requirement: The server exports the brain state gauges each minute
+The brain role SHALL export `entries`, `hash_bytes`, `hash_bytes_total`, `pending`, `proposal_oldest_age_seconds`, `conflicts_open`, `review_queue_depth`, `task_mode` and `task_last_success_timestamp_seconds` every 60 s, and SHALL count `mcp_requests_total{tool,outcome}` and `mcp_request_duration_seconds{tool}`. A failed read SHALL keep the last value.
+
+#### Scenario: Gauges
+- **WHEN** A test runs one cycle of the loop against a fake store, and then a cycle with a failing store.
+- **THEN** The first cycle sets the 9 gauges, and the second keeps their values.
+
+### Requirement: The endpoint check covers the brain target
+`devops k8s mcp-server-check --target brain` SHALL forward to Service `brain-mcp` port 8001 path `/brain/mcp`, send `roadmap.brain.token`, and pass only when the 7 brain tools are listed. The default target SHALL keep the check of `/planning/mcp` of Service `mcp-server`.
+
+#### Scenario: Missing tool
+- **WHEN** A test runs the check against a fake endpoint that lists 6 of the 7 tools.
+- **THEN** The check fails and names the missing tool.
+
+### Requirement: The push of the Secret is a step before the merge
+The `tasks.md` of the change SHALL hold the push of Secret `devops/brain-mcp` as a `Pending an agent:` bullet under a heading that says `before the merge`, and the pre-merge check SHALL report the pull request as not ready while the bullet is unticked.
+
+#### Scenario: The gate holds the step
+- **WHEN** A test runs `read_pre_merge` on the change folder.
+- **THEN** It reports one unfinished step for the push.
