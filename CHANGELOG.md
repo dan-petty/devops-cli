@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.397.1](https://github.com/dan-petty/devops-cli/compare/v0.397.0...v0.397.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **roadmap:** measure and return the other fixable ([#10810](https://github.com/dan-petty/devops-cli/issues/10810)) ([bc706e9](https://github.com/dan-petty/devops-cli/commit/bc706e9dcca736c4efc79d40283ed9e019bf3818))
+* **roadmap:** measure and return the other fixable alternatives codes ([bc706e9](https://github.com/dan-petty/devops-cli/commit/bc706e9dcca736c4efc79d40283ed9e019bf3818))
+
 ## [0.397.0](https://github.com/dan-petty/devops-cli/compare/v0.396.2...v0.397.0) (2026-12-20)
 
 
