@@ -10,7 +10,7 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Questions.** None (deterministic refusal-code classifier in `src/devops_cli/roadmap/alternatives_reply_fixable.py`).
 - **Evidence.** Counts only (`code` and `earlier_code`).
 - **Cuts file.** `src/devops_cli/roadmap/alternatives_cuts.json`.
-- **Bands.** `continue` keeps the 3-day retry wait; `review` returns a fixable refused reply once; `flag` marks flagged refusals.
+- **Bands.** `continue` keeps the 3-day retry wait, also for a run that stops with `schema_broken`; `review` returns a refused reply once when the mode is `on`, and the job returns once for each code of the `fixable_codes` table when the mode is not `on`; `flag` marks flagged refusals.
 - **Mode now.** `rule`.
 - **Bar.** Deterministic schema-code check proven on recorded refused alternatives replies (`#4864`), needing no model resolver.
 

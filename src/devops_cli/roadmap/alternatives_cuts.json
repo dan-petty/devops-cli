@@ -11,8 +11,7 @@
       "no_search",
       "no_tool",
       "no_facts",
-      "url",
-      "schema_broken"
+      "url"
     ]
   }
 }

@@ -15,8 +15,10 @@ from typing import Any
 
 import pytest
 from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.messages import is_retry
 
 from devops_cli.config.defaults import DEFAULT_FIRECRAWL_SEARCH_URL
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.alternatives import (
     AlternativesReply,
     AlternativesWriter,
@@ -104,7 +106,6 @@ def test_fixable_codes_table_holds_expected_reason_codes() -> None:
             "no_tool",
             "no_facts",
             "url",
-            "schema_broken",
         }
     )
 
@@ -112,7 +113,17 @@ def test_fixable_codes_table_holds_expected_reason_codes() -> None:
 def test_rule_returns_review_for_fixable_code_with_no_earlier_refusal() -> None:
     assert reply_fixable_rule({"code": "no_tool", "earlier_code": None}) == Band.REVIEW
     assert reply_fixable_rule({"code": "no_search", "earlier_code": None}) == Band.REVIEW
-    assert reply_fixable_rule({"code": "schema_broken", "earlier_code": None}) == Band.REVIEW
+    assert reply_fixable_rule({"code": "schema_broken", "earlier_code": None}) == Band.CONTINUE
+
+
+def _retry_prompts(script: Script) -> list[str]:
+    """The text of each retry prompt that the model received in its last request."""
+    return [
+        str(part.content)
+        for message in script.seen[-1]
+        for part in getattr(message, "parts", ())
+        if is_retry(part)
+    ]
 
 
 def test_rule_returns_review_when_reason_differs_from_earlier_code() -> None:
@@ -249,19 +260,103 @@ def test_mode_on_does_not_return_when_refusal_reason_repeats(
     ) == ("refused", "no_tool", "continue", "0")
 
 
-def test_mode_shadow_records_band_without_retry(
+def test_rule_mode_returns_a_no_tool_reply_once(
     store: InMemoryRoadmapStore,
     web_key: None,
     config: Callable[..., Any],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    config(roadmap={"decisions": {"alternatives.reply_fixable": "shadow"}})
+    config(roadmap={"decisions": {"alternatives.reply_fixable": "rule"}})
     number = _item(store)
-
-    refused_reply = AlternativesReply(reason=REASON, verdict=Verdict.COVERS, tool_url=None)
     script = Script(
         call("search_web", query="scanner"),
-        refused_reply,
+        AlternativesReply(reason=REASON, verdict=Verdict.COVERS, tool_url=None),
+        AlternativesReply(reason=REASON, verdict=Verdict.NONE),
+    )
+
+    writer = AlternativesWriter(store, REPO)
+    with caplog.at_level(logging.INFO):
+        plan = plan_alternatives(
+            store,
+            repo=REPO,
+            investigator=script.model(),
+            writer=writer,
+            now=NOW,
+        )
+
+    lines = [entry for entry in result_fields(caplog) if entry.get("job") == "alternatives"]
+    assert len(plan.checks) == 1
+    assert plan.failures == []
+    (check,) = plan.checks
+    assert (check.item.number, check.verdict, check.returns) == (number, Verdict.NONE, 1)
+    assert len(lines) == 1
+    assert (lines[0]["result"], lines[0]["returns"]) == ("none", "1")
+    assert MESSAGES.roadmap.alternatives_retry_no_tool.format(verdict="covers") in _retry_prompts(
+        script
+    )
+
+
+def test_rule_mode_returns_a_url_reply_once(
+    store: InMemoryRoadmapStore,
+    web_key: None,
+    config: Callable[..., Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    config(roadmap={"decisions": {"alternatives.reply_fixable": "rule"}})
+    number = _item(store)
+    script = Script(
+        call("search_web", query="scanner"),
+        AlternativesReply(
+            reason=REASON,
+            verdict=Verdict.NONE,
+            sources=["https://example.com/invented"],
+        ),
+        AlternativesReply(reason=REASON, verdict=Verdict.NONE),
+    )
+
+    writer = AlternativesWriter(store, REPO)
+    with caplog.at_level(logging.INFO):
+        plan = plan_alternatives(
+            store,
+            repo=REPO,
+            investigator=script.model(),
+            writer=writer,
+            now=NOW,
+        )
+
+    lines = [entry for entry in result_fields(caplog) if entry.get("job") == "alternatives"]
+    assert len(plan.checks) == 1
+    assert plan.failures == []
+    (check,) = plan.checks
+    assert (check.item.number, check.verdict, check.returns) == (number, Verdict.NONE, 1)
+    assert len(lines) == 1
+    assert (lines[0]["result"], lines[0]["returns"]) == ("none", "1")
+    assert MESSAGES.roadmap.alternatives_retry_url.format(
+        url="https://example.com/invented"
+    ) in _retry_prompts(script)
+
+
+def test_a_code_the_table_does_not_list_gets_no_return(
+    store: InMemoryRoadmapStore,
+    web_key: None,
+    config: Callable[..., Any],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config(roadmap={"decisions": {"alternatives.reply_fixable": "rule"}})
+    monkeypatch.setattr("devops_cli.roadmap.alternatives.load_fixable_codes", lambda: frozenset())
+    monkeypatch.setattr(
+        "devops_cli.roadmap.alternatives_reply_fixable.load_fixable_codes",
+        lambda *_args: frozenset(),
+    )
+    _item(store)
+    script = Script(
+        call("search_web", query="scanner"),
+        AlternativesReply(
+            reason=REASON,
+            verdict=Verdict.NONE,
+            sources=["https://example.com/invented"],
+        ),
         AlternativesReply(reason=REASON, verdict=Verdict.NONE),
     )
 
@@ -278,27 +373,82 @@ def test_mode_shadow_records_band_without_retry(
     assert len(plan.checks) == 0
     assert len(plan.failures) == 1
     (failure,) = plan.failures
-    assert failure.reason_code == "no_tool"
-    assert failure.band == Band.REVIEW
-
-    # In shadow mode, failed_reason is recorded
-    updated_item = store.item(number)
-    assert updated_item is not None
-    assert updated_item.job_record.get(AlternativesRecordKey.FAILED_REASON) == "no_tool"
-
-    # No retry turn executed
+    assert (failure.reason_code, failure.band, failure.returns) == ("url", Band.CONTINUE, 0)
     assert len(script.seen) == 2
+    lines = [entry for entry in result_fields(caplog) if entry.get("job") == "alternatives"]
+    assert len(lines) == 1
+    assert (lines[0]["reason"], lines[0]["band"], lines[0]["returns"]) == ("url", "continue", "0")
 
-    # Result line holds reason and band=review
-    lines = result_fields(caplog)
-    alts_lines = [entry for entry in lines if entry.get("job") == "alternatives"]
-    assert len(alts_lines) == 1
-    assert (
-        alts_lines[0]["result"],
-        alts_lines[0]["reason"],
-        alts_lines[0]["band"],
-        alts_lines[0]["returns"],
-    ) == ("refused", "no_tool", "review", "0")
+
+def test_mode_shadow_returns_once_and_records_band_review(
+    store: InMemoryRoadmapStore,
+    web_key: None,
+    config: Callable[..., Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    config(roadmap={"decisions": {"alternatives.reply_fixable": "shadow"}})
+    number = _item(store)
+    script = Script(
+        call("search_web", query="scanner"),
+        AlternativesReply(reason=REASON, verdict=Verdict.COVERS, tool_url=None),
+        AlternativesReply(reason=REASON, verdict=Verdict.NONE),
+    )
+
+    writer = AlternativesWriter(store, REPO)
+    with caplog.at_level(logging.INFO):
+        plan = plan_alternatives(
+            store,
+            repo=REPO,
+            investigator=script.model(),
+            writer=writer,
+            now=NOW,
+        )
+
+    assert len(plan.checks) == 1
+    assert plan.failures == []
+    (check,) = plan.checks
+    assert (check.item.number, check.returns) == (number, 1)
+    lines = [entry for entry in result_fields(caplog) if entry.get("job") == "alternatives"]
+    assert len(lines) == 1
+    assert (lines[0]["result"], lines[0]["band"], lines[0]["returns"]) == ("none", "review", "1")
+
+
+def test_a_schema_broken_run_gets_band_continue_and_no_return(
+    store: InMemoryRoadmapStore,
+    web_key: None,
+    config: Callable[..., Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    config(roadmap={"decisions": {"alternatives.reply_fixable": "rule"}})
+    _item(store)
+    script = Script(call("final_result", nothing="here"))
+
+    writer = AlternativesWriter(store, REPO)
+    with caplog.at_level(logging.INFO):
+        plan = plan_alternatives(
+            store,
+            repo=REPO,
+            investigator=script.model(),
+            writer=writer,
+            now=NOW,
+        )
+
+    assert len(plan.checks) == 0
+    assert len(plan.failures) == 1
+    (failure,) = plan.failures
+    assert (failure.reason_code, failure.band, failure.returns) == (
+        "schema_broken",
+        Band.CONTINUE,
+        0,
+    )
+    assert len(script.seen) == 3
+    lines = [entry for entry in result_fields(caplog) if entry.get("job") == "alternatives"]
+    assert len(lines) == 1
+    assert (lines[0]["reason"], lines[0]["band"], lines[0]["returns"]) == (
+        "schema_broken",
+        "continue",
+        "0",
+    )
 
 
 def test_stopped_investigation_timeout_gives_band_continue(
