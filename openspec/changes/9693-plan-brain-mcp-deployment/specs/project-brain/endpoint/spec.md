@@ -103,7 +103,7 @@ The manifests of `brain-mcp` SHALL set `automountServiceAccountToken` to false, 
 The product base NetworkPolicy of `brain-mcp` SHALL allow no ingress from a pod of the cluster, because jobs use the library. It SHALL allow egress only to `valkey-roadmap` on 6379, Qdrant on 6333, the gateway on 4000, OTLP on 4318 and DNS. No test asserts these values (`docs/TESTING.md`), so an agent reads the rendered policy in the review, and the live check proves the ingress rule.
 
 #### Scenario: The rendered policy
-- **WHEN** A reviewing agent renders the policy with `uv run devops k8s lint` and reads it.
+- **WHEN** A reviewing agent reads the kustomize build of `k8s/devops` for the policy of `brain-mcp`.
 - **THEN** The policy has no ingress rule and lists exactly the 5 egress targets.
 
 #### Scenario: The live ingress rule
