@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.398.0](https://github.com/dan-petty/devops-cli/compare/v0.397.1...v0.398.0) (2026-12-20)
+
+
+### Features
+
+* **roadmap:** run the refine unit in its own pod ([#10813](https://github.com/dan-petty/devops-cli/issues/10813)) ([76546a7](https://github.com/dan-petty/devops-cli/commit/76546a767e9c82d4878d11f55c803607e2d4bd4b))
+
 ## [0.397.1](https://github.com/dan-petty/devops-cli/compare/v0.397.0...v0.397.1) (2026-12-20)
 
 
