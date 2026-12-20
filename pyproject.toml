@@ -129,7 +129,7 @@ dev = [
     "ast-grep-cli==0.51.4",
     "time-machine==3.6.0",
     "fakeredis[valkey]==2.41.0",
-    "types-docker==7.2.0.20261217",
+    "types-docker==7.2.0.20261219",
     "coloraide==8.17.3",
     # Required by complexity_fact (#6380): declaring it in dev ensures plain `uv run` test
     # environments install lizard so review_window contract and review-facts suites stay reproducible.
