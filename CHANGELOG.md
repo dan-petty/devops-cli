@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.400.0](https://github.com/dan-petty/devops-cli/compare/v0.399.0...v0.400.0) (2026-12-20)
+
+
+### Features
+
+* **roadmap:** run the grade check every 6 hours ([#10829](https://github.com/dan-petty/devops-cli/issues/10829)) ([#10830](https://github.com/dan-petty/devops-cli/issues/10830)) ([6482e5d](https://github.com/dan-petty/devops-cli/commit/6482e5dbfbbbdf773bfba4ab1eae0f3d914df912))
+
 ## [0.399.0](https://github.com/dan-petty/devops-cli/compare/v0.398.0...v0.399.0) (2026-12-20)
 
 
