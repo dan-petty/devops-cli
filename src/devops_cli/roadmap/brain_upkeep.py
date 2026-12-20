@@ -1,9 +1,17 @@
-"""Daily project brain upkeep tasks: repair, consolidate, evaluate, and daily (#4687)."""
+"""Daily project brain upkeep tasks: repair, proposals, consolidate, evaluate, and daily (#4687,
+#9640).
+
+Mode `plan` runs every step and records `planned`; it writes planned proposal fields with
+`HSETEX ... KEEPTTL`, derived index data and the run records, and makes no judge call. Mode `on`
+accepts or refuses each pending proposal and writes its durable entry."""
 
 from __future__ import annotations
 
+import json
 import logging
+import math
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -17,6 +25,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_CHANGES,
+    DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_PAIR_CASES,
     DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
     DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_ENTRIES,
     DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE,
@@ -25,9 +34,11 @@ from devops_cli.config.defaults import (
     RowMode,
 )
 from devops_cli.config.settings import load_settings
+from devops_cli.exceptions.roadmap import BrainStoreError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap import brain_proposals, brain_store
 from devops_cli.roadmap import consolidate as consolidate_job
 from devops_cli.roadmap.brain_audit import (
     BrainRunResult,
@@ -51,7 +62,9 @@ from devops_cli.roadmap.brain_entries import (
 from devops_cli.roadmap.brain_index import SCHEMA
 from devops_cli.roadmap.brain_store import OWNER_SCOPE, expire_entries, write_canary
 from devops_cli.roadmap.consolidate import Edges
+from devops_cli.roadmap.job_result import BrainDailyResult, RoadmapJob, log_job_result
 from devops_cli.roadmap.stores.store import IssueRecord, Item, RoadmapStore
+from devops_cli.telemetry.instruments import BRAIN_PROPOSALS_TOTAL, emit
 from devops_cli.valkey.cache import roadmap_state_tier, shared_cache_tier
 
 logger = logging.getLogger("devops_cli.roadmap.brain")
@@ -314,11 +327,11 @@ def run_repair(
             task="repair", mode=active_mode, result="tempfail", exit_code=CONST_EXIT_TEMPFAIL
         )
 
-    if active_mode in ("off", "plan"):
-        res_name = "ok" if active_mode == "plan" else "off"
-        record_task_metrics("repair", res_name, now=moment)
-        return BrainRunResult(task="repair", mode=active_mode, result=res_name)
+    if active_mode == "off":
+        record_task_metrics("repair", "off", now=moment)
+        return BrainRunResult(task="repair", mode=active_mode, result="off")
 
+    res_name = "planned" if active_mode == "plan" else "ok"
     with StopMonitor(sigterm_after_tx) as monitor:
         deleted_off = _delete_off_repo_keys(tier, off_repos, moment)
         continued = _rebuild_from_blocks(tier, repo_ref, blocks, monitor, moment)
@@ -343,12 +356,12 @@ def run_repair(
         _repair_devops_ttls(devops_tier)
         deleted_orphans += _repair_owner_entries(tier, moment)
 
-    write_run_record(tier, repo_ref, task="repair", result="ok", mode=active_mode, now=moment)
-    record_task_metrics("repair", "ok", now=moment)
+    write_run_record(tier, repo_ref, task="repair", result=res_name, mode=active_mode, now=moment)
+    record_task_metrics("repair", res_name, now=moment)
     return BrainRunResult(
         task="repair",
         mode=active_mode,
-        result="ok",
+        result=res_name,
         deleted_off_repo=deleted_off,
         deleted_orphans=deleted_orphans,
     )
@@ -409,6 +422,71 @@ def _merge_insights_by_jaccard(insights: Sequence[Mapping[str, Any]]) -> tuple[i
     return len(merged_ids), merged_ids
 
 
+@dataclass(frozen=True)
+class EntryPair:
+    """Two active brain entries that the consolidate review compares, and their similarity."""
+
+    a: str
+    b: str
+    similarity: float
+
+
+def _cosine(left: Sequence[float], right: Sequence[float]) -> float:
+    if len(left) != len(right):
+        return 0.0
+    dot = sum(a * b for a, b in zip(left, right, strict=True))
+    norm_left = math.sqrt(sum(a * a for a in left))
+    norm_right = math.sqrt(sum(b * b for b in right))
+    if norm_left == 0.0 or norm_right == 0.0:
+        return 0.0
+    return dot / (norm_left * norm_right)
+
+
+def _active_entries(scope: str, client: Any = None) -> dict[str, dict[str, Any]]:
+    """The active entries of `scope` from the `brain-entries` hash at run time."""
+    active: dict[str, dict[str, Any]] = {}
+    for name, record in brain_store.entries_of(scope, client=client).items():
+        if name.startswith("_") or record.get("state", "active") != "active":
+            continue
+        schema = record.get("schema")
+        if isinstance(schema, int) and schema > brain_store.SCHEMA:
+            continue
+        active[name] = dict(record)
+    return active
+
+
+def _labelled(record: Mapping[str, Any]) -> bool:
+    """Whether `record` already holds a relation verdict that labels its pairs."""
+    return bool(record.get("distinct_from") or record.get("conflict_with"))
+
+
+def _nearest_pairs(
+    entries: Mapping[str, Mapping[str, Any]],
+    embed: Callable[[Sequence[str]], Sequence[Sequence[float]]],
+    limit: int,
+) -> tuple[EntryPair, ...]:
+    """The `limit` nearest unlabelled pairs of `entries` by cosine similarity."""
+    names = sorted(entries)
+    if len(names) < 2:
+        return ()
+    texts = [f"{entries[name].get('title', '')}\n{entries[name].get('body', '')}" for name in names]
+    vectors = {name: list(vector) for name, vector in zip(names, embed(texts), strict=True)}
+    pairs = [
+        EntryPair(a, b, _cosine(vectors[a], vectors[b]))
+        for index, a in enumerate(names)
+        for b in names[index + 1 :]
+        if not _labelled(entries[a]) and not _labelled(entries[b])
+    ]
+    pairs.sort(key=lambda pair: (-pair.similarity, pair.a, pair.b))
+    return tuple(pairs[:limit])
+
+
+def _log_entry_pairs(pairs: Sequence[EntryPair]) -> None:
+    """The default review seam: it logs the pair ids and writes no verdict."""
+    for pair in pairs:
+        logger.info(json.dumps({"event": "brain_review_pair", "a": pair.a, "b": pair.b}))
+
+
 def run_consolidate(
     repo: str,
     *,
@@ -421,12 +499,16 @@ def run_consolidate(
     spent_usd: float = 0.0,
     call_cost_usd: float = DEFAULT_ROADMAP_CONSOLIDATE_CALL_COST_USD,
     daily_cap_usd: float | None = None,
+    review_fn: Callable[[Sequence[EntryPair]], Any] | None = None,
     now: datetime | None = None,
 ) -> BrainRunResult:
     """Judge the shortlists of the consolidate job and apply deterministic rule merges.
 
     The step runs the job of `devops roadmap consolidate` (#6596), so one rule holds the shortlist
-    builder, the judge, the call limit and the judgement store of `valkey-roadmap`.
+    builder, the judge, the call limit and the judgement store of `valkey-roadmap`. It reads the
+    `brain-entries` hash at run time, embeds each active entry, sends the 5 nearest unlabelled
+    pairs to `review_fn` (the default logs the pair ids) and writes no relation label (#9640).
+    Mode `plan` makes no judge call and writes its verdicts to the run log only.
     """
     active_mode = _resolve_mode(mode)
     moment = now or datetime.now(UTC)
@@ -443,13 +525,20 @@ def run_consolidate(
             task="consolidate", mode=active_mode, result="tempfail", exit_code=CONST_EXIT_TEMPFAIL
         )
 
-    if active_mode in ("off", "plan"):
-        res_name = "ok" if active_mode == "plan" else "off"
-        record_task_metrics("consolidate", res_name, now=moment)
-        return BrainRunResult(task="consolidate", mode=active_mode, result=res_name)
+    if active_mode == "off":
+        record_task_metrics("consolidate", "off", now=moment)
+        return BrainRunResult(task="consolidate", mode=active_mode, result="off")
 
-    if store is None or edges is None:
+    if active_mode == "on" and (store is None or edges is None):
         raise ValidationError(MESSAGES.roadmap.brain_consolidate_needs_store, field="store")
+
+    try:
+        active = _active_entries(repo, getattr(tier, "client", None))
+    except BrainStoreError, ValkeyError:
+        record_task_metrics("consolidate", "tempfail", now=moment)
+        return BrainRunResult(
+            task="consolidate", mode=active_mode, result="tempfail", exit_code=CONST_EXIT_TEMPFAIL
+        )
 
     merged_r, r_ids = _merge_refs_by_repo_path(refs)
     merged_i, i_ids = _merge_insights_by_jaccard(insights)
@@ -464,6 +553,36 @@ def run_consolidate(
         audit_change(tier, repo_ref, task="consolidate", kind=kind, entry_id=eid, changed_at=moment)
         changed += 1
 
+    cases = 0
+    if edges is not None:
+        pairs = _nearest_pairs(active, edges.embed, DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_PAIR_CASES)
+        if pairs:
+            (review_fn or _log_entry_pairs)(pairs)
+        cases = len(pairs)
+
+    if active_mode == "plan":
+        write_run_record(
+            tier,
+            repo_ref,
+            task="consolidate",
+            result="planned",
+            mode=active_mode,
+            unjudged=len(active),
+            now=moment,
+        )
+        record_task_metrics("consolidate", "planned", now=moment)
+        return BrainRunResult(
+            task="consolidate",
+            mode=active_mode,
+            result="planned",
+            merged_refs=merged_r,
+            merged_insights=merged_i,
+            changed_entries=changed,
+            cases_recorded=cases,
+        )
+
+    assert store is not None
+    assert edges is not None
     plan = consolidate_job.run_consolidate(
         store,
         edges,
@@ -494,6 +613,7 @@ def run_consolidate(
         merged_insights=merged_i,
         changed_entries=changed,
         remaining_shortlists=plan.unjudged,
+        cases_recorded=cases,
     )
 
 
@@ -507,15 +627,33 @@ def _entry_score(entry: Mapping[str, Any]) -> float:
     return freshness + source_score + use_score + support_score
 
 
+def _score_record(record: Mapping[str, Any], moment: datetime) -> float:
+    """Score one durable entry record from its stored fields, or from its timestamps and links."""
+    scored = dict(record)
+    if "age_days" not in scored:
+        stamp = record.get("updated_at") or record.get("created_at")
+        if isinstance(stamp, str):
+            try:
+                age = moment - datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                scored["age_days"] = max(0, int(age.total_seconds() // 86400))
+            except ValueError:
+                scored["age_days"] = 0
+    if "support" not in scored and isinstance(record.get("links"), (list, tuple)):
+        scored["support"] = len(record["links"])
+    return _entry_score(scored)
+
+
 def run_evaluate(
     repo: str,
     *,
     mode: RowMode | None = None,
     tier: Any = None,
-    entries: Sequence[dict[str, Any]] = (),
     now: datetime | None = None,
 ) -> BrainRunResult:
-    """Score up to 300 entries deterministically (0 generative calls)."""
+    """Score up to 300 active entries at run time, deterministically (0 generative calls).
+
+    It reads the `brain-entries` hash, logs its stale and weak verdicts, and writes no status
+    field (#9640)."""
     active_mode = _resolve_mode(mode)
     moment = now or datetime.now(UTC)
     repo_ref = RepoRef(repo)
@@ -527,32 +665,152 @@ def run_evaluate(
             task="evaluate", mode=active_mode, result="tempfail", exit_code=CONST_EXIT_TEMPFAIL
         )
 
-    if active_mode in ("off", "plan"):
-        res_name = "ok" if active_mode == "plan" else "off"
-        record_task_metrics("evaluate", res_name, now=moment)
-        return BrainRunResult(task="evaluate", mode=active_mode, result=res_name)
+    if active_mode == "off":
+        record_task_metrics("evaluate", "off", now=moment)
+        return BrainRunResult(task="evaluate", mode=active_mode, result="off")
+
+    try:
+        active = _active_entries(repo, getattr(tier, "client", None))
+    except BrainStoreError, ValkeyError:
+        record_task_metrics("evaluate", "tempfail", now=moment)
+        return BrainRunResult(
+            task="evaluate", mode=active_mode, result="tempfail", exit_code=CONST_EXIT_TEMPFAIL
+        )
 
     scored = 0
     changed = 0
-    for entry in entries[:DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_ENTRIES]:
-        score = _entry_score(entry)
+    for name in sorted(active)[:DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_ENTRIES]:
+        score = _score_record(active[name], moment)
+        verdict: str | None = None
         if score < 1.0:
-            entry["status"] = "stale"
-            changed += 1
+            verdict = "stale"
         elif score < _STALE_SCORE_THRESHOLD:
-            entry["status"] = "weak"
+            verdict = "weak"
+        if verdict is not None:
+            logger.info(json.dumps({"event": "brain_evaluate", "id": name, "verdict": verdict}))
             changed += 1
         scored += 1
 
-    write_run_record(tier, repo_ref, task="evaluate", result="ok", mode=active_mode, now=moment)
-    record_task_metrics("evaluate", "ok", now=moment)
+    res_name = "planned" if active_mode == "plan" else "ok"
+    write_run_record(tier, repo_ref, task="evaluate", result=res_name, mode=active_mode, now=moment)
+    record_task_metrics("evaluate", res_name, now=moment)
     return BrainRunResult(
         task="evaluate",
         mode=active_mode,
-        result="ok",
+        result=res_name,
         changed_entries=changed,
         scored_entries=scored,
     )
+
+
+def _write_planned(
+    client: Any,
+    planned: Sequence[brain_proposals.PlannedProposal],
+    moment: datetime,
+) -> None:
+    """Write the planned fields of each changed proposal with `HSETEX ... KEEPTTL`."""
+    commands: list[list[Any]] = []
+    for item in planned:
+        record = dict(item.proposal.record)
+        same_rev = record.get("planned_rev") == item.proposal.rev
+        same_support = record.get("planned_support") == item.support
+        if record.get("planned_rev") is not None and same_rev and same_support:
+            continue
+        record.update(item.fields(moment))
+        key = brain_store.pending_key(item.proposal.origin, item.proposal.scope)
+        commands.append(
+            [
+                "HSETEX",
+                key,
+                "KEEPTTL",
+                "FIELDS",
+                1,
+                item.proposal.id,
+                json.dumps(record, sort_keys=True),
+            ]
+        )
+    if not commands:
+        return
+    try:
+        client.pipeline(commands)
+    except ValkeyError as exc:
+        raise BrainStoreError(f"The brain store failed HSETEX: {type(exc).__name__}") from exc
+
+
+def run_proposals(
+    scope: str,
+    *,
+    mode: RowMode | None = None,
+    tier: Any = None,
+    now: datetime | None = None,
+    client: Any = None,
+) -> BrainRunResult:
+    """Decide (mode `on`) or plan (mode `plan`) each pending proposal of `scope` (#9640).
+
+    Mode `on` calls `brain_proposals.accept_proposals` once. Mode `plan` writes `planned_at`,
+    `planned_verdict`, `planned_support` and `planned_rev` into each proposal record with
+    `HSETEX ... KEEPTTL` when its rev or its support changed, and writes no entry. A store that
+    does not answer during the step is a soft miss: one warning, no decision, result `tempfail`
+    and exit 0, so the pending proposal waits for the next run."""
+    active_mode = _resolve_mode(mode)
+    moment = now or datetime.now(UTC)
+    if active_mode == "off":
+        record_task_metrics("proposals", "off", now=moment)
+        return BrainRunResult(task="proposals", mode=active_mode, result="off")
+
+    try:
+        assert_tier_reachable(tier)
+        if active_mode == "plan":
+            planned = brain_proposals.plan_proposals(scope, moment)
+            connection = client or brain_store.store_client()
+            _write_planned(connection, planned, moment)
+            for item in planned:
+                emit(BRAIN_PROPOSALS_TOTAL, 1, {"outcome": item.outcome})
+            record_task_metrics("proposals", "planned", now=moment)
+            accepted = sum(1 for item in planned if item.verdict == "accept")
+            return BrainRunResult(
+                task="proposals",
+                mode=active_mode,
+                result="planned",
+                proposals_accepted=accepted,
+                proposals_refused=len(planned) - accepted,
+            )
+        decisions = brain_proposals.accept_proposals(scope, moment)
+        record_task_metrics("proposals", "ok", now=moment)
+        accepted = sum(
+            1 for decision in decisions if decision.state is brain_proposals.ProposalState.ACCEPTED
+        )
+        return BrainRunResult(
+            task="proposals",
+            mode=active_mode,
+            result="ok",
+            proposals_accepted=accepted,
+            proposals_refused=len(decisions) - accepted,
+        )
+    except (BrainStoreError, ValkeyError) as exc:
+        logger.warning(
+            "brain proposals: the store does not answer for scope %s: %s",
+            scope,
+            type(exc).__name__,
+        )
+        record_task_metrics("proposals", "tempfail", now=moment)
+        return BrainRunResult(task="proposals", mode=active_mode, result="tempfail", exit_code=0)
+
+
+def _out_field(out: Any, name: str, default: Any = 0) -> Any:
+    if isinstance(out, Mapping):
+        return out.get(name, default)
+    return getattr(out, name, default)
+
+
+def _add_step_counts(counts: dict[str, int], out: Any) -> None:
+    """Add the work counts of one step to the counts of the daily result line."""
+    counts["proposals_accepted"] += int(_out_field(out, "proposals_accepted", 0) or 0)
+    counts["proposals_refused"] += int(_out_field(out, "proposals_refused", 0) or 0)
+    counts["entries_scored"] += int(
+        _out_field(out, "scored_entries", _out_field(out, "entries_scored", 0)) or 0
+    )
+    counts["cases_recorded"] += int(_out_field(out, "cases_recorded", 0) or 0)
 
 
 def run_daily(
@@ -564,14 +822,16 @@ def run_daily(
     consolidate_store: RoadmapStore | None = None,
     edges: Edges | None = None,
     repair_fn: Callable[..., Any] | None = None,
+    proposals_fn: Callable[..., Any] | None = None,
     consolidate_fn: Callable[..., Any] | None = None,
     evaluate_fn: Callable[..., Any] | None = None,
     now: datetime | None = None,
 ) -> BrainRunResult:
-    """Run repair, consolidate, and evaluate in order without calling `due_jobs`.
+    """Run repair, proposals, consolidate, and evaluate in order without calling `due_jobs`.
 
     `consolidate_store` and `edges` are the store and the edges of the consolidate step, which the
-    command builds in mode `on` (#6596).
+    command builds in mode `on` (#6596). Each repository run writes one `brain_daily` result line
+    in mode `plan` or `on`; mode `off` writes no line (#9640).
     """
     active_mode = _resolve_mode(mode)
     moment = now or datetime.now(UTC)
@@ -581,71 +841,34 @@ def run_daily(
         assert_tier_reachable(devops_tier)
     except ValkeyError:
         record_task_metrics("daily", "tempfail", now=moment)
+        if active_mode != "off":
+            log_job_result(
+                RoadmapJob.BRAIN_DAILY,
+                repo,
+                None,
+                BrainDailyResult.FAILED.value,
+                counts=_zero_counts(),
+            )
         return BrainRunResult(
             task="daily", mode=active_mode, result="tempfail", exit_code=CONST_EXIT_TEMPFAIL
         )
 
-    if active_mode in ("off", "plan"):
-        res_name = "ok" if active_mode == "plan" else "off"
-        record_task_metrics("daily", res_name, now=moment)
-        return BrainRunResult(task="daily", mode=active_mode, result=res_name)
-
-    steps: tuple[tuple[str, Callable[[], Any]], ...] = (
-        (
-            "repair",
-            (
-                lambda: repair_fn(
-                    repo,
-                    mode=active_mode,
-                    tier=tier,
-                    devops_tier=devops_tier,
-                    now=moment,
-                )
-            )
-            if repair_fn
-            else (
-                lambda: run_repair(
-                    repo,
-                    mode=active_mode,
-                    tier=tier,
-                    devops_tier=devops_tier,
-                    now=moment,
-                )
-            ),
-        ),
-        (
-            "consolidate",
-            (
-                lambda: consolidate_fn(
-                    repo,
-                    mode=active_mode,
-                    tier=tier,
-                    store=consolidate_store,
-                    edges=edges,
-                    now=moment,
-                )
-            )
-            if consolidate_fn
-            else (
-                lambda: run_consolidate(
-                    repo,
-                    mode=active_mode,
-                    tier=tier,
-                    store=consolidate_store,
-                    edges=edges,
-                    now=moment,
-                )
-            ),
-        ),
-        (
-            "evaluate",
-            (lambda: evaluate_fn(repo, mode=active_mode, tier=tier, now=moment))
-            if evaluate_fn
-            else (lambda: run_evaluate(repo, mode=active_mode, tier=tier, now=moment)),
-        ),
+    steps = _daily_steps(
+        repo,
+        active_mode=active_mode,
+        tier=tier,
+        devops_tier=devops_tier,
+        consolidate_store=consolidate_store,
+        edges=edges,
+        repair_fn=repair_fn,
+        proposals_fn=proposals_fn,
+        consolidate_fn=consolidate_fn,
+        evaluate_fn=evaluate_fn,
+        moment=moment,
     )
     outcomes: list[str] = []
-    overall = "ok"
+    counts = _zero_counts()
+    overall = "planned" if active_mode == "plan" else "ok"
     for name, fn in steps:
         out = fn()
         status = out.result if isinstance(out, BrainRunResult) else str(out.get("result", "ok"))
@@ -653,31 +876,136 @@ def run_daily(
             out.exit_code if isinstance(out, BrainRunResult) else int(out.get("exit_code", 0))
         )
         outcomes.append(f"{name}:{status}")
-        if exit_code == CONST_EXIT_TEMPFAIL:
-            record_task_metrics("daily", "tempfail", now=moment)
-            return BrainRunResult(
-                task="daily",
-                mode=active_mode,
-                result="tempfail",
-                exit_code=CONST_EXIT_TEMPFAIL,
-                step_results=tuple(outcomes),
-            )
+        _add_step_counts(counts, out)
+        if exit_code != 0:
+            return _daily_failed(repo, active_mode, moment, tuple(outcomes), counts, exit_code)
         if status in ("stopped", "partial"):
             overall = status
             if status == "stopped":
                 break
 
+    overall = _daily_overall(active_mode, overall)
+    if active_mode != "off":
+        outcome = BrainDailyResult.PLANNED if active_mode == "plan" else BrainDailyResult.APPLIED
+        log_job_result(RoadmapJob.BRAIN_DAILY, repo, None, outcome.value, counts=counts)
     write_run_record(tier, repo_ref, task="daily", result=overall, mode=active_mode, now=moment)
     record_task_metrics("daily", overall, now=moment)
     return BrainRunResult(
-        task="daily", mode=active_mode, result=overall, step_results=tuple(outcomes)
+        task="daily",
+        mode=active_mode,
+        result=overall,
+        step_results=tuple(outcomes),
+        proposals_accepted=counts["proposals_accepted"],
+        proposals_refused=counts["proposals_refused"],
+        scored_entries=counts["entries_scored"],
+        cases_recorded=counts["cases_recorded"],
     )
 
 
+def _daily_overall(active_mode: RowMode, overall: str) -> str:
+    """The result of a daily run from the result of its steps."""
+    if active_mode == "off":
+        return "off"
+    if active_mode == "plan":
+        return "planned" if overall != "stopped" else "stopped"
+    return overall
+
+
+def _daily_failed(
+    repo: str,
+    active_mode: RowMode,
+    moment: datetime,
+    outcomes: tuple[str, ...],
+    counts: dict[str, int],
+    exit_code: int,
+) -> BrainRunResult:
+    """Write the failed result line of a daily run that a step ended with an error exit code."""
+    if active_mode != "off":
+        log_job_result(
+            RoadmapJob.BRAIN_DAILY,
+            repo,
+            None,
+            BrainDailyResult.FAILED.value,
+            counts=counts,
+        )
+    result = "tempfail" if exit_code == CONST_EXIT_TEMPFAIL else "failed"
+    record_task_metrics("daily", "tempfail", now=moment)
+    return BrainRunResult(
+        task="daily",
+        mode=active_mode,
+        result=result,
+        exit_code=exit_code,
+        step_results=outcomes,
+        proposals_accepted=counts["proposals_accepted"],
+        proposals_refused=counts["proposals_refused"],
+        scored_entries=counts["entries_scored"],
+        cases_recorded=counts["cases_recorded"],
+    )
+
+
+def _daily_steps(
+    repo: str,
+    *,
+    active_mode: RowMode,
+    tier: Any,
+    devops_tier: Any,
+    consolidate_store: RoadmapStore | None,
+    edges: Edges | None,
+    repair_fn: Callable[..., Any] | None,
+    proposals_fn: Callable[..., Any] | None,
+    consolidate_fn: Callable[..., Any] | None,
+    evaluate_fn: Callable[..., Any] | None,
+    moment: datetime,
+) -> tuple[tuple[str, Callable[[], Any]], ...]:
+    """The four steps of the daily run in order: repair, proposals, consolidate, evaluate."""
+    repair_call = repair_fn or run_repair
+    proposals_call = proposals_fn or run_proposals
+    consolidate_call = consolidate_fn or run_consolidate
+    evaluate_call = evaluate_fn or run_evaluate
+    return (
+        (
+            "repair",
+            lambda: repair_call(
+                repo, mode=active_mode, tier=tier, devops_tier=devops_tier, now=moment
+            ),
+        ),
+        (
+            "proposals",
+            lambda: proposals_call(repo, mode=active_mode, tier=tier, now=moment),
+        ),
+        (
+            "consolidate",
+            lambda: consolidate_call(
+                repo,
+                mode=active_mode,
+                tier=tier,
+                store=consolidate_store,
+                edges=edges,
+                now=moment,
+            ),
+        ),
+        (
+            "evaluate",
+            lambda: evaluate_call(repo, mode=active_mode, tier=tier, now=moment),
+        ),
+    )
+
+
+def _zero_counts() -> dict[str, int]:
+    return {
+        "proposals_accepted": 0,
+        "proposals_refused": 0,
+        "entries_scored": 0,
+        "cases_recorded": 0,
+    }
+
+
 __all__ = [
+    "EntryPair",
     "open_brain_tiers",
     "run_consolidate",
     "run_daily",
     "run_evaluate",
+    "run_proposals",
     "run_repair",
 ]

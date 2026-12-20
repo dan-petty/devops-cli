@@ -35,30 +35,38 @@ TASK_RESULT_PAIRS: Final[tuple[tuple[str, str], ...]] = (
     ("repair", "stopped"),
     ("repair", "tempfail"),
     ("repair", "off"),
+    ("repair", "planned"),
+    ("proposals", "ok"),
+    ("proposals", "tempfail"),
+    ("proposals", "off"),
+    ("proposals", "planned"),
     ("consolidate", "ok"),
     ("consolidate", "partial"),
     ("consolidate", "tempfail"),
     ("consolidate", "off"),
+    ("consolidate", "planned"),
     ("evaluate", "ok"),
     ("evaluate", "partial"),
     ("evaluate", "tempfail"),
     ("evaluate", "off"),
+    ("evaluate", "planned"),
     ("daily", "ok"),
     ("daily", "partial"),
     ("daily", "stopped"),
     ("daily", "tempfail"),
     ("daily", "off"),
+    ("daily", "planned"),
 )
-"""The (task, result) pairs that `record_task_metrics` records, a closed set (#9153)."""
+"""The (task, result) pairs that `record_task_metrics` records, a closed set (#9153, #9640)."""
 
 _TASKS_OF_COMMAND: Final[dict[str, tuple[str, ...]]] = {
     "repair": ("repair",),
     "consolidate": ("consolidate",),
     "evaluate": ("evaluate",),
-    "daily": ("repair", "consolidate", "evaluate", "daily"),
+    "daily": ("repair", "proposals", "consolidate", "evaluate", "daily"),
 }
 """The task labels that a command writes to the last success gauge, because `daily` runs the other
-three tasks in order."""
+four tasks in order."""
 
 
 @dataclass(frozen=True)
@@ -77,7 +85,15 @@ class BrainRunResult:
     changed_entries: int = 0
     remaining_shortlists: int = 0
     scored_entries: int = 0
+    proposals_accepted: int = 0
+    proposals_refused: int = 0
+    cases_recorded: int = 0
     step_results: tuple[str, ...] = ()
+
+    @property
+    def entries_scored(self) -> int:
+        """The count of scored entries under the name of the `brain_daily` result line."""
+        return self.scored_entries
 
 
 class StopMonitor:
@@ -240,9 +256,10 @@ def write_run_record(
 
 
 def record_task_metrics(task: str, result: str, *, now: datetime | None = None) -> None:
-    """Record task run counter and last-success timestamp gauge."""
+    """Record task run counter and last-success timestamp gauge. A `planned` result sets the
+    timestamp too, because a plan run is a success of the task (#9640)."""
     emit(BRAIN_TASK_RUNS_TOTAL, 1, {"task": task, "result": result})
-    if result in ("ok", "partial"):
+    if result in ("ok", "partial", "planned"):
         ts = (now or datetime.now(UTC)).timestamp()
         emit(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS, ts, {"task": task})
 

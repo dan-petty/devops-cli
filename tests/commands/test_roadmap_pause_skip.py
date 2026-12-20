@@ -52,7 +52,7 @@ SCHEDULED_COMMANDS: tuple[tuple[str, ...], ...] = (
         "--prometheus-url",
         "http://127.0.0.1:9090",
     ),
-    ("roadmap", "brain", "daily", "--repo", "example/project"),
+    ("roadmap", "brain", "daily", "--all-scopes"),
     ("roadmap", "review", "due", "--run", "--repo", "example/project"),
 )
 

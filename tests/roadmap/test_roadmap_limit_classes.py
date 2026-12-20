@@ -1049,6 +1049,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "per-run cap on consolidate brain entry mutations (#4687)",
     ),
+    "DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_PAIR_CASES": (
+        "kept",
+        "per-run cap on the nearest entry pairs that consolidate sends to the review (#9640)",
+    ),
     "DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD": (
         "setting",
         "daily spend ceiling for brain upkeep tasks (#4687)",

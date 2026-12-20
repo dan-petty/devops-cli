@@ -75,7 +75,7 @@ read-only. It waits at most 900 s: a run of 10 shortlists takes about 10 minutes
 a shorter run. A run that stops keeps its judgements in the progress file.
 
 No row of the Service run starts the job. The step `consolidate` of the daily run `brain-daily`
-runs this job at 02:30 UTC each day when `roadmap.brain.mode` is `on` ([jobs](jobs.md),
+runs this job at 20:45 UTC each day when `roadmap.brain.mode` is `on` ([jobs](jobs.md),
 [ADR 0072](../adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md), item 6).
 The setting stays `plan`, so the daily run judges no shortlist yet. The step judges at most 10
 shortlists in one run and stops at the daily ceiling of

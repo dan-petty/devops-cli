@@ -16,6 +16,11 @@ from devops_cli.config.settings import Settings, load_settings
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_entries import BrainEntry, reference_key_id, tool_key_id
 from devops_cli.roadmap.brain_index import SCHEMA, BrainIndex, Related
+from devops_cli.roadmap.brain_store import (
+    WORKSTATION_CALLER,
+    ProposalRequest,
+    propose,
+)
 from devops_cli.roadmap.consolidate import Edges
 from devops_cli.roadmap.consolidate_judge import (
     Action,
@@ -35,6 +40,7 @@ from devops_cli.roadmap.stores.store import (
 from devops_cli.telemetry.instruments import (
     BRAIN_ENTRIES_CHANGED_TOTAL,
     BRAIN_KEYS_REMOVED_TOTAL,
+    BRAIN_PROPOSALS_TOTAL,
     BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
     BRAIN_TASK_RUNS_TOTAL,
 )
@@ -42,6 +48,7 @@ from tests.support.fakes.model import deterministic_embedding
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.fakes.valkey import valkey_client_on
+from tests.support.roadmap_job_result import result_fields
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -178,31 +185,53 @@ def test_daily_runs_tasks_in_order_and_never_calls_due_jobs(
         REPO,
         mode="on",
         repair_fn=_rec("repair"),
+        proposals_fn=_rec("proposals"),
         consolidate_fn=_rec("consolidate"),
         evaluate_fn=_rec("evaluate"),
     )
 
-    assert calls == ["repair", "consolidate", "evaluate"]
+    assert calls == ["repair", "proposals", "consolidate", "evaluate"]
     assert result.task == "daily"
     assert result.result == "ok"
 
 
-def test_default_plan_mode_makes_no_store_write_and_no_github_request(
+def test_default_plan_mode_runs_every_step_and_records_planned(
     roadmap_state_valkey: FakeValkey,
 ) -> None:
-    """With no RowMode override, `daily` uses `plan` mode and writes nothing."""
+    """With no RowMode override, `daily` uses `plan` mode, runs each step in order and records
+    `planned` for each one."""
     from devops_cli.roadmap import brain_upkeep
 
     store = InMemoryRoadmapStore()
     settings = load_settings()
     assert settings.roadmap.brain.mode == "plan"
+    calls: list[str] = []
 
-    _, before_keys = roadmap_state_valkey.scan(0, "*", 500)
-    result = brain_upkeep.run_daily(REPO, consolidate_store=store)
+    def _rec(name: str):
+        def _fn(*_a: Any, **_kw: Any) -> dict[str, Any]:
+            calls.append(name)
+            return {"task": name, "mode": "plan", "result": "planned"}
 
-    _, after_keys = roadmap_state_valkey.scan(0, "*", 500)
+        return _fn
+
+    result = brain_upkeep.run_daily(
+        REPO,
+        consolidate_store=store,
+        repair_fn=_rec("repair"),
+        proposals_fn=_rec("proposals"),
+        consolidate_fn=_rec("consolidate"),
+        evaluate_fn=_rec("evaluate"),
+    )
+
+    assert calls == ["repair", "proposals", "consolidate", "evaluate"]
     assert result.mode == "plan"
-    assert set(after_keys) == set(before_keys)
+    assert result.result == "planned"
+    assert result.step_results == (
+        "repair:planned",
+        "proposals:planned",
+        "consolidate:planned",
+        "evaluate:planned",
+    )
     assert store.writes == []
 
 
@@ -427,31 +456,6 @@ def test_consolidate_rules_bounds_judge_and_no_due_marks() -> None:
     assert result.remaining_shortlists == 2
 
 
-def test_evaluate_scores_and_bounds_300_entries_0_generative() -> None:
-    """Evaluate scores <=300 entries and marks old unused entries stale with 0 generative calls."""
-    from devops_cli.roadmap import brain_upkeep
-
-    entries = [
-        {
-            "id": f"e-{i}",
-            "age_days": 120 if i == 0 else 5,
-            "source_open": False if i == 0 else True,
-            "uses": 0 if i == 0 else 4,
-            "support": 0 if i == 0 else 3,
-        }
-        for i in range(350)
-    ]
-
-    result = brain_upkeep.run_evaluate(
-        REPO,
-        mode="on",
-        entries=entries,
-    )
-
-    assert result.scored_entries == 300
-    assert entries[0]["status"] == "stale"
-
-
 def test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics(
     caplog: pytest.LogCaptureFixture, otlp: FakeCollector
 ) -> None:
@@ -596,6 +600,7 @@ def test_consolidate_and_evaluate_modes_and_bounds() -> None:
     from devops_cli.valkey.cache import ValkeyCacheTier
 
     server = FakeServer()
+    fake = FakeValkey(server=server)
     tier = ValkeyCacheTier(valkey_client_on(server))
     store = InMemoryRoadmapStore()
     edges = _edges(_Judge())
@@ -604,28 +609,50 @@ def test_consolidate_and_evaluate_modes_and_bounds() -> None:
     plan_res = brain_upkeep.run_consolidate(
         REPO, mode="plan", tier=tier, store=store, edges=edges, now=NOW
     )
-    assert plan_res.result == "ok"
+    assert plan_res.result == "planned"
     off_res = brain_upkeep.run_consolidate(
         REPO, mode="off", tier=tier, store=store, edges=edges, now=NOW
     )
     assert off_res.result == "off"
-    assert brain_upkeep.run_evaluate(REPO, mode="plan", tier=tier, now=NOW).result == "ok"
+    assert brain_upkeep.run_evaluate(REPO, mode="plan", tier=tier, now=NOW).result == "planned"
     assert brain_upkeep.run_evaluate(REPO, mode="off", tier=tier, now=NOW).result == "off"
 
-    entries = [
-        {"id": "stale", "age_days": 90, "source_open": False, "uses": 0, "support": 0},
-        {"id": "weak", "age_days": 30, "source_open": False, "uses": 1, "support": 0},
-    ]
-    eval_res = brain_upkeep.run_evaluate(
-        REPO,
-        mode="on",
-        tier=tier,
-        entries=entries,
-        now=NOW,
+    entries_key = REPO_REF.valkey_key("brain-entries")
+    fake.hset(
+        entries_key,
+        "stale",
+        json.dumps(
+            {
+                "schema": SCHEMA,
+                "kind": "insight",
+                "state": "active",
+                "age_days": 90,
+                "source_open": False,
+                "uses": 0,
+                "support": 0,
+            }
+        ),
     )
+    fake.hset(
+        entries_key,
+        "weak",
+        json.dumps(
+            {
+                "schema": SCHEMA,
+                "kind": "insight",
+                "state": "active",
+                "age_days": 30,
+                "source_open": False,
+                "uses": 1,
+                "support": 0,
+            }
+        ),
+    )
+    eval_res = brain_upkeep.run_evaluate(REPO, mode="on", tier=tier, now=NOW)
     assert eval_res.result == "ok"
-    assert entries[0]["status"] == "stale"
-    assert entries[1]["status"] == "weak"
+    assert eval_res.scored_entries == 2
+    assert eval_res.changed_entries == 2
+    assert "status" not in json.loads(fake.hget(entries_key, "stale") or "{}")
 
     class _Down:
         def ping(self) -> None:
@@ -660,25 +687,33 @@ _TASK_RESULT_PAIRS = {
     ("repair", "stopped"),
     ("repair", "tempfail"),
     ("repair", "off"),
+    ("repair", "planned"),
+    ("proposals", "ok"),
+    ("proposals", "tempfail"),
+    ("proposals", "off"),
+    ("proposals", "planned"),
     ("consolidate", "ok"),
     ("consolidate", "partial"),
     ("consolidate", "tempfail"),
     ("consolidate", "off"),
+    ("consolidate", "planned"),
     ("evaluate", "ok"),
     ("evaluate", "partial"),
     ("evaluate", "tempfail"),
     ("evaluate", "off"),
+    ("evaluate", "planned"),
     ("daily", "ok"),
     ("daily", "partial"),
     ("daily", "stopped"),
     ("daily", "tempfail"),
     ("daily", "off"),
+    ("daily", "planned"),
 }
-"""The (task, result) pairs that `brain_upkeep` records, a closed set (#9153)."""
+"""The (task, result) pairs that `brain_upkeep` records, a closed set (#9153, #9640)."""
 
 
 def test_brain_task_series_start_before_the_first_task(otlp: FakeCollector) -> None:
-    """Test first for #9153: the brain command starts a zero run counter for each of the 17
+    """Test first for #9153: the brain command starts a zero run counter for each of the 25
     (task, result) pairs that it records and the last success gauge at the process start time for
     each task of the command."""
     from devops_cli.roadmap import brain_audit
@@ -702,9 +737,475 @@ def test_brain_task_series_start_before_the_first_task(otlp: FakeCollector) -> N
     ) == (
         _TASK_RESULT_PAIRS,
         {0.0},
-        {"repair", "consolidate", "evaluate", "daily"},
+        {"repair", "proposals", "consolidate", "evaluate", "daily"},
         True,
     )
+
+
+def _propose_pending(**changes: Any) -> Any:
+    """Send one workstation proposal of `REPO` with the fields of `changes` set."""
+    fields: dict[str, Any] = {
+        "op": "add",
+        "kind": "insight",
+        "scope": REPO,
+        "title": "Token budget of the stage plan",
+        "body": "The stage plan of item 7 keeps its token budget below 40k.",
+        "origin_key": "note-1",
+        "sources": ("gh:acme/widgets#7",),
+    }
+    return propose(WORKSTATION_CALLER, ProposalRequest(**(fields | changes)), now=NOW)
+
+
+def _record_step(name: str, calls: list[str] | None = None) -> Any:
+    """A step recorder that returns the result of a successful step."""
+
+    def _fn(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        if calls is not None:
+            calls.append(name)
+        return {"task": name, "result": "ok"}
+
+    return _fn
+
+
+def test_daily_on_decides_each_pending_proposal_once(
+    roadmap_state_valkey: FakeValkey,
+    valkey_server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A run in mode on accepts the sourced proposal, refuses the unsourced one with its reason in
+    the `brain_accept` log line, empties the pending hash, and a second run adds nothing."""
+    from devops_cli.roadmap import brain_upkeep
+
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([REPO]))
+    caplog.set_level(logging.INFO)
+    _propose_pending()
+    _propose_pending(origin_key="note-2", title="Unsourced", sources=())
+    reader = FakeValkey(server=valkey_server, decode_responses=True)
+    entries_key = REPO_REF.valkey_key("brain-entries")
+    pending_key = REPO_REF.valkey_key("brain-pending-ws")
+
+    brain_upkeep.run_daily(
+        REPO,
+        mode="on",
+        repair_fn=_record_step("repair"),
+        consolidate_fn=_record_step("consolidate"),
+        evaluate_fn=_record_step("evaluate"),
+        now=NOW,
+    )
+
+    entries = reader.hgetall(entries_key)
+    assert len(entries) == 1
+    assert json.loads(next(iter(entries.values())))["body"].startswith("The stage plan")
+    assert reader.hlen(pending_key) == 0
+    lines = [
+        json.loads(record.getMessage())
+        for record in caplog.records
+        if '"brain_accept"' in record.getMessage()
+    ]
+    assert len(lines) == 2
+    assert {(line["state"], line["reason"]) for line in lines} == {
+        ("accepted", "the proposal names a source"),
+        ("refused", "the proposal names no source"),
+    }
+
+    caplog.clear()
+    brain_upkeep.run_daily(
+        REPO,
+        mode="on",
+        repair_fn=_record_step("repair"),
+        consolidate_fn=_record_step("consolidate"),
+        evaluate_fn=_record_step("evaluate"),
+        now=NOW,
+    )
+    assert len(reader.hgetall(entries_key)) == 1
+    assert [r for r in caplog.records if '"brain_accept"' in r.getMessage()] == []
+
+
+def test_plan_run_writes_planned_fields_with_keepttl(
+    roadmap_state_valkey: FakeValkey,
+    valkey_server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A plan run writes the planned fields of one proposal with KEEPTTL, keeps its state pending,
+    writes no entry and logs no `brain_accept` line. A repeat sends no HSETEX, and a change of
+    support plans the record again."""
+    from devops_cli.roadmap import brain_upkeep
+
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([REPO]))
+    caplog.set_level(logging.INFO)
+    sent = _propose_pending()
+    reader = FakeValkey(server=valkey_server, decode_responses=True)
+    pending_key = REPO_REF.valkey_key("brain-pending-ws")
+    ttl_before = reader.execute_command("HTTL", pending_key, "FIELDS", 1, sent.id)
+
+    brain_upkeep.run_daily(
+        REPO,
+        mode="plan",
+        repair_fn=_record_step("repair"),
+        consolidate_fn=_record_step("consolidate"),
+        evaluate_fn=_record_step("evaluate"),
+        now=NOW,
+    )
+
+    record = json.loads(reader.hget(pending_key, sent.id) or "{}")
+    assert record["planned_at"] == NOW.isoformat()
+    assert record["planned_verdict"] == "accept"
+    assert record["planned_support"] == 1
+    assert record["planned_rev"] == record["rev"]
+    assert "state" not in record
+    after_plan_ttl = reader.execute_command("HTTL", pending_key, "FIELDS", 1, sent.id)
+    assert 0 < after_plan_ttl[0] <= ttl_before[0]
+    assert ttl_before[0] - after_plan_ttl[0] <= 5
+    assert reader.exists(REPO_REF.valkey_key("brain-entries")) == 0
+    assert [r for r in caplog.records if '"brain_accept"' in r.getMessage()] == []
+
+    class _Spy:
+        def __init__(self, inner: Any) -> None:
+            self.inner = inner
+            self.pipeline_calls = 0
+
+        def pipeline(self, commands: Any) -> Any:
+            self.pipeline_calls += 1
+            return self.inner.pipeline(commands)
+
+    spy = _Spy(roadmap_state_valkey.client)
+    later = NOW + timedelta(hours=1)
+    brain_upkeep.run_proposals(REPO, mode="plan", now=later, client=spy)
+    assert spy.pipeline_calls == 0
+    assert json.loads(reader.hget(pending_key, sent.id) or "{}")["planned_at"] == NOW.isoformat()
+
+    record["sources"] = ["gh:acme/widgets#7", "gh:acme/widgets#8"]
+    reader.execute_command(
+        "HSETEX", pending_key, "KEEPTTL", "FIELDS", 1, sent.id, json.dumps(record)
+    )
+    brain_upkeep.run_proposals(REPO, mode="plan", now=later + timedelta(hours=1), client=spy)
+    assert spy.pipeline_calls == 1
+    updated = json.loads(reader.hget(pending_key, sent.id) or "{}")
+    assert updated["planned_support"] == 2
+    assert updated["planned_at"] == (later + timedelta(hours=1)).isoformat()
+    final_ttl = reader.execute_command("HTTL", pending_key, "FIELDS", 1, sent.id)
+    assert 0 < final_ttl[0] <= ttl_before[0]
+
+
+def test_the_proposals_step_is_a_soft_miss_when_the_store_does_not_answer(
+    roadmap_state_valkey: FakeValkey,
+    valkey_server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A store that stops inside the repair step gives one warning, exit 0, no decision, and the
+    pending proposal stays for the next run."""
+    from devops_cli.roadmap import brain_upkeep
+
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([REPO]))
+    caplog.set_level(logging.WARNING)
+    sent = _propose_pending()
+
+    def _repair(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        valkey_server.connected = False
+        return {"task": "repair", "result": "ok"}
+
+    result = brain_upkeep.run_daily(
+        REPO,
+        mode="on",
+        repair_fn=_repair,
+        consolidate_fn=_record_step("consolidate"),
+        evaluate_fn=_record_step("evaluate"),
+        now=NOW,
+    )
+
+    assert result.exit_code == 0
+    warnings = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.WARNING and "brain proposals" in record.getMessage()
+    ]
+    assert len(warnings) == 1
+    valkey_server.connected = True
+    reader = FakeValkey(server=valkey_server, decode_responses=True)
+    assert reader.hlen(REPO_REF.valkey_key("brain-pending-ws")) == 1
+    assert reader.hget(REPO_REF.valkey_key("brain-pending-ws"), sent.id) is not None
+    assert reader.hlen(REPO_REF.valkey_key("brain-entries")) == 0
+
+
+def test_daily_writes_one_result_line_with_counts(
+    roadmap_state_valkey: FakeValkey, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The result line has job `brain_daily`, outcome `planned` in plan, `applied` in on, `failed`
+    when a step exits 75, the four counts, and no line in mode off."""
+    from devops_cli.roadmap import brain_upkeep
+
+    caplog.set_level(logging.INFO)
+    brain_upkeep.run_daily(
+        REPO,
+        mode="plan",
+        repair_fn=_record_step("repair"),
+        proposals_fn=_record_step("proposals"),
+        consolidate_fn=_record_step("consolidate"),
+        evaluate_fn=_record_step("evaluate"),
+        now=NOW,
+    )
+    [line] = result_fields(caplog)
+    assert line["job"] == "brain_daily"
+    assert line["result"] == "planned"
+    assert {"proposals_accepted", "proposals_refused", "entries_scored", "cases_recorded"} <= set(
+        line
+    )
+
+    caplog.clear()
+    brain_upkeep.run_daily(
+        REPO,
+        mode="on",
+        repair_fn=_record_step("repair"),
+        proposals_fn=_record_step("proposals"),
+        consolidate_fn=_record_step("consolidate"),
+        evaluate_fn=_record_step("evaluate"),
+        now=NOW,
+    )
+    [line] = result_fields(caplog)
+    assert line["result"] == "applied"
+
+    caplog.clear()
+    failing = brain_upkeep.run_daily(
+        REPO,
+        mode="on",
+        repair_fn=_record_step("repair"),
+        proposals_fn=lambda *_a, **_kw: {
+            "task": "proposals",
+            "result": "tempfail",
+            "exit_code": CONST_EXIT_TEMPFAIL,
+        },
+        consolidate_fn=_record_step("consolidate"),
+        evaluate_fn=_record_step("evaluate"),
+        now=NOW,
+    )
+    assert failing.exit_code == CONST_EXIT_TEMPFAIL
+    [line] = result_fields(caplog)
+    assert line["result"] == "failed"
+
+    caplog.clear()
+    brain_upkeep.run_daily(
+        REPO,
+        mode="off",
+        repair_fn=_record_step("repair"),
+        proposals_fn=_record_step("proposals"),
+        consolidate_fn=_record_step("consolidate"),
+        evaluate_fn=_record_step("evaluate"),
+        now=NOW,
+    )
+    assert result_fields(caplog) == []
+
+
+def test_a_plan_run_counts_planned_proposal_decisions(
+    roadmap_state_valkey: FakeValkey,
+    monkeypatch: pytest.MonkeyPatch,
+    otlp: FakeCollector,
+) -> None:
+    """A plan run over one sourced and one unsourced proposal counts planned_accept and
+    planned_refuse, and adds no refused_cap sample."""
+    from devops_cli.roadmap import brain_upkeep
+
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([REPO]))
+    _propose_pending()
+    _propose_pending(origin_key="note-2", title="Unsourced", sources=())
+
+    brain_upkeep.run_daily(
+        REPO,
+        mode="plan",
+        repair_fn=_record_step("repair"),
+        consolidate_fn=_record_step("consolidate"),
+        evaluate_fn=_record_step("evaluate"),
+        now=NOW,
+    )
+
+    outcomes = {attrs["outcome"]: value for attrs, value in otlp.points(BRAIN_PROPOSALS_TOTAL.name)}
+    assert outcomes["planned_accept"] == 1.0
+    assert outcomes["planned_refuse"] == 1.0
+    assert "refused_cap" not in outcomes
+
+
+def test_a_plan_run_sets_the_last_success_sample_of_each_task(
+    roadmap_state_valkey: FakeValkey, valkey_server: FakeServer, otlp: FakeCollector
+) -> None:
+    """A daily run in mode plan records `planned` for each step, sets each task last success and
+    writes no entry or relation label."""
+    from devops_cli.roadmap import brain_upkeep
+
+    brain_upkeep.run_daily(
+        REPO,
+        mode="plan",
+        tier=roadmap_state_valkey,
+        devops_tier=roadmap_state_valkey,
+        now=NOW,
+    )
+
+    last = {
+        attrs["task"]: value
+        for attrs, value in otlp.points(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.name)
+    }
+    assert {"repair", "proposals", "consolidate", "evaluate", "daily"} <= set(last)
+    assert all(abs(value - NOW.timestamp()) <= 5 for value in last.values())
+    results = {attrs["result"] for attrs, _ in otlp.points(BRAIN_TASK_RUNS_TOTAL.name)}
+    assert results == {"planned"}
+    reader = FakeValkey(server=valkey_server, decode_responses=True)
+    assert reader.exists(REPO_REF.valkey_key("brain-entries")) == 0
+
+
+def test_consolidate_sends_five_nearest_unlabelled_pairs_of_durable_entries(
+    roadmap_state_valkey: FakeValkey, valkey_server: FakeServer
+) -> None:
+    """Ten unlabelled entries in `brain-entries` give the review 5 cases, a labelled entry is
+    skipped, and no relation label is written."""
+    from devops_cli.roadmap import brain_upkeep
+
+    reader = FakeValkey(server=valkey_server, decode_responses=True)
+    entries_key = REPO_REF.valkey_key("brain-entries")
+    for index in range(10):
+        reader.hset(
+            entries_key,
+            f"e-{index:02d}",
+            json.dumps(
+                {
+                    "schema": SCHEMA,
+                    "kind": "insight",
+                    "state": "active",
+                    "title": f"Insight {index}",
+                    "body": f"The module src/m{index}.py drops a row in parse_row_{index}.",
+                    "links": [f"gh:acme/widgets#{index + 1}"],
+                }
+            ),
+        )
+    before = reader.hgetall(entries_key)
+    cases: list[Any] = []
+
+    result = brain_upkeep.run_consolidate(
+        REPO,
+        mode="on",
+        tier=roadmap_state_valkey,
+        store=InMemoryRoadmapStore(),
+        edges=_edges(_Judge()),
+        review_fn=lambda pairs: cases.extend(pairs),
+        now=NOW,
+    )
+
+    assert len(cases) == 5
+    assert result.cases_recorded == 5
+    assert reader.hgetall(entries_key) == before
+
+    labelled_key = f"e-{0:02d}"
+    record = json.loads(reader.hget(entries_key, labelled_key) or "{}")
+    record["distinct_from"] = ["e-01"]
+    reader.hset(entries_key, labelled_key, json.dumps(record))
+    skipped: list[Any] = []
+    brain_upkeep.run_consolidate(
+        REPO,
+        mode="on",
+        tier=roadmap_state_valkey,
+        store=InMemoryRoadmapStore(),
+        edges=_edges(_Judge()),
+        review_fn=lambda pairs: skipped.extend(pairs),
+        now=NOW,
+    )
+    assert all(pair.a != labelled_key and pair.b != labelled_key for pair in skipped)
+
+    record["distinct_from"] = []
+    record["conflict_with"] = ["e-01"]
+    reader.hset(entries_key, labelled_key, json.dumps(record))
+    conflict: list[Any] = []
+    brain_upkeep.run_consolidate(
+        REPO,
+        mode="on",
+        tier=roadmap_state_valkey,
+        store=InMemoryRoadmapStore(),
+        edges=_edges(_Judge()),
+        review_fn=lambda pairs: conflict.extend(pairs),
+        now=NOW,
+    )
+    assert all(pair.a != labelled_key and pair.b != labelled_key for pair in conflict)
+
+
+def test_consolidate_reads_the_entry_that_the_proposals_step_wrote(
+    roadmap_state_valkey: FakeValkey,
+    valkey_server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The consolidate step reads `brain-entries` at run time, so it sees the entry that the
+    proposals step wrote in the same run."""
+    from devops_cli.roadmap import brain_upkeep
+
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([REPO]))
+    reader = FakeValkey(server=valkey_server, decode_responses=True)
+    entries_key = REPO_REF.valkey_key("brain-entries")
+    reader.hset(
+        entries_key,
+        "existing",
+        json.dumps(
+            {
+                "schema": SCHEMA,
+                "kind": "insight",
+                "state": "active",
+                "title": "Token budget of the stage plan",
+                "body": "The stage plan of item 7 keeps its token budget below 40k.",
+                "links": ["gh:acme/widgets#7"],
+            }
+        ),
+    )
+    _propose_pending()
+    brain_upkeep.run_proposals(REPO, mode="on", tier=roadmap_state_valkey, now=NOW)
+    cases: list[Any] = []
+
+    result = brain_upkeep.run_consolidate(
+        REPO,
+        mode="on",
+        tier=roadmap_state_valkey,
+        store=InMemoryRoadmapStore(),
+        edges=_edges(_Judge()),
+        review_fn=lambda pairs: cases.extend(pairs),
+        now=NOW,
+    )
+
+    assert result.cases_recorded == 1
+    assert len(cases) == 1
+    assert {cases[0].a, cases[0].b} >= {"existing"}
+
+
+def test_evaluate_reads_350_active_entries_and_scores_300(
+    roadmap_state_valkey: FakeValkey, valkey_server: FakeServer
+) -> None:
+    """Evaluate reads the `brain-entries` hash at run time, scores 300 of 350 active entries, and
+    writes no status field."""
+    from devops_cli.roadmap import brain_upkeep
+
+    reader = FakeValkey(server=valkey_server, decode_responses=True)
+    entries_key = REPO_REF.valkey_key("brain-entries")
+    for index in range(350):
+        reader.hset(
+            entries_key,
+            f"e-{index:03d}",
+            json.dumps(
+                {
+                    "schema": SCHEMA,
+                    "kind": "insight",
+                    "state": "active",
+                    "title": f"Insight {index}",
+                    "body": "The stage plan keeps its token budget below 40k.",
+                    "links": ["gh:acme/widgets#1"],
+                    "age_days": 120 if index == 0 else 5,
+                    "source_open": index != 0,
+                    "uses": 0 if index == 0 else 4,
+                    "support": 0 if index == 0 else 3,
+                }
+            ),
+        )
+    before = reader.hgetall(entries_key)
+
+    result = brain_upkeep.run_evaluate(REPO, mode="on", tier=roadmap_state_valkey, now=NOW)
+
+    assert result.scored_entries == 300
+    assert reader.hgetall(entries_key) == before
+    assert all("status" not in json.loads(raw) for raw in before.values())
 
 
 def test_a_consolidate_run_starts_one_last_success_series(otlp: FakeCollector) -> None:

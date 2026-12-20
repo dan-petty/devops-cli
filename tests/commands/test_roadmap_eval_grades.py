@@ -80,6 +80,7 @@ def test_json_gives_one_object_for_each_workflow_and_repository(
         ("infra_plan", None, "too few"),
         ("docs_audit", None, "too few"),
         ("pages_health", None, "too few"),
+        ("brain_daily", None, "too few"),
     ]
 
 

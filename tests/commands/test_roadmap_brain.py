@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -126,6 +127,12 @@ def judged_keys(valkey_server: FakeServer) -> list[str]:
     return sorted(FakeValkey(server=valkey_server).scan_iter("roadmap:v1:brain-judged:*"))
 
 
+@pytest.fixture(autouse=True)
+def _configured_repos(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The repository list of the Service, which `brain daily --all-scopes` runs."""
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps([REPO]))
+
+
 @pytest.mark.parametrize("subcommand", ("daily", "repair", "consolidate", "evaluate"))
 def test_brain_subcommands_parse_help(subcommand: str) -> None:
     """Each `devops roadmap brain` subcommand prints help and exits 0."""
@@ -134,18 +141,99 @@ def test_brain_subcommands_parse_help(subcommand: str) -> None:
     assert subcommand in result.output
 
 
-@pytest.mark.parametrize("task", ("daily", "repair", "consolidate", "evaluate"))
+def test_brain_daily_help_lists_all_scopes_and_no_repo() -> None:
+    """`brain daily --help` lists `--all-scopes` and no `--repo` (#9640)."""
+    result = runner.invoke(roadmap_app, ["brain", "daily", "--help"])
+    assert result.exit_code == 0, result.output
+    assert "--all-scopes" in result.output
+    assert "--repo" not in result.output
+
+
+@pytest.mark.parametrize("task", ("repair", "consolidate", "evaluate"))
+def test_other_brain_subcommands_keep_repo(task: str) -> None:
+    """The `repair`, `consolidate` and `evaluate` subcommands keep `--repo` (#9640)."""
+    result = runner.invoke(roadmap_app, ["brain", task, "--help"])
+    assert result.exit_code == 0, result.output
+    assert "--repo" in result.output
+
+
+@pytest.mark.parametrize("task", ("repair", "consolidate", "evaluate"))
 def test_brain_without_repo_outside_a_checkout_exits_1(
     task: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A pod with no checkout and no `--repo` cannot name the repository, so a run exits 1 (#6596).
-
-    The WorkflowTemplate of the daily run passes `--repo` for this reason.
-    """
+    """A pod with no checkout and no `--repo` cannot name the repository, so a run exits 1 (#6596)."""
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(roadmap_app, ["brain", task, "--confirm"])
     assert result.exit_code == 1
     assert "Cannot resolve the repository" in result.output
+
+
+def test_brain_daily_without_all_scopes_exits_1() -> None:
+    """`brain daily` needs `--all-scopes` (#9640)."""
+    result = runner.invoke(roadmap_app, ["brain", "daily", "--confirm"])
+    assert result.exit_code == 1
+    assert "--all-scopes" in result.output
+
+
+def test_brain_daily_all_scopes_runs_each_repo_and_owner_proposals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`brain daily --all-scopes --confirm` runs `run_daily` for each configured repository and
+    `run_proposals` once for the owner scope (#9640)."""
+    from devops_cli.roadmap import brain_audit, brain_upkeep
+    from devops_cli.roadmap.brain_store import OWNER_SCOPE
+
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps(["acme/one", "acme/two"]))
+    monkeypatch.setattr(brain_upkeep, "open_brain_tiers", lambda: ("b", "d"))
+    daily: list[str] = []
+    proposals: list[str] = []
+
+    def _daily(repo: str, **_kw: Any) -> brain_audit.BrainRunResult:
+        daily.append(repo)
+        return brain_audit.BrainRunResult(task="daily", mode="on", result="ok")
+
+    def _proposals(scope: str, **_kw: Any) -> brain_audit.BrainRunResult:
+        proposals.append(scope)
+        return brain_audit.BrainRunResult(task="proposals", mode="on", result="ok")
+
+    monkeypatch.setattr(brain_upkeep, "run_daily", _daily)
+    monkeypatch.setattr(brain_upkeep, "run_proposals", _proposals)
+
+    result = runner.invoke(roadmap_app, ["brain", "daily", "--all-scopes", "--confirm"])
+
+    assert result.exit_code == 0, result.output
+    assert daily == ["acme/one", "acme/two"]
+    assert proposals == [OWNER_SCOPE]
+
+
+def test_brain_daily_all_scopes_exits_75_when_one_repo_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`brain daily --all-scopes` exits 75 when one repository run fails (#9640)."""
+    from devops_cli.roadmap import brain_audit, brain_upkeep
+
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps(["acme/one", "acme/two"]))
+    monkeypatch.setattr(brain_upkeep, "open_brain_tiers", lambda: ("b", "d"))
+    calls: list[str] = []
+
+    def _daily(repo: str, **_kw: Any) -> brain_audit.BrainRunResult:
+        calls.append(repo)
+        code = CONST_EXIT_TEMPFAIL if repo == "acme/one" else 0
+        return brain_audit.BrainRunResult(
+            task="daily", mode="on", result="tempfail" if code else "ok", exit_code=code
+        )
+
+    monkeypatch.setattr(brain_upkeep, "run_daily", _daily)
+    monkeypatch.setattr(
+        brain_upkeep,
+        "run_proposals",
+        lambda *_a, **_kw: brain_audit.BrainRunResult(task="proposals", mode="on", result="ok"),
+    )
+
+    result = runner.invoke(roadmap_app, ["brain", "daily", "--all-scopes", "--confirm"])
+
+    assert result.exit_code == CONST_EXIT_TEMPFAIL
+    assert calls == ["acme/one", "acme/two"]
 
 
 def test_brain_repair_dry_run_sends_zero_requests(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -225,7 +313,7 @@ def test_brain_valkey_refused_counts_tempfail_and_keeps_the_success_gauge(
         raise ValkeyConnectionError("connection refused")
 
     monkeypatch.setattr(brain_upkeep, "open_brain_tiers", fail_connect)
-    result = runner.invoke(roadmap_app, ["brain", "daily", "--repo", "acme/widgets", "--confirm"])
+    result = runner.invoke(roadmap_app, ["brain", "daily", "--all-scopes", "--confirm"])
 
     tempfail = [
         value
@@ -252,7 +340,12 @@ def test_brain_task_that_raises_counts_a_tempfail_run_and_reraises(
 
     monkeypatch.setattr(brain_upkeep, "open_brain_tiers", lambda: ("b", "d"))
     monkeypatch.setattr(brain_upkeep, f"run_{task}", boom)
-    result = runner.invoke(roadmap_app, ["brain", task, "--repo", "acme/widgets"])
+    args = (
+        ["brain", "daily", "--all-scopes"]
+        if task == "daily"
+        else ["brain", task, "--repo", "acme/widgets"]
+    )
+    result = runner.invoke(roadmap_app, args)
 
     tempfail = [
         value
@@ -264,8 +357,6 @@ def test_brain_task_that_raises_counts_a_tempfail_run_and_reraises(
 
 def test_brain_cli_dispatches_each_task_json_and_table(monkeypatch: pytest.MonkeyPatch) -> None:
     """`devops roadmap brain <task>` dispatches cleanly for JSON, table, and nonzero exit."""
-    import json
-
     from devops_cli.roadmap import brain_audit, brain_upkeep
 
     monkeypatch.setattr(brain_upkeep, "open_brain_tiers", lambda: ("b", "d"))
@@ -279,19 +370,23 @@ def test_brain_cli_dispatches_each_task_json_and_table(monkeypatch: pytest.Monke
         return _inner
 
     monkeypatch.setattr(brain_upkeep, "run_daily", _stub("daily"))
+    monkeypatch.setattr(brain_upkeep, "run_proposals", _stub("proposals"))
     monkeypatch.setattr(brain_upkeep, "run_repair", _stub("repair"))
     monkeypatch.setattr(brain_upkeep, "run_consolidate", _stub("consolidate"))
     monkeypatch.setattr(brain_upkeep, "run_evaluate", _stub("evaluate"))
 
     for task in ("daily", "repair", "consolidate", "evaluate"):
-        res_json = runner.invoke(
-            roadmap_app,
-            ["brain", task, "--repo", "acme/widgets", "--confirm", "--format", "json"],
+        args = (
+            ["brain", "daily", "--all-scopes", "--confirm", "--format", "json"]
+            if task == "daily"
+            else ["brain", task, "--repo", "acme/widgets", "--confirm", "--format", "json"]
         )
+        res_json = runner.invoke(roadmap_app, args)
         assert res_json.exit_code == 0, res_json.output
-        assert json.loads(res_json.stdout)["task"] == task
+        parsed = json.loads(res_json.stdout)
+        assert (parsed[0] if isinstance(parsed, list) else parsed)["task"] == task
 
-    res_table = runner.invoke(roadmap_app, ["brain", "daily", "--repo", "acme/widgets"])
+    res_table = runner.invoke(roadmap_app, ["brain", "daily", "--all-scopes"])
     assert res_table.exit_code == 0, res_table.output
     assert "mode=plan" in res_table.output
 
@@ -308,7 +403,7 @@ def test_brain_cli_dispatches_each_task_json_and_table(monkeypatch: pytest.Monke
 
 
 def _daily(*extra: str) -> Any:
-    return runner.invoke(roadmap_app, ["brain", "daily", "--repo", REPO, *extra])
+    return runner.invoke(roadmap_app, ["brain", "daily", "--all-scopes", *extra])
 
 
 def _on(monkeypatch: pytest.MonkeyPatch, value: str = "on") -> None:

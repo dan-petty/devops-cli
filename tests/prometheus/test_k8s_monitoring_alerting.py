@@ -57,6 +57,7 @@ from devops_cli.telemetry import instruments as _instruments
 from devops_cli.telemetry.instruments import (
     AI_REQUESTS_TOTAL,
     AI_SPEND_USD_TOTAL,
+    BRAIN_PROPOSALS_TOTAL,
     BRAIN_READS_TOTAL,
     BRAIN_SYNC_LAG,
     BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
@@ -491,6 +492,7 @@ SERVED_SERIES = frozenset(
         # Project brain metrics sent through the OpenTelemetry collector (#9612).
         BRAIN_READS_TOTAL.name,
         BRAIN_SYNC_LAG.name,
+        BRAIN_PROPOSALS_TOTAL.name,
         BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.name,
         BRAIN_TASK_RUNS_TOTAL.name,
         # Open roadmap issue branch gauge sent through the OpenTelemetry collector (#9612).

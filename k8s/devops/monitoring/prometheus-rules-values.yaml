@@ -1367,26 +1367,71 @@ serverFiles:
         rules:
           - alert: BrainTaskLate
             expr: >-
-              time() - max by (task) (devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain"}) > 93600
-            for: 10m
+              time() - max by (task) (max_over_time(devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain"}[30h])) > 93600
+            for: 0m
             labels:
               severity: warning
             annotations:
               summary: "Project brain task {{ $labels.task }} has not started or succeeded for over 26 hours"
               description: "The daily project brain upkeep task {{ $labels.task }} has not started or succeeded within the last 26 hours on job roadmap-brain. The gauge holds the process start time until the first successful run. Inspect CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
+          - alert: BrainTaskLate
+            expr: >-
+              absent_over_time(devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain",task="repair"}[30h])
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Project brain task repair has no success sample"
+              description: "The daily project brain upkeep task repair has no success sample in the last 30 hours on job roadmap-brain. Check that CronWorkflow brain-daily runs and writes its metrics (k8s/README.md, Alerting)."
+          - alert: BrainTaskLate
+            expr: >-
+              absent_over_time(devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain",task="proposals"}[30h])
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Project brain task proposals has no success sample"
+              description: "The daily project brain upkeep task proposals has no success sample in the last 30 hours on job roadmap-brain. Check that CronWorkflow brain-daily runs and writes its metrics (k8s/README.md, Alerting)."
+          - alert: BrainTaskLate
+            expr: >-
+              absent_over_time(devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain",task="consolidate"}[30h])
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Project brain task consolidate has no success sample"
+              description: "The daily project brain upkeep task consolidate has no success sample in the last 30 hours on job roadmap-brain. Check that CronWorkflow brain-daily runs and writes its metrics (k8s/README.md, Alerting)."
+          - alert: BrainTaskLate
+            expr: >-
+              absent_over_time(devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain",task="evaluate"}[30h])
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Project brain task evaluate has no success sample"
+              description: "The daily project brain upkeep task evaluate has no success sample in the last 30 hours on job roadmap-brain. Check that CronWorkflow brain-daily runs and writes its metrics (k8s/README.md, Alerting)."
+          - alert: BrainTaskLate
+            expr: >-
+              absent_over_time(devops_cli_brain_task_last_success_timestamp_seconds{job="roadmap-brain",task="daily"}[30h])
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Project brain task daily has no success sample"
+              description: "The daily project brain upkeep task daily has no success sample in the last 30 hours on job roadmap-brain. Check that CronWorkflow brain-daily runs and writes its metrics (k8s/README.md, Alerting)."
           - alert: BrainTaskFailing
             expr: >-
               sum by (task, result) (
-              (last_over_time(devops_cli_brain_task_runs_total{job="roadmap-brain", result!~"ok|partial"}[24h])
-              unless last_over_time(devops_cli_brain_task_runs_total{job="roadmap-brain", result!~"ok|partial"}[24h] offset 24h))
-              or increase(devops_cli_brain_task_runs_total{job="roadmap-brain", result!~"ok|partial"}[24h])
+              (last_over_time(devops_cli_brain_task_runs_total{job="roadmap-brain", result!~"ok|partial|planned"}[24h])
+              unless last_over_time(devops_cli_brain_task_runs_total{job="roadmap-brain", result!~"ok|partial|planned"}[24h] offset 24h))
+              or increase(devops_cli_brain_task_runs_total{job="roadmap-brain", result!~"ok|partial|planned"}[24h])
               ) > 0
             for: 10m
             labels:
               severity: warning
             annotations:
               summary: "Project brain task {{ $labels.task }} ended with result {{ $labels.result }}"
-              description: "A project brain upkeep run of {{ $labels.task }} finished with result {{ $labels.result }} rather than ok or partial in the last 24 hours. Check CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
+              description: "A project brain upkeep run of {{ $labels.task }} finished with result {{ $labels.result }} rather than ok, partial or planned in the last 24 hours. Check CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
           - alert: BrainValkeyFallback
             expr: >-
               (
@@ -1418,6 +1463,15 @@ serverFiles:
             annotations:
               summary: "Brain sync lag for {{ $labels.repo }} exceeded 6 hours"
               description: "The {{ $labels.store }} sync lag for {{ $labels.repo }} stayed above 6 hours for 30 minutes. Inspect alternatives brain-sync logs and valkey-roadmap connectivity (k8s/README.md, Alerting)."
+          - alert: BrainCapRefusals
+            expr: >-
+              increase(devops_cli_brain_proposals_total{job="roadmap-brain",outcome="refused_cap"}[1d]) > 0
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Project brain refused a proposal at its capacity cap"
+              description: "A project brain proposals step refused at least one proposal because the entries cap of its scope or of the store was reached. Check the cap in `brain.entries_repo_max` and `brain.entries_owner_max` settings, review the entries of the scope, and retire or merge old entries to make room (k8s/README.md, Alerting)."
       # Shared coordination store valkey-roadmap (#4563): fires when the Valkey exporter reports
       # redis_up == 0 for 5 minutes or when the roadmap Service observes roadmap:v1:sentinel
       # missing (coordination keys fail closed with exit 75).

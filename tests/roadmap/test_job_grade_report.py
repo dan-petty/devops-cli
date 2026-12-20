@@ -103,6 +103,7 @@ def test_each_workflow_and_repository_gets_one_row(web: WebFake) -> None:
         ("infra_plan", None),
         ("docs_audit", None),
         ("pages_health", None),
+        ("brain_daily", None),
     ]
 
 

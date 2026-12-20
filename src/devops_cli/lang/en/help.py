@@ -2215,7 +2215,14 @@ class RoadmapCommandHelp:
     brain_app: str = (
         "Keep the project brain healthy with repair, consolidate, evaluate, and daily runs."
     )
-    brain_daily: str = "Run repair, consolidate, and evaluate in order for the repository."
+    brain_daily: str = (
+        "Run repair, proposals, consolidate, and evaluate in order for each repository of "
+        "service.repos, then the proposals step for the owner scope."
+    )
+    brain_all_scopes: str = (
+        "Run the daily step for each repository of service.repos and the proposals step for "
+        "the owner scope."
+    )
     brain_repair: str = "Rebuild brain index keys, prune expired keys, verify reference links, and repair missing TTLs."
     brain_consolidate: str = "Apply deterministic merges and run bounded shortlist judgements."
     brain_evaluate: str = "Score brain entries deterministically and mark weak or stale entries."

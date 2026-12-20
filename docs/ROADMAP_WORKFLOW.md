@@ -87,7 +87,7 @@ Each active row of [the roadmap jobs page](roadmap/jobs.md) appears below with i
 | `watch`, `ready`, `release_comments`, `retitle` | Sweep schedule and `due_steps` / `_needs_retitle` (`due_jobs`) | `review`, `retitle` | `ready`, `draft`, `retitled` | `watch`, `sweep` | `roadmap.fix_checks.mode`, `roadmap.open.mode`, `roadmap.review.mode` | Built |
 | `metrics` and status pages | Schedule from `roadmap.metrics.interval_minutes` (13 minutes by default, 20 in the cluster) | `grade_check` | `checked` | `metrics` | `roadmap.metrics.interval_minutes`, `roadmap.grade_check.mode` | Built |
 | `outcome-fit` | Schedule `30 6 * * 1` (UTC) (`CronWorkflow outcome-fit`) | `outcome_fit` | `fitted` | `implement` | None | Built |
-| `brain-daily` | Schedule at 02:30 UTC daily (`CronWorkflow brain-daily`) | None yet (#9640 adds `brain_daily`) | None yet (#9640) | `brain` | `roadmap.brain.mode` | Built |
+| `brain-daily` | Schedule at 20:45 UTC daily (`CronWorkflow brain-daily`) | `brain_daily` | `applied`, `planned`, `failed` | `brain` | `roadmap.brain.mode` | Built |
 | `brain-weekly` | A weekly schedule (planned) | None yet | None yet | `brain` | None yet | #4693 |
 | `resolve` | Schedule `15 */4 * * *` (UTC) (`CronWorkflow roadmap-resolve`) | `resolve` | `answered` | `resolve` | `roadmap.resolve.mode` | Built |
 | `split` | Schedule `30 */6 * * *` (UTC) | `split` | `split` | `split` | `roadmap.split.mode` | #4819 |
