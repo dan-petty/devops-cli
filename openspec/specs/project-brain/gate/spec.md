@@ -10,7 +10,7 @@ Defines the offline privacy, secret, injection, and action gate (`src/devops_cli
 For every origin, `gate_text` SHALL refuse text matching `find_secret` (`secret`), holding a non-empty `CREDENTIALS` environment variable value (`secret_value`), holding a non-hex/non-UUID run of at least 32 `[A-Za-z0-9_+/=-]` characters with Shannon entropy at least 4.5 bits/char (`entropy`), or holding an email address (`email`).
 
 #### Scenario: Universal refusals and safe boundaries
-- **WHEN** `gate_text` evaluates a pattern secret, a process credential value, a `secrets.token_urlsafe(32)` token, an email address, an empty credential variable, a 40-char hex SHA, and a UUID
+- **WHEN** `gate_text` evaluates a pattern secret, a process credential value, a 43-character base64url token of the shape that `secrets.token_urlsafe(32)` returns, an email address, an empty credential variable, a 40-char hex SHA, and a UUID
 - **THEN** the first four refuse with `secret`, `secret_value`, `entropy`, and `email`, while the empty credential, hex SHA, and UUID pass
 
 ### Requirement: The gate runs the prompt-injection scanner on every origin

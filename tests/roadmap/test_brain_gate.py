@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import secrets
 import uuid
 from pathlib import Path
 
@@ -83,9 +82,15 @@ def test_exact_process_credential_refuses_and_empty_value_is_ignored(
     assert clean.refused is None
 
 
+# A fixed 43-character base64url token of the shape that `secrets.token_urlsafe(32)` returns, with
+# 5.15 bits/char. About 1 random token of 200 holds less than the 4.5 bits/char of the rule, so the
+# test keeps one that the rule refuses every time (#9640).
+_HIGH_ENTROPY_TOKEN = "OXfJ8OJLy1E-554dg6eMPRmrrqNyWcVT3KhzaiACMkw"
+
+
 def test_high_entropy_token_refused_while_hex_sha_and_uuid_pass() -> None:
-    """`secrets.token_urlsafe(32)` refuses with `entropy`; 40-char hex SHA and UUID pass."""
-    token = secrets.token_urlsafe(32)
+    """A 43-character base64url token refuses with `entropy`; 40-char hex SHA and UUID pass."""
+    token = _HIGH_ENTROPY_TOKEN
     commit_sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
     sample_uuid = str(uuid.uuid4())
 
