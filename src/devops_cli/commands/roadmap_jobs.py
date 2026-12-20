@@ -276,9 +276,7 @@ def _run_refine_job_item(target: str, job_item: int, source: Path | None, *, con
 @dry_run_class("request-plan")
 def refine_cmd(
     repo: RepoOption = None,
-    source: Annotated[
-        Path | None, typer.Option("--source", help=HELP.roadmap.refine_source)
-    ] = None,
+    source: Annotated[Path, typer.Option("--source", help=HELP.roadmap.refine_source)] = Path("."),
     item: Annotated[int | None, typer.Option("--item", help=HELP.roadmap.refine_item)] = None,
     job_item: Annotated[
         int | None, typer.Option("--job-item", min=1, help=HELP.roadmap.refine_job_item)
@@ -293,7 +291,7 @@ def refine_cmd(
     _one_mode(dry_run=dry_run, confirm=confirm)
     if item is not None and job_item is not None:
         _refuse(MESSAGES.roadmap.refine_item_and_job_item)
-    folder = source or Path(".")
+    folder = source
     target_repo = repo or get_repo_origin_name(folder)
     if not target_repo or "/" not in target_repo:
         print_error("Cannot resolve the repository; pass --repo owner/name.")
@@ -306,7 +304,10 @@ def refine_cmd(
         render_dry_run("refine", target_repo, plan.requests, plan.write_requests)
         return
     if job_item is not None:
-        _run_refine_job_item(target_repo, job_item, source, confirm=confirm)
+        # A pod passes no `--source`, so the default `.` means "clone the repository".
+        _run_refine_job_item(
+            target_repo, job_item, None if source == Path(".") else source, confirm=confirm
+        )
         return
 
     from devops_cli.roadmap.refine.refine import (

@@ -830,7 +830,7 @@ class RefineSelection:
     tracked_paths: frozenset[str]
     frames: dict[str, Item]
     graph: DependencyGraph
-    open_numbers: Collection[int]
+    open_numbers: frozenset[int]
     comments: dict[int, list[IssueComment]]
     reads: BlockerReads
 

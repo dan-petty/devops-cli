@@ -1,0 +1,114 @@
+# roadmap-refine-pods Specification
+
+## Purpose
+
+Run each refine item as a unit of its own: one Argo Workflow of WorkflowTemplate `roadmap-refine` for each item that the refine selection takes, created by the Service row or by the scoped refine of a comment, so a Service rollout stops no model round (#4568, ADR 0049, ADR 0052).
+
+## Requirements
+
+### Requirement: Refine WorkflowTemplate defines mutex, semaphore, deadline, retention and retry
+WorkflowTemplate `roadmap-refine` in `k8s/devops/workflowtemplate-roadmap-refine.yaml` SHALL set `activeDeadlineSeconds: 3600`, the item mutex `refine-{{workflow.parameters.lock}}-{{workflow.parameters.item}}`, the ConfigMap semaphore key `agent` of `roadmap-limits` and `podGC.strategy: OnWorkflowSuccess`. It SHALL set `ttlStrategy.secondsAfterSuccess: 3600` and `ttlStrategy.secondsAfterFailure: 691200`, and a retry that applies only to exit code 75.
+
+#### Scenario: Built WorkflowTemplate fields
+- **WHEN** a test reads `k8s/devops/workflowtemplate-roadmap-refine.yaml`
+- **THEN** the template holds those fields and values, and the container runs `devops roadmap refine --repo <repo> --job-item <item> --confirm`
+
+#### Scenario: Manifest checks
+- **WHEN** a person runs `uv run pre-commit run kubeconform --hook-stage manual --all-files` and `uv run pre-commit run argo-lint --hook-stage manual --all-files`
+- **THEN** both commands exit 0 with the template in the tree
+
+### Requirement: The refine container requests 200m CPU and 768Mi memory
+The container of `roadmap-refine` SHALL request 200m CPU and 768Mi memory, and SHALL limit 1 CPU and 1.5Gi memory.
+
+#### Scenario: Resources of the container
+- **WHEN** a test reads the container of the template
+- **THEN** the requests and the limits are those values
+
+### Requirement: The refine pod holds the labels of its job
+The pod of `roadmap-refine` SHALL carry the labels `app.kubernetes.io/name: devops-cli-job`, `app.kubernetes.io/component: roadmap-refine`, `valkey-client: "true"` and `browser-client: "true"`. The template SHALL be listed in `k8s/devops/kustomization.yaml`.
+
+#### Scenario: Labels of the template
+- **WHEN** a test reads the template and the kustomization
+- **THEN** the pod labels are as stated, and the kustomization lists the file
+
+### Requirement: The refine pod holds only the keys of its job
+The container of `roadmap-refine` SHALL read the model key from Secret `devops-jobs-llm-key` only. It SHALL read the App key, the Valkey password of the user `sweep` and the optional Qdrant research token from their Secrets, and SHALL mount no ServiceAccount token.
+
+#### Scenario: Keys of the template
+- **WHEN** a test reads the environment of the container
+- **THEN** each Secret reference is one of those, and `automountServiceAccountToken` is false
+
+### Requirement: The refine pod reaches SearXNG
+NetworkPolicy `searxng-refine-clients` SHALL select the pods with `app.kubernetes.io/name: devops-cli-job` and `app.kubernetes.io/component: roadmap-refine`, and SHALL give them one egress rule to namespace `research` on TCP 8080.
+
+#### Scenario: Rendered policy
+- **WHEN** a test reads `k8s/devops/networkpolicy-research.yaml`
+- **THEN** the policy `searxng-refine-clients` selects those two labels and has one egress rule to namespace `research` on TCP 8080
+
+### Requirement: The refine row submits one unit for each selected item and does not wait
+The refine row of the Service SHALL read the selection of a refine round, write what the selection owes the items that wait, and create one `roadmap-refine` Workflow for each selected item. It SHALL make no model call, SHALL NOT wait for a unit, and SHALL create no unit while the maintenance pause holds. The Workflow SHALL carry no owner reference, and its `spec` SHALL hold only `workflowTemplateRef` and `arguments`.
+
+#### Scenario: Two selected items
+- **WHEN** the refine row runs with two items that the selection takes and no live unit
+- **THEN** the fake cluster records one create for each item, no model call happens, no wait call happens, and no create body holds `ownerReferences`
+
+#### Scenario: Maintenance pause
+- **WHEN** the refine row runs while the maintenance pause holds
+- **THEN** the fake cluster records no create
+
+### Requirement: A unit name comes from the repository, the item and the text of a person
+The name of a refine unit SHALL come from the repository, the row, the item and the hash of the body outside the blocks of refine and of the alternatives check. A create that gets HTTP 409 SHALL count as an existing unit. The row SHALL delete an ended unit of the same name before it creates a new one, and SHALL delete no unit that runs.
+
+#### Scenario: Same body, ended unit and edited body
+- **WHEN** the row creates the unit of item 42 twice for one body, then finds an ended unit of that name, then runs after a body edit
+- **THEN** the second create reports an existing unit, the ended unit is deleted before the new create, and the edited body gives a different name
+
+### Requirement: The scoped refine of a comment submits the unit of its item
+The scoped refine of a trusted comment SHALL create one `roadmap-refine` Workflow for the item that the comment names. It SHALL make no model call, SHALL read no clone and SHALL NOT wait. A delivery that names no issue SHALL create no unit.
+
+#### Scenario: A reply on item 42
+- **WHEN** a test delivers a trusted comment on item 42 to the scoped refine
+- **THEN** the fake cluster records one create for item 42 and no model call happens
+
+### Requirement: Refine job-item refines one item when the rules of a round take it
+`devops roadmap refine --job-item <n>` SHALL run the rules of a refine round for item `n` alone, and SHALL refine the item only when they take it. When they make the item wait, the command SHALL refine nothing, SHALL write what the selection owes that item, and SHALL exit 0. The option SHALL exclude `--item`. The command SHALL exit 0 when it is done, 1 for a typed stop and 75 when a coordination key does not answer.
+
+#### Scenario: A taken item and a waiting item
+- **WHEN** `devops roadmap refine --job-item 42` runs with open New items 42 and 43, and then runs for an item whose rules make it wait
+- **THEN** only item 42 reaches a model call in the first run, the second run makes no model call and exits 0, and a run with `--item` and `--job-item` together exits 1
+
+#### Scenario: Exit codes
+- **WHEN** the command runs with a typed stop of the round, and with a Valkey that does not answer
+- **THEN** it exits 1 and 75
+
+### Requirement: The refine pod writes as the App and counts its requests
+A pod run of `--job-item` SHALL ask for a token with the permissions of `ServiceRow.REFINE` only, SHALL count its GitHub requests in the shared request windows, SHALL write through `RefineWriter` with the edit checks `_body_unchanged_since_read` and `_whole_body_unchanged_since_read`, and SHALL write one `job=refine` result line with `tokens` and `cost_usd_micros` to stderr.
+
+#### Scenario: Result line and permissions
+- **WHEN** `devops roadmap refine --job-item 42 --confirm` refines item 42 with one model call
+- **THEN** stderr holds one `job=refine` result line with `tokens` and `cost_usd_micros`, and the token request holds the permissions of `ServiceRow.REFINE`
+
+#### Scenario: A body that changed during the round
+- **WHEN** the body of item 42 changes between the read and the write of the unit
+- **THEN** the unit writes nothing for item 42, and the next round reads the item again
+
+### Requirement: Refine writes no stage due mark
+`JobOutcome` SHALL hold no field that says that refine set an item Ready, and no code SHALL write `stage_due` to `schedule.json`. The stage row SHALL find a Ready item by its label.
+
+#### Scenario: The refine row and stage in one round
+- **WHEN** a round runs the rows `refine` and `stage` with both due
+- **THEN** stage runs before refine and `schedule.json` holds no `stage_due` entry
+
+### Requirement: Pending a person after the merge
+A person SHALL merge the pull request of this change, and SHALL decide whether the unit may keep one container until #10265 gives it the three phases.
+
+#### Scenario: Merge of the refine change
+- **WHEN** the checks of the pull request pass and the draft is ready for review
+- **THEN** a person merges it and the next release holds the template `roadmap-refine`
+
+### Requirement: Pending an agent after the release
+After the release, an agent SHALL confirm that the next due refine items each run in a Workflow of `roadmap-refine` that ends Succeeded, and 7 days later SHALL confirm that no refine Workflow ended Failed or Error because its pod was deleted.
+
+#### Scenario: Live run and 7-day count
+- **WHEN** an agent with a second-agent review runs `kubectl get workflows -n devops -l app.kubernetes.io/component=roadmap-refine` after the first due unit ends and before `secondsAfterSuccess` deletes it, and again 7 days after the release
+- **THEN** each unit ended Succeeded, one comment on #4568 gives the Workflow names and the result lines, and the 7-day count of killed units is 0
