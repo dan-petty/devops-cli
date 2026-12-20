@@ -43,7 +43,7 @@ the tag of the version to record, and remove the container at the end (#9691):
 
 Then record:
 
-    uv run pytest -n 0 -m record tests/security/test_scanner_record.py -k "valkey and contract"
+    uv run pytest -m record tests/security/test_scanner_record.py -k "valkey and contract"
 
 Then stop the server. For the Pod, stop the port-forward and delete the Pod:
 
@@ -55,7 +55,7 @@ the aclfile of `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` with the test passwords (#946
 <dir>/users.acl` on a loopback port (for the image, mount the directory and bind the port on
 127.0.0.1 only), give the port in `DEVOPS_CLI_VALKEY_ACL_RECORD_PORT` (default 6391), and record:
 
-    uv run pytest -n 0 -m record tests/security/test_scanner_record.py -k "valkey and acl"
+    uv run pytest -m record tests/security/test_scanner_record.py -k "valkey and acl"
 
 `record_acl_scenarios` reads the version and the keys of the server as the user `metrics`, and
 writes `tests/fixtures/valkey/recorded_acl_exchanges.json` with the SHA-256 of the template.
