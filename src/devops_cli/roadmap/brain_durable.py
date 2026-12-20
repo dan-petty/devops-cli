@@ -96,11 +96,14 @@ _DENSE_TOP: Final[int] = 25
 class _Loaded:
     """The entries of one scope as they were read, with the rev of that read."""
 
-    __slots__ = ("entries", "loaded_at", "rev", "size")
+    __slots__ = ("entries", "loaded_at", "purged", "rev", "size")
 
-    def __init__(self, entries: dict[str, dict[str, Any]], rev: str, loaded_at: float) -> None:
+    def __init__(
+        self, entries: dict[str, dict[str, Any]], rev: str, purged: str, loaded_at: float
+    ) -> None:
         self.entries = entries
         self.rev = rev
+        self.purged = purged
         self.loaded_at = loaded_at
         self.size = sum(len(json.dumps(entry)) for entry in entries.values())
 
@@ -116,7 +119,6 @@ class EntriesCache:
             DEFAULT_ROADMAP_BRAIN_ENTRIES_BYTES_MAX if budget_bytes is None else budget_bytes
         )
         self._scopes: dict[str, _Loaded] = {}
-        self._purged = ""
         self._lock = threading.Lock()
 
     def read(self, client: Any, scopes: Sequence[str]) -> dict[str, dict[str, dict[str, Any]]]:
@@ -125,21 +127,19 @@ class EntriesCache:
         with self._lock:
             revs = hash_fields(rev_key(), client=client)
             purged = _text(revs.get(_PURGED_FIELD))
-            force = purged != self._purged
             now = self._clock()
             found: dict[str, dict[str, dict[str, Any]]] = {}
             for scope in dict.fromkeys(scope.casefold() for scope in scopes):
                 rev = _text(revs.get(scope))
                 held = self._scopes.get(scope)
-                if (
-                    held is None
-                    or force
+                stale = held is not None and (
+                    held.purged != purged
                     or (rev != held.rev and now - held.loaded_at >= _RELOAD_SECONDS)
-                ):
-                    held = _Loaded(entries_of(scope, client=client), rev, now)
+                )
+                if held is None or stale:
+                    held = _Loaded(entries_of(scope, client=client), rev, purged, now)
                     self._scopes[scope] = held
                 found[scope] = held.entries
-            self._purged = purged
             self._trim(keep=set(found))
             return found
 
@@ -405,7 +405,11 @@ def read_entry(
             continue
         if form == "entry":
             entry = loaded[scope.casefold()].get(name)
-            if entry is not None and rule.admits(entry):
+            if (
+                entry is not None
+                and entry.get("review_state") != _UNREADABLE_REVIEW
+                and rule.admits(entry)
+            ):
                 return hit_of(entry, TIER_ENTRIES)
             continue
         if reader.repo_public and not _named(reader, scope):

@@ -478,3 +478,46 @@ def test_the_hits_of_one_file_group_under_the_best_one(client: Any) -> None:
 
     assert [hit["id"] for hit in hits] == ["entry:a", "entry:c", "entry:d"]
     assert hits[0]["grouped"] == ["entry:b"]
+
+
+def test_a_purge_reloads_a_scope_that_a_later_call_reads(client: Any) -> None:
+    """The purge stamp belongs to each scope. A call that reads one scope does not hide the purge
+    from a later call that reads the other."""
+    from devops_cli.roadmap.brain_durable import EntriesCache
+
+    _put(client, REPO, _entry("a"))
+    _put(client, OTHER, _entry("gone", scope=OTHER))
+    clock = Clock()
+    cache = EntriesCache(clock=clock)
+    cache.read(client, [REPO, OTHER])
+
+    client.execute("HDEL", entries_key(OTHER), "gone")
+    client.execute("HSET", rev_key(), "purged_at", "2026-12-20T10:00:00Z")
+    clock.now += 1
+    cache.read(client, [REPO])
+    got = cache.read(client, [OTHER])
+
+    assert got[OTHER] == {}
+
+
+def test_show_does_not_read_a_refused_entry(client: Any) -> None:
+    from devops_cli.roadmap import brain_durable
+
+    _put(client, REPO, _entry("refused", review_state="refused"))
+    _put(client, REPO, _entry("retired", state="retired"))
+
+    assert brain_durable.read_entry("entry:refused", _reader(), client=client) is None
+    assert brain_durable.read_entry("entry:retired", _reader(), client=client) is not None
+
+
+def test_public_output_holds_approved_entries_without_a_mark_only() -> None:
+    from devops_cli.roadmap.brain_visibility import Purpose, allowed_visibility
+
+    reader = _reader(purpose=Purpose.PUBLIC)
+    rule = allowed_visibility(reader, REPO)
+    assert rule is not None
+    base = _entry("p", visibility="public", review_state="approved")
+
+    assert rule.admits(base)
+    assert not rule.admits({**base, "review_state": "pending_review"})
+    assert not rule.admits({**base, "marks": ["action"]})

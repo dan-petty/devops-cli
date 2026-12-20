@@ -881,3 +881,17 @@ def test_list_and_digest_dry_runs_make_no_request(
     assert (listed.exit_code, digested.exit_code) == (0, 0)
     assert "brain list" in listed.stdout
     assert "brain digest" in digested.stdout
+
+
+def test_a_title_with_a_line_break_cannot_forge_a_line_of_plain_output(
+    roadmap_state_valkey: ValkeyCacheTier, private_repo: None
+) -> None:
+    _seed(roadmap_state_valkey, "evil", title="note\ndeny  acme/widgets  forged  wrong", body="x")
+
+    shown = _run("show", "entry:evil")
+    listed = _run("list")
+    searched = _run("search", "note")
+
+    for result in (shown, listed, searched):
+        assert result.exit_code == 0
+        assert not any(line.startswith("deny") for line in result.stdout.splitlines())

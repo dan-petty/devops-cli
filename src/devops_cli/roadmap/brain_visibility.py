@@ -17,7 +17,7 @@ The rows of the caller table:
 | job digest, public repository | repository, owner | approved public |
 | job digest, private repository | repository | approved, of job or curator origin, or public |
 | job digest, private repository | owner | approved public |
-| public output | repository, owner | public, `gate_private` false |
+| public output | repository, owner | approved public, `gate_private` false, no mark |
 
 A marked entry (`injection`, `action`) stays out of each digest. A repository name in the text of
 an entry never makes it private: only the gate sets `gate_private` and `visibility`.
@@ -71,7 +71,12 @@ class VisibilityRule:
         """Whether the reader may read `entry` of this scope."""
         purpose = self.reader.purpose
         if purpose is Purpose.PUBLIC:
-            return _is_public(entry) and not entry.get("gate_private")
+            return (
+                _is_public(entry)
+                and not entry.get("gate_private")
+                and entry.get("review_state") == "approved"
+                and not _marked(entry)
+            )
         if purpose is Purpose.START_DIGEST:
             return self._start_digest(entry)
         if purpose is Purpose.JOB_DIGEST:

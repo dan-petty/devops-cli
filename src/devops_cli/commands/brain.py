@@ -134,6 +134,14 @@ def show_cmd(
         write_stdout(f"  {source}\n")
 
 
+def _cell(value: object) -> str:
+    """One field of a row of plain output. A text with a control character, such as a line break,
+    prints as a JSON string, so a title cannot start a line of its own."""
+    if isinstance(value, str) and not value.isprintable():
+        return json.dumps(value)
+    return str(value)
+
+
 @dry_run_class("request-plan")
 def list_cmd(
     repo: RepoOption = None,
@@ -173,7 +181,7 @@ def list_cmd(
         write_stdout(json.dumps(page) + "\n")
         return
     for row in page["entries"]:
-        write_stdout("  ".join(str(row[name]) for name in chosen) + "\n")
+        write_stdout("  ".join(_cell(row[name]) for name in chosen) + "\n")
     for denied in page.get("deny", []):
         write_stdout(f"deny  {denied['scope']}  {denied['identifier']}  {denied['reason']}\n")
     if page["next_cursor"]:
