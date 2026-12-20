@@ -128,8 +128,8 @@ Kind: docs. Changes: `CONTEXT.md`, `docs/CLUSTER.md`, `k8s/README.md`, `src/devo
 These steps hold the pull request until they ran (`src/devops_cli/roadmap/pre_merge.py`). Old code reads and writes only
 the old kinds, which the new ACL keeps, so the push before the merge does not break a running pod.
 
-- Pending an agent: run `uv run devops k8s push-secrets --only devops/valkey-roadmap-auth --plan` from the branch on a workstation. The plan shows the key `brainmcp` as new, `users.acl` as changed with 7 lines, and no value. A second agent reads the plan and answers APPROVE or REJECT in one comment on the pull request. After APPROVE, the agent runs the command with no `--plan`, then with `--plan` again (every key reads `unchanged`), and posts the three outputs in one comment.
-- Pending an agent: count `roadmap:v1:brain-insight:*` with `SCAN` as the user `brain` in a pod that reads its `secretKeyRef`, and print only the count (expected 0, because `accept_proposals` had no caller). When the count is above 0, copy the keys through `write_entries` in one agent step and post the count in one comment.
+- [x] 8.1 Ran on 2026-12-20 (second agent: APPROVE; outputs in the PR comments): run `uv run devops k8s push-secrets --only devops/valkey-roadmap-auth --plan` from the branch on a workstation. The plan shows the key `brainmcp` as new, `users.acl` as changed with 7 lines, and no value. A second agent reads the plan and answers APPROVE or REJECT in one comment on the pull request. After APPROVE, the agent runs the command with no `--plan`, then with `--plan` again (every key reads `unchanged`), and posts the three outputs in one comment.
+- [x] 8.2 Ran on 2026-12-20 (count 0, no copy needed): count `roadmap:v1:brain-insight:*` with `SCAN` as the user `brain` in a pod that reads its `secretKeyRef`, and print only the count (expected 0, because `accept_proposals` had no caller). When the count is above 0, copy the keys through `write_entries` in one agent step and post the count in one comment.
 
 ## Workflow follow-up
 
