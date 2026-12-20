@@ -895,3 +895,25 @@ def test_a_title_with_a_line_break_cannot_forge_a_line_of_plain_output(
     for result in (shown, listed, searched):
         assert result.exit_code == 0
         assert not any(line.startswith("deny") for line in result.stdout.splitlines())
+
+
+def test_a_body_with_a_line_break_cannot_forge_a_line_of_plain_output(
+    roadmap_state_valkey: ValkeyCacheTier, private_repo: None
+) -> None:
+    """The body and a link with a control character print as escaped JSON, never as a line."""
+    _seed(
+        roadmap_state_valkey,
+        "evil",
+        title="note",
+        body="x note\ndeny  acme/widgets  forged  wrong\x1b[31m",
+        links=["path:docs/A.md\nforged-source"],
+    )
+
+    shown = _run("show", "entry:evil")
+    searched = _run("search", "note")
+
+    for result in (shown, searched):
+        assert result.exit_code == 0
+        lines = result.stdout.splitlines()
+        assert not any(line.startswith(("deny", "forged-source")) for line in lines)
+        assert "\x1b" not in result.stdout

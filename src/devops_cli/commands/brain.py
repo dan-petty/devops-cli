@@ -96,7 +96,7 @@ def _print_search(found: BrainSearch, target: str) -> None:
     for record in found.records:
         write_stdout(_entry_line(record) + "\n")
         for source in record.sources:
-            write_stdout(f"  {source}\n")
+            write_stdout(f"  {_cell(source)}\n")
     if found.tier == "unavailable":
         write_stdout(_TIER_UNAVAILABLE + "\n")
         return
@@ -131,7 +131,7 @@ def show_cmd(
         return
     write_stdout(_entry_line(record) + "\n")
     for source in record.sources:
-        write_stdout(f"  {source}\n")
+        write_stdout(f"  {_cell(source)}\n")
 
 
 def _cell(value: object) -> str:

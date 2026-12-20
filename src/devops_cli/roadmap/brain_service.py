@@ -674,7 +674,7 @@ def _default_reader(repo: str) -> Reader:
 
 
 def _entry_record(hit: dict[str, Any]) -> BrainRecord:
-    text = f"{json.dumps(hit['title'])} {json.loads(hit['snippet'])}"
+    text = f"{json.dumps(hit['title'])} {hit['snippet']}"
     return BrainRecord(
         source=_SOURCE_ENTRIES,
         text=text,
