@@ -263,7 +263,7 @@ def test_inherit_cli_edge_paths_and_run_adapter(
 ) -> None:
     """CLI error/dry-run branches and `_run_inherit_adapter` execute cleanly (#5510)."""
     from devops_cli.exceptions import DevOpsCLIError, RoadmapRunError
-    from devops_cli.roadmap.run import _run_inherit_adapter
+    from devops_cli.roadmap.run import JobOutcome, _run_inherit_adapter
 
     bad_repo = cli("roadmap", "step", "inherit", "--repo", "invalid-repo")
     conflict = cli(
@@ -281,10 +281,8 @@ def test_inherit_cli_edge_paths_and_run_adapter(
         reset_roadmap_store()
 
     # Run adapter dry-run, normal pass, and stopped cycle exception
-    assert (
-        _run_inherit_adapter(roadmap_store, repo="example/roadmap", dry_run=True).set_ready is False
-    )
-    assert _run_inherit_adapter(roadmap_store, repo="example/roadmap").set_ready is False
+    assert _run_inherit_adapter(roadmap_store, repo="example/roadmap", dry_run=True) == JobOutcome()
+    assert _run_inherit_adapter(roadmap_store, repo="example/roadmap") == JobOutcome()
 
     a = _seed(roadmap_store, "A", priority=CONST_ROADMAP_P2_PRIORITY)
     b = _seed(roadmap_store, "B", priority=CONST_ROADMAP_P2_PRIORITY)

@@ -1,4 +1,4 @@
-"""The `refine` row logs one result line for each item of its round, and the review of the
+"""A refine round logs one result line for each item of its round, and the review of the
 proposal for an item that a bot opened logs one line for each model call (#4845)."""
 
 from __future__ import annotations
@@ -13,13 +13,18 @@ from pydantic_ai.exceptions import UnexpectedModelBehavior
 from devops_cli.ai.client.models import AIClientError, AICredentialsError, AIKeySpendLimitError
 from devops_cli.exceptions import RoadmapRefineError
 from devops_cli.roadmap.refine.refine import QuestionAnswer, RefinementProposal
-from devops_cli.roadmap.run import MODEL_ROWS
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType, Severity
 from devops_cli.roadmap.stage.stage_verify import Finding, Locator, PlanPart, Verification
 from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
 from tests.support.fakes.model import ModelAnswer
 from tests.support.roadmap_job_result import result_fields
-from tests.support.roadmap_refine import READY, REPO, seed_item, seed_new_items
+from tests.support.roadmap_refine import (
+    READY,
+    REPO,
+    run_refine_adapter,
+    seed_item,
+    seed_new_items,
+)
 from tests.support.roadmap_stage import STAGE_NAME
 
 if TYPE_CHECKING:
@@ -31,7 +36,6 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug")
 
-REFINE_ROW = next(row for row in MODEL_ROWS if row.name == "refine")
 FALSE_PREMISE = Finding(
     type=DefectType.FALSE_PREMISE,
     severity=Severity.MAJOR,
@@ -100,7 +104,7 @@ def test_a_form_check_failure_writes_its_class_and_its_parts_on_the_result_line(
     model_fake.answer(_form_check_failure())
 
     with caplog.at_level(logging.INFO):
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
     (line,) = lines
@@ -124,7 +128,7 @@ def test_a_form_check_beside_an_open_question_writes_the_class_form_check(
     model_fake.answer(_form_check_failure(open_question=True))
 
     with caplog.at_level(logging.INFO):
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
     (line,) = lines
@@ -234,7 +238,7 @@ def test_a_job_failure_names_each_failed_check_on_the_result_line(
     fails(store, model_fake)
 
     with caplog.at_level(logging.INFO):
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     (line,) = (each for each in result_fields(caplog) if each["job"] == "refine")
     assert (
@@ -256,7 +260,7 @@ def test_a_round_logs_the_next_step_of_each_item_and_the_class_of_a_failed_model
     model_fake.answer(READY)
 
     with caplog.at_level(logging.INFO), pytest.raises(RoadmapRefineError) as raised:
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     assert list(raised.value.failed_items) == [second]
     lines = [line for line in result_fields(caplog) if line["job"] == "refine"]
@@ -336,7 +340,7 @@ def test_a_round_that_a_refused_key_ends_logs_the_error_line_of_its_item(
     written = list(store.writes)
 
     with caplog.at_level(logging.INFO), pytest.raises(type(refused)) as raised:
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
     (line,) = lines
@@ -365,7 +369,7 @@ def test_a_write_that_fails_logs_the_error_and_the_class_of_the_write(
     model_fake.answer(READY)
 
     with caplog.at_level(logging.INFO), pytest.raises(RoadmapRefineError) as raised:
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
     (line,) = lines
@@ -385,7 +389,7 @@ def test_a_ready_proposal_that_waits_on_the_alternatives_verdict_logs_a_success(
     model_fake.answer(READY)
 
     with caplog.at_level(logging.INFO):
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     assert [
         (line["item"], line["result"], line["success"], line["first_pass"])
@@ -412,7 +416,7 @@ def test_each_review_of_an_item_of_a_bot_logs_its_verdict_and_its_open_findings(
     model_fake.answer(READY)
 
     with caplog.at_level(logging.INFO):
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     lines = result_fields(caplog)
     assert [(line["job"], line["result"], line.get("findings")) for line in lines] == [
@@ -468,7 +472,7 @@ def test_refine_result_line_contains_model_call_tokens(
     )
 
     with caplog.at_level(logging.INFO):
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     lines = [line for line in result_fields(caplog) if line["job"] == "refine"]
     assert len(lines) == 1
@@ -492,7 +496,7 @@ def test_refine_judge_result_line_contains_model_call_tokens(
     model_fake.answer(READY)
 
     with caplog.at_level(logging.INFO):
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     lines = [line for line in result_fields(caplog) if line["job"] == "refine_judge"]
     assert len(lines) == 1
@@ -518,7 +522,7 @@ def test_refine_and_refine_judge_keep_separate_token_counts(
     )
 
     with caplog.at_level(logging.INFO):
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     by_job = {line["job"]: line for line in result_fields(caplog)}
     assert by_job["refine"].get("tokens") == "100"
@@ -547,7 +551,7 @@ def test_cannot_build_round_result_line_names_cannot_build_and_not_form_check(
     )
 
     with caplog.at_level(logging.INFO):
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
     (line,) = lines
@@ -572,7 +576,7 @@ def test_failed_acceptance_criteria_form_check_records_stop_reason_and_criterion
     model_fake.answer(READY.model_copy(update={"acceptance_criteria": []}))
 
     with caplog.at_level(logging.INFO):
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
     (line,) = lines
@@ -606,7 +610,7 @@ def test_failed_acceptance_criteria_with_stopped_investigation_records_stop_reas
     )
 
     with caplog.at_level(logging.INFO):
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     lines = [row for row in result_fields(caplog) if row["job"] == "refine"]
     (line,) = lines
@@ -638,7 +642,7 @@ def test_refine_judge_refusal_records_first_finding_rule(
     model_fake.answer(READY)
 
     with caplog.at_level(logging.INFO):
-        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store=store, repo=REPO, clone_path=git_repo)
 
     lines = [line for line in result_fields(caplog) if line["job"] == "refine_judge"]
     assert len(lines) == 1

@@ -132,7 +132,6 @@ from devops_cli.exceptions import (
     ConfigurationError,
     DevOpsCLIError,
     GitOperationError,
-    RoadmapRefineError,
     RoadmapRunError,
     SecurityError,
     ServiceStoppingError,
@@ -153,10 +152,10 @@ from devops_cli.roadmap.implement.implement_submit import run_implement_round
 from devops_cli.roadmap.inbox import emit_inbox_counts, read_inbox
 from devops_cli.roadmap.open_row import run_open_round
 
-# `refine` imports pydantic_ai. The Python 3.14 import lock deadlocks when two worker threads
-# import it for the first time together, so import it at module level, in the Service's main
-# thread, before any worker starts (#2535).
-from devops_cli.roadmap.refine.refine import RefineWriter, plan_refine
+# `refine_submit` imports `refine` (and `pydantic_ai`). The Python 3.14 import lock deadlocks when
+# two worker threads import it for the first time together, so import it at module level, in the
+# Service's main thread, before any worker starts (#2535).
+from devops_cli.roadmap.refine_submit import run_refine_round, submit_refine_unit
 from devops_cli.roadmap.release_comments import comment_one_release, comment_releases
 from devops_cli.roadmap.release_feed import GitHubReleaseFeed, ReleaseInfo
 from devops_cli.roadmap.release_roll import cluster_digests, publishes_release_images
@@ -237,10 +236,9 @@ def parse_due_tuple(output: str) -> tuple[str, ...]:
 @dataclass(frozen=True)
 class JobOutcome:
     """Outcome of running one roadmap job: whether it placed a P0 or a P1 item (intake, #9817),
-    whether it set an item Ready (refine), and the project files that the default branch of the
+    and the project files that the default branch of the
     repository lacks (stage, #4629). A later row of the round reads the outcome, so `missing` is
-    the record that can start the onboarding of the repository (#4664). An outcome that set an
-    item Ready stamps `stage_due` (#4796). `queue` is the size of the queue of the row, which the
+    the record that can start the onboarding of the repository (#4664). `queue` is the size of the queue of the row, which the
     runner counted from the listing that its round read, or None when it read no listing: the
     round records it for the backlog rule of the row (#5470). `checked_urgent` says that the
     alternatives check wrote the check of a P0 or a P1 item, so refine can take it at once
@@ -248,7 +246,6 @@ class JobOutcome:
 
     placed_urgent: bool = False
     checked_urgent: bool = False
-    set_ready: bool = False
     missing: tuple[str, ...] = ()
     queue: int | None = None
 
@@ -676,14 +673,6 @@ def _refine_cross_job(outcomes: Mapping[str, JobOutcome]) -> bool:
     return intake_outcome is not None and intake_outcome.placed_urgent
 
 
-def _outcome_of_failure(exc: Exception) -> JobOutcome:
-    """What a failed job still did that the round follows: a refine run that failed for one
-    item has set the others Ready, and the round stamps `stage_due` for them (#2659)."""
-    if isinstance(exc, RoadmapRefineError):
-        return JobOutcome(set_ready=exc.readied_count > 0)
-    return JobOutcome()
-
-
 def _run_intake_adapter(
     store: RoadmapStore,
     *,
@@ -806,18 +795,16 @@ def _scoped_clone(repo: str, data_dir: Path, lane: str) -> Path:
 def _refine_one(
     store: RoadmapStore,
     delivery: WebhookDelivery,
-    *,
-    clone_path: Path | None = None,
     **_: Any,
 ) -> JobOutcome:
-    """Run the `refine` row for the one issue that `delivery` names, in the checkout of its lane
-    (#4415). A person's reply is what the row reads, so the round narrows to that item and reads no
-    other candidate; a delivery that names no issue number refines nothing."""
+    """Create the `roadmap-refine` unit of the one issue that `delivery` names (#4415, #4568). A
+    person's reply is what the unit reads: the pod judges the item with the rules of a round
+    (`--job-item`), so the Service reads no clone and runs no model call. A delivery that names no
+    issue number creates no unit."""
     if delivery.number is None:
         return JobOutcome()
-    return _run_refine_adapter(
-        store, repo=delivery.repo, clone_path=clone_path, item_number=delivery.number
-    )
+    submit_refine_unit(store, repo=delivery.repo, item_number=delivery.number)
+    return JobOutcome()
 
 
 def _implement_one(
@@ -858,41 +845,21 @@ def _run_refine_adapter(
     store: RoadmapStore,
     repo: str = "",
     clone_path: Path | None = None,
-    item_number: int | None = None,
     **_: Any,
 ) -> JobOutcome:
-    """Run refine job and return JobOutcome; each item is written when it is done, so the stop
-    of the Service loses at most the item in progress (#3631). The job fails, once the other
-    items are written, when the model call or the write failed for any item. The stop ends the
-    run, but the items that failed before it still fail the run (#2753). The outcome holds the
-    items that the selection ordered as the queue of the row (#5470). The round acts as the
-    account of the run, whose own comment answers no owner question (#3077). With `item_number`,
-    the round reads the one item that a person's reply wakes (#4415). Each item runs in a trace of
-    its own, linked to the row span (#9266)."""
+    """Run the refine row: select the items that a refine round takes and create one
+    `roadmap-refine` Workflow for each, with no model call and no wait (#4568, ADR 0049). The
+    row writes what the selection owes the items that wait. The outcome holds the items that the
+    selection ordered as the queue of the row (#5470). The selection acts as the account of the
+    run, whose own comment answers no owner question (#3077). The row keeps its clone: the
+    selection reads the file tree and the commit time of each path that an item cites."""
     source = _job_clone("refine", clone_path)
     from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 
     if isinstance(store, GitHubRoadmapStore):
         store.set_clone_path(source)
-    writer = RefineWriter(store, repo)
-    try:
-        plan = plan_refine(
-            store,
-            repo=repo,
-            source=source,
-            writer=writer,
-            actor=_current_actor(store),
-            item_number=item_number,
-            item_traces=True,
-        )
-        writer.write_waiting(plan)
-    except ServiceStoppingError:
-        writer.end()
-        writer.raise_for_failures()
-        raise
-    writer.end()
-    writer.raise_for_failures()
-    return JobOutcome(set_ready=writer.readied_count > 0, queue=plan.queue)
+    result = run_refine_round(store, repo=repo, source=source, actor=_current_actor(store))
+    return JobOutcome(queue=result.selection.queue if result.selection else None)
 
 
 def _run_retitle_adapter(store: RoadmapStore, repo: str = "", **_: Any) -> JobOutcome:
@@ -1566,9 +1533,10 @@ class ScopedUpdate:
 
 
 # The rows that a trusted comment wakes (#4415): the `implement` row for a retry command, whose own
-# rule clears the stop, and the `refine` row for any other comment, which reads the reply. Both read
-# the checkout of their lane.
-_SCOPED_REFINE = ScopedUpdate(job="refine", runner=_refine_one, needs_clone=True)
+# rule clears the stop, and the `refine` row for any other comment, which reads the reply. The
+# `implement` update reads the checkout of its lane. The `refine` update creates the unit of the
+# item and reads no clone (#4568).
+_SCOPED_REFINE = ScopedUpdate(job="refine", runner=_refine_one)
 
 _SCOPED_IMPLEMENT = ScopedUpdate(job="implement", runner=_implement_one, needs_clone=True)
 
@@ -2477,9 +2445,8 @@ def _execute_due_rows(
     person (#2754). A refusal of the identity ends the round at once: no later job sends a
     request. Each row runs in the request scope of its name, so its GitHub requests count under
     it (#2475). Once the Service stops, no due row starts: the round ends with the stop, and the
-    rows it did not start stay due for the next pod (#4485). A row whose outcome set an item Ready,
-    also a failed one, stamps `stage_due` (#2659, #4796). A row with a cadence that succeeds keeps
-    the queue of its outcome in `cadences` (#5470). `after_row` gets the name and the outcome of
+    rows it did not start stay due for the next pod (#4485). A row with a cadence that succeeds keeps
+    the queue of its outcome in `cadences` (#5470). No row writes a due mark (#4565, ADR 0049). `after_row` gets the name and the outcome of
     each row that succeeded, after the round counted it (#9817)."""
     succeeded_jobs: list[str] = []
     failed_jobs: list[str] = []
@@ -2559,7 +2526,7 @@ def _execute_due_rows(
                 repo, lane, row.name, failed_result(exc), failed_severity(exc), failed_class(exc)
             )
             _observe_row(repo, lane, row.name, started, failed_result(exc))
-            outcomes[row.name] = _outcome_of_failure(exc)
+            outcomes[row.name] = JobOutcome()
             _count_failure(failures, repo, row.name, inputs[row.name], exc, current_time)
             if row.needs_clone and clone_path is None:
                 clone_error = exc

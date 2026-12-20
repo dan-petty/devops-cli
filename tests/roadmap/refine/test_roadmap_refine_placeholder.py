@@ -33,10 +33,10 @@ from devops_cli.roadmap.refine.refine import (
     plan_refine,
     raise_for_failed_items,
 )
-from devops_cli.roadmap.run import FailureLedger, _count_failure, _run_refine_adapter
+from devops_cli.roadmap.run import FailureLedger, _count_failure
 from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_refine import proposal_calls
+from tests.support.roadmap_refine import proposal_calls, run_refine_adapter
 
 if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
@@ -360,7 +360,7 @@ def test_a_placeholder_failure_three_rounds_in_a_row_does_not_suspend_the_refine
         ledger = FailureLedger()
         for _ in range(ledger.limit):
             try:
-                _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+                run_refine_adapter(store, repo=REPO, clone_path=git_repo)
             except RoadmapRefineError as exc:
                 _count_failure(ledger, REPO, "refine", "input", exc, NOW)
             else:

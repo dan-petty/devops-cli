@@ -14,9 +14,6 @@ import pytest
 import typer
 
 from devops_cli.commands.roadmap import run_roadmap_command
-from devops_cli.config.constants import (
-    CONST_ROADMAP_STAGE_DUE_STAMP,
-)
 from devops_cli.exceptions import (
     RoadmapRefineError,
     RoadmapRunError,
@@ -297,23 +294,18 @@ def test_stage_is_due_at_its_interval_after_its_last_success_on_a_first_run_and_
     )
 
 
-def test_stage_runs_before_refine_and_refine_writes_no_stage_due_stamp(
+def test_stage_runs_before_refine_and_the_round_writes_no_stage_due_stamp(
     seeded_store: InMemoryRoadmapStore, tmp_path: Path
 ) -> None:
-    """With both rows due, the round runs stage before refine, and setting an item Ready writes
-    no `stage_due` mark in the schedule (#4565, ADR 0049)."""
+    """With both rows due, the round runs stage before refine, and the schedule holds no
+    `stage_due` entry: no row writes a due mark (#4565, ADR 0049, #4568)."""
     ran: list[str] = []
     stamp_successes(tmp_path, intake=NOW - timedelta(minutes=5), refine=OVER_AGO, stage=OVER_AGO)
-    table = build_stub_table(
-        {
-            "refine": recorded(ran, "refine", lambda **_: JobOutcome(set_ready=True)),
-            "stage": recorded(ran, "stage"),
-        }
-    )
+    table = build_stub_table({"refine": recorded(ran, "refine"), "stage": recorded(ran, "stage")})
     first = poll_round(seeded_store, tmp_path, table=table)
     second = poll_round(seeded_store, tmp_path, table=table, now=NOW + timedelta(minutes=5))
 
-    assert (first, second, ran[:2], CONST_ROADMAP_STAGE_DUE_STAMP in read_schedule(tmp_path)) == (
+    assert (first, second, ran[:2], "stage_due" in read_schedule(tmp_path)) == (
         ("stage", "refine"),
         (),
         ["stage", "refine"],
@@ -321,11 +313,10 @@ def test_stage_runs_before_refine_and_refine_writes_no_stage_due_stamp(
     )
 
 
-def test_a_refine_round_that_set_an_item_ready_and_failed_another_writes_no_stage_due_stamp(
+def test_a_failed_refine_round_writes_no_stage_due_stamp(
     seeded_store: InMemoryRoadmapStore, tmp_path: Path
 ) -> None:
-    """A refine round that fails after setting an item Ready fails for refine and writes no
-    `stage_due` stamp (#4565, ADR 0049)."""
+    """A refine round that fails fails for refine and writes no `stage_due` stamp (#4565, #4568)."""
     stamp_successes(
         tmp_path,
         intake=NOW - timedelta(minutes=5),
@@ -341,10 +332,10 @@ def test_a_refine_round_that_set_an_item_ready_and_failed_another_writes_no_stag
     with pytest.raises(RoadmapRunError) as raised:
         poll_round(seeded_store, tmp_path, table=table)
 
-    assert (
-        raised.value.failed_jobs,
-        read_schedule(tmp_path).get(CONST_ROADMAP_STAGE_DUE_STAMP),
-    ) == (("refine",), None)
+    assert (raised.value.failed_jobs, read_schedule(tmp_path).get("stage_due")) == (
+        ("refine",),
+        None,
+    )
 
 
 def test_the_cli_prints_a_markup_error_of_a_failing_row(

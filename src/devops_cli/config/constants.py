@@ -4561,10 +4561,6 @@ CONST_ROADMAP_RUN_RETIRED_CLONE_DIRNAMES: Final[tuple[str, ...]] = (
     "triage-clone",
 )
 CONST_ROADMAP_REFINE_DUE_STAMP: Final[str] = "refine_due"
-# The key in `schedule.json` of the time of a round in which refine set an item Ready. The stage
-# row comes before refine in the table, so this stamp makes it due in its next round (#2659,
-# #4796).
-CONST_ROADMAP_STAGE_DUE_STAMP: Final[str] = "stage_due"
 CONST_ROADMAP_INTAKE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "opened"),
     ("webhook", "issues", "reopened"),

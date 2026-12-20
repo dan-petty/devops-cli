@@ -22,6 +22,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_WATCH_LEDGER_FILENAME,
 )
 from devops_cli.config.settings import AIConfig
+from devops_cli.k8s.cluster_job import ITEM_LABEL
 from devops_cli.models.webhooks import WebhookRelease
 from devops_cli.roadmap.intake.intake_model import GatewayIntakeModel, ModelProposal
 from devops_cli.roadmap.run import (
@@ -46,6 +47,7 @@ from tests.support.fakes.embeddings import FakeEmbedder
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.github import API, GitHubApiFake, RunnerSession, github_json
 from tests.support.fakes.http import WebFake
+from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -177,17 +179,18 @@ def _blocked_with_retry(store: InMemoryRoadmapStore) -> int:
     return number
 
 
-@pytest.mark.usefixtures("cluster")
 def test_a_comment_delivery_runs_the_row_that_its_text_wakes(
     github_api: GitHubApiFake,
     child_argvs: list[list[str]],
     git_fake: GitFake,
     tmp_path: Path,
+    cluster: FakeCluster,
 ) -> None:
     """Test first for #4415: a delivery of a comment runs the row that its text wakes, scoped to the
-    issue it names and on the checkout of that row's lane. `implement: retry` runs the `implement`
-    row, whose own rule clears the stop of the item; any other comment runs the `refine` row, which
-    reads the one item that the reply names and no other candidate."""
+    issue it names. `implement: retry` runs the `implement` row on the checkout of its lane, and its
+    own rule clears the stop of the item. Any other comment runs the `refine` row, which creates
+    the `roadmap-refine` unit of the one item that the reply names, reads no clone and calls no
+    model (#4568)."""
     from devops_cli.roadmap.run import scoped_update_of
 
     # The lane clones that the Service's rows read, and the origin they clone (#5553).
@@ -198,12 +201,15 @@ def test_a_comment_delivery_runs_the_row_that_its_text_wakes(
     serve_as(CONST_GITHUB_CLONE_URL.format(repo=REPO), bare_remote(tmp_path))
     store, _, _ = make_candidates(3)
     blocked = _blocked_with_retry(store)
+    target = store.seed_issue(
+        "needs a reply", fields={ItemField.PRIORITY: "P2-Medium", ItemField.STATUS: "New"}
+    )
 
     rows = {
         text: scoped_update_of(_comment(text, blocked)) for text in ("implement: retry", "reply")
     }
     seeded = len(store.job_writes())
-    reply = run_scoped_update(_comment("reply", 2), store, data_dir=tmp_path, now=NOW)
+    reply = run_scoped_update(_comment("reply", target), store, data_dir=tmp_path, now=NOW)
     reply_writes = len(store.job_writes()) - seeded
     unnumbered = run_scoped_update(
         WebhookDelivery(repo=REPO, event="issue_comment", action="created", comment="reply"),
@@ -217,8 +223,14 @@ def test_a_comment_delivery_runs_the_row_that_its_text_wakes(
     item = store.item(blocked)
     assert item is not None
 
+    created = [
+        call[1]["body"]["metadata"]["labels"][ITEM_LABEL]
+        for call in cluster.custom_objects.calls
+        if call[0] == "create_namespaced_custom_object" and call[1]["plural"] == "workflows"
+    ]
     assert (
         {text: (update.job, lane_of_row(update.job)) for text, update in rows.items()},
+        created,
         reply,
         reply_writes,
         unnumbered,
@@ -230,12 +242,13 @@ def test_a_comment_delivery_runs_the_row_that_its_text_wakes(
         },
     ) == (
         {"implement: retry": ("implement", "implement"), "reply": ("refine", "refine")},
-        JobOutcome(set_ready=False, queue=0),
+        [str(target)],
+        JobOutcome(),
         0,
         JobOutcome(),
         JobOutcome(queue=0),
         ("Ready", None),
-        {"refine": True, "implement": True},
+        {"refine": False, "implement": True},
     )
 
 

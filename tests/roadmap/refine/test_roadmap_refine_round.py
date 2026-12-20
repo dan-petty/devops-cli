@@ -28,12 +28,12 @@ from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.refine.refine import apply_refine, plan_refine
-from devops_cli.roadmap.run import _row_span, _run_refine_adapter
+from devops_cli.roadmap.run import _row_span
 from devops_cli.roadmap.service_stop import begin_service_stop, reset_service_stop
 from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_job_result import result_fields
-from tests.support.roadmap_refine import proposal_calls, require_item
+from tests.support.roadmap_refine import proposal_calls, require_item, run_refine_adapter
 from tests.support.service_stop import stop_error
 
 if TYPE_CHECKING:
@@ -135,11 +135,11 @@ def test_a_round_that_stops_in_item_three_keeps_items_one_and_two_and_the_next_r
 
     with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.refine.refine"):
         with pytest.raises(ServiceStoppingError) as stopped:
-            _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+            run_refine_adapter(store, repo=REPO, clone_path=git_repo)
     after_stop = _statuses(store, [first, second, third])
     store.stopped = 0
     asked = len(proposal_calls(model_fake))
-    _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+    run_refine_adapter(store, repo=REPO, clone_path=git_repo)
 
     assert (
         stopped.value.error_code,
@@ -169,7 +169,7 @@ def test_each_refine_item_runs_as_the_root_of_its_own_trace_linked_to_the_row(
     model_fake.answer(_READY)
 
     with _row_span(REPO, "refine"):
-        _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store, repo=REPO, clone_path=git_repo)
 
     (row,) = [span for span in otlp.spans if span.name == "service.row refine"]
     items = [span for span in otlp.spans if span.name == "service.item refine"]
@@ -199,7 +199,7 @@ def test_an_item_whose_write_fails_ends_its_trace_with_an_error(
     model_fake.answer(_READY)
 
     with pytest.raises(RoadmapRefineError) as raised, _row_span(REPO, "refine"):
-        _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store, repo=REPO, clone_path=git_repo)
 
     assert (
         list(raised.value.failed_items),
@@ -258,12 +258,12 @@ def test_a_stop_during_item_one_writes_item_one_and_the_next_round_takes_the_oth
 
     model_fake.answer(ready)
     with pytest.raises(ServiceStoppingError) as stopped:
-        _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store, repo=REPO, clone_path=git_repo)
     after_stop = _statuses(store, [first, second, third])
     reset_service_stop()
     asked = len(proposal_calls(model_fake))
     model_fake.answer(_READY)
-    _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+    run_refine_adapter(store, repo=REPO, clone_path=git_repo)
 
     assert (
         stopped.value.error_code,
@@ -282,7 +282,7 @@ def test_a_write_that_fails_costs_the_other_items_nothing_and_the_round_logs_its
 
     with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.refine.refine"):
         with pytest.raises(RoadmapRefineError) as raised:
-            _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+            run_refine_adapter(store, repo=REPO, clone_path=git_repo)
 
     assert (
         _statuses(store, [first, second, third]),
@@ -359,10 +359,10 @@ def test_only_a_write_that_the_change_of_the_item_refuses_is_a_skip(
     with caplog.at_level(logging.INFO):
         if raises:
             with pytest.raises(RoadmapRefineError) as raised:
-                _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+                run_refine_adapter(store, repo=REPO, clone_path=git_repo)
             failed = list(raised.value.failed_items)
         else:
-            _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+            run_refine_adapter(store, repo=REPO, clone_path=git_repo)
             failed = []
 
     assert (_statuses(store, [first, second, third]), failed, _lines_of(caplog, second)) == (
@@ -390,7 +390,7 @@ def test_an_item_that_a_person_changes_during_the_round_is_skipped_and_read_agai
 
     model_fake.answer(ready)
     with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.refine.refine"):
-        _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store, repo=REPO, clone_path=git_repo)
     levels = [
         record.levelno
         for record in caplog.records
@@ -400,7 +400,7 @@ def test_an_item_that_a_person_changes_during_the_round_is_skipped_and_read_agai
     person.add_label(second, "status/new")
     asked = len(proposal_calls(model_fake))
     model_fake.answer(_READY)
-    _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+    run_refine_adapter(store, repo=REPO, clone_path=git_repo)
 
     assert (
         _statuses(store, [first, third]),
@@ -435,7 +435,7 @@ def test_an_item_whose_body_a_person_edits_during_the_round_is_skipped_not_writt
 
     model_fake.answer(ready)
     with caplog.at_level(logging.INFO):
-        _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+        run_refine_adapter(store, repo=REPO, clone_path=git_repo)
 
     assert (
         require_item(store, second).status,
