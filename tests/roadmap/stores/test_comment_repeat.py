@@ -16,6 +16,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_JOB_COMMENT_MARKERS,
     CONST_ROADMAP_REFINE_COMMENT_MARKER,
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
+    CONST_ROADMAP_TASK_COMMENT_MARKER,
 )
 from devops_cli.roadmap.owner_question import OwnerQuestion, QuestionOption
 from devops_cli.roadmap.stores.comment_repeat import COMMENT_JOBS
@@ -210,12 +211,26 @@ def test_a_refused_repeat_counts_once_under_the_row_of_its_job(
     ) == [("implement", 1.0), ("refine", 3.0)]
 
 
-def test_each_job_marker_names_a_job_and_the_counter_has_at_most_12_series() -> None:
+def test_each_job_marker_names_a_job_and_the_counter_has_at_most_13_series() -> None:
     """The implement job marks its comments too, so a reader of a person's replies leaves them
     out."""
     jobs = {job for _, job in COMMENT_JOBS}
     assert (
         CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER in CONST_ROADMAP_JOB_COMMENT_MARKERS,
         [marker for marker, _ in COMMENT_JOBS] == list(CONST_ROADMAP_JOB_COMMENT_MARKERS),
-        len(jobs) <= 12,
+        len(jobs) <= 13,
     ) == (True, True, True)
+
+
+def test_a_refused_task_repeat_counts_under_the_row_task_and_not_under_refine(
+    store: InMemoryRoadmapStore, otlp: FakeCollector
+) -> None:
+    number = store.seed_issue("waits")
+    text = f"{CONST_ROADMAP_TASK_COMMENT_MARKER}\n{_STOPPED}"
+    store.comment(number, text)
+    store.comment(number, text)
+
+    assert [
+        (attrs["row"], value)
+        for attrs, value in otlp.points(ROADMAP_COMMENT_REPEATS_REFUSED_TOTAL.name)
+    ] == [("task", 1.0)]

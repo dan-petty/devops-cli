@@ -211,7 +211,7 @@ _SPECS: Final[tuple[CommentSpec, ...]] = (
     CommentSpec(CommentJob.FINDING_ISSUES, CONST_ROADMAP_FINDING_ISSUES_COMMENT_MARKER, "resolve"),
     CommentSpec(CommentJob.GRADE_CHECK, CONST_ROADMAP_GRADE_CHECK_COMMENT_MARKER, "watch"),
     CommentSpec(CommentJob.INHERIT, CONST_ROADMAP_INHERIT_COMMENT_MARKER, "stage"),
-    CommentSpec(CommentJob.TASK, CONST_ROADMAP_TASK_COMMENT_MARKER, "refine"),
+    CommentSpec(CommentJob.TASK, CONST_ROADMAP_TASK_COMMENT_MARKER, "task"),
     CommentSpec(
         CommentJob.PROJECT_REVIEW,
         CONST_ROADMAP_PROJECT_REVIEW_COMMENT_MARKER,
