@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.400.1](https://github.com/dan-petty/devops-cli/compare/v0.400.0...v0.400.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **release:** publish the release without waiting for the image jobs ([#10832](https://github.com/dan-petty/devops-cli/issues/10832)) ([6288655](https://github.com/dan-petty/devops-cli/commit/628865530446bd1f69f296e28c321638e726c069)), closes [#10831](https://github.com/dan-petty/devops-cli/issues/10831)
+
 ## [0.400.0](https://github.com/dan-petty/devops-cli/compare/v0.399.0...v0.400.0) (2026-12-20)
 
 
