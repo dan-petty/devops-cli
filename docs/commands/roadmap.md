@@ -1014,7 +1014,7 @@ devops roadmap step fix-conflict [OPTIONS]
 
 ### `devops roadmap step grade-check`
 
-**Evaluate daily held grades and manage one issue per workflow (#5173).**
+**Evaluate held grades and manage one issue per workflow (#5173).**
 
 ```bash
 devops roadmap step grade-check [OPTIONS]

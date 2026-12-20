@@ -3121,7 +3121,7 @@
         "type": "loki",
         "uid": "loki"
       },
-      "description": "The 7-day success ratio of each roadmap job at each daily check, with the line at 0.80 (#4845). A day with fewer than 30 attempts in its 7 days still shows its ratio here. A job with attempts and no success shows 0. The 80% rule (docs/roadmap/job-success.md): a job holds 80% when the ratio is 0.80 or more with 30 attempts or more at 3 daily checks in a row.",
+      "description": "The 7-day success ratio of each roadmap job on each day, with the line at 0.80 (#4845). A day with fewer than 30 attempts in its 7 days still shows its ratio here. A job with attempts and no success shows 0. The 80% rule (docs/roadmap/job-success.md): a job holds 80% when the ratio is 0.80 or more with 30 attempts or more at 3 daily checks in a row.",
       "fieldConfig": {
         "defaults": {
           "color": {

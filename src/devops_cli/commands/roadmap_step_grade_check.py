@@ -53,7 +53,7 @@ def grade_check_cmd(
     ] = False,
     skip_if_paused: SkipIfPausedOption = False,
 ) -> None:
-    """Evaluate daily held grades and file, edit, or close one issue per workflow (#5173)."""
+    """Evaluate held grades and file, edit, or close one issue per workflow (#5173)."""
     if dry_run and confirm:
         print_error(MESSAGES.roadmap.plan_modes_exclusive.format(modes="--dry-run and --confirm"))
         raise typer.Exit(1)

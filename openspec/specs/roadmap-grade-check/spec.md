@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the daily `grade-check` roadmap step that tracks workflow held grades with hysteresis, manages one deduplicated issue per workflow and repository, and replaces the 80% hold rule in job success documentation.
+Define the `grade-check` roadmap step, which runs every 6 hours and holds grades on daily snapshots, that tracks workflow held grades with hysteresis, manages one deduplicated issue per workflow and repository, and replaces the 80% hold rule in job success documentation.
 
 ## Requirements
 
@@ -14,14 +14,14 @@ Define the daily `grade-check` roadmap step that tracks workflow held grades wit
 - **THEN** the held grade enters `80` after the 3 checks, remains `80` at `0.81`, and falls at `0.75`
 
 ### Requirement: Deduplicated issue lifecycle and triggers per workflow and repository
-The step SHALL file at most one issue per `(job, repo)` through `intake_candidate(..., filed_by="agent")` without setting priority or milestone, tracked by hidden marker `devops-job-grade`, editing once when grade or top failure classes change, and closing after 7 consecutive `>= 80` daily checks (or 7 days after a merged measure-check PR with no rule changes at `100`).
+The step SHALL file at most one issue per `(job, repo)` through `intake_candidate(..., filed_by="agent")` without setting priority or milestone, tracked by hidden marker `devops-job-grade`, editing once when grade or top failure classes change (a run that finds no change writes no comment and no update), and closing after 7 consecutive `>= 80` daily checks (or 7 days after a merged measure-check PR with no rule changes at `100`).
 
 #### Scenario: Plan mode, dry-run, idempotent runs, and closes
 - **WHEN** `run_grade_check` runs in `plan` mode, `--dry-run`, and `on` mode across drop (`fix`), `100` (`test`), efficiency (`perf`), and 7-check recovery
 - **THEN** `dry_run` makes zero requests, `plan` makes zero writes while logging planned actions, and `on` creates, edits on change only, and closes on recovery once each
 
 ### Requirement: Settings, CLI result line, CronWorkflow, and job-success documentation
-`roadmap.grade_check.mode` (`RowMode`) SHALL default to `"plan"`, `devops roadmap step grade-check` SHALL log a `job=grade_check` result line, a daily Argo `CronWorkflow` SHALL run the step, and `docs/roadmap/job-success.md` SHALL document the held-grade rule instead of the 80% rule.
+`roadmap.grade_check.mode` (`RowMode`) SHALL default to `"plan"`, `devops roadmap step grade-check` SHALL log a `job=grade_check` result line, an Argo `CronWorkflow` SHALL run the step every 6 hours (`15 */6 * * *`), and each run SHALL build one 7-day snapshot for each of 14 days, so a run SHALL NOT count a day more than once, and `docs/roadmap/job-success.md` SHALL document the held-grade rule instead of the 80% rule.
 
 #### Scenario: Settings, CronWorkflow, and docs tests pass
 - **WHEN** tests run `pytest tests/docs/test_docs.py`, `kube-linter`, and `tests/roadmap/test_job_result.py`

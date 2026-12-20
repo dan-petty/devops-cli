@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/part-of: devops-cli-stack
 spec:
   schedules:
-    - "15 5 * * *"
+    - "15 */6 * * *"
   concurrencyPolicy: Forbid
   workflowSpec:
     workflowTemplateRef:

@@ -6,6 +6,7 @@ import json
 import logging
 import time
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from typing import Any
 from urllib.parse import urlencode
 
@@ -700,6 +701,39 @@ def test_grade_check_edge_branches_off_mode_loki_error_and_seconds_jump(
     assert len(res.creates) == 1
     assert res.creates[0].trigger == "seconds"
     assert res.creates[0].candidate.title.startswith("perf(roadmap): cut the stage seconds")
+
+
+def test_runs_on_one_day_build_the_same_daily_snapshots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Runs every 6 hours build 14 snapshots 1 day apart each, so one day counts once (#10829)."""
+    assert grade_check_module is not None
+    monkeypatch.setattr(
+        grade_check_module,
+        "_snapshot_from_loki",
+        lambda *_args, **_kwargs: {"stage": (50, 42, 30)},
+    )
+    first = grade_check_module.fetch_daily_snapshots(
+        REPO, LOKI_URL, now=NOW.replace(hour=5, minute=15)
+    )["stage"]
+    second = grade_check_module.fetch_daily_snapshots(
+        REPO, LOKI_URL, now=NOW.replace(hour=11, minute=15)
+    )["stage"]
+
+    for snaps in (first, second):
+        assert len(snaps) == 14
+        gaps = {later.day - earlier.day for earlier, later in pairwise(snaps)}
+        assert gaps == {timedelta(days=1)}
+    assert grade_check_module.evaluate_held_grade(first) is JobGrade.ACCEPTABLE
+    assert grade_check_module.evaluate_held_grade(second) is JobGrade.ACCEPTABLE
+
+
+def test_grade_check_cronworkflow_runs_every_6_hours() -> None:
+    """The CronWorkflow `grade-check` runs 4 times a day (#10829)."""
+    cron = yaml.safe_load(
+        (REPO_ROOT / "k8s" / "devops" / "cronworkflow-grade-check.yaml").read_text(encoding="utf-8")
+    )
+    assert cron["spec"]["schedules"] == ["15 */6 * * *"]
 
 
 def test_snapshot_from_loki_counts_refine_first_passes(

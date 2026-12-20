@@ -1,4 +1,8 @@
-"""The daily `grade-check` roadmap step: hold grades and reconcile one issue per workflow (#5173)."""
+"""The `grade-check` roadmap step: hold grades on daily snapshots and reconcile one issue per workflow (#5173).
+
+The CronWorkflow runs the step every 6 hours. Each run builds one 7-day snapshot for each of 14 days,
+so a run counts a day once, and a run that finds no change writes no comment and no update (#10829).
+"""
 
 from __future__ import annotations
 
