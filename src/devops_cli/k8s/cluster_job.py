@@ -53,6 +53,8 @@ ALTERNATIVES_WORKFLOW_TEMPLATE = "roadmap-alternatives"
 INTAKE_WORKFLOW_TEMPLATE = "roadmap-intake"
 # The WorkflowTemplate of the task unit of one item (#10748).
 TASK_WORKFLOW_TEMPLATE = "roadmap-task"
+# The WorkflowTemplate of the per-item refine unit (#4568).
+REFINE_WORKFLOW_TEMPLATE = "roadmap-refine"
 # The labels of ADR 0022, section 3, on the Job of a row of the Service and on its pod.
 COMPONENT_LABEL = "app.kubernetes.io/component"
 PART_OF_LABEL = "app.kubernetes.io/part-of"
@@ -105,6 +107,7 @@ STAGE_COMPONENT = f"roadmap-{ServiceRow.STAGE}"
 ALTERNATIVES_COMPONENT = f"roadmap-{ServiceRow.ALTERNATIVES}"
 INTAKE_COMPONENT = f"roadmap-{ServiceRow.INTAKE}"
 TASK_COMPONENT = f"roadmap-{ServiceRow.TASK}"
+REFINE_COMPONENT = f"roadmap-{ServiceRow.REFINE}"
 FIX_CHECKS_COMPONENT = f"roadmap-{ServiceRow.FIX_CHECKS}"
 FIX_CONFLICT_COMPONENT = f"roadmap-{ServiceRow.FIX_CONFLICT}"
 REVIEW_COMPONENT = f"roadmap-{ServiceRow.REVIEW}"
@@ -292,6 +295,71 @@ def alternatives_workflow(repo: RepoRef, item: int, name: str) -> dict[str, Any]
         },
         "spec": {
             "workflowTemplateRef": {"name": ALTERNATIVES_WORKFLOW_TEMPLATE},
+            "arguments": {
+                "parameters": [{"name": key, "value": value} for key, value in arguments.items()]
+            },
+        },
+    }
+
+
+def refine_job_name(repo: RepoRef, item: int, body_hash: str) -> str:
+    """The deterministic Workflow name for the refine unit of `item` and `body_hash`:
+    `devops-cli-refine-<slug>-<item>-<10 hex>`, 63 characters at most (ADR 0022, #4568). The hash
+    is of what a person wrote, so a body edit gives a new name and a write of refine does not."""
+    return repo.unit_name(ServiceRow.REFINE, body_hash, item)
+
+
+def refine_job_labels(repo: RepoRef, item: int) -> dict[str, str]:
+    """The ADR 0022 labels of the refine Workflow of `item` (#4568)."""
+    return {
+        COMPONENT_LABEL: REFINE_COMPONENT,
+        PART_OF_LABEL: PART_OF_LABEL_VALUE,
+        MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE,
+        OWNER_LABEL: repo.owner_label,
+        REPO_LABEL: repo.repo_label,
+        ITEM_LABEL: str(item),
+    }
+
+
+def refine_jobs_selector() -> dict[str, str]:
+    """The label that selects every `roadmap-refine` Workflow across repositories (#4568)."""
+    return {COMPONENT_LABEL: REFINE_COMPONENT}
+
+
+def refine_workflow_arguments(repo: RepoRef, item: int) -> dict[str, str]:
+    """The parameters of WorkflowTemplate `roadmap-refine` for `item` (#4568)."""
+    owner, name = repo.path_parts
+    return {
+        "repo": repo.display,
+        "repository": repo.key,
+        "owner": repo.owner_label,
+        "name": repo.repo_label,
+        "lock": f"{owner}.{name}",
+        "item": str(item),
+    }
+
+
+def refine_workflow(repo: RepoRef, item: int, name: str) -> dict[str, Any]:
+    """The Workflow `name` of the refine unit of `item` (#4568).
+
+    Its `spec` holds only `workflowTemplateRef` and `arguments`, as ValidatingAdmissionPolicy
+    `roadmap-service-workflows` requires.
+    """
+    arguments = refine_workflow_arguments(repo, item)
+    return {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Workflow",
+        "metadata": {
+            "name": name,
+            "namespace": JOB_NAMESPACE,
+            "labels": {
+                JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE,
+                **refine_job_labels(repo, item),
+            },
+            "annotations": {REPOSITORY_ANNOTATION: repo.key},
+        },
+        "spec": {
+            "workflowTemplateRef": {"name": REFINE_WORKFLOW_TEMPLATE},
             "arguments": {
                 "parameters": [{"name": key, "value": value} for key, value in arguments.items()]
             },

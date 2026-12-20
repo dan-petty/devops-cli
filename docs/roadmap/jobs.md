@@ -7,7 +7,7 @@
 | Job | Unit of one pod | What makes it due | Detail |
 | :--- | :--- | :--- | :--- |
 | stage | One Ready item | The sweep, when `due_jobs` names stage for the item | [Stage](stage.md) |
-| refine | One item | The sweep, when `due_jobs` names refine for the item. In the Service, the row is also due after the alternatives check of a P0 or a P1 item, through an internal key (#9817) | [Refine](refine.md) |
+| refine | One item | The sweep, when `due_jobs` names refine for the item. In the Service, the row is also due after the alternatives check of a P0 or a P1 item, through an internal key (#9817). The Service makes no refine model call: it selects the items and submits one `roadmap-refine` Workflow for each (#4568) | [Refine](refine.md) |
 | alternatives | One item | The sweep, when `due_jobs` names the check for the item. In the Service, the row is due every 20 minutes while an item has no check | [Alternatives](alternatives.md) |
 | task | One ready `type/task` item, as WorkflowTemplate `roadmap-task` (`devops roadmap step task`) | The row, when the mode of `roadmap.task` is not `off` and an item is ready and unclaimed | [Task](task.md) |
 | intake | One batch of at most 5 candidates, as WorkflowTemplate `roadmap-intake` (`devops roadmap step intake`, mutex `intake-<owner>.<name>`, semaphore `triage`, deadline 900 s) | The sweep (the poll of the Service until #4574), when `_intake_due` is true; a new issue (#4540) | [Intake](intake.md) |

@@ -1,5 +1,6 @@
 # Concurrency limits of the roadmap Workflows, one semaphore key for each lane (#4809, #6592, ADR
-# 0049): `agent` runs 2 Workflows at one time, and `research`, `task`, `triage` and `steward` run 1.
+# 0049): `agent` and `refine` run 2 Workflows at one time, and `research`, `task`, `triage` and
+# `steward` run 1 (#4568).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -9,6 +10,7 @@ metadata:
     app.kubernetes.io/part-of: devops-cli-stack
 data:
   agent: "2"
+  refine: "2"
   research: "1"
   steward: "1"
   task: "1"

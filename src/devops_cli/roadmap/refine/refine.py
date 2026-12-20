@@ -814,6 +814,28 @@ class RefinePlan:
 
 
 @dataclass(frozen=True)
+class RefineSelection:
+    """What the selection of one refine round gave, with what it read: the items that the round
+    takes (`candidates`), the items it leaves alone (`waiting`), and `queue`, the count of the
+    ordered items less the items that wait (#4568).
+
+    The Service row reads it to write what the round owes the waiting items and to submit the
+    unit of each candidate, and `plan_refine` goes on with the model round on the same reads, so
+    the two share one set of rules."""
+
+    sha: str
+    candidates: list[Item]
+    waiting: list[WaitingItem]
+    queue: int
+    tracked_paths: frozenset[str]
+    frames: dict[str, Item]
+    graph: DependencyGraph
+    open_numbers: frozenset[int]
+    comments: dict[int, list[IssueComment]]
+    reads: BlockerReads
+
+
+@dataclass(frozen=True)
 class RefineApplied:
     """The counts of the writes of refine. `changed_count` counts the items that changed since
     the read: refine did not write them, and the next round reads them again (#5299)."""
@@ -4904,10 +4926,13 @@ def _select_round(
     repo: str | None = None,
     all_comments: dict[int, list[IssueComment]] | None = None,
     reads: BlockerReads | None = None,
+    job_item: int | None = None,
 ) -> tuple[list[Item], list[WaitingItem], int]:
     """The selection of `select_candidates`, and the count of the ordered items less the items in
     `selection.waiting` (keeping items after the limit): the queue of the refine row (#5470,
-    #9204). The selection of a named item counts none. `frames` maps a question hash to the open item that holds its frame,
+    #9204). The selection of a named item counts none. With `job_item`, the rules of a round run
+    for that item alone, so the unit of the item reads no comment of another item: it keeps the
+    group of the item and refines it only when a round would take it (#4568). `frames` maps a question hash to the open item that holds its frame,
     which the selection reads itself when the caller gives none (#3077). `graph` is the declared
     dependencies of the open items of the round, which the selection reads itself when the caller
     gives none (#6449). `tracked_paths` is the set of files that the commit of the round tracks
@@ -4921,6 +4946,11 @@ def _select_round(
     open_milestones = [m for m in store.milestones() if m.state is GitHubState.OPEN]
     milestone_items = [store.items(milestone=m.number) for m in open_milestones]
     backlog_items = store.backlog()
+    if job_item is not None:
+        milestone_items = [
+            [it for it in items if it.number == job_item] for items in milestone_items
+        ]
+        backlog_items = [it for it in backlog_items if it.number == job_item]
 
     selection = _Selection(
         store,
@@ -6601,6 +6631,65 @@ def _replies_for_model(
 _WINDOW_SHARE_CONTEXT: Final[int] = 2
 
 
+def select_refine_round(
+    store: RoadmapStore,
+    *,
+    repo: str,
+    source: Path | str,
+    item_number: int | None = None,
+    job_item: int | None = None,
+    limit: int = DEFAULT_ROADMAP_REFINE_LIMIT,
+    actor: str | None = None,
+) -> RefineSelection:
+    """Read the tree of the commit at `source` and the open items of `store`, and select the items
+    that a refine round takes (#4568). It makes no model call and writes nothing.
+
+    The clone at `source` gives the commit and its tree: a wait on a cited path ends when the code
+    at the path changes, and the selection reads the commit time of each cited path from the clone
+    (spec `refine-clone-commit-times`). With `job_item`, the selection runs for that item alone.
+    """
+    # `plan_read` imports `stage_change`, which imports this module, so the read of the tree of the
+    # commit comes in here (#6444).
+    from devops_cli.roadmap.plan_read import tree_files
+
+    source_path = Path(source)
+    sha = inspect_checkout(source_path, repo)
+    tracked_paths = frozenset(tree_files(source_path, sha, operation=_TREE_OPERATION))
+    open_items = store.open_items()
+    frames = frames_of(open_items)
+    # The tree reads every Item, closed parents too, and only when an item names an open tracker.
+    graph = DependencyGraph.of(open_items, tree=ItemTree(store.items))
+    open_numbers = graph.open_numbers
+    cached_comments: dict[int, list[IssueComment]] = {}
+    reads = _blocker_reads()
+    candidates, waiting, queue = _select_round(
+        store,
+        item_number=item_number,
+        limit=limit,
+        actor=actor,
+        frames=frames,
+        graph=graph,
+        tracked_paths=tracked_paths,
+        open_numbers=open_numbers,
+        repo=repo,
+        all_comments=cached_comments,
+        reads=reads,
+        job_item=job_item,
+    )
+    return RefineSelection(
+        sha=sha,
+        candidates=candidates,
+        waiting=waiting,
+        queue=queue,
+        tracked_paths=tracked_paths,
+        frames=frames,
+        graph=graph,
+        open_numbers=open_numbers,
+        comments=cached_comments,
+        reads=reads,
+    )
+
+
 def plan_refine(
     store: RoadmapStore,
     *,
@@ -6616,6 +6705,7 @@ def plan_refine(
     writer: RefineWriter | None = None,
     actor: str | None = None,
     item_traces: bool = False,
+    job_item: int | None = None,
 ) -> RefinePlan:
     """Plans refinement for eligible candidates. It writes nothing to GitHub unless the caller
     gives a `writer`: the writer then gets the count of candidates and the result of each item as
@@ -6631,34 +6721,23 @@ def plan_refine(
     of deferred parts, and is built only when a part exists (#2423). `verifier` is the client
     that reviews the proposal for an item that a bot opened; it defaults to the client of the
     `refine_review` task, and is built only when such a review runs (#3502). `actor` is the account
-    that the run acts as, whose own comments answer no owner question (#3077)."""
-    # `plan_read` imports `stage_change`, which imports this module, so the read of the tree of the
-    # commit comes in here (#6444).
-    from devops_cli.roadmap.plan_read import tree_files
-
+    that the run acts as, whose own comments answer no owner question (#3077). With `job_item`,
+    the round is the unit of that item: the selection runs for it alone (#4568)."""
     source_path = Path(source)
-    sha = inspect_checkout(source_path, repo)
-    tracked_paths = frozenset(tree_files(source_path, sha, operation=_TREE_OPERATION))
-    open_items = store.open_items()
-    frames = frames_of(open_items)
-    # The tree reads every Item, closed parents too, and only when an item names an open tracker.
-    graph = DependencyGraph.of(open_items, tree=ItemTree(store.items))
-    open_numbers = graph.open_numbers
-    cached_comments: dict[int, list[IssueComment]] = {}
-    reads = _blocker_reads()
-
-    candidates, waiting, queue = _select_round(
+    selection = select_refine_round(
         store,
+        repo=repo,
+        source=source_path,
         item_number=item_number,
+        job_item=job_item,
         limit=limit,
         actor=actor,
-        frames=frames,
-        graph=graph,
-        tracked_paths=tracked_paths,
-        open_numbers=open_numbers,
-        repo=repo,
-        all_comments=cached_comments,
-        reads=reads,
+    )
+    sha, candidates, waiting, queue = (
+        selection.sha,
+        selection.candidates,
+        selection.waiting,
+        selection.queue,
     )
     if writer is not None:
         writer.begin(len(candidates))
@@ -6692,14 +6771,14 @@ def plan_refine(
         verifier=verifier_of,
         max_context_tokens=max_tokens,
         intake_model=intake_model,
-        frames=frames,
-        graph=graph,
+        frames=selection.frames,
+        graph=selection.graph,
         actor=actor,
-        open_numbers=open_numbers,
+        open_numbers=selection.open_numbers,
         writer=writer,
-        all_comments=cached_comments,
-        tracked_paths=tracked_paths,
-        reads=reads,
+        all_comments=selection.comments,
+        tracked_paths=selection.tracked_paths,
+        reads=selection.reads,
         item_traces=item_traces,
     )
 

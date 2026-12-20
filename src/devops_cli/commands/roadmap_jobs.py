@@ -229,11 +229,58 @@ def _intake(
         _record_intake_timing(timing_json, timing, started_mono, started_at)
 
 
+def _run_refine_job_item(target: str, job_item: int, source: Path | None, *, confirm: bool) -> None:
+    """Run the refine unit of `job_item` in a pod: the rules of a round for that item alone, with
+    the token of the refine row, the shared request windows and the result lines on stderr
+    (#4568). The unit clones the repository blobless when no `--source` is given, as a stage unit
+    does (#5483)."""
+    from contextlib import ExitStack
+
+    from devops_cli.github.app_installation import row_token_permissions
+    from devops_cli.github.rate_limiter import disable_quota_ledger, set_request_gate
+    from devops_cli.github.repo_ref import ServiceRow
+    from devops_cli.github.request_scope import request_scope
+    from devops_cli.roadmap.job_result import job_lines_to_stderr
+    from devops_cli.roadmap.refine.refine import raise_for_failed_items, render_refine_plan
+    from devops_cli.roadmap.refine.refine_job import run_refine_job
+    from devops_cli.roadmap.run import _current_actor, status_clone
+    from devops_cli.roadmap.shared_state import install_shared_windows
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    with _exit_on_failure("Could not refine the item"), ExitStack() as stack:
+        stack.enter_context(token_permissions_scope(row_token_permissions(ServiceRow.REFINE)))
+        _set_runner_row("refine")
+        stack.enter_context(job_lines_to_stderr())
+        stack.enter_context(request_scope(repo=target, row="refine"))
+        stack.enter_context(repo_scope(target))
+        if install_shared_windows(target, optional=True) is not None:
+            stack.callback(set_request_gate, None)
+            stack.callback(disable_quota_ledger, disabled=False)
+        _, store = _open_store(target)
+        clone = source if source is not None else status_clone(target, blobless=True)
+        plan = run_refine_job(
+            store,
+            repo=target,
+            source=clone,
+            job_item=job_item,
+            actor=_current_actor(store),
+            confirm=confirm,
+        )
+    write_stdout(render_refine_plan(plan) + "\n")
+    if not confirm:
+        print_info(MESSAGES.roadmap.preview_only)
+    with _exit_on_failure("Refinement incomplete"):
+        raise_for_failed_items(plan)
+
+
 @dry_run_class("request-plan")
 def refine_cmd(
     repo: RepoOption = None,
     source: Annotated[Path, typer.Option("--source", help=HELP.roadmap.refine_source)] = Path("."),
     item: Annotated[int | None, typer.Option("--item", help=HELP.roadmap.refine_item)] = None,
+    job_item: Annotated[
+        int | None, typer.Option("--job-item", min=1, help=HELP.roadmap.refine_job_item)
+    ] = None,
     limit: Annotated[
         int, typer.Option("--limit", help=HELP.roadmap.refine_limit)
     ] = DEFAULT_ROADMAP_REFINE_LIMIT,
@@ -242,7 +289,10 @@ def refine_cmd(
 ) -> None:
     """Refine roadmap items to Ready with proposed design, tasks and acceptance criteria."""
     _one_mode(dry_run=dry_run, confirm=confirm)
-    target_repo = repo or get_repo_origin_name(source)
+    if item is not None and job_item is not None:
+        _refuse(MESSAGES.roadmap.refine_item_and_job_item)
+    folder = source
+    target_repo = repo or get_repo_origin_name(folder)
     if not target_repo or "/" not in target_repo:
         print_error("Cannot resolve the repository; pass --repo owner/name.")
         raise typer.Exit(1)
@@ -250,8 +300,14 @@ def refine_cmd(
     if dry_run or is_dry_run():
         from devops_cli.roadmap.refine.refine import dry_run_refine
 
-        plan = dry_run_refine(target_repo, item=item, limit=limit)
+        plan = dry_run_refine(target_repo, item=item or job_item, limit=limit)
         render_dry_run("refine", target_repo, plan.requests, plan.write_requests)
+        return
+    if job_item is not None:
+        # A pod passes no `--source`, so the default `.` means "clone the repository".
+        _run_refine_job_item(
+            target_repo, job_item, None if source == Path(".") else source, confirm=confirm
+        )
         return
 
     from devops_cli.roadmap.refine.refine import (
@@ -263,7 +319,7 @@ def refine_cmd(
 
     with _exit_on_failure("Could not plan refinement"):
         _, store = _open_store(target_repo)
-        plan = plan_refine(store, repo=target_repo, source=source, item_number=item, limit=limit)
+        plan = plan_refine(store, repo=target_repo, source=folder, item_number=item, limit=limit)
     write_stdout(render_refine_plan(plan) + "\n")
     if not confirm:
         print_info(MESSAGES.roadmap.preview_only)

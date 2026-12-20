@@ -120,6 +120,12 @@ Refine does not refine an item whose title type the branch types do not list, su
 
 Refine reads the title in each round, so the first round after a title with a listed type refines the item.
 
+## The unit of one item
+
+The row `refine` of the Service selects the items that the rules of a round take and submits one Workflow of `roadmap-refine` for each (#4568). It makes no model call. The row keeps its clone for the selection, because the selection reads the file tree and the commit times of the cited paths. A Workflow name holds the repository, the item and the hash of its body, so two submits for one body give one name and the second gets 409. A body edit gives a new name. The row deletes an ended unit before it creates a new one, and it leaves a running unit alone. It submits nothing during the maintenance pause. The scoped refine of a comment submits one unit for its item.
+
+The pod runs `devops roadmap refine --repo <repository> --job-item <item> --confirm` in one container with the model key and the GitHub App key. It judges its item again with the rules of a round. If the rules no longer take the item, the pod writes nothing. The pod writes as `RefineWriter` does, and it writes one `job=refine` result line to stderr. The exit codes are the codes of a step: 0, 1 for a typed stop and 75 for a coordination key that does not answer, which gets a retry. The calls of refine have no shell, so the unit has no `prepare` and `publish` phases (ADR 0061).
+
 ## Items that are trackers
 
 An item with open sub-issues or the label `type/epic` is a tracker. Its sub-issues deliver it, so refine leaves it alone. The item waits with the text of `refine_left_tracker`, also under `--item`. The round makes no model call and writes nothing for it. An agent or a person closes the parent. An item with the label `type/task` gets no refine round either (`refine_left_task`): no code is written for it (#10722). A tracker holds back no item of its own: a dependency on a tracker waits on its open sub-issues (see the dependency rule above).

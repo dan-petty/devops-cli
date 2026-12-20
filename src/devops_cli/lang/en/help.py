@@ -2077,6 +2077,12 @@ class RoadmapCommandHelp:
         "whoever opened it, and however many comments refine wrote on it. It does not refine an "
         "item whose title type the branch types do not list."
     )
+    refine_job_item: str = (
+        "Issue number for a cluster refine pod. Refines the item only when the rules of a round "
+        "still take it, and writes what the selection owes it when they make it wait. It "
+        "excludes --item. Without --source, makes a blobless clone of the repository in the "
+        "data folder to read the file tree and the commit times of the cited paths."
+    )
     refine_limit: str = "Maximum number of items to refine in this run (default 7)."
     refine_source: str = "Path to the repository checkout (defaults to current directory)."
     refine_confirm: str = "Refine the items and write the proposed designs to GitHub. Without it, refine prints its plan only."

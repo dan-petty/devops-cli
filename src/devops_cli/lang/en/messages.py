@@ -3534,6 +3534,7 @@ class RoadmapMessages:
     retitle_log_left: str = "Retitle left #{number} ({key}): {reason}"
     alternatives_applied: str = "Checked {count} item(s) for open alternatives."
     alternatives_item_and_job_item: str = "Use --item or --job-item, not both."
+    refine_item_and_job_item: str = "Use --item or --job-item, not both."
     alternatives_failed: str = (
         "the check failed for each of the {count} item(s) it tried, and no check was written: "
         "{items}"

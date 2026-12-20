@@ -132,36 +132,21 @@ def test_path_changed_at_cache_runs_git_log_once_per_path(
 def test_refine_adapter_attaches_clone_path_to_github_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`_run_refine_adapter` gives its `source` clone to `GitHubRoadmapStore` before `plan_refine` (#9209)."""
+    """`_run_refine_adapter` gives its `source` clone to `GitHubRoadmapStore` before the selection
+    of the round reads the commit times of the cited paths (#9209, #4568)."""
     import devops_cli.roadmap.run as run_mod
 
     store = GitHubRoadmapStore("owner/repo")
     observed_clone: list[Path | None] = []
 
-    class _DummyPlan:
-        queue: tuple[int, ...] = ()
+    class _DummyResult:
+        selection = None
 
-    class _DummyWriter:
-        readied_count = 0
-
-        def __init__(self, *_a: Any, **_kw: Any) -> None:
-            pass
-
-        def write_waiting(self, _plan: Any) -> None:
-            pass
-
-        def end(self) -> None:
-            pass
-
-        def raise_for_failures(self) -> None:
-            pass
-
-    def fake_plan_refine(passed_store: Any, **kwargs: Any) -> _DummyPlan:
+    def fake_round(passed_store: Any, **kwargs: Any) -> _DummyResult:
         observed_clone.append(passed_store.clone_path)
-        return _DummyPlan()
+        return _DummyResult()
 
-    monkeypatch.setattr(run_mod, "plan_refine", fake_plan_refine)
-    monkeypatch.setattr(run_mod, "RefineWriter", _DummyWriter)
+    monkeypatch.setattr(run_mod, "run_refine_round", fake_round)
     monkeypatch.setattr(run_mod, "_current_actor", lambda _s: "bot")
 
     clone = tmp_path / "refine-clone"

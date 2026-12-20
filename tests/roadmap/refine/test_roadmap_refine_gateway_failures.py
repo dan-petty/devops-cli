@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from tests.support.fakes.model import ModelFake
+    pass
 import httpx2
 import pytest
 
@@ -38,15 +38,12 @@ from devops_cli.roadmap.stores.store import Item, ItemField
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_refine import (
     NO_OPEN_TOOL,
-    QUESTION,
-    READY,
     REPO,
     SCHEMA_MISS,
     Answer,
     requests_per_item,
     require_item,
     run_refine_adapter,
-    seed_item,
     seed_new_items,
 )
 from tests.support.service_stop import stop_error
@@ -311,30 +308,13 @@ def test_a_failed_item_fails_the_refine_job_of_a_run_without_its_model_text(
     ) == (("refine",), [second, third], True, False, False)
 
 
-def test_the_refine_job_reports_whether_it_set_an_item_ready(
-    git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
-) -> None:
-    """The outcome of the refine job says whether the round set an item Ready, which makes the
-    stage row due in that round (#2659)."""
-    store.seed_visibility(is_private=True)
-    seed_item(store, "New", "P1-High")
-    model_fake.answer(READY)
-    readied = run_refine_adapter(store, repo=REPO, clone_path=git_repo)
-    seed_item(store, "New", "P1-High")
-    model_fake.answer(QUESTION)
-    waiting = run_refine_adapter(store, repo=REPO, clone_path=git_repo)
-    quiet = run_refine_adapter(store, repo=REPO, clone_path=git_repo)
-
-    assert (readied.set_ready, waiting.set_ready, quiet.set_ready) == (True, False, False)
-
-
 def test_a_failed_item_does_not_hide_the_items_a_refine_round_set_ready(
     git_repo: Path,
     store: InMemoryRoadmapStore,
     scripted_gateway: Callable[..., list[httpx2.Request]],
 ) -> None:
     """When the model call fails for one item, the error of the refine job still says how many
-    items the round set Ready, so the stage row can follow (#2659)."""
+    items the round set Ready (#2659)."""
     first, _second, _third = seed_new_items(store)
     scripted_gateway({first: SCHEMA_MISS})
 

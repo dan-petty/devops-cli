@@ -23,6 +23,7 @@ from devops_cli.ai.client.models import (
 )
 from devops_cli.config import constants
 from devops_cli.config.settings import reset_settings_cache
+from devops_cli.exceptions import ServiceStoppingError
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.refine.refine import (
     AcceptanceCriterion,
@@ -46,9 +47,43 @@ from tests.support.fakes.http import WebFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.llm_stream_fakes import serve_llm
-from tests.support.roadmap_jobs import due_job_runner
 
-run_refine_adapter = due_job_runner("refine")
+
+def run_refine_adapter(
+    store: Any,
+    repo: str = "",
+    clone_path: Path | None = None,
+    item_number: int | None = None,
+    **_: Any,
+) -> Any:
+    """A refine round in the test process: `plan_refine` with a `RefineWriter`, which writes each
+    item when it is done, and the result lines and the spans of the Service lane. The Service row
+    makes no refine model call since #4568 (it creates a `roadmap-refine` unit for each selected
+    item), so a test that reads what a round writes runs the round here, as a pod runs its unit.
+    The outcome holds the queue of the selection, as the row held it (#5470)."""
+    from devops_cli.roadmap.refine.refine import RefineWriter
+    from devops_cli.roadmap.run import JobOutcome, _current_actor
+
+    assert clone_path is not None
+    writer = RefineWriter(store, repo)
+    try:
+        plan = plan_refine(
+            store,
+            repo=repo,
+            source=clone_path,
+            writer=writer,
+            actor=_current_actor(store),
+            item_number=item_number,
+            item_traces=True,
+        )
+        writer.write_waiting(plan)
+    except ServiceStoppingError:
+        writer.end()
+        writer.raise_for_failures()
+        raise
+    writer.end()
+    writer.raise_for_failures()
+    return JobOutcome(queue=plan.queue)
 
 
 REPO = "example/roadmap"

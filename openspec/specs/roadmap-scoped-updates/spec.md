@@ -102,7 +102,7 @@ A row SHALL be due by a key only when its `batch_keys` hold that key. `refine` S
 - **THEN** the consumer refuses the delivery and runs no scoped update
 
 ### Requirement: An issue comment delivery runs the row that its text wakes
-The roadmap consumer SHALL run the scoped update that `scoped_update_of` gives a trusted `issue_comment` delivery, on the lane of that row: the `implement` row when the comment body is the retry command, and the `refine` row otherwise. The row's own predicate SHALL decide its work, and the delivery SHALL queue no whole round on any lane and SHALL write no due mark.
+The roadmap consumer SHALL run the scoped update that `scoped_update_of` gives a trusted `issue_comment` delivery, on the lane of that row: the `implement` row when the comment body is the retry command, and the `refine` row otherwise. The `refine` update SHALL create the `roadmap-refine` unit of the item that the comment names and run no refine round in the Service. The delivery SHALL queue no whole round and write no due mark.
 
 #### Scenario: A retry comment clears the stop and submits a Job
 - **WHEN** a test delivers a signed trusted `implement: retry` comment for a Blocked issue that holds a Service stop
@@ -110,7 +110,7 @@ The roadmap consumer SHALL run the scoped update that `scoped_update_of` gives a
 
 #### Scenario: A trusted reply runs the refine row
 - **WHEN** a test delivers a signed trusted comment that is not the retry command on an open issue
-- **THEN** `scoped_update_of` gives the `refine` row, `plan_refine` reads that one item number, and no whole round is queued on any lane
+- **THEN** `scoped_update_of` gives the `refine` row, the update creates one `roadmap-refine` Workflow for that item number and calls no model, and no whole round is queued on any lane
 
 ### Requirement: A closed plan pull request wakes the lanes of its rows
 After the scoped watch round of a `pull_request` `closed` delivery, the Service SHALL enqueue the trigger `("webhook", "pull_request", "closed")`, with the pull request as its subject, on each lane of the repository but the lane of the update. When `service.lanes` puts another row into the lane of the update, the Service SHALL also enqueue the trigger on that lane.
