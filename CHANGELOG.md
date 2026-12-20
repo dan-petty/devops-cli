@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.397.0](https://github.com/dan-petty/devops-cli/compare/v0.396.2...v0.397.0) (2026-12-20)
+
+
+### Features
+
+* **roadmap:** durable brain entries with caps, ACL and one writer ([#10809](https://github.com/dan-petty/devops-cli/issues/10809)) ([44a12fc](https://github.com/dan-petty/devops-cli/commit/44a12fcc01cfa71584a7e7a503289c85105262fb))
+
 ## [0.396.2](https://github.com/dan-petty/devops-cli/compare/v0.396.1...v0.396.2) (2026-12-20)
 
 
