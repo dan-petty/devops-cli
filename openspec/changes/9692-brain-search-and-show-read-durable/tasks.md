@@ -15,9 +15,9 @@ Changes: `src/devops_cli/config/defaults.py`, `src/devops_cli/config/settings.py
 Kind: behavior. Reads: `src/devops_cli/roadmap/brain_store.py` (`Caller`, `GateOrigin`), `src/devops_cli/roadmap/brain_service.py` (`_can_read_shared_index`).
 Changes: `src/devops_cli/roadmap/brain_visibility.py` (new), `tests/roadmap/test_brain_visibility.py` (new).
 
-- [ ] 2.1 Add the failing tests. One test for each caller class of the issue: workstation of a private repository, workstation of a public repository (no private entry by default, a private entry only when the call names a private scope, marked), workstation start digest (own entries of other harnesses, `gate_private` false for a public repository), job digest of a public repository, job digest of a private repository, and public output. One test that a note that only names another repository can become public.
+- [x] 2.1 Add the failing tests. One test for each caller class of the issue: workstation of a private repository, workstation of a public repository (no private entry by default, a private entry only when the call names a private scope, marked), workstation start digest (own entries of other harnesses, `gate_private` false for a public repository), job digest of a public repository, job digest of a private repository, and public output. One test that a note that only names another repository can become public.
   - Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_visibility.py`
-- [ ] 2.2 Implement `Reader` and `allowed_visibility`.
+- [x] 2.2 Implement `Reader` and `allowed_visibility`.
   - Verification: `$ uv run pytest -n 2 tests/roadmap/test_brain_visibility.py`
 
 ## 3. The entries tier and the hit form (behavior)
