@@ -1944,7 +1944,7 @@ class RoadmapCommandHelp:
         "Folder of the Sloth specs, whose total queries count the events of a page alert "
         "(default: k8s/devops/monitoring/slos)."
     )
-    step_grade_check: str = "Evaluate daily held grades and manage one issue per workflow (#5173)."
+    step_grade_check: str = "Evaluate held grades and manage one issue per workflow (#5173)."
     step_grade_check_all: str = "Run grade-check for each repository listed in service.repos."
     step_grade_check_loki_url: str = "Override the Loki base URL used to query job result lines."
     step_grade_check_prometheus_url: str = (
