@@ -16,9 +16,11 @@ from valkey.exceptions import ValkeyError
 from devops_cli.config.constants import CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_index import SCHEMA
+from devops_cli.roadmap.brain_proposals import PROPOSAL_OUTCOMES
 from devops_cli.telemetry.instruments import (
     BRAIN_ENTRIES_CHANGED_TOTAL,
     BRAIN_KEYS_REMOVED_TOTAL,
+    BRAIN_PROPOSALS_TOTAL,
     BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
     BRAIN_TASK_RUNS_TOTAL,
     emit,
@@ -273,7 +275,9 @@ def prime_brain_task_series(
     success gauge holds the process start time for each task that the command runs. The gauge
     values go out with the flush of `prime_counter`. With `start_gauges` false, the command starts
     the counters only: a start that cannot reach Valkey must not reset the last success gauge, so
-    that `BrainTaskLate` keeps the time since the last success.
+    that `BrainTaskLate` keeps the time since the last success. Each outcome of
+    `PROPOSAL_OUTCOMES` starts its proposal counter at 0, so `BrainCapRefusals` reads a series
+    before the first refusal at the cap (#10779).
     """
     _ = repo
     if start_gauges:
@@ -281,6 +285,7 @@ def prime_brain_task_series(
         for run_task in _TASKS_OF_COMMAND[task]:
             emit(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS, start, {"task": run_task})
     prime_counter(BRAIN_TASK_RUNS_TOTAL, ({"task": t, "result": r} for t, r in TASK_RESULT_PAIRS))
+    prime_counter(BRAIN_PROPOSALS_TOTAL, ({"outcome": o} for o in PROPOSAL_OUTCOMES))
 
 
 def count_removed_keys(reason: str, count: int) -> None:

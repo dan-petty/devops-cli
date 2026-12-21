@@ -29,11 +29,12 @@ from devops_cli.roadmap.decision_point import (
     ResolverChain,
     join,
     parse_record,
+    prime_decision_point_counters,
     record_outcome,
 )
 from devops_cli.roadmap.decision_registry import REGISTRY
 from devops_cli.roadmap.decision_step import Band
-from devops_cli.telemetry.instruments import DECISION_POINT_TOTAL, INSTRUMENTS
+from devops_cli.telemetry.instruments import DECISION_POINT_TOTAL, INSTRUMENTS, prime_counter
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -840,3 +841,37 @@ def test_resolver_chain_records_spend_and_keeps_span_content_off(
     finally:
         reset_spend_ledger()
         reset_pricing_registry()
+
+
+def test_prime_decision_point_counters_sends_a_zero_sample_for_each_label_set(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """Test first for #10779: the prime sends one zero sample for each label set of the points of
+    the registry, and none for a point or a resolver that the registry does not hold."""
+    point = _point(_cuts(tmp_path))
+
+    prime_decision_point_counters(Registry([point]))
+
+    primed = otlp.points(DECISION_POINT_TOTAL.name)
+    assert (
+        sorted((a["point"], a["resolver"], a["band"], a["mode"], value) for a, value in primed),
+        {a["point"] for a, _ in primed},
+        {a["resolver"] for a, _ in primed},
+    ) == (
+        sorted((*labels, 0.0) for labels in point.series()),
+        {"demo.point"},
+        {"model", "fallback"},
+    )
+
+
+def test_the_first_decision_adds_to_its_primed_series(
+    tmp_path: Path, jev: JevFake, otlp: FakeCollector
+) -> None:
+    """A fallback decision after the zero sample adds 1 to the same series (#10779)."""
+    labels = {"point": "demo.point", "resolver": "fallback", "band": "none", "mode": "on"}
+    prime_counter(DECISION_POINT_TOTAL, [labels])
+    jev.fail(503)
+
+    _chain(_point(_cuts(tmp_path)), jev).decide({"text": "a plan"}, subject=7)
+
+    assert otlp.points(DECISION_POINT_TOTAL.name) == [(labels, 0.0), (labels, 1.0)]

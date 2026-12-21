@@ -553,7 +553,9 @@ DECISION_POINT_TOTAL = Instrument(
     "alternatives.reply_fixable (8 series), alternatives.adr_conflict_asked (8 series), brain.reference_relevance (8 "
     "series) and intake.proposal (14 series). The "
     "decision record and the outcome record of each decision are log lines that share an "
-    "identifier, and their join gives the false-clear rate of a point",
+    "identifier, and their join gives the false-clear rate of a point. The Service sends a zero "
+    "sample of each label set of the registry when it starts, so the rule "
+    "RoadmapServiceDecisionFallbackHigh reads a series before the first decision (#10779)",
 )
 DECISION_POINT_DURATION = Instrument(
     "devops_cli_decision_point_duration_seconds",
@@ -981,7 +983,9 @@ BRAIN_PROPOSALS_TOTAL = Instrument(
     "1",
     "Decisions of pending project brain proposals (#9640), by outcome: accepted, "
     "refused_no_source, refused_gate or refused_cap in mode on, and planned_accept, "
-    "planned_refuse or planned_refused_cap in mode plan",
+    "planned_refuse or planned_refused_cap in mode plan. A brain command sends a zero sample of "
+    "each outcome when it starts, so the rule BrainCapRefusals reads a series before the first "
+    "refusal at the cap (#10779)",
 )
 EMBEDDING_CACHE_SIZE = Instrument(
     "devops_cli_embedding_cache_size",

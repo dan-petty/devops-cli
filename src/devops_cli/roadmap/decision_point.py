@@ -79,6 +79,7 @@ from devops_cli.telemetry.instruments import (
     DECISION_POINT_FAILED_TOTAL,
     DECISION_POINT_TOTAL,
     emit,
+    prime_counter,
 )
 
 if TYPE_CHECKING:
@@ -823,6 +824,20 @@ class Registry:
         return self._points[name]
 
 
+def prime_decision_point_counters(registry: Registry) -> None:
+    """Send a zero sample of `devops_cli_decision_point_total` for each label set that the points
+    of `registry` can count. The Service sends it when it starts, before the first decision, so
+    each series exists before a decision of its label set (#10779)."""
+    prime_counter(
+        DECISION_POINT_TOTAL,
+        (
+            {"point": point, "resolver": resolver, "band": band, "mode": mode}
+            for name in registry.names
+            for point, resolver, band, mode in registry.point(name).series()
+        ),
+    )
+
+
 __all__ = [
     "DECISION_PREFIX",
     "NO_BAND",
@@ -841,6 +856,7 @@ __all__ = [
     "chain_of",
     "join",
     "parse_record",
+    "prime_decision_point_counters",
     "record_outcome",
     "record_outcome_of",
 ]
