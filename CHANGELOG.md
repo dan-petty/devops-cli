@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.402.1](https://github.com/dan-petty/devops-cli/compare/v0.402.0...v0.402.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **release:** move the image tags and publish the release in one job ([#10859](https://github.com/dan-petty/devops-cli/issues/10859)) ([a423875](https://github.com/dan-petty/devops-cli/commit/a42387560853703f732fd36c64f2d4c1d5332168)), closes [#10857](https://github.com/dan-petty/devops-cli/issues/10857)
+
 ## [0.402.0](https://github.com/dan-petty/devops-cli/compare/v0.401.0...v0.402.0) (2026-12-21)
 
 
