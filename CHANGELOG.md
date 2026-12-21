@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.405.2](https://github.com/dan-petty/devops-cli/compare/v0.405.1...v0.405.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **design:** show the hero output line and set the gaps of the concept ([#10951](https://github.com/dan-petty/devops-cli/issues/10951)) ([3ee2324](https://github.com/dan-petty/devops-cli/commit/3ee23249ff38d0df9775dec837672b3ca592cdad)), closes [#10949](https://github.com/dan-petty/devops-cli/issues/10949) [#10952](https://github.com/dan-petty/devops-cli/issues/10952)
+
 ## [0.405.1](https://github.com/dan-petty/devops-cli/compare/v0.405.0...v0.405.1) (2026-12-21)
 
 
