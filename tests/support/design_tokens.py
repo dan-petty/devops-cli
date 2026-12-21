@@ -37,6 +37,16 @@ _BLOCK = re.compile(r"([^{}]+)\{([^{}]*)\}")
 _DECLARATION = re.compile(r"(-{0,2}[a-z][a-z0-9-]*):\s*([^;]+);")
 _VAR_REFERENCE = re.compile(r"var\((--[a-z0-9-]+)\)")
 _CSS_VARIABLE = re.compile(r"^\s*--([a-z0-9-]+):", re.MULTILINE)
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+
+
+class StyleRule(NamedTuple):
+    """One rule of a hand-written stylesheet: the prelude of the `@media` rule that holds it (empty
+    at the top level), its normalized selector list and its declarations in source order."""
+
+    media: str
+    selector: str
+    declarations: tuple[tuple[str, str], ...]
 
 
 class ContrastRule(NamedTuple):
@@ -119,3 +129,47 @@ def var_reference(value: str) -> str | None:
     """The custom property name, with `--`, of a value that is one `var()`, else None."""
     match = _VAR_REFERENCE.fullmatch(value)
     return match[1] if match else None
+
+
+def package_css(name: str) -> str:
+    """The text of `src/devops_cli/design/css/<name>.css` with no comments."""
+    text = (PACKAGE_DESIGN_DIR / "css" / f"{name}.css").read_text(encoding="utf-8")
+    return _CSS_COMMENT.sub("", text)
+
+
+def _closing_brace(text: str, opening: int) -> int:
+    """The index of the brace that closes the block that opens at `opening`."""
+    depth = 0
+    for index in range(opening, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[index], 0)
+        if depth == 0:
+            return index
+    raise ValueError("a block of the stylesheet does not close")
+
+
+def split_block(text: str, prelude: str) -> tuple[str, str]:
+    """The first block of a stylesheet text whose prelude starts with `prelude`, and the text with
+    that block taken out."""
+    start = text.index(prelude)
+    closing = _closing_brace(text, text.index("{", start))
+    return text[start : closing + 1], text[:start] + text[closing + 1 :]
+
+
+def style_rules(text: str, media: str = "") -> list[StyleRule]:
+    """Each style rule of a stylesheet text with no comments. A rule inside an `@media` block
+    holds the prelude of that block. An `@keyframes` block holds no style rule."""
+    rules: list[StyleRule] = []
+    position = 0
+    while (opening := text.find("{", position)) != -1:
+        prelude = " ".join(text[position:opening].split())
+        closing = _closing_brace(text, opening)
+        body = text[opening + 1 : closing]
+        if prelude.startswith("@media"):
+            rules.extend(style_rules(body, prelude))
+        elif not prelude.startswith("@"):
+            declarations = tuple(
+                (name, " ".join(value.split())) for name, value in _DECLARATION.findall(body)
+            )
+            rules.append(StyleRule(media, prelude, declarations))
+        position = closing + 1
+    return rules

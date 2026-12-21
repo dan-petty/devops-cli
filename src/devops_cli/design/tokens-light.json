@@ -36,5 +36,17 @@
   "color-data-div-6": "#d1e5f0",
   "color-data-div-7": "#92c5de",
   "color-data-div-8": "#4393c3",
-  "color-data-div-9": "#2166ac"
+  "color-data-div-9": "#2166ac",
+  "color-phosphor": "#1d6a3a",
+  "color-amber": "#875300",
+  "color-screen": "#ffffff",
+  "color-band": "#e8f1e8",
+  "color-glow-text": "rgba(29, 106, 58, 0)",
+  "color-glow-art": "rgba(29, 106, 58, 0)",
+  "color-glow-screen": "rgba(29, 106, 58, 0)",
+  "size-feed": "1.5rem",
+  "size-band": "2.4rem",
+  "size-band-period": "4.8rem",
+  "glow-blur-text": "0rem",
+  "glow-blur-art": "0px"
 }

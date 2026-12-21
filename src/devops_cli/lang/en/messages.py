@@ -442,6 +442,18 @@ class ConfigMessages:
 
 
 @dataclass(frozen=True)
+class DesignMessages:
+    export_wrote: str = "Wrote {path}"
+    export_would_write: str = "Would write {path}"
+    export_current: str = "The {count} CSS files of {path} are the files of the package."
+    export_differs: str = (
+        "{path} is absent or differs from the package data. Run `devops design export --out "
+        "<dir>` to write it again."
+    )
+    export_not_a_directory: str = "{path} is not a directory. Give --out a directory."
+
+
+@dataclass(frozen=True)
 class NewMessages:
     bad_name: str = (
         "'{group}' or '{name}' is not a name: use a group module name, and a command name in "
@@ -6283,6 +6295,7 @@ class LanguageCatalog:
     config: ConfigMessages = field(default_factory=ConfigMessages)
     openspec: OpenSpecMessages = field(default_factory=OpenSpecMessages)
     new: NewMessages = field(default_factory=NewMessages)
+    design: DesignMessages = field(default_factory=DesignMessages)
     branches: BranchMessages = field(default_factory=BranchMessages)
     workspace: WorkspaceMessages = field(default_factory=WorkspaceMessages)
     repos: RepoMessages = field(default_factory=RepoMessages)

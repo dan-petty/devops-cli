@@ -43,7 +43,7 @@ def _flat_tokens(file: str) -> dict[str, TokenValue]:
 
 
 def tokens(mode: ThemeMode) -> dict[str, TokenValue]:
-    """The tokens of one theme: the base tokens and the colors of `mode`, by the CSS variable
+    """The tokens of one theme: the base tokens and the tokens of `mode`, by the CSS variable
     name without `--`, such as `color-bg` or `breakpoint-md`."""
     return {**_flat_tokens(_BASE_FILE), **_flat_tokens(mode)}
 
@@ -94,6 +94,13 @@ def report_css() -> str:
     return _report_css()
 
 
+def phosphor_css() -> str:
+    """Return the built token CSS layers in cascade order followed by `css/phosphor.css`."""
+    from devops_cli.design.export import phosphor_css as _phosphor_css
+
+    return _phosphor_css()
+
+
 __all__ = [
     "HOSTED_UIS",
     "REFERENCE_DASH",
@@ -105,6 +112,7 @@ __all__ = [
     "TokenValue",
     "grafana_color",
     "hosted_css",
+    "phosphor_css",
     "report_css",
     "roles_ini_text",
     "textual_theme",

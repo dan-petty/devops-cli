@@ -557,6 +557,162 @@
         },
         "$description": "Crameri berlin (matplotlib 3.11.2), reversed. Step 1 = worse (red), 5 = no change, 9 = better (blue)."
       }
+    },
+    "phosphor": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.4941,
+          0.851,
+          0.6078
+        ],
+        "hex": "#7ed99b"
+      },
+      "$description": "P1 phosphor green of the phosphor layer: prompts, hot keys and tags.",
+      "$extensions": {
+        "devops-cli": {
+          "contrast": {
+            "min": 4.5,
+            "on": [
+              "color.bg",
+              "color.surface",
+              "color.screen"
+            ]
+          }
+        }
+      }
+    },
+    "amber": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9333,
+          0.6902,
+          0.3412
+        ],
+        "hex": "#eeb057"
+      },
+      "$description": "P3 phosphor amber of the phosphor layer: modem lines and LEDs.",
+      "$extensions": {
+        "devops-cli": {
+          "contrast": {
+            "min": 4.5,
+            "on": [
+              "color.bg",
+              "color.surface",
+              "color.screen"
+            ]
+          }
+        }
+      }
+    },
+    "screen": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0588,
+          0.0745,
+          0.0627
+        ],
+        "hex": "#0f1310"
+      },
+      "$description": "CRT glass of a screen panel."
+    },
+    "band": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0353,
+          0.0431,
+          0.0392
+        ],
+        "hex": "#090b0a"
+      },
+      "$description": "Scan line of a screen panel (decoration only)."
+    },
+    "glow": {
+      "text": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.4941,
+            0.851,
+            0.6078
+          ],
+          "alpha": 0.35,
+          "hex": "#7ed99b"
+        },
+        "$description": "Glow of headings and hot keys: the phosphor color."
+      },
+      "art": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.4941,
+            0.851,
+            0.6078
+          ],
+          "alpha": 0.45,
+          "hex": "#7ed99b"
+        },
+        "$description": "Glow of line art: the phosphor color."
+      },
+      "screen": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.4941,
+            0.851,
+            0.6078
+          ],
+          "alpha": 0.07,
+          "hex": "#7ed99b"
+        },
+        "$description": "Bloom of a screen panel: the phosphor color."
+      }
+    }
+  },
+  "size": {
+    "$type": "dimension",
+    "feed": {
+      "$value": {
+        "value": 0,
+        "unit": "rem"
+      },
+      "$description": "Width of a tractor-feed strip of a screen panel: no strip on CRT glass."
+    },
+    "band": {
+      "$value": {
+        "value": 1,
+        "unit": "px"
+      },
+      "$description": "Height of a scan line."
+    },
+    "band-period": {
+      "$value": {
+        "value": 3,
+        "unit": "px"
+      },
+      "$description": "Height of a scan line and its gap."
+    }
+  },
+  "glow": {
+    "$type": "dimension",
+    "blur": {
+      "text": {
+        "$value": {
+          "value": 0.5,
+          "unit": "rem"
+        },
+        "$description": "Blur radius of the glow of headings and hot keys."
+      },
+      "art": {
+        "$value": {
+          "value": 2,
+          "unit": "px"
+        },
+        "$description": "Blur radius of the glow of line art."
+      }
     }
   }
 }

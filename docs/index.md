@@ -54,6 +54,7 @@ All command group pages live in [`docs/commands/`](commands/):
 - [`devops cloudflare`](commands/cloudflare.md)
 - [`devops config`](commands/config.md)
 - [`devops dashboard`](commands/dashboard.md)
+- [`devops design`](commands/design.md)
 - [`devops devcontainer`](commands/devcontainer.md)
 - [`devops docker`](commands/docker.md)
 - [`devops docs`](commands/docs.md)

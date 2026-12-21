@@ -15,6 +15,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | [`devops workspace`](commands/workspace.md) | Manage multi-root VS Code workspace files (.code-workspace). |
 | [`devops openspec`](commands/openspec.md) | Validate, list, inspect, scaffold, update and archive OpenSpec specifications and changes. |
 | [`devops new`](commands/new.md) | Write the files of a new command or a new test in project form. |
+| [`devops design`](commands/design.md) | Work with the built CSS of the design base. The page is docs/DESIGN.md. |
 | [`devops k8s`](commands/k8s.md) | Manage Kubernetes clusters, pods, services, and workloads. |
 | [`devops kustomize`](commands/kustomize.md) | Kustomize build and apply operations. |
 | [`devops docker`](commands/docker.md) | Docker image management. |
@@ -98,6 +99,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops openspec new [OPTIONS] <issue>` | Create an OpenSpec change folder in project form for an issue. |
 | [**new**](commands/new.md) | `devops new command [OPTIONS] <group> <name>` | Add a command to a group that exists: its function, its help and message entries, and a failing test. The command writes over no file and prints the steps that stay manual. The page of the group is docs/commands/\<group\>.md. |
 | | `devops new test [OPTIONS] <module>` | Write the test file of a module of src/devops_cli at its mirror path under tests, with the fixtures of the edges the module reaches. The command writes over no file. The page is docs/TESTING.md. |
+| [**design**](commands/design.md) | `devops design export [OPTIONS]` | Write the built CSS of the design base from package data to a directory: the four token files tokens-base.css, tokens-light.css, tokens-dark.css and tokens-dark-explicit.css, and the component stylesheet phosphor.css. Another repository runs the command and copies no variable by hand. The page is docs/DESIGN.md. |
 | [**k8s**](commands/k8s.md) | `devops k8s contexts [OPTIONS]` | List kubeconfig contexts and mark the active one. |
 | | `devops k8s switch-context [OPTIONS] <name>` | Switch active kubeconfig context and ensure cluster is running. |
 | | `devops k8s status [OPTIONS]` | Show node and pod summary for the current context. |

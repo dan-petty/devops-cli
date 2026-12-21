@@ -35,12 +35,12 @@ def _failures(
 
 
 def test_every_declared_contrast_rule_passes_in_both_themes() -> None:
-    """37 rules in each theme: text 4.5:1, marks and lines 3:1, and the two fixed series colors
+    """43 rules in each theme: text 4.5:1, marks and lines 3:1, and the two fixed series colors
     of Grafana 3:1 on its four backgrounds too."""
     assert (
         {theme: len(contrast_rules(theme)) for theme in THEME_MODES},
         [failure for theme in THEME_MODES for failure in _failures(theme, tokens(theme))],
-    ) == ({"light": 37, "dark": 37}, [])
+    ) == ({"light": 43, "dark": 43}, [])
 
 
 def test_a_token_under_its_declared_minimum_fails_its_rule() -> None:

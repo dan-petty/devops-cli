@@ -1,0 +1,96 @@
+"""`devops design export` writes the built CSS of the design base from package data, and its
+option `--check` names each file of an export that differs from the package data (#10917)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from devops_cli.design.export import EXPORT_FILES, changed_export_files, export_css
+from devops_cli.exceptions.base import DevOpsCLIError
+from tests.support.design_tokens import PACKAGE_DESIGN_DIR
+
+
+def _package_text(name: str) -> str:
+    folder = PACKAGE_DESIGN_DIR / "css" if name == "phosphor.css" else PACKAGE_DESIGN_DIR
+    return (folder / name).read_text(encoding="utf-8")
+
+
+def test_export_writes_the_four_token_files_and_the_component_stylesheet(
+    cli: Callable[..., Any], tmp_path: Path
+) -> None:
+    out = tmp_path / "design-css"
+
+    result = cli("design", "export", "--out", str(out))
+
+    assert (result.exit_code, sorted(path.name for path in out.iterdir())) == (
+        0,
+        [
+            "phosphor.css",
+            "tokens-base.css",
+            "tokens-dark-explicit.css",
+            "tokens-dark.css",
+            "tokens-light.css",
+        ],
+    )
+    assert {name: (out / name).read_text(encoding="utf-8") for name in EXPORT_FILES} == {
+        name: _package_text(name) for name in EXPORT_FILES
+    }
+    assert [line for line in result.output.splitlines() if "phosphor.css" in line] != []
+
+
+def test_a_dry_run_names_each_file_and_writes_none(cli: Callable[..., Any], tmp_path: Path) -> None:
+    out = tmp_path / "design-css"
+
+    result = cli("--dry-run", "design", "export", "--out", str(out))
+
+    assert (result.exit_code, out.exists()) == (0, False)
+    assert [name for name in EXPORT_FILES if name not in result.output] == []
+
+
+def test_check_passes_on_a_current_export_and_writes_no_file(
+    cli: Callable[..., Any], tmp_path: Path
+) -> None:
+    out = tmp_path / "design-css"
+    export_css(out)
+    written = {path.name: path.stat().st_mtime_ns for path in out.iterdir()}
+
+    result = cli("design", "export", "--check", "--out", str(out))
+
+    assert (result.exit_code, {path.name: path.stat().st_mtime_ns for path in out.iterdir()}) == (
+        0,
+        written,
+    )
+
+
+def test_check_fails_and_names_each_file_that_differs(
+    cli: Callable[..., Any], tmp_path: Path
+) -> None:
+    """A changed file and a missing file each differ from the package data. The check does not
+    repair them."""
+    out = tmp_path / "design-css"
+    export_css(out)
+    (out / "tokens-light.css").write_text(":root {}\n", encoding="utf-8")
+    (out / "phosphor.css").unlink()
+
+    result = cli("design", "export", "--check", "--out", str(out))
+
+    assert (result.exit_code, changed_export_files(out)) == (
+        1,
+        ["tokens-light.css", "phosphor.css"],
+    )
+    assert "tokens-light.css" in result.output
+    assert "phosphor.css" in result.output
+    assert "tokens-base.css" not in result.output
+    assert (out / "tokens-light.css").read_text(encoding="utf-8") == ":root {}\n"
+
+
+def test_export_refuses_a_target_that_is_a_file(tmp_path: Path) -> None:
+    target = tmp_path / "design-css"
+    target.write_text("", encoding="utf-8")
+
+    with pytest.raises(DevOpsCLIError, match="is not a directory"):
+        export_css(target)
