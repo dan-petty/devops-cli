@@ -299,6 +299,12 @@ body.docs-site {
   font-size: var(--font-size-2xl);
   text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
 }
+/* A document that starts with an h2 has the rule of the kicker above it, and no second rule. */
+.docs-site__prose > h2:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
 .docs-site__prose h3 {
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-semibold);

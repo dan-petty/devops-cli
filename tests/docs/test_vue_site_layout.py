@@ -221,6 +221,10 @@ def test_a_section_and_a_table_have_the_spacing_of_the_design_spec() -> None:
     and `space.4` on the right. A jump to a heading stops under the two rows of the menu bar."""
     section = _declared(".docs-site__prose h2, .docs-site__prose h1 ~ h1")
     glow = "0 0 var(--glow-blur-text) var(--color-glow-text)"
+    # A document that starts with an `h2` has the rule of the kicker above it, and no second rule.
+    first = _declared(".docs-site__prose > h2:first-child")
+
+    assert (first["margin-top"], first["padding-top"], first["border-top"]) == ("0", "0", "0")
 
     assert (
         section["margin-top"],
