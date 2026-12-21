@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from typer.testing import CliRunner
 
+from devops_cli.design import docs_site_css
 from devops_cli.docs.vue_pages import build_vue_docs_site
 from tests.support.docs_site import SITE_SHA, write_site_repository
 from tests.support.fakes.process import ProcessAnswer
@@ -17,8 +18,17 @@ from tests.support.fakes.process import ProcessAnswer
 if TYPE_CHECKING:
     from tests.support.fakes.process import ProcessFake
 
-_ABS_ASSET_RE = re.compile(r'(?:href|src)="(?:https?:)?//[^"]*(?:\.css|\.js)"', re.IGNORECASE)
+# Each stylesheet and each script that a page loads from another host.
+_EXTERNAL_ASSET_RE = re.compile(
+    r'<(?:link rel="stylesheet" href|script[^>]* src)="((?:https?:)?//[^"]*)"', re.IGNORECASE
+)
 _BUILT_AT = datetime(2026, 12, 15, 1, 0, tzinfo=UTC)
+# The font link of docs/DESIGN.md, "Delivery": the three Source families with `display=swap`.
+_FONTS_HREF = (
+    "https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;600"
+    "&amp;family=Source+Sans+3:wght@400;600"
+    "&amp;family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&amp;display=swap"
+)
 
 
 def _stub_git(
@@ -81,7 +91,7 @@ def test_minimal_repo_without_zensical_or_nav_builds_vue_hummingbird_site(
     assert f"https://github.com/example/minimal-app/blob/{SITE_SHA}/src/main.py" in home_html
     assert 'href="docs/guide/#install"' in home_html
     assert "Project review" in home_html
-    assert _ABS_ASSET_RE.search(home_html) is None
+    assert _EXTERNAL_ASSET_RE.findall(home_html) == [_FONTS_HREF]
 
     guide_html = (out_dir / "docs" / "guide" / "index.html").read_text(encoding="utf-8")
     assert 'href="../../assets/ui/devops-ui.css"' in guide_html
@@ -108,8 +118,8 @@ def test_the_home_page_starts_with_the_document_and_keeps_the_build_data_in_the_
     build_vue_docs_site(repo, output_dir=out_dir, strict=True, built_at=_BUILT_AT)
 
     home_html = (out_dir / "index.html").read_text(encoding="utf-8")
-    main_html = home_html[home_html.index('<main class="docs-prose">') :]
-    assert main_html.removeprefix('<main class="docs-prose">').lstrip().startswith("<h1")
+    main_html = home_html[home_html.index('<article class="docs-site__prose">') :]
+    assert main_html.removeprefix('<article class="docs-site__prose">').lstrip().startswith("<h1")
     assert [
         mark
         for mark in ("devops-openui-slot", "docs-page-data", "summary_text", "published page")
@@ -118,6 +128,163 @@ def test_the_home_page_starts_with_the_document_and_keeps_the_build_data_in_the_
     footer_html = main_html[main_html.index("<footer") : main_html.index("</footer>")]
     assert "<code>1.2.3</code>" in footer_html
     assert "<code>0123456</code>" in footer_html
+
+
+def _write_docs_repository(root: Path) -> Path:
+    """A repository with a home document, two other root documents and one page of `docs/` that
+    holds a code block and a table."""
+    (root / "docs").mkdir(parents=True)
+    (root / "README.md").write_text("# Frame Demo\n\nThe first line.\n", encoding="utf-8")
+    (root / "AGENTS.md").write_text("# Agent rules\n", encoding="utf-8")
+    (root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+    (root / "docs" / "guide.md").write_text(
+        "# Install guide\n\n```bash\nmake install\n```\n\n"
+        "| Name | Count |\n| :--- | ---: |\n| a | 1 |\n\n```text\nsecond block\n```\n",
+        encoding="utf-8",
+    )
+    return root
+
+
+def _nav_hrefs(page_html: str) -> list[str]:
+    nav_html = page_html[page_html.index('<nav class="docs-site__nav"') :]
+    nav_html = nav_html[: nav_html.index("</nav>")]
+    return re.findall(r'<a class="md-nav__link[^"]*" href="([^"]*)"', nav_html)
+
+
+def test_each_page_has_the_phosphor_frame_and_the_design_stylesheet(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The frame is the menu bar and the section rule of the phosphor layer (#10937). The design
+    stylesheet comes after the stylesheet of the bundle, so its rules win."""
+    _stub_git(process_fake, origin="https://github.com/example/frame-demo.git")
+    repo = _write_docs_repository(tmp_path / "frame-demo")
+    out_dir = tmp_path / "built-site"
+
+    build_vue_docs_site(repo, output_dir=out_dir, strict=True, built_at=_BUILT_AT)
+
+    home_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    guide_html = (out_dir / "docs" / "guide" / "index.html").read_text(encoding="utf-8")
+    assert (out_dir / "assets" / "design" / "site.css").read_text(
+        encoding="utf-8"
+    ) == docs_site_css()
+    assert [
+        re.findall(r'<link rel="stylesheet" href="([^"]+)"', page_html)
+        for page_html in (home_html, guide_html)
+    ] == [
+        [_FONTS_HREF, "assets/ui/devops-ui.css", "assets/design/site.css"],
+        [_FONTS_HREF, "../../assets/ui/devops-ui.css", "../../assets/design/site.css"],
+    ]
+    assert [
+        mark
+        for mark in (
+            '<header class="phosphor-menu">',
+            '<a class="phosphor-menu__brand" href="./">frame-demo'
+            '<span class="phosphor-menu__cursor" aria-hidden="true"></span></a>',
+            '<a class="phosphor-menu__item phosphor-menu__item--cta" '
+            'href="https://github.com/example/frame-demo"',
+            '<span class="phosphor-menu__key">G</span>',
+            '<div id="devops-docs-search" data-search-index="search-index.json" '
+            'data-root-prefix=""></div>',
+            '<div id="devops-theme-switcher"',
+            '<span class="phosphor-rule__prompt">$</span> cat README.md</p>',
+            '<a class="phosphor-button-88x31" href="https://github.com/example/frame-demo"',
+        )
+        if mark not in home_html
+    ] == []
+    assert '<span class="phosphor-rule__prompt">$</span> cat docs/guide.md</p>' in guide_html
+    assert [
+        name
+        for name in ("docs-shell", "docs-grid", "docs-sidebar", "docs-prose", "btn-outline")
+        if name in home_html + guide_html
+    ] == []
+
+
+def test_each_code_block_is_a_screen_panel_and_each_table_has_a_scroll_box(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    _stub_git(process_fake)
+    repo = _write_docs_repository(tmp_path / "frame-demo")
+    out_dir = tmp_path / "built-site"
+
+    build_vue_docs_site(repo, output_dir=out_dir, strict=True, built_at=_BUILT_AT)
+
+    guide_html = (out_dir / "docs" / "guide" / "index.html").read_text(encoding="utf-8")
+    assert (
+        guide_html.count("<pre"),
+        guide_html.count('<pre class="phosphor-screen docs-site__code">'),
+        guide_html.count("<table"),
+        guide_html.count('<div class="docs-site__table" tabindex="0"><table>'),
+    ) == (2, 2, 1, 1)
+
+
+def test_the_home_page_is_the_first_entry_of_the_default_navigation(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """With no `.nav.yml`, the home page comes before each other root document, and the pages of
+    `docs/` come after them."""
+    _stub_git(process_fake)
+    repo = _write_docs_repository(tmp_path / "frame-demo")
+    out_dir = tmp_path / "built-site"
+
+    build_vue_docs_site(repo, output_dir=out_dir, strict=True, built_at=_BUILT_AT)
+
+    home_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    guide_html = (out_dir / "docs" / "guide" / "index.html").read_text(encoding="utf-8")
+    assert (_nav_hrefs(home_html), _nav_hrefs(guide_html)) == (
+        ["./", "AGENTS/", "CHANGELOG/", "docs/guide/"],
+        ["../../", "../../AGENTS/", "../../CHANGELOG/", "../../docs/guide/"],
+    )
+    assert home_html.count('aria-current="page"') == 1
+    assert '<a class="md-nav__link docs-site__nav-link" href="./" aria-current="page">' in home_html
+
+
+def test_the_title_of_a_page_holds_its_first_heading_before_the_site_title(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The home page too (#10937). A heading equal to the site title is not written two times."""
+    _stub_git(process_fake)
+    repo = _write_docs_repository(tmp_path / "frame-demo")
+    named = tmp_path / "named"
+    equal = tmp_path / "equal"
+
+    build_vue_docs_site(repo, output_dir=named, built_at=_BUILT_AT, site_title="Demo")
+    build_vue_docs_site(repo, output_dir=equal, built_at=_BUILT_AT, site_title="Frame Demo")
+
+    assert [
+        re.findall(r"<title>(.*?)</title>", path.read_text(encoding="utf-8"))
+        for path in (
+            named / "index.html",
+            named / "docs" / "guide" / "index.html",
+            equal / "index.html",
+        )
+    ] == [["Frame Demo — Demo"], ["Install guide — Demo"], ["Frame Demo"]]
+
+
+def test_a_site_with_one_page_has_no_navigation_and_no_search(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """One document for a reader outside the project, such as a resume: the text column is the
+    page."""
+    _stub_git(process_fake, origin="https://github.com/example/one-page.git")
+    repo = tmp_path / "one-page"
+    repo.mkdir()
+    (repo / "README.md").write_text("# One Page\n\nThe first line.\n", encoding="utf-8")
+    out_dir = tmp_path / "built-site"
+
+    report = build_vue_docs_site(repo, output_dir=out_dir, strict=True, built_at=_BUILT_AT)
+
+    home_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    assert report.built_pages == 1
+    assert [
+        mark
+        for mark in ("docs-site__nav", "devops-docs-search", "md-nav__link")
+        if mark in home_html
+    ] == []
+    assert (
+        'class="docs-site__page docs-site__page--single"' in home_html,
+        '<div id="devops-theme-switcher"' in home_html,
+        '<header class="phosphor-menu">' in home_html,
+    ) == (True, True, True)
 
 
 def test_full_repo_with_nav_yml_and_zensical_toml_preserves_nav_and_version(

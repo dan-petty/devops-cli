@@ -101,6 +101,13 @@ def phosphor_css() -> str:
     return _phosphor_css()
 
 
+def docs_site_css() -> str:
+    """Return `phosphor_css()` followed by `css/docs-site.css`, the page frame of a docs site."""
+    from devops_cli.design.export import docs_site_css as _docs_site_css
+
+    return _docs_site_css()
+
+
 __all__ = [
     "HOSTED_UIS",
     "REFERENCE_DASH",
@@ -110,6 +117,7 @@ __all__ = [
     "HostedThemeMode",
     "ThemeMode",
     "TokenValue",
+    "docs_site_css",
     "grafana_color",
     "hosted_css",
     "phosphor_css",

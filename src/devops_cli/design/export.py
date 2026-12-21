@@ -24,6 +24,9 @@ TOKEN_CSS_FILES: Final[tuple[str, ...]] = (
     "tokens-dark-explicit.css",
 )
 PHOSPHOR_CSS_FILE: Final[str] = "phosphor.css"
+# The page frame of a site of the Vue renderer. It is not a file of an export: only
+# `docs_site_css` reads it.
+DOCS_SITE_CSS_FILE: Final[str] = "docs-site.css"
 # The files of an export, in the order in which a page loads them.
 EXPORT_FILES: Final[tuple[str, ...]] = (*TOKEN_CSS_FILES, PHOSPHOR_CSS_FILE)
 _HAND_WRITTEN_DIR: Final[str] = "css"
@@ -39,6 +42,14 @@ def export_text(name: str) -> str:
 def phosphor_css() -> str:
     """The token CSS layers in cascade order, then the components of the phosphor layer."""
     return "\n".join(export_text(name) for name in EXPORT_FILES)
+
+
+def docs_site_css() -> str:
+    """The stylesheet of a site of the Vue renderer: the token layers and the components of the
+    phosphor layer, then the page frame of `css/docs-site.css` (docs/DESIGN.md, "Rules for each
+    target")."""
+    frame = files("devops_cli.design") / _HAND_WRITTEN_DIR / DOCS_SITE_CSS_FILE
+    return "\n".join((phosphor_css(), frame.read_text(encoding="utf-8")))
 
 
 def export_paths(out_dir: Path) -> list[Path]:

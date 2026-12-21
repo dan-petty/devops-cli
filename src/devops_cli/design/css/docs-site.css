@@ -1,0 +1,471 @@
+/*
+ * docs-site.css: the page frame of a site that `devops docs site build --renderer vue` builds
+ * (docs/DESIGN.md, "Rules for each target", #10937).
+ * The frame uses the components of phosphor.css: the menu bar, the section rule, the screen
+ * panel and the 88x31 button. This file adds the page, the navigation, the reading text and
+ * the footer. Load it after the token CSS and phosphor.css.
+ * Each color, font, space and size comes from the token CSS. The literal sizes are 0.875em for
+ * inline code and the size of the window. Each class of the frame starts with `docs-site`. The
+ * one @media width is breakpoint.md (40rem).
+ * A page also loads the stylesheet of the UI bundle for its search field and its theme switch.
+ * The rules of that stylesheet for these pages are in cascade layers, so each rule of this file
+ * wins.
+ */
+
+/* ---------- Page ---------- */
+
+body.docs-site {
+  margin: 0;
+  background-color: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-family-serif);
+  font-size: var(--font-size-md);
+  line-height: var(--font-line-height-reading);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+@media (min-width: 40rem) { /* breakpoint.md */
+  body.docs-site {
+    font-size: var(--font-size-lg);
+  }
+}
+.docs-site__page {
+  box-sizing: border-box;
+  max-width: var(--size-full);
+  margin-inline: auto;
+  padding-inline: var(--size-gutter);
+}
+/* A site with one page: the page is as wide as a figure, and the text column is the page. */
+.docs-site__page--single {
+  max-width: calc(var(--size-wide) + 2 * var(--size-gutter));
+}
+.docs-site :focus-visible {
+  outline: var(--border-width-focus) solid var(--color-focus);
+  outline-offset: var(--border-width-focus);
+}
+
+/* Skip link: off screen until it has focus. */
+.docs-site__skip {
+  position: absolute;
+  top: calc(-1 * var(--space-16));
+  left: var(--space-4);
+  z-index: 20;
+  padding: var(--space-2) var(--space-3);
+  background-color: var(--color-fg);
+  color: var(--color-bg);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+}
+.docs-site__skip:focus {
+  top: var(--space-2);
+}
+
+/* ---------- Menu bar: the search field and the theme switch ---------- */
+
+/* The rule under the menu bar goes from one edge of the window to the other. */
+.docs-site .phosphor-menu {
+  border-image: linear-gradient(var(--color-border), var(--color-border)) 0 0 1 0 / 0 0
+    var(--border-width-hairline) 0 / 0 100vw;
+}
+.docs-site .phosphor-menu__list {
+  align-items: center;
+}
+.docs-site__search {
+  flex: 1 1 100%;
+}
+@media (min-width: 40rem) { /* breakpoint.md */
+  .docs-site__search {
+    flex: none;
+    width: var(--size-margin);
+  }
+}
+/* The bundle mounts the search field and its result list in the slot. */
+.docs-site__search > div > div {
+  position: relative;
+  width: 100%;
+}
+.docs-site__search input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--size-target);
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  box-shadow: none;
+  color: var(--color-fg);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+}
+.docs-site__search input::placeholder {
+  color: var(--color-fg-muted);
+  opacity: 1;
+}
+.docs-site__search input:focus {
+  border-color: var(--color-accent);
+  box-shadow: none;
+}
+.docs-site__search .card {
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  box-shadow: none;
+  color: var(--color-fg);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+}
+.docs-site__search .card a {
+  border-bottom: var(--border-width-hairline) solid var(--color-border);
+  color: var(--color-fg);
+  text-decoration: none;
+}
+.docs-site__search .card a > div:first-child {
+  color: var(--color-accent);
+  font-weight: var(--font-weight-semibold);
+}
+.docs-site__search .card a > div,
+.docs-site__search .card p {
+  color: var(--color-fg-muted);
+  font-size: var(--font-size-sm);
+}
+.docs-site__search .card a:hover,
+.docs-site__search .card a:focus-visible {
+  background-color: var(--color-bg);
+}
+
+/* The theme switch: three keys of one row. The key of the theme in use has the phosphor color. */
+.docs-site__theme [role="group"] {
+  display: inline-flex;
+  box-shadow: none;
+}
+.docs-site__theme button {
+  min-height: var(--size-target);
+  margin: 0 0 0 calc(-1 * var(--border-width-hairline));
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-none);
+  background-color: var(--color-bg);
+  box-shadow: none;
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--font-line-height-ui);
+  cursor: pointer;
+}
+.docs-site__theme button:first-child {
+  margin-left: 0;
+}
+.docs-site__theme button:hover {
+  background-color: var(--color-fg);
+  color: var(--color-bg);
+}
+.docs-site__theme button[aria-pressed="true"] {
+  background-color: var(--color-surface);
+  color: var(--color-phosphor);
+  font-weight: var(--font-weight-semibold);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+
+/* ---------- Navigation and text column ---------- */
+
+.docs-site__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 var(--space-8);
+}
+.docs-site__main {
+  min-width: 0;
+  padding-block: var(--space-12) var(--space-8);
+}
+/* Under breakpoint.md the navigation comes after the text. */
+.docs-site__nav {
+  order: 2;
+  padding-block: var(--space-6);
+  border-top: var(--border-width-hairline) solid var(--color-border);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+}
+@media (min-width: 40rem) { /* breakpoint.md */
+  .docs-site__grid {
+    grid-template-columns: var(--size-margin) minmax(0, 1fr);
+  }
+  .docs-site__page--single .docs-site__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .docs-site__nav {
+    position: sticky;
+    top: var(--space-16);
+    order: 0;
+    align-self: start;
+    max-height: calc(100vh - var(--space-16));
+    padding-block: var(--space-12) var(--space-8);
+    overflow-y: auto;
+    border-top: 0;
+  }
+}
+.docs-site__nav ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.docs-site__nav-group {
+  margin: var(--space-4) 0 var(--space-1);
+  color: var(--color-fg-muted);
+}
+.docs-site__nav > ul > li:first-child > .docs-site__nav-group {
+  margin-top: 0;
+}
+.docs-site__nav-link {
+  display: block;
+  min-height: var(--size-target);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--color-fg);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.docs-site__nav-link:hover {
+  background-color: var(--color-fg);
+  color: var(--color-bg);
+  text-shadow: none;
+}
+.docs-site__nav-link[aria-current="page"] {
+  color: var(--color-phosphor);
+  font-weight: var(--font-weight-semibold);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+.docs-site__nav-link[aria-current="page"]:hover {
+  color: var(--color-bg);
+  text-shadow: none;
+}
+.docs-site__nav-link[aria-current="page"]::before {
+  content: "> ";
+  content: "> " / "";
+}
+
+/* ---------- Reading text ---------- */
+
+.docs-site__prose {
+  max-width: var(--size-wide);
+  overflow-wrap: break-word;
+}
+.docs-site__prose h1,
+.docs-site__prose h2,
+.docs-site__prose h3,
+.docs-site__prose h4,
+.docs-site__prose h5,
+.docs-site__prose h6 {
+  margin: var(--space-8) 0 var(--space-3);
+  color: var(--color-fg);
+  font-family: var(--font-family-sans);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--font-line-height-tight);
+  text-wrap: balance;
+}
+.docs-site__prose h1 {
+  margin: 0 0 var(--space-6);
+  font-size: var(--font-size-3xl);
+}
+.docs-site__prose h2 {
+  margin-top: var(--space-12);
+  font-size: var(--font-size-2xl);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+.docs-site__prose h3 {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+}
+.docs-site__prose h4,
+.docs-site__prose h5,
+.docs-site__prose h6 {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+/*
+ * A document with more than one `h1`, such as a resume: each `h1` after the first one is a
+ * section with a rule above it, and each lower heading is one step smaller.
+ */
+.docs-site__prose h1 ~ h1 {
+  margin-top: var(--space-12);
+  padding-top: var(--space-6);
+  border-top: var(--border-width-hairline) solid var(--color-border-strong);
+  font-size: var(--font-size-2xl);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+.docs-site__prose h1 ~ h1 ~ h2,
+.docs-site__prose h1 ~ h1 ~ h1 ~ h2 {
+  margin-top: var(--space-8);
+  font-size: var(--font-size-xl);
+  text-shadow: none;
+}
+.docs-site__prose h1 ~ h1 ~ h3 {
+  font-size: var(--font-size-lg);
+}
+.docs-site__prose p,
+.docs-site__prose ul,
+.docs-site__prose ol,
+.docs-site__prose blockquote {
+  max-width: var(--size-measure);
+}
+.docs-site__prose p {
+  margin: 0 0 var(--space-4);
+}
+.docs-site__prose ul,
+.docs-site__prose ol {
+  margin: 0 0 var(--space-4);
+  padding-left: var(--space-6);
+}
+.docs-site__prose ul {
+  list-style: square;
+}
+.docs-site__prose ol {
+  list-style: decimal;
+}
+.docs-site__prose li {
+  margin-bottom: var(--space-1);
+}
+.docs-site__prose li::marker {
+  color: var(--color-phosphor);
+}
+.docs-site__prose li > ul,
+.docs-site__prose li > ol {
+  margin: var(--space-1) 0 0;
+}
+.docs-site__prose li > p {
+  margin-bottom: var(--space-2);
+}
+.docs-site__prose strong {
+  font-weight: var(--font-weight-semibold);
+}
+.docs-site__prose em {
+  font-style: italic;
+}
+.docs-site__prose a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-decoration-thickness: var(--border-width-hairline);
+  text-underline-offset: var(--space-1);
+}
+.docs-site__prose a:hover {
+  text-decoration-thickness: var(--border-width-focus);
+}
+.docs-site__prose img,
+.docs-site__prose svg {
+  max-width: 100%;
+  height: auto;
+}
+.docs-site__prose hr {
+  margin: var(--space-8) 0;
+  border: 0;
+  border-top: var(--border-width-hairline) dashed var(--color-border-strong);
+}
+.docs-site__prose blockquote {
+  margin: 0 0 var(--space-4);
+  padding-left: var(--space-4);
+  border-left: var(--border-width-focus) solid var(--color-phosphor);
+  color: var(--color-fg-muted);
+}
+.docs-site__prose blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* Code: inline code is 0.875 em. A code block is a screen panel with 14 px text. */
+.docs-site__prose code {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  font-family: var(--font-family-mono);
+  font-size: 0.875em;
+}
+.docs-site__prose a code {
+  color: inherit;
+}
+.docs-site__code {
+  margin: 0 0 var(--space-6);
+  color: var(--color-fg);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-code);
+  tab-size: 4;
+  white-space: pre;
+}
+/* A long line moves in the text area of the panel, not across its feed strips. */
+.docs-site__code code {
+  display: block;
+  padding: 0;
+  overflow-x: auto;
+  border-radius: var(--radius-none);
+  background-color: transparent;
+  font-size: inherit;
+}
+
+/* Tables: rules T2, T3, T4 and T7 of docs/DESIGN.md. */
+.docs-site__table {
+  max-width: var(--size-wide);
+  margin: 0 0 var(--space-6);
+  overflow-x: auto;
+}
+.docs-site__table table {
+  width: 100%;
+  border-collapse: collapse;
+  border-radius: var(--radius-none);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+  line-height: var(--font-line-height-ui);
+}
+.docs-site__table th,
+.docs-site__table td {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  border: 0;
+  border-bottom: var(--border-width-hairline) solid var(--color-border);
+  background-color: transparent;
+  color: var(--color-fg);
+  text-align: left;
+  vertical-align: top;
+}
+.docs-site__table th {
+  border-bottom: calc(2 * var(--border-width-hairline)) solid var(--color-fg);
+  font-weight: var(--font-weight-semibold);
+}
+.docs-site__table code {
+  white-space: nowrap;
+}
+
+/* ---------- Footer: the build data ---------- */
+
+.docs-site__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-6);
+  margin-top: var(--space-12);
+  padding-top: var(--space-4);
+  border-top: var(--border-width-hairline) solid var(--color-border);
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+}
+.docs-site__footer p {
+  margin: 0;
+}
+.docs-site__footer code {
+  padding: 0;
+  background-color: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+}
+.docs-site__footer a {
+  color: var(--color-accent);
+}
+.docs-site__footer a.phosphor-button-88x31 {
+  color: var(--color-fg);
+}
