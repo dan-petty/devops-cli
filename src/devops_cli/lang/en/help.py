@@ -1276,12 +1276,16 @@ class DocsCommandHelp:
     output_dir: str = "Target directory for generated documentation files (default: docs/)."
     format_type: str = "Documentation output format ('markdown' or 'json')."
     validate_only: str = "Validate that existing documentation is up to date without writing files."
-    site_app: str = "Build the docs site with Zensical."
+    site_app: str = (
+        "Build the docs site with Zensical. The key docs.unpublished of .devops/project.toml keeps "
+        "a root document out of the site."
+    )
     site_build: str = (
         "Stage docs/ and the root documents in .data/site-src/, change each link to a repository "
         "file outside the site into a GitHub link at the build commit, and build the site with "
         "Zensical into .data/site-src/site/. Each page shows the version, the commit and the build "
-        "time. The page is docs/SDLC.md."
+        "time. The key docs.unpublished of .devops/project.toml names the root documents that the "
+        "site leaves out. The page is docs/SDLC.md."
     )
     site_strict: str = (
         "Fail on a Zensical warning, such as a link to a missing page or anchor, and on a page "

@@ -43,7 +43,7 @@ devops docs check [OPTIONS]
 
 ## `devops docs site`
 
-**Build the docs site with Zensical.**
+**Build the docs site with Zensical. The key docs.unpublished of .devops/project.toml keeps a root document out of the site.**
 
 ```bash
 devops docs site COMMAND [ARGS]...
@@ -51,7 +51,7 @@ devops docs site COMMAND [ARGS]...
 
 ### `devops docs site build`
 
-**Stage docs/ and the root documents in .data/site-src/, change each link to a repository file outside the site into a GitHub link at the build commit, and build the site with Zensical into .data/site-src/site/. Each page shows the version, the commit and the build time. The page is docs/SDLC.md.**
+**Stage docs/ and the root documents in .data/site-src/, change each link to a repository file outside the site into a GitHub link at the build commit, and build the site with Zensical into .data/site-src/site/. Each page shows the version, the commit and the build time. The key docs.unpublished of .devops/project.toml names the root documents that the site leaves out. The page is docs/SDLC.md.**
 
 ```bash
 devops docs site build [OPTIONS]

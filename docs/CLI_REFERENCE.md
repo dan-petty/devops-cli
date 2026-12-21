@@ -253,7 +253,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops mcp export-schemas [OPTIONS]` | Export FastMCP tool JSON schemas and instructions for MCP clients. |
 | [**docs**](commands/docs.md) | `devops docs generate [OPTIONS]` | Generate comprehensive Markdown or JSON documentation for all CLI commands and tools. |
 | | `devops docs check [OPTIONS]` | Check that the generated documentation is up to date with the codebase. |
-| | `devops docs site COMMAND [ARGS]...` | Build the docs site with Zensical. |
+| | `devops docs site COMMAND [ARGS]...` | Build the docs site with Zensical. The key docs.unpublished of .devops/project.toml keeps a root document out of the site. |
 | [**roadmap**](commands/roadmap.md) | `devops roadmap intake [OPTIONS]` | Turn each open issue with no priority label into a roadmap item, or file a new candidate: intake sets the labels, adds a reason comment and names a possible duplicate for an agent to close. It writes nothing without --confirm. Details: docs/roadmap/intake.md. |
 | | `devops roadmap intake-timing <path>` | Print a Markdown table of intake phase durations and medians from a timing file. Details: docs/roadmap/intake-timing.md. |
 | | `devops roadmap refine [OPTIONS]` | Refine roadmap items to Ready: investigate open questions with tools that read the code and the documentation, then write the design, tasks and acceptance criteria to GitHub. Without --confirm, refine prints its plan only. Details: docs/roadmap/refine.md. |

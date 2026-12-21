@@ -325,7 +325,7 @@ One of `devops infra node drain`, `uncordon`, `restart` and `reboot`, which chan
 _Avoid_: make target, rolling restart
 
 **Project profile**:
-The facts of one repository that devops-cli reads: its type and the layout of its files. They merge from the field defaults, the type template in `src/devops_cli/templates/profiles/`, detection in the files of the repository and its own `.devops/project.toml`, and each value records its source. The config of devops-cli holds operational keys only, never a fact of a project.
+The facts of one repository that devops-cli reads: its type, the layout of its files and the root documents that its docs site does not publish. They merge from the field defaults, the type template in `src/devops_cli/templates/profiles/`, detection in the files of the repository and its own `.devops/project.toml`, and each value records its source. The config of devops-cli holds operational keys only, never a fact of a project.
 _Avoid_: project config, repo settings, manifest
 
 **Environment tree**:

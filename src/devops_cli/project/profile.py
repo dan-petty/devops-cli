@@ -71,6 +71,17 @@ class KubernetesProfile(BaseModel):
     dir: str | None = Field(default=None, description="The folder of the Kubernetes manifests")
 
 
+class DocsProfile(BaseModel):
+    """The docs site of a repository."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    unpublished: list[str] = Field(
+        default_factory=list,
+        description="The root documents, by file name, that the docs site does not publish",
+    )
+
+
 class ProjectProfile(BaseModel):
     """The facts of a repository that devops-cli reads."""
 
@@ -79,6 +90,7 @@ class ProjectProfile(BaseModel):
     extends: ProjectType | None = Field(default=None, description="The type of the repository")
     ansible: AnsibleProfile = Field(default_factory=AnsibleProfile)
     kubernetes: KubernetesProfile = Field(default_factory=KubernetesProfile)
+    docs: DocsProfile = Field(default_factory=DocsProfile)
     package_systems: list[str] = Field(
         default_factory=list,
         description="The deps.dev package systems of the manifests at the root of the repository",
@@ -273,6 +285,7 @@ def _leaves(mapping: Mapping[str, Any], prefix: str = "") -> Iterator[tuple[str,
 __all__ = [
     "PROJECT_FILE",
     "AnsibleProfile",
+    "DocsProfile",
     "KubernetesProfile",
     "ProjectProfile",
     "ProjectType",

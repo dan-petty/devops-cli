@@ -29,6 +29,7 @@ from devops_cli.core.repo import resolve_store_path
 from devops_cli.exceptions.tools import SubprocessError
 from devops_cli.exceptions.validation import DocsSiteError
 from devops_cli.lang import MESSAGES
+from devops_cli.project.profile import PROJECT_FILE, resolve_profile
 
 # The stage, in the data directory (`.data/site-src/` by default). Zensical needs the pages and
 # the built site under the folder of its config file, so the stage holds the staged config,
@@ -52,6 +53,8 @@ SITE_ROOT_DOCUMENTS: Final = (
     "AGENTS.md",
     "CHANGELOG.md",
 )
+# The home page of the site. A repository cannot keep it out of its site.
+_HOME_DOCUMENT: Final = "README.md"
 # The folders of `docs/` that the site does not publish: the agent records.
 _UNPUBLISHED_DOCS: Final = frozenset({"agent"})
 # A page of a folder: Zensical builds `index.md` and `README.md` as the page of their folder.
@@ -175,6 +178,27 @@ def _add_project_review_nav(nav_path: Path, project_review_url: str | None) -> N
     nav_path.write_text(yaml.safe_dump(updated, sort_keys=False), encoding="utf-8")
 
 
+def unpublished_root_documents(repo_root: Path) -> frozenset[str]:
+    """The root documents that the repository keeps out of its site: `docs.unpublished` of its
+    project profile (#10930).
+
+    Raises:
+        DocsSiteError: a name is not a root document of the site, or is the home page.
+        ConfigurationError: `.devops/project.toml` is not valid.
+    """
+    names = resolve_profile(repo_root).profile.docs.unpublished
+    allowed = [name for name in SITE_ROOT_DOCUMENTS if name != _HOME_DOCUMENT]
+    refused = [name for name in names if name not in allowed]
+    if refused:
+        raise DocsSiteError(
+            MESSAGES.docs.site_unpublished_invalid.format(
+                file=PROJECT_FILE, names=", ".join(refused), allowed=", ".join(allowed)
+            ),
+            details={"refused": refused},
+        )
+    return frozenset(names)
+
+
 def stage_site(
     repo_root: Path,
     stage_dir: Path,
@@ -184,7 +208,8 @@ def stage_site(
 ) -> StagedSite:
     """Copy the site pages to `stage_dir` at their repository paths, change each link to a
     repository file outside the site into a GitHub link, and write the staged config."""
-    missing = [name for name in SITE_ROOT_DOCUMENTS if not (repo_root / name).is_file()]
+    documents = published_root_documents(repo_root)
+    missing = [name for name in documents if not (repo_root / name).is_file()]
     if missing:
         raise DocsSiteError(
             MESSAGES.docs.site_documents_missing.format(names=", ".join(missing)),
@@ -196,7 +221,7 @@ def stage_site(
     for folder in (pages_dir, site_dir):
         if folder.exists():
             shutil.rmtree(folder)
-    _copy_pages(repo_root, pages_dir)
+    _copy_pages(repo_root, pages_dir, documents)
     _add_project_review_nav(pages_dir / _NAV_FILE, project_review_url)
     published = _published_paths(pages_dir)
     links = _GitHubLinks(str(config["repo_url"]).rstrip("/"), build.commit, repo_root, published)
@@ -298,15 +323,22 @@ def build_site(
 # ── The stage ─────────────────────────────────────────────────────────────────
 
 
-def _copy_pages(repo_root: Path, pages_dir: Path) -> None:
-    """Copy `docs/` without the unpublished folders, the root documents and the nav file."""
+def published_root_documents(repo_root: Path) -> tuple[str, ...]:
+    """The root documents of the site without those that the repository keeps out of it."""
+    unpublished = unpublished_root_documents(repo_root)
+    return tuple(name for name in SITE_ROOT_DOCUMENTS if name not in unpublished)
+
+
+def _copy_pages(repo_root: Path, pages_dir: Path, documents: tuple[str, ...]) -> None:
+    """Copy `docs/` without the unpublished folders, the root documents `documents` and the nav
+    file."""
     docs = repo_root / _DOCS_DIR
 
     def unpublished(directory: str, names: list[str]) -> set[str]:
         return set(names) & _UNPUBLISHED_DOCS if Path(directory) == docs else set()
 
     shutil.copytree(docs, pages_dir / _DOCS_DIR, ignore=unpublished)
-    for name in (*SITE_ROOT_DOCUMENTS, _NAV_FILE):
+    for name in (*documents, _NAV_FILE):
         shutil.copy2(repo_root / name, pages_dir / name)
 
 

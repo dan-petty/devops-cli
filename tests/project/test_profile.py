@@ -40,6 +40,7 @@ def test_an_ansible_cfg_makes_the_type_and_gives_the_layout(tmp_path: Path) -> N
             "offline_group": "offline",
         },
         "kubernetes": {"dir": "k8s"},
+        "docs": {"unpublished": []},
         "package_systems": [],
     }
     assert resolved.sources == {
@@ -146,6 +147,7 @@ def test_a_repository_with_no_marker_has_no_type(tmp_path: Path) -> None:
         pytest.param("extends = [", id="not-toml"),
         pytest.param('extends = "cobol"\n', id="unknown-type"),
         pytest.param("[ansible]\nhosts = 3\n", id="unknown-key"),
+        pytest.param('[docs]\nunpublished = "AGENTS.md"\n', id="unpublished-not-a-list"),
     ],
 )
 def test_an_invalid_project_file_is_refused(tmp_path: Path, text: str) -> None:
@@ -157,6 +159,24 @@ def test_an_invalid_project_file_is_refused(tmp_path: Path, text: str) -> None:
     assert (caught.value.error_code, caught.value.key) == (
         "CONFIGURATION_ERROR",
         ".devops/project.toml",
+    )
+
+
+def test_the_project_file_names_the_root_documents_that_the_site_does_not_publish(
+    tmp_path: Path,
+) -> None:
+    root = _repo(tmp_path, project_file='[docs]\nunpublished = ["AGENTS.md", "CHANGELOG.md"]\n')
+
+    resolved = resolve_profile(root)
+
+    assert (
+        resolved.profile.docs.unpublished,
+        resolved.sources["docs.unpublished"],
+        resolved.declarable()["docs.unpublished"],
+    ) == (
+        ["AGENTS.md", "CHANGELOG.md"],
+        ".devops/project.toml",
+        ["AGENTS.md", "CHANGELOG.md"],
     )
 
 
