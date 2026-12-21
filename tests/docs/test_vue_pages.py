@@ -116,10 +116,8 @@ def test_the_home_page_starts_with_the_document_and_keeps_the_build_data_in_the_
         if mark in home_html
     ] == []
     footer_html = main_html[main_html.index("<footer") : main_html.index("</footer>")]
-    assert ("<code>1.2.3</code>" in footer_html, "<code>0123456</code>" in footer_html) == (
-        True,
-        True,
-    )
+    assert "<code>1.2.3</code>" in footer_html
+    assert "<code>0123456</code>" in footer_html
 
 
 def test_full_repo_with_nav_yml_and_zensical_toml_preserves_nav_and_version(

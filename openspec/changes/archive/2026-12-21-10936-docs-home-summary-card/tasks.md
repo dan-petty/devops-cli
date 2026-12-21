@@ -12,6 +12,6 @@ Changes: `src/devops_cli/docs/vue_pages.py`, `tests/docs/test_vue_pages.py`.
 
 ## Workflow follow-up
 
-- The code of the card in `web/src/main.ts` and the build of the bundle: #10937, which writes the page frame of the Vue site again.
+- The code of the card in `web/src/main.ts` (`hydrateDocsPage`) and the build of the bundle: #10939.
 - A second agent in a separate session compares the home page of `https://dan-petty.github.io/resume/` with the acceptance criteria of #10936 in one comment, after the next Pages run of dan-petty/resume.
 - Pending a person: the merge of the pull request, because only a person merges a pull request outside homelab.
