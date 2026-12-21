@@ -391,3 +391,45 @@ def test_the_layer_draws_paper_in_the_light_theme_and_glass_in_the_dark_theme(
     assert "0.35" in seen["dark"]["glow"]
     assert seen["dark"]["glow"].endswith(" 0px 0px 8px")
     assert moving["typed"] == "phosphor-type"
+
+
+# The hero prompt with each part of the intro: the typed command, the cursor and the output line.
+_PROMPT: Final[str] = (
+    '<header class="phosphor-hero"><div class="phosphor-hero__tty" aria-hidden="true">'
+    '<p><span class="phosphor-hero__typed">uptime</span>'
+    '<span class="phosphor-hero__cursor"></span></p>'
+    '<p class="phosphor-hero__output">up 365 days</p></div><h1>The title of the page</h1></header>'
+)
+_AFTER_THE_INTRO: Final[str] = """async () => {
+  await Promise.all(document.getAnimations().map((animation) => animation.finished));
+  const style = (selector) => getComputedStyle(document.querySelector(selector));
+  return {
+    typed: style('.phosphor-hero__typed').clipPath,
+    cursor: style('.phosphor-hero__cursor').opacity,
+    output: style('.phosphor-hero__output').opacity,
+  };
+}"""
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_each_part_of_the_hero_prompt_shows_after_the_intro(chrome_page: Page) -> None:
+    """Google Chrome runs the intro with motion allowed. When each animation has ended, the typed
+    command has no clip, and the cursor and the output line are opaque. A reader who allows
+    motion thus sees the same prompt as a reader who asks for reduced motion."""
+    page = chrome_page
+    document = (
+        f"<!doctype html><html><head><style>{phosphor_css()}</style></head>"
+        f"<body>{_PROMPT}</body></html>"
+    )
+    page.emulate_media(reduced_motion="reduce")
+    page.set_content(document)
+    still: dict[str, str] = page.evaluate(_AFTER_THE_INTRO)
+    page.emulate_media(reduced_motion="no-preference")
+    page.set_content(document)
+    moving: dict[str, str] = page.evaluate(_AFTER_THE_INTRO)
+
+    assert (still, moving) == (
+        {"typed": "none", "cursor": "1", "output": "1"},
+        {"typed": "inset(0px 0% 0px 0px)", "cursor": "1", "output": "1"},
+    )

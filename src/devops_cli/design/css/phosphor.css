@@ -567,9 +567,13 @@ a.phosphor-button-88x31:hover .phosphor-button-88x31__mark {
     animation: phosphor-blink calc(var(--motion-duration-fast) * 5) steps(1)
       calc(var(--motion-duration-fast) * 9) 3;
   }
+  /*
+   * The output line shows at the start of its step. A jump at the end of a step can stay
+   * hidden: Chromium ends such an animation a fraction before 1 and keeps the first frame.
+   */
   .phosphor-hero__output {
-    animation: phosphor-fade var(--motion-duration-fast) steps(1)
-      calc(var(--motion-duration-fast) * 10) both;
+    animation: phosphor-fade var(--motion-duration-fast) step-start
+      calc(var(--motion-duration-fast) * 11) both;
   }
 
   /* A stroke of the line art that has pathLength="1" draws one time. */
