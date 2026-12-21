@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.404.3](https://github.com/dan-petty/devops-cli/compare/v0.404.2...v0.404.3) (2026-12-21)
+
+
+### Bug Fixes
+
+* **mcp:** let brain-mcp measure the job digest hashes ([#10909](https://github.com/dan-petty/devops-cli/issues/10909)) ([604b3d1](https://github.com/dan-petty/devops-cli/commit/604b3d125df039e70ada5a979979b8ed8a37f505)), closes [#10904](https://github.com/dan-petty/devops-cli/issues/10904)
+
 ## [0.404.2](https://github.com/dan-petty/devops-cli/compare/v0.404.1...v0.404.2) (2026-12-21)
 
 
