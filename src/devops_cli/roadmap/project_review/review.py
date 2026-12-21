@@ -23,6 +23,7 @@ from devops_cli.roadmap.project_profile import review_tag_pattern
 from devops_cli.roadmap.project_review.catalog import (
     Catalog,
     load_catalog,
+    namespace_labels_query,
     namespaces_value,
     utc_text,
 )
@@ -138,7 +139,7 @@ def run_review(
         prometheus_url=settings.prometheus.url,
         loki_url=settings.loki.url,
         alertmanager_url=settings.roadmap.incident.alertmanager_url,
-        namespaces=settings.roadmap.project_review.namespaces,
+        namespaces=result.namespaces,
         triggers=settings.roadmap.project_review.incident_triggers,
         commits=found_commits,
         tags=tags,
@@ -243,7 +244,8 @@ def review_folder(repo: str, window_id: str) -> Path:
 def _plan_values(request: WindowRequest, repo: str | None) -> dict[str, str]:
     """The placeholders of a dry run: the times of a period, else a named placeholder for each
     value that a read gives; the repository and the slug of its name when `repo` is given; and the
-    project namespaces of the settings, which a settings load reads from files only."""
+    namespaces of the setting, which a settings load reads from files only, else a named
+    placeholder for the namespaces that the read of the repository labels gives (#10852)."""
     texts = MESSAGES.roadmap.review_placeholders
     values = {name: texts[name] for name in ("start", "end", "range", "base", "head")}
     values["repo"] = repo or texts["repo"]
@@ -299,7 +301,18 @@ def planned_review(
         for args, repeat in steps
     ]
     plan_values = _plan_values(request, repo)
-    reads = plan_catalog(catalog or load_catalog(), plan_values, checkout)
+    labels = (
+        []
+        if load_settings().roadmap.project_review.namespaces
+        else [
+            PlannedRequest(
+                method="prometheus",
+                target=namespace_labels_query(repo),
+                condition=MESSAGES.roadmap.review_plan_namespace_labels,
+            )
+        ]
+    )
+    reads = [*labels, *plan_catalog(catalog or load_catalog(), plan_values, checkout)]
     readiness = planned_readiness(load_settings(), ref=ref)
     si_plan = planned_self_improvement(
         plan_values["range"],
@@ -346,6 +359,10 @@ def _render_sre(sre: SreReview | None) -> list[str]:
             lines.append("  Timeline:")
             for entry in sre.incident.timeline:
                 lines.append(f"    {entry.time_utc} {entry.event}")
+        if sre.incident.error_log_reason:
+            lines.append(
+                MESSAGES.roadmap.review_error_log_line.format(reason=sre.incident.error_log_reason)
+            )
         if sre.incident.action_items:
             lines.append("  Action items:")
             for item in sre.incident.action_items:

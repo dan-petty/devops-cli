@@ -16,15 +16,22 @@ from typing import Any
 import httpx2
 import pytest
 import yaml
+from pydantic import ValidationError
 
 from devops_cli.config.settings import load_settings
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.project_review.catalog import (
     Catalog,
     Shape,
     load_catalog,
     window_placeholders,
 )
-from devops_cli.roadmap.project_review.data import FactStatus, ReviewWindow, WindowKind
+from devops_cli.roadmap.project_review.data import (
+    FactStatus,
+    ProjectNamespaces,
+    ReviewWindow,
+    WindowKind,
+)
 from devops_cli.roadmap.project_review.dispatch import (
     ReadContext,
     plan_catalog,
@@ -39,6 +46,8 @@ REPO = "example/project"
 END = datetime(2026, 11, 11, 14, 51, 23, tzinfo=UTC)
 PROMETHEUS = "http://prometheus.example.com:9090"
 LOKI = "http://loki.example.com:3100"
+# The override of the label read: a review with this setting sends no read of the labels.
+ONE_NAMESPACE = {"project_review": {"namespaces": ["devops"]}}
 READERS = {
     "prometheus": {"retention": "30d", "requires": ["setting:prometheus.url"]},
     "loki": {"retention": "30d", "requires": ["setting:loki.url"]},
@@ -110,7 +119,7 @@ def _by_query(answers: Callable[[str], httpx2.Response]) -> Callable[..., httpx2
 def test_a_window_that_ended_forty_days_ago_marks_each_prometheus_fact_expired(
     tmp_path: Path, web: WebFake, config: Callable[..., Path]
 ) -> None:
-    config(prometheus={"url": PROMETHEUS})
+    config(prometheus={"url": PROMETHEUS}, roadmap=ONE_NAMESPACE)
     catalog = _catalog(tmp_path, [_prometheus_fact("prometheus.up", "sum(up)")])
     now = END + timedelta(days=40)
     context = ReadContext(
@@ -145,7 +154,7 @@ def test_an_unset_address_skips_each_prometheus_fact_and_names_the_setting(
 def test_a_scalar_query_with_no_series_is_skipped_not_zero(
     tmp_path: Path, web: WebFake, config: Callable[..., Path]
 ) -> None:
-    config(prometheus={"url": PROMETHEUS})
+    config(prometheus={"url": PROMETHEUS}, roadmap=ONE_NAMESPACE)
     web.serve(lambda request: _vector())
     catalog = _catalog(tmp_path, [_prometheus_fact("prometheus.up", "sum(up)")])
 
@@ -161,7 +170,7 @@ def test_a_scalar_query_with_no_series_is_skipped_not_zero(
 def test_a_failed_loki_read_marks_its_fact_and_the_review_reads_the_others(
     tmp_path: Path, web: WebFake, clock: ClockFake, config: Callable[..., Path]
 ) -> None:
-    config(prometheus={"url": PROMETHEUS}, loki={"url": LOKI})
+    config(prometheus={"url": PROMETHEUS}, loki={"url": LOKI}, roadmap=ONE_NAMESPACE)
     web.serve(
         lambda request: (
             httpx2.Response(500, text="Internal Server Error")
@@ -185,7 +194,7 @@ def test_a_failed_loki_read_marks_its_fact_and_the_review_reads_the_others(
 def test_the_slo1_of_the_service_is_the_value_of_the_repository_of_the_review(
     tmp_path: Path, web: WebFake, config: Callable[..., Path]
 ) -> None:
-    config(prometheus={"url": PROMETHEUS})
+    config(prometheus={"url": PROMETHEUS}, roadmap=ONE_NAMESPACE)
 
     def answer(query: str) -> httpx2.Response:
         if f'repo="{REPO}"' in query:
@@ -243,7 +252,7 @@ def test_two_facts_on_one_query_share_one_read(tmp_path: Path, github_api: GitHu
 def test_three_pairs_that_differ_are_disagreements_and_a_pair_within_the_tolerance_is_not(
     tmp_path: Path, web: WebFake, config: Callable[..., Path]
 ) -> None:
-    config(prometheus={"url": PROMETHEUS})
+    config(prometheus={"url": PROMETHEUS}, roadmap=ONE_NAMESPACE)
     values = {"a1": 48.8, "a2": 0, "b1": 12, "b2": 30, "c1": 77.22, "c2": 118.74}
     values |= {"d1": 10, "d2": 10.5}
     web.serve(_by_query(lambda query: _vector(({}, values[query.removeprefix("v_")]))))
@@ -274,7 +283,7 @@ def test_a_window_as_long_as_the_retention_is_read_not_expired(
 ) -> None:
     """`--last 30d` starts at the whole minute before the time now less 30 days, a few seconds
     before the retention limit; Prometheus still holds those samples."""
-    config(prometheus={"url": PROMETHEUS})
+    config(prometheus={"url": PROMETHEUS}, roadmap=ONE_NAMESPACE)
     web.serve(lambda request: _vector(({}, 3)))
     catalog = _catalog(tmp_path, [_prometheus_fact("prometheus.up", "sum(up)")])
     now = datetime(2026, 11, 21, 2, 2, 41, tzinfo=UTC)
@@ -302,7 +311,7 @@ def test_an_unreachable_prometheus_gets_one_read_and_marks_each_of_its_facts_err
 ) -> None:
     """A network error ends the reads of its reader kind: the later facts take its reason and
     send no request, so one address that does not answer costs one read, not one for each fact."""
-    config(prometheus={"url": PROMETHEUS})
+    config(prometheus={"url": PROMETHEUS}, roadmap=ONE_NAMESPACE)
 
     def refuse(request: httpx2.Request) -> httpx2.Response:
         raise httpx2.ConnectError("Connection refused", request=request)
@@ -322,7 +331,7 @@ def test_an_unreachable_prometheus_gets_one_read_and_marks_each_of_its_facts_err
 def test_a_loki_answer_that_is_not_json_marks_its_fact_error_and_the_review_reads_the_others(
     tmp_path: Path, web: WebFake, config: Callable[..., Path]
 ) -> None:
-    config(prometheus={"url": PROMETHEUS}, loki={"url": LOKI})
+    config(prometheus={"url": PROMETHEUS}, loki={"url": LOKI}, roadmap=ONE_NAMESPACE)
     web.serve(
         lambda request: (
             httpx2.Response(200, headers={"content-type": "text/html"}, text="<html>Sign in")
@@ -359,7 +368,7 @@ def test_a_fact_with_no_series_gives_its_own_reason_of_a_missing_series(
     tmp_path: Path, web: WebFake, config: Callable[..., Path]
 ) -> None:
     """A gauge that no code emits yet is not a gauge that stopped (#6612)."""
-    config(prometheus={"url": PROMETHEUS})
+    config(prometheus={"url": PROMETHEUS}, roadmap=ONE_NAMESPACE)
     web.serve(lambda request: _vector())
     reason = "No code emits this gauge before #4911."
     fact = {**_prometheus_fact("prometheus.oldest", "max(x_seconds)"), "no_series_reason": reason}
@@ -372,7 +381,7 @@ def test_a_fact_with_no_series_gives_its_own_reason_of_a_missing_series(
 def test_a_rows_fact_with_no_series_and_no_base_metric_is_skipped(
     tmp_path: Path, web: WebFake, config: Callable[..., Path]
 ) -> None:
-    config(prometheus={"url": PROMETHEUS})
+    config(prometheus={"url": PROMETHEUS}, roadmap=ONE_NAMESPACE)
     web.serve(_by_query(_probe(present=True)))
     fact = _prometheus_fact("prometheus.spend", "sum by (row) (x_total)", "rows")
     catalog = _catalog(tmp_path, [fact])
@@ -407,7 +416,7 @@ def test_a_fact_with_no_series_is_none_only_when_its_base_metric_has_a_series(
 ) -> None:
     """A missing metric is never 0: an empty answer says "none" only when the base metric of the
     fact has a series in the window (one more read, sent only for an empty answer)."""
-    config(prometheus={"url": PROMETHEUS})
+    config(prometheus={"url": PROMETHEUS}, roadmap=ONE_NAMESPACE)
     web.serve(_by_query(_probe(present)))
     query = "sum by (row) (increase(x_total[{range}])) > 0"
     fact = {**_prometheus_fact("prometheus.spend", query, shape)}
@@ -430,7 +439,7 @@ def test_an_end_instant_fact_whose_base_has_no_series_at_the_end_is_skipped(
 ) -> None:
     """A query with no `{range}` reads the window end, so its probe reads the end too: a series
     earlier in the window does not make an empty answer "none" (#6612)."""
-    config(prometheus={"url": PROMETHEUS})
+    config(prometheus={"url": PROMETHEUS}, roadmap=ONE_NAMESPACE)
     window_probe = f'group(last_over_time(x_total{{repo="{REPO}"}}[604800s]))'
     web.serve(_by_query(lambda query: _vector(({}, 1)) if query == window_probe else _vector()))
     fact = {**_prometheus_fact("prometheus.states", "sum by (state) (x_total)", shape)}
@@ -531,7 +540,7 @@ def test_a_window_that_starts_before_the_first_time_of_a_series_skips_the_fact_a
 ) -> None:
     """The Jobs had other names before #5739, so a window across the rename counts only the later
     Jobs: a false disagreement of about 69 % (#6612)."""
-    config(prometheus={"url": PROMETHEUS})
+    config(prometheus={"url": PROMETHEUS}, roadmap=ONE_NAMESPACE)
     web.serve(lambda request: _vector(({}, 48.43)))
 
     result = read_catalog(_renamed_pair(tmp_path), _days_to(RENAME_END, 7, tmp_path))
@@ -546,7 +555,7 @@ def test_a_window_that_starts_before_the_first_time_of_a_series_skips_the_fact_a
 def test_a_window_after_the_first_time_of_a_series_reads_the_fact_and_its_pair(
     tmp_path: Path, web: WebFake, config: Callable[..., Path]
 ) -> None:
-    config(prometheus={"url": PROMETHEUS})
+    config(prometheus={"url": PROMETHEUS}, roadmap=ONE_NAMESPACE)
     answers = {"sum(left_total)": 48.43, "sum(right_total)": 15}
     web.serve(_by_query(lambda query: _vector(({}, answers[query]))))
 
@@ -594,6 +603,11 @@ LABELED = (
     'label_roadmap_devops_cli_repo="project"}'
 )
 WORKLOAD = 'max by (namespace, pod) (redis_memory_max_bytes{namespace=~"{namespaces}"} == 0)'
+RESTARTS = (
+    "sum by (namespace, container) (increase(kube_pod_container_status_restarts_total"
+    '{namespace=~"{namespaces}"}[{range}])) > 0'
+)
+LOKI_ROWS = 'sum by (namespace, container) (count_over_time({namespace=~"{namespaces}"}[{range}]))'
 
 
 def test_a_workload_query_reads_the_namespaces_that_carry_the_labels_of_the_repository(
@@ -632,6 +646,9 @@ def test_a_repository_with_no_labeled_namespace_skips_each_workload_fact(
 
     assert [request.url.params["query"] for request in web.sent] == [LABELED]
     assert (fact.status, "roadmap.devops-cli/repo" in fact.reason) == (FactStatus.SKIPPED, True)
+    # The query of the fact shows the placeholder, not a matcher that matches no namespace label.
+    assert 'namespace=~""' not in fact.query
+    assert MESSAGES.roadmap.review_placeholders["namespaces"] in fact.query
 
 
 # A query that the loader accepts, but whose rows keep every label of the series: the guard on the
@@ -690,8 +707,7 @@ def test_a_loki_row_of_another_namespace_marks_the_fact_error(
 ) -> None:
     config(loki={"url": LOKI}, roadmap={"project_review": {"namespaces": ["devops"]}})
     web.serve(lambda request: _vector(({"namespace": "other-project", "container": "app"}, 4.0)))
-    query = 'sum by (namespace, container) (count_over_time({namespace=~".+"}[{range}]))'
-    loki = {**_prometheus_fact("loki.lines", query, "rows"), "reader": "loki"}
+    loki = {**_prometheus_fact("loki.lines", LOKI_ROWS, "rows"), "reader": "loki"}
 
     [read] = read_catalog(_catalog(tmp_path, [loki]), _context(tmp_path)).facts
 
@@ -809,3 +825,118 @@ def test_shipped_rows_facts_keep_only_safe_or_namespaced_labels(
     read = read_catalog(catalog, _context(tmp_path))
 
     assert [(f.id, f.status) for f in read.facts] == [(f.id, FactStatus.OK) for f in read.facts]
+
+
+def test_the_review_reads_the_namespace_labels_once_before_the_first_fact(
+    tmp_path: Path, web: WebFake, config: Callable[..., Path]
+) -> None:
+    """One label read serves each fact of the review, and a `rows` fact before the first fact
+    that holds `{namespaces}` is checked against the labeled namespaces (#10853)."""
+    config(
+        prometheus={"url": PROMETHEUS},
+        loki={"url": LOKI},
+        roadmap={"project_review": {"namespaces": []}},
+    )
+
+    def answer(query: str) -> httpx2.Response:
+        if query == LABELED:
+            return _vector(({"namespace": "llm"}, 1.0), ({"namespace": "devops"}, 1.0))
+        return _vector(({"namespace": "devops", "container": "service"}, 2.0))
+
+    web.serve(_by_query(answer))
+    restarts = {
+        **_prometheus_fact("prometheus.restarts", RESTARTS, "rows"),
+        "base": 'kube_pod_container_status_restarts_total{namespace=~"{namespaces}"}',
+    }
+    loki = {**_prometheus_fact("loki.lines", LOKI_ROWS, "rows"), "reader": "loki"}
+    catalog = _catalog(
+        tmp_path,
+        [restarts, _prometheus_fact("prometheus.valkey_pods", WORKLOAD, "rows"), loki],
+    )
+
+    result = read_catalog(catalog, _context(tmp_path))
+
+    sent = [request.url.params["query"] for request in web.sent]
+    assert (sent[0], sent.count(LABELED)) == (LABELED, 1)
+    assert [fact.status for fact in result.facts] == [FactStatus.OK] * 3
+    assert result.namespaces == ProjectNamespaces(names=("devops", "llm"))
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        httpx2.Response(503, text="Service Unavailable"),
+        httpx2.Response(200, headers={"content-type": "text/html"}, text="<html>Sign in"),
+    ],
+)
+def test_a_failed_label_read_marks_each_namespaces_fact_error(
+    tmp_path: Path, web: WebFake, clock: ClockFake, config: Callable[..., Path], refusal: Any
+) -> None:
+    """A failed read of the labels is not a missing label (#10854)."""
+    config(prometheus={"url": PROMETHEUS}, roadmap={"project_review": {"namespaces": []}})
+    web.serve(_by_query(lambda query: refusal if query == LABELED else _vector(({}, 3))))
+    catalog = _catalog(
+        tmp_path,
+        [
+            _prometheus_fact("prometheus.valkey_pods", WORKLOAD, "rows"),
+            _prometheus_fact("prometheus.up", "sum(up)"),
+        ],
+    )
+
+    result = read_catalog(catalog, _context(tmp_path))
+
+    workload, up = result.facts
+    no_namespace = MESSAGES.roadmap.review_no_namespace.format(repo=REPO)
+    assert (workload.status, workload.reason != no_namespace, bool(workload.reason)) == (
+        FactStatus.ERROR,
+        True,
+        True,
+    )
+    assert "roadmap.devops-cli/repo" in workload.reason
+    assert result.namespaces.error is not None
+    assert result.namespaces.error in workload.reason
+    assert (up.status, up.value) == (FactStatus.OK, 3.0)
+
+
+def test_with_no_prometheus_address_a_namespaces_loki_fact_names_the_unset_setting(
+    tmp_path: Path, web: WebFake, config: Callable[..., Path]
+) -> None:
+    config(loki={"url": LOKI}, roadmap={"project_review": {"namespaces": []}})
+    loki = {**_prometheus_fact("loki.lines", LOKI_ROWS, "rows"), "reader": "loki"}
+
+    [fact] = read_catalog(_catalog(tmp_path, [loki]), _context(tmp_path)).facts
+
+    assert (fact.status, fact.reason, web.sent) == (
+        FactStatus.SKIPPED,
+        MESSAGES.roadmap.review_unset_setting.format(setting="prometheus.url"),
+        [],
+    )
+
+
+def test_a_configured_setting_sends_no_label_read(
+    tmp_path: Path, web: WebFake, config: Callable[..., Path]
+) -> None:
+    config(prometheus={"url": PROMETHEUS}, roadmap={"project_review": {"namespaces": ["devops"]}})
+    web.serve(_by_query(lambda _query: _vector(({"namespace": "devops", "pod": "valkey-0"}, 1.0))))
+    catalog = _catalog(tmp_path, [_prometheus_fact("prometheus.valkey_pods", WORKLOAD, "rows")])
+
+    result = read_catalog(catalog, _context(tmp_path))
+
+    assert LABELED not in [request.url.params["query"] for request in web.sent]
+    assert result.namespaces == ProjectNamespaces(names=("devops",))
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"names": ("devops",), "error": "The read failed."},
+        {"names": ("devops",), "reason": "No namespace."},
+        {"error": "The read failed.", "reason": "No namespace."},
+    ],
+)
+def test_the_namespaces_of_a_review_hold_one_state(fields: dict[str, Any]) -> None:
+    """Names, an error and a reason exclude each other (#10853)."""
+    with pytest.raises(
+        ValidationError, match=re.escape(MESSAGES.roadmap.review_namespaces_two_states)
+    ):
+        ProjectNamespaces(**fields)

@@ -5853,6 +5853,9 @@ class RoadmapMessages:
         "checkout of {repo}."
     )
     review_fact_needs_reason: str = "A fact with the status {status} must give a reason."
+    review_namespaces_two_states: str = (
+        "The namespaces of a review hold names, an error or a reason, and never two of them."
+    )
     review_lizard_missing: str = (
         "lizard is not installed: install the extra review, for example with "
         "`uv sync --extra review`."
@@ -5876,6 +5879,7 @@ class RoadmapMessages:
         "{difference:.0%}, more than {tolerance:.0%}."
     )
     review_collection_line: str = "Catalog reads: {reads}, in {seconds:g} s."
+    review_error_log_line: str = "  Error log: {reason}"
     review_no_reads: str = "none"
     review_plan_each_file: str = "for each of the hottest files that lizard reads"
     review_placeholders: dict[str, str] = field(
@@ -5889,6 +5893,9 @@ class RoadmapMessages:
             "range": "<window length>",
             "repo": "<owner/name>",
             "name_slug": "<slug of the name>",
+            "namespaces": "<namespaces of the repository labels>",
+            "owner_label": "<owner label>",
+            "repo_label": "<repo label>",
             "watermark": "<watermark of the snapshot>",
             "change": "<archived change>",
         }
@@ -5953,11 +5960,15 @@ class RoadmapMessages:
     review_not_number: str = "The sample is not a finite number."
     review_foreign_workload: str = (
         "The fact {id} gives a row with the label `{label}` of a workload outside the namespaces "
-        "of roadmap.project_review.namespaces, so the review keeps no row of the fact."
+        "of the review, so the review keeps no row of the fact."
     )
     review_no_namespace: str = (
         "No namespace carries the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` "
-        "of {repo}, so the review reads no workload for this fact."
+        "of {repo}, so the review reads no workload of the repository."
+    )
+    review_namespaces_unread: str = (
+        "The review could not read the namespaces that carry the labels "
+        "`roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` of {repo}: {reason}"
     )
     review_no_value: str = "The value program gave no value."
     review_plan_condition: dict[str, str] = field(
@@ -5977,6 +5988,9 @@ class RoadmapMessages:
         "then one count for each status"
     )
     review_plan_probe: str = "the answer of {fact} has no series"
+    review_plan_namespace_labels: str = (
+        "prometheus.url is set and roadmap.project_review.namespaces is empty"
+    )
     review_plan_repo_heading: str = "Repository {repo}:"
     review_plan_no_repos: str = "service.repos has no repository."
     review_plan_no_condition: str = "no condition"
@@ -5987,9 +6001,10 @@ class RoadmapMessages:
     )
     review_catalog_unscoped_workload: str = (
         "{subject}: `query` groups or joins by the label `{label}`, and `{field}` has no matcher "
-        'namespace="..." or namespace=~"...", so the fact can read the workloads of other '
-        'projects. Add namespace=~"{{namespaces}}" to each selector with a namespace label in '
-        "`query` and `base`."
+        'namespace=~"{{namespaces}}", so the fact can read the workloads of other projects. A '
+        "fixed namespace alone is not the namespaces of the review. Add "
+        'namespace=~"{{namespaces}}" to each selector with a namespace label in `query` and '
+        "`base`, also next to a fixed namespace."
     )
     review_catalog_base_not_queried: str = (
         "{subject}: `query` does not read the `base` metric {metric}, so a series of {metric} "

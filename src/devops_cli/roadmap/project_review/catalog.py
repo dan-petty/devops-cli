@@ -18,14 +18,17 @@ loader also refuses each selector of a Service metric, in `query` or `base`, who
 no matcher `repo="{repo}"`: a ratio whose numerator has no such matcher adds the repositories
 together.
 
-A review gives no name of a workload outside the project namespaces (#6615). The loader refuses a
-`rows` fact whose query names `namespace` or `pod` in a `by (...)` or `on (...)` clause and holds
-no positive namespace matcher, `namespace="..."` or `namespace=~"..."`, such as
-`namespace=~"{namespaces}"`, in the query and in its `base`: the probe of the base tells whether an
-empty answer is "none", so a base of all namespaces makes an empty answer of the project `ok`. A
-negative matcher still reads every other namespace, so it does not scope the fact. A `scalar` fact
-is one number with no label, so the rule does not apply to it. The rule reads only the clauses;
-the dispatcher also checks the labels of each row that a `rows` fact gives.
+A review gives no name of a workload outside the namespaces of the review (#6615). The loader
+refuses a `rows` fact whose query names `namespace` or `pod` in a `by (...)` or `on (...)` clause
+and holds no matcher `namespace=~"{namespaces}"` in the query and in its `base`: the probe of the
+base tells whether an empty answer is "none", so a base of all namespaces makes an empty answer of
+the project `ok`. A fixed namespace alone, such as `namespace="devops"`, is not the namespaces of
+the review, and the row check of the dispatcher then gives `error` in each review of another
+repository (#10853). A fixed namespace next to `{namespaces}` reads that namespace only in the
+review that owns it. A negative matcher still reads every other namespace, so it does not scope
+the fact. A `scalar` fact is one number with no label, so the rule does not apply to it. The rule
+reads only the clauses; the dispatcher also checks the labels of each row that a `rows` fact
+gives.
 
 The base metric of a fact, the leading metric name of its `base` selector, is a metric of its
 query (#6612): the loader refuses a fact whose query does not name the base metric as a whole
@@ -41,10 +44,11 @@ name that a rename brought. A fact with no `base` can give `no_series_reason`, t
 The dispatcher replaces only the eight placeholders, with a regular expression: PromQL and LogQL
 hold braces, so `str.format` cannot fill them. `{name_slug}` is the slug of the repository name
 in the Job names of the Service (`RepoRef.name_slug`), because kube-state-metrics exports no Job
-label. `{namespaces}` is the project namespaces joined with `|`, the value of a matcher
+label. `{namespaces}` is the namespaces of the review joined with `|`, the value of a matcher
 `namespace=~"{namespaces}"` (#6615). They are the setting `roadmap.project_review.namespaces`
 when it holds names, else the namespaces that carry the labels `roadmap.devops-cli/owner` and
-`roadmap.devops-cli/repo` of the repository (ADR 0022, #10659).
+`roadmap.devops-cli/repo` of the repository (ADR 0022, #10659), read once for each review
+(#10853).
 """
 
 from __future__ import annotations
@@ -77,11 +81,12 @@ _FACTS: Final = "facts"
 # A metric of the Service: its value is the value of one repository only with `repo="{repo}"`.
 _SERVICE_METRIC: Final = re.compile(r"\bdevops_cli_service_[a-z_]+")
 _REPO_MATCHER: Final = re.compile(r'(?:^|,)\s*repo\s*=\s*"\{repo\}"\s*(?:,|$)')
-# The labels that name a workload, the label list of a `by (...)` or `on (...)` clause, and a
-# positive matcher of the label namespace: `namespace!="..."` does not match.
+# The labels that name a workload, the label list of a `by (...)` or `on (...)` clause, and the
+# matcher of the namespaces of the review: a fixed `namespace="..."` or `namespace!="..."` does not
+# match (#10853).
 _WORKLOAD_LABELS: Final = frozenset({"namespace", "pod"})
 _GROUPING: Final = re.compile(r"\b(?:by|on)\s*\(([^)]*)\)")
-_NAMESPACE_MATCHER: Final = re.compile(r'\bnamespace\s*=~?\s*"')
+_NAMESPACE_MATCHER: Final = re.compile(r'\bnamespace\s*=~\s*"\{namespaces\}"')
 # The leading metric name of a selector, and the characters of a metric name.
 _METRIC_NAME: Final = re.compile(r"[a-zA-Z_:][a-zA-Z0-9_:]*")
 _NAME_CHAR: Final = "[a-zA-Z0-9_:]"
@@ -298,10 +303,10 @@ def unscoped_service_metric(query: str) -> str | None:
 
 
 def unscoped_workload_metric(query: str, base: str | None = None) -> tuple[str, str] | None:
-    """The field, `query` or `base`, that holds no positive namespace matcher, and the first label
-    `namespace` or `pod` that a `by (...)` or `on (...)` clause of `query` names; or None. The
-    probe of `base` tells whether an empty answer of `query` is "none", so it reads the same
-    namespaces."""
+    """The field, `query` or `base`, that holds no matcher `namespace=~"{namespaces}"`, and the
+    first label `namespace` or `pod` that a `by (...)` or `on (...)` clause of `query` names; or
+    None. The probe of `base` tells whether an empty answer of `query` is "none", so it reads the
+    same namespaces. A fixed namespace alone does not scope the fact (#10853)."""
     labels = (
         label.strip()
         for clause in _GROUPING.finditer(query)
@@ -446,10 +451,30 @@ def utc_text(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime(_TIME)
 
 
+def namespace_labels_query(repo: str | None) -> str:
+    """The read of the namespaces that carry the labels `roadmap.devops-cli/owner` and
+    `roadmap.devops-cli/repo` of `repo` (ADR 0022, #10659). With no `repo`, as in a dry run with
+    no repository, each label value is a named placeholder."""
+    from devops_cli.github.repo_ref import RepoRef
+
+    if repo is None:
+        texts = MESSAGES.roadmap.review_placeholders
+        owner, name = texts["owner_label"], texts["repo_label"]
+    else:
+        ref = RepoRef(repo)
+        owner, name = ref.owner_label, ref.repo_label
+    return (
+        f'kube_namespace_labels{{label_roadmap_devops_cli_owner="{owner}",'
+        f'label_roadmap_devops_cli_repo="{name}"}}'
+    )
+
+
 def namespaces_value(namespaces: Iterable[str]) -> str:
-    """The value of `{namespaces}`: the project namespaces joined with `|`, the alternation of a
-    matcher `namespace=~"{namespaces}"`."""
-    return "|".join(namespaces)
+    """The value of `{namespaces}`: the namespaces of the review joined with `|`, the alternation
+    of a matcher `namespace=~"{namespaces}"`. With no namespace, the value is the named
+    placeholder of a dry run. The review sends no query with no namespace, and the matcher
+    `namespace=~""` also matches a series with no namespace label (#10853)."""
+    return "|".join(namespaces) or MESSAGES.roadmap.review_placeholders["namespaces"]
 
 
 def window_placeholders(

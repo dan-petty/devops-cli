@@ -32,6 +32,7 @@ from devops_cli.roadmap.project_review.data import (
     IncidentImpact,
     IncidentSection,
     IncidentTimelineEntry,
+    ProjectNamespaces,
     QueriedNumber,
     ReviewWindow,
     SilenceReadFact,
@@ -54,6 +55,8 @@ _STAGE_GOOD_TEMPLATE: Final = 'sum(increase(devops_cli_roadmap_stage_total{{repo
 _STAGE_TOTAL_TEMPLATE: Final = (
     'sum(increase(devops_cli_roadmap_stage_total{{repo="{repo}", result!="skipped"}}[{window}]))'
 )
+# The namespaces of a caller that gives none, such as the error budget job: no namespace is read.
+_NO_NAMESPACE: Final = ProjectNamespaces()
 _ALERTS_QUERY: Final = 'ALERTS{alertstate="firing"}'
 # Prometheus and kube-prometheus-stack fire `Watchdog` on purpose as a dead man's switch, so the
 # review leaves it out of the incident timeline, the incident triggers and the firing series-hours.
@@ -447,11 +450,12 @@ def _issue_link_or_candidate(commits: Sequence[Commit], default_slug: str) -> st
 
 
 def _read_loki_errors(
-    loki_url: str, window: ReviewWindow, namespaces: Sequence[str]
+    loki_url: str, window: ReviewWindow, names: Sequence[str]
 ) -> list[IncidentTimelineEntry]:
-    """Read `ERROR` log lines from Loki inside `[window.start, window.end]` in UTC."""
-    ns_pattern = namespaces_value(namespaces) if namespaces else ".+"
-    query = parse_logql_query(f'{{namespace=~"{ns_pattern}"}} |~ "(?i)error"')
+    """Read `ERROR` log lines from Loki inside `[window.start, window.end]` in UTC, in the
+    namespaces `names` of the review only (#10852). `names` is not empty: the caller sends no
+    read when the review has no namespace, and no read takes all namespaces."""
+    query = parse_logql_query(f'{{namespace=~"{namespaces_value(names)}"}} |~ "(?i)error"')
     result = execute_loki_query(
         query,
         loki_url=loki_url,
@@ -603,6 +607,7 @@ def _collect_prometheus_sre(
     window: ReviewWindow,
     triggers: RoadmapIncidentTriggersConfig,
     silences: Sequence[Mapping[str, Any]] = (),
+    namespaces: ProjectNamespaces,
 ) -> tuple[
     list[SloRow],
     QueriedNumber | None,
@@ -645,8 +650,10 @@ def _collect_prometheus_sre(
                     f"{stage_row.slo} used {stage_row.budget_used.value * 100.0:.1f}% of error budget"
                 )
 
-        golden_signals = collect_golden_signals(client, repo=repo, span=span, window=window)
-        capacity = collect_capacity_facts(client, span=span, window=window)
+        golden_signals = collect_golden_signals(
+            client, repo=repo, span=span, window=window, namespaces=namespaces
+        )
+        capacity = collect_capacity_facts(client, span=span, window=window, namespaces=namespaces)
 
         alerts_res = PrometheusQueryResult.from_range_response(
             client.query_range(_ALERTS_QUERY, start=start_utc, end=end_utc, step=_FIVE_MINUTES)
@@ -670,9 +677,12 @@ def _build_incident_section(
     revert_commits: Sequence[Commit],
     tags: Sequence[Tag],
     loki_url: str | None,
-    namespaces: Sequence[str],
+    repo: str,
+    namespaces: ProjectNamespaces,
 ) -> IncidentSection:
-    """Assemble T10 postmortem summary, impact, chronological UTC timeline, and action items."""
+    """Assemble T10 postmortem summary, impact, chronological UTC timeline, and action items.
+    The error lines come from the namespaces of the review; with no namespace there is no read,
+    and `error_log_reason` tells why (#10852)."""
     for tag in tags_in(tags, window.start, window.end):
         timeline.append(
             IncidentTimelineEntry(
@@ -698,8 +708,11 @@ def _build_incident_section(
                     source="k8s_commit",
                 )
             )
-    if loki_url:
-        timeline.extend(_read_loki_errors(loki_url, window, namespaces))
+    error_log_reason: str | None = None
+    if loki_url and namespaces.names:
+        timeline.extend(_read_loki_errors(loki_url, window, namespaces.names))
+    elif loki_url:
+        error_log_reason = namespaces.missing(repo)
 
     timeline.sort(key=lambda item: item.time_utc)
 
@@ -744,6 +757,7 @@ def _build_incident_section(
         timeline=timeline,
         root_cause=fired_reasons[0],
         action_items=action_items,
+        error_log_reason=error_log_reason,
     )
 
 
@@ -755,7 +769,7 @@ def evaluate_sre(
     prometheus_url: str | None = None,
     loki_url: str | None = None,
     alertmanager_url: str | None = None,
-    namespaces: Sequence[str] = (),
+    namespaces: ProjectNamespaces = _NO_NAMESPACE,
     slo_dir: Path | None = None,
     triggers: RoadmapIncidentTriggersConfig | None = None,
     commits: Sequence[Commit] = (),
@@ -802,6 +816,7 @@ def evaluate_sre(
             window=window,
             triggers=active_triggers,
             silences=raw_silences,
+            namespaces=namespaces,
         )
 
     toil = evaluate_toil(
@@ -831,6 +846,7 @@ def evaluate_sre(
             revert_commits=revert_commits,
             tags=tags,
             loki_url=loki_url,
+            repo=repo,
             namespaces=namespaces,
         )
         if fired_reasons

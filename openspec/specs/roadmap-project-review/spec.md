@@ -116,7 +116,7 @@ The catalog schema SHALL refuse a `prometheus` or `loki` fact whose query groups
 - **THEN** the loader raises `RoadmapReviewError`, and the message names `prometheus.memory_requests`
 
 ### Requirement: The dispatcher fills the placeholders of the window
-Before it sends a query, the dispatcher SHALL replace each placeholder: `{start}` and `{end}` with the UTC times of the window (`YYYY-MM-DDTHH:MM:SSZ`), `{range}` with the window length in whole seconds and the unit `s`, `{base}` and `{head}` with the two commits, `{repo}` with `owner/name`, `{name_slug}` with `RepoRef.name_slug` of the repository, and `{namespaces}` with the names of `roadmap.project_review.namespaces` joined with `|`. It SHALL keep every other brace.
+Before it sends a query, the dispatcher SHALL replace each placeholder: `{start}` and `{end}` with the UTC times of the window (`YYYY-MM-DDTHH:MM:SSZ`), `{range}` with the window length in whole seconds and the unit `s`, `{base}` and `{head}` with the two commits, `{repo}` with `owner/name`, `{name_slug}` with `RepoRef.name_slug` of the repository, and `{namespaces}` with the namespaces of the review joined with `|`. It SHALL keep every other brace.
 
 #### Scenario: The placeholders of a PromQL query
 - **WHEN** the window is the 7 days to `2026-11-11T14:51:23Z` of `example/project`, and a fact query is `sum(increase(devops_cli_service_jobs_total{repo="{repo}"}[{range}]))`
@@ -314,7 +314,7 @@ The shipped `catalog.yaml` SHALL hold no fact on `devops_cli_usage_error_total`,
 - **THEN** the output holds no `devops_cli_usage_error_total` and no `cli_usage_error`
 
 ### Requirement: A rows fact names only the workloads of the project namespaces
-The loader SHALL refuse a `rows` fact whose query names `namespace` or `pod` in a `by` or `on` clause when the query, or its `base`, holds no positive namespace matcher, `namespace="…"` or `namespace=~"…"`. A refusal SHALL raise `RoadmapReviewError` with a message that names the fact, the field (`query` or `base`) and the label. A `scalar` fact SHALL NOT be refused for its grouping, because its answer has no label.
+The loader SHALL refuse a `rows` fact that names `namespace` or `pod` in a `by` or `on` clause when its query, or its `base`, holds no matcher `namespace=~"{namespaces}"`. A fixed namespace alone SHALL NOT scope the fact. The refusal SHALL raise `RoadmapReviewError` that names the fact, the field (`query` or `base`) and the label. A `scalar` fact SHALL NOT be refused for its grouping, because its answer has no label.
 
 #### Scenario: A grouping by namespace with no matcher is refused
 - **WHEN** a fixture catalog holds the `rows` fact `prometheus.valkey_pods` with the query `max by (namespace, pod) (redis_memory_max_bytes == 0)`
@@ -327,6 +327,14 @@ The loader SHALL refuse a `rows` fact whose query names `namespace` or `pod` in 
 #### Scenario: A negative namespace matcher does not scope a fact
 - **WHEN** a fixture catalog holds the `rows` fact `prometheus.valkey_pods` with the query `max by (namespace, pod) (redis_memory_max_bytes{namespace!="kube-system"} == 0)`
 - **THEN** the loader raises `RoadmapReviewError`, and the message names `prometheus.valkey_pods`
+
+#### Scenario: A fixed namespace alone is refused
+- **WHEN** a fixture catalog holds the old form of `prometheus.restarts`, with `namespace="devops"` in the query and in the base
+- **THEN** the loader raises `RoadmapReviewError`, and the message names `prometheus.restarts`, the field `query` and the label `namespace`
+
+#### Scenario: A fixed namespace next to the namespaces of the review loads
+- **WHEN** a fixture catalog holds a `rows` fact by `namespace` whose query and base hold `{namespace=~"{namespaces}", namespace="argo-workflows"}`
+- **THEN** the loader gives the catalog with that fact
 
 #### Scenario: A base of all namespaces is refused
 - **WHEN** a fixture catalog holds the `rows` fact `prometheus.valkey_pods` with the query `max by (namespace, pod) (redis_memory_max_bytes{namespace=~"{namespaces}"} == 0)` and the base `redis_memory_max_bytes`
@@ -346,10 +354,10 @@ The loader SHALL refuse a `rows` fact whose query names `namespace` or `pod` in 
 
 #### Scenario: The shipped catalog scopes its workload rows
 - **WHEN** the loader reads the shipped `catalog.yaml`, and each query is filled with the window placeholders and the namespace `devops`
-- **THEN** the loader raises no error, each `rows` fact whose query names `namespace` or `pod` in a `by` or `on` clause holds a positive namespace matcher in its query and in its `base` after the fill, and no filled query holds `{namespaces}`
+- **THEN** the loader raises no error, the query and the `base` of each `rows` fact whose query names `namespace` or `pod` in a `by` or `on` clause hold `namespace=~"{namespaces}"` before the fill, and no filled query holds `{namespaces}`
 
 ### Requirement: The dispatcher keeps no row of a workload outside the project namespaces
-When a Prometheus or Loki `rows` series holds a namespace label outside `roadmap.project_review.namespaces`, or holds no namespace label and any non-`__name__` label outside `_SAFE_ROW_LABELS`, the fact SHALL have status `error` and null value. The reason SHALL name the fact and the first sorted offending label with no label value. Each shipped `rows` fact in `catalog.yaml` SHALL pass, and `dispatch.py`, `catalog.yaml`, and `docs/ROADMAP_WORKFLOW.md` SHALL state this default refusal.
+When a Prometheus or Loki `rows` series holds a namespace label outside the namespaces of the review, or holds no namespace label and any non-`__name__` label outside `_SAFE_ROW_LABELS`, the fact SHALL have status `error` and null value. The reason SHALL name the fact and the first sorted offending label with no label value. Each shipped `rows` fact in `catalog.yaml` SHALL pass, and `dispatch.py`, `catalog.yaml`, and `docs/ROADMAP_WORKFLOW.md` SHALL state this default refusal.
 
 #### Scenario: A row of another namespace
 - **WHEN** `roadmap.project_review.namespaces` is `devops`, the query of the `rows` fact `prometheus.valkey_rows` is `sort_desc(sum without (instance) (redis_memory_used_bytes))`, and the fixture Prometheus answers a series with `namespace` `devops` and `pod` `valkey-0` and a series with `namespace` `other-project` and `pod` `database-0`
@@ -382,21 +390,6 @@ When a Prometheus or Loki `rows` series holds a namespace label outside `roadmap
 #### Scenario: Shipped catalog rows pass the guard
 - **WHEN** a test loads `catalog.yaml` and runs the guard on synthetic rows holding the kept labels of each `shape: rows` fact
 - **THEN** every shipped `rows` fact passes the guard
-
-### Requirement: The project namespaces are a setting
-The setting `roadmap.project_review.namespaces` SHALL list the project namespaces whose workloads the review can name. The settings load SHALL refuse an empty list, and each name that is not an RFC 1123 label. The review and its dry run SHALL fill `{namespaces}` from this setting.
-
-#### Scenario: An empty list is refused
-- **WHEN** the settings of the project review are loaded with `namespaces` set to an empty list
-- **THEN** the load raises a validation error at `namespaces`
-
-#### Scenario: A name that is not an RFC 1123 label is refused
-- **WHEN** the settings of the project review are loaded with `namespaces` set to `["devops|.*"]`, `["Devops"]` or `["-devops"]`
-- **THEN** the load raises a validation error at `namespaces`
-
-#### Scenario: A dry run prints the project namespaces and sends no request
-- **WHEN** a person runs `devops roadmap review run --last 7d --repo example/project --dry-run` with `roadmap.project_review.namespaces` set to `devops` and `agents`, with fakes that record each request and each process
-- **THEN** the output holds `namespace=~"devops|agents"`, the output holds no `{namespaces}`, and each fake records 0 calls
 
 ### Requirement: The base metric of a fact is a metric of its query
 The loader SHALL refuse a fact whose `base` metric name does not occur as a whole metric name in its query, unless the fact gives `base_reason`, a text that says why its base is another metric. The refusal SHALL raise `RoadmapReviewError` with a message that names the fact, the base metric and `base_reason`. The schema SHALL refuse `base_reason` in a fact with no `base`.
@@ -827,8 +820,16 @@ The self-improvement section SHALL read the listing snapshot from the roadmap st
 - **THEN** `read_loki()` sends 4 contiguous `43200s` sub-queries without outer `topk`, sums values per `(namespace, container)` across all 4 slices, returns only the top 2 combined series sorted descending, and records 4 Loki reads.
 
 ### Requirement: The review reads the namespaces of its repository
-A review SHALL read workloads only from the namespaces whose labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` name its repository, unless the setting `roadmap.project_review.namespaces` lists namespaces. With no namespace, each workload fact SHALL be skipped with a reason.
+A review SHALL resolve its namespaces once, before its first fact and before the SRE section. They SHALL be the setting `roadmap.project_review.namespaces` when it lists names, else the namespaces that carry the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` of its repository. Each fact, the row check of each `rows` fact and the SRE section SHALL use that one result. When no namespace carries the labels, each fact that holds `{namespaces}` SHALL be skipped with a reason.
 
 #### Scenario: The review reads the namespaces of its repository
-- **WHEN** No namespace carries the labels
-- **THEN** a review runs for a repository with no labeled namespace
+- **WHEN** a review runs for a repository with no labeled namespace
+- **THEN** each fact that holds `{namespaces}` is `skipped`, its reason says that no namespace carries the labels, and its query holds `<namespaces of the repository labels>` and no `namespace=~""`
+
+#### Scenario: A rows fact before the first namespaces fact reads the labeled namespaces
+- **WHEN** a review with an empty setting reads a `rows` fact before the first fact that holds `{namespaces}`
+- **THEN** the dispatcher sends the read of the labels once, before the first fact query, and the rows fact is checked against the labeled namespaces
+
+#### Scenario: The run gives one result to the SRE section
+- **WHEN** a review runs with an empty setting
+- **THEN** the review sends the read of the labels once, and the SRE section gets the namespaces of that read

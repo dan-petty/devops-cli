@@ -267,6 +267,9 @@
           </div>
         </details>
         {% endif %}
+        {% if sre.incident.error_log_reason %}
+        <p><strong>Error log:</strong> {{ sre.incident.error_log_reason }}</p>
+        {% endif %}
         {% if sre.incident.action_items %}
         <p class="table-caption" id="table-sre-actions">Table 1-2. Postmortem action items.</p>
         <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-sre-actions">

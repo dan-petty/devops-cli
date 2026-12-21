@@ -236,7 +236,10 @@ def test_the_facts_of_a_catalog_follow_the_git_facts_with_their_section(
 ) -> None:
     """data.json holds the git facts in the section `changes`, then each fact of the catalog in
     its section, and the reads of each reader kind (#4692)."""
-    config(prometheus={"url": "http://prometheus.example.com:9090"})
+    config(
+        prometheus={"url": "http://prometheus.example.com:9090"},
+        roadmap={"project_review": {"namespaces": ["devops"]}},
+    )
     web.serve(
         lambda request: httpx2.Response(
             200,
@@ -286,6 +289,82 @@ def test_the_facts_of_a_catalog_follow_the_git_facts_with_their_section(
     ]
     assert {fact.section for fact in data.facts[:-2]} == {"changes"}
     assert data.collection.reads == {"prometheus": 2}
+
+
+def test_the_sre_section_gets_the_namespaces_of_the_one_label_read(
+    checkout: Path,
+    tmp_path: Path,
+    web: WebFake,
+    config: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The facts and the SRE section of a review read the namespaces of one label read
+    (#10852)."""
+    from devops_cli.roadmap.project_review import review
+    from devops_cli.roadmap.project_review.data import ProjectNamespaces, SreReview
+
+    config(
+        prometheus={"url": "http://prometheus.example.com:9090"},
+        roadmap={"project_review": {"namespaces": []}},
+    )
+    labeled = (
+        'kube_namespace_labels{label_roadmap_devops_cli_owner="example",'
+        'label_roadmap_devops_cli_repo="project"}'
+    )
+    web.serve(
+        lambda request: httpx2.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {
+                    "resultType": "vector",
+                    "result": [{"metric": {"namespace": "devops"}, "value": [1, "1"]}],
+                },
+            },
+        )
+    )
+    captured: dict[str, object] = {}
+
+    def fake_sre(**kwargs: object) -> SreReview:
+        captured.update(kwargs)
+        return SreReview()
+
+    monkeypatch.setattr(review, "evaluate_sre", fake_sre)
+    path = tmp_path / "catalog.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "version": 1,
+                "sections": [{"id": "service", "title": "Service"}],
+                "readers": {"prometheus": {"requires": ["setting:prometheus.url"]}},
+                "facts": [
+                    {
+                        "id": "prometheus.one",
+                        "reader": "prometheus",
+                        "section": "service",
+                        "query": 'count(up{namespace=~"{namespaces}"})',
+                        "shape": "scalar",
+                        "unit": "count",
+                        "definition": "A value.",
+                    }
+                ],
+                "disagreements": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    run_review(
+        checkout,
+        "example/project",
+        parse_window(version="v1.0.0..v1.1.1", now=NOW),
+        catalog=load_catalog(path),
+        now=NOW,
+    )
+
+    sent = [request.url.params.get("query") for request in web.sent]
+    assert captured["namespaces"] == ProjectNamespaces(names=("devops",))
+    assert sent.count(labeled) == 1
 
 
 def test_the_summary_shows_each_fact_that_is_not_ok_and_each_disagreement(tmp_path: Path) -> None:
