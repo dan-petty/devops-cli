@@ -7,6 +7,7 @@ import json
 import logging
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -210,6 +211,35 @@ def _answer_render(monkeypatch: pytest.MonkeyPatch, output: str, *, returncode: 
         "run_subprocess",
         lambda *args, **kwargs: subprocess.CompletedProcess([], returncode, "", output),
     )
+
+
+def test_renders_of_one_process_do_not_run_at_the_same_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Copier refreshes one shared mirror with no lock, so two renders at once lose a ref (#10890)."""
+    running: list[int] = []
+    most: list[int] = []
+
+    def fake(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        running.append(1)
+        most.append(len(running))
+        threading.Event().wait(0.05)
+        running.pop()
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(baseline, "run_subprocess", fake)
+    renders = [
+        threading.Thread(
+            target=baseline._render, args=("copier", TEMPLATE, "v0.7.0", {}, tmp_path / name)
+        )
+        for name in ("one", "two")
+    ]
+    for render in renders:
+        render.start()
+    for render in renders:
+        render.join()
+
+    assert most == [1, 1]
 
 
 def test_render_reports_the_error_line_and_the_failed_command(
