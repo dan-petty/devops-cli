@@ -1,15 +1,15 @@
 # The webhook route of the roadmap Service on the public Gateway of agentgateway (ADR 0078,
-# #10850). It carries the limits of the Traefik route in ingress.yaml and middleware.yaml, which
-# stay until the tunnel sends the traffic to the Gateway.
+# #10850). The Cloudflare tunnel sends the webhook traffic here, and no Traefik object of the
+# route stays (#10862).
 # The Gateway public takes a route of a namespace with the label public-ingress-routes, and an
 # admission policy of dan-petty/infra refuses a route with no explicit host. The Cloudflare edge
 # sets the header Cf-Connecting-Ip to the address of the client and overwrites a value that the
 # client sends (#5035), so the limit keys on it. Only the tunnel reaches the Gateway from outside
 # the cluster.
 # agentgateway v1.8.1 has no limit of in-flight requests for each client (agentgateway#3350, v1.9).
-# The Traefik route allowed 20. This route limits the time of a request in place of it: GitHub
-# waits 10 seconds for an answer, so a slot is free after that. The Gateway limits the concurrent
-# requests of the whole proxy. The owner accepted this change on 2026-12-20.
+# The Traefik route that this route replaced allowed 20. This route limits the time of a request
+# in place of it: GitHub waits 10 seconds for an answer, so a slot is free after that. The Gateway
+# limits the concurrent requests of the whole proxy. The owner accepted this change on 2026-12-20.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:

@@ -397,7 +397,7 @@ serverFiles:
               summary: 'The roadmap Service rejected {{ printf "%.0f" $value }} webhook deliveries in the last 15 minutes'
               description: "The webhook route of the roadmap Service rejected more than 20 deliveries in 15 minutes: an App webhook secret mismatch, or forged deliveries. Check Advanced > Recent Deliveries in the GitHub App settings (docs/CLUSTER.md, Roadmap service)."
           # GitHub's record of the App webhook deliveries (#5017, #4417, #7038). A refusal at the Cloudflare
-          # edge answers before Traefik and the route, so the counter above cannot see it. The
+          # edge answers before the Gateway and the route, so the counter above cannot see it. The
           # metrics row of the Service sets the gauge, by repo and code, to the unresolved deliveries (no 2xx
           # answer of the delivery or of a later attempt of its guid) since its last read, and at least in the last 15 minutes, each time it runs
           # (#6012), and keeps the value of its last read between reads.
