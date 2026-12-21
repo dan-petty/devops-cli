@@ -216,7 +216,7 @@ The result line of a skipped item gives in `searches` the searches that a provid
 
 The job writes the check of an item before it checks the next item. A kill of the worker loses at most the check in progress. A rate limit on a write ends the round, and the checks that are written stay.
 
-The command exits 1 only when it tried items and checked none.
+The command exits 1 only when it tried items, wrote no check, and recorded a failure that is an infrastructure cut (`infra=true`) or that is not a refused result (`result=failed`). When each failure of the round is a refused result with no infrastructure cut, the command exits 0, and the job record of the item keeps the failure (#10714).
 
 ## Modes
 

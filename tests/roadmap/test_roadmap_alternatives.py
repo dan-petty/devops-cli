@@ -3467,9 +3467,10 @@ def test_the_command_previews_a_check_and_writes_it_with_confirm(
     ) == (0, True, [], 0, 1)
 
 
-def test_total_failure_the_command_exits_1_when_its_only_item_fails(
+def test_total_failure_the_command_exits_0_when_its_only_item_is_refused(
     roadmap_store: InMemoryRoadmapStore, web_key: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A refused reply with no infrastructure cut keeps its failure record and exits 0 (#10714)."""
     number = _item(roadmap_store)
     script = Script(_SEARCH, _READ_THE_TOOL, _covers(sources=["https://example.com/invented"]))
     monkeypatch.setattr(
@@ -3483,7 +3484,7 @@ def test_total_failure_the_command_exits_1_when_its_only_item_fails(
         f"#{number}" in result.output,
         _failure_record(roadmap_store, number),
     ) == (
-        1,
+        0,
         True,
         (_recorded(roadmap_store, number, AlternativesRecordKey.FAILED_AT), "RefusedReply"),
     )

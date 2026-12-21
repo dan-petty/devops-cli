@@ -89,8 +89,9 @@ spec:
           roadmap.devops-cli/item: "{{workflow.parameters.item}}"
         annotations:
           roadmap.devops-cli/repository: "{{workflow.parameters.repository}}"
-      # Exit 75 means "try again later" in this project, so only that code retries. A defect or
-      # refusal fails at once (JB4 of docs/SERVICE_PATTERNS.md).
+      # Exit 75 means "try again later" in this project, so only that code retries. A defect fails
+      # at once (JB4 of docs/SERVICE_PATTERNS.md). A refused result with no infrastructure cut
+      # exits 0, so the pod ends Succeeded (#10714).
       retryStrategy:
         limit: "3"
         # Argo records no exit code for the init container `prepare`: its node message reads

@@ -241,11 +241,13 @@ class RoadmapRefineError(DevOpsCLIError):
 
 
 class RoadmapAlternativesError(DevOpsCLIError):
-    """Raised after an alternatives run that tried items and checked none of them.
+    """Raised after an alternatives run that tried items, wrote no check, and recorded a failure
+    that is an infrastructure cut or that is not a refused result.
 
     The job recorded each failure in the job record of its item first (#2949). A run that checks
-    at least one item does not raise. The message names each skipped item with its reason, never
-    the model's text.
+    at least one item does not raise. A run whose failures are all refused results with no
+    infrastructure cut does not raise (#10714). The message names each skipped item with its
+    reason, never the model's text.
     """
 
     error_code = "ROADMAP_ALTERNATIVES_FAILED"
