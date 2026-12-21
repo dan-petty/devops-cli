@@ -3,8 +3,9 @@ with no id or section, an unknown section, placeholder or fact, two facts with o
 metric query with no `{repo}`, a query by node, a rows fact by namespace or pod outside the
 project namespaces (#6615), a base metric that the query does not read, a `not_before` that is not
 UTC and a `no_series_reason` with a base (#6612); fills the placeholders of a window; gives the
-stage SLI by the outcomes of the stage items; and counts the runner Jobs that start in the window
-(#6612), and leaves the always-firing `Watchdog` alert out of the firing series-hours (#8174)."""
+stage SLI by the outcomes of the stage items; and counts the implement Workflows that start in the
+window (#6612, #10906), and leaves the always-firing `Watchdog` alert out of the firing
+series-hours (#8174)."""
 
 from __future__ import annotations
 
@@ -553,14 +554,16 @@ HOUR = ReviewWindow(
 )
 
 
-def _labels(metric: str, workload: str, repo: str) -> dict[str, str]:
+def _labels(metric: str, workload: str, repo: str, workflow: str | None = None) -> dict[str, str]:
     """The labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` of the Job or pod
-    `workload` of `repo`, as kube-state-metrics exports them in each minute of the test."""
+    `workload` of `repo`, as kube-state-metrics exports them in each minute of the test. A pod of
+    the Argo Workflow `workflow` also holds the Workflow pod label."""
     owner, _, name = repo.partition("/")
     key = "job_name" if metric == "kube_job_labels" else "pod"
+    workflow_label = f', label_workflows_argoproj_io_workflow="{workflow}"' if workflow else ""
     labels = (
         f'namespace="devops", {key}="{workload}", label_roadmap_devops_cli_owner="{owner}", '
-        f'label_roadmap_devops_cli_repo="{name}"'
+        f'label_roadmap_devops_cli_repo="{name}"{workflow_label}'
     )
     return {"series": f"{metric}{{{labels}}}", "values": "1x120"}
 
@@ -597,30 +600,54 @@ def _job_start(name: str, started: int, first_minute: int) -> dict[str, str]:
     }
 
 
+def _pod_start(pod: str, started: int) -> dict[str, str]:
+    """The start time gauge of the pod `pod` that started at `started` (Unix seconds), as
+    kube-state-metrics gives it in each minute of the test."""
+    return {
+        "series": f'kube_pod_start_time{{namespace="devops", pod="{pod}"}}',
+        "values": f"{started}x121",
+    }
+
+
+# The three ordered step pods of each implement Workflow
+# (k8s/devops/workflowtemplate-roadmap-implement.yaml).
+WORKFLOW_STEPS = ("prepare", "agent", "publish")
+
+
+def _workflow_pods(workflow: str, repo: str, started: int) -> list[dict[str, str]]:
+    """The start time gauge and the labels of the three step pods of the implement Workflow
+    `workflow` of `repo`, which started at `started` (Unix seconds)."""
+    return [
+        series
+        for step in WORKFLOW_STEPS
+        for series in (
+            _pod_start(f"{workflow}-{step}", started),
+            _labels("kube_pod_labels", f"{workflow}-{step}", repo, workflow),
+        )
+    ]
+
+
 @pytest.mark.live("promtool")
-def test_the_runner_jobs_started_are_the_implement_jobs_of_the_repository_that_start_in_the_window(
+def test_the_runner_jobs_started_are_the_implement_workflows_of_the_repository_in_the_window(
     tmp_path: Path,
 ) -> None:
-    """`prometheus.runner_jobs_started` counts the implement Jobs of the repository that start in
-    the window, by the Job labels (#10855). A Job that started before the window still has a
-    series in it for the `ttlSecondsAfterFinished` of the Job (24 h), so a count of the series in
-    the window would count it too (#6612). A Job of another owner with the same repository name
-    does not count."""
+    """`prometheus.runner_jobs_started` counts the implement Workflows of the repository that
+    start in the window, by the Workflow pod label and the pod labels (#10906). Each Workflow has
+    three step pods, which count once. A Workflow that started before the window still has its
+    step pod series in it, so a count of the step pods would count it too. A Workflow of another
+    repository and a stage Workflow do not count."""
     before = "devops-cli-implement-project-11-aaaaaa"
     inside = "devops-cli-implement-project-12-bbbbbb"
-    other_owner = "devops-cli-implement-project-13-cccccc"
-    before_series = [
-        _job_start(before, 1800, 0),
-        _labels("kube_job_labels", before, "example/project"),
-    ]
+    other = "devops-cli-implement-project-13-cccccc"
+    stage = "devops-cli-stage-project-14-dddddd"
+    before_series = _workflow_pods(before, "example/project", 1800)
     groups: list[tuple[list[dict[str, str]], list[Any]]] = [
         (
             [
                 *before_series,
-                _job_start(inside, 5400, 90),
-                _labels("kube_job_labels", inside, "example/project"),
-                _job_start(other_owner, 5400, 90),
-                _labels("kube_job_labels", other_owner, "other/project"),
+                *_workflow_pods(inside, "example/project", 5400),
+                *_workflow_pods(other, "other/project", 5400),
+                *_workflow_pods(stage, "example/project", 5400),
             ],
             [{"labels": "{}", "value": 1}],
         ),
@@ -628,6 +655,37 @@ def test_the_runner_jobs_started_are_the_implement_jobs_of_the_repository_that_s
     ]
 
     assert _promtool_cases(tmp_path, "prometheus.runner_jobs_started", groups) == ""
+
+
+def _service_report(repo: str) -> dict[str, str]:
+    """The counter of the implement Jobs that the Service reported for `repo`: 0 at the window
+    start and 1 at the window end, so `increase` gives 1 for the hour."""
+    return {
+        "series": f'devops_cli_service_implement_jobs_total{{repo="{repo}"}}',
+        "values": "0x61 1x60",
+    }
+
+
+@pytest.mark.live("promtool")
+def test_the_runner_jobs_disagreement_compares_two_counts_of_implement_runs(
+    tmp_path: Path,
+) -> None:
+    """The `runner_jobs` disagreement pairs the Service implement counter with the Workflow count
+    of the repository, and each counts an implement run once (#10906)."""
+    [pair] = [pair for pair in load_catalog().disagreements if pair.id == "runner_jobs"]
+
+    assert (pair.left, pair.right, pair.tolerance) == (
+        "prometheus.implement_runner_jobs",
+        "prometheus.runner_jobs_started",
+        0.1,
+    )
+    series = [
+        _service_report("example/project"),
+        *_workflow_pods("devops-cli-implement-project-12-bbbbbb", "example/project", 5400),
+    ]
+    expected: list[Any] = [{"labels": "{}", "value": 1}]
+    for fact_id in (pair.left, pair.right):
+        assert _promtool_cases(tmp_path, fact_id, [(series, expected)]) == "", fact_id
 
 
 def _job_times(name: str, started: int, completed: int) -> list[dict[str, str]]:
@@ -686,47 +744,81 @@ def test_the_runner_jobs_slo2_fact_counts_a_review_job_and_leaves_out_a_failed_j
     assert _promtool_cases(tmp_path, "prometheus.runner_jobs_slo2", groups) == ""
 
 
-def _runner_pod(metric: str, pod: str, values: str) -> dict[str, str]:
-    labels = f'namespace="devops", pod="{pod}", container="agent"'
+def _workflow_container(metric: str, pod: str, container: str, values: str) -> dict[str, str]:
+    labels = f'namespace="devops", pod="{pod}", container="{container}"'
     return {"series": f"{metric}{{{labels}}}", "values": values}
 
 
+# The containers of an implement Workflow pod (docs/CLUSTER.md), and the containers that the
+# implement Jobs had before #3105.
+WORKFLOW_CONTAINERS = ("main", "wait", "gateway-proxy")
+OLD_RUNNER_CONTAINERS = ("agent", "runner")
+# Each runner pod fact, the metric of its query, and the series of a Workflow pod of the
+# repository and of a larger Workflow pod of another repository.
+RUNNER_POD_FACTS = [
+    (
+        "prometheus.runner_memory_p90",
+        "container_memory_working_set_bytes",
+        "100x120",
+        "900x120",
+        100,
+    ),
+    (
+        "prometheus.runner_cpu_max",
+        "container_cpu_usage_seconds_total",
+        "0+30x120",
+        "0+120x120",
+        0.5,
+    ),
+]
+
+
 @pytest.mark.live("promtool")
-@pytest.mark.parametrize(
-    ("fact_id", "metric", "mine", "other", "expected"),
-    [
-        (
-            "prometheus.runner_memory_p90",
-            "container_memory_working_set_bytes",
-            "100x120",
-            "900x120",
-            100,
-        ),
-        (
-            "prometheus.runner_cpu_max",
-            "container_cpu_usage_seconds_total",
-            "0+30x120",
-            "0+120x120",
-            0.5,
-        ),
-    ],
-)
-def test_the_runner_pod_facts_read_the_pods_of_the_repository(
-    tmp_path: Path, fact_id: str, metric: str, mine: str, other: str, expected: float
+@pytest.mark.parametrize(("fact_id", "metric", "mine", "other", "expected"), RUNNER_POD_FACTS)
+@pytest.mark.parametrize("container", WORKFLOW_CONTAINERS)
+def test_the_runner_pod_facts_read_the_workflow_containers_of_the_repository(
+    tmp_path: Path,
+    fact_id: str,
+    metric: str,
+    mine: str,
+    other: str,
+    expected: float,
+    container: str,
 ) -> None:
-    """The runner pod facts read only the pods with the labels of the repository (#10855)."""
-    pod = "devops-cli-implement-project-1-aaaaaa"
-    other_pod = "devops-cli-implement-other-2-bbbbbb"
+    """The runner pod facts read the containers `main`, `wait` and `gateway-proxy` of the
+    implement Workflow pods of the repository (#10906), and no pod of another repository."""
+    workflow = "devops-cli-implement-project-1-aaaaaa"
+    other_workflow = "devops-cli-implement-other-2-bbbbbb"
+    pod = f"{workflow}-agent"
+    other_pod = f"{other_workflow}-agent"
     series = [
-        _runner_pod(metric, pod, mine),
-        _labels("kube_pod_labels", pod, "example/project"),
-        _runner_pod(metric, other_pod, other),
-        _labels("kube_pod_labels", other_pod, "example/other"),
+        _workflow_container(metric, pod, container, mine),
+        _labels("kube_pod_labels", pod, "example/project", workflow),
+        _workflow_container(metric, other_pod, container, other),
+        _labels("kube_pod_labels", other_pod, "example/other", other_workflow),
     ]
 
     assert (
         _promtool_cases(tmp_path, fact_id, [(series, [{"labels": "{}", "value": expected}])]) == ""
     )
+
+
+@pytest.mark.live("promtool")
+@pytest.mark.parametrize(("fact_id", "metric"), [(fact[0], fact[1]) for fact in RUNNER_POD_FACTS])
+@pytest.mark.parametrize("container", OLD_RUNNER_CONTAINERS)
+def test_the_runner_pod_facts_read_no_old_runner_container(
+    tmp_path: Path, fact_id: str, metric: str, container: str
+) -> None:
+    """The containers `agent` and `runner` of the old implement Jobs are not in the Workflow pods
+    (#10906), so they give no series."""
+    workflow = "devops-cli-implement-project-1-aaaaaa"
+    pod = f"{workflow}-agent"
+    series = [
+        _workflow_container(metric, pod, container, "100x120"),
+        _labels("kube_pod_labels", pod, "example/project", workflow),
+    ]
+
+    assert _promtool_cases(tmp_path, fact_id, [(series, [])]) == ""
 
 
 def _spend(repo: str) -> dict[str, str]:
@@ -1185,8 +1277,11 @@ def test_each_shipped_fact_with_a_fixed_namespace_reads_the_namespaces_of_the_re
     assert set(ALL_REVIEWS) <= {fact.id for fact in fixed}
 
 
-# A runner Job or pod: the facts on them select the Jobs or pods of the repository by their labels.
-RUNNER_WORKLOADS = re.compile(r"\bkube_job_status_\w+|devops-cli-\(implement\|runner\)")
+# A runner Job or Workflow pod: the facts on them select the Jobs or pods of the repository by
+# their labels.
+RUNNER_WORKLOADS = re.compile(
+    r"\bkube_job_status_\w+|\bkube_pod_start_time\b|label_workflows_argoproj_io_workflow"
+)
 # The metrics of the CLI and of the roadmap jobs that have no repo label (#10855).
 NO_REPO_LABEL = re.compile(
     r"\b(?:devops_cli_ai_spend_usd_total|devops_cli_roadmap_tool_calls_total"
@@ -1196,7 +1291,7 @@ NO_REPO_LABEL = re.compile(
 
 def test_each_shipped_runner_fact_selects_the_workloads_of_the_repository_by_their_labels() -> None:
     """A runner fact joins the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` of
-    its Jobs or pods, else it counts the runners of all repositories (#10855)."""
+    its Jobs or Workflow pods, else it counts the runners of all repositories (#10855)."""
     runner = [
         fact
         for fact in load_catalog().facts

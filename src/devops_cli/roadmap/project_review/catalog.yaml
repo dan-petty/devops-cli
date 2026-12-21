@@ -567,21 +567,27 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      count(max by (namespace, job_name) (max_over_time(kube_job_status_start_time{
-      job_name=~"devops-cli-implement-.+"}[{range}])) >= time() - {range}
-      and on (namespace, job_name) max by (namespace, job_name) (max_over_time(kube_job_labels{
-      label_roadmap_devops_cli_owner="{owner_label}", label_roadmap_devops_cli_repo="{repo_label}"}[{range}])))
+      count(min by (label_workflows_argoproj_io_workflow) (
+      max by (namespace, pod) (max_over_time(kube_pod_start_time{
+      pod=~"devops-cli-implement-.+"}[{range}]))
+      * on (namespace, pod) group_left (label_workflows_argoproj_io_workflow)
+      max by (namespace, pod, label_workflows_argoproj_io_workflow) (max_over_time(kube_pod_labels{
+      label_workflows_argoproj_io_workflow=~"devops-cli-implement-.+",
+      label_roadmap_devops_cli_owner="{owner_label}",
+      label_roadmap_devops_cli_repo="{repo_label}"}[{range}]))) >= time() - {range})
     shape: scalar
-    base: 'kube_job_labels{label_roadmap_devops_cli_repo!=""}'
-    not_before: "2026-12-03T18:19:00Z"
+    base: 'kube_pod_labels{label_workflows_argoproj_io_workflow=~"devops-cli-implement-.+", label_roadmap_devops_cli_repo!=""}'
+    not_before: "2026-12-08T22:50:00Z"
     unit: jobs
     definition: >-
-      The implement Jobs of the repository that kube-state-metrics saw start in the window, by
-      their Job labels roadmap.devops-cli/owner and roadmap.devops-cli/repo (#10855).
-      kube-state-metrics keeps the series of a Job for the ttlSecondsAfterFinished of the Job
-      (24 h), so the query counts only a start time at or after the window start (#6612).
-      kube-state-metrics exports the Job labels since 2026-12-03T18:19:00Z, so a window that starts
-      before that time would count only the later Jobs: the fact is skipped for it.
+      The implement Workflows of the repository that kube-state-metrics saw start in the window,
+      by the Workflow pod label workflows.argoproj.io/workflow and the pod labels
+      roadmap.devops-cli/owner and roadmap.devops-cli/repo (#10855, #10906). Each implement
+      Workflow has the three step pods prepare, agent and publish, so the query counts each
+      Workflow once, at the start of its first step pod. A Workflow whose first step pod started
+      before the window does not count, also when a later step pod started in it.
+      kube-state-metrics exports the pod labels since 2026-12-08T22:50:00Z, so the fact is skipped
+      for a window that starts before that time.
   - id: prometheus.implement_failures
     reader: prometheus
     section: service
@@ -1123,35 +1129,39 @@ facts:
     section: kubernetes
     query: >-
       quantile(0.9, max by (namespace, pod) (max_over_time(container_memory_working_set_bytes{
-      container=~"runner|agent", pod=~"devops-cli-(implement|runner)-.+"}[{range}]))
+      container=~"main|wait|gateway-proxy", pod=~"devops-cli-implement-.+"}[{range}]))
       and on (namespace, pod) max by (namespace, pod) (max_over_time(kube_pod_labels{
-      label_roadmap_devops_cli_owner="{owner_label}", label_roadmap_devops_cli_repo="{repo_label}"}[{range}])))
+      label_workflows_argoproj_io_workflow=~"devops-cli-implement-.+",
+      label_roadmap_devops_cli_owner="{owner_label}",
+      label_roadmap_devops_cli_repo="{repo_label}"}[{range}])))
     shape: scalar
     not_before: "2026-12-08T22:50:00Z"
-    no_series_reason: No runner pod of the repository ran in the window.
+    no_series_reason: No implement Workflow pod of the repository ran in the window.
     unit: bytes
     definition: >-
-      The p90 of the peak working set of the runner pods of the repository, by their pod labels
-      roadmap.devops-cli/owner and roadmap.devops-cli/repo (Kubernetes Q21, #10855): the pods of
-      devops-cli-implement-* and devops-cli-runner-*, not the fix-checks pods. The container is
-      agent, the one with the size row, on the three containers of #3700, and runner on the one
-      container before it. kube-state-metrics exports the pod labels since 2026-12-08T22:50:00Z,
-      so the fact is skipped for a window that starts before that time.
+      The p90 of the peak working set of the implement Workflow pods of the repository, by the
+      Workflow pod label workflows.argoproj.io/workflow and the pod labels
+      roadmap.devops-cli/owner and roadmap.devops-cli/repo (Kubernetes Q21, #10855, #10906). The
+      query reads the containers main, wait and gateway-proxy of each step pod, and no container
+      of the implement Jobs before #3105. kube-state-metrics exports the pod labels since
+      2026-12-08T22:50:00Z, so the fact is skipped for a window that starts before that time.
   - id: prometheus.runner_cpu_max
     reader: prometheus
     section: kubernetes
     query: >-
       max(max_over_time((max by (namespace, pod) (rate(container_cpu_usage_seconds_total{
-      container=~"runner|agent", pod=~"devops-cli-(implement|runner)-.+"}[5m]))
+      container=~"main|wait|gateway-proxy", pod=~"devops-cli-implement-.+"}[5m]))
       and on (namespace, pod) max by (namespace, pod) (kube_pod_labels{
-      label_roadmap_devops_cli_owner="{owner_label}", label_roadmap_devops_cli_repo="{repo_label}"}))[{range}:5m]))
+      label_workflows_argoproj_io_workflow=~"devops-cli-implement-.+",
+      label_roadmap_devops_cli_owner="{owner_label}",
+      label_roadmap_devops_cli_repo="{repo_label}"}))[{range}:5m]))
     shape: scalar
     not_before: "2026-12-08T22:50:00Z"
-    no_series_reason: No runner pod of the repository ran in the window.
+    no_series_reason: No implement Workflow pod of the repository ran in the window.
     unit: cores
     definition: >-
-      The highest CPU use of a runner pod of the repository (Kubernetes Q21, #10855), of the pods
-      of prometheus.runner_memory_p90.
+      The highest CPU use of an implement Workflow pod of the repository (Kubernetes Q21, #10855,
+      #10906), of the pods and the containers of prometheus.runner_memory_p90.
   - id: prometheus.node_threads
     reader: prometheus
     section: kubernetes
@@ -1287,7 +1297,8 @@ disagreements:
     right: prometheus.runner_jobs_started
     tolerance: 0.1
     definition: >-
-      The Service counts each implement Job of the repository once, when its round reports the
-      Job, and kube-state-metrics sees each implement Job of the repository start, by its Job
-      labels. The right fact is skipped for a window that starts before 2026-12-03T18:19:00Z
-      (#10855), so the pair compares only later windows.
+      The Service counts each implement run of the repository once, when its round reports the
+      run, and the Workflow count counts each implement Workflow of the repository whose first
+      step pod started in the window once, so its three step pods give one count (#10906). The
+      right fact is skipped for a window that starts before 2026-12-08T22:50:00Z (#10855), so the
+      pair compares only later windows.
