@@ -43,7 +43,7 @@ devops docs check [OPTIONS]
 
 ## `devops docs site`
 
-**Build the docs site with Zensical.**
+**Build the docs site with Zensical. The key docs.unpublished of .devops/project.toml keeps a root document out of the site.**
 
 ```bash
 devops docs site COMMAND [ARGS]...

@@ -12,6 +12,7 @@ import pytest
 
 from devops_cli.docs.site import BuildData, stage_site, unpublished_root_documents
 from devops_cli.docs.vue_pages import build_vue_docs_site
+from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.validation import DocsSiteError
 from tests.support.docs_site import SITE_SHA, write_files, write_site_repository
 from tests.support.fakes.process import ProcessAnswer
@@ -192,3 +193,49 @@ def test_a_name_that_the_site_cannot_leave_out_is_refused(
 
 def test_a_repository_with_no_project_file_leaves_no_document_out(tmp_path: Path) -> None:
     assert unpublished_root_documents(_vue_repository(tmp_path / "demo", None)) == frozenset()
+
+
+def test_a_project_file_that_is_not_valid_stops_the_build(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The build reads the project profile, so a project file with an unknown key stops each
+    renderer before it writes a file. A key that hides a page must not be read wrong."""
+    _stub_git(process_fake)
+    project_file = "[docs]\nunpublish = []\n"
+    vue = _vue_repository(tmp_path / "demo", project_file)
+    zensical = write_site_repository(tmp_path / "repo")
+    write_files(zensical, {".devops/project.toml": project_file})
+
+    with pytest.raises(ConfigurationError) as from_vue:
+        build_vue_docs_site(vue, output_dir=tmp_path / "site", built_at=_BUILT_AT)
+    with pytest.raises(ConfigurationError) as from_stage:
+        stage_site(zensical, tmp_path / "stage", _BUILD)
+
+    assert (
+        from_vue.value.error_code,
+        from_stage.value.error_code,
+        (tmp_path / "site").exists(),
+        (tmp_path / "stage").exists(),
+    ) == ("CONFIGURATION_ERROR", "CONFIGURATION_ERROR", False, False)
+
+
+def test_the_vue_site_drops_a_nav_entry_of_an_unpublished_document(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A `.nav.yml` that lists a left-out document gives no navigation link and no empty group,
+    and the strict build passes."""
+    _stub_git(process_fake)
+    repository = _vue_repository(
+        tmp_path / "demo", '[docs]\nunpublished = ["AGENTS.md", "CHANGELOG.md"]\n'
+    )
+    write_files(
+        repository,
+        {
+            ".nav.yml": "nav:\n  - Home: README.md\n  - Project:\n      - AGENTS.md\n  - Guide: docs/guide.md\n"
+        },
+    )
+
+    build_vue_docs_site(repository, output_dir=tmp_path / "site", built_at=_BUILT_AT, strict=True)
+    home = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+
+    assert ("AGENTS/" in home, ">Project<" in home, "docs/guide/" in home) == (False, False, True)

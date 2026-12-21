@@ -187,9 +187,9 @@ def unpublished_root_documents(repo_root: Path) -> frozenset[str]:
         ConfigurationError: `.devops/project.toml` is not valid.
     """
     names = resolve_profile(repo_root).profile.docs.unpublished
-    refused = [name for name in names if name not in SITE_ROOT_DOCUMENTS or name == _HOME_DOCUMENT]
+    allowed = [name for name in SITE_ROOT_DOCUMENTS if name != _HOME_DOCUMENT]
+    refused = [name for name in names if name not in allowed]
     if refused:
-        allowed = [name for name in SITE_ROOT_DOCUMENTS if name != _HOME_DOCUMENT]
         raise DocsSiteError(
             MESSAGES.docs.site_unpublished_invalid.format(
                 file=PROJECT_FILE, names=", ".join(refused), allowed=", ".join(allowed)

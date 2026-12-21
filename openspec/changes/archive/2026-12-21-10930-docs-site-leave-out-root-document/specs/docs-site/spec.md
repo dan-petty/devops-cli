@@ -21,9 +21,14 @@
 - **WHEN** `stage_site()` runs on a repository whose project file sets `[docs] unpublished = ["CONTEXT.md", "AGENTS.md"]` and that holds no `AGENTS.md`
 - **THEN** the stage holds the 6 other root documents, and the link of `README.md` to `CONTEXT.md` goes to the file on GitHub at the build commit
 
+#### Scenario: The navigation file of a Vue site lists a document that is left out
+
+- **WHEN** `.nav.yml` holds a group whose only entry is `AGENTS.md`, the project file sets `[docs] unpublished = ["AGENTS.md", "CHANGELOG.md"]`, and `build_vue_docs_site()` runs with `strict`
+- **THEN** the build passes, and the home page holds no link to `AGENTS/` and no heading of the group
+
 ### Requirement: The site refuses a name that it cannot leave out
 
-The docs site build SHALL raise `DocsSiteError` before it writes a file when `docs.unpublished` holds a name that is not a root document of the site, or the name `README.md`, which is the home page. The error SHALL name the project file and SHALL hold the refused names in its details.
+The docs site build SHALL raise `DocsSiteError` before it writes a file when `docs.unpublished` holds a name that is not a root document of the site, or the name `README.md`, which is the home page. The error SHALL name the project file and SHALL hold the refused names in its details. It SHALL raise `ConfigurationError` and write no file when the project file is not valid.
 
 #### Scenario: A name that is not a root document
 
@@ -34,3 +39,8 @@ The docs site build SHALL raise `DocsSiteError` before it writes a file when `do
 
 - **WHEN** the project file sets `[docs] unpublished = ["README.md", "AGENTS.md"]`
 - **THEN** `DocsSiteError` has the details `{"refused": ["README.md"]}`
+
+#### Scenario: A project file that is not valid
+
+- **WHEN** the project file holds the unknown key `[docs] unpublish = []` and `build_vue_docs_site()` or `stage_site()` runs
+- **THEN** each raises `ConfigurationError` and writes no folder
