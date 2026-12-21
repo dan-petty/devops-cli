@@ -2,17 +2,19 @@
 
 ## Why
 
-The warning alert `ArgoWorkflowPendingTooLong` fires when a Workflow of `devops` stays in the phase `Pending` for 15 minutes (`k8s/devops/monitoring/prometheus-rules-values.yaml:839-846`). Issue #10732 reports the alert active for 21 minutes on 2026-12-19, with 1 Workflow Pending. The alert is quiet at the start of this run, but its cause stays.
+The warning alert `ArgoWorkflowPendingTooLong` fires when `sum(argo_workflows_gauge{phase="Pending"}) > 0` for 15 minutes (`k8s/devops/monitoring/prometheus-rules-values.yaml`). Issue #10732 reports it on 2026-12-19, and it fired again on 2026-12-21.
 
-Cause: a Workflow queued on a mutex or a semaphore stays in the phase `Pending` while the running Workflow holds it, and the wait does not count toward its `activeDeadlineSeconds` (`k8s/README.md:120`, `k8s/README.md:170`). The running `branch-gate` Workflow can hold mutex `branch-gate` for up to its 900 s `activeDeadlineSeconds` (`k8s/devops/workflowtemplate-branch-gate.yaml:77-79`, `k8s/devops/workflowtemplate-branch-gate.yaml:89`), so the 15-minute `for` of `ArgoWorkflowPendingTooLong` fires on that serialization.
+Cause: a Workflow that waits for a mutex or a semaphore slot stays in the phase `Pending`, and a queue of such Workflows keeps the Pending count above 0 while the queue moves. On 2026-12-21 at 02:31 UTC, 11 intake Workflows waited for the `roadmap-limits/triage` semaphore (limit 1). One intake ran each 3 minutes, so the queue moved, but the count stayed above 0 for about 36 minutes and the alert fired. The owner trace of 2026-12-19 on #10732 found the same queue on the `research` semaphore. The rule reads only the Pending count, so it cannot tell a queue that moves from a held lock or a controller that does not start Workflows.
+
+The first plan of this change raised `for` to 30 minutes. That plan blamed the `branch-gate` mutex and recorded that the controller metrics have no synchronization label. Both premises are wrong: the live Pending Workflows wait for roadmap semaphores, and the controller exports `argo_workflows_locks_taken_total` and `argo_workflows_locks_pending` with the label `lock_name`. A 30-minute `for` also fires on the 36-minute queue of 2026-12-21.
 
 ## What Changes
 
-- The rule `ArgoWorkflowPendingTooLong` in `k8s/devops/monitoring/prometheus-rules-values.yaml` keeps its expression `sum(argo_workflows_gauge{phase="Pending"}) > 0`, name, severity `warning` and labels, and changes `for` from `15m` to `30m`. Its `summary` and `description` name 30 minutes. A comment above the rule states the 30-minute wait and the mutex wait that it covers (#10732).
-- `tests/fixtures/prometheus_rules/argo_workflows_tests.yaml` changes its Pending cases: the alert fires for a Pending count above 0 for 30 minutes, stays quiet at `eval_time: 25m`, stays quiet for a Pending count that lasts 15 minutes, and stays quiet when the count falls to 0 within 30 minutes. The expected annotations name 30 minutes. The header comment names 30 minutes.
-- The `ArgoWorkflowPendingTooLong` row of the Alerting table in `k8s/README.md` states 30 minutes in its description cell and `30m` in its `For` cell. The `Do this` cell stays.
-- The capability `argo-workflow-alerts` renames its requirement to `A Workflow Pending for 30 minutes warns` and states the 30-minute threshold, its annotations and the live rule check after the release.
-- The alert rule and its annotations are observable behavior of the monitoring stack, so the change carries a spec delta to `argo-workflow-alerts`. No source code, setting, dependency or manifest outside the rule values changes. The change fits one pull request.
+- The rule `ArgoWorkflowPendingTooLong` keeps its name, `for: 15m`, severity `warning` and labels. Its expression becomes `(sum(argo_workflows_gauge{phase="Pending"}) > 0) unless (sum(increase(argo_workflows_locks_taken_total[30m])) > 0)`: it fires when Workflows stay Pending and no Workflow took a lock in the last 30 minutes. Its `summary` and `description` state that condition. A comment above the rule gives the cause and #10732.
+- `tests/fixtures/prometheus_rules/argo_workflows_tests.yaml` holds four Pending cases: the alert fires when lock takes stop for 30 minutes, stays quiet for a queue whose lock takes go on, fires when Pending Workflows have no lock series, and stays quiet when the Pending count falls to 0 within 15 minutes.
+- The `ArgoWorkflowPendingTooLong` row of the Alerting table in `k8s/README.md` states the new condition and step.
+- The capability `argo-workflow-alerts` removes its Pending requirement and adds the lock-take requirement.
+- The change fits one pull request.
 
 ## Capabilities
 
@@ -22,7 +24,7 @@ None.
 
 ### Modified Capabilities
 
-- `argo-workflow-alerts`: `ArgoWorkflowPendingTooLong` fires when a Workflow stays Pending for 30 minutes and not when it stays Pending for 15 minutes, and its annotations name 30 minutes.
+- `argo-workflow-alerts`: `ArgoWorkflowPendingTooLong` fires when Workflows stay Pending and no Workflow took a lock in 30 minutes, and not for a queue whose lock takes go on.
 
 ## Impact
 
@@ -30,19 +32,17 @@ None.
 - Changed test fixture: `tests/fixtures/prometheus_rules/argo_workflows_tests.yaml`.
 - Changed document: `k8s/README.md`, the Alerting table.
 - Changed capability: `argo-workflow-alerts`.
-- No change to the expression `sum(argo_workflows_gauge{phase="Pending"}) > 0`, the alert name, the severity, the selectors, the recording rule `devops_cli:roadmap_pending_work:sum`, the mutexes, the semaphores or the Workflow templates. Argo CD syncs the Prometheus Application with the new values after merge.
+- No change to the alert name, the severity, the recording rule `devops_cli:roadmap_pending_work:sum`, the mutexes, the semaphores or the Workflow templates. Argo CD syncs the Prometheus Application with the new values after merge.
 
 ## Feasibility
 
-**Premise verdict:** holds
+**Premise verdict:** holds, with the cause corrected.
 
-- The rule `ArgoWorkflowPendingTooLong` exists in group `argo-workflows` at `k8s/devops/monitoring/prometheus-rules-values.yaml:839-846`, with `for: 15m` at `:841` and annotations that name 15 minutes at `:845-846`. Its fixture cases are at `tests/fixtures/prometheus_rules/argo_workflows_tests.yaml:66-96`, the requirement is at `openspec/specs/argo-workflow-alerts/spec.md:24-33`, and the Alerting row is at `k8s/README.md:330`.
-- A Workflow queued on a mutex stays in the phase `Pending` while the running Workflow holds the mutex, and the wait does not count toward its `activeDeadlineSeconds`: `k8s/README.md:120` and `k8s/README.md:170` record both. `WorkflowTemplate` `branch-gate` holds mutex `branch-gate` at `k8s/devops/workflowtemplate-branch-gate.yaml:77-79` and sets `activeDeadlineSeconds: 900` at `:89`.
-- `promtool --version` prints `promtool, version 3.17.0 (branch: HEAD, revision 09044a3c117f4690a75518ae0ef591a9c7181939)`. A scratch fixture in `/tmp` with `for: 30m` and the planned cases ran with `promtool test rules` and printed `SUCCESS`: the alert fires with the 30-minute annotations at `eval_time: 45m` for values `0x5 2x60`, does not fire at `eval_time: 25m`, and does not fire for `0x2 1x15 0x30` at `eval_time: 17m` and `45m`.
-- The repository check `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` passed 90 tests in 130.11 s on this tree. The literal `promtool test rules tests/fixtures/prometheus_rules/argo_workflows_tests.yaml` cannot run alone: its `rule_files` entry `argo_workflows.rules.yaml` is written into a temporary folder by the pytest test, and the command prints `WARNING: no file match pattern .../argo_workflows.rules.yaml`. The tasks therefore use the pytest command.
-- `uv run pre-commit run pint --hook-stage manual --all-files` printed `pint (product alert rules) ... Passed`, and `uv run devops docs check` printed `✓ All documentation files are up to date.`.
-- Counts: `ls openspec/changes/*/specs/argo-workflow-alerts/spec.md` gives 0 files, so no other active change holds a delta of `argo-workflow-alerts`; `grep -c "^### Requirement:" openspec/specs/argo-workflow-alerts/spec.md` gives 3 requirements, under the limit of 80. `git grep -l ArgoWorkflowPendingTooLong -- openspec/changes/archive` lists 3 files, all in `openspec/changes/archive/2026-12-07-6595-alert-on-failed-and-stuck-argo-workflows/`, which added the rule. No merged change names the alert in the issue data, and the rule is present on this tree. The premise holds.
+- Live, 2026-12-21 02:31 UTC: `kubectl -n devops get workflows` listed 11 intake Workflows `Pending` with the message `Waiting for devops/ConfigMap/roadmap-limits/triage lock. Lock status: 0/1`, and one intake `Running`. The intake Workflows of 02:20 to 02:31 UTC started one after the other, about 3 minutes apart.
+- Prometheus has `argo_workflows_locks_pending` and `argo_workflows_locks_taken_total` with the labels `lock_name` and `type` (`mutex` or `semaphore`).
+- Backtest over 7 days with a 5-minute step: the new expression was true for 0 minutes. The old expression fired on each queue of more than 15 minutes.
+- A per-lock form (`sum by (lock_name)`) is not used: a new per-item mutex starts its taken counter as a new series, `increase()` reads 0 for its first take, and the backtest found waiters on per-item mutexes for more than 6 hours with no take. #10868 tracks the lock names of the controller, and a comment there holds this data.
 
 ## Existing Tool Considered
 
-The alternatives check of 2026-12-19 in the body of #10732 gives verdict `none`: its searches found no open, maintained tool or library that detects an Argo Workflow stuck in the phase Pending, and the alert is a custom Prometheus rule that the project already maintains. The change uses the existing stack: the Prometheus rule in `k8s/devops/monitoring/prometheus-rules-values.yaml`, the promtool 3.17.0 unit tests through `tests/prometheus/test_k8s_monitoring_alerting.py`, and the `pint` hook. It builds no tool and adds no dependency; it edits one rule, its fixture and one document. Written cost of the build, keep and fix: none, because the change adds no tool to keep. Elapsed time: under 30 minutes, about 3,000 tokens. Internal code deleted: none.
+The alternatives check of 2026-12-19 in the body of #10732 gives verdict `none`. The change uses the metrics that Argo Workflows already exports and the existing Prometheus rule, promtool tests and `pint` hook. It builds no tool and adds no dependency. Internal code deleted: none.
