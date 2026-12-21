@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.404.1](https://github.com/dan-petty/devops-cli/compare/v0.404.0...v0.404.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **repos:** run one template render at a time ([#10891](https://github.com/dan-petty/devops-cli/issues/10891)) ([1025b4a](https://github.com/dan-petty/devops-cli/commit/1025b4aefe225274bb62e19217bf1352065d2031)), closes [#10890](https://github.com/dan-petty/devops-cli/issues/10890)
+
 ## [0.404.0](https://github.com/dan-petty/devops-cli/compare/v0.403.1...v0.404.0) (2026-12-21)
 
 
