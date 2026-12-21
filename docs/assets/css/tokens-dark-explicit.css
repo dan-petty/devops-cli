@@ -35,6 +35,19 @@
   --color-data-div-7: #286886;
   --color-data-div-8: #519fd3;
   --color-data-div-9: #9eb0ff;
+  --color-phosphor: #7ed99b; /** P1 phosphor green of the phosphor layer: prompts, hot keys and tags. */
+  --color-amber: #eeb057; /** P3 phosphor amber of the phosphor layer: modem lines and LEDs. */
+  --color-screen: #0f1310; /** CRT glass of a screen panel. */
+  --color-band: #090b0a; /** Scan line of a screen panel (decoration only). */
+  --color-strip: rgba(15, 19, 16, 0); /** Feed strip of a screen panel: no strip on CRT glass. */
+  --color-hole: rgba(59, 59, 55, 0); /** Feed holes and perforation line of a screen panel: none on CRT glass. */
+  --color-glow-text: rgba(126, 217, 155, 0.35); /** Glow of headings and hot keys: the phosphor color. */
+  --color-glow-art: rgba(126, 217, 155, 0.45); /** Glow of line art: the phosphor color. */
+  --color-glow-screen: rgba(126, 217, 155, 0.07); /** Bloom of a screen panel: the phosphor color. */
+  --size-band: 1px; /** Height of a scan line. */
+  --size-band-period: 3px; /** Height of a scan line and its gap. */
+  --glow-blur-text: 0.5rem; /** Blur radius of the glow of headings and hot keys. */
+  --glow-blur-art: 2px; /** Blur radius of the glow of line art. */
   --color-focus: var(--color-accent); /** Focus outline, 2 px. */
   --color-status-info: var(--color-fg-muted); /** Status info: neutral, not blue. */
   --color-syntax-comment: var(--color-fg-muted); /** Code comments (italic). */

@@ -557,6 +557,179 @@
         },
         "$description": "ColorBrewer RdBu (Apache-2.0), reversed. Step 1 = worse (red), 5 = no change, 9 = better (blue)."
       }
+    },
+    "phosphor": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.1137,
+          0.4157,
+          0.2275
+        ],
+        "hex": "#1d6a3a"
+      },
+      "$description": "Ink green of the phosphor layer: prompts, hot keys and tags.",
+      "$extensions": {
+        "devops-cli": {
+          "contrast": {
+            "min": 4.5,
+            "on": [
+              "color.bg",
+              "color.surface",
+              "color.screen"
+            ]
+          }
+        }
+      }
+    },
+    "amber": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.5294,
+          0.3255,
+          0.0
+        ],
+        "hex": "#875300"
+      },
+      "$description": "Ink amber of the phosphor layer: modem lines and LEDs.",
+      "$extensions": {
+        "devops-cli": {
+          "contrast": {
+            "min": 4.5,
+            "on": [
+              "color.bg",
+              "color.surface",
+              "color.screen"
+            ]
+          }
+        }
+      }
+    },
+    "screen": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "hex": "#ffffff"
+      },
+      "$description": "Paper of a screen panel."
+    },
+    "band": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9098,
+          0.9451,
+          0.9098
+        ],
+        "hex": "#e8f1e8"
+      },
+      "$description": "Green-bar band of a screen panel (decoration only)."
+    },
+    "strip": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "hex": "#ffffff"
+      },
+      "$description": "Feed strip of a screen panel: paper with no band (decoration only)."
+    },
+    "hole": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.8627,
+          0.8627,
+          0.8392
+        ],
+        "hex": "#dcdcd6"
+      },
+      "$description": "Feed holes and perforation line of a screen panel (decoration only)."
+    },
+    "glow": {
+      "text": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.1137,
+            0.4157,
+            0.2275
+          ],
+          "alpha": 0,
+          "hex": "#1d6a3a"
+        },
+        "$description": "Glow of headings and hot keys: no glow on paper."
+      },
+      "art": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.1137,
+            0.4157,
+            0.2275
+          ],
+          "alpha": 0,
+          "hex": "#1d6a3a"
+        },
+        "$description": "Glow of line art: no glow on paper."
+      },
+      "screen": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.1137,
+            0.4157,
+            0.2275
+          ],
+          "alpha": 0,
+          "hex": "#1d6a3a"
+        },
+        "$description": "Bloom of a screen panel: no glow on paper."
+      }
+    }
+  },
+  "size": {
+    "$type": "dimension",
+    "band": {
+      "$value": {
+        "value": 2.4,
+        "unit": "rem"
+      },
+      "$description": "Height of a green-bar band."
+    },
+    "band-period": {
+      "$value": {
+        "value": 4.8,
+        "unit": "rem"
+      },
+      "$description": "Height of a band and its gap."
+    }
+  },
+  "glow": {
+    "$type": "dimension",
+    "blur": {
+      "text": {
+        "$value": {
+          "value": 0,
+          "unit": "rem"
+        },
+        "$description": "Blur radius of the glow of headings and hot keys."
+      },
+      "art": {
+        "$value": {
+          "value": 0,
+          "unit": "px"
+        },
+        "$description": "Blur radius of the glow of line art."
+      }
     }
   }
 }

@@ -34,6 +34,7 @@
   --size-gutter: 1rem; /** Side gutter at every width. */
   --size-target: 1.5rem; /** Smallest interactive target, 24 px (WCAG 2.2 SC 2.5.8). */
   --size-chart-min: 40rem; /** Design width of a static chart; under it the chart scrolls in its own box so text stays 12 px. */
+  --size-feed: 1.5rem; /** Width of a tractor-feed strip of a screen panel, in both themes. */
   --breakpoint-md: 40rem;
   --breakpoint-lg: 75rem;
   --radius-none: 0px;

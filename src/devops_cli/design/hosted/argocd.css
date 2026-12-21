@@ -34,6 +34,7 @@
   --size-gutter: 1rem; /** Side gutter at every width. */
   --size-target: 1.5rem; /** Smallest interactive target, 24 px (WCAG 2.2 SC 2.5.8). */
   --size-chart-min: 40rem; /** Design width of a static chart; under it the chart scrolls in its own box so text stays 12 px. */
+  --size-feed: 1.5rem; /** Width of a tractor-feed strip of a screen panel, in both themes. */
   --breakpoint-md: 40rem;
   --breakpoint-lg: 75rem;
   --radius-none: 0px;
@@ -91,6 +92,19 @@
   --color-data-div-7: #92c5de;
   --color-data-div-8: #4393c3;
   --color-data-div-9: #2166ac;
+  --color-phosphor: #1d6a3a; /** Ink green of the phosphor layer: prompts, hot keys and tags. */
+  --color-amber: #875300; /** Ink amber of the phosphor layer: modem lines and LEDs. */
+  --color-screen: #ffffff; /** Paper of a screen panel. */
+  --color-band: #e8f1e8; /** Green-bar band of a screen panel (decoration only). */
+  --color-strip: #ffffff; /** Feed strip of a screen panel: paper with no band (decoration only). */
+  --color-hole: #dcdcd6; /** Feed holes and perforation line of a screen panel (decoration only). */
+  --color-glow-text: rgba(29, 106, 58, 0); /** Glow of headings and hot keys: no glow on paper. */
+  --color-glow-art: rgba(29, 106, 58, 0); /** Glow of line art: no glow on paper. */
+  --color-glow-screen: rgba(29, 106, 58, 0); /** Bloom of a screen panel: no glow on paper. */
+  --size-band: 2.4rem; /** Height of a green-bar band. */
+  --size-band-period: 4.8rem; /** Height of a band and its gap. */
+  --glow-blur-text: 0rem; /** Blur radius of the glow of headings and hot keys. */
+  --glow-blur-art: 0px; /** Blur radius of the glow of line art. */
   --color-focus: var(--color-accent); /** Focus outline, 2 px. */
   --color-status-info: var(--color-fg-muted); /** Status info: neutral, not blue. */
   --color-syntax-comment: var(--color-fg-muted); /** Code comments (italic). */
@@ -136,6 +150,19 @@
     --color-data-div-7: #286886;
     --color-data-div-8: #519fd3;
     --color-data-div-9: #9eb0ff;
+    --color-phosphor: #7ed99b; /** P1 phosphor green of the phosphor layer: prompts, hot keys and tags. */
+    --color-amber: #eeb057; /** P3 phosphor amber of the phosphor layer: modem lines and LEDs. */
+    --color-screen: #0f1310; /** CRT glass of a screen panel. */
+    --color-band: #090b0a; /** Scan line of a screen panel (decoration only). */
+    --color-strip: rgba(15, 19, 16, 0); /** Feed strip of a screen panel: no strip on CRT glass. */
+    --color-hole: rgba(59, 59, 55, 0); /** Feed holes and perforation line of a screen panel: none on CRT glass. */
+    --color-glow-text: rgba(126, 217, 155, 0.35); /** Glow of headings and hot keys: the phosphor color. */
+    --color-glow-art: rgba(126, 217, 155, 0.45); /** Glow of line art: the phosphor color. */
+    --color-glow-screen: rgba(126, 217, 155, 0.07); /** Bloom of a screen panel: the phosphor color. */
+    --size-band: 1px; /** Height of a scan line. */
+    --size-band-period: 3px; /** Height of a scan line and its gap. */
+    --glow-blur-text: 0.5rem; /** Blur radius of the glow of headings and hot keys. */
+    --glow-blur-art: 2px; /** Blur radius of the glow of line art. */
     --color-focus: var(--color-accent); /** Focus outline, 2 px. */
     --color-status-info: var(--color-fg-muted); /** Status info: neutral, not blue. */
     --color-syntax-comment: var(--color-fg-muted); /** Code comments (italic). */

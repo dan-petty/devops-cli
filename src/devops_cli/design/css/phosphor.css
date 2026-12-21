@@ -1,0 +1,597 @@
+/*
+ * phosphor.css: the components of the phosphor layer (docs/DESIGN.md, "Phosphor layer").
+ * The light theme is a paper teletype printout. The dark theme is a phosphor CRT.
+ * Each color, font, space, size and time comes from the token CSS. Load this file after
+ * tokens-base.css, tokens-light.css, tokens-dark.css and tokens-dark-explicit.css.
+ * Each class starts with `phosphor-`. The file sets no style on a bare element.
+ * The two @media widths are breakpoint.md (40rem) and breakpoint.lg (75rem).
+ */
+
+/* ---------- Menu bar with hot keys ---------- */
+
+.phosphor-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-6);
+  padding-block: var(--space-3);
+  border-bottom: var(--border-width-hairline) solid var(--color-border);
+  background-color: var(--color-bg);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+}
+@media (min-width: 40rem) { /* breakpoint.md */
+  .phosphor-menu {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+}
+.phosphor-menu__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-target);
+  color: var(--color-fg);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  text-decoration: none;
+}
+/* The block cursor after the brand name. */
+.phosphor-menu__cursor {
+  display: inline-block;
+  width: var(--space-2);
+  height: var(--space-1);
+  background-color: var(--color-phosphor);
+}
+.phosphor-menu__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.phosphor-menu__item {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-target);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--color-fg);
+  text-decoration: none;
+}
+.phosphor-menu__bracket {
+  color: var(--color-fg-muted);
+}
+.phosphor-menu__key {
+  color: var(--color-phosphor);
+  font-weight: var(--font-weight-semibold);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+/* Inverse video on hover, as on a terminal. */
+.phosphor-menu__item:hover,
+.phosphor-menu__item--cta {
+  background-color: var(--color-fg);
+  color: var(--color-bg);
+}
+.phosphor-menu__item--cta {
+  background-color: var(--color-accent);
+}
+.phosphor-menu__item:hover .phosphor-menu__bracket,
+.phosphor-menu__item:hover .phosphor-menu__key,
+.phosphor-menu__item--cta .phosphor-menu__bracket,
+.phosphor-menu__item--cta .phosphor-menu__key {
+  color: inherit;
+  text-shadow: none;
+}
+
+/* ---------- Section rule with a kicker ---------- */
+
+.phosphor-rule {
+  position: relative;
+  margin-bottom: var(--space-4);
+  padding-top: var(--space-8);
+  border-top: var(--border-width-hairline) solid var(--color-border-strong);
+}
+.phosphor-rule__kicker {
+  position: absolute;
+  top: 0;
+  left: var(--space-4);
+  max-width: calc(100% - var(--space-8));
+  margin: 0;
+  padding-inline: var(--space-2);
+  transform: translateY(-50%);
+  background-color: var(--color-bg);
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.phosphor-rule__prompt {
+  color: var(--color-phosphor);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+.phosphor-rule h2 {
+  margin: 0 0 var(--space-4);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--font-line-height-tight);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+
+/* ---------- Man-page header: NAME(7), the title, NAME(7) across the rule ---------- */
+
+.phosphor-man {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  transform: translateY(-50%);
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+}
+.phosphor-man__name,
+.phosphor-man__title {
+  padding-inline: var(--space-2);
+  background-color: var(--color-bg);
+}
+.phosphor-man__name:first-child {
+  padding-left: 0;
+}
+.phosphor-man__name:last-child {
+  padding-right: 0;
+}
+.phosphor-man__title {
+  display: none;
+}
+@media (min-width: 40rem) { /* breakpoint.md */
+  .phosphor-man__title {
+    display: inline;
+  }
+}
+
+/* ---------- Screen panel: fan-fold paper (light) or CRT glass (dark) ---------- */
+
+/*
+ * The layers, from the top: the tractor-feed holes of the left and the right strip, the feed
+ * strips with a perforation line, the bloom of the glass, and the green-bar bands or scan lines.
+ * The padding holds the feed width in both themes. In the dark theme `color.strip` and
+ * `color.hole` are clear, so glass shows no strip and its scan lines go across the full width.
+ */
+.phosphor-screen {
+  padding: var(--space-6) calc(var(--size-feed) + var(--space-4));
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-screen);
+  background-image:
+    radial-gradient(circle closest-side, var(--color-hole) 35%, transparent 40%),
+    radial-gradient(circle closest-side, var(--color-hole) 35%, transparent 40%),
+    linear-gradient(
+      to right,
+      var(--color-strip) 0 calc(var(--size-feed) - var(--border-width-hairline)),
+      var(--color-hole) 0 var(--size-feed),
+      transparent 0 calc(100% - var(--size-feed)),
+      var(--color-hole) 0 calc(100% - var(--size-feed) + var(--border-width-hairline)),
+      var(--color-strip) 0
+    ),
+    radial-gradient(ellipse at 50% 40%, var(--color-glow-screen), transparent 70%),
+    repeating-linear-gradient(
+      to bottom,
+      var(--color-band) 0 var(--size-band),
+      transparent 0 var(--size-band-period)
+    );
+  background-position: left top, right top, left top, left top, left top;
+  background-repeat: repeat-y, repeat-y, no-repeat, no-repeat, repeat;
+  background-size:
+    var(--size-feed) var(--size-feed),
+    var(--size-feed) var(--size-feed),
+    auto,
+    auto,
+    auto;
+}
+
+/* ---------- Card ---------- */
+
+.phosphor-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-8) var(--space-6) var(--space-6);
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg);
+}
+.phosphor-card h3 {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--font-line-height-tight);
+}
+.phosphor-card p {
+  margin: 0 0 var(--space-4);
+  color: var(--color-fg-muted);
+}
+/* The number of the card, on its top border. */
+.phosphor-card .phosphor-card__id {
+  position: absolute;
+  top: 0;
+  left: var(--space-4);
+  margin: 0;
+  padding-inline: var(--space-2);
+  transform: translateY(-50%);
+  background-color: var(--color-bg);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+}
+.phosphor-card .phosphor-card__tags {
+  margin: auto 0 0;
+  padding-top: var(--space-3);
+  border-top: var(--border-width-hairline) dashed var(--color-border);
+  color: var(--color-phosphor);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+}
+
+/* ---------- Link card: a card that is one link ---------- */
+
+.phosphor-link-card {
+  color: inherit;
+  text-decoration: none;
+}
+.phosphor-link-card h3 {
+  color: var(--color-accent);
+  overflow-wrap: anywhere;
+}
+.phosphor-link-card:hover {
+  border-color: var(--color-accent);
+}
+.phosphor-link-card:hover h3 {
+  text-decoration: underline;
+  text-decoration-thickness: var(--border-width-hairline);
+}
+/* The line of a directory list above the title. */
+.phosphor-link-card .phosphor-link-card__path {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+  overflow-wrap: anywhere;
+}
+.phosphor-link-card__mode {
+  margin-right: var(--space-2);
+  color: var(--color-phosphor);
+}
+
+/* ---------- Steps: a numbered list of an order of work ---------- */
+
+.phosphor-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-margin)), 1fr));
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: phosphor-step;
+}
+.phosphor-steps > li {
+  min-width: 0;
+  counter-increment: phosphor-step;
+}
+/* The second `content` gives the counter an empty text alternative. */
+.phosphor-steps > li::before {
+  display: block;
+  margin-bottom: var(--space-2);
+  color: var(--color-phosphor);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-lg);
+  line-height: var(--font-line-height-ui);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+  content: "[" counter(phosphor-step, decimal-leading-zero) "]";
+  content: "[" counter(phosphor-step, decimal-leading-zero) "]" / "";
+}
+.phosphor-steps h3 {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--font-line-height-tight);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+.phosphor-steps p {
+  margin: 0;
+  color: var(--color-fg-muted);
+}
+
+/* ---------- Facts: a description list of short values ---------- */
+
+.phosphor-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+}
+.phosphor-facts > div {
+  padding: var(--space-4);
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+.phosphor-facts dt {
+  color: var(--color-accent);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xl);
+  font-variant-numeric: tabular-nums lining-nums;
+  line-height: var(--font-line-height-tight);
+  overflow-wrap: anywhere;
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+.phosphor-facts dd {
+  margin: var(--space-2) 0 0;
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+}
+@media (min-width: 40rem) { /* breakpoint.md */
+  .phosphor-facts dt {
+    font-size: var(--font-size-2xl);
+  }
+}
+
+/* ---------- Button ---------- */
+
+.phosphor-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-target);
+  padding: var(--space-3) var(--space-6);
+  border: var(--border-width-hairline) solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-accent);
+  color: var(--color-bg);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--font-line-height-ui);
+  text-decoration: none;
+}
+.phosphor-button--ghost {
+  border-color: var(--color-border-strong);
+  background-color: transparent;
+  color: var(--color-fg);
+}
+.phosphor-button--large {
+  padding: var(--space-4) var(--space-8);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-lg);
+  overflow-wrap: anywhere;
+}
+.phosphor-button:hover {
+  border-color: var(--color-fg);
+  background-color: var(--color-fg);
+  color: var(--color-bg);
+}
+/* The prompt sign before the label. */
+.phosphor-button__prompt {
+  font-family: var(--font-family-mono);
+}
+
+/* ---------- 88x31 button of the early web, with live text ---------- */
+
+/* 88 px is space.16 and space.6. 31 px is space.8 less one hairline. */
+.phosphor-button-88x31 {
+  display: inline-flex;
+  align-items: stretch;
+  box-sizing: border-box;
+  min-width: calc(var(--space-16) + var(--space-6));
+  height: calc(var(--space-8) - var(--border-width-hairline));
+  border: var(--border-width-hairline) solid;
+  border-color:
+    var(--color-border) var(--color-border-strong) var(--color-border-strong)
+    var(--color-border);
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+  line-height: var(--font-line-height-tight);
+  text-decoration: none;
+}
+.phosphor-button-88x31__mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--space-6);
+  padding-inline: var(--space-1);
+  background-color: var(--color-fg);
+  color: var(--color-bg);
+}
+.phosphor-button-88x31__text {
+  display: flex;
+  align-items: center;
+  padding-inline: var(--space-1);
+}
+a.phosphor-button-88x31:hover {
+  border-color: var(--color-accent);
+}
+a.phosphor-button-88x31:hover .phosphor-button-88x31__mark {
+  background-color: var(--color-accent);
+}
+
+/* ---------- 404 page ---------- */
+
+.phosphor-not-found {
+  max-width: var(--size-wide);
+  margin-inline: auto;
+  padding-block: var(--space-16);
+}
+.phosphor-not-found h1 {
+  margin-block: var(--space-6);
+  color: var(--color-phosphor);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--font-line-height-tight);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+@media (min-width: 40rem) { /* breakpoint.md */
+  .phosphor-not-found h1 {
+    font-size: calc(var(--font-size-3xl) * 1.6);
+  }
+}
+
+/* ---------- Hero: the display heading and the terminal lines of a home page ---------- */
+
+.phosphor-hero {
+  padding-block: var(--space-12) 0;
+}
+.phosphor-hero h1 {
+  max-width: var(--size-measure);
+  margin: 0 0 var(--space-6);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-3xl);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--font-line-height-tight);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+  text-wrap: balance;
+}
+@media (min-width: 75rem) { /* breakpoint.lg */
+  .phosphor-hero h1 {
+    font-size: calc(var(--font-size-3xl) * 1.6);
+  }
+}
+/* Terminal lines are decoration: the element has aria-hidden="true". */
+.phosphor-hero__tty {
+  margin: 0 0 var(--space-6);
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-code);
+}
+.phosphor-hero__tty p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.phosphor-hero__modem {
+  color: var(--color-amber);
+}
+.phosphor-hero__prompt {
+  color: var(--color-phosphor);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+.phosphor-hero__typed {
+  display: inline-block;
+  color: var(--color-fg);
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+.phosphor-hero__cursor {
+  display: inline-block;
+  width: var(--space-2);
+  height: var(--font-size-md);
+  margin-left: var(--space-1);
+  vertical-align: text-bottom;
+  background-color: var(--color-phosphor);
+}
+/* Line art: an inline SVG that draws with strokes only. */
+.phosphor-hero__art {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  fill: none;
+  stroke: var(--color-phosphor);
+  stroke-width: var(--chart-stroke-data);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 var(--glow-blur-art) var(--color-glow-art));
+}
+
+/* ---------- Focus ---------- */
+
+.phosphor-menu__brand:focus-visible,
+.phosphor-menu__item:focus-visible,
+.phosphor-link-card:focus-visible,
+.phosphor-button:focus-visible,
+.phosphor-button-88x31:focus-visible {
+  outline: var(--border-width-focus) solid var(--color-focus);
+  outline-offset: var(--border-width-focus);
+}
+
+/* ---------- Motion: short, one time, and only when the reader allows it ---------- */
+
+/*
+ * Each time is a multiple of motion.duration.fast (120 ms). The intro runs one time and ends
+ * in less than 3 s. A page sets `--phosphor-step` on a drawn stroke to give its place in the
+ * order: step 0 starts first, and step 16 is the last step that ends in 3 s.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .phosphor-menu__item,
+  .phosphor-link-card,
+  .phosphor-button,
+  .phosphor-button-88x31,
+  .phosphor-button-88x31__mark {
+    transition:
+      background-color var(--motion-duration-fast) var(--motion-easing-standard),
+      border-color var(--motion-duration-fast) var(--motion-easing-standard),
+      color var(--motion-duration-fast) var(--motion-easing-standard);
+  }
+
+  /* The cursor of the brand: three blinks, then it stays on. */
+  .phosphor-menu__cursor {
+    animation: phosphor-blink calc(var(--motion-duration-fast) * 5) steps(1)
+      calc(var(--motion-duration-fast) * 4) 3;
+  }
+
+  /* The prompt of the hero: the command types in, the cursor blinks, the output follows. */
+  .phosphor-hero__typed {
+    animation: phosphor-type calc(var(--motion-duration-fast) * 5) steps(6)
+      calc(var(--motion-duration-fast) * 4) both;
+  }
+  .phosphor-hero__cursor {
+    animation: phosphor-blink calc(var(--motion-duration-fast) * 5) steps(1)
+      calc(var(--motion-duration-fast) * 9) 3;
+  }
+  .phosphor-hero__output {
+    animation: phosphor-fade var(--motion-duration-fast) steps(1)
+      calc(var(--motion-duration-fast) * 10) both;
+  }
+
+  /* A stroke of the line art that has pathLength="1" draws one time. */
+  .phosphor-hero__draw {
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 1.05;
+    animation: phosphor-draw calc(var(--motion-duration-fast) * 8) var(--motion-easing-standard)
+      calc(var(--motion-duration-fast) * var(--phosphor-step, 0)) forwards;
+  }
+
+  @keyframes phosphor-blink {
+    50% { opacity: 0; }
+  }
+  @keyframes phosphor-type {
+    from { clip-path: inset(0 100% 0 0); }
+    to { clip-path: inset(0 0 0 0); }
+  }
+  @keyframes phosphor-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes phosphor-draw {
+    to { stroke-dashoffset: 0; }
+  }
+}

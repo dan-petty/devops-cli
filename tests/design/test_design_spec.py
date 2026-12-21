@@ -1,6 +1,7 @@
 """docs/DESIGN.md states the values that no token type holds as the package and the tokens hold
 them: the dash pattern of each chart line, and the widths of the `@media` rules, which cannot read
-a custom property."""
+a custom property. It also states the token counts of the sources and the tokens and rules of the
+phosphor layer as the sources hold them."""
 
 from __future__ import annotations
 
@@ -13,15 +14,47 @@ from tests.support.design_tokens import (
     DOCS_THEME_CSS_DIR,
     MEDIA_RULE,
     PACKAGE_DESIGN_DIR,
+    SOURCE_FILES,
+    contrast_rules,
+    css_name,
     css_variables,
     docs_theme_css,
     docs_theme_rules,
+    source_tokens,
     var_reference,
 )
 from tests.support.markdown_tables import tables
 
 _DASH_HEADER: Final[list[str]] = ["Line", "Dash array (px)", "Use"]
 _MEDIA_WIDTH = re.compile(r"@media[^{`]*\((?:min|max)-width:\s*([0-9.]+[a-z]+)\)")
+_COUNT_HEADER: Final[list[str]] = ["File", "Tokens", "Holds"]
+_PHOSPHOR_HEADER: Final[list[str]] = ["Token", "Light", "Dark", "Use"]
+_PHOSPHOR_TOKENS: Final[tuple[str, ...]] = (
+    "color.phosphor",
+    "color.amber",
+    "color.screen",
+    "color.band",
+    "color.strip",
+    "color.hole",
+    "color.glow.text",
+    "color.glow.art",
+    "color.glow.screen",
+    "size.feed",
+    "size.band",
+    "size.band-period",
+    "glow.blur.text",
+    "glow.blur.art",
+)
+# The words of each rule that the phosphor layer changes: the glow, the one-time intro, terminal
+# text as decoration, the display size of a hero heading and the radius of cards and panels.
+_PHOSPHOR_RULES: Final[tuple[str, ...]] = (
+    "`text-shadow`",
+    "`drop-shadow`",
+    "`prefers-reduced-motion: no-preference`",
+    '`aria-hidden="true"`',
+    "`calc(var(--font-size-3xl) * 1.6)`",
+    "`radius.sm`",
+)
 _COLOR_SCHEMES: Final[str] = '[data-md-color-scheme="default"], [data-md-color-scheme="slate"]'
 
 
@@ -40,6 +73,52 @@ def test_the_spec_names_the_dash_pattern_of_each_series_and_of_a_reference_line(
         "Series 3": SERIES_DASHES[2],
         "Reference": REFERENCE_DASH,
     }
+
+
+def test_the_spec_states_the_token_counts_of_the_sources() -> None:
+    """The table of the sources, the count of the built CSS variables and the count of the
+    contrast rules are the counts of `design/tokens/`."""
+    text = DESIGN_SPEC.read_text(encoding="utf-8")
+    rows = next(rows for header, *rows in tables(DESIGN_SPEC) if header == _COUNT_HEADER)
+    counts = {file: len(source_tokens(file)) for file in SOURCE_FILES}
+    built = re.search(
+        r"The build gives (\d+) CSS variables: (\d+) base and (\d+) for each theme", text
+    )
+    checked = re.search(r"(\d+) rules for each theme, (\d+) in total", text)
+    rules = len(contrast_rules("light"))
+
+    assert built is not None
+    assert checked is not None
+    assert (
+        {name.strip("`").removesuffix(".tokens.json"): int(count) for name, count, _holds in rows},
+        [int(number) for number in built.groups()],
+        [int(number) for number in checked.groups()],
+        len(contrast_rules("dark")),
+    ) == (
+        counts,
+        [counts["base"] + counts["light"], counts["base"], counts["light"]],
+        [rules, 2 * rules],
+        rules,
+    )
+
+
+def test_the_spec_lists_each_token_of_the_phosphor_layer_with_its_built_values() -> None:
+    light, dark = tokens("light"), tokens("dark")
+    rows = next(rows for header, *rows in tables(DESIGN_SPEC) if header == _PHOSPHOR_HEADER)
+
+    assert {
+        name.strip("`"): (in_light.strip("`"), in_dark.strip("`"))
+        for name, in_light, in_dark, _use in rows
+    } == {
+        name: (str(light[css_name(name)]), str(dark[css_name(name)])) for name in _PHOSPHOR_TOKENS
+    }
+
+
+def test_the_spec_states_each_rule_that_the_phosphor_layer_changes() -> None:
+    text = DESIGN_SPEC.read_text(encoding="utf-8")
+    section = text.partition("\n## Phosphor layer\n")[2].partition("\n## ")[0]
+
+    assert [words for words in _PHOSPHOR_RULES if words not in section] == []
 
 
 def test_each_media_width_is_a_breakpoint_token() -> None:

@@ -72,6 +72,7 @@ _COMMAND_SPECS: Final[dict[str, tuple[str, str]]] = {
     "workspace": ("devops_cli.commands.workspace", HELP.workspace.app),
     "openspec": ("devops_cli.commands.openspec", HELP.openspec.app),
     "new": ("devops_cli.commands.new", HELP.new.app),
+    "design": ("devops_cli.commands.design", HELP.design.app),
     "k8s": ("devops_cli.commands.k8s", HELP.k8s.app),
     "kustomize": ("devops_cli.commands.kustomize", HELP.kustomize.app),
     "docker": ("devops_cli.commands.docker", HELP.docker.app),

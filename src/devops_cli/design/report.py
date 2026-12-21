@@ -11,14 +11,9 @@ from jinja2 import FileSystemLoader, StrictUndefined
 from jinja2.sandbox import SandboxedEnvironment
 
 from devops_cli.design import THEME_MODES, ThemeMode
+from devops_cli.design.export import TOKEN_CSS_FILES
 from devops_cli.exceptions.validation import ValidationError
 
-_TOKEN_CSS_FILES: Final[tuple[str, ...]] = (
-    "tokens-base.css",
-    "tokens-light.css",
-    "tokens-dark.css",
-    "tokens-dark-explicit.css",
-)
 _REPORT_CSS_PATH: Final[str] = "css/report.css"
 _REPORT_TEMPLATE_NAME: Final[str] = "report.html.j2"
 _TEMPLATES_DIR: Final[Path] = Path(__file__).resolve().parent.parent / "templates"
@@ -27,7 +22,7 @@ _TEMPLATES_DIR: Final[Path] = Path(__file__).resolve().parent.parent / "template
 def report_css() -> str:
     """Return the built token CSS layers in cascade order followed by `css/report.css`."""
     design_root = files("devops_cli.design")
-    parts = [design_root.joinpath(name).read_text(encoding="utf-8") for name in _TOKEN_CSS_FILES]
+    parts = [design_root.joinpath(name).read_text(encoding="utf-8") for name in TOKEN_CSS_FILES]
     parts.append(design_root.joinpath(_REPORT_CSS_PATH).read_text(encoding="utf-8"))
     return "\n".join(parts)
 

@@ -212,6 +212,13 @@
         "unit": "rem"
       },
       "$description": "Design width of a static chart; under it the chart scrolls in its own box so text stays 12 px."
+    },
+    "feed": {
+      "$value": {
+        "value": 1.5,
+        "unit": "rem"
+      },
+      "$description": "Width of a tractor-feed strip of a screen panel, in both themes."
     }
   },
   "breakpoint": {
