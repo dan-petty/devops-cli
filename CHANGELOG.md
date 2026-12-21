@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.402.2](https://github.com/dan-petty/devops-cli/compare/v0.402.1...v0.402.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **roadmap:** resolve the review namespaces once ([#10861](https://github.com/dan-petty/devops-cli/issues/10861)) ([d040450](https://github.com/dan-petty/devops-cli/commit/d0404500b03ab37681c519f42e5386820e04c734)), closes [#10852](https://github.com/dan-petty/devops-cli/issues/10852) [#10853](https://github.com/dan-petty/devops-cli/issues/10853) [#10854](https://github.com/dan-petty/devops-cli/issues/10854)
+
 ## [0.402.1](https://github.com/dan-petty/devops-cli/compare/v0.402.0...v0.402.1) (2026-12-21)
 
 
