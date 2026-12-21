@@ -21,7 +21,7 @@ The job SHALL set `maintained` from the facts that a tool read, and the model SH
 - **THEN** the check records the tool as maintained
 
 ### Requirement: The job refuses a reply with a source no tool returned
-The job SHALL refuse a reply whose `sources` or `tool_url` cite a URL that no tool returned in this run, and a `covers` or `partly` verdict with no tool, or with a tool whose facts no tool read. It SHALL skip that item and write no check for it, write the checks of the other items, record the failure of the skipped item, and then fail with an error that names each skipped item and its reason only when it wrote no check.
+The job SHALL refuse a reply whose `sources` or `tool_url` cite a URL that no tool returned in this run, and a `covers` or `partly` verdict with no tool, or with a tool whose facts no tool read. It SHALL skip that item and write no check for it, write the checks of the other items, record the failure of the skipped item, and then fail with an error that names each skipped item and its reason only when it wrote no check and a failure is not a refused result with no infrastructure cut.
 
 #### Scenario: A made-up URL
 - **WHEN** a reply cites `https://example.com/invented` and no tool returned that URL, and the check of another item succeeds

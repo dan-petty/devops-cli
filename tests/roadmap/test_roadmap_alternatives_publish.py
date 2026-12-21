@@ -493,3 +493,74 @@ def test_serialized_inventory_extracts_dotted_slugs_and_keeps_legacy_deployed_fa
     # Prefix before a hyphen still falls back to deployed when deployed text is present.
     prefixed = Inventory(deployed="image: ghcr.io/org/repo-extra:v1\n")
     assert prefixed.uses("https://github.com/org/repo", "github.com/org/repo")
+
+
+def _publish_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, work_name: str, result: Any
+) -> tuple[InMemoryRoadmapStore, int, Any]:
+    """Run the phases `prepare` and `publish` of the command for one item, with `result` as the
+    `out/result.json` of the phase `agent`, and return the store, the item and the publish run."""
+    from typer.testing import CliRunner
+
+    from devops_cli.commands.roadmap import app as roadmap_app
+
+    store, number = _store_with_item()
+    monkeypatch.setattr(
+        "devops_cli.commands.roadmap_jobs._open_store",
+        lambda target, **_kw: (target, store),
+    )
+    for name in ("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY", "GH_TOKEN", "GITHUB_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    runner = CliRunner()
+    work_dir = tmp_path / work_name
+    common = ["alternatives", "--repo", REPO, "--item", str(number), "--confirm"]
+    r_prep = runner.invoke(
+        roadmap_app,
+        [*common, "--source", str(tmp_path), "--phase", "prepare", "--work", str(work_dir)],
+    )
+    assert r_prep.exit_code == 0, r_prep.output
+    (RunFolders(work_dir).make_out() / ALTERNATIVES_RESULT_FILE).write_text(
+        result.model_dump_json(), encoding="utf-8"
+    )
+    r_pub = runner.invoke(roadmap_app, [*common, "--phase", "publish", "--work", str(work_dir)])
+    return store, number, r_pub
+
+
+def test_the_publish_phase_exits_zero_for_a_refused_result_with_no_infra_cut(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, web_on: None
+) -> None:
+    from devops_cli.roadmap.alternatives_phases import AlternativesAgentResult
+
+    result = AlternativesAgentResult(
+        status="stopped",
+        error="OutputLimitExceeded",
+        error_class="OutputLimitExceeded",
+        reason="the model's run stopped (OutputLimitExceeded)",
+        reason_code="output_limit",
+    )
+
+    store, number, r_pub = _publish_cli(tmp_path, monkeypatch, "refused", result)
+
+    assert r_pub.exit_code == 0, r_pub.output
+    item = store.item(number)
+    assert item is not None
+    assert item.job_record["alternatives.failed_reason"] == "output_limit"
+
+
+def test_the_publish_phase_exits_one_for_an_infrastructure_cut(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, web_on: None
+) -> None:
+    from devops_cli.roadmap.alternatives_phases import AlternativesAgentResult
+
+    result = AlternativesAgentResult(
+        status="failed",
+        error="AIClientError",
+        error_class="AIClientError",
+        reason="Provider error",
+        failure_class="provider",
+    )
+
+    _store, _number, r_pub = _publish_cli(tmp_path, monkeypatch, "infra", result)
+
+    assert r_pub.exit_code == 1, r_pub.output
+    assert "no check was written" in r_pub.output

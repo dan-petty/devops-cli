@@ -206,7 +206,12 @@ from devops_cli.roadmap.item_comments import (
     held_comments,
 )
 from devops_cli.roadmap.item_trace import end_item_span, item_span
-from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
+from devops_cli.roadmap.job_result import (
+    INFRA_CLASSES,
+    RoadmapJob,
+    attempt_context,
+    log_job_result,
+)
 from devops_cli.roadmap.page_fetch import TOOLSET_ALTERNATIVES, PageFetch, named_urls
 from devops_cli.roadmap.references.mcp_provider import configured_optional_providers
 from devops_cli.roadmap.references.providers import Result, count
@@ -2422,11 +2427,7 @@ class AlternativesWriter:
 
         names: dict[str, str] = {}
         if isinstance(outcome, CheckFailure):
-            refused = (
-                outcome.error_class == CONST_ROADMAP_ALTERNATIVES_REFUSED_ERROR
-                or outcome.reason_code is not None
-            )
-            result = "refused" if refused else "failed"
+            result = "refused" if _refused_failure(outcome) else "failed"
             failure, searches, reason, returns = (
                 outcome.failure_class,
                 outcome.searches,
@@ -2466,11 +2467,28 @@ class AlternativesWriter:
         )
 
 
+def _refused_failure(failure: CheckFailure) -> bool:
+    """Whether the result line of `failure` holds `result=refused` (#10714)."""
+    return (
+        failure.error_class == CONST_ROADMAP_ALTERNATIVES_REFUSED_ERROR
+        or failure.reason_code is not None
+    )
+
+
+def _infra_cut(failure: CheckFailure) -> bool:
+    """Whether the result line of `failure` holds `infra=true` (#10714)."""
+    return failure.failure_class in INFRA_CLASSES
+
+
 def raise_for_failed_checks(plan: AlternativesPlan) -> None:
     """Fail a run that tried items and checked none, once the failures are recorded (#2949). A run
-    that checked at least one item, or tried none, does not fail. The error names each skipped item
-    with its reason, and holds no text of the model."""
+    that checked at least one item, or tried none, does not fail. A run whose failures are all
+    refused results with no infrastructure cut does not fail: the result line and the job record
+    keep each failure (#10714). The error names each skipped item with its reason, and holds no
+    text of the model."""
     if plan.checks or not plan.failures:
+        return
+    if all(_refused_failure(failure) and not _infra_cut(failure) for failure in plan.failures):
         return
     texts = MESSAGES.roadmap
     items = ", ".join(

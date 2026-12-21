@@ -20,6 +20,7 @@ from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
 
 from devops_cli.config.constants import CONST_ROADMAP_ALTERNATIVES_START_MARKER
 from devops_cli.config.defaults import DEFAULT_DEPS_DEV_PROJECT_URL, DEFAULT_FIRECRAWL_SEARCH_URL
+from devops_cli.exceptions.roadmap import RoadmapAlternativesError
 from devops_cli.roadmap import alternatives
 from devops_cli.roadmap.alternatives import (
     AlternativesReply,
@@ -28,6 +29,7 @@ from devops_cli.roadmap.alternatives import (
     CheckFailure,
     Verdict,
     plan_alternatives,
+    raise_for_failed_checks,
 )
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.stores.store import Item, ItemField, RepositoryFacts
@@ -446,3 +448,112 @@ def test_alternatives_result_line_contains_model_call_tokens(
     lines = [line for line in result_fields(caplog) if line["job"] == "alternatives"]
     assert len(lines) == 1
     assert lines[0].get("tokens") == "123"
+
+
+def test_a_round_whose_only_failure_is_a_refused_reply_exits_zero(
+    firecrawl: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = _public_store()
+    item = _item(store)
+    reply = AlternativesReply(reason="Nothing fits.", verdict=Verdict.NONE, sources=[MADE_UP_URL])
+    script = Script(SEARCH, reply)
+
+    with caplog.at_level(logging.INFO):
+        plan = plan_alternatives(
+            store,
+            repo=REPO,
+            investigator=script.model(),
+            writer=AlternativesWriter(store, REPO),
+            now=NOW,
+        )
+
+    assert [(line["result"], line["infra"], line["reason"]) for line in result_fields(caplog)] == [
+        ("refused", "false", "url")
+    ]
+    assert plan.checks == []
+    assert [failure.item.number for failure in plan.failures] == [item.number]
+    raise_for_failed_checks(plan)
+
+
+def test_a_round_whose_only_failure_is_a_stopped_run_exits_zero(
+    firecrawl: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = _public_store()
+    _item(store)
+    script = Script(call("search_web", query="scanner"), UsageLimitExceeded("Too many tool calls"))
+
+    with caplog.at_level(logging.INFO):
+        plan = plan_alternatives(
+            store,
+            repo=REPO,
+            investigator=script.model(),
+            writer=AlternativesWriter(store, REPO),
+            now=NOW,
+        )
+
+    assert [(line["result"], line["infra"], line["reason"]) for line in result_fields(caplog)] == [
+        ("refused", "false", "timeout")
+    ]
+    raise_for_failed_checks(plan)
+
+
+def test_a_round_with_a_failed_model_call_exits_one(
+    firecrawl: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = _public_store()
+    item = _item(store)
+    script = Script(SEARCH, ModelHTTPError(500, "m"))
+
+    with caplog.at_level(logging.INFO):
+        plan = plan_alternatives(
+            store,
+            repo=REPO,
+            investigator=script.model(),
+            writer=AlternativesWriter(store, REPO),
+            now=NOW,
+        )
+
+    assert [(line["result"], line["infra"], line["reason"]) for line in result_fields(caplog)] == [
+        ("failed", "true", "AIClientError")
+    ]
+    with pytest.raises(RoadmapAlternativesError) as raised:
+        raise_for_failed_checks(plan)
+    assert raised.value.failed_items == (item.number,)
+
+
+def test_a_round_with_a_failed_read_of_the_tools_in_use_exits_one(
+    firecrawl: None, web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = _public_store()
+    store.seed_dependencies("pkg:pypi/httpx@0.28.1")
+    web.respond(
+        "GET",
+        DEFAULT_DEPS_DEV_PROJECT_URL.format(project="github.com%2Fexample%2Fscanner"),
+        502,
+    )
+    _item(store)
+    reply = AlternativesReply(
+        reason="It scans.",
+        verdict=Verdict.COVERS,
+        tool_url=TOOL_URL,
+        covers=["Scans a directory."],
+        lacks=["No SARIF output."],
+        sources=[TOOL_URL, SEARCH_URL],
+    )
+    script = Script(SEARCH, call("github_repository", name="example/scanner"), reply)
+
+    with caplog.at_level(logging.INFO):
+        plan = plan_alternatives(
+            store,
+            repo=REPO,
+            investigator=script.model(),
+            writer=AlternativesWriter(store, REPO),
+            now=NOW,
+        )
+
+    assert [(line["result"], line["infra"], line["reason"]) for line in result_fields(caplog)] == [
+        ("failed", "false", "HTTPStatusError")
+    ]
+    with pytest.raises(RoadmapAlternativesError) as raised:
+        raise_for_failed_checks(plan)
+    assert raised.value.error_code == "ROADMAP_ALTERNATIVES_FAILED"
