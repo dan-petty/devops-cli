@@ -15,6 +15,7 @@ The catalog pinned facts to the namespace `devops`. The rows facts `prometheus.r
 ## Capabilities
 
 - `roadmap-project-review`
+- `roadmap-project-review-namespaces` (new)
 
 ## Impact
 

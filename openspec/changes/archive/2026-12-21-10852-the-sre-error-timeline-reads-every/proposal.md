@@ -13,6 +13,7 @@ The SRE section got the raw setting `roadmap.project_review.namespaces`, which i
 ## Capabilities
 
 - `roadmap-project-review`
+- `roadmap-project-review-sre`
 
 ## Impact
 

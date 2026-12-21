@@ -12,7 +12,7 @@ A failed read of `kube_namespace_labels` gave an empty list. The review then ski
 
 ## Capabilities
 
-- `roadmap-project-review`
+- `roadmap-project-review-namespaces`
 
 ## Impact
 
