@@ -201,3 +201,31 @@ A screen panel SHALL have the feed width `size.feed` in its side padding in both
 #### Scenario: The bundle holds the layers in cascade order
 - **WHEN** a caller reads `phosphor_css()`
 - **THEN** the text is `tokens-base.css`, `tokens-light.css`, `tokens-dark.css`, `tokens-dark-explicit.css` and `phosphor.css` in that order
+
+### Requirement: Each part of the hero prompt shows after the one-time intro
+
+When the reader allows motion and each animation of the hero prompt has ended, the typed command SHALL have no clipped part, and the cursor and the output line SHALL be opaque. The animation of the output line SHALL put its jump at the start of the step.
+
+#### Scenario: The output line is opaque after the intro in Google Chrome
+
+- **WHEN** Google Chrome loads a page with the stylesheet and a hero prompt with motion allowed, and each animation of the page has finished
+- **THEN** the computed opacity of `.phosphor-hero__output` and of `.phosphor-hero__cursor` is `1`, and the clip path of `.phosphor-hero__typed` is `inset(0px 0% 0px 0px)`
+
+#### Scenario: The prompt shows with reduced motion
+
+- **WHEN** Google Chrome loads the same page with reduced motion
+- **THEN** the two opacities are `1` and the typed command has no clip path
+
+### Requirement: The gaps of a link card and of a step follow the concept
+
+`phosphor.css` SHALL give the mode of a link-card path a right margin of `space.1`, and the title of a link card and the title of a step a bottom margin of `space.4`. The title of a card that is not a link card SHALL keep a bottom margin of `space.3`.
+
+#### Scenario: The four declarations hold the token values
+
+- **WHEN** the test reads the declarations of `.phosphor-card h3`, `.phosphor-link-card h3`, `.phosphor-steps h3` and `.phosphor-link-card__mode`
+- **THEN** the margins are `0 0 var(--space-3)`, `var(--space-4)`, `0 0 var(--space-4)` and `var(--space-1)`
+
+#### Scenario: A long path stays on one line
+
+- **WHEN** Google Chrome draws a link card whose path `drwxr-xr-x retric-ai/github-actions/` has a box of 36.58 ch
+- **THEN** the path is one line high, the gap after the mode is 4 px and the title has 16 px below it

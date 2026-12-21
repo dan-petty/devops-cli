@@ -255,6 +255,7 @@
   text-decoration: none;
 }
 .phosphor-link-card h3 {
+  margin-bottom: var(--space-4);
   color: var(--color-accent);
   overflow-wrap: anywhere;
 }
@@ -273,8 +274,9 @@
   line-height: var(--font-line-height-ui);
   overflow-wrap: anywhere;
 }
+/* A gap larger than space.1 puts a long path onto two lines in a grid of three cards. */
 .phosphor-link-card__mode {
-  margin-right: var(--space-2);
+  margin-right: var(--space-1);
   color: var(--color-phosphor);
 }
 
@@ -306,7 +308,7 @@
   content: "[" counter(phosphor-step, decimal-leading-zero) "]" / "";
 }
 .phosphor-steps h3 {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--space-4);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-semibold);
@@ -567,9 +569,13 @@ a.phosphor-button-88x31:hover .phosphor-button-88x31__mark {
     animation: phosphor-blink calc(var(--motion-duration-fast) * 5) steps(1)
       calc(var(--motion-duration-fast) * 9) 3;
   }
+  /*
+   * The output line shows at the start of its step. A jump at the end of a step can stay
+   * hidden: Chromium ends such an animation a fraction before 1 and keeps the first frame.
+   */
   .phosphor-hero__output {
-    animation: phosphor-fade var(--motion-duration-fast) steps(1)
-      calc(var(--motion-duration-fast) * 10) both;
+    animation: phosphor-fade var(--motion-duration-fast) step-start
+      calc(var(--motion-duration-fast) * 11) both;
   }
 
   /* A stroke of the line art that has pathLength="1" draws one time. */
