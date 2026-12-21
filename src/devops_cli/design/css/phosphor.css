@@ -167,7 +167,8 @@
 /*
  * The layers, from the top: the tractor-feed holes of the left and the right strip, the feed
  * strips with a perforation line, the bloom of the glass, and the green-bar bands or scan lines.
- * In the dark theme `size.feed` is zero, so the holes and the strips do not draw.
+ * The padding holds the feed width in both themes. In the dark theme `color.strip` and
+ * `color.hole` are clear, so glass shows no strip and its scan lines go across the full width.
  */
 .phosphor-screen {
   padding: var(--space-6) calc(var(--size-feed) + var(--space-4));
@@ -175,15 +176,15 @@
   border-radius: var(--radius-sm);
   background-color: var(--color-screen);
   background-image:
-    radial-gradient(circle closest-side, var(--color-border) 35%, transparent 40%),
-    radial-gradient(circle closest-side, var(--color-border) 35%, transparent 40%),
+    radial-gradient(circle closest-side, var(--color-hole) 35%, transparent 40%),
+    radial-gradient(circle closest-side, var(--color-hole) 35%, transparent 40%),
     linear-gradient(
       to right,
-      var(--color-screen) 0 calc(var(--size-feed) - var(--border-width-hairline)),
-      var(--color-border) 0 var(--size-feed),
+      var(--color-strip) 0 calc(var(--size-feed) - var(--border-width-hairline)),
+      var(--color-hole) 0 var(--size-feed),
       transparent 0 calc(100% - var(--size-feed)),
-      var(--color-border) 0 calc(100% - var(--size-feed) + var(--border-width-hairline)),
-      var(--color-screen) 0
+      var(--color-hole) 0 calc(100% - var(--size-feed) + var(--border-width-hairline)),
+      var(--color-strip) 0
     ),
     radial-gradient(ellipse at 50% 40%, var(--color-glow-screen), transparent 70%),
     repeating-linear-gradient(

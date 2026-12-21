@@ -53,6 +53,7 @@ _COMPUTED: Final[str] = """() => {
     screen: style('.phosphor-screen').backgroundColor,
     padding: style('.phosphor-screen').paddingLeft,
     holes: style('.phosphor-screen').backgroundSize.split(',')[0].trim(),
+    hole: style('.phosphor-screen').backgroundImage.match(/(rgba?[(][^)]*[)]) 35%/)[1],
     layers: style('.phosphor-screen').backgroundImage.split('gradient(').length - 1,
     glow: style('.phosphor-menu__key').textShadow,
     typed: style('.phosphor-hero__typed').animationName,
@@ -112,12 +113,20 @@ def test_the_four_phosphor_colors_hold_the_issue_values_in_both_themes() -> None
 
 
 def test_the_phosphor_text_colors_declare_4_5_to_1_on_the_page_the_surface_and_the_screen() -> None:
-    """`color.screen` and `color.band` are backgrounds, so they declare no rule."""
+    """`color.screen` and `color.band` are backgrounds, and `color.strip` and `color.hole` are
+    decoration, so they declare no rule."""
     for theme in THEME_MODES:
         rules = contrast_rules(theme)
         on = {
             token: sorted((rule.on, rule.minimum) for rule in rules if rule.token == token)
-            for token in ("color-phosphor", "color-amber", "color-screen", "color-band")
+            for token in (
+                "color-phosphor",
+                "color-amber",
+                "color-screen",
+                "color-band",
+                "color-strip",
+                "color-hole",
+            )
         }
         text_rule = [("color-bg", 4.5), ("color-screen", 4.5), ("color-surface", 4.5)]
 
@@ -126,18 +135,67 @@ def test_the_phosphor_text_colors_declare_4_5_to_1_on_the_page_the_surface_and_t
             "color-amber": text_rule,
             "color-screen": [],
             "color-band": [],
+            "color-strip": [],
+            "color-hole": [],
         }
 
 
-def test_the_layer_sizes_hold_a_value_for_each_theme() -> None:
-    """The light theme draws tractor-feed strips and green-bar bands. The dark theme draws scan
-    lines and no feed strip, so each size has a value of its own in each theme."""
+def test_the_feed_width_has_one_value_and_the_band_sizes_a_value_for_each_theme() -> None:
+    """A screen panel keeps the width of its feed strips in both themes, so the text has the
+    same place on paper and on glass: the base file holds `size.feed`. The light theme draws
+    green-bar bands and the dark theme draws scan lines, so the two band sizes have a value of
+    their own in each theme."""
     names = ("size-feed", "size-band", "size-band-period")
 
     assert (
         [tokens("light")[name] for name in names],
         [tokens("dark")[name] for name in names],
-    ) == (["1.5rem", "2.4rem", "4.8rem"], ["0rem", "1px", "3px"])
+        {file: "size.feed" in source_tokens(file) for file in ("base", "light", "dark")},
+    ) == (
+        ["1.5rem", "2.4rem", "4.8rem"],
+        ["1.5rem", "1px", "3px"],
+        {"base": True, "light": False, "dark": False},
+    )
+
+
+def test_the_feed_strips_have_paint_on_paper_and_none_on_glass() -> None:
+    """The light theme paints a feed strip with the paper color, and its holes and perforation
+    line with the border color. In the dark theme the alpha of both colors is zero, so glass
+    shows no strip and its scan lines go across the full width."""
+    light, dark = source_tokens("light"), source_tokens("dark")
+    names = ("color.strip", "color.hole")
+
+    assert (
+        [light[name]["$value"]["components"] for name in names],
+        [light[name]["$value"].get("alpha", 1) for name in names],
+        [dark[name]["$value"]["alpha"] for name in names],
+        [tokens("light")[css_name(name)] for name in names],
+        [tokens("dark")[css_name(name)] for name in names],
+    ) == (
+        [
+            light["color.screen"]["$value"]["components"],
+            light["color.border"]["$value"]["components"],
+        ],
+        [1, 1],
+        [0, 0],
+        ["#ffffff", "#dcdcd6"],
+        ["rgba(15, 19, 16, 0)", "rgba(59, 59, 55, 0)"],
+    )
+
+
+def test_the_screen_panel_draws_its_feed_strips_with_the_strip_and_hole_colors() -> None:
+    """The padding of the panel holds the feed width in both themes. The strip fill, the holes
+    and the perforation line read the two feed colors, which the dark theme makes clear."""
+    image = _declaration(".phosphor-screen", "background-image") or ""
+    strips = image.partition("linear-gradient(")[2].partition("radial-gradient(")[0]
+
+    assert (
+        _declaration(".phosphor-screen", "padding"),
+        image.count("var(--color-hole)"),
+        strips.count("var(--color-strip)"),
+        strips.count("var(--color-hole)"),
+        [name for name in ("var(--color-border)", "var(--color-screen)") if name in image],
+    ) == ("var(--space-6) calc(var(--size-feed) + var(--space-4))", 4, 2, 2, [])
 
 
 def test_each_glow_color_holds_its_alpha_and_the_light_glow_has_no_effect() -> None:
@@ -299,10 +357,11 @@ def test_the_bundle_holds_the_token_layers_in_cascade_order_then_the_components(
 def test_the_layer_draws_paper_in_the_light_theme_and_glass_in_the_dark_theme(
     chrome_page: Page,
 ) -> None:
-    """Google Chrome computes the layer at 400 px. The light theme has a feed strip in the padding
-    of a screen panel and no glow. The dark theme has a feed size of zero and a glow with a blur
-    of 8 px. The five layers of a screen panel parse in both themes, the page does not scroll to the
-    side, and the intro runs only when the reader allows motion."""
+    """Google Chrome computes the layer at 400 px. A screen panel has the feed width in its padding
+    in both themes. The light theme paints the feed holes and has no glow. The dark theme gives
+    the holes a clear color and has a glow with a blur of 8 px. The five layers of a screen panel
+    parse in both themes, the page does not scroll to the side, and the intro runs only when the
+    reader allows motion."""
     page = chrome_page
     page.set_viewport_size({"width": 400, "height": 800})
     document = (
@@ -319,10 +378,11 @@ def test_the_layer_draws_paper_in_the_light_theme_and_glass_in_the_dark_theme(
     moving: dict[str, Any] = page.evaluate(_COMPUTED)
 
     assert {
-        theme: (found["screen"], found["padding"], found["holes"]) for theme, found in seen.items()
+        theme: (found["screen"], found["padding"], found["holes"], found["hole"])
+        for theme, found in seen.items()
     } == {
-        "light": ("rgb(255, 255, 255)", "40px", "24px 24px"),
-        "dark": ("rgb(15, 19, 16)", "16px", "0px 0px"),
+        "light": ("rgb(255, 255, 255)", "40px", "24px 24px", "rgb(220, 220, 214)"),
+        "dark": ("rgb(15, 19, 16)", "40px", "24px 24px", "rgba(59, 59, 55, 0)"),
     }
     assert [(found["layers"], found["typed"], found["sideways"]) for found in seen.values()] == [
         (5, "none", False)

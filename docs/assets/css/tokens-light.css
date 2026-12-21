@@ -39,10 +39,11 @@
   --color-amber: #875300; /** Ink amber of the phosphor layer: modem lines and LEDs. */
   --color-screen: #ffffff; /** Paper of a screen panel. */
   --color-band: #e8f1e8; /** Green-bar band of a screen panel (decoration only). */
+  --color-strip: #ffffff; /** Feed strip of a screen panel: paper with no band (decoration only). */
+  --color-hole: #dcdcd6; /** Feed holes and perforation line of a screen panel (decoration only). */
   --color-glow-text: rgba(29, 106, 58, 0); /** Glow of headings and hot keys: no glow on paper. */
   --color-glow-art: rgba(29, 106, 58, 0); /** Glow of line art: no glow on paper. */
   --color-glow-screen: rgba(29, 106, 58, 0); /** Bloom of a screen panel: no glow on paper. */
-  --size-feed: 1.5rem; /** Width of a tractor-feed strip of a screen panel. */
   --size-band: 2.4rem; /** Height of a green-bar band. */
   --size-band-period: 4.8rem; /** Height of a band and its gap. */
   --glow-blur-text: 0rem; /** Blur radius of the glow of headings and hot keys. */

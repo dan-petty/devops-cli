@@ -7,7 +7,7 @@ This spec sets the look of every devops-cli artifact: the docs site, the README 
 - **Tokens.** The project owns its tokens in the W3C Design Tokens (DTCG) format 2025.10. The values come from open specs.
 - **Layout.** The layout model of Tufte CSS 1.9.0: a reading column, margin notes and wide figures.
 - **Look.** Measured traits of the Google SRE books and of sre.google: an editorial, calm page that holds much information, with much white space. Headings have the regular weight. The reading text is 18 px on a 28.8 px line. Tables are rules and measured numbers. A caption "Figure N-M." is below each figure, and a caption "Table N-M." is above each table. Diagrams use few colors.
-- **Page frame.** The [phosphor layer](#phosphor-layer) adds the look of the concept "phosphor session" to the frame of a page: a paper teletype printout in the light theme and a phosphor CRT in the dark theme. Charts, tables and dashboards keep the look of this section.
+- **Page frame.** The [phosphor layer](#phosphor-layer) adds the look of the concept "phosphor session" to the frame of a page. The light theme shows a paper teletype printout, and the dark theme shows a phosphor CRT. Charts, tables and dashboards keep the look of this section.
 - **Practice.** The SRE practice ([the SRE guideline](guidelines/sre.md)) gives the dashboard and report patterns: the SLO panel, the error budget, the multiwindow burn rate with one page line for each window, the four golden signals, toil, capacity and the postmortem outline.
 - **Type.** The Adobe Source family (OFL-1.1): Source Serif 4, Source Sans 3 and Source Code Pro.
 - **Not used.** The colors of the Google logo, Google marks and logos, and the Google Sans and Product Sans fonts. No artifact looks like a Google product or page.
@@ -20,9 +20,9 @@ This spec sets the look of every devops-cli artifact: the docs site, the README 
 
 | File | Tokens | Holds |
 | :--- | ---: | :--- |
-| `base.tokens.json` | 50 | Fonts, sizes, spacing, widths, breakpoints, radii, motion, chart strokes, and the two categorical colors that are the same in both themes |
-| `light.tokens.json` | 50 | The colors of the light theme, and the sizes and the glow of the [phosphor layer](#phosphor-layer) |
-| `dark.tokens.json` | 50 | The tokens of the dark theme, with the same names as the light theme |
+| `base.tokens.json` | 51 | Fonts, sizes, spacing, widths, breakpoints, radii, motion, chart strokes, and the two categorical colors that are the same in both themes |
+| `light.tokens.json` | 51 | The colors of the light theme, and the band sizes and the glow of the [phosphor layer](#phosphor-layer) |
+| `dark.tokens.json` | 51 | The tokens of the dark theme, with the same names as the light theme |
 
 Each color token holds its contrast rule in `$extensions.devops-cli.contrast`: `on` names the backgrounds, and `min` is the lowest WCAG 2.x ratio. A rule with `grafana: true` also holds on the four Grafana backgrounds `#ffffff`, `#f4f5f5`, `#181b1f` and `#111217`.
 
@@ -38,7 +38,7 @@ Style Dictionary, at the version that `package-lock.json` pins, builds the token
 | `dark-explicit.json` | `dark.tokens.json` | `:root[data-theme="dark"]` | `tokens-dark-explicit.css` |
 | `dark-docs.json` | `dark.tokens.json` | `[data-md-color-scheme="slate"]` | `docs/assets/css/tokens-dark-docs.css` only |
 
-The build writes each CSS file to `docs/assets/css/` for the docs site, because the site build does not run Style Dictionary. It writes each CSS file and each JSON file to `src/devops_cli/design/` as package data. `src/devops_cli/design/css/` holds the hand-written CSS of the package, which reads only token variables. The outputs are in git. Do not edit an output by hand. The build gives 100 CSS variables: 50 base and 50 for each theme.
+The build writes each CSS file to `docs/assets/css/` for the docs site, because the site build does not run Style Dictionary. It writes each CSS file and each JSON file to `src/devops_cli/design/` as package data. `src/devops_cli/design/css/` holds the hand-written CSS of the package, which reads only token variables. The outputs are in git. Do not edit an output by hand. The build gives 102 CSS variables: 51 base and 51 for each theme.
 
 A page selects its theme with the CSS files: `tokens-light.css` on `:root`, `tokens-dark.css` when the system theme is dark and the page sets no `data-theme="light"`, and `tokens-dark-explicit.css` when the page sets `data-theme="dark"`. Set `color-scheme` with the theme, so that form controls and scroll bars agree. The docs site loads `tokens-dark-docs.css` in place of the two dark files: the theme of the docs site sets `data-md-color-scheme` on the body element and never sets `data-theme`, so the docs dark file takes the slate selector of the body element and holds no `:root`.
 
@@ -216,7 +216,7 @@ Code blocks are 14 px on a 1.5 line, and inline code is 0.875 em. The `h1` of a 
 
 ## Phosphor layer
 
-The phosphor layer is the frame of each page of the project and of its sites (#10917). In the light theme, a page is a paper teletype printout: a screen panel is fan-fold paper with tractor-feed strips and green-bar bands. In the dark theme, a page is a phosphor CRT: a screen panel is glass with scan lines, and headings have a glow. The layer adds 12 tokens to each theme and one stylesheet, `src/devops_cli/design/css/phosphor.css`. It changes no chart, no table and no dashboard.
+The phosphor layer is the frame of each page of the project and of its sites (#10917). In the light theme, a page is a paper teletype printout: a screen panel is fan-fold paper with tractor-feed strips and green-bar bands. In the dark theme, a page is a phosphor CRT: a screen panel is glass with scan lines, and headings have a glow. The layer adds 13 tokens to each theme, one token to the base file and one stylesheet, `src/devops_cli/design/css/phosphor.css`. It changes no chart, no table and no dashboard.
 
 ### Tokens of the layer
 
@@ -226,24 +226,28 @@ The phosphor layer is the frame of each page of the project and of its sites (#1
 | `color.amber` | `#875300` | `#eeb057` | Modem lines and LEDs (text) |
 | `color.screen` | `#ffffff` | `#0f1310` | Background of a screen panel: paper or glass |
 | `color.band` | `#e8f1e8` | `#090b0a` | Green-bar band or scan line (decoration) |
+| `color.strip` | `#ffffff` | `rgba(15, 19, 16, 0)` | Fill of a tractor-feed strip (decoration) |
+| `color.hole` | `#dcdcd6` | `rgba(59, 59, 55, 0)` | Feed holes and perforation line (decoration) |
 | `color.glow.text` | `rgba(29, 106, 58, 0)` | `rgba(126, 217, 155, 0.35)` | Glow of headings, hot keys and prompts |
 | `color.glow.art` | `rgba(29, 106, 58, 0)` | `rgba(126, 217, 155, 0.45)` | Glow of line art |
 | `color.glow.screen` | `rgba(29, 106, 58, 0)` | `rgba(126, 217, 155, 0.07)` | Bloom in a screen panel |
-| `size.feed` | `1.5rem` | `0rem` | Width of a tractor-feed strip |
+| `size.feed` | `1.5rem` | `1.5rem` | Width of a tractor-feed strip (base file) |
 | `size.band` | `2.4rem` | `1px` | Height of a band or of a scan line |
 | `size.band-period` | `4.8rem` | `3px` | Height of a band and its gap |
 | `glow.blur.text` | `0rem` | `0.5rem` | Blur radius of the text glow |
 | `glow.blur.art` | `0px` | `2px` | Blur radius of the line-art glow |
 
 - `color.phosphor` and `color.amber` are text colors. Each one has a contrast rule of 4.5:1 on `color.bg`, `color.surface` and `color.screen`. The lowest ratios are 5.94:1 (light amber on surface) and 8.63:1 (dark amber on surface). On `color.band`, the two colors have 5.56:1 or more.
-- `color.screen` and `color.band` are backgrounds and have no contrast rule.
-- The three sizes have a value for each theme. Paper has feed strips and wide bands. Glass has thin scan lines and no feed strip, so `size.feed` is zero in the dark theme.
+- `color.screen` and `color.band` are backgrounds and have no contrast rule. `color.strip` and `color.hole` are decoration and have no contrast rule.
+- `size.feed` has one value, in the base file. A screen panel has the feed width in its side padding in both themes, so text has the same place on paper and on glass.
+- In the dark theme, the alpha of `color.strip` and of `color.hole` is zero. Thus glass shows no feed strip, no hole and no perforation line, and its scan lines go across the full width.
+- `size.band` and `size.band-period` have a value for each theme. Paper has wide green-bar bands, and glass has thin scan lines.
 - A glow color is the phosphor color of its theme with an `alpha` in the token. The build writes it as `rgba()` in the token CSS, so hand-written CSS calls no color function. In the light theme, each alpha and each blur is zero.
 
 ### Rules of the layer
 
 - **Glow.** Only the dark theme has a glow, and only headings, hot keys, prompts and line art have it. A text glow is `text-shadow` with `var(--glow-blur-text)` and `var(--color-glow-text)`. A line-art glow is a `drop-shadow` filter with `var(--glow-blur-art)` and `var(--color-glow-art)`. A screen panel has a bloom in `color.glow.screen`. The light theme uses the same declarations, and they draw nothing. No element has a shadow of another kind.
-- **Intro.** A page can show a one-time intro: the cursor of the brand blinks three times, the command of the hero types in, and the strokes of the line art draw. Each time is a multiple of `motion.duration.fast`, and the intro ends in less than 3 s. The intro is CSS only, with no script, and each of its rules is inside `prefers-reduced-motion: no-preference`. No animation repeats without end. A reader who asks for reduced motion sees the final state at once.
+- **Intro.** A page can show a one-time intro. The cursor of the brand blinks three times, the command of the hero types in, and the strokes of the line art draw. Each time is a multiple of `motion.duration.fast`, and the intro ends in less than 3 s. The intro is CSS only, with no script, and each of its rules is inside `prefers-reduced-motion: no-preference`. No animation repeats without end. A reader who asks for reduced motion sees the final state at once.
 - **Terminal text.** Terminal text, such as `CONNECT 14400/ARQ/V42BIS`, a shell prompt, the brackets of a hot key or `NAME(7)`, is decoration. Its element has `aria-hidden="true"`, and it holds no information that the page does not give in other text. It can use capitals.
 - **Display heading.** The `h1` of a hero has `font.size.3xl`, and from 75rem it has the display size `calc(var(--font-size-3xl) * 1.6)` (57.6 px). A page has one hero at most. The `h1` of the 404 page has the display size from 40rem. Each other `h1` keeps `font.size.3xl`.
 - **Radius.** A card, a link card, a screen panel and the box of a fact use `radius.sm`.
@@ -255,7 +259,7 @@ The phosphor layer is the frame of each page of the project and of its sites (#1
 | Component | Class | Use |
 | :--- | :--- | :--- |
 | Menu bar with hot keys | `phosphor-menu` | The primary navigation, sticky from 40rem. Parts: `__brand`, `__cursor`, `__list`, `__item`, `__bracket` and `__key`. The variant `__item--cta` marks the main action. An item shows inverse video on hover. |
-| Section rule with a kicker | `phosphor-rule` | The header of a section: a 1 px rule, the `h2` below it, and a line of terminal text on the rule (`__kicker`, with `__prompt` for the prompt sign). |
+| Section rule with a kicker | `phosphor-rule` | The header of a section: a 1 px rule, the `h2` below it and a line of terminal text on the rule. Parts: `__kicker`, with `__prompt` for the prompt sign. |
 | Man-page header | `phosphor-man` | Terminal text on a section rule in place of the kicker: a name at each end (`__name`) and a title in the middle (`__title`, shown from 40rem). |
 | Screen panel | `phosphor-screen` | A panel of paper or glass for line art, steps or the text of a 404 page. It draws the feed strips, the bands or scan lines and the bloom from the tokens. |
 | Card | `phosphor-card` | One item of a grid: an `h3`, text, a number on the top border (`__id`) and a line of tags (`__tags`). |
@@ -266,11 +270,11 @@ The phosphor layer is the frame of each page of the project and of its sites (#1
 | 88x31 button | `phosphor-button-88x31` | A badge of the early web with live text, 88 px by 31 px. Parts: `__mark` and `__text`. |
 | 404 page | `phosphor-not-found` | The frame of the 404 page. It holds a screen panel with the `h1` and a button to the home page. |
 
-The hero frame `phosphor-hero` is not a component. It holds the display heading and the parts of the intro: the terminal lines (`__tty`, with `__modem`, `__prompt`, `__typed`, `__cursor` and `__output`) and the line art (`__art`, with `__draw` on each stroke that has `pathLength="1"`). A page sets `--phosphor-step` on a stroke to give its place in the intro.
+The hero frame `phosphor-hero` is not a component. It holds the display heading and the parts of the intro. The terminal lines are `__tty`, with `__modem`, `__prompt`, `__typed`, `__cursor` and `__output`. The line art is `__art`, with `__draw` on each stroke that has `pathLength="1"`. A page sets `--phosphor-step` on a stroke to give its place in the intro.
 
 ### Use the CSS in another repository
 
-`devops design export` writes the built CSS from the package data to a directory: `tokens-base.css`, `tokens-light.css`, `tokens-dark.css`, `tokens-dark-explicit.css` and `phosphor.css`. A page loads the five files in that order. No repository copies a variable by hand. The option `--check` writes no file: it exits with code 1 and names each file that is absent or differs from the package data, so a check of the other repository finds an old copy.
+`devops design export` writes the built CSS from the package data to a directory: `tokens-base.css`, `tokens-light.css`, `tokens-dark.css`, `tokens-dark-explicit.css` and `phosphor.css`. A page loads the five files in that order. No repository copies a variable by hand. The option `--check` writes no file. It exits with code 1 and names each file that is absent or differs from the package data. Thus a check of the other repository finds an old copy.
 
 ```bash
 devops design export --out assets/css

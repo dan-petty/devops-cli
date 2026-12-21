@@ -33,7 +33,7 @@ def test_a_theme_holds_the_base_tokens_and_its_own_tokens() -> None:
         (light["color-data-cat-3"], dark["color-data-cat-3"]),
     ) == (
         ("light", "dark"),
-        100,
+        102,
         ("#ffffff", "#151514"),
         ("40rem", "40rem"),
         (600, 3),
@@ -57,7 +57,7 @@ def test_the_light_and_dark_themes_hold_the_same_token_names() -> None:
         sorted(tokens("light")) == sorted(tokens("dark")),
         {key: names for key, names in css.items() if names != light_css},
         len(light_css),
-    ) == (True, True, {}, 50)
+    ) == (True, True, {}, 51)
 
 
 def test_the_hex_of_each_source_color_is_the_color_of_its_components() -> None:
@@ -79,7 +79,7 @@ def test_the_hex_of_each_source_color_is_the_color_of_its_components() -> None:
             if Color(value["colorSpace"], value["components"]).to_string(hex=True)
             != value["hex"].lower()
         },
-    ) == (80, {})
+    ) == (84, {})
 
 
 def test_the_docs_site_and_the_package_hold_the_same_token_css() -> None:
@@ -105,7 +105,7 @@ def test_the_docs_dark_file_holds_the_slate_selector_and_the_package_values() ->
         re.findall(r"^(\S.*) \{$", docs, re.MULTILINE),
         declaration.findall(docs) == declaration.findall(package),
         len(declaration.findall(docs)),
-    ) == (['[data-md-color-scheme="slate"]'], True, 50)
+    ) == (['[data-md-color-scheme="slate"]'], True, 51)
 
 
 def test_each_label_color_is_a_light_token_color() -> None:

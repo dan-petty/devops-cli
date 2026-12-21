@@ -30,6 +30,7 @@
   "size-gutter": "1rem",
   "size-target": "1.5rem",
   "size-chart-min": "40rem",
+  "size-feed": "1.5rem",
   "breakpoint-md": "40rem",
   "breakpoint-lg": "75rem",
   "radius-none": "0px",

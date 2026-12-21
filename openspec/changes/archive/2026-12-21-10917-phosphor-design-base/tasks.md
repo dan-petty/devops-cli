@@ -4,9 +4,9 @@
 
 Kind: behavior.
 
-- [x] 1.1 Write failing tests for the 12 tokens of the layer in both themes, the 43 contrast rules of each theme and the changed token counts
+- [x] 1.1 Write failing tests for the 14 tokens of the layer in both themes, the 43 contrast rules of each theme and the changed token counts
   - Verification: `$ uv run pytest -n 0 tests/design/test_phosphor.py tests/design/test_tokens.py tests/design/test_contrast.py`
-- [x] 1.2 Add the tokens to `design/tokens/light.tokens.json` and `design/tokens/dark.tokens.json`, and run `make design-tokens`
+- [x] 1.2 Add the tokens to `design/tokens/base.tokens.json`, `design/tokens/light.tokens.json` and `design/tokens/dark.tokens.json`, and run `make design-tokens`
   - Verification: `$ uv run pytest -n 0 tests/design/test_phosphor.py tests/design/test_tokens.py tests/design/test_contrast.py`
 
 ## 2. Component stylesheet

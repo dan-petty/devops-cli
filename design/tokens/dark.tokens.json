@@ -630,6 +630,32 @@
       },
       "$description": "Scan line of a screen panel (decoration only)."
     },
+    "strip": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0588,
+          0.0745,
+          0.0627
+        ],
+        "alpha": 0,
+        "hex": "#0f1310"
+      },
+      "$description": "Feed strip of a screen panel: no strip on CRT glass."
+    },
+    "hole": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.2314,
+          0.2314,
+          0.2157
+        ],
+        "alpha": 0,
+        "hex": "#3b3b37"
+      },
+      "$description": "Feed holes and perforation line of a screen panel: none on CRT glass."
+    },
     "glow": {
       "text": {
         "$value": {
@@ -674,13 +700,6 @@
   },
   "size": {
     "$type": "dimension",
-    "feed": {
-      "$value": {
-        "value": 0,
-        "unit": "rem"
-      },
-      "$description": "Width of a tractor-feed strip of a screen panel: no strip on CRT glass."
-    },
     "band": {
       "$value": {
         "value": 1,

@@ -34,6 +34,8 @@ _PHOSPHOR_TOKENS: Final[tuple[str, ...]] = (
     "color.amber",
     "color.screen",
     "color.band",
+    "color.strip",
+    "color.hole",
     "color.glow.text",
     "color.glow.art",
     "color.glow.screen",

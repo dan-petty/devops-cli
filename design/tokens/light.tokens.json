@@ -630,6 +630,30 @@
       },
       "$description": "Green-bar band of a screen panel (decoration only)."
     },
+    "strip": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "hex": "#ffffff"
+      },
+      "$description": "Feed strip of a screen panel: paper with no band (decoration only)."
+    },
+    "hole": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.8627,
+          0.8627,
+          0.8392
+        ],
+        "hex": "#dcdcd6"
+      },
+      "$description": "Feed holes and perforation line of a screen panel (decoration only)."
+    },
     "glow": {
       "text": {
         "$value": {
@@ -674,13 +698,6 @@
   },
   "size": {
     "$type": "dimension",
-    "feed": {
-      "$value": {
-        "value": 1.5,
-        "unit": "rem"
-      },
-      "$description": "Width of a tractor-feed strip of a screen panel."
-    },
     "band": {
       "$value": {
         "value": 2.4,
