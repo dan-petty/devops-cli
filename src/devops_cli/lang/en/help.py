@@ -519,6 +519,10 @@ class K8sCommandHelp:
         "Repeat the option for more rows. With no option, each row runs."
     )
     mcp_server_check_local_port: str = "Local port of the kubectl port-forward to Service mcp-server. Use a port that no program holds."
+    mcp_server_check_target: str = (
+        "The endpoint to check: planning (the default) for Service mcp-server, or brain for "
+        "Service brain-mcp, which lists its 7 brain tools."
+    )
     image_pins_managed: str = (
         "A repository whose tag the deploy sets, as Image Updater does, such as "
         "ghcr.io/example/service. The check does not refuse or resolve its images. Repeat the "
@@ -1232,6 +1236,10 @@ class MCPCommandHelp:
     host: str = "Host interface for the sse and streamable-http transports."
     port: str = "Port number for the sse and streamable-http transports."
     allow_remote: str = "Permit binding a network transport to non-loopback network interfaces."
+    role: str = (
+        "Serve one role. Use brain to serve only the brain endpoint /brain/mcp with its own token. "
+        "With no role, the server serves the job roles."
+    )
     export_schemas: str = "Export FastMCP tool JSON schemas and instructions for MCP clients."
     output_dir: str = "Destination directory for tool schema JSON files."
     benchmark_models: str = (
@@ -3300,12 +3308,19 @@ class BrainCommandHelp:
     digest_max: str = "The most characters of the digest. It stops between two lines."
     add: str = "Add a pending proposal to the project brain, as the client ws-1."
     update: str = "Write a pending proposal that updates a brain entry, as the client ws-1."
+    feedback: str = (
+        "Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. "
+        "The mark is a pending proposal."
+    )
+    feedback_op: str = (
+        "The mark: stale, wrong or confirm. Confirm works for an entry of the same client."
+    )
     gate: str = "Check text against the brain privacy gate without making any network request."
     gate_stdin: str = "Read the text to check from standard input."
     gate_origin: str = "Origin class of the entry: workstation, job, or curator."
     gate_private_source: str = "Mark the source repository as private."
     search_text: str = "The text to search the project brain for."
-    entry_id: str = "The id of the entry to update: 16 hex characters."
+    entry_id: str = "The id of the entry: 16 hex characters."
     title: str = "The title of the proposal. It is the handle of the note: a new body under the same title updates the same note."
     body: str = "The text of the proposal."
     kind: str = "The kind of the entry: insight, lesson, decision, reference or environment."

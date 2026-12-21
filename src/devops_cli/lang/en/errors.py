@@ -516,6 +516,15 @@ class MCPErrorMessages:
         "Refusing to start the streamable-http transport: mcp.token has fewer than "
         "{minimum} characters."
     )
+    brain_token_required: str = (
+        "Refusing to start the brain role: no bearer token is set. "
+        "Set roadmap.brain.token (DEVOPS_CLI_ROADMAP_BRAIN_TOKEN, "
+        "or `devops config set roadmap.brain.token`)."
+    )
+    brain_token_too_short: str = (
+        "Refusing to start the brain role: roadmap.brain.token has fewer than {minimum} characters."
+    )
+    unknown_role: str = "The role '{role}' is not served over the network. Use brain or no role."
 
 
 @dataclass(frozen=True)

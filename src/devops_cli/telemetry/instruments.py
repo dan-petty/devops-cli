@@ -987,6 +987,68 @@ BRAIN_PROPOSALS_TOTAL = Instrument(
     "each outcome when it starts, so the rule BrainCapRefusals reads a series before the first "
     "refusal at the cap (#10779)",
 )
+BRAIN_HASH_BYTES = Instrument(
+    "devops_cli_brain_hash_bytes",
+    InstrumentKind.GAUGE,
+    "By",
+    "Bytes of the brain hashes of valkey-roadmap (#9693), by kind (entries, pending_ws, "
+    "pending_job, pending_curator, deny, jobdigest), from MEMORY USAGE. The state loop of the "
+    "brain endpoint sets it every 60 s",
+)
+BRAIN_HASH_TOTAL_BYTES = Instrument(
+    "devops_cli_brain_hash_total_bytes",
+    InstrumentKind.GAUGE,
+    "By",
+    "Bytes of all brain hashes of valkey-roadmap (#9693), the sum of the kinds. The cap of all "
+    "brain hashes is 16 MiB. The state loop of the brain endpoint sets it every 60 s",
+)
+BRAIN_PENDING = Instrument(
+    "devops_cli_brain_pending",
+    InstrumentKind.GAUGE,
+    "1",
+    "Pending proposals of the project brain (#9693), by origin (workstation, job, curator). "
+    "The state loop of the brain endpoint sets it every 60 s",
+)
+BRAIN_PROPOSAL_OLDEST_AGE_SECONDS = Instrument(
+    "devops_cli_brain_proposal_oldest_age_seconds",
+    InstrumentKind.GAUGE,
+    "s",
+    "Age of the oldest pending proposal of the project brain (#9693), by origin. It is 0 when "
+    "no proposal waits",
+)
+BRAIN_CONFLICTS_OPEN = Instrument(
+    "devops_cli_brain_conflicts_open",
+    InstrumentKind.GAUGE,
+    "1",
+    "Active brain entries that name another entry in conflict_with (#9693), by kind",
+)
+BRAIN_REVIEW_QUEUE_DEPTH = Instrument(
+    "devops_cli_brain_review_queue_depth",
+    InstrumentKind.GAUGE,
+    "1",
+    "Brain entries that wait for review (#9693), by class: approval (review_state is "
+    "pending_review) and due (an active entry that is no decision and has a past review_by)",
+)
+BRAIN_TASK_MODE = Instrument(
+    "devops_cli_brain_task_mode",
+    InstrumentKind.GAUGE,
+    "1",
+    "Mode of the last run of each project brain upkeep task (#9693), by task and mode. The "
+    "gauge is 1 for the mode of the last run",
+)
+BRAIN_MCP_REQUESTS_TOTAL = Instrument(
+    "devops_cli_brain_mcp_requests_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Tool calls of the brain endpoint (#9693), by tool and outcome: ok, degraded (a tier of the "
+    "search is missing), unavailable, error or refused",
+)
+BRAIN_MCP_REQUEST_DURATION_SECONDS = Instrument(
+    "devops_cli_brain_mcp_request_duration_seconds",
+    InstrumentKind.HISTOGRAM,
+    "s",
+    "Duration of a tool call of the brain endpoint (#9693), by tool",
+)
 EMBEDDING_CACHE_SIZE = Instrument(
     "devops_cli_embedding_cache_size",
     InstrumentKind.GAUGE,
@@ -1302,6 +1364,15 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     BRAIN_ENTRIES_CHANGED_TOTAL,
     BRAIN_KEYS_REMOVED_TOTAL,
     BRAIN_PROPOSALS_TOTAL,
+    BRAIN_HASH_BYTES,
+    BRAIN_HASH_TOTAL_BYTES,
+    BRAIN_PENDING,
+    BRAIN_PROPOSAL_OLDEST_AGE_SECONDS,
+    BRAIN_CONFLICTS_OPEN,
+    BRAIN_REVIEW_QUEUE_DEPTH,
+    BRAIN_TASK_MODE,
+    BRAIN_MCP_REQUESTS_TOTAL,
+    BRAIN_MCP_REQUEST_DURATION_SECONDS,
     EMBEDDING_CACHE_SIZE,
     RAG_EMBEDDING_BATCH_SIZE,
     RAG_EMBEDDING_BATCH_RESIZES_TOTAL,
@@ -1449,16 +1520,25 @@ __all__ = [
     "AI_STRUCTURED_ATTEMPTS_TOTAL",
     "AI_TOKENS_TOTAL",
     "BRAIN_CACHE_TOTAL",
+    "BRAIN_CONFLICTS_OPEN",
     "BRAIN_ENTRIES",
     "BRAIN_ENTRIES_CHANGED_TOTAL",
     "BRAIN_FIRST_READS_TOTAL",
     "BRAIN_GITHUB_REQUESTS_SAVED_TOTAL",
+    "BRAIN_HASH_BYTES",
+    "BRAIN_HASH_TOTAL_BYTES",
     "BRAIN_KEYS_REMOVED_TOTAL",
+    "BRAIN_MCP_REQUESTS_TOTAL",
+    "BRAIN_MCP_REQUEST_DURATION_SECONDS",
+    "BRAIN_PENDING",
     "BRAIN_PROPOSALS_TOTAL",
+    "BRAIN_PROPOSAL_OLDEST_AGE_SECONDS",
     "BRAIN_READS_TOTAL",
     "BRAIN_REFERENCES_TOTAL",
+    "BRAIN_REVIEW_QUEUE_DEPTH",
     "BRAIN_SYNC_LAG",
     "BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS",
+    "BRAIN_TASK_MODE",
     "BRAIN_TASK_RUNS_TOTAL",
     "BRAIN_WRITES_TOTAL",
     "COMMAND_DURATION",

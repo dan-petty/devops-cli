@@ -452,7 +452,7 @@ def check_bind(transport: str, host: str, *, allow_remote: bool = False) -> None
         raise SecurityError(ERRORS.mcp.security_non_loopback.format(transport=label, host=host))
 
 
-def transport_token(transport: str) -> str | None:
+def transport_token(transport: str, role: str | None = None) -> str | None:
     """The bearer token that `streamable-http` needs. It raises `SecurityError` when the token
     is missing or too short, so the transport never starts open. The other transports return
     None. The server start and its dry run both call it."""
@@ -460,7 +460,7 @@ def transport_token(transport: str) -> str | None:
         return None
     from devops_cli.ai.mcp.remote import resolve_token
 
-    return resolve_token()
+    return resolve_token(role)
 
 
 class FastMCPRunner(Protocol):
@@ -509,10 +509,12 @@ def run_mcp_server(
     host: str = "127.0.0.1",
     port: int = DEFAULT_MCP_SERVER_PORT,
     allow_remote: bool = False,
+    role: str | None = None,
 ) -> None:
-    """Launch the FastMCP server using the stdio, sse or streamable-http transport."""
+    """Launch the FastMCP server using the stdio, sse or streamable-http transport. `role` is the
+    brain role of the brain endpoint, or none for the job roles (`streamable-http` only)."""
     check_bind(transport, host, allow_remote=allow_remote)
-    token = transport_token(transport)
+    token = transport_token(transport, role)
     # FastMCP opens its `tools/call <tool>` span through the OpenTelemetry API, which records
     # nothing until the process sets an SDK provider. One install covers every transport (#9218).
     install_library_spans()
@@ -525,7 +527,7 @@ def run_mcp_server(
         install_mcp_dispatcher(
             SubprocessDispatcher(max_commands=DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS)
         )
-        serve_streamable_http(host, port, token)
+        serve_streamable_http(host, port, token, role)
     elif transport == "sse":
         get_fastmcp_runner().run(transport="sse", host=host, port=port)
     else:

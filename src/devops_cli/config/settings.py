@@ -4346,6 +4346,11 @@ def get_mcp_token(settings: Settings) -> str | None:
     return _resolve("mcp.token", settings)
 
 
+def get_roadmap_brain_token(settings: Settings) -> str | None:
+    """Resolve the bearer token of the brain endpoint of `devops mcp serve --role brain`."""
+    return _resolve("roadmap.brain.token", settings)
+
+
 def get_service_api_cli_token(settings: Settings) -> str | None:
     """Resolve the token with which `devops roadmap service` reads the Service API.
 

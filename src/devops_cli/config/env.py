@@ -224,6 +224,13 @@ CREDENTIALS: tuple[Credential, ...] = (
         "Mattermost incoming webhook token for the deploys channel (stored in OS keyring)",
     ),
     Credential(
+        "roadmap.brain.token",
+        "Bearer token of the brain endpoint, which `devops mcp serve --role brain` requires from "
+        "every request and refuses to start without. It names the client ws-1. It is never "
+        "`mcp.token`. `devops k8s push-secrets` writes it to Secret devops/brain-mcp (stored in "
+        "OS keyring)",
+    ),
+    Credential(
         "mcp.token",
         "Bearer token that `devops mcp serve --transport streamable-http` requires from every "
         "request, and refuses to start without. `devops k8s push-secrets` writes it to Secret "

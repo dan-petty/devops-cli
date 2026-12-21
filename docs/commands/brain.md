@@ -42,7 +42,7 @@ devops brain show [OPTIONS] <entry_id>
 
 | Argument | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `<entry_id>` | `string` | Yes | The id of the entry to update: 16 hex characters. |
+| `<entry_id>` | `string` | Yes | The id of the entry: 16 hex characters. |
 
 **Options:**
 
@@ -131,7 +131,7 @@ devops brain update [OPTIONS] <entry_id>
 
 | Argument | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `<entry_id>` | `string` | Yes | The id of the entry to update: 16 hex characters. |
+| `<entry_id>` | `string` | Yes | The id of the entry: 16 hex characters. |
 
 **Options:**
 
@@ -141,6 +141,31 @@ devops brain update [OPTIONS] <entry_id>
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--title` | `string` | - | The title of the proposal. It is the handle of the note: a new body under the same title updates the same note. |
 | `--source` | `string` | - | A source link of the proposal: gh:, adr:, path: or url:, or an http(s) address. Repeat the option for each link. |
+| `--json` | `boolean` | - | Print the result as JSON. |
+| `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
+
+---
+
+## `devops brain feedback`
+
+**Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. The mark is a pending proposal.**
+
+```bash
+devops brain feedback [OPTIONS] <entry_id>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `<entry_id>` | `string` | Yes | The id of the entry: 16 hex characters. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--op` | `choice (stale|wrong|confirm)` | - | The mark: stale, wrong or confirm. Confirm works for an entry of the same client. |
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--json` | `boolean` | - | Print the result as JSON. |
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
 

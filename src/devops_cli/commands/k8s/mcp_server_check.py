@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from enum import StrEnum
 from typing import Annotated, Any
 
 import typer
@@ -11,7 +12,7 @@ from devops_cli.config.defaults import (
     DEFAULT_MCP_SERVER_CHECK_LOCAL_PORT,
     DEFAULT_MCP_SERVER_CHECK_TIMEOUT_SECONDS,
 )
-from devops_cli.config.settings import get_mcp_token, load_settings
+from devops_cli.config.settings import get_mcp_token, get_roadmap_brain_token, load_settings
 from devops_cli.dry_run import dry_run_class
 from devops_cli.dry_run.requests import render_request_plan
 from devops_cli.dry_run.state import is_dry_run, set_dry_run
@@ -19,12 +20,23 @@ from devops_cli.exceptions.k8s import KubernetesContextError
 from devops_cli.k8s.api import KubernetesClientSource
 from devops_cli.k8s.mcp_server_check import (
     McpServerCheckReport,
+    open_brain_tool_lister,
     open_planning_tool_caller,
+    plan_brain_check,
     plan_check,
+    run_brain_check,
     run_mcp_server_check,
 )
 from devops_cli.lang import HELP
 from devops_cli.output import print, print_error, print_success
+
+
+class CheckTarget(StrEnum):
+    """The endpoint that the check probes: the planning role of `mcp-server`, or the brain role
+    of `brain-mcp` (#9693)."""
+
+    PLANNING = "planning"
+    BRAIN = "brain"
 
 
 def _authorization_client(context: str | None) -> Any:
@@ -48,6 +60,39 @@ def _call_mcp_tool_session(
         context=context,
         timeout_seconds=DEFAULT_MCP_SERVER_CHECK_TIMEOUT_SECONDS,
     )
+
+
+def _list_brain_tools(
+    context: str | None, *, local_port: int = DEFAULT_MCP_SERVER_CHECK_LOCAL_PORT
+) -> Callable[[], list[str]]:
+    """Return a lister of the tools of `svc/brain-mcp` `/brain/mcp`. It sends the brain token and
+    never `mcp.token`."""
+    token = get_roadmap_brain_token(load_settings())
+    if not token or not token.strip():
+        raise KubernetesContextError("Brain bearer token (roadmap.brain.token) is not configured.")
+    return open_brain_tool_lister(
+        local_port=local_port,
+        token=token.strip(),
+        context=context,
+        timeout_seconds=DEFAULT_MCP_SERVER_CHECK_TIMEOUT_SECONDS,
+    )
+
+
+def _check_brain(context: str | None, local_port: int) -> None:
+    """Probe `/brain/mcp` and exit 1 unless the 7 brain tools are listed."""
+    try:
+        list_tools = _list_brain_tools(context, local_port=local_port)
+    except Exception as exc:
+        print_error(str(exc), prefix=False)
+        raise typer.Exit(1) from exc
+    report = run_brain_check(list_tools)
+    if report.error:
+        print_error(report.error, prefix=False)
+    for name in report.missing:
+        print_error(f"{name}: missing from /brain/mcp", prefix=False)
+    if not report.passed:
+        raise typer.Exit(1)
+    print_success("brain-mcp lists the brain tools.")
 
 
 def _render_report(report: McpServerCheckReport) -> None:
@@ -77,19 +122,29 @@ def k8s_mcp_server_check(
         int,
         typer.Option("--local-port", min=1, max=65535, help=HELP.k8s.mcp_server_check_local_port),
     ] = DEFAULT_MCP_SERVER_CHECK_LOCAL_PORT,
+    target: Annotated[
+        CheckTarget,
+        typer.Option("--target", help=HELP.k8s.mcp_server_check_target),
+    ] = CheckTarget.PLANNING,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Verify `mcp-server` planning tools return cluster data and hold read-only RBAC."""
+    """Verify `mcp-server` planning tools return cluster data and hold read-only RBAC, or with
+    `--target brain` verify that `brain-mcp` lists the brain tools."""
     if dry_run:
         set_dry_run(True)
     if is_dry_run():
-        render_request_plan(
-            "devops k8s mcp-server-check would make these calls:",
-            plan_check(local_port, context=context),
+        plan = (
+            plan_brain_check(local_port, context=context)
+            if target is CheckTarget.BRAIN
+            else plan_check(local_port, context=context)
         )
+        render_request_plan("devops k8s mcp-server-check would make these calls:", plan)
+        return
+    if target is CheckTarget.BRAIN:
+        _check_brain(context, local_port)
         return
 
     try:

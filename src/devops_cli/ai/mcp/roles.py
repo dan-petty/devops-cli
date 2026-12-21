@@ -16,12 +16,14 @@ from collections.abc import Iterable
 from typing import Any, Final
 
 from devops_cli.exceptions.validation import ValidationError
-from devops_cli.roadmap.tools import tool_names
+from devops_cli.roadmap.tools import TOOLS, tool_names
 
 ROLE_PLANNING: Final = "planning"
 ROLE_IMPLEMENTATION: Final = "implementation"
 ROLE_REVIEW: Final = "review"
 ROLE_OPS: Final = "ops"
+# The role of the brain endpoint (#9693). It is no job role, and it holds its own table.
+ROLE_BRAIN: Final = "brain"
 
 # The roles a job can hold, and the only roles that the HTTP server serves.
 JOB_ROLES: Final[tuple[str, ...]] = (ROLE_PLANNING, ROLE_IMPLEMENTATION, ROLE_REVIEW)
@@ -45,6 +47,12 @@ def _read_only(tool: Any) -> bool:
     return getattr(annotations, "read_only_hint", None) is True
 
 
+def _brain_tool(tool: Any) -> bool:
+    """Whether the brain role serves `tool`: a read-only tool of its table, or a tool that the
+    registry flags as a proposal write. A write tool with no flag stays out."""
+    return _read_only(tool) or TOOLS[tool.name].proposal_write
+
+
 def tools_for_role(role: str, tools: Iterable[Any]) -> list[Any]:
     """The tools of `tools` that `role` holds.
 
@@ -56,10 +64,12 @@ def tools_for_role(role: str, tools: Iterable[Any]) -> list[Any]:
     catalogue = [tool for tool in tools if tool.name != _HYDRATE_TOOL]
     if role == ROLE_OPS:
         return catalogue
-    if role not in _JOB_ROLE_TOOLS:
+    tables = _JOB_ROLE_TOOLS | {ROLE_BRAIN: frozenset(tool_names(ROLE_BRAIN))}
+    if role not in tables:
         raise ValidationError(f"Unknown MCP role '{role}'.")
-    wanted = _JOB_ROLE_TOOLS[role]
+    wanted = tables[role]
     missing = sorted(wanted - {tool.name for tool in catalogue})
     if missing:
         raise ValidationError(f"The MCP role '{role}' names tools that do not exist: {missing}.")
-    return [tool for tool in catalogue if tool.name in wanted and _read_only(tool)]
+    admit = _brain_tool if role == ROLE_BRAIN else _read_only
+    return [tool for tool in catalogue if tool.name in wanted and admit(tool)]

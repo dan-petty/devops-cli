@@ -1024,3 +1024,27 @@ def test_the_docs_retriever_of_a_read_holds_the_tier_limits(
     assert bounded.ai.timeout == 2.5
     assert bounded.ai.tasks.embedding.timeout == 2.5
     assert load_settings().qdrant.timeout == 300.0
+
+
+def test_a_store_outage_gives_a_partial_search_and_no_error(
+    brain: BrainIndex,
+    roadmap_state_valkey: ValkeyCacheTier,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The shared store fails while the search runs. The call returns the index entry, names the
+    entries tier in `unavailable`, and raises no error."""
+    from devops_cli.roadmap import brain_durable
+    from devops_cli.roadmap.brain_store import BrainStoreError
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    def fail(*args: Any, **kwargs: Any) -> Any:
+        raise BrainStoreError("The store does not answer.")
+
+    monkeypatch.setattr(brain_durable, "search_entries", fail)
+    brain.write(_entry(7), Related())
+
+    with repo_scope(REPO):
+        found = _service().search_brain("token budget", REPO, reader=_durable_reader())
+
+    assert {record.source for record in found.records} == {"index"}
+    assert found.value()["unavailable"] == ["entries"]

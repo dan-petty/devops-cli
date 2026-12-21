@@ -271,6 +271,15 @@ writes by name.
 | `devops_cli_brain_entries_changed_total` | Counter | `1` | Brain entries changed by upkeep tasks (#4687), by task and kind. |
 | `devops_cli_brain_keys_removed_total` | Counter | `1` | Stale or orphan brain keys removed by repair (#4687), by reason. |
 | `devops_cli_brain_proposals_total` | Counter | `1` | Decisions of pending project brain proposals (#9640), by outcome: accepted, refused_no_source, refused_gate or refused_cap in mode on, and planned_accept, planned_refuse or planned_refused_cap in mode plan. A brain command sends a zero sample of each outcome when it starts, so the rule BrainCapRefusals reads a series before the first refusal at the cap (#10779). |
+| `devops_cli_brain_hash_bytes` | Gauge | `By` | Bytes of the brain hashes of valkey-roadmap (#9693), by kind (entries, pending_ws, pending_job, pending_curator, deny, jobdigest), from MEMORY USAGE. The state loop of the brain endpoint sets it every 60 s. |
+| `devops_cli_brain_hash_total_bytes` | Gauge | `By` | Bytes of all brain hashes of valkey-roadmap (#9693), the sum of the kinds. The cap of all brain hashes is 16 MiB. The state loop of the brain endpoint sets it every 60 s. |
+| `devops_cli_brain_pending` | Gauge | `1` | Pending proposals of the project brain (#9693), by origin (workstation, job, curator). The state loop of the brain endpoint sets it every 60 s. |
+| `devops_cli_brain_proposal_oldest_age_seconds` | Gauge | `s` | Age of the oldest pending proposal of the project brain (#9693), by origin. It is 0 when no proposal waits. |
+| `devops_cli_brain_conflicts_open` | Gauge | `1` | Active brain entries that name another entry in conflict_with (#9693), by kind. |
+| `devops_cli_brain_review_queue_depth` | Gauge | `1` | Brain entries that wait for review (#9693), by class: approval (review_state is pending_review) and due (an active entry that is no decision and has a past review_by). |
+| `devops_cli_brain_task_mode` | Gauge | `1` | Mode of the last run of each project brain upkeep task (#9693), by task and mode. The gauge is 1 for the mode of the last run. |
+| `devops_cli_brain_mcp_requests_total` | Counter | `1` | Tool calls of the brain endpoint (#9693), by tool and outcome: ok, degraded (a tier of the search is missing), unavailable, error or refused. |
+| `devops_cli_brain_mcp_request_duration_seconds` | Histogram | `s` | Duration of a tool call of the brain endpoint (#9693), by tool. |
 | `devops_cli_embedding_cache_size` | Gauge | `1` | Embeddings that the memory cache of the process held after its last embedding request. |
 | `devops_cli_rag_embedding_batch_size` | Gauge | `1` | Texts in each embedding request after the last change of the adaptive batch size. |
 | `devops_cli_rag_embedding_batch_resizes_total` | Counter | `1` | Changes of the adaptive embedding batch size, by action: additive_increase after enough fast batches, or multiplicative_decrease after a slow or failed batch. |

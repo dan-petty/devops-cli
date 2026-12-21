@@ -307,3 +307,372 @@ def test_the_stop_grace_outlasts_each_tool_of_a_role_endpoint() -> None:
         + DEFAULT_CHILD_STOP_GRACE_SECONDS
     )
     assert CONST_MCP_SERVER_STOP_GRACE_SECONDS > stop
+
+
+# The brain endpoint (#9693): one role, its own token, one named client.
+_BRAIN_TOKEN = "brain-" + "b" * 40
+_BRAIN_ENV = "DEVOPS_CLI_ROADMAP_BRAIN_TOKEN"
+_BRAIN_TOOLS = {
+    "brain_search",
+    "brain_show",
+    "brain_list",
+    "brain_digest",
+    "brain_add",
+    "brain_update",
+    "brain_feedback",
+}
+
+
+def _brain_tools(client: TestClient) -> list[dict[str, Any]]:
+    """The tools that `/brain/mcp` lists. The endpoint is stateless, so the call opens no
+    session."""
+    response = _post(client, "/brain/mcp", _rpc("tools/list"), token=_BRAIN_TOKEN)
+    assert response.status_code == 200, response.text
+    tools: list[dict[str, Any]] = _sse_json(response)["result"]["tools"]
+    return tools
+
+
+@pytest.fixture
+def brain_client() -> Iterator[TestClient]:
+    with TestClient(build_http_app(_BRAIN_TOKEN, role="brain")) as test_client:
+        yield test_client
+
+
+def test_the_brain_role_serves_only_the_brain_path(brain_client: TestClient) -> None:
+    """`/brain/mcp` lists the 7 brain tools, and the job paths and `/ops/mcp` give 404."""
+    names = {tool["name"] for tool in _brain_tools(brain_client)}
+    statuses = [
+        _post(brain_client, f"/{role}/mcp", _rpc("tools/list"), token=_BRAIN_TOKEN).status_code
+        for role in ("planning", "implementation", "review", "ops")
+    ]
+    assert (names, statuses) == (_BRAIN_TOOLS, [404, 404, 404, 404])
+
+
+def test_a_server_with_no_role_serves_the_job_paths_and_not_the_brain_path(
+    client: TestClient,
+) -> None:
+    """With no role option, the three job paths answer as before and `/brain/mcp` gives 404."""
+    answers = [bool(_tool_names(client, role)) for role in ("planning", "implementation", "review")]
+    refused = _post(client, "/brain/mcp", _rpc("tools/list")).status_code
+    assert (answers, refused) == ([True, True, True], 404)
+
+
+@pytest.mark.parametrize("token", [_TOKEN, None, "", _BRAIN_TOKEN[:-1], _BRAIN_TOKEN + "x"])
+def test_the_brain_path_refuses_a_token_that_is_not_the_brain_token(
+    brain_client: TestClient, caplog: pytest.LogCaptureFixture, token: str | None
+) -> None:
+    """The value of `mcp.token`, no token and a near miss get 401 before a tool runs."""
+    body = _rpc("tools/call", {"name": "brain_search", "arguments": {"text": "x"}})
+    with caplog.at_level(logging.INFO):
+        response = _post(brain_client, "/brain/mcp", body, token=token)
+    assert (response.status_code, [r for r in caplog.messages if "MCP tool call" in r]) == (401, [])
+
+
+def test_the_brain_verifier_names_the_client_ws_1() -> None:
+    """The brain verifier names the client of its token, and the job verifier keeps its name."""
+    import asyncio
+
+    brain = asyncio.run(
+        BearerTokenVerifier(_BRAIN_TOKEN, client_id="ws-1").verify_token(_BRAIN_TOKEN)
+    )
+    job = asyncio.run(BearerTokenVerifier(_TOKEN).verify_token(_TOKEN))
+    assert (brain is not None and brain.client_id, job is not None and job.client_id) == (
+        "ws-1",
+        "mcp-gateway",
+    )
+
+
+def test_the_brain_health_route_answers_with_no_token_and_no_store(
+    brain_client: TestClient,
+) -> None:
+    """`/healthz` reads no store and no token."""
+    response = brain_client.get("/healthz")
+    assert (response.status_code, response.json()) == (200, {"status": "ok"})
+
+
+def test_the_brain_token_comes_from_the_brain_setting_and_not_from_mcp_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The brain role reads `roadmap.brain.token` only."""
+    monkeypatch.setenv("DEVOPS_CLI_MCP_TOKEN", _TOKEN)
+    monkeypatch.setenv(_BRAIN_ENV, f"  {_BRAIN_TOKEN}\n")
+    assert (resolve_token("brain"), resolve_token()) == (_BRAIN_TOKEN, _TOKEN)
+
+
+def test_the_brain_role_refuses_to_start_with_no_brain_token_and_names_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A set `mcp.token` does not start the brain role, and the error names the brain setting."""
+    monkeypatch.setenv("DEVOPS_CLI_MCP_TOKEN", _TOKEN)
+    monkeypatch.delenv(_BRAIN_ENV, raising=False)
+    with pytest.raises(SecurityError, match=r"roadmap\.brain\.token"):
+        run_mcp_server(transport="streamable-http", role="brain")
+
+
+def test_the_brain_role_starts_with_a_token_of_32_characters_and_not_31(
+    monkeypatch: pytest.MonkeyPatch, server_starter: Any
+) -> None:
+    """The minimum is 32 characters: 31 stops the start and opens no port; 32 starts."""
+    monkeypatch.setenv(_BRAIN_ENV, "c" * 31)
+    with pytest.raises(SecurityError, match=r"roadmap\.brain\.token"):
+        run_mcp_server(transport="streamable-http", role="brain")
+    assert server_starter.calls == []
+
+    monkeypatch.setenv(_BRAIN_ENV, "c" * 32)
+    run_mcp_server(transport="streamable-http", role="brain")
+    assert len(server_starter.calls) == 1
+
+
+def test_the_brain_endpoint_is_stateless(brain_client: TestClient) -> None:
+    """A `tools/list` with no session answers, because the endpoint keeps no session."""
+    assert len(_brain_tools(brain_client)) == 7
+
+
+def test_no_brain_write_tool_takes_a_client(brain_client: TestClient) -> None:
+    """A write tool has no parameter that names a client, so a call cannot act as `ws-2`."""
+    writes = [t for t in _brain_tools(brain_client) if t["name"] in _BRAIN_WRITES]
+    assert (
+        len(writes),
+        [t["name"] for t in writes if "client" in t["inputSchema"].get("properties", {})],
+    ) == (3, [])
+
+
+def test_no_brain_tool_takes_a_secret_or_a_url(brain_client: TestClient) -> None:
+    """No parameter of the 7 tools is named `secret` or `url`, and no description asks for a
+    credential."""
+    tools = _brain_tools(brain_client)
+    parameters = {
+        (tool["name"], name, str(spec.get("description", "")).casefold())
+        for tool in tools
+        for name, spec in tool["inputSchema"].get("properties", {}).items()
+    }
+    assert [p for p in parameters if "secret" in p[1] or "url" in p[1]] == []
+    # A `source` is a link that the store keeps as text and never fetches, so only a description
+    # that asks for a credential is a defect.
+    assert [
+        p for p in parameters if any(w in p[2] for w in ("credential", "password", "token"))
+    ] == []
+
+
+_BRAIN_WRITES = frozenset({"brain_add", "brain_update", "brain_feedback"})
+
+
+def _call_brain(
+    client: TestClient,
+    tool: str,
+    arguments: dict[str, Any],
+    contract: int | str | None = None,
+) -> Any:
+    """One stateless `tools/call` of `/brain/mcp`, with the contract header when `contract` is
+    given."""
+    headers = {"Authorization": f"Bearer {_BRAIN_TOKEN}", **_HEADERS}
+    if contract is not None:
+        headers["X-Brain-Contract"] = str(contract)
+    body = _rpc("tools/call", {"name": tool, "arguments": arguments})
+    return client.post("/brain/mcp", headers=headers, json=body)
+
+
+def _tool_answer(response: Any) -> dict[str, Any]:
+    """The JSON object that a tool call answered with, from the text of its first content."""
+    result = _sse_json(response)["result"]
+    assert not result.get("isError"), result
+    answer: dict[str, Any] = json.loads(result["content"][0]["text"])
+    return answer
+
+
+@pytest.mark.usefixtures("mcp_dispatcher")
+def test_each_brain_answer_holds_the_contract_and_the_highest_record_schema(
+    brain_client: TestClient, mcp_dispatcher: Any
+) -> None:
+    """The answer of a tool holds an integer `contract` and an integer `max_schema`, and keeps
+    the fields of the command."""
+    from devops_cli.ai.mcp.brain_endpoint import BRAIN_CONTRACT
+    from devops_cli.roadmap.brain_store import SCHEMA
+
+    mcp_dispatcher.answer('{"results": []}', command=("brain", "search"))
+
+    answer = _tool_answer(
+        _call_brain(brain_client, "brain_search", {"text": "budget", "repo": "acme/widgets"})
+    )
+
+    assert (answer["contract"], answer["max_schema"], answer["results"]) == (
+        BRAIN_CONTRACT,
+        SCHEMA,
+        [],
+    )
+
+
+@pytest.mark.usefixtures("mcp_dispatcher")
+def test_the_previous_contract_passes_and_an_older_one_gets_the_upgrade_message(
+    brain_client: TestClient, mcp_dispatcher: Any
+) -> None:
+    """The server accepts the current and the previous contract, and refuses the one before."""
+    from devops_cli.ai.mcp.brain_endpoint import BRAIN_CONTRACT
+
+    mcp_dispatcher.answer('{"results": []}', command=("brain", "search"))
+    arguments = {"text": "budget", "repo": "acme/widgets"}
+
+    current = _call_brain(brain_client, "brain_search", arguments, BRAIN_CONTRACT)
+    previous = _call_brain(brain_client, "brain_search", arguments, BRAIN_CONTRACT - 1)
+    older = _call_brain(brain_client, "brain_search", arguments, BRAIN_CONTRACT - 2)
+
+    refused = _sse_json(older)["result"]
+    assert (_tool_answer(current)["contract"], _tool_answer(previous)["contract"]) == (
+        BRAIN_CONTRACT,
+        BRAIN_CONTRACT,
+    )
+    assert (refused["isError"], "upgrade" in refused["content"][0]["text"].casefold()) == (
+        True,
+        True,
+    )
+
+
+@pytest.mark.usefixtures("mcp_dispatcher")
+def test_a_contract_header_that_is_no_integer_gets_the_upgrade_message(
+    brain_client: TestClient, mcp_dispatcher: Any
+) -> None:
+    """A malformed contract header is refused. It is not read as the previous contract."""
+    mcp_dispatcher.answer('{"results": []}', command=("brain", "search"))
+
+    refused = _sse_json(
+        _call_brain(brain_client, "brain_search", {"text": "budget", "repo": "acme/widgets"}, "abc")
+    )["result"]
+
+    assert (refused["isError"], "upgrade" in refused["content"][0]["text"].casefold()) == (
+        True,
+        True,
+    )
+
+
+@pytest.mark.usefixtures("mcp_dispatcher")
+def test_a_brain_call_is_logged_with_tool_client_outcome_and_no_text(
+    brain_client: TestClient, mcp_dispatcher: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The log names the role, the tool, the client `ws-1`, the outcome and the duration, and
+    holds no argument value and no entry text."""
+    mcp_dispatcher.answer('{"answer": "pending"}', command=("brain", "add"))
+    with caplog.at_level(logging.INFO):
+        _call_brain(
+            brain_client,
+            "brain_add",
+            {"title": "canary-title", "body": "canary-body", "repo": "acme/widgets"},
+        )
+
+    lines = [r for r in caplog.messages if "MCP tool call" in r]
+    assert len(lines) == 1
+    assert lines[0].startswith("MCP tool call: role=brain tool=brain_add client=ws-1 outcome=ok ")
+    assert "duration=" in lines[0]
+    assert "canary" not in caplog.text
+
+
+@pytest.mark.usefixtures("mcp_dispatcher")
+def test_a_brain_call_leaves_no_argument_and_no_entry_text_in_a_span(
+    brain_client: TestClient, mcp_dispatcher: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A span of the call names the tool, the client and the outcome, and holds no canary."""
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(trace, "get_tracer_provider", lambda: provider)
+    monkeypatch.setattr(trace, "get_tracer", provider.get_tracer)
+    mcp_dispatcher.answer('{"answer": "pending"}', command=("brain", "add"))
+
+    _call_brain(
+        brain_client,
+        "brain_add",
+        {"title": "canary-title", "body": "canary-body", "repo": "acme/widgets"},
+    )
+
+    spans = exporter.get_finished_spans()
+    attributes = {
+        key: str(value) for span in spans for key, value in (span.attributes or {}).items()
+    }
+    assert "canary" not in json.dumps([s.to_json() for s in spans])
+    assert (attributes.get("brain.client"), attributes.get("brain.outcome")) == ("ws-1", "ok")
+
+
+def test_the_brain_app_runs_the_state_loop_and_a_job_app_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The lifespan of the brain app starts the state loop once and stops it at shutdown. The job
+    roles start none."""
+    from devops_cli.roadmap import brain_state_metrics
+
+    events: list[str] = []
+
+    async def loop(*args: Any, **kwargs: Any) -> None:
+        import asyncio
+
+        events.append("start")
+        try:
+            await asyncio.Event().wait()
+        finally:
+            events.append("stop")
+
+    monkeypatch.setattr(brain_state_metrics, "state_loop", loop)
+
+    with TestClient(build_http_app(_TOKEN)):
+        pass
+    assert events == []
+    with TestClient(build_http_app(_BRAIN_TOKEN, role="brain")):
+        pass
+    assert events == ["start", "stop"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "outcome"),
+    [
+        ('{"results": []}', "ok"),
+        ('{"results": [], "unavailable": ["docs"]}', "degraded"),
+        ('{"results": [], "unavailable": ["docs"], "tier": "unavailable"}', "unavailable"),
+    ],
+)
+def test_each_brain_call_counts_its_tool_and_outcome_and_its_duration(
+    brain_client: TestClient,
+    mcp_dispatcher: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str,
+    outcome: str,
+) -> None:
+    """A search with a missing tier is `degraded`, and one with no tier is `unavailable`."""
+    from devops_cli.ai.mcp import brain_endpoint
+
+    sent: list[tuple[str, float, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        brain_endpoint,
+        "emit",
+        lambda instrument, value, attributes=None: sent.append(
+            (instrument.name, value, dict(attributes or {}))
+        ),
+    )
+    mcp_dispatcher.answer(answer, command=("brain", "search"))
+
+    _call_brain(brain_client, "brain_search", {"text": "x", "repo": "acme/widgets"})
+
+    counted = [s for s in sent if s[0] == "devops_cli_brain_mcp_requests_total"]
+    timed = [s for s in sent if s[0] == "devops_cli_brain_mcp_request_duration_seconds"]
+    assert [(c[1], c[2]) for c in counted] == [(1, {"tool": "brain_search", "outcome": outcome})]
+    assert [t[2] for t in timed] == [{"tool": "brain_search"}]
+
+
+def test_a_refused_contract_is_counted_as_refused(
+    brain_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The outcome `refused` is the one of a call that the contract check turned away."""
+    from devops_cli.ai.mcp import brain_endpoint
+
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        brain_endpoint,
+        "emit",
+        lambda instrument, value, attributes=None: sent.append(dict(attributes or {})),
+    )
+
+    _call_brain(brain_client, "brain_search", {"text": "x", "repo": "acme/widgets"}, -5)
+
+    assert {"tool": "brain_search", "outcome": "refused"} in sent

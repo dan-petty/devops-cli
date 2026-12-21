@@ -1,0 +1,19 @@
+# The Service of the brain endpoint (#9693). The Traefik ingress of the workstations is in
+# dan-petty/homelab (#1403); no pod of this cluster calls the endpoint.
+apiVersion: v1
+kind: Service
+metadata:
+  name: brain-mcp
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: brain-mcp
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: brain-mcp
+  ports:
+    - name: http
+      port: 8001
+      targetPort: 8001
+      protocol: TCP

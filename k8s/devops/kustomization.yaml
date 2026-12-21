@@ -104,6 +104,7 @@ resources:
 - artifact-repositories.yaml
 - workflowtemplate-argo-artifacts-test.yaml
 - browser-relay
+- brain-mcp
 - mcp-server
 - valkey-roadmap
 - roadmap-service
@@ -114,6 +115,8 @@ configMapGenerator:
 - name: devops-cli-slo-specs
   namespace: devops
   files:
+  - monitoring/slos/brain-mcp-availability.yaml
+  - monitoring/slos/brain-mcp-latency.yaml
   - monitoring/slos/llm-gateway-latency.yaml
   - monitoring/slos/llm-gateway-requests.yaml
   - monitoring/slos/roadmap-service-rounds.yaml

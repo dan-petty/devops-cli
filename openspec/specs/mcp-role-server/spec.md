@@ -6,7 +6,7 @@ The streamable HTTP transport of `devops mcp serve` serves one endpoint for each
 ## Requirements
 
 ### Requirement: The HTTP transport serves one endpoint for each job role
-`devops mcp serve --transport streamable-http` SHALL serve `/planning/mcp`, `/implementation/mcp` and `/review/mcp`. Each path SHALL be a separate server that holds only the tools of its role. The `ops` role and any other path SHALL have no endpoint and give 404.
+`devops mcp serve --transport streamable-http` SHALL serve `/planning/mcp`, `/implementation/mcp` and `/review/mcp`. Each path SHALL be a separate server that holds only the tools of its role. With the option `--role brain`, the command SHALL serve only `/brain/mcp`. The `ops` role and any other path SHALL have no endpoint and give 404.
 
 #### Scenario: Two roles list different tools
 - **WHEN** a client with the token lists the tools of `/planning/mcp` and of `/review/mcp`
@@ -15,6 +15,10 @@ The streamable HTTP transport of `devops mcp serve` serves one endpoint for each
 #### Scenario: A path that is no job role
 - **WHEN** a client with the token posts to `/ops/mcp` or to `/mcp`
 - **THEN** the answer is 404
+
+#### Scenario: The brain role serves one path
+- **WHEN** a test starts the server with `--role brain` and posts to `/brain/mcp` and to `/planning/mcp`
+- **THEN** `/brain/mcp` answers and `/planning/mcp` gives 404
 
 ### Requirement: A job role holds only the read-only tools that its table names
 A job role SHALL hold a tool only when the role table names it and the exposure table marks it read-only. A tool that no table names, or that is not read-only, SHALL be unknown on every job endpoint, so a call by name SHALL fail before any handler runs. A name in a table that no tool carries SHALL stop the server from starting.
@@ -43,7 +47,7 @@ A role server SHALL offer no resource, no prompt and no `hydrate_tool_domain`. T
 - **THEN** the two sessions have different session ids, and each `tools/list` holds the 25 planning tools
 
 ### Requirement: The remote transport needs a bearer token to start
-The `streamable-http` transport SHALL refuse to start, and its dry run SHALL refuse, when the `mcp.token` credential is unset or has fewer than 32 characters. It SHALL refuse a host that is not loopback unless `--allow-remote` is set.
+The `streamable-http` transport SHALL refuse to start, and its dry run SHALL refuse, when the credential of its role is unset or has fewer than 32 characters. The credential of a job role is `mcp.token`. The credential of the role `brain` is `roadmap.brain.token`. It SHALL refuse a host that is not loopback unless `--allow-remote` is set.
 
 #### Scenario: No token
 - **WHEN** a user runs `devops mcp serve --transport streamable-http` with no `DEVOPS_CLI_MCP_TOKEN`
@@ -52,6 +56,10 @@ The `streamable-http` transport SHALL refuse to start, and its dry run SHALL ref
 #### Scenario: A short token
 - **WHEN** the token has 5 characters
 - **THEN** the start is refused with an error that names the minimum length
+
+#### Scenario: No brain token
+- **WHEN** a user runs the command with `--role brain` and no `roadmap.brain.token`
+- **THEN** the command exits 1 with an error that names `roadmap.brain.token`, and no server starts
 
 ### Requirement: A request without the token is refused before a tool runs
 Every request to a role endpoint SHALL carry `Authorization: Bearer <token>`. The server SHALL compare the token in constant time and SHALL answer 401 with a `WWW-Authenticate: Bearer` header for a missing, wrong or non-bearer credential, before any tool runs.
@@ -65,11 +73,15 @@ Every request to a role endpoint SHALL carry `Authorization: Bearer <token>`. Th
 - **THEN** the answer is 401
 
 ### Requirement: Each tool call is logged with its role and no argument
-The server SHALL log the role and the tool name of each call, including a call that the argument contract refuses, and SHALL log no argument value.
+The server SHALL log the role and the tool name of each call, including a call that the argument contract refuses, and SHALL log no argument value. The brain role SHALL also log the client, the outcome and the duration.
 
 #### Scenario: A call is logged
 - **WHEN** a client calls `pr_diff` on `/review/mcp`
 - **THEN** the log holds `MCP tool call: role=review tool=pr_diff` and no argument
+
+#### Scenario: A brain call is logged
+- **WHEN** a client calls `brain_search` on `/brain/mcp`
+- **THEN** the log holds the role, the tool, the client `ws-1`, the outcome and the duration, and no argument
 
 ### Requirement: A read-only tool publishes no option that writes
 A tool that the exposure table marks read-only SHALL publish no option whose description holds `resolve`, `write`, `delete` or `create`. The word SHALL count as a whole word in its base, `-s` or `-ing` form and in any letter case. A past form such as `resolved` SHALL NOT count.
@@ -113,11 +125,11 @@ The implementation role MUST NOT hold `security_intel_network` or `security_inte
 - **THEN** Each returned list holds `security_intel_network` and `security_intel_package`.
 
 ### Requirement: The brain domain lists its tools by role
-The stdio MCP server SHALL list `brain_search`, `brain_show`, `brain_add` and `brain_update` after `hydrate_tool_domain brain`, the `ops` role SHALL hold all four, and each job role SHALL hold `brain_search` and `brain_show` only.
+The stdio MCP server SHALL list `brain_search`, `brain_show`, `brain_list`, `brain_digest`, `brain_add`, `brain_update` and `brain_feedback` after `hydrate_tool_domain brain`, the `ops` role SHALL hold all seven, each job role SHALL hold `brain_search` and `brain_show` only, and the role `brain` SHALL hold all seven.
 
 #### Scenario: Hydrate the brain domain and build a role server
-- **WHEN** A test hydrates `brain` on the stdio server, asks `tools_for_role` for the `ops` role, and builds the implementation role server.
-- **THEN** The stdio server and the `ops` role hold the four brain tools, and the implementation server holds `brain_search` and `brain_show` only.
+- **WHEN** A test hydrates `brain` on the stdio server, asks `tools_for_role` for the `ops` role and the `brain` role, and builds the implementation role server.
+- **THEN** The stdio server, the `ops` role and the `brain` role hold the seven brain tools, and the implementation server holds `brain_search` and `brain_show` only.
 
 ### Requirement: The tools that keep a writing option are not read-only
 The tools `pr_check_readiness`, `roadmap_refine` and `roadmap_run` SHALL be marked not read-only. They SHALL publish the options `auto_resolve`, `confirm` and `confirm` respectively. The command `devops pr check-readiness` SHALL keep the option `--auto-resolve`.

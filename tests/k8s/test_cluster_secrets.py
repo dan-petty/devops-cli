@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from devops_cli.config.env import env_var_for_option
 from devops_cli.k8s.cluster_secrets import (
     CLUSTER_SECRETS,
     OPTIONAL_FEATURE_SECRETS,
+    ROADMAP_STATE_VALKEY_BRAINMCP_KEY,
     KeyringSource,
+    QdrantJwtSource,
     SettingSource,
+    Workload,
 )
 
 SETTINGS = (
@@ -62,3 +67,85 @@ def test_cluster_secret_builders_reject_missing_sources() -> None:
         _build_plain_source(DerivedInputModel.model_construct())
     with pytest.raises(ValidationError, match="entry has no source"):
         _build_secret_entry(SecretEntryModel.model_construct(key="K"))
+
+
+BRAIN_MCP_KEYS = (
+    "DEVOPS_CLI_ROADMAP_BRAIN_TOKEN",
+    "DEVOPS_CLI_ROADMAP_STATE_PASSWORD",
+    "DEVOPS_CLI_QDRANT_API_KEY",
+    "DEVOPS_CLI_AI_API_KEY",
+)
+
+
+def _row(ref: str) -> Any:
+    (row,) = (secret for secret in CLUSTER_SECRETS if secret.ref == ref)
+    return row
+
+
+def test_the_brain_mcp_row_holds_the_four_brain_values_and_no_other_key() -> None:
+    """The keys are the variables of the credentials that the pod reads, so the exact-value rule
+    covers each secret of the process (#9687). The pod restarts when a value changes."""
+    row = _row("devops/brain-mcp")
+
+    assert ([entry.key for entry in row.entries], row.restarts) == (
+        list(BRAIN_MCP_KEYS),
+        (Workload("deployment", "brain-mcp"),),
+    )
+    assert [entry.key for entry in row.entries] == [
+        env_var_for_option(option)
+        for option in (
+            "roadmap.brain.token",
+            "roadmap.state.password",
+            "qdrant.api_key",
+            "ai.api_key",
+        )
+    ]
+
+
+def test_the_brain_mcp_token_is_its_own_credential_with_a_generator() -> None:
+    """The token comes from `roadmap.brain.token` and never from `mcp.token`. The push can
+    generate it."""
+    entries = {entry.key: entry for entry in _row("devops/brain-mcp").entries}
+    token = entries["DEVOPS_CLI_ROADMAP_BRAIN_TOKEN"]
+
+    assert token.source == KeyringSource.for_credential("roadmap.brain.token")
+    assert token.source != KeyringSource.for_credential("mcp.token")
+    assert token.generator is not None
+
+
+def test_the_brain_mcp_valkey_user_is_brainmcp_and_the_qdrant_key_reads_one_collection() -> None:
+    """The store password is the one of the ACL user `brainmcp`. The Qdrant value is a JWT with
+    the read claim for `devops_rag` only, signed with the admin key."""
+    entries = {entry.key: entry for entry in _row("devops/brain-mcp").entries}
+    store = entries["DEVOPS_CLI_ROADMAP_STATE_PASSWORD"].source
+    qdrant = entries["DEVOPS_CLI_QDRANT_API_KEY"].source
+
+    assert store == KeyringSource(ROADMAP_STATE_VALKEY_BRAINMCP_KEY)
+    assert isinstance(qdrant, QdrantJwtSource)
+    assert (qdrant.collection, qdrant.access) == ("devops_rag", "r")
+
+
+def test_the_brain_mcp_gateway_key_has_its_own_keyring_entry_and_no_generator() -> None:
+    """The gateway key of the pod is an embedding-only virtual key. It is never the `ai.api_key` of
+    the person who runs the push, and the push cannot make it."""
+    entry = {e.key: e for e in _row("devops/brain-mcp").entries}["DEVOPS_CLI_AI_API_KEY"]
+
+    assert entry.source != KeyringSource.for_credential("ai.api_key")
+    assert (entry.generator, entry.required, entry.adopt) == (None, False, False)
+
+
+def test_the_brain_mcp_plan_names_four_keys_and_prints_no_value() -> None:
+    """The label of each source names a keyring entry or a collection, never a value."""
+    labels = [entry.source.label for entry in _row("devops/brain-mcp").entries]
+
+    assert len(labels) == 4
+    assert all("keyring" in label or "derived Qdrant JWT" in label for label in labels)
+
+
+def test_the_rows_of_the_mcp_server_secret_do_not_change() -> None:
+    """The brain row leaves `devops/mcp-server` as it was: the token and the two optional tokens."""
+    assert [entry.key for entry in _row("devops/mcp-server").entries] == [
+        "DEVOPS_CLI_MCP_TOKEN",
+        "DEVOPS_CLI_ARGOCD_TOKEN",
+        "DEVOPS_CLI_GRAFANA_TOKEN",
+    ]

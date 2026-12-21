@@ -343,6 +343,11 @@ def test_apply_is_one_server_side_apply_of_a_list_on_stdin(
             "research/searxng": ["SEARXNG_SECRET"],
             "research/searxng-metrics-auth": ["password", "username"],
             "devops/mcp-server": ["DEVOPS_CLI_MCP_TOKEN"],
+            "devops/brain-mcp": [
+                "DEVOPS_CLI_QDRANT_API_KEY",
+                "DEVOPS_CLI_ROADMAP_BRAIN_TOKEN",
+                "DEVOPS_CLI_ROADMAP_STATE_PASSWORD",
+            ],
             "devops/devops-cli": [
                 "DEVOPS_CLI_MCP_IMPLEMENT_TOKEN",
                 "DEVOPS_CLI_MCP_STAGE_TOKEN",
@@ -836,6 +841,8 @@ def test_the_devops_secret_does_not_adopt_the_gateway_master_key(
             DEVOPS_CACHE_VALKEY_BRAIN_KEY: brain_val,
             DEVOPS_CACHE_VALKEY_AGENT_KEY: agent_val,
             "qdrant_read_only_api_key": backend.writes["qdrant_read_only_api_key"],
+            # The push generates the token of the brain endpoint (#9693).
+            "roadmap_brain_token": backend.writes["roadmap_brain_token"],
             # The push generates the passwords of the users of valkey-roadmap (#7294).
             **{key: backend.writes[key] for key in VALKEY_ROADMAP_KEYS},
             # And the named bearer tokens for the roadmap Service API (#4586).
@@ -1205,6 +1212,8 @@ def test_stack_devops_reads_the_app_key_and_webhook_secret_and_runs_no_gh(
             "renovate_github_app_private_key",
             "qdrant_api_key",
             "qdrant_read_only_api_key",
+            "roadmap_brain_token",
+            "roadmap_brain_embedding_key",
             *VALKEY_ROADMAP_KEYS,
             *ROADMAP_API_KEYS,
         },

@@ -78,6 +78,8 @@ def test_keyring_sources_are_managed_keys_or_declared_keyring_only() -> None:
                 # token `cli` is the credential service.api.cli_token (#4595).
                 "roadmap_api_token_grafana",
                 "roadmap_api_token_startpage",
+                # The embedding-only key of the LLM gateway for brain-mcp (#9693), made in the gateway.
+                "roadmap_brain_embedding_key",
             }
         ),
     )

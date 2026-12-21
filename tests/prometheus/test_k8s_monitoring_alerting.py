@@ -134,6 +134,7 @@ ROADMAP_PERSON_CAUSE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_perso
 ARGO_WORKFLOWS_RULE_TESTS = FIXTURES / "prometheus_rules" / "argo_workflows_tests.yaml"
 DEVOPS_CLI_COMMANDS_RULE_TESTS = FIXTURES / "prometheus_rules" / "devops_cli_commands_tests.yaml"
 PROJECT_BRAIN_RULE_TESTS = FIXTURES / "prometheus_rules" / "project_brain_tests.yaml"
+PROJECT_BRAIN_CONFLICT_TESTS = FIXTURES / "prometheus_rules" / "project_brain_endpoint_tests.yaml"
 VALKEY_ROADMAP_RULE_TESTS = FIXTURES / "prometheus_rules" / "valkey_roadmap_tests.yaml"
 VALKEY_CACHE_RULE_TESTS = FIXTURES / "prometheus_rules" / "valkey_cache_tests.yaml"
 # The SLO groups of #4709: the render of the Sloth specs of k8s/devops/monitoring/slos/, one case
@@ -149,6 +150,12 @@ SLO_LLM_GATEWAY_REQUESTS_RULE_TESTS = (
 )
 SLO_LLM_GATEWAY_LATENCY_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "slo_llm_gateway_latency_tests.yaml"
+)
+SLO_BRAIN_MCP_AVAILABILITY_RULE_TESTS = (
+    FIXTURES / "prometheus_rules" / "slo_brain_mcp_availability_tests.yaml"
+)
+SLO_BRAIN_MCP_LATENCY_RULE_TESTS = (
+    FIXTURES / "prometheus_rules" / "slo_brain_mcp_latency_tests.yaml"
 )
 # The Sloth spec of the runner Jobs SLO, whose two event queries #10339 changed.
 SLO_RUNNER_JOBS_DURATION_SPEC = K8S / "devops" / "monitoring" / "slos" / "runner-jobs-duration.yaml"
@@ -234,6 +241,8 @@ SLO_ROADMAP_SERVICE_ROUNDS_GROUP = _sloth_groups("roadmap-service-rounds")
 SLO_RUNNER_JOBS_DURATION_GROUP = _sloth_groups("runner-jobs-duration")
 SLO_LLM_GATEWAY_REQUESTS_GROUP = _sloth_groups("llm-gateway-requests")
 SLO_LLM_GATEWAY_LATENCY_GROUP = _sloth_groups("llm-gateway-latency")
+SLO_BRAIN_MCP_AVAILABILITY_GROUP = _sloth_groups("brain-mcp-availability")
+SLO_BRAIN_MCP_LATENCY_GROUP = _sloth_groups("brain-mcp-latency")
 # Each group whose rules have promtool unit tests, with a file of its tests.
 RULE_GROUP_TESTS = (
     *ROADMAP_SERVICE_GROUP_TESTS,
@@ -249,12 +258,15 @@ RULE_GROUP_TESTS = (
     (ARGO_WORKFLOWS_GROUP, ARGO_WORKFLOWS_RULE_TESTS),
     (DEVOPS_CLI_COMMANDS_GROUP, DEVOPS_CLI_COMMANDS_RULE_TESTS),
     (PROJECT_BRAIN_GROUP, PROJECT_BRAIN_RULE_TESTS),
+    (PROJECT_BRAIN_GROUP, PROJECT_BRAIN_CONFLICT_TESTS),
     (VALKEY_ROADMAP_GROUP, VALKEY_ROADMAP_RULE_TESTS),
     (VALKEY_CACHE_GROUP, VALKEY_CACHE_RULE_TESTS),
     (SLO_ROADMAP_SERVICE_ROUNDS_GROUP, SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS),
     (SLO_RUNNER_JOBS_DURATION_GROUP, SLO_RUNNER_JOBS_DURATION_RULE_TESTS),
     (SLO_LLM_GATEWAY_REQUESTS_GROUP, SLO_LLM_GATEWAY_REQUESTS_RULE_TESTS),
     (SLO_LLM_GATEWAY_LATENCY_GROUP, SLO_LLM_GATEWAY_LATENCY_RULE_TESTS),
+    (SLO_BRAIN_MCP_AVAILABILITY_GROUP, SLO_BRAIN_MCP_AVAILABILITY_RULE_TESTS),
+    (SLO_BRAIN_MCP_LATENCY_GROUP, SLO_BRAIN_MCP_LATENCY_RULE_TESTS),
 )
 RULE_TEST_IDS = [rule_tests.stem for _, rule_tests in RULE_GROUP_TESTS]
 PROMTOOL_UNIT_TESTS = RULE_GROUP_TESTS
@@ -304,6 +316,15 @@ SERVED_SERIES = frozenset(
         "kube_secret_info",
         # The roadmap Service's restarts and replicas (#2472).
         "kube_deployment_spec_replicas",
+        # Traefik, scraped for the ingress counts of SLO 5 and the brain-mcp SLO 6 (#9693).
+        "traefik_service_requests_total",
+        # The brain-mcp Deployment (#9693).
+        "devops_cli_brain_hash_total_bytes",
+        "devops_cli_brain_proposal_oldest_age_seconds",
+        "devops_cli_brain_task_mode",
+        "devops_cli_brain_conflicts_open",
+        "devops_cli_brain_mcp_requests_total",
+        "devops_cli_brain_mcp_request_duration_seconds_bucket",
         "kube_deployment_status_replicas_available",
         "kube_deployment_status_replicas_unavailable",
         "kube_pod_container_status_restarts_total",

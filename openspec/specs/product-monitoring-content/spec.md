@@ -155,11 +155,15 @@ The group `roadmap-person-cause` of `serverFiles.devops_cli_alerting_rules.yml` 
 - **THEN** All checks exit 0 with zero errors and render ConfigMap `grafana-project-brain-dashboard` containing `project-brain.json`
 
 ### Requirement: Project brain Prometheus alert group and runbook rows
-`k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL include group `project-brain` with `BrainTaskLate`, `BrainTaskFailing`, `BrainValkeyFallback`, `BrainSyncLagHigh`, and `BrainCapRefusals`, verified by `tests/fixtures/prometheus_rules/project_brain_tests.yaml` and documented in `k8s/README.md`.
+`k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL include group `project-brain` with `BrainTaskLate`, `BrainTaskFailing`, `BrainValkeyFallback`, `BrainSyncLagHigh`, `BrainCapRefusals`, `BrainMcpDown`, `BrainBytesNearBudget`, `BrainProposalBacklog`, `BrainConflictsGrowing` and `BrainSearchDegraded`, verified by `tests/fixtures/prometheus_rules/project_brain_tests.yaml` and documented in `k8s/README.md`.
 
 #### Scenario: Alert rules and runbook table validate cleanly
 - **WHEN** `pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs
-- **THEN** all alerting table, case-budget, and promtool rule checks pass for all five project brain alerts and the 10 rules of the group, and `k8s/README.md` holds one runbook row for each of the five alerts
+- **THEN** all alerting table, case-budget, and promtool rule checks pass for all ten project brain alerts, each new alert has a case that fires it and a case that keeps it quiet, and `k8s/README.md` holds one runbook row for each of the ten alerts
+
+#### Scenario: One alert watches one Deployment
+- **WHEN** a test reads the expression of `BrainMcpDown` and of `McpServerUnavailable`
+- **THEN** the first names only Deployment `brain-mcp` and the second names only `mcp-server`
 
 ### Requirement: The BrainTaskLate text names the last start or success
 The summary and the description of `BrainTaskLate` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL say that the task has not started or succeeded within 26 hours.

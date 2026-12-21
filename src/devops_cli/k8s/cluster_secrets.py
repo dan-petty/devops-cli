@@ -371,6 +371,12 @@ _DEVOPS_CACHE_VALKEY_ACL = DerivedSource(
     },
 )
 
+# The collection that the brain endpoint reads for its docs tier, and the keyring entry of its
+# embedding-only gateway key (#9693).
+_BRAIN_RAG_COLLECTION = "devops_rag"
+BRAIN_MCP_EMBEDDING_KEY = "roadmap_brain_embedding_key"
+_BRAIN_MCP_EMBEDDING_KEY = KeyringSource(BRAIN_MCP_EMBEDDING_KEY)
+
 _ROADMAP_STATE_VALKEY_GENERATOR = SecretGenerator("hex", 32)
 _ROADMAP_STATE_VALKEY_BRAIN = KeyringSource(ROADMAP_STATE_VALKEY_BRAIN_KEY)
 _ROADMAP_STATE_VALKEY_BRAINMCP = KeyringSource(ROADMAP_STATE_VALKEY_BRAINMCP_KEY)
@@ -728,6 +734,45 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
         ),
         restarts=(Workload("deployment", "mcp-server"),),
         labels={"app.kubernetes.io/name": "mcp-server"},
+    ),
+    # The four credentials of Deployment `brain-mcp` (#9693, decision 6 of #9643). The keys are the
+    # variables of the credentials that the pod reads, so the exact-value gate covers each secret
+    # of the process. The pod holds no other Secret: no Argo CD token, no Grafana token and no
+    # `mcp.token`. The token is `roadmap.brain.token`. The password is the one of the Valkey ACL
+    # user `brainmcp`. The Qdrant value is a JWT that reads `devops_rag` only. The gateway key is a
+    # virtual key for the embedding model only, which an agent makes in the gateway and keeps in
+    # its own keyring entry; it is never `ai.api_key` of the person who pushes. The key is optional
+    # for the push, as the tokens of `mcp-server` are: with an empty entry the push keeps the live
+    # value, so a push of the whole stack does not fail where no agent made the key yet. No External
+    # Secrets copy of this Secret goes to another namespace.
+    ClusterSecret(
+        namespace="devops",
+        name="brain-mcp",
+        stack="devops",
+        entries=(
+            SecretEntry(
+                "DEVOPS_CLI_ROADMAP_BRAIN_TOKEN",
+                KeyringSource.for_credential("roadmap.brain.token"),
+                generator=SecretGenerator("urlsafe", 32),
+            ),
+            SecretEntry("DEVOPS_CLI_ROADMAP_STATE_PASSWORD", _ROADMAP_STATE_VALKEY_BRAINMCP),
+            SecretEntry(
+                "DEVOPS_CLI_QDRANT_API_KEY",
+                QdrantJwtSource(
+                    signing_key=KeyringSource.for_credential("qdrant.api_key"),
+                    collection=_BRAIN_RAG_COLLECTION,
+                    access="r",
+                ),
+            ),
+            SecretEntry(
+                "DEVOPS_CLI_AI_API_KEY",
+                _BRAIN_MCP_EMBEDDING_KEY,
+                required=False,
+                adopt=False,
+            ),
+        ),
+        restarts=(Workload("deployment", "brain-mcp"),),
+        labels={"app.kubernetes.io/name": "brain-mcp"},
     ),
     # The SSH key of the Ansible runs of WorkflowTemplate `infra-drift` and of the `agent`
     # container of the infra rows (#5129, #7428, #9286). The drift pod mounts the Secret read-only
