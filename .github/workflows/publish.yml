@@ -425,12 +425,15 @@ jobs:
       packages: write
 
     steps:
-      # A pattern that matches no artifact downloads nothing and passes.
+      # A pattern that matches no artifact downloads nothing and passes. Each artifact holds the
+      # folder <image>/. With merge-multiple, each image gets the folder <path>/<image>/ for any
+      # count of artifacts: without it, one artifact alone goes straight into <path>.
       - name: Download the Digests and the Tags
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-image-*
           path: ${{ runner.temp }}/release-images
+          merge-multiple: true
 
       - name: Log in to GitHub Container Registry (GHCR)
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -448,7 +451,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          for dir in "$RUNNER_TEMP"/release-images/release-image-*/; do
+          for dir in "$RUNNER_TEMP"/release-images/*/; do
             IMAGE="$(cat "${dir}image")"
             DIGEST="$(cat "${dir}digest")"
             TAG_ARGS=()

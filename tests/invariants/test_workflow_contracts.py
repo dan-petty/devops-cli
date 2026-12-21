@@ -190,6 +190,26 @@ def test_one_job_moves_every_image_tag_and_then_publishes_the_release() -> None:
     assert other_publish == []
 
 
+def test_the_digest_artifacts_keep_one_layout_for_any_count() -> None:
+    """download-artifact puts a single matching artifact straight into `path`, and more than one
+    into `path/<artifact name>/`. Each artifact holds an `<image>/` folder and the job merges them,
+    so the tag step finds `<image>/digest` also when only one image passed (#10857)."""
+    release = _load_workflow(PUBLISH_PATH)["jobs"]["release"]
+    downloads = [s for s in release["steps"] if "actions/download-artifact" in str(s.get("uses"))]
+    assert len(downloads) == 1
+    assert downloads[0]["with"]["merge-multiple"] is True
+    image_jobs = _load_workflow(RELEASE_IMAGE_PATH)["jobs"]
+    uploads = [
+        step
+        for job in image_jobs.values()
+        for step in job.get("steps", [])
+        if "actions/upload-artifact" in str(step.get("uses"))
+    ]
+    assert len(uploads) == 1
+    assert uploads[0]["with"]["overwrite"] is True
+    _step_index(image_jobs["publish"], '"$RUNNER_TEMP/release-image/${IMAGE_NAME}"')
+
+
 def test_review_link_waits_for_the_published_release() -> None:
     """`review-link` reads publishedAt, so it needs the job that publishes the release (#10857)."""
     review = _load_workflow(PUBLISH_PATH)["jobs"]["review-link"]
