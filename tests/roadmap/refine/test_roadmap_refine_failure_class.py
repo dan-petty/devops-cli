@@ -17,6 +17,7 @@ import pytest
 
 from devops_cli.ai.client.models import (
     AIClientError,
+    OutputTokenLimitError,
     ReplyRejectedError,
     StructuredOutputValidationError,
 )
@@ -89,6 +90,11 @@ def _marks(store: InMemoryRoadmapStore, number: int) -> tuple[str | None, ...]:
             id="schema",
         ),
         pytest.param(
+            OutputTokenLimitError("cut", limit=131072, output_tokens=131072),
+            FailureClass.OUTPUT_CAP,
+            id="output-limit",
+        ),
+        pytest.param(
             ReplyRejectedError("refused", reply="x"),
             failure_class_of(ReplyRejectedError("refused", reply="x")),
             id="rejected",
@@ -101,6 +107,18 @@ def test_a_refine_failure_takes_its_class_from_the_error_by_the_one_table(
     (item,) = (require_item(store, number) for number in seed_new_items(store, ("P1-High",)))
 
     assert RefineFailure.of(item, error).failure_class is klass
+
+
+def test_a_reply_the_output_limit_cut_is_a_failure_that_the_item_caused(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """The same item text brings the same cut reply again, so a second one on the same body
+    settles the item as a reply that never validates does (#10865)."""
+    (item,) = (require_item(store, number) for number in seed_new_items(store, ("P0-Critical",)))
+
+    failure = RefineFailure.of(item, OutputTokenLimitError("cut", output_tokens=131072))
+
+    assert (failure.failure_class, failure.item_caused) == (FailureClass.OUTPUT_CAP, True)
 
 
 def test_a_timeout_records_class_step_and_time_and_does_not_mark_the_item_as_at_fault(

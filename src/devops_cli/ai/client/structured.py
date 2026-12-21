@@ -10,7 +10,12 @@ from typing import TYPE_CHECKING, Any, cast, get_args, get_origin, overload
 from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic_ai import ModelRetry, NativeOutput, PromptedOutput
 from pydantic_ai.capabilities import Hooks
-from pydantic_ai.exceptions import ModelAPIError, ToolRetryError, UnexpectedModelBehavior
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    OutputTokenLimitExceeded,
+    ToolRetryError,
+    UnexpectedModelBehavior,
+)
 from pydantic_ai.messages import (
     FinishReason,
     ModelMessage,
@@ -26,6 +31,7 @@ from devops_cli.ai.client.models import (
     AIClientError,
     CallSampling,
     LLMResponse,
+    OutputTokenLimitError,
     StructuredOutputValidationError,
     genai_provider_name,
 )
@@ -273,6 +279,24 @@ def _last_response_text_and_finish(
     return fallback_json, None
 
 
+def _output_limit_error(
+    model_name: str, limit: int | None, exc: OutputTokenLimitExceeded
+) -> OutputTokenLimitError:
+    """Map a reply that the output token limit cut into `OutputTokenLimitError`, with the limit
+    that the call set and the output tokens of the last reply of the run (#10865). The message
+    holds none of the reply."""
+    conversation = exc.conversation
+    messages = conversation.messages if conversation is not None else []
+    last = next((msg for msg in reversed(messages) if isinstance(msg, ModelResponse)), None)
+    output_tokens = last.usage.output_tokens if last is not None else None
+    shown = limit or "provider default"
+    return OutputTokenLimitError(
+        f"Model '{model_name}' structured reply reached the output token limit ({shown}).",
+        limit=limit,
+        output_tokens=output_tokens,
+    )
+
+
 def _emit_invalid_attempts(model_name: str, count: int) -> None:
     for _ in range(count):
         emit(AI_STRUCTURED_ATTEMPTS_TOTAL, 1.0, {"model": model_name, "outcome": "invalid"})
@@ -337,6 +361,8 @@ def run_structured_output[T: StructuredReply](
         )
     except ModelAPIError as exc:
         raise model_call_error(exc, f"Model '{model_name}'") from exc
+    except OutputTokenLimitExceeded as exc:
+        raise _output_limit_error(model_name, completion_limit, exc) from exc
     except UnexpectedModelBehavior as exc:
         cause = exc.__cause__
         if isinstance(cause, (ValidationError, ToolRetryError, ModelRetry)):

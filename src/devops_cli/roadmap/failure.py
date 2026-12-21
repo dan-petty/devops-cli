@@ -11,8 +11,9 @@ table of defaults: each class has exactly one `FailureAction`.
 **Typed classes.** A stop site that knows its cause passes the class itself: `no_change_in_fix`
 (a run of the agent with no commit) and `limit_reached` (a spent usage limit) come from the
 agent run; no rule below makes them, except the rule of an evicted pod, which gives
-`limit_reached` (#5960). No stop site gives `tests_lost`, `head_moved`, `output_cap`,
-`outside_plan` or `git_config`: a record of an earlier Job can hold one. A command of the implement
+`limit_reached` (#5960). A structured reply that the output token limit cut gives `output_cap`
+by its error type (#10865). No stop site gives `tests_lost`, `head_moved`, `outside_plan` or
+`git_config`: a record of an earlier Job can hold one. A command of the implement
 job that the process runner refuses (`SecurityError`) gives `refused_tool`, which a rule below also
 reads from the text. A pull request title or body that breaks a form rule two times gives
 `refused_reply` (#3599). The refine round passes `form_check` for a proposal that fails a form
@@ -59,6 +60,7 @@ from devops_cli.ai.client.models import (
     AgentLimitReachedError,
     AIClientError,
     AIKeySpendLimitError,
+    OutputTokenLimitError,
     StructuredOutputValidationError,
 )
 from devops_cli.config.constants import (
@@ -194,12 +196,15 @@ ACTION_BY_CLASS: Final[Mapping[FailureClass, FailureAction]] = MappingProxyType(
 # order is the order of the match: a type comes before each parent that it is a subclass of, and
 # `DevOpsCLIError` is last, so every error of the project has a class. An item that changed while
 # the job worked is `head_moved`: the next round reads it again and no person must act. A provider
-# key that reached its spend limit is `spend_limit`: only a person can raise the limit (#6821).
+# key that reached its spend limit is `spend_limit`: only a person can raise the limit (#6821). A
+# structured reply that the output token limit cut is `output_cap`: the model answered, so it is no
+# cut of the provider (#10865).
 CLASS_BY_EXCEPTION: Final[tuple[tuple[type[DevOpsCLIError], FailureClass], ...]] = (
     (RoadmapItemChangedError, FailureClass.HEAD_MOVED),
     (StructuredOutputValidationError, FailureClass.PARSER),
     (AIKeySpendLimitError, FailureClass.SPEND_LIMIT),
     (AgentLimitReachedError, FailureClass.LIMIT_REACHED),
+    (OutputTokenLimitError, FailureClass.OUTPUT_CAP),
     (AIClientError, FailureClass.PROVIDER),
     (RoadmapStageError, FailureClass.PLAN_DEFECT),
     (GitNetworkError, FailureClass.NETWORK),
@@ -217,6 +222,8 @@ CLASS_BY_EXCEPTION: Final[tuple[tuple[type[DevOpsCLIError], FailureClass], ...]]
 # return to New after `roadmap.stage.plan_defect_limit` refused plans limits its attempts. A
 # parser error waits 6 hours, as one fixed wait did before. A spent provider key waits 1 hour: a
 # probe costs one refused call, and the first probe after a person raised the limit works.
+# A reply that the output token limit cut waits 6 hours, as a parser error does: the same prompt
+# with the same limit gives the same cut reply (#10865).
 # An item that changed while the job worked waits for no time: the next round reads it again.
 RETRY_AFTER: Final[Mapping[FailureClass, timedelta]] = MappingProxyType(
     {
@@ -229,6 +236,7 @@ RETRY_AFTER: Final[Mapping[FailureClass, timedelta]] = MappingProxyType(
         FailureClass.PLAN_UNREADABLE: timedelta(hours=6),
         FailureClass.SPEND_LIMIT: timedelta(hours=1),
         FailureClass.NETWORK: timedelta(minutes=5),
+        FailureClass.OUTPUT_CAP: timedelta(hours=6),
     }
 )
 

@@ -115,8 +115,8 @@ A model call that fails skips only its item: refine writes the others, then fail
 Rejected credentials still stop the run at the first item.
 An item whose refined body would pass the size limit is recorded rather than tried again: apply
 writes no body and records the hashes of the body it saw, so the item reads as unchanged until its
-body changes. A reply about an item that never validated (`StructuredOutputValidationError` or
-`ReplyRejectedError`) records the body's hash as failed, and a second one on the same body settles
+body changes. A reply about an item that never validated (`StructuredOutputValidationError`,
+`ReplyRejectedError` or `OutputTokenLimitError`, #10865) records the body's hash as failed, and a second one on the same body settles
 the item the same way. A failure that says nothing about the item, such as a timeout, records
 nothing (#1526).
 Each free-text field of the reply is a `ReplyText`, so a placeholder such as `x` fails the schema.
@@ -164,6 +164,7 @@ from devops_cli.ai.client.factory import get_task_model
 from devops_cli.ai.client.models import (
     AIClientError,
     AICredentialsError,
+    OutputTokenLimitError,
     ReplyRejectedError,
     StructuredOutputValidationError,
 )
@@ -750,8 +751,9 @@ class RefineFailure:
     never the model's text.
 
     `item_caused` is set when the model answered about the item and no answer validated, which
-    the item's own text brings again, so apply records it (#1526). A timeout or a dropped stream
-    says nothing about the item.
+    the item's own text brings again, so apply records it (#1526). A reply that the output token
+    limit cut is such an answer too (#10865). A timeout or a dropped stream says nothing about the
+    item.
 
     `placeholder` is set when each violation of the last reply is a placeholder text (#3478). That
     is a fault of the model, not of the item: apply records nothing for it, and the round does not
@@ -790,7 +792,9 @@ class RefineFailure:
             violations=violations,
             item_caused=step is not StepName.JUDGE
             and not placeholder
-            and isinstance(exc, StructuredOutputValidationError | ReplyRejectedError),
+            and isinstance(
+                exc, StructuredOutputValidationError | ReplyRejectedError | OutputTokenLimitError
+            ),
             placeholder=placeholder,
             step=step,
         )
