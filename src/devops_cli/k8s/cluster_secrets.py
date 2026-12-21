@@ -84,7 +84,8 @@ ROADMAP_STATE_VALKEY_SWEEP_KEY = "valkey_roadmap_sweep"
 # instance has no old client, so the user `default` is off from the first start. A key pattern
 # cannot negate, so each kind of brain key has its own pattern. `brain` (the upkeep) reads and
 # writes `roadmap:v1:brain-*` and reads the maintenance pause. `brainmcp` (the brain server)
-# reads the entries, the denies, the revision, the run records and the pending hashes, and
+# reads the entries, the denies, the revision, the run records, the pending hashes and the job
+# digests, which it measures with MEMORY USAGE for the caps and the state gauges (#10904), and
 # writes only the pending hash and the rate windows of a workstation. `agent` reads the nine old
 # kinds with read commands only and the pause. `metrics` holds no key pattern and each command
 # that redis_exporter sends at a scrape (#6600). `router`, the user of the Service pod (#4563),
@@ -100,7 +101,7 @@ ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
     "user brainmcp on >{brainmcp} %R~roadmap:v1:brain-entries* %R~roadmap:v1:brain-deny* "
     "%R~roadmap:v1:brain-rev %R~roadmap:v1:brain-run* %R~roadmap:v1:brain-pending-* "
     "%R~roadmap:v1:brain-item:* %R~roadmap:v1:brain-tool:* %R~roadmap:v1:brain-ref:* "
-    "~roadmap:v1:brain-pending-ws* ~roadmap:v1:brain-limits:ws:* "
+    "%R~roadmap:v1:brain-jobdigest* ~roadmap:v1:brain-pending-ws* ~roadmap:v1:brain-limits:ws:* "
     "+@read +@write +@transaction +@scripting +@connection -@dangerous +info\n"
     "user agent on >{agent} %R~roadmap:v1:brain-item* %R~roadmap:v1:brain-tool* "
     "%R~roadmap:v1:brain-ref* %R~roadmap:v1:brain-sync* %R~roadmap:v1:brain-events* "

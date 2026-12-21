@@ -108,6 +108,7 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
         True,
         3,
     ),
+    "brainmcp_measures_each_brain_hash": (6, True, True, 6),
 }
 
 
@@ -276,3 +277,13 @@ def test_the_brain_roles_keep_to_their_pending_hash() -> None:
     the size of an entry hash and brain reads INFO (#9691)."""
     name = "the_brain_roles_keep_to_their_pending_hash"
     assert _replay(_scenario(name)) == (EXPECTED[name], [], 0)
+
+
+def test_brainmcp_measures_each_brain_hash_with_the_pipeline_of_the_state_cycle() -> None:
+    """The premise of the brain gauges and of the caps of a workstation proposal: brainmcp reads
+    the size of each brain hash of a scope, the job digest too, in one pipeline (#10904)."""
+    assert _replay(_scenario("brainmcp_measures_each_brain_hash")) == (
+        EXPECTED["brainmcp_measures_each_brain_hash"],
+        [],
+        0,
+    )

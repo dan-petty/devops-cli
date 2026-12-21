@@ -3,7 +3,7 @@
  "server": {
   "valkey_version": "9.2.2"
  },
- "acl_template_sha256": "fd730c11a9eab831c32739ab1ad780e50ac94003d603fbb6b0f6eb09777dff09",
+ "acl_template_sha256": "898fa785165b0aa07ed70af87dfd46b6b98be7a000f72d1eb51953560f6e4908",
  "scenarios": {
   "router_writes_the_sentinel": [
    {
@@ -146,7 +146,7 @@
     "command": [
      "TIME"
     ],
-    "reply": "*2\r\n$10\r\n1797743696\r\n$6\r\n770276\r\n"
+    "reply": "*2\r\n$10\r\n1797860696\r\n$6\r\n550894\r\n"
    },
    {
     "command": [
@@ -1534,7 +1534,7 @@
      "INFO",
      "server"
     ],
-    "reply": "$721\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:0\r\nredis_build_id:e1fde3e9bfd988f7\r\nserver_mode:standalone\r\nos:Linux 6.18.58.1-microsoft-standard-WSL2 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 3072.19 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:14.2.0\r\nprocess_id:2\r\nprocess_supervised:no\r\nrun_id:c8e2a4014a864d4867ab0b0ec4cc81a760af8bc8\r\ntcp_port:6379\r\nserver_time_usec:1797743697257411\r\nuptime_in_seconds:11\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:2581585\r\nexecutable:/data/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=*,bind=-::*,port=6379\r\n\r\n"
+    "reply": "$721\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:0\r\nredis_build_id:e1fde3e9bfd988f7\r\nserver_mode:standalone\r\nos:Linux 6.18.58.1-microsoft-standard-WSL2 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 3072.19 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:14.2.0\r\nprocess_id:2\r\nprocess_supervised:no\r\nrun_id:6edd7b7415bfa89df6af18b57f2dcb37b7b92527\r\ntcp_port:6379\r\nserver_time_usec:1797860697673843\r\nuptime_in_seconds:25\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:2698585\r\nexecutable:/data/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=*,bind=-::*,port=6379\r\n\r\n"
    },
    {
     "command": [
@@ -1544,6 +1544,176 @@
      "roadmap:v1:brain-limits:ws:x"
     ],
     "reply": ":3\r\n"
+   }
+  ],
+  "brainmcp_measures_each_brain_hash": [
+   {
+    "command": [
+     "AUTH",
+     "brain",
+     "brain-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-entries:example/app",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-pending-ws:example/app",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-pending-job:example/app",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-pending-curator:example/app",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-deny:example/app",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-jobdigest:example/app",
+     "f",
+     "v"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "brainmcp",
+     "brainmcp-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "MEMORY",
+     "USAGE",
+     "roadmap:v1:brain-entries:example/app",
+     "SAMPLES",
+     "0"
+    ],
+    "reply": ":80\r\n"
+   },
+   {
+    "command": [
+     "MEMORY",
+     "USAGE",
+     "roadmap:v1:brain-pending-ws:example/app",
+     "SAMPLES",
+     "0"
+    ],
+    "reply": ":80\r\n"
+   },
+   {
+    "command": [
+     "MEMORY",
+     "USAGE",
+     "roadmap:v1:brain-pending-job:example/app",
+     "SAMPLES",
+     "0"
+    ],
+    "reply": ":80\r\n"
+   },
+   {
+    "command": [
+     "MEMORY",
+     "USAGE",
+     "roadmap:v1:brain-pending-curator:example/app",
+     "SAMPLES",
+     "0"
+    ],
+    "reply": ":96\r\n"
+   },
+   {
+    "command": [
+     "MEMORY",
+     "USAGE",
+     "roadmap:v1:brain-deny:example/app",
+     "SAMPLES",
+     "0"
+    ],
+    "reply": ":72\r\n"
+   },
+   {
+    "command": [
+     "MEMORY",
+     "USAGE",
+     "roadmap:v1:brain-jobdigest:example/app",
+     "SAMPLES",
+     "0"
+    ],
+    "reply": ":80\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "brain",
+     "brain-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:v1:brain-entries:example/app",
+     "roadmap:v1:brain-pending-ws:example/app",
+     "roadmap:v1:brain-pending-job:example/app",
+     "roadmap:v1:brain-pending-curator:example/app",
+     "roadmap:v1:brain-deny:example/app",
+     "roadmap:v1:brain-jobdigest:example/app"
+    ],
+    "reply": ":6\r\n"
    }
   ]
  }

@@ -27,6 +27,8 @@ from valkey.exceptions import ResponseError
 from devops_cli.config.constants import CONST_ROADMAP_RUN_RECORD_TTL_SECONDS
 from devops_cli.github.repo_ref import RepoRef, service_key
 from devops_cli.k8s.cluster_secrets import ROADMAP_STATE_VALKEY_ACL_TEMPLATE
+from devops_cli.roadmap.brain_gate import GateOrigin
+from devops_cli.roadmap.brain_store import deny_key, entries_key, measure_hashes, pending_key
 from devops_cli.roadmap.record_lock import record_lock_key
 from devops_cli.roadmap.run_record import read_runs
 from devops_cli.roadmap.shared_state import SENTINEL_KEY, SharedState
@@ -336,6 +338,8 @@ ENTRIES_KEY = "roadmap:v1:brain-entries:x"
 PENDING_WS_KEY = "roadmap:v1:brain-pending-ws:x"
 LIMITS_WS_KEY = "roadmap:v1:brain-limits:ws:x"
 PENDING_JOB_KEY = "roadmap:v1:brain-pending-job:x"
+# The scope of the hashes that brainmcp measures (#10904).
+MEASURE_SCOPE = "example/app"
 
 
 def only_brain_and_brainmcp_read_the_entries(client: valkey.Valkey) -> tuple[Any, ...]:
@@ -386,6 +390,23 @@ def the_brain_roles_keep_to_their_pending_hash(client: valkey.Valkey) -> tuple[A
         reads_info,
         cleaned,
     )
+
+
+def brainmcp_measures_each_brain_hash(client: valkey.Valkey) -> tuple[Any, ...]:
+    """brain writes one field into each brain hash of a scope, and brainmcp measures them with
+    the pipeline of the state cycle and of the caps: each size is above 0 (#10904)."""
+    keys = [
+        entries_key(MEASURE_SCOPE),
+        *(pending_key(origin, MEASURE_SCOPE) for origin in GateOrigin),
+        deny_key(MEASURE_SCOPE),
+        RepoRef(MEASURE_SCOPE).valkey_key("brain-jobdigest"),
+    ]
+    wrote = sum(client.hset(key, "f", "v") for key in keys)
+    _auth(client, "brainmcp")
+    sizes = measure_hashes(_product(client), (MEASURE_SCOPE,))
+    _auth(client, "brain")
+    cleaned = client.delete(*keys)
+    return wrote, sorted(sizes) == sorted(keys), all(size > 0 for size in sizes.values()), cleaned
 
 
 @dataclass(frozen=True)
@@ -440,4 +461,5 @@ ACL_SCENARIOS: tuple[AclScenario, ...] = (
         "brain",
         the_brain_roles_keep_to_their_pending_hash,
     ),
+    AclScenario("brainmcp_measures_each_brain_hash", "brain", brainmcp_measures_each_brain_hash),
 )
