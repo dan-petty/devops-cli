@@ -208,6 +208,7 @@ _JOB_SERIES = {
             "parser",
             "spend_limit",
             "limit_reached",
+            "output_cap",
             "provider",
             "network",
             "ci_infra",

@@ -44,8 +44,8 @@ _SERVICE_JOB_ERROR_CLASSES = tuple(
     )
 )
 """The classes of a job that ended in error: the classes of `CLASS_BY_EXCEPTION`, but `plan_defect`,
-which only the stage job raises. A row has 12 label sets, so 9 repositories stay inside the budget
-of 2,500 label sets of one counter (#10748). A class that is not seeded still counts, from its first
+which only the stage job raises. A row has 13 label sets, so 9 repositories of 19 rows stay inside
+the budget of 2,500 label sets of one counter (#10748, #10865). A class that is not seeded still counts, from its first
 increment."""
 
 _SERVICE_JOB_SERIES = (
