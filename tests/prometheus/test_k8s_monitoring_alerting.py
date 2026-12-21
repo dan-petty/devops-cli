@@ -281,11 +281,12 @@ COVERED_ROW_WORK_SELECTORS = (
 # group records it.
 RECORDED_ROW_WORK_SERIES = tuple(record for _, record in COVERED_ROW_WORK_SELECTORS)
 
-# The gauge and the run counter of the Argo Workflows controller, scraped through the
-# ServiceMonitor `argo-workflows-workflow-controller`, and the series that records the Pending sum
-# of the gauge (#4606, #6595).
+# The gauge, the run counter and the lock-take counter of the Argo Workflows controller, scraped
+# through the ServiceMonitor `argo-workflows-workflow-controller`, and the series that records the
+# Pending sum of the gauge (#4606, #6595, #10732).
 ARGO_WORKFLOWS_GAUGE = "argo_workflows_gauge"
 ARGO_WORKFLOWS_TEMPLATE_RUNS = "argo_workflows_workflowtemplate_triggered_total"
+ARGO_WORKFLOWS_LOCKS_TAKEN = "argo_workflows_locks_taken_total"
 ROADMAP_PENDING_WORK_RECORD = "devops_cli:roadmap_pending_work:sum"
 
 # Every series an alert rule may select, by what serves it.
@@ -473,6 +474,7 @@ SERVED_SERIES = frozenset(
         # The items that a typed person cause adds to the roadmap (#8970).
         "devops_cli_roadmap_person_cause_inflow_total",
         ARGO_WORKFLOWS_TEMPLATE_RUNS,
+        ARGO_WORKFLOWS_LOCKS_TAKEN,
         ROADMAP_PENDING_WORK_RECORD,
         # The five series of the four SLO groups of #4709: the start and the end of each runner Job
         # of the runner image, and the requests and the latency of the LLM gateway.
