@@ -2,7 +2,9 @@
 # k8s/devops/monitoring/prometheus-rules-values.yaml (#6595). ArgoWorkflowFailed fires for the
 # WorkflowTemplate with a run that entered the phase Failed or Error in the last hour, also the
 # first failure of a template, which the controller counts as a series that starts at 1.
-# ArgoWorkflowPendingTooLong fires when a Workflow stays Pending for 15 minutes.
+# ArgoWorkflowPendingTooLong fires when Workflows stay Pending and no Workflow took a lock
+# (argo_workflows_locks_taken_total) for 30 minutes, for 15 minutes. A queue on a lock that
+# moves does not fire it (#10732).
 rule_files:
   - argo_workflows.rules.yaml
 
@@ -63,13 +65,49 @@ tests:
         alertname: ArgoWorkflowFailed
         exp_alerts: []
 
-  - name: A Pending count above 0 for 15 minutes fires ArgoWorkflowPendingTooLong
+  - name: Pending Workflows after the lock takes stop for 30 minutes fire ArgoWorkflowPendingTooLong
     interval: 1m
     input_series:
       - series: 'argo_workflows_gauge{phase="Pending"}'
-        values: '0x5 2x30'
-      - series: 'argo_workflows_gauge{phase="Running"}'
-        values: '1x35'
+        values: '2x100'
+      - series: 'argo_workflows_locks_taken_total{lock_name="roadmap-limits/triage", type="semaphore"}'
+        values: '0+1x20 20x80'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: ArgoWorkflowPendingTooLong
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: ArgoWorkflowPendingTooLong
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: ArgoWorkflowPendingTooLong
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "2 Argo Workflows in devops stay Pending, and no Workflow took a lock for 30 minutes"
+              description: "At least one Workflow of devops is in the phase Pending, and no Workflow took a mutex or a semaphore slot in the last 30 minutes: the controller does not start Workflows, or a held lock does not come free. A queue that moves on a lock does not fire this alert. List the Workflows with `kubectl -n devops get workflows`, read the message of each Pending Workflow, then read the logs of the Workflow that holds the lock in Loki (k8s/README.md, Alerting)."
+
+  - name: A Pending queue whose lock takes go on does not fire ArgoWorkflowPendingTooLong
+    interval: 1m
+    input_series:
+      - series: 'argo_workflows_gauge{phase="Pending"}'
+        values: '11x120'
+      - series: 'argo_workflows_locks_taken_total{lock_name="roadmap-limits/triage", type="semaphore"}'
+        values: '0+1x120'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ArgoWorkflowPendingTooLong
+        exp_alerts: []
+      - eval_time: 115m
+        alertname: ArgoWorkflowPendingTooLong
+        exp_alerts: []
+
+  - name: Pending Workflows with no lock series fire ArgoWorkflowPendingTooLong after 15 minutes
+    interval: 1m
+    input_series:
+      - series: 'argo_workflows_gauge{phase="Pending"}'
+        values: '0x5 1x30'
     alert_rule_test:
       - eval_time: 12m
         alertname: ArgoWorkflowPendingTooLong
@@ -80,8 +118,8 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "2 Argo Workflows in devops stayed Pending for 15 minutes"
-              description: "At least one Workflow of devops waited in the phase Pending for 15 minutes: a lock or a semaphore slot stays held, or the controller does not start it. List the Workflows with `kubectl -n devops get workflows`, then read the logs of the Pending Workflow in Loki (k8s/README.md, Alerting)."
+              summary: "1 Argo Workflows in devops stay Pending, and no Workflow took a lock for 30 minutes"
+              description: "At least one Workflow of devops is in the phase Pending, and no Workflow took a mutex or a semaphore slot in the last 30 minutes: the controller does not start Workflows, or a held lock does not come free. A queue that moves on a lock does not fire this alert. List the Workflows with `kubectl -n devops get workflows`, read the message of each Pending Workflow, then read the logs of the Workflow that holds the lock in Loki (k8s/README.md, Alerting)."
 
   - name: A Pending count that falls to 0 within 15 minutes does not fire ArgoWorkflowPendingTooLong
     interval: 1m

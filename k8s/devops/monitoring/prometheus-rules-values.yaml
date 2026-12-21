@@ -838,14 +838,22 @@ serverFiles:
             annotations:
               summary: "A run of the Argo WorkflowTemplate {{ $labels.name }} failed in the last hour"
               description: "A Workflow of the WorkflowTemplate {{ $labels.name }} ended in the phase Failed or Error in the last hour. List the Workflows and the CronWorkflows that use the template with `kubectl -n devops get workflows,cronworkflows`, then read the logs of the failed Workflow in Loki (k8s/README.md, Alerting)."
+          # A Workflow that waits for a mutex or a semaphore slot stays Pending, and a queue of
+          # them keeps the Pending count above 0 while it moves: 11 intake runs queued on the
+          # triage slot for about 36 minutes on 2026-12-21. The rule fires only when no
+          # Workflow took a lock in 30 minutes, which tells a stalled controller or a held lock
+          # from a queue that moves (#10732).
           - alert: ArgoWorkflowPendingTooLong
-            expr: sum(argo_workflows_gauge{phase="Pending"}) > 0
+            expr: >-
+              (sum(argo_workflows_gauge{phase="Pending"}) > 0)
+              unless
+              (sum(increase(argo_workflows_locks_taken_total[30m])) > 0)
             for: 15m
             labels:
               severity: warning
             annotations:
-              summary: "{{ $value }} Argo Workflows in devops stayed Pending for 15 minutes"
-              description: "At least one Workflow of devops waited in the phase Pending for 15 minutes: a lock or a semaphore slot stays held, or the controller does not start it. List the Workflows with `kubectl -n devops get workflows`, then read the logs of the Pending Workflow in Loki (k8s/README.md, Alerting)."
+              summary: "{{ $value }} Argo Workflows in devops stay Pending, and no Workflow took a lock for 30 minutes"
+              description: "At least one Workflow of devops is in the phase Pending, and no Workflow took a mutex or a semaphore slot in the last 30 minutes: the controller does not start Workflows, or a held lock does not come free. A queue that moves on a lock does not fire this alert. List the Workflows with `kubectl -n devops get workflows`, read the message of each Pending Workflow, then read the logs of the Workflow that holds the lock in Loki (k8s/README.md, Alerting)."
           - alert: GitHubSettingsDriftFailed
             expr: >-
               increase(argo_workflows_workflowtemplate_triggered_total{name="github-settings-drift",phase="Failed"}[1h]) > 0
