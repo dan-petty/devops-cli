@@ -61,3 +61,12 @@ Every Mermaid flowchart block in tracked Markdown files SHALL start with `flowch
 #### Scenario: Minimal repository builds a complete Vue and Hummingbird Pages site
 - **WHEN** `build_vue_docs_site()` runs on a repository containing `README.md` and `docs/guide.md` with no `zensical.toml` and no `.nav.yml`.
 - **THEN** The output directory holds `index.html`, `docs/guide/index.html`, `search-index.json`, `.nojekyll`, and `assets/ui/devops-ui.{css,iife.js}`, holds zero `.md` files and zero external asset URLs, rewrites relative `.md` links and non-published repo file links, and passes `--strict` validation.
+
+### Requirement: The home page of the Vue site starts with its document
+
+The home page that `devops docs site build --renderer vue` builds SHALL start its main part with the text of the home document. It SHALL hold no summary card, and its footer SHALL hold the version and the commit of the build.
+
+#### Scenario: The home page holds no summary card
+
+- **WHEN** `build_vue_docs_site()` runs on a repository that holds `README.md` and `version.txt`
+- **THEN** the first element of the main part of `index.html` is the first heading of `README.md`, the page holds no `devops-openui-slot`, no `docs-page-data` and no `summary_text`, and the footer holds the version and the short commit

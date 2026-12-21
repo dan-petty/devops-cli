@@ -338,7 +338,6 @@ def _render_page_html(
     repo_url: str,
     build: BuildData,
     nav_tree: Sequence[Mapping[str, Any]],
-    total_pages: int,
 ) -> str:
     depth = len([seg for seg in page.url_key.split("/") if seg])
     root_prefix = "../" * depth
@@ -361,19 +360,6 @@ def _render_page_html(
         if build.commit_url
         else f"<code>{html.escape(build.short_commit)}</code>"
     )
-    openui_payload = (
-        {
-            "summary_text": (
-                f"{site_title} documentation ({build.version}, commit {build.short_commit}) — "
-                f"{total_pages} published page{'' if total_pages == 1 else 's'}."
-            )
-        }
-        if page.url_key == ""
-        else {}
-    )
-    safe_json = json.dumps(openui_payload, separators=(",", ":")).replace("</", "<\\/")
-    openui_slot = '<div id="devops-openui-slot" class="mb-6"></div>' if page.url_key == "" else ""
-
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en">\n'
@@ -405,7 +391,6 @@ def _render_page_html(
         f"          {nav_html}\n"
         "        </aside>\n"
         '        <main class="docs-prose">\n'
-        f"          {openui_slot}\n"
         f"          {page.body_html}\n"
         '          <footer class="mt-10 border-t border-subtle pt-4 text-xs text-muted">\n'
         f"            Version <code>{html.escape(build.version)}</code> · Commit {commit_html} "
@@ -415,7 +400,6 @@ def _render_page_html(
         "      </div>\n"
         "    </div>\n"
         "  </div>\n"
-        f'  <script id="docs-page-data" type="application/json">{safe_json}</script>\n'
         f'  <script defer src="{js_src}"></script>\n'
         "</body>\n"
         "</html>\n"
@@ -454,7 +438,6 @@ def _write_site_outputs(
                 repo_url=repo_url,
                 build=build,
                 nav_tree=nav_tree,
-                total_pages=len(pages_by_md),
             ),
             encoding="utf-8",
         )
@@ -489,7 +472,6 @@ def _write_site_outputs(
                 repo_url=repo_url,
                 build=build,
                 nav_tree=nav_tree,
-                total_pages=len(pages_by_md),
             ),
             encoding="utf-8",
         )
