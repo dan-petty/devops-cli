@@ -2,7 +2,7 @@
 
 The gap after the mode is `space.1` (4 px), the token nearest to the `0.5ch` of the concept (4.2 px at 14 px). The title of a link card gets its own `margin-bottom`, after the rule of `.phosphor-card h3` in the file, so that the title of a card with no link keeps `space.3`.
 
-The browser test gives the path box a width in `ch` (36.58), not in px. The width of a character then has no effect on the result, and the test gives the same result with the font of each runner.
+The browser test gives the path box a width in `ch` (36.58), not in px. Each monospace font of the stack (8.4 px for a character at 14 px) then gives the same number of lines: the path is on one line when 0.58 of a character is 4 px or more. The gap and the title margin in the same assert do not depend on the font.
 
 ## Rejected alternatives
 

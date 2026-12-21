@@ -453,8 +453,9 @@ def test_each_part_of_the_hero_prompt_shows_after_the_intro(chrome_page: Page) -
 
 
 # A link card whose path box has the width that the concept gives it at 1280 px: 36 characters
-# and 0.58 of a character. The width is in `ch`, so the font of the runner does not change the
-# result.
+# and 0.58 of a character. The width is in `ch`, so each monospace font of the stack (8.4 px for
+# a character at 14 px) gives the same number of lines. The gap and the title margin do not
+# depend on the font.
 _LINK_CARD: Final[str] = (
     '<a class="phosphor-card phosphor-link-card" href="#">'
     '<p class="phosphor-link-card__path" style="width: 36.58ch">'
