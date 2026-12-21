@@ -88,7 +88,7 @@ def _route_runs(api: GitHubApiFake, seconds: Sequence[float | None]) -> list[int
 # time for each image. GitHub names each job of a call `<caller job> / <called job>`, so an image
 # job is `Publish / <Title> Image / <job>`. A run that makes no release skips the call of
 # publish.yml, and GitHub shows it as one skipped job `Publish`.
-_IMAGE_STEP_JOBS = ("Build", "Verify", "Attest & Tag")
+_IMAGE_STEP_JOBS = ("Build", "Verify", "Attest")
 
 
 def _ended_after(seconds: float) -> str:
