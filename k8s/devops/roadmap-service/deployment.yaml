@@ -36,8 +36,8 @@ spec:
         # The egress policies of namespace devops select a pod with this label to reach the browser
         # server (#8050; docs/CLUSTER.md, Browser server).
         browser-client: "true"
-        # traefik-public-egress and agentgateway-public-egress in namespace ingress-public only
-        # reach pods with this label (ADR 0064, #9295; docs/CLUSTER.md, Webhook route).
+        # agentgateway-public-egress in namespace ingress-public only reaches pods with this label
+        # (ADR 0064, #9295; docs/CLUSTER.md, Webhook route).
         public-ingress-target: "true"
       annotations:
         prometheus.io/scrape: "true"

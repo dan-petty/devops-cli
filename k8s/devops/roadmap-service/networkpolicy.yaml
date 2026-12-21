@@ -12,17 +12,10 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    # 1. Public Traefik pods in ingress-public (ADR 0064, #9295). The upstream Traefik Helm chart
-    # labels its pods app.kubernetes.io/name: traefik inside namespace ingress-public.
+    # 1. The Gateway public of agentgateway in ingress-public (ADR 0078, ADR 0064, #10850). The
+    # proxy pods carry the Gateway API label, whatever the controller. The private Traefik of
+    # kube-system is not a source.
     - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ingress-public
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: traefik
-        # The Gateway public of agentgateway in ingress-public (ADR 0078, #10850). The proxy pods
-        # carry the Gateway API label, whatever the controller.
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: ingress-public

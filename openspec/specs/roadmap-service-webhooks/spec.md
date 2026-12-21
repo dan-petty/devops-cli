@@ -1,7 +1,7 @@
 # roadmap-service-webhooks Specification
 
 ## Purpose
-Defines how the public webhook route of the roadmap Service guards itself: the Traefik rate limit in front of the route, and the deliveries that the route refuses before it reads their body.
+Defines how the public webhook route of the roadmap Service guards itself: the rate limit of the public Gateway in front of the route, and the deliveries that the route refuses before it reads their body.
 
 ## Requirements
 
@@ -35,12 +35,12 @@ The webhook route SHALL read the body of a delivery with a signature header and 
 - **THEN** the route reads the body and answers 401 with `{"error": "invalid signature"}` without parsing the JSON body
 
 ### Requirement: The runbook counts each answer of the route, the 429 of the rate limit included
-The subsection Webhook route of `docs/CLUSTER.md` SHALL count the answers of the route with `traefik_router_requests_total`, which Traefik counts before the middlewares of the router, so that the count includes each HTTP 429 of the rate limit.
+The subsection Webhook route of `docs/CLUSTER.md` SHALL count the answers of the route with `agentgateway_requests_total`, which the public Gateway counts for each request, so that the count includes each HTTP 429 of the rate limit.
 
 #### Scenario: An operator counts the answers of the route
 - **WHEN** an operator reads the query of the subsection Webhook route in `docs/CLUSTER.md`
-- **THEN** the query is `sum by (code) (increase(traefik_router_requests_total{service="devops-roadmap-service-8000@kubernetes"}[15m]))`
-- **AND** the service in the query is the backend of the Ingress `devops/roadmap-service`, as `<namespace>-<name>-<port>@kubernetes`
+- **THEN** the query is `sum by (status) (increase(agentgateway_requests_total{route="devops/roadmap-service"}[15m]))`
+- **AND** the route in the query is the HTTPRoute `devops/roadmap-service`, as `<namespace>/<name>`
 
 ### Requirement: The consumer events are a subset of the hook events
 Each event that a GitHub consumer of the Service takes, and each webhook event that a batch key of a due-table row names, SHALL be an event of `CONST_ROADMAP_WEBHOOK_EVENTS`, the events that `devops repos onboard` requires of the repository hook (row 12).
@@ -140,18 +140,6 @@ The model `WebhookRepository` SHALL parse the optional field `private` of the re
 #### Scenario: A delivery with no visibility
 - **WHEN** the roadmap consumer receives a signed `issues` delivery whose payload holds no `private`, first in a process that holds no visibility answer and then after a public answer of the visibility check
 - **THEN** each delivery is answered with HTTP 202, the first writes no key and counts `devops_cli_brain_writes_total{store="issue",result="unknown"}`, and the second writes the key of the issue
-
-### Requirement: Traefik limits the deliveries of the product webhook route
-The Traefik Middleware `devops/roadmap-service-rate-limit` SHALL let 60 requests a minute through, with a burst of 60, in one bucket for each value of `Cf-Connecting-Ip`. Each Ingress `devops/roadmap-service` that Argo CD or deploy-stack applies SHALL name it as `devops-roadmap-service-rate-limit@kubernetescrd`. Only `k8s/devops/roadmap-service/ingress.yaml` SHALL hold the Ingress.
-
-#### Scenario: Argo CD renders the devops Application
-- **WHEN** `kubectl kustomize k8s/devops` renders the objects of Application `devops`
-- **THEN** the render holds the Middleware `devops/roadmap-service-rate-limit` with `average: 60`, `period: 1m`, `burst: 60` and `sourceCriterion.requestHeaderName: Cf-Connecting-Ip`
-- **AND** the Ingress `devops/roadmap-service` of the render names `devops-roadmap-service-rate-limit@kubernetescrd`
-
-#### Scenario: deploy-stack applies the Ingress
-- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `k8s/devops/roadmap-service/ingress.yaml` and `uv run devops k8s deploy-stack --stack devops --dry-run` runs
-- **THEN** Ingress `devops/roadmap-service` names `devops-roadmap-service-rate-limit@kubernetescrd` and `deploy-stack` orders `middleware.yaml` before `ingress.yaml`
 
 ### Requirement: Single App webhook secret
 The Service SHALL declare `service.github_app.webhook_secret` (`DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET`) as its GitHub webhook HMAC secret and MUST remove `service.webhook_secrets` (`DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS`) with no compatibility shim.
@@ -335,27 +323,17 @@ The hook delivery reader SHALL hold the delivery list for 13 minutes, the interv
 - **WHEN** a round runs after the 13 minutes
 - **THEN** the list is read again and a new failure is counted
 
-### Requirement: Webhook Ingress enforces per-client concurrency and body size limits at Traefik
-
-`k8s/devops/roadmap-service/middleware.yaml` MUST declare Traefik `inFlightReq` (`roadmap-service-in-flight`, keyed on `Cf-Connecting-Ip`) and `buffering` (`roadmap-service-body-limit`, capping request bodies at `26214400` bytes) middlewares, and `k8s/devops/roadmap-service/ingress.yaml` MUST attach both alongside `roadmap-service-rate-limit`.
-
-#### Scenario: Rendered product base validates the hardened webhook middlewares and Ingress
-- **WHEN** `kubectl kustomize k8s/devops | kubeconform -strict -summary -schema-location default -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/b50f3fbc45169a14b6d2d3f767b32fd96ef4a3fa/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" -` and `uv run devops k8s lint k8s/devops` run
-- **THEN** both commands exit 0 with zero schema or lint errors on `k8s/devops/roadmap-service/middleware.yaml` and `k8s/devops/roadmap-service/ingress.yaml`.
-
-### Requirement: Webhook ingress routes exclusively through traefik-public in ingress-public
-`k8s/devops/roadmap-service/ingress.yaml` SHALL set `spec.ingressClassName: traefik-public`, `k8s/devops/roadmap-service/deployment.yaml` SHALL label the pod template with `public-ingress-target: "true"`, and `k8s/devops/roadmap-service/networkpolicy.yaml` SHALL admit TCP 8000 only from pods labeled `app.kubernetes.io/name: traefik` in namespace `ingress-public` (never from private `kube-system` Traefik).
-
-#### Scenario: Rendered roadmap-service manifests validate and lint cleanly
-- **WHEN** `uv run devops k8s validate k8s/devops` and `uv run devops k8s lint k8s/devops` run against the updated manifests
-- **THEN** kubeconform and kube-linter pass with zero errors and `uv run devops docs check` passes cleanly
-
 ### Requirement: The webhook route is on the public Gateway of agentgateway
-`k8s/devops/roadmap-service/route.yaml` SHALL declare an `HTTPRoute` with parent Gateway `public` in `ingress-public`, one explicit host and the path `/webhooks/github`, and an `AgentgatewayPolicy` with a rate limit keyed on `Cf-Connecting-Ip`, a body limit of 25 MiB and a request timeout.
+`k8s/devops/roadmap-service/route.yaml` SHALL declare an `HTTPRoute` with parent Gateway `public` in `ingress-public`, one explicit host and the path `/webhooks/github`, and an `AgentgatewayPolicy` with a rate limit keyed on `Cf-Connecting-Ip`, a body limit of 25 MiB and a request timeout. The folder `k8s/devops/roadmap-service` SHALL hold no Ingress and no `traefik.io` Middleware.
 
 #### Scenario: The route keeps the limits of the Traefik route
 - **WHEN** the manifest `route.yaml` is read
 - **THEN** the bucket is 60 requests, the body limit is 25 MiB and the timeout is 10 seconds
+
+#### Scenario: The folder has no Traefik object
+- **WHEN** the manifests of `k8s/devops/roadmap-service` are read
+- **THEN** none is an Ingress or a `traefik.io` Middleware
+- **AND** the network policy `roadmap-service-ingress` has no rule on a Traefik pod
 
 ### Requirement: The Service admits the pods of the public Gateway
 `roadmap-service-ingress` SHALL admit TCP 8000 from the pods with the label `gateway.networking.k8s.io/gateway-name: public` in `ingress-public`.

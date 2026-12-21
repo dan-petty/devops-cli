@@ -61,3 +61,20 @@ def test_the_network_policy_admits_the_pods_of_the_public_gateway() -> None:
     sources = [peer for rule in policy["spec"]["ingress"] for peer in rule["from"]]
     labels = [peer["podSelector"]["matchLabels"] for peer in sources if "podSelector" in peer]
     assert {"gateway.networking.k8s.io/gateway-name": "public"} in labels
+
+
+def test_the_folder_holds_no_traefik_object_of_the_route() -> None:
+    """The tunnel sends the traffic to the Gateway, so no Ingress, Middleware or Traefik rule stays."""
+    kinds = {
+        doc["kind"] for path in _DIR.glob("*.yaml") for doc in _docs(path.name) if "kind" in doc
+    }
+    assert "Ingress" not in kinds
+    assert "Middleware" not in kinds
+    policy = next(
+        doc
+        for doc in _docs("networkpolicy.yaml")
+        if doc["metadata"]["name"] == "roadmap-service-ingress"
+    )
+    sources = [peer for rule in policy["spec"]["ingress"] for peer in rule["from"]]
+    labels = [peer["podSelector"]["matchLabels"] for peer in sources if "podSelector" in peer]
+    assert {"app.kubernetes.io/name": "traefik"} not in labels
