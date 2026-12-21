@@ -1,0 +1,546 @@
+"""The page frame of a site of the Vue renderer: its stylesheet and its layout in Google Chrome
+(#10937).
+
+The first tests read `src/devops_cli/design/css/docs-site.css`. The tests with the mark `browser`
+build a site with four pages and a site with one page, serve them on the loopback interface, and
+open them at 400 px and 1280 px in the light and the dark scheme. `chrome_page`
+(`tests/support/chrome.py`) starts the Google Chrome of the runner image; the test skips where
+Chrome is absent.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from typing import TYPE_CHECKING, Any, Final
+
+import pytest
+from coloraide import Color
+from playwright.sync_api import Page, Route
+
+from devops_cli.design import THEME_MODES, ThemeMode, tokens
+from devops_cli.docs.vue_pages import build_vue_docs_site
+from tests.support.design_tokens import package_css, style_rules
+from tests.support.docs_site import SITE_SHA
+from tests.support.fakes.process import ProcessAnswer
+
+if TYPE_CHECKING:
+    from tests.support.fakes.process import ProcessFake
+
+_BUILT_AT: Final[datetime] = datetime(2026, 12, 15, 1, 0, tzinfo=UTC)
+_BREAKPOINT_MD: Final[str] = "@media (min-width: 40rem)"
+_VAR = re.compile(r"var\(--([a-z0-9-]+)")
+_CLASS = re.compile(r"\.([a-z][a-z0-9_-]*)")
+# A number with a length unit or a time unit. A percentage, a fraction (`1fr`) and a number with
+# no unit are not sizes of the design.
+_SIZE_LITERAL = re.compile(
+    r"(?<![a-z0-9_-])\d*\.?\d+(?:px|rem|em|ch|ex|vw|vh|vmin|vmax|pt|pc|cm|mm|in|ms|s)\b"
+)
+# The sizes that no token holds: inline code is 0.875 em (docs/DESIGN.md, "Type"), and the two
+# other values are the height and the width of the window.
+_ALLOWED_LITERALS: Final[set[str]] = {"0.875em", "100vh", "100vw"}
+# `card` is the class that the search widget of the UI bundle gives its result list.
+_BUNDLE_CLASSES: Final[set[str]] = {"card"}
+
+# The page loads Google Fonts. The test answers that request with an empty stylesheet, so no
+# console message depends on the network of the host.
+_GOOGLE_FONTS_URL: Final[str] = "https://fonts.googleapis.com/**"
+# A built site holds no icon file, and Chrome asks the server for one. The test answers that request
+# with no content, so the console errors that the test reads come from the page only.
+_FAVICON_URL: Final[str] = "**/favicon.ico"
+_VIEWPORT_HEIGHT: Final[int] = 900
+_MIN_TEXT_CONTRAST: Final[float] = 4.5
+# The layout engine rounds a box edge to a fraction of a pixel, so a check of an edge allows 0.5 px.
+_EDGE_TOLERANCE_PX: Final[float] = 0.5
+# A screen panel has five background layers, and the theme switch has the keys System, Light and
+# Dark.
+_SCREEN_LAYERS: Final[int] = 5
+_THEME_KEYS: Final[int] = 3
+_NARROW: Final[int] = 400
+# The first width with a menu bar that stays at the top. The bar has two rows at this width.
+_MEDIUM: Final[int] = 640
+_WIDE: Final[int] = 1280
+# A window lower than the text after the heading `Install`, so a jump to the heading scrolls.
+_LOW_VIEWPORT_HEIGHT: Final[int] = 240
+_LONG_LINE: Final[str] = "sample --version  # " + "a long line of a code block " * 8
+
+# Each text of the frame, with the box it stands in. `ground` goes up from the element to the
+# first box that has a background color.
+_MEASURE_JS: Final[str] = """() => {
+    const box = (el) => {
+        if (el === null) return null;
+        const r = el.getBoundingClientRect();
+        return {left: r.left, right: r.right, top: r.top, bottom: r.bottom};
+    };
+    const clear = (color) => color === 'transparent' || /, 0\\)$/.test(color) || / \\/ 0\\)$/.test(color);
+    const ground = (el) => {
+        for (let node = el; node !== null; node = node.parentElement) {
+            const color = getComputedStyle(node).backgroundColor;
+            if (!clear(color)) return color;
+        }
+        return getComputedStyle(document.documentElement).backgroundColor;
+    };
+    const texts = {
+        'paragraph': '.docs-site__prose p',
+        'heading': '.docs-site__prose h1',
+        'link': '.docs-site__prose a',
+        'inline code': '.docs-site__prose p code',
+        'code block': '.docs-site__code code',
+        'table header': '.docs-site__table th',
+        'table cell': '.docs-site__table td',
+        'quotation': '.docs-site__prose blockquote p',
+        'navigation group': '.docs-site__nav-group',
+        'navigation link': '.docs-site__nav-link:not([aria-current])',
+        'navigation link of this page': '.docs-site__nav-link[aria-current="page"]',
+        'brand': '.phosphor-menu__brand',
+        'repository link': '.phosphor-menu__item--cta',
+        'search field': '.docs-site__search input',
+        'theme key in use': '.docs-site__theme button[aria-pressed="true"]',
+        'theme key': '.docs-site__theme button[aria-pressed="false"]',
+        'footer': '.docs-site__footer p',
+        'footer link': '.docs-site__footer p a',
+        'source button': '.phosphor-button-88x31__text',
+    };
+    const pairs = {};
+    for (const [name, selector] of Object.entries(texts)) {
+        const el = document.querySelector(selector);
+        if (el !== null) pairs[name] = [getComputedStyle(el).color, ground(el)];
+    }
+    const field = document.querySelector('.docs-site__search input');
+    if (field !== null) {
+        pairs['search placeholder'] = [getComputedStyle(field, '::placeholder').color, ground(field)];
+    }
+    const root = document.documentElement;
+    const body = getComputedStyle(document.body);
+    const pre = document.querySelector('.docs-site__code');
+    const code = document.querySelector('.docs-site__code code');
+    const table = document.querySelector('.docs-site__table');
+    const pressed = document.querySelector('.docs-site__theme button[aria-pressed="true"]');
+    return {
+        scrollWidth: root.scrollWidth,
+        clientWidth: root.clientWidth,
+        background: body.backgroundColor,
+        bodyFont: body.fontFamily,
+        menuPosition: getComputedStyle(document.querySelector('.phosphor-menu')).position,
+        menu: box(document.querySelector('.phosphor-menu')),
+        nav: box(document.querySelector('.docs-site__nav')),
+        main: box(document.querySelector('.docs-site__main')),
+        prose: box(document.querySelector('.docs-site__prose')),
+        pre: box(pre),
+        codeScrolls: code === null ? null : (
+            getComputedStyle(code).overflowX === 'auto' &&
+            code.scrollWidth > code.clientWidth &&
+            pre.scrollWidth <= pre.clientWidth
+        ),
+        screenLayers: pre === null ? null : getComputedStyle(pre).backgroundImage.split('gradient(').length - 1,
+        table: box(table),
+        tableFocus: table === null ? null : table.tabIndex,
+        tableScrolls: table === null ? null : (
+            getComputedStyle(table).overflowX === 'auto' && table.scrollWidth > table.clientWidth
+        ),
+        pressedFont: pressed === null ? null : getComputedStyle(pressed).fontFamily,
+        themeKeys: document.querySelectorAll('.docs-site__theme button').length,
+        pairs: pairs,
+    };
+}"""
+_JUMP_JS: Final[str] = """() => {
+    const menu = document.querySelector('.phosphor-menu').getBoundingClientRect();
+    const heading = document.getElementById('install').getBoundingClientRect();
+    return {scrolled: window.scrollY, menuBottom: menu.bottom, headingTop: heading.top};
+}"""
+_RESULTS_JS: Final[str] = """() => {
+    const card = document.querySelector('.docs-site__search .card');
+    const link = card.querySelector('a');
+    const title = link.querySelector('div');
+    return {
+        href: link.getAttribute('href'),
+        card: getComputedStyle(card).backgroundColor,
+        shadow: getComputedStyle(card).boxShadow,
+        title: getComputedStyle(title).color,
+    };
+}"""
+
+
+def _rules() -> list[Any]:
+    return style_rules(package_css("docs-site"))
+
+
+def test_the_frame_stylesheet_reads_only_token_variables() -> None:
+    """Each `var()` reads a variable that the token CSS declares, no `color-mix()` call makes a
+    color, and the only literal sizes are the size of inline code and the size of the window."""
+    text = package_css("docs-site")
+    literals = {
+        literal
+        for rule in _rules()
+        for _name, value in rule.declarations
+        for literal in _SIZE_LITERAL.findall(value)
+    }
+
+    assert (
+        sorted(set(_VAR.findall(text)) - set(tokens("light"))),
+        "color-mix(" in text,
+        sorted(literals - _ALLOWED_LITERALS),
+    ) == ([], False, [])
+
+
+def test_each_media_rule_of_the_frame_stylesheet_is_the_medium_breakpoint() -> None:
+    assert {rule.media for rule in _rules()} == {"", _BREAKPOINT_MD}
+
+
+def test_each_class_of_the_frame_stylesheet_is_a_frame_class_or_a_phosphor_class() -> None:
+    """The stylesheet adds no rule for a class of the old page shell. It names a class of the UI
+    bundle only for the result list of the search widget."""
+    classes = {name for rule in _rules() for name in _CLASS.findall(rule.selector)}
+
+    assert (
+        sorted(
+            name
+            for name in classes - _BUNDLE_CLASSES
+            if not name.startswith(("docs-site", "phosphor-"))
+        )
+        == []
+    )
+
+
+def _declared(selector: str, media: str = "") -> dict[str, str]:
+    return next(
+        dict(rule.declarations)
+        for rule in _rules()
+        if (rule.media, rule.selector) == (media, selector)
+    )
+
+
+def test_a_section_and_a_table_have_the_spacing_of_the_design_spec() -> None:
+    """docs/DESIGN.md, "Spacing and layout": an `h2` has `space.16` above it, a 1 px rule and
+    `space.6` padding. A table has a `space.8` margin, and a cell has `space.2` above and below
+    and `space.4` on the right. A jump to a heading stops under the two rows of the menu bar."""
+    section = _declared(".docs-site__prose h2, .docs-site__prose h1 ~ h1")
+    glow = "0 0 var(--glow-blur-text) var(--color-glow-text)"
+    # A document that starts with an `h2` has the rule of the kicker above it, and no second rule.
+    first = _declared(".docs-site__prose > h2:first-child")
+
+    assert (first["margin-top"], first["padding-top"], first["border-top"]) == ("0", "0", "0")
+
+    assert (
+        section["margin-top"],
+        section["padding-top"],
+        section["border-top"],
+        section["text-shadow"],
+        _declared(".docs-site__prose h1")["text-shadow"],
+        _declared(".docs-site__table")["margin"],
+        _declared(".docs-site__table th, .docs-site__table td")["padding"],
+        _declared("html:has(> body.docs-site)", _BREAKPOINT_MD)["scroll-padding-top"],
+    ) == (
+        "var(--space-16)",
+        "var(--space-6)",
+        "var(--border-width-hairline) solid var(--color-border-strong)",
+        glow,
+        glow,
+        "0 0 var(--space-8)",
+        "var(--space-2) var(--space-4) var(--space-2) 0",
+        "calc(var(--space-16) + var(--space-8))",
+    )
+
+
+def _write_repository(root: Path, *, pages: bool) -> Path:
+    """A repository whose home document holds each text element of a page. With `pages` it has two
+    more root documents and one page of `docs/`, so the site has a navigation and a search."""
+    root.mkdir(parents=True)
+    (root / "README.md").write_text(
+        "# Frame Demo\n\n"
+        "The first paragraph has `inline code` and [a link](https://example.com/).\n\n"
+        "## Install\n\n"
+        f"```bash\n{_LONG_LINE}\n```\n\n"
+        "| Option | Default | Rows | Environment variable | Description |\n"
+        "| :--- | :--- | ---: | :--- | :--- |\n"
+        "| `--root-of-the-repository` | `.` | 12 | `SAMPLE_ROOT_OF_THE_REPOSITORY` "
+        "| The repository root that holds the documents |\n"
+        "| `--output-directory` | `site` | 340 | `SAMPLE_OUTPUT_DIRECTORY` "
+        "| The directory of the built site |\n\n"
+        "> A quotation.\n\n"
+        "- One\n    - Two\n\n"
+        "A_word_with_no_break_" + "x" * 80 + "\n",
+        encoding="utf-8",
+    )
+    if pages:
+        (root / "docs").mkdir()
+        (root / "AGENTS.md").write_text("# Agent rules\n\nRules.\n", encoding="utf-8")
+        (root / "CHANGELOG.md").write_text("# Changelog\n\nChanges.\n", encoding="utf-8")
+        (root / "docs" / "guide.md").write_text(
+            "# Install guide\n\nThe steps to install the tool.\n", encoding="utf-8"
+        )
+    return root
+
+
+def _serve(directory: Path) -> ThreadingHTTPServer:
+    handler = partial(_QuietHandler, directory=str(directory))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+class _QuietHandler(SimpleHTTPRequestHandler):
+    """The file server of the built sites. It writes no line for a request."""
+
+    def log_message(self, format: str, *args: object) -> None:
+        del format, args
+
+
+@pytest.fixture
+def site_url(tmp_path: Path, process_fake: ProcessFake) -> Iterator[str]:
+    """The URL of a directory that holds the site `pages/` with four pages and the site `single/`
+    with one page."""
+    process_fake.answer(
+        lambda call: "git" in call.argv[0] and "show" in call.argv,
+        ProcessAnswer(stdout=f"{SITE_SHA}\n0123456\n2026-12-15\n"),
+    )
+    process_fake.answer(
+        lambda call: "git" in call.argv[0] and "get-url" in call.argv,
+        ProcessAnswer(stdout="https://github.com/example/frame-demo.git\n"),
+    )
+    built = tmp_path / "built"
+    for name, pages in (("pages", True), ("single", False)):
+        repo = _write_repository(tmp_path / name / "frame-demo", pages=pages)
+        build_vue_docs_site(repo, output_dir=built / name, strict=True, built_at=_BUILT_AT)
+    server = _serve(built)
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _empty_stylesheet(route: Route) -> None:
+    route.fulfill(status=200, content_type="text/css", body="")
+
+
+def _no_content(route: Route) -> None:
+    route.fulfill(status=204)
+
+
+def _watch(page: Page) -> list[str]:
+    """Collect the console errors and the page errors of `page`. Answer its request for Google
+    Fonts with an empty stylesheet and its request for an icon file with no content."""
+    errors: list[str] = []
+    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.route(_GOOGLE_FONTS_URL, _empty_stylesheet)
+    page.route(_FAVICON_URL, _no_content)
+    return errors
+
+
+def _open(page: Page, url: str, *, width: int, theme: ThemeMode) -> dict[str, Any]:
+    """Open `url` at `width` in the color scheme `theme`, wait for the theme switch of the UI bundle,
+    and measure the page."""
+    page.set_viewport_size({"width": width, "height": _VIEWPORT_HEIGHT})
+    page.emulate_media(color_scheme=theme)
+    page.goto(url)
+    page.wait_for_selector(".docs-site__theme button[aria-pressed]")
+    measured: dict[str, Any] = page.evaluate(_MEASURE_JS)
+    return measured
+
+
+def _contrast_problems(pairs: dict[str, list[str]]) -> list[str]:
+    """Each text of the frame whose color has less than 4.5:1 on its background."""
+    problems: list[str] = []
+    for name, (text, ground) in sorted(pairs.items()):
+        ratio = Color(text).contrast(ground, method="wcag21")
+        if ratio < _MIN_TEXT_CONTRAST:
+            problems.append(f"{name}: {text} on {ground} is {ratio:.2f}:1")
+    return problems
+
+
+def _inside(inner: dict[str, float], width: int) -> bool:
+    return inner["left"] >= -_EDGE_TOLERANCE_PX and inner["right"] <= width + _EDGE_TOLERANCE_PX
+
+
+def _place_problems(measured: dict[str, Any], width: int) -> list[str]:
+    """Where the menu bar and the navigation stand: the menu bar stays at the top and the navigation
+    is left of the text at 1280 px, and the navigation is under the text at 400 px."""
+    nav, main = measured["nav"], measured["main"]
+    if width == _NARROW:
+        under = nav["top"] >= main["bottom"] - _EDGE_TOLERANCE_PX
+        return [] if under else [f"the navigation is not under the text: {nav} and {main}"]
+    checks = [
+        (
+            measured["menuPosition"] == "sticky",
+            f"the menu bar is {measured['menuPosition']}, not sticky",
+        ),
+        (
+            nav["right"] <= main["left"] + _EDGE_TOLERANCE_PX
+            and nav["top"] >= measured["menu"]["bottom"],
+            f"the navigation is not left of the text: {nav} and {main}",
+        ),
+    ]
+    return [message for good, message in checks if not good]
+
+
+def _frame_problems(measured: dict[str, Any], width: int) -> list[str]:
+    """What is wrong with one view of a page with a navigation: one message for each broken check."""
+    checks = [
+        (
+            width != _NARROW or measured["tableScrolls"] is True,
+            "the wide table does not scroll in its box at 400 px",
+        ),
+        (
+            measured["scrollWidth"] <= measured["clientWidth"],
+            f"sideways scroll: scrollWidth {measured['scrollWidth']} > "
+            f"clientWidth {measured['clientWidth']}",
+        ),
+        *(
+            (_inside(measured[name], width), f"the box `{name}` goes out of the window")
+            for name in ("pre", "table", "prose")
+        ),
+        (
+            measured["codeScrolls"] is True,
+            "the long line of the code block does not scroll in the panel",
+        ),
+        (
+            measured["screenLayers"] == _SCREEN_LAYERS,
+            f"the code block has {measured['screenLayers']} background layers",
+        ),
+        (measured["tableFocus"] == 0, "the scroll box of the table takes no keyboard focus"),
+        (
+            measured["themeKeys"] == _THEME_KEYS,
+            f"the theme switch has {measured['themeKeys']} keys",
+        ),
+        (
+            "Source Code Pro" in str(measured["pressedFont"]),
+            f"the theme key has the font {measured['pressedFont']}",
+        ),
+        (
+            "Source Serif 4" in measured["bodyFont"],
+            f"the reading text has the font {measured['bodyFont']}",
+        ),
+    ]
+    problems = [message for good, message in checks if not good]
+    problems.extend(_place_problems(measured, width))
+    problems.extend(_contrast_problems(measured["pairs"]))
+    return problems
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("width", [_NARROW, _WIDE], ids=["400px", "1280px"])
+@pytest.mark.parametrize("theme", THEME_MODES)
+def test_the_frame_of_a_page_in_chrome(
+    chrome_page: Page, site_url: str, theme: ThemeMode, width: int
+) -> None:
+    """At each width in each color scheme, the home page has no sideways scroll and no console
+    error. The navigation is left of the text at 1280 px and under it at 400 px. A long line scrolls
+    in the screen panel of its code block, the table is in a scroll box, and each text of the frame
+    has 4.5:1 on its background. The colors of the page are the colors of the scheme."""
+    errors = _watch(chrome_page)
+
+    measured = _open(chrome_page, f"{site_url}/pages/", width=width, theme=theme)
+
+    problems = [f"console error: {error}" for error in errors]
+    problems.extend(_frame_problems(measured, width))
+    assert problems == []
+    assert (
+        Color(measured["background"]).convert("srgb").to_string(hex=True)
+        == tokens(theme)["color-bg"]
+    )
+    assert (
+        Color(measured["pairs"]["theme key in use"][0]).convert("srgb").to_string(hex=True)
+        == tokens(theme)["color-phosphor"]
+    )
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("width", [_NARROW, _WIDE], ids=["400px", "1280px"])
+def test_a_site_with_one_page_has_one_column_in_chrome(
+    chrome_page: Page, site_url: str, width: int
+) -> None:
+    """A site with one page has no navigation and no search field. Its text column starts at the
+    left edge of the menu bar, and the page does not scroll to the side."""
+    errors = _watch(chrome_page)
+
+    measured = _open(chrome_page, f"{site_url}/single/", width=width, theme="light")
+
+    assert errors == []
+    assert (measured["nav"], "search field" in measured["pairs"]) == (None, False)
+    assert measured["scrollWidth"] <= measured["clientWidth"]
+    assert abs(measured["main"]["left"] - measured["menu"]["left"]) <= _EDGE_TOLERANCE_PX
+    assert _contrast_problems(measured["pairs"]) == []
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("theme", THEME_MODES)
+def test_the_search_field_lists_a_page_in_the_colors_of_the_design(
+    chrome_page: Page, site_url: str, theme: ThemeMode
+) -> None:
+    """The search widget of the UI bundle finds a page of the site. Its result list has the
+    surface color and no shadow, and the title of a result has the accent color."""
+    errors = _watch(chrome_page)
+    _open(chrome_page, f"{site_url}/pages/", width=_WIDE, theme=theme)
+
+    chrome_page.fill(".docs-site__search input", "Install guide")
+    chrome_page.wait_for_selector(".docs-site__search .card a")
+    found: dict[str, str] = chrome_page.evaluate(_RESULTS_JS)
+
+    assert errors == []
+    assert found["href"] == "docs/guide/"
+    assert found["shadow"] == "none"
+    assert {
+        name: Color(found[name]).convert("srgb").to_string(hex=True) for name in ("card", "title")
+    } == {"card": tokens(theme)["color-surface"], "title": tokens(theme)["color-accent"]}
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("width", [_MEDIUM, _WIDE], ids=["640px", "1280px"])
+def test_a_jump_to_a_heading_puts_it_under_the_menu_bar(
+    chrome_page: Page, site_url: str, width: int
+) -> None:
+    """From `breakpoint.md` the menu bar stays at the top of the window. A link to a heading
+    scrolls the page, and the heading stops under the bar, at 640 px too, where the bar has two
+    rows."""
+    errors = _watch(chrome_page)
+    chrome_page.set_viewport_size({"width": width, "height": _LOW_VIEWPORT_HEIGHT})
+
+    chrome_page.goto(f"{site_url}/pages/#install")
+    chrome_page.wait_for_selector(".docs-site__search input")
+    jump: dict[str, float] = chrome_page.evaluate(_JUMP_JS)
+
+    assert errors == []
+    assert jump["scrolled"] > 0
+    assert jump["headingTop"] >= jump["menuBottom"] - _EDGE_TOLERANCE_PX
+
+
+def _no_script(route: Route) -> None:
+    route.abort()
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("width", [_NARROW, _WIDE], ids=["400px", "1280px"])
+def test_the_menu_bar_keeps_its_height_when_the_script_mounts_the_search_field(
+    chrome_page: Page, site_url: str, width: int
+) -> None:
+    """The page has a place for the search field before the script of the UI bundle runs, so the
+    text under the menu bar does not move when the field shows."""
+    _watch(chrome_page)
+    chrome_page.route("**/devops-ui.iife.js", _no_script)
+    before = _open(chrome_page, f"{site_url}/pages/", width=width, theme="light")
+    chrome_page.unroute("**/devops-ui.iife.js", _no_script)
+
+    after = _open(chrome_page, f"{site_url}/pages/", width=width, theme="light")
+    chrome_page.wait_for_selector(".docs-site__search input")
+    after = chrome_page.evaluate(_MEASURE_JS)
+
+    assert ("search field" in before["pairs"], "search field" in after["pairs"]) == (False, True)
+    assert (
+        abs(
+            (after["menu"]["bottom"] - after["menu"]["top"])
+            - (before["menu"]["bottom"] - before["menu"]["top"])
+        )
+        <= _EDGE_TOLERANCE_PX
+    )

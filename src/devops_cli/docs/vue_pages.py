@@ -11,6 +11,7 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import count
 from pathlib import Path
 from typing import Any, Final
 from urllib.parse import unquote, urlsplit
@@ -21,6 +22,7 @@ from markdown_it import MarkdownIt
 from devops_cli.config.constants import CONST_DOCS_SITE_CONFIG_FILE
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import resolve_store_path
+from devops_cli.design import docs_site_css
 from devops_cli.docs.site import (
     BUILD_COMMIT_META,
     BuildData,
@@ -48,6 +50,32 @@ _SLUG_SPACE_RE: Final = re.compile(r"[\s]+")
 _MD_LINK_RE: Final = re.compile(r'href="([^"]+)"')
 _GIT_SHOW: Final = ("git", "show", "--no-patch", "--format=%H%n%h%n%cs", "HEAD")
 _GIT_ORIGIN: Final = ("git", "remote", "get-url", "origin")
+# The design stylesheet of a built site: the token layers, the phosphor layer and the page frame
+# (docs/DESIGN.md, "Rules for each target", #10937). A page links it after the stylesheet of the
+# bundle, so its rules win.
+DESIGN_CSS_REL_PATH: Final = "design/site.css"
+# The font link of docs/DESIGN.md, "Delivery": the three Source families with `display=swap`.
+_FONTS_HREF: Final = (
+    "https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;600"
+    "&family=Source+Sans+3:wght@400;600"
+    "&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap"
+)
+# A code block is a screen panel of the phosphor layer, and a table has a scroll box (T7). Each
+# box that scrolls to the side takes keyboard focus and has a role and a name (docs/DESIGN.md,
+# "Spacing and layout", Phone): the `<code>` of a code block and the `<div>` around a table.
+_CODE_BLOCK_RE: Final = re.compile(r'<pre><code( class="[^"]*")?>')
+_CODE_BLOCK_OPEN: Final = (
+    '<pre class="phosphor-screen docs-site__code">'
+    '<code{language} tabindex="0" role="region" aria-label="Code block {number}">'
+)
+_TABLE_RE: Final = re.compile(r"<table>")
+_TABLE_OPEN: Final = (
+    '<div class="docs-site__table" tabindex="0" role="region" aria-label="Table {number}"><table>'
+)
+_TABLE_CLOSE: Final = "</table></div>"
+# The id of the main part of a page, the target of the skip link. The id of a heading holds no
+# period (`_slugify`), so no heading has this id.
+_MAIN_ID: Final = "docs-site.main"
 
 
 @dataclass(frozen=True)
@@ -174,6 +202,21 @@ def _inject_heading_ids(body_html: str) -> tuple[str, str]:
     return updated, first_h1
 
 
+def _name_scroll_boxes(body_html: str) -> str:
+    """Make each code block a screen panel and put each table in a scroll box. Give each box that
+    scrolls a number in its name, so two boxes of a page do not have the same name."""
+    code_blocks = count(1)
+    tables = count(1)
+    named = _CODE_BLOCK_RE.sub(
+        lambda match: _CODE_BLOCK_OPEN.format(
+            language=match.group(1) or "", number=next(code_blocks)
+        ),
+        body_html,
+    )
+    named = _TABLE_RE.sub(lambda _match: _TABLE_OPEN.format(number=next(tables)), named)
+    return named.replace("</table>", _TABLE_CLOSE)
+
+
 def _relative_href(from_key: str, to_key: str) -> str:
     depth = len([seg for seg in from_key.split("/") if seg])
     prefix = "../" * depth
@@ -265,9 +308,10 @@ def _build_nav_tree(
         if isinstance(parsed, Mapping) and isinstance(parsed.get("nav"), list):
             groups = _expand_nav_entries(parsed["nav"], available, pages_by_md)
     if not groups:
+        # The home page is the first entry: its key is empty, and it sorts before each name.
         root_items = [
             {"label": pages_by_md[p].title, "url_key": pages_by_md[p].url_key, "external": False}
-            for p in available
+            for p in sorted(available, key=lambda name: (pages_by_md[name].url_key != "", name))
             if "/" not in p
         ]
         doc_items = [
@@ -314,21 +358,104 @@ def _render_nav_html(nodes: Sequence[Mapping[str, Any]], *, current_key: str) ->
         if node.get("external") and node.get("href"):
             href = html.escape(str(node["href"]))
             parts.append(
-                f'<li><a href="{href}" target="_blank" rel="noopener noreferrer">{label} ↗</a></li>'
+                f'<li><a class="docs-site__nav-link" href="{href}" target="_blank" '
+                f'rel="noopener noreferrer">{label} ↗</a></li>'
             )
         elif "children" in node:
             sub = _render_nav_html(node["children"], current_key=current_key)
-            parts.append(
-                f'<li class="mt-3"><div class="px-2 py-1 text-xs font-bold uppercase '
-                f'tracking-wide text-muted">{label}</div>{sub}</li>'
-            )
+            parts.append(f'<li><p class="docs-site__nav-group">{label}</p>{sub}</li>')
         elif "url_key" in node:
             target = str(node["url_key"])
             href = html.escape(_relative_href(current_key, target))
             aria = ' aria-current="page"' if target == current_key else ""
-            parts.append(f'<li><a class="md-nav__link" href="{href}"{aria}>{label}</a></li>')
+            parts.append(
+                f'<li><a class="md-nav__link docs-site__nav-link" href="{href}"{aria}>'
+                f"{label}</a></li>"
+            )
     parts.append("</ul>")
     return "\n".join(parts)
+
+
+def _has_pages(nav_tree: Sequence[Mapping[str, Any]]) -> bool:
+    """True when the site has more than one page. A site with one page has no search field."""
+    return len(_collect_nav_keys(nav_tree)) > 1
+
+
+def _has_navigation(nav_tree: Sequence[Mapping[str, Any]]) -> bool:
+    """True when the navigation leads to a second page or to a page of another site, such as the
+    Project review. A site with one page and no such link has no navigation."""
+    return _has_pages(nav_tree) or any(node.get("external") for node in nav_tree)
+
+
+def _hot_key(label: str) -> str:
+    """`label` as an item of the menu bar: its first letter is the hot key, between brackets that
+    are decoration (docs/DESIGN.md, "Rules of the layer", terminal text)."""
+    bracket = '<span class="phosphor-menu__bracket" aria-hidden="true">{}</span>'
+    return (
+        f"{bracket.format('[')}"
+        f'<span class="phosphor-menu__key">{html.escape(label[:1])}</span>'
+        f"{bracket.format(']')}{html.escape(label[1:])}"
+    )
+
+
+def _render_menu_html(*, site_title: str, repo_url: str, home_href: str, search_slot: str) -> str:
+    """The menu bar of the phosphor layer: the brand, the search field, the theme switch and the
+    link to the repository as the main action."""
+    repo_item = (
+        f'          <li><a class="phosphor-menu__item phosphor-menu__item--cta" '
+        f'href="{html.escape(repo_url)}" target="_blank" rel="noopener noreferrer">'
+        f"{_hot_key('GitHub')}</a></li>\n"
+        if repo_url
+        else ""
+    )
+    theme_buttons = "".join(
+        f'<button type="button" data-theme-choice="{choice}" aria-pressed="{pressed}">'
+        f"{label}</button>"
+        for choice, label, pressed in (
+            ("system", "System", "true"),
+            ("light", "Light", "false"),
+            ("dark", "Dark", "false"),
+        )
+    )
+    return (
+        '    <header class="phosphor-menu">\n'
+        f'      <a class="phosphor-menu__brand" href="{home_href}">{html.escape(site_title)}'
+        '<span class="phosphor-menu__cursor" aria-hidden="true"></span></a>\n'
+        '      <nav aria-label="Primary">\n'
+        '        <ul class="phosphor-menu__list">\n'
+        f"{search_slot}"
+        '          <li class="docs-site__theme"><div id="devops-theme-switcher" role="group" '
+        f'aria-label="Color theme">{theme_buttons}</div></li>\n'
+        f"{repo_item}"
+        "        </ul>\n"
+        "      </nav>\n"
+        "    </header>\n"
+    )
+
+
+def _render_footer_html(*, repo_url: str, build: BuildData) -> str:
+    """The build data, and an 88x31 button to the repository."""
+    commit_html = (
+        f'<a href="{html.escape(build.commit_url)}" target="_blank" rel="noopener noreferrer">'
+        f"<code>{html.escape(build.short_commit)}</code></a>"
+        if build.commit_url
+        else f"<code>{html.escape(build.short_commit)}</code>"
+    )
+    source_button = (
+        f'          <a class="phosphor-button-88x31" href="{html.escape(repo_url)}" '
+        'target="_blank" rel="noopener noreferrer">'
+        '<span class="phosphor-button-88x31__mark" aria-hidden="true">&lt;/&gt;</span>'
+        '<span class="phosphor-button-88x31__text">view source</span></a>\n'
+        if repo_url
+        else ""
+    )
+    return (
+        '        <footer class="docs-site__footer">\n'
+        f"          <p>Version <code>{html.escape(build.version)}</code> · Commit {commit_html} "
+        f"({html.escape(build.commit_date)}) · Built {html.escape(build.built_at)}</p>\n"
+        f"{source_button}"
+        "        </footer>\n"
+    )
 
 
 def _render_page_html(
@@ -342,24 +469,31 @@ def _render_page_html(
     depth = len([seg for seg in page.url_key.split("/") if seg])
     root_prefix = "../" * depth
     css_href = html.escape(f"{root_prefix}assets/{UI_CSS_REL_PATH}")
+    design_href = html.escape(f"{root_prefix}assets/{DESIGN_CSS_REL_PATH}")
     js_src = html.escape(f"{root_prefix}assets/{UI_JS_REL_PATH}")
     search_url = html.escape(f"{root_prefix}search-index.json")
     home_href = html.escape(root_prefix or "./")
-    nav_html = _render_nav_html(nav_tree, current_key=page.url_key)
-    page_title = html.escape(f"{page.title} — {site_title}" if page.url_key else site_title)
-    site_escaped = html.escape(site_title)
-    repo_link = (
-        f'<a href="{html.escape(repo_url)}" class="btn btn-sm btn-outline-secondary no-underline" '
-        f'target="_blank" rel="noopener noreferrer">GitHub</a>'
-        if repo_url
+    # The first heading of the page comes before the site title. A heading that is the site
+    # title, or a home page with no heading, gives the site title only.
+    page_title = html.escape(
+        site_title if page.title == site_title else f"{page.title} — {site_title}"
+    )
+    with_navigation = _has_navigation(nav_tree)
+    search_slot = (
+        f'          <li class="docs-site__search"><div id="devops-docs-search" '
+        f'data-search-index="{search_url}" data-root-prefix="{html.escape(root_prefix)}">'
+        "</div></li>\n"
+        if _has_pages(nav_tree)
         else ""
     )
-    commit_html = (
-        f'<a href="{html.escape(build.commit_url)}" target="_blank" rel="noopener noreferrer">'
-        f"<code>{html.escape(build.short_commit)}</code></a>"
-        if build.commit_url
-        else f"<code>{html.escape(build.short_commit)}</code>"
+    nav_html = (
+        '      <nav class="docs-site__nav" aria-label="Documentation navigation">\n'
+        f"{_render_nav_html(nav_tree, current_key=page.url_key)}\n"
+        "      </nav>\n"
+        if with_navigation
+        else ""
     )
+    page_class = "docs-site__page" if with_navigation else "docs-site__page docs-site__page--single"
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en">\n'
@@ -369,35 +503,26 @@ def _render_page_html(
         '  <meta name="color-scheme" content="light dark">\n'
         f'  <meta name="{BUILD_COMMIT_META}" content="{html.escape(build.commit)}">\n'
         f"  <title>{page_title}</title>\n"
+        f'  <link rel="stylesheet" href="{html.escape(_FONTS_HREF)}">\n'
         f'  <link rel="stylesheet" href="{css_href}">\n'
+        f'  <link rel="stylesheet" href="{design_href}">\n'
         "</head>\n"
-        "<body>\n"
-        '  <div id="devops-ui-root" data-ui-mode="docs">\n'
-        '    <div class="docs-shell">\n'
-        '      <header class="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-subtle pb-4">\n'
-        f'        <a href="{home_href}" class="text-xl font-bold text-emphasis no-underline">{site_escaped}</a>\n'
-        '        <div class="flex flex-wrap items-center gap-2">\n'
-        f'          <div id="devops-docs-search" data-search-index="{search_url}" data-root-prefix="{html.escape(root_prefix)}"></div>\n'
-        f"          {repo_link}\n"
-        '          <div id="devops-theme-switcher" class="btn-group btn-group-sm" role="group" aria-label="Color theme">\n'
-        '            <button type="button" class="btn btn-primary" data-theme-choice="system" aria-pressed="true">System</button>\n'
-        '            <button type="button" class="btn btn-outline-secondary" data-theme-choice="light" aria-pressed="false">Light</button>\n'
-        '            <button type="button" class="btn btn-outline-secondary" data-theme-choice="dark" aria-pressed="false">Dark</button>\n'
-        "          </div>\n"
-        "        </div>\n"
-        "      </header>\n"
-        '      <div class="docs-grid">\n'
-        '        <aside class="docs-sidebar" aria-label="Documentation navigation">\n'
-        f"          {nav_html}\n"
-        "        </aside>\n"
-        '        <main class="docs-prose">\n'
+        '<body class="docs-site">\n'
+        f'  <div id="devops-ui-root" data-ui-mode="docs" class="{page_class}">\n'
+        f'    <a class="docs-site__skip" href="#{_MAIN_ID}">Skip to the text</a>\n'
+        f"{_render_menu_html(site_title=site_title, repo_url=repo_url, home_href=home_href, search_slot=search_slot)}"
+        '    <div class="docs-site__grid">\n'
+        f"{nav_html}"
+        f'      <main id="{_MAIN_ID}" class="docs-site__main">\n'
+        '        <header class="phosphor-rule">\n'
+        '          <p class="phosphor-rule__kicker" aria-hidden="true">'
+        f'<span class="phosphor-rule__prompt">$</span> cat {html.escape(page.rel_md)}</p>\n'
+        "        </header>\n"
+        '        <article class="docs-site__prose">\n'
         f"          {page.body_html}\n"
-        '          <footer class="mt-10 border-t border-subtle pt-4 text-xs text-muted">\n'
-        f"            Version <code>{html.escape(build.version)}</code> · Commit {commit_html} "
-        f"({html.escape(build.commit_date)}) · Built {html.escape(build.built_at)}\n"
-        "          </footer>\n"
-        "        </main>\n"
-        "      </div>\n"
+        "        </article>\n"
+        f"{_render_footer_html(repo_url=repo_url, build=build)}"
+        "      </main>\n"
         "    </div>\n"
         "  </div>\n"
         f'  <script defer src="{js_src}"></script>\n'
@@ -421,6 +546,10 @@ def _write_site_outputs(
             dest = site_dir / "assets" / asset.rel_key
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(asset.local_path, dest)
+
+    design_css = site_dir / "assets" / DESIGN_CSS_REL_PATH
+    design_css.parent.mkdir(parents=True, exist_ok=True)
+    design_css.write_text(docs_site_css(), encoding="utf-8")
 
     search_entries: list[dict[str, str]] = []
     ordered_pages = sorted(pages_by_md.values(), key=lambda p: p.url_key)
@@ -487,6 +616,7 @@ def _render_markdown_pages(
         src_text = (pages_dir / rel_md).read_text(encoding="utf-8")
         rendered_html = renderer.render(src_text)
         rendered_html, first_h1 = _inject_heading_ids(rendered_html)
+        rendered_html = _name_scroll_boxes(rendered_html)
         page_key = md_to_key[rel_md]
         rendered_html = _rewrite_internal_md_links(
             rendered_html, page_md=rel_md, page_key=page_key, md_to_key=md_to_key
