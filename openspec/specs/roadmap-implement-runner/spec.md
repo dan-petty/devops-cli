@@ -25,7 +25,7 @@ The release SHALL build the `runner` target of `Dockerfile` one time, push it by
 
 #### Scenario: The release workflow is read
 - **WHEN** a person reads the `Runner Image` jobs of the first release after the merge with `uv run devops gh run view <run_id> --log`
-- **THEN** `Build` pushed one digest, `Verify` started and scanned that digest, and `Attest & Tag` attested it and put the release tag and `latest` on it
+- **THEN** `Build` pushed one digest, `Verify` started and scanned that digest, `Attest` attested it, and `Publish / Tag the Images and Publish the Release` put the release tag and `latest` on it
 
 #### Scenario: The pull request check is read
 - **WHEN** `uv run pre-commit run actionlint --all-files --hook-stage manual && uv run pre-commit run zizmor --all-files --hook-stage manual` validates `.github/workflows/image.yml`
