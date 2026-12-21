@@ -225,7 +225,7 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       contents: read
-    uses: dan-petty/github-workflows/.github/workflows/lint.yml@e3a827b0d07df0dbe9411b7154b069e4a55e8a4e # v0.22.13
+    uses: dan-petty/github-workflows/.github/workflows/lint.yml@7ba15e25e5f779a45d2732a3dcf16d1cf11543d0 # v0.22.14
 
   # The test row runs in six shards on six runners (#3050, #7550). On one runner the suite took 355 s
   # to 528 s for the same tests, depending on the speed of the runner that GitHub gave: more than
