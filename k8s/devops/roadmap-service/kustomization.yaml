@@ -11,6 +11,7 @@ resources:
 - networkpolicy-egress.yaml
 - networkpolicy-scan-run.yaml
 - pvc.yaml
+- route.yaml
 - role.yaml
 - service.yaml
 - serviceaccount.yaml

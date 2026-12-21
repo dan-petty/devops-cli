@@ -1,0 +1,67 @@
+# The webhook route of the roadmap Service on the public Gateway of agentgateway (ADR 0078,
+# #10850). It carries the limits of the Traefik route in ingress.yaml and middleware.yaml, which
+# stay until the tunnel sends the traffic to the Gateway.
+# The Gateway public takes a route of a namespace with the label public-ingress-routes, and an
+# admission policy of dan-petty/infra refuses a route with no explicit host. The Cloudflare edge
+# sets the header Cf-Connecting-Ip to the address of the client and overwrites a value that the
+# client sends (#5035), so the limit keys on it. Only the tunnel reaches the Gateway from outside
+# the cluster.
+# agentgateway v1.8.1 has no limit of in-flight requests for each client (agentgateway#3350, v1.9).
+# The Traefik route allowed 20. This route limits the time of a request in place of it: GitHub
+# waits 10 seconds for an answer, so a slot is free after that. The Gateway limits the concurrent
+# requests of the whole proxy. The owner accepted this change on 2026-12-20.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: roadmap-service
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: roadmap-service
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: public
+      namespace: ingress-public
+      sectionName: http
+  hostnames:
+    - hooks.example.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /webhooks/github
+      backendRefs:
+        - name: roadmap-service
+          port: 8000
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: roadmap-service
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: roadmap-service
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: roadmap-service
+  traffic:
+    # One bucket for each client: 60 requests a minute, the bucket holds requests + burst = 60.
+    # Each proxy replica counts on its own. A request above the limit gets HTTP 429.
+    rateLimit:
+      local:
+        - requests: 1
+          unit: Seconds
+          burst: 59
+          key: 'request.headers["cf-connecting-ip"]'
+    # The 25 MiB webhook payload limit (CONST_SERVICE_MAX_BODY_BYTES). A request above it gets
+    # HTTP 413 before it reaches the pod (#9294).
+    buffer:
+      request:
+        maxBytes: 25Mi
+    timeouts:
+      request: 10s

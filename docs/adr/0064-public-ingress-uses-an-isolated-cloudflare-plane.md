@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-10
 decision-makers: [owner]
 issue: 9294
-amended-by: ["0078"]
+amended-by: ["0078", "0079"]
 body-hash: 835acac6f48c4794745e40c3a3bd7cd6c1869f1a9c09a6117cfd1502be42b374
 ---
 
@@ -65,3 +65,4 @@ Chosen option: "Dedicated `ingress-public` and `otel-ingest` namespaces, OpenTof
 
 - 2026-12-10: Accepted by owner decision on isolated public namespaces, OpenTofu Cloudflare management, and Access Service Tokens (#9294).
 - 2026-12-19: Amended by ADR 0078, section Decision Outcome.
+- 2026-12-20: In-flight limit for each client replaced by time and rate limits on agentgateway (ADR 0079).

@@ -4,6 +4,7 @@ date: 2026-12-19
 decision-makers: [owner]
 issue: 10733
 amends: ["0064"]
+amended-by: ["0079"]
 kind: tool
 body-hash: 689b2b095e558c518c61f215197f3401e93c9785b371eeaafbe281de054273be
 ---
@@ -67,3 +68,7 @@ Exit cost: a new `GatewayClass`, new policy objects in place of each `Agentgatew
 
 - Asked for by the owner. Tracked issues: `#10733`, `#10735`, `dan-petty/infra#586`, `dan-petty/homelab#1837`, `dan-petty/homelab#1838`, `dan-petty/danielpetty.com#328`.
 - Service patterns: [docs/SERVICE_PATTERNS.md](../SERVICE_PATTERNS.md#1-ingress-and-webhooks).
+
+## Status History
+
+- 2026-12-20: The public plane no longer waits for a release with the in-flight limit for each client (ADR 0079).
