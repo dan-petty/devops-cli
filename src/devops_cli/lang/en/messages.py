@@ -1484,6 +1484,10 @@ class DocsMessages:
         "git cannot read the commit of the checkout, so the site has no build data."
     )
     site_documents_missing: str = "The docs site publishes these root documents, but the repository does not hold them: {names}."
+    site_unpublished_invalid: str = (
+        "The key docs.unpublished of the project file {file} names {names}. The docs site can "
+        "leave out only these root documents: {allowed}."
+    )
     site_build_failed: str = (
         "Zensical stopped with exit code {code}. Its output above names each problem."
     )

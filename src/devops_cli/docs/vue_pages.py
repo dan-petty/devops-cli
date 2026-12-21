@@ -23,7 +23,6 @@ from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import resolve_store_path
 from devops_cli.docs.site import (
     BUILD_COMMIT_META,
-    SITE_ROOT_DOCUMENTS,
     BuildData,
     SiteBuildReport,
     SiteDefects,
@@ -32,6 +31,7 @@ from devops_cli.docs.site import (
     _LinkFinder,
     _rewrite_page,
     built_pages,
+    published_root_documents,
 )
 from devops_cli.exceptions.validation import DocsSiteError
 from devops_cli.roadmap.project_review.assets import (
@@ -123,7 +123,7 @@ def _infer_repo_metadata(
 
 def _discover_markdown_files(repo_root: Path) -> list[str]:
     found: list[str] = []
-    for name in SITE_ROOT_DOCUMENTS:
+    for name in published_root_documents(repo_root):
         if (repo_root / name).is_file():
             found.append(name)
     docs_dir = repo_root / "docs"
