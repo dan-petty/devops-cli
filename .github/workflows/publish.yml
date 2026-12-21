@@ -4,13 +4,15 @@ name: Publish
 # renders, calls this workflow in the run that creates a release, also when its release job then
 # fails. It gives the tag of the release and the commit that the tag names, and it passes no secret:
 # each job uses the job token, and OIDC for the attestations.
-# The release is a draft only while the job assets attaches its files: the repository has immutable
-# releases, and a published release takes no more files (#7328). assets publishes it, and it waits
-# for no image job, so a failed image job fails that job alone and leaves no draft (#10831).
+# The release is a draft while the job assets attaches its files and the image jobs run: the
+# repository has immutable releases, and a published release takes no more files (#7328). The job
+# release then moves the image tags and publishes the release in one step, also when an image job
+# failed, so a failed image job fails that job alone and leaves no draft (#10831, #10857).
 # The job guard runs first: when the tag already holds a published release, a duplicate release run
 # started, and each build skips, so no image tag moves (#7933).
 # Each job that needs another job states its condition: each job that it needs passed, and nobody
-# cancelled the run. With no status function, GitHub adds success(), which can read each earlier job
+# cancelled the run. The job release is the one exception: it waits for the image jobs and reads no
+# result of them. With no status function, GitHub adds success(), which can read each earlier job
 # of the run, also the release job. A failed release job could then skip a part of the publication
 # that it started.
 # The run of release.yml holds the concurrency group `release` until this workflow ends, so no job
@@ -62,7 +64,8 @@ jobs:
           PUBLISHED="$(jq -r --arg tag "$TAG" 'any(.[]; .tag_name == $tag and (.draft | not))' <<< "$RELEASES")"
           echo "published=$PUBLISHED" >> "$GITHUB_OUTPUT"
 
-  # Attaches the package files to the draft and publishes it. It needs no image job (#10831).
+  # Attaches the package files to the draft. It needs no image job (#10831), and the job release
+  # publishes the draft.
   assets:
     name: Upload Release Assets
     needs: guard
@@ -77,15 +80,15 @@ jobs:
     with:
       ref: ${{ inputs.sha }}
       tag: ${{ inputs.tag-name }}
-      publish: true
+      publish: false
       python-version: "3.15"
 
   # Runs after the publication so publishedAt is set and a failure never keeps the release a
   # draft. Skipped while the repository variable PROJECT_REVIEW_URL is empty (#4741).
   review-link:
     name: Link Project Review
-    needs: assets
-    if: ${{ !cancelled() && needs.assets.result == 'success' && vars.PROJECT_REVIEW_URL != '' }}
+    needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' && vars.PROJECT_REVIEW_URL != '' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -351,11 +354,11 @@ jobs:
 
   # The service, runner and mcp-server images of the release, one call of
   # release-image.yml for each (#6407). A call builds its image one time and pushes it by digest,
-  # then smoke-tests and scans that digest, and only then attests it and tags it with the release
-  # tag and latest. Git pins the release tag and the digest, and Renovate moves them (#4324, #7390).
-  # Each image promotes on its own: a failed job of one call stops no job of another call, but it
-  # stops the publication of the release (job assets). The mcp-server package is public, so the pod
-  # pulls it with no credential (see the pull request of #4324).
+  # then smoke-tests and scans that digest, and only then attests it. The job release tags it with
+  # the release tag and latest. Git pins the release tag and the digest, and Renovate moves them
+  # (#4324, #7390). A failed job of one call stops no job of another call, and it does not stop the
+  # publication of the release. The mcp-server package is public, so the pod pulls it with no
+  # credential (see the pull request of #4324).
   image:
     name: ${{ matrix.title }} Image
     needs: guard
@@ -403,3 +406,66 @@ jobs:
       scan-exit-code: ${{ matrix.scan-exit-code }}
       tag-name: ${{ inputs.tag-name }}
       sha: ${{ inputs.sha }}
+
+  # Moves the release tag and `latest` of each image that passed its jobs, then publishes the
+  # release. homelab reads the release and the tag of each image on its own in one Renovate group,
+  # and `make k8s-parity` fails while they name different releases. One job moves them a few seconds
+  # apart, not some minutes apart (#10857). An image whose jobs failed uploads no artifact, so it
+  # gets no tag, and the release is published all the same (#10831). The job needs no image result.
+  release:
+    name: Tag the Images and Publish the Release
+    needs: [guard, assets, image]
+    if: >-
+      ${{ !cancelled() && needs.guard.result == 'success'
+      && needs.guard.outputs.published != 'true' && needs.assets.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+
+    steps:
+      # A pattern that matches no artifact downloads nothing and passes.
+      - name: Download the Digests and the Tags
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-image-*
+          path: ${{ runner.temp }}/release-images
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # A copy of one index keeps its digest, so each tag names the digest that Verify scanned.
+      - name: Tag the Attested Images
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for dir in "$RUNNER_TEMP"/release-images/release-image-*/; do
+            IMAGE="$(cat "${dir}image")"
+            DIGEST="$(cat "${dir}digest")"
+            TAG_ARGS=()
+            while read -r TAG; do
+              if [ -n "$TAG" ]; then TAG_ARGS+=(--tag "$TAG"); fi
+            done < "${dir}tags"
+            docker buildx imagetools create "${TAG_ARGS[@]}" "${IMAGE}@${DIGEST}"
+            while read -r TAG; do
+              if [ -n "$TAG" ]; then
+                test "$(docker buildx imagetools inspect "$TAG" --format '{{json .Manifest}}' | jq -r .digest)" = "$DIGEST"
+              fi
+            done < "${dir}tags"
+          done
+
+      - name: Publish the Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag-name }}
+        run: gh release edit "$TAG" --draft=false

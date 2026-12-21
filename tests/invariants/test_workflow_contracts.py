@@ -145,11 +145,56 @@ def test_every_publish_image_and_assets_job_needs_guard() -> None:
         assert missing == [], f"publish.yml:{job_id} missing guard condition terms: {missing}"
 
 
-def test_publication_waits_for_no_image_job() -> None:
-    """A release is a draft only while `assets` attaches its files: a failed image job leaves no
-    draft behind (#10831)."""
+def _condition_terms(job: dict[str, Any]) -> list[str]:
+    condition = " ".join(str(job.get("if", "")).split())
+    match = re.fullmatch(r"\$\{\{\s*(.+?)\s*\}\}", condition)
+    assert match is not None, f"non-expression condition: {condition}"
+    return [part.strip() for part in match.group(1).split("&&")]
+
+
+def _step_index(job: dict[str, Any], needle: str) -> int:
+    """The index of the one step of `job` whose `run` script holds `needle`."""
+    found = [i for i, step in enumerate(job["steps"]) if needle in str(step.get("run", ""))]
+    assert len(found) == 1, f"expected one step that runs {needle!r}, found {len(found)}"
+    return found[0]
+
+
+def test_publication_waits_for_no_image_result() -> None:
+    """The job `release` publishes the release after each image job ends, also after a failed
+    one: a failed image job leaves no draft behind (#10831, #10857)."""
     jobs = _load_workflow(PUBLISH_PATH)["jobs"]
     assert _needs_list(jobs["assets"]) == ["guard"]
+    assert jobs["assets"]["with"]["publish"] is False
+    release = jobs["release"]
+    assert set(_needs_list(release)) == {"guard", "assets", "image"}
+    terms = _condition_terms(release)
+    assert "needs.assets.result == 'success'" in terms
+    assert not any("needs.image" in term for term in terms)
+
+
+def test_one_job_moves_every_image_tag_and_then_publishes_the_release() -> None:
+    """Renovate reads the release and each image tag on its own, so one job moves the image tags
+    and then publishes the release, a few seconds apart (#10857)."""
+    jobs = _load_workflow(PUBLISH_PATH)["jobs"]
+    release = jobs["release"]
+    tag = _step_index(release, 'imagetools create "${TAG_ARGS[@]}"')
+    publish = _step_index(release, "--draft=false")
+    assert tag < publish
+    image_runs = list(_run_blocks(_load_workflow(RELEASE_IMAGE_PATH)))
+    assert not any('imagetools create "${TAG_ARGS[@]}"' in run for run in image_runs)
+    other_publish = [
+        job_id
+        for job_id, job in jobs.items()
+        if job_id != "release" and any("--draft=false" in run for run in _run_blocks(job))
+    ]
+    assert other_publish == []
+
+
+def test_review_link_waits_for_the_published_release() -> None:
+    """`review-link` reads publishedAt, so it needs the job that publishes the release (#10857)."""
+    review = _load_workflow(PUBLISH_PATH)["jobs"]["review-link"]
+    assert _needs_list(review) == ["release"]
+    assert "needs.release.result == 'success'" in _condition_terms(review)
 
 
 def test_publish_deletes_no_release() -> None:
