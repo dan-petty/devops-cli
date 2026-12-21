@@ -206,8 +206,25 @@ def test_a_lock_name_joins_the_casefolded_owner_and_name_with_a_dot() -> None:
 
     assert (repo.lock_name(ServiceRow.INTAKE), repo.lock_name(ServiceRow.REFINE, 42)) == (
         "intake-example-owner.devops-cli",
-        "refine-example-owner.devops-cli-42",
+        "refine-example-owner.devops-cli-shard-10",
     )
+
+
+def test_a_lock_name_uses_the_item_shard() -> None:
+    repo = RepoRef("Example-Owner/Devops-CLI")
+
+    assert (
+        repo.lock_name(ServiceRow.REFINE, 42),
+        repo.lock_name(ServiceRow.REFINE, 58),
+        repo.lock_name(ServiceRow.REFINE, 43),
+        repo.lock_name(ServiceRow.INTAKE),
+    ) == (
+        "refine-example-owner.devops-cli-shard-10",
+        "refine-example-owner.devops-cli-shard-10",
+        "refine-example-owner.devops-cli-shard-11",
+        "intake-example-owner.devops-cli",
+    )
+    assert "-shard-" not in repo.lock_name(ServiceRow.REFINE)
 
 
 @settings(max_examples=50)

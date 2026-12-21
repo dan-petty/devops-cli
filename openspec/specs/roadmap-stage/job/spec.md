@@ -356,7 +356,7 @@ When the API refuses the create of a stage Job, the row `stage` SHALL write one 
 - **THEN** the round raises `ClusterJobError`, the check-out of the item is released, and exactly one line `job=stage result=failed class=refused_tool infra=false` with the unit name of the Job is logged
 
 ### Requirement: The stage WorkflowTemplate is the template of a stage unit
-The manifests SHALL hold `WorkflowTemplate` `roadmap-stage` in namespace `devops` (`k8s/devops/workflowtemplate-stage.yaml`). Its init container `prepare` and its `containerSet` containers `agent` and `main` (`--phase publish`) run `ghcr.io/dan-petty/devops-cli/runner` with `main` depending on `agent`, ServiceAccount `devops-cli`, executor `argo-executor`, mutex `item-{{workflow.parameters.lock}}-{{workflow.parameters.item}}`, semaphore `agent`, and `retryStrategy` on exit code 75.
+The manifests SHALL hold `WorkflowTemplate` `roadmap-stage` in namespace `devops` (`k8s/devops/workflowtemplate-stage.yaml`). Its init container `prepare` and its `containerSet` containers `agent` and `main` (`--phase publish`) run `ghcr.io/dan-petty/devops-cli/runner` with `main` depending on `agent`, ServiceAccount `devops-cli`, executor `argo-executor`, mutex `item-{{workflow.parameters.lock}}-shard-<k>` (k = item mod 16), semaphore `agent`, and `retryStrategy` on exit code 75.
 
 #### Scenario: Validate the stage WorkflowTemplate
 - **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files` and `uv run pre-commit run argo-lint --hook-stage manual --all-files` run on the changed `k8s/devops/workflowtemplate-stage.yaml`

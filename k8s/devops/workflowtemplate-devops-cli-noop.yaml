@@ -15,7 +15,8 @@ spec:
   arguments:
     parameters:
       # The casefolded <owner>.<name> repository key (ADR 0022) and issue number. Each job holds the
-      # mutex item-<owner>.<name>-<n>, so two Workflows of one item do not run at the same time.
+      # mutex item-<owner>.<name>-shard-<k>, with <k> the item number modulo 16, so two Workflows of
+      # one item do not run at the same time and the lock set stays bounded.
       - name: repo
       - name: item
       # The seconds that the Workflow keeps the mutex after the version step.
@@ -23,7 +24,7 @@ spec:
         value: "0"
   synchronization:
     mutexes:
-      - name: "item-{{workflow.parameters.repo}}-{{workflow.parameters.item}}"
+      - name: "item-{{workflow.parameters.repo}}-shard-{{=asInt(workflow.parameters.item) % 16}}"
   serviceAccountName: devops-cli
   # The pods mount no account token. The executor writes the task results through the API server
   # with the account argo-executor, which the environment repository makes with its Role.

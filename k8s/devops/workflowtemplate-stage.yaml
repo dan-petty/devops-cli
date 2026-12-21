@@ -22,7 +22,8 @@
 # that of the Argo executor, not 75. In both cases Argo does not run the pod again, the Service
 # reads no exit code of `main`, and the stage row records the end `evicted`.
 #
-# The mutex `item-<owner>.<name>-<n>` (ADR 0022 section 4) holds one unit for each item. The
+# The mutex `item-<owner>.<name>-shard-<k>` (ADR 0022 section 4) holds one unit for each item,
+# with `<k>` the item number modulo 16, so the lock set stays bounded. The
 # semaphore `agent` of ConfigMap `roadmap-limits` keeps the count of the units that run a model
 # at 2. The labels and the annotations of the pod are in the metadata of the template, which
 # Argo fills from the parameters. The workflow-level `podMetadata` holds only the fixed ones. The
@@ -66,7 +67,7 @@ spec:
       - name: worktree
   synchronization:
     mutexes:
-      - name: "item-{{workflow.parameters.lock}}-{{workflow.parameters.item}}"
+      - name: "item-{{workflow.parameters.lock}}-shard-{{=asInt(workflow.parameters.item) % 16}}"
     semaphores:
       - configMapKeyRef:
           name: roadmap-limits

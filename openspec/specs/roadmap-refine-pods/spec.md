@@ -7,7 +7,7 @@ Run each refine item as a unit of its own: one Argo Workflow of WorkflowTemplate
 ## Requirements
 
 ### Requirement: Refine WorkflowTemplate defines mutex, semaphore, deadline, retention and retry
-WorkflowTemplate `roadmap-refine` in `k8s/devops/workflowtemplate-roadmap-refine.yaml` SHALL set `activeDeadlineSeconds: 3600`, the item mutex `refine-{{workflow.parameters.lock}}-{{workflow.parameters.item}}`, the ConfigMap semaphore key `agent` of `roadmap-limits` and `podGC.strategy: OnWorkflowSuccess`. It SHALL set `ttlStrategy.secondsAfterSuccess: 3600` and `ttlStrategy.secondsAfterFailure: 691200`, and a retry that applies only to exit code 75.
+WorkflowTemplate `roadmap-refine` in `k8s/devops/workflowtemplate-roadmap-refine.yaml` SHALL set `activeDeadlineSeconds: 3600`, the item mutex `refine-{{workflow.parameters.lock}}-shard-{{=asInt(workflow.parameters.item) % 16}}`, the ConfigMap semaphore key `agent` of `roadmap-limits` and `podGC.strategy: OnWorkflowSuccess`. It SHALL set `ttlStrategy.secondsAfterSuccess: 3600` and `ttlStrategy.secondsAfterFailure: 691200`, and a retry that applies only to exit code 75.
 
 #### Scenario: Built WorkflowTemplate fields
 - **WHEN** a test reads `k8s/devops/workflowtemplate-roadmap-refine.yaml`

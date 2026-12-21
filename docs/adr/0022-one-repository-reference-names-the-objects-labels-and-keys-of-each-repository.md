@@ -4,7 +4,7 @@ date: 2026-11-11
 decision-makers: [owner]
 issue: 4533
 amended-by: ["0023"]
-body-hash: 2522b325351f8369fcd3842d9cd4489d7b5278c26ceaf14a87a9a939599b8f86
+body-hash: 21c6cd28c48bfa6e0265c4a3abe18c487ea4164105f0efff083c763728a5ad50
 ---
 
 # One repository reference names the objects, labels and keys of each repository
@@ -88,7 +88,7 @@ Each Service Job, Workflow and pod carries these keys. A Workflow carries them i
 
 ### 4. Lock names
 
-A mutex name and a ConfigMap key that hold a repository use `<row>-<owner>.<name>[-<n>]`, casefolded. An owner holds no `.`, so the name splits at its first `.`. A row uses one form: always with an item, or never. One form for mutexes and semaphore keys removes the question of `/`.
+A mutex name and a ConfigMap key that hold a repository use `<row>-<owner>.<name>[-shard-<k>]`, casefolded. `<k>` is the item number modulo 16 for a row with an item, and the suffix is absent for a per-repository row. An owner holds no `.`, so the name splits at its first `.`. A row uses one form: always with an item, or never. One form for mutexes and semaphore keys removes the question of `/`. The 16 shards bound the lock names that the Argo Workflows controller keeps (#10868).
 
 ### 5. Valkey keys
 
@@ -161,3 +161,4 @@ The pull request of #5061 amends section 2 on 2026-11-12. It adds the row `fix-p
 2026-12-04: Fact out of date: the row `fix-plan` is gone (#8039).
 2026-12-04: Fact out of date: sections 9 and Consequences, the stage plan record is gone, and no Valkey key holds a plan (#8332).
 2026-12-14: Fact out of date: section 2, the implement Workflow (`roadmap-implement`, #3105) replaced the implement runner Job.
+2026-12-21: Amended by the owner decision in #10868, section 4, item lock names use 16 shards.
