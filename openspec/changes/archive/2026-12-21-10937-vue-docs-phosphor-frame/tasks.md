@@ -7,7 +7,9 @@ Changes: `src/devops_cli/docs/vue_pages.py`, `src/devops_cli/design/export.py`, 
 
 - [x] 1.1 Add the failing tests: the frame and the design stylesheet, the screen panel and the scroll box, the order of the navigation, the title of a page, and the site with one page.
   - Verification: `$ uv run pytest tests/docs/test_vue_pages.py`
-- [x] 1.2 Add `docs_site_css()` and write the frame in `_render_page_html`.
+- [x] 1.2 Add the failing tests: the role and the name of each scroll box, the site with one page and a Project review link, the escape of the brand and of the kicker, and the id of the main part.
+  - Verification: `$ uv run pytest tests/docs/test_vue_pages.py`
+- [x] 1.3 Add `docs_site_css()` and write the frame in `_render_page_html`.
   - Verification: `$ uv run pytest tests/docs/test_vue_pages.py`
 
 ## 2. The stylesheet of the frame (behavior)
@@ -19,7 +21,9 @@ Changes: `src/devops_cli/design/css/docs-site.css`, `tests/docs/test_vue_site_la
   - Verification: `$ uv run pytest tests/docs/test_vue_site_layout.py`
 - [x] 2.2 Add the layout tests in Google Chrome at 400 px and 1280 px in both color schemes, and add the module to `make test-browser` and to the reason text of `google-chrome`.
   - Verification: `$ make test-browser`
-- [x] 2.3 Build the site of dan-petty/resume, a copy of it with one page and a sample with a table and a code block. Look at each one next to the concept in both themes at 1280 px and 400 px.
+- [x] 2.3 Add the tests in Google Chrome of a jump to a heading at 640 px and 1280 px, of the height of the menu bar before and after the script mounts the search field, and of a table wider than the window at 400 px. Add the test of the spacing of a section and of a table.
+  - Verification: `$ make test-browser`
+- [x] 2.4 Build the site of dan-petty/resume, a copy of it with one page and a sample with a table and a code block. Look at each one next to the concept in both themes at 1280 px and 400 px.
   - Verification: `$ uv run devops docs site build --renderer vue --root <repository> --output <directory>`
 
 ## 3. The documents (mechanical)

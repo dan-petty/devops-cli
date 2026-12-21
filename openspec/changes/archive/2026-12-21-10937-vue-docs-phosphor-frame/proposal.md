@@ -6,7 +6,7 @@ Each site that `devops docs site build --renderer vue` builds has the generic pa
 ## What Changes
 - `src/devops_cli/design/css/docs-site.css`: a new hand-written stylesheet for the page, the navigation, the reading text, the tables and the footer. It reads only token variables.
 - `src/devops_cli/design/export.py`, `src/devops_cli/design/__init__.py`: `docs_site_css()` gives the token layers, `phosphor.css` and the new stylesheet as one text.
-- `src/devops_cli/docs/vue_pages.py`: `_render_page_html` writes the menu bar, the section rule and the 88x31 button of the phosphor layer. Each code block is a screen panel, and each table is in a scroll box. The home page is the first entry of the default navigation. The title of a page starts with its first heading. A site with one page has no navigation and no search field. The build writes `assets/design/site.css`, and each page loads the font link of docs/DESIGN.md.
+- `src/devops_cli/docs/vue_pages.py`: `_render_page_html` writes the menu bar, the section rule and the 88x31 button of the phosphor layer. Each code block is a screen panel, and each table is in a scroll box. Each box that scrolls to the side takes keyboard focus and has the role `region` and a name. The home page is the first entry of the default navigation. The title of a page starts with its first heading. A site with one page has no search field, and it has no navigation unless the navigation holds an external link. The build writes `assets/design/site.css`, and each page loads the font link of docs/DESIGN.md.
 - `tests/docs/test_vue_pages.py`, `tests/docs/test_vue_site_layout.py`: tests of the markup, of the stylesheet and of the layout in Google Chrome.
 - `docs/DESIGN.md`: one row in "Rules for each target".
 

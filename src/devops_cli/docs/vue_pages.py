@@ -11,6 +11,7 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import count
 from pathlib import Path
 from typing import Any, Final
 from urllib.parse import unquote, urlsplit
@@ -59,10 +60,22 @@ _FONTS_HREF: Final = (
     "&family=Source+Sans+3:wght@400;600"
     "&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap"
 )
-# A code block is a screen panel of the phosphor layer, and a table has a scroll box (T7).
-_CODE_BLOCK_OPEN: Final = '<pre class="phosphor-screen docs-site__code">'
-_TABLE_OPEN: Final = '<div class="docs-site__table" tabindex="0"><table>'
+# A code block is a screen panel of the phosphor layer, and a table has a scroll box (T7). Each
+# box that scrolls to the side takes keyboard focus and has a role and a name (docs/DESIGN.md,
+# "Spacing and layout", Phone): the `<code>` of a code block and the `<div>` around a table.
+_CODE_BLOCK_RE: Final = re.compile(r'<pre><code( class="[^"]*")?>')
+_CODE_BLOCK_OPEN: Final = (
+    '<pre class="phosphor-screen docs-site__code">'
+    '<code{language} tabindex="0" role="region" aria-label="Code block {number}">'
+)
+_TABLE_RE: Final = re.compile(r"<table>")
+_TABLE_OPEN: Final = (
+    '<div class="docs-site__table" tabindex="0" role="region" aria-label="Table {number}"><table>'
+)
 _TABLE_CLOSE: Final = "</table></div>"
+# The id of the main part of a page, the target of the skip link. The id of a heading holds no
+# period (`_slugify`), so no heading has this id.
+_MAIN_ID: Final = "docs-site.main"
 
 
 @dataclass(frozen=True)
@@ -187,6 +200,21 @@ def _inject_heading_ids(body_html: str) -> tuple[str, str]:
 
     updated = _HEADING_RE.sub(_replace, body_html)
     return updated, first_h1
+
+
+def _name_scroll_boxes(body_html: str) -> str:
+    """Make each code block a screen panel and put each table in a scroll box. Give each box that
+    scrolls a number in its name, so two boxes of a page do not have the same name."""
+    code_blocks = count(1)
+    tables = count(1)
+    named = _CODE_BLOCK_RE.sub(
+        lambda match: _CODE_BLOCK_OPEN.format(
+            language=match.group(1) or "", number=next(code_blocks)
+        ),
+        body_html,
+    )
+    named = _TABLE_RE.sub(lambda _match: _TABLE_OPEN.format(number=next(tables)), named)
+    return named.replace("</table>", _TABLE_CLOSE)
 
 
 def _relative_href(from_key: str, to_key: str) -> str:
@@ -348,11 +376,15 @@ def _render_nav_html(nodes: Sequence[Mapping[str, Any]], *, current_key: str) ->
     return "\n".join(parts)
 
 
+def _has_pages(nav_tree: Sequence[Mapping[str, Any]]) -> bool:
+    """True when the site has more than one page. A site with one page has no search field."""
+    return len(_collect_nav_keys(nav_tree)) > 1
+
+
 def _has_navigation(nav_tree: Sequence[Mapping[str, Any]]) -> bool:
-    """True when the navigation leads to a second page or to a page of another site. A site with
-    one page has no sidebar and no search field."""
-    external = any(node.get("external") for node in nav_tree)
-    return external or len(_collect_nav_keys(nav_tree)) > 1
+    """True when the navigation leads to a second page or to a page of another site, such as the
+    Project review. A site with one page and no such link has no navigation."""
+    return _has_pages(nav_tree) or any(node.get("external") for node in nav_tree)
 
 
 def _hot_key(label: str) -> str:
@@ -451,7 +483,7 @@ def _render_page_html(
         f'          <li class="docs-site__search"><div id="devops-docs-search" '
         f'data-search-index="{search_url}" data-root-prefix="{html.escape(root_prefix)}">'
         "</div></li>\n"
-        if with_navigation
+        if _has_pages(nav_tree)
         else ""
     )
     nav_html = (
@@ -477,11 +509,11 @@ def _render_page_html(
         "</head>\n"
         '<body class="docs-site">\n'
         f'  <div id="devops-ui-root" data-ui-mode="docs" class="{page_class}">\n'
-        '    <a class="docs-site__skip" href="#main">Skip to the text</a>\n'
+        f'    <a class="docs-site__skip" href="#{_MAIN_ID}">Skip to the text</a>\n'
         f"{_render_menu_html(site_title=site_title, repo_url=repo_url, home_href=home_href, search_slot=search_slot)}"
         '    <div class="docs-site__grid">\n'
         f"{nav_html}"
-        '      <main id="main" class="docs-site__main">\n'
+        f'      <main id="{_MAIN_ID}" class="docs-site__main">\n'
         '        <header class="phosphor-rule">\n'
         '          <p class="phosphor-rule__kicker" aria-hidden="true">'
         f'<span class="phosphor-rule__prompt">$</span> cat {html.escape(page.rel_md)}</p>\n'
@@ -584,11 +616,7 @@ def _render_markdown_pages(
         src_text = (pages_dir / rel_md).read_text(encoding="utf-8")
         rendered_html = renderer.render(src_text)
         rendered_html, first_h1 = _inject_heading_ids(rendered_html)
-        rendered_html = (
-            rendered_html.replace("<pre>", _CODE_BLOCK_OPEN)
-            .replace("<table>", _TABLE_OPEN)
-            .replace("</table>", _TABLE_CLOSE)
-        )
+        rendered_html = _name_scroll_boxes(rendered_html)
         page_key = md_to_key[rel_md]
         rendered_html = _rewrite_internal_md_links(
             rendered_html, page_md=rel_md, page_key=page_key, md_to_key=md_to_key

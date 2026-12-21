@@ -62,7 +62,11 @@ _EDGE_TOLERANCE_PX: Final[float] = 0.5
 _SCREEN_LAYERS: Final[int] = 5
 _THEME_KEYS: Final[int] = 3
 _NARROW: Final[int] = 400
+# The first width with a menu bar that stays at the top. The bar has two rows at this width.
+_MEDIUM: Final[int] = 640
 _WIDE: Final[int] = 1280
+# A window lower than the text after the heading `Install`, so a jump to the heading scrolls.
+_LOW_VIEWPORT_HEIGHT: Final[int] = 240
 _LONG_LINE: Final[str] = "sample --version  # " + "a long line of a code block " * 8
 
 # Each text of the frame, with the box it stands in. `ground` goes up from the element to the
@@ -136,10 +140,18 @@ _MEASURE_JS: Final[str] = """() => {
         screenLayers: pre === null ? null : getComputedStyle(pre).backgroundImage.split('gradient(').length - 1,
         table: box(table),
         tableFocus: table === null ? null : table.tabIndex,
+        tableScrolls: table === null ? null : (
+            getComputedStyle(table).overflowX === 'auto' && table.scrollWidth > table.clientWidth
+        ),
         pressedFont: pressed === null ? null : getComputedStyle(pressed).fontFamily,
         themeKeys: document.querySelectorAll('.docs-site__theme button').length,
         pairs: pairs,
     };
+}"""
+_JUMP_JS: Final[str] = """() => {
+    const menu = document.querySelector('.phosphor-menu').getBoundingClientRect();
+    const heading = document.getElementById('install').getBoundingClientRect();
+    return {scrolled: window.scrollY, menuBottom: menu.bottom, headingTop: heading.top};
 }"""
 _RESULTS_JS: Final[str] = """() => {
     const card = document.querySelector('.docs-site__search .card');
@@ -195,6 +207,42 @@ def test_each_class_of_the_frame_stylesheet_is_a_frame_class_or_a_phosphor_class
     )
 
 
+def _declared(selector: str, media: str = "") -> dict[str, str]:
+    return next(
+        dict(rule.declarations)
+        for rule in _rules()
+        if (rule.media, rule.selector) == (media, selector)
+    )
+
+
+def test_a_section_and_a_table_have_the_spacing_of_the_design_spec() -> None:
+    """docs/DESIGN.md, "Spacing and layout": an `h2` has `space.16` above it, a 1 px rule and
+    `space.6` padding. A table has a `space.8` margin, and a cell has `space.2` above and below
+    and `space.4` on the right. A jump to a heading stops under the two rows of the menu bar."""
+    section = _declared(".docs-site__prose h2, .docs-site__prose h1 ~ h1")
+    glow = "0 0 var(--glow-blur-text) var(--color-glow-text)"
+
+    assert (
+        section["margin-top"],
+        section["padding-top"],
+        section["border-top"],
+        section["text-shadow"],
+        _declared(".docs-site__prose h1")["text-shadow"],
+        _declared(".docs-site__table")["margin"],
+        _declared(".docs-site__table th, .docs-site__table td")["padding"],
+        _declared("html:has(> body.docs-site)", _BREAKPOINT_MD)["scroll-padding-top"],
+    ) == (
+        "var(--space-16)",
+        "var(--space-6)",
+        "var(--border-width-hairline) solid var(--color-border-strong)",
+        glow,
+        glow,
+        "0 0 var(--space-8)",
+        "var(--space-2) var(--space-4) var(--space-2) 0",
+        "calc(var(--space-16) + var(--space-8))",
+    )
+
+
 def _write_repository(root: Path, *, pages: bool) -> Path:
     """A repository whose home document holds each text element of a page. With `pages` it has two
     more root documents and one page of `docs/`, so the site has a navigation and a search."""
@@ -204,10 +252,12 @@ def _write_repository(root: Path, *, pages: bool) -> Path:
         "The first paragraph has `inline code` and [a link](https://example.com/).\n\n"
         "## Install\n\n"
         f"```bash\n{_LONG_LINE}\n```\n\n"
-        "| Option | Default | Rows | Description |\n"
-        "| :--- | :--- | ---: | :--- |\n"
-        "| `--root-of-the-repository` | `.` | 12 | The repository root that holds the documents |\n"
-        "| `--output-directory` | `site` | 340 | The directory of the built site |\n\n"
+        "| Option | Default | Rows | Environment variable | Description |\n"
+        "| :--- | :--- | ---: | :--- | :--- |\n"
+        "| `--root-of-the-repository` | `.` | 12 | `SAMPLE_ROOT_OF_THE_REPOSITORY` "
+        "| The repository root that holds the documents |\n"
+        "| `--output-directory` | `site` | 340 | `SAMPLE_OUTPUT_DIRECTORY` "
+        "| The directory of the built site |\n\n"
         "> A quotation.\n\n"
         "- One\n    - Two\n\n"
         "A_word_with_no_break_" + "x" * 80 + "\n",
@@ -330,6 +380,10 @@ def _frame_problems(measured: dict[str, Any], width: int) -> list[str]:
     """What is wrong with one view of a page with a navigation: one message for each broken check."""
     checks = [
         (
+            width != _NARROW or measured["tableScrolls"] is True,
+            "the wide table does not scroll in its box at 400 px",
+        ),
+        (
             measured["scrollWidth"] <= measured["clientWidth"],
             f"sideways scroll: scrollWidth {measured['scrollWidth']} > "
             f"clientWidth {measured['clientWidth']}",
@@ -434,3 +488,55 @@ def test_the_search_field_lists_a_page_in_the_colors_of_the_design(
     assert {
         name: Color(found[name]).convert("srgb").to_string(hex=True) for name in ("card", "title")
     } == {"card": tokens(theme)["color-surface"], "title": tokens(theme)["color-accent"]}
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("width", [_MEDIUM, _WIDE], ids=["640px", "1280px"])
+def test_a_jump_to_a_heading_puts_it_under_the_menu_bar(
+    chrome_page: Page, site_url: str, width: int
+) -> None:
+    """From `breakpoint.md` the menu bar stays at the top of the window. A link to a heading
+    scrolls the page, and the heading stops under the bar, at 640 px too, where the bar has two
+    rows."""
+    errors = _watch(chrome_page)
+    chrome_page.set_viewport_size({"width": width, "height": _LOW_VIEWPORT_HEIGHT})
+
+    chrome_page.goto(f"{site_url}/pages/#install")
+    chrome_page.wait_for_selector(".docs-site__search input")
+    jump: dict[str, float] = chrome_page.evaluate(_JUMP_JS)
+
+    assert errors == []
+    assert jump["scrolled"] > 0
+    assert jump["headingTop"] >= jump["menuBottom"] - _EDGE_TOLERANCE_PX
+
+
+def _no_script(route: Route) -> None:
+    route.abort()
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("width", [_NARROW, _WIDE], ids=["400px", "1280px"])
+def test_the_menu_bar_keeps_its_height_when_the_script_mounts_the_search_field(
+    chrome_page: Page, site_url: str, width: int
+) -> None:
+    """The page has a place for the search field before the script of the UI bundle runs, so the
+    text under the menu bar does not move when the field shows."""
+    _watch(chrome_page)
+    chrome_page.route("**/devops-ui.iife.js", _no_script)
+    before = _open(chrome_page, f"{site_url}/pages/", width=width, theme="light")
+    chrome_page.unroute("**/devops-ui.iife.js", _no_script)
+
+    after = _open(chrome_page, f"{site_url}/pages/", width=width, theme="light")
+    chrome_page.wait_for_selector(".docs-site__search input")
+    after = chrome_page.evaluate(_MEASURE_JS)
+
+    assert ("search field" in before["pairs"], "search field" in after["pairs"]) == (False, True)
+    assert (
+        abs(
+            (after["menu"]["bottom"] - after["menu"]["top"])
+            - (before["menu"]["bottom"] - before["menu"]["top"])
+        )
+        <= _EDGE_TOLERANCE_PX
+    )

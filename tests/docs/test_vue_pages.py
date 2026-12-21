@@ -213,8 +213,14 @@ def test_each_code_block_is_a_screen_panel_and_each_table_has_a_scroll_box(
         guide_html.count("<pre"),
         guide_html.count('<pre class="phosphor-screen docs-site__code">'),
         guide_html.count("<table"),
-        guide_html.count('<div class="docs-site__table" tabindex="0"><table>'),
-    ) == (2, 2, 1, 1)
+    ) == (2, 2, 1)
+    # Each box that scrolls to the side takes keyboard focus and has a role and a name
+    # (docs/DESIGN.md, "Spacing and layout", Phone, and rule T7).
+    assert re.findall(r'<(?:code|div)[^>]* tabindex="0"[^>]*>', guide_html) == [
+        '<code class="language-bash" tabindex="0" role="region" aria-label="Code block 1">',
+        '<div class="docs-site__table" tabindex="0" role="region" aria-label="Table 1">',
+        '<code class="language-text" tabindex="0" role="region" aria-label="Code block 2">',
+    ]
 
 
 def test_the_home_page_is_the_first_entry_of_the_default_navigation(
@@ -285,6 +291,80 @@ def test_a_site_with_one_page_has_no_navigation_and_no_search(
         '<div id="devops-theme-switcher"' in home_html,
         '<header class="phosphor-menu">' in home_html,
     ) == (True, True, True)
+
+
+def test_a_site_with_one_page_and_a_project_review_link_keeps_the_link_and_has_no_search(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The navigation shows, because it holds the one link to the Project review. A search over
+    one page finds nothing that the page does not show, so the site has no search field."""
+    _stub_git(process_fake, origin="https://github.com/example/one-page.git")
+    repo = tmp_path / "one-page"
+    repo.mkdir()
+    (repo / "README.md").write_text("# One Page\n\nThe first line.\n", encoding="utf-8")
+    out_dir = tmp_path / "built-site"
+
+    build_vue_docs_site(
+        repo,
+        output_dir=out_dir,
+        strict=True,
+        built_at=_BUILT_AT,
+        project_review_url="https://example.com/review/",
+    )
+
+    home_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    assert (
+        '<nav class="docs-site__nav"' in home_html,
+        '<a class="docs-site__nav-link" href="https://example.com/review/"' in home_html,
+        "devops-docs-search" in home_html,
+        'class="docs-site__page"' in home_html,
+    ) == (True, True, False, True)
+
+
+def test_the_frame_escapes_the_site_title_and_the_path_of_the_document(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The brand of the menu bar and the kicker of the section rule hold text of the repository.
+    A character of HTML in that text is text on the page."""
+    _stub_git(process_fake)
+    repo = tmp_path / "frame-demo"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "README.md").write_text("# Frame Demo\n", encoding="utf-8")
+    (repo / "docs" / "q&a.md").write_text("# Questions\n", encoding="utf-8")
+    out_dir = tmp_path / "built-site"
+
+    build_vue_docs_site(repo, output_dir=out_dir, built_at=_BUILT_AT, site_title='A <b> & "Co"')
+
+    page_html = (out_dir / "docs" / "q&a" / "index.html").read_text(encoding="utf-8")
+    assert (
+        '<a class="phosphor-menu__brand" href="../../">A &lt;b&gt; &amp; &quot;Co&quot;<span'
+        in page_html,
+        '<span class="phosphor-rule__prompt">$</span> cat docs/q&amp;a.md</p>' in page_html,
+        "<b>" in page_html,
+    ) == (True, True, False)
+
+
+def test_the_id_of_the_main_part_is_not_the_id_of_a_heading(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The skip link goes to the main part. A heading `Main` gets the id `main`, so the main part
+    has an id with a period, which the id of a heading never holds."""
+    _stub_git(process_fake)
+    repo = tmp_path / "frame-demo"
+    repo.mkdir()
+    (repo / "README.md").write_text("# Frame Demo\n\n## Main\n\nText.\n", encoding="utf-8")
+    out_dir = tmp_path / "built-site"
+
+    build_vue_docs_site(repo, output_dir=out_dir, strict=True, built_at=_BUILT_AT)
+
+    home_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    ids = re.findall(r' id="([^"]*)"', home_html)
+    assert (
+        '<a class="docs-site__skip" href="#docs-site.main">' in home_html,
+        '<main id="docs-site.main" class="docs-site__main">' in home_html,
+        '<h2 id="main">Main</h2>' in home_html,
+        sorted(name for name in set(ids) if ids.count(name) > 1),
+    ) == (True, True, True, [])
 
 
 def test_full_repo_with_nav_yml_and_zensical_toml_preserves_nav_and_version(
