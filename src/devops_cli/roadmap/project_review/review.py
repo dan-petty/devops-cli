@@ -250,8 +250,7 @@ def _plan_values(request: WindowRequest, repo: str | None) -> dict[str, str]:
     values = {name: texts[name] for name in ("start", "end", "range", "base", "head")}
     values["repo"] = repo or texts["repo"]
     values["name_slug"] = RepoRef(repo).name_slug if repo else texts["name_slug"]
-    configured = load_settings().roadmap.project_review.namespaces
-    values["namespaces"] = namespaces_value(configured) if configured else texts["namespaces"]
+    values["namespaces"] = namespaces_value(load_settings().roadmap.project_review.namespaces)
     if isinstance(request, PeriodRequest):
         seconds = int((request.end - request.start).total_seconds())
         values |= {

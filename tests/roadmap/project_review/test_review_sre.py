@@ -1095,6 +1095,9 @@ def test_with_no_namespace_the_service_capacity_sends_no_read(web: WebFake, tmp_
     assert [query for query in sent if "kube_pod_container_resource" in query] == []
     assert [query for query in sent if "container_cpu_usage_seconds_total" in query] == []
     assert (saturation.signal, saturation.value, saturation.reason) == ("saturation", None, reason)
+    # The query of the fact shows the placeholder, not a matcher that matches no namespace label.
+    assert 'namespace=~""' not in saturation.query
+    assert MESSAGES.roadmap.review_placeholders["namespaces"] in saturation.query
 
 
 def _incident(**fields: Any) -> dict[str, Any]:

@@ -482,7 +482,7 @@ def resolve_namespaces(context: ReadContext, reads: Reads) -> ProjectNamespaces:
     texts = MESSAGES.roadmap
     configured = tuple(context.settings.roadmap.project_review.namespaces)
     if configured:
-        return ProjectNamespaces(names=configured, configured=True)
+        return ProjectNamespaces(names=configured)
     if context.settings.prometheus.url is None:
         return ProjectNamespaces(reason=texts.review_unset_setting.format(setting="prometheus.url"))
     from devops_cli.http.egress import configured_level

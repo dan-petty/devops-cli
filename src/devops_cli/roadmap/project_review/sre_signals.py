@@ -229,17 +229,14 @@ def collect_golden_signals(
     saturation_q = _SATURATION_TEMPLATE.format(
         repo=repo, window=span, namespaces=namespaces_value(namespaces.names)
     )
-    saturation_val = (
-        _query_scalar(client, saturation_q, start_utc=start_utc, end_utc=end_utc, span=span)
-        if namespaces.names
-        else None
-    )
-    if not namespaces.names:
-        saturation_reason = namespaces.missing(repo)
-    elif saturation_val is None:
-        saturation_reason = "no saturation series returned"
+    saturation_val: float | None = None
+    if namespaces.names:
+        saturation_val = _query_scalar(
+            client, saturation_q, start_utc=start_utc, end_utc=end_utc, span=span
+        )
+        saturation_reason = "" if saturation_val is not None else "no saturation series returned"
     else:
-        saturation_reason = ""
+        saturation_reason = namespaces.missing(repo)
 
     return [
         GoldenSignalFact(

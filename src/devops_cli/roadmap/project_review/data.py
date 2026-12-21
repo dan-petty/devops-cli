@@ -244,10 +244,6 @@ class ProjectNamespaces(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     names: tuple[str, ...] = Field(default=(), description="The namespaces that the review reads.")
-    configured: bool = Field(
-        default=False,
-        description="True when the names come from roadmap.project_review.namespaces.",
-    )
     error: str | None = Field(
         default=None, description="The error of the failed read of the namespace labels (#10854)."
     )

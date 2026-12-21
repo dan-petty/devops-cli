@@ -16,6 +16,7 @@ from typing import Any
 import httpx2
 import pytest
 import yaml
+from pydantic import ValidationError
 
 from devops_cli.config.settings import load_settings
 from devops_cli.lang import MESSAGES
@@ -645,6 +646,9 @@ def test_a_repository_with_no_labeled_namespace_skips_each_workload_fact(
 
     assert [request.url.params["query"] for request in web.sent] == [LABELED]
     assert (fact.status, "roadmap.devops-cli/repo" in fact.reason) == (FactStatus.SKIPPED, True)
+    # The query of the fact shows the placeholder, not a matcher that matches no namespace label.
+    assert 'namespace=~""' not in fact.query
+    assert MESSAGES.roadmap.review_placeholders["namespaces"] in fact.query
 
 
 # A query that the loader accepts, but whose rows keep every label of the series: the guard on the
@@ -919,4 +923,20 @@ def test_a_configured_setting_sends_no_label_read(
     result = read_catalog(catalog, _context(tmp_path))
 
     assert LABELED not in [request.url.params["query"] for request in web.sent]
-    assert result.namespaces == ProjectNamespaces(names=("devops",), configured=True)
+    assert result.namespaces == ProjectNamespaces(names=("devops",))
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"names": ("devops",), "error": "The read failed."},
+        {"names": ("devops",), "reason": "No namespace."},
+        {"error": "The read failed.", "reason": "No namespace."},
+    ],
+)
+def test_the_namespaces_of_a_review_hold_one_state(fields: dict[str, Any]) -> None:
+    """Names, an error and a reason exclude each other (#10853)."""
+    with pytest.raises(
+        ValidationError, match=re.escape(MESSAGES.roadmap.review_namespaces_two_states)
+    ):
+        ProjectNamespaces(**fields)

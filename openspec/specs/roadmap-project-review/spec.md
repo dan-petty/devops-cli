@@ -354,7 +354,7 @@ The loader SHALL refuse a `rows` fact that names `namespace` or `pod` in a `by` 
 
 #### Scenario: The shipped catalog scopes its workload rows
 - **WHEN** the loader reads the shipped `catalog.yaml`, and each query is filled with the window placeholders and the namespace `devops`
-- **THEN** the loader raises no error, each `rows` fact whose query names `namespace` or `pod` in a `by` or `on` clause holds a positive namespace matcher in its query and in its `base` after the fill, and no filled query holds `{namespaces}`
+- **THEN** the loader raises no error, the query and the `base` of each `rows` fact whose query names `namespace` or `pod` in a `by` or `on` clause hold `namespace=~"{namespaces}"` before the fill, and no filled query holds `{namespaces}`
 
 ### Requirement: The dispatcher keeps no row of a workload outside the project namespaces
 When a Prometheus or Loki `rows` series holds a namespace label outside the namespaces of the review, or holds no namespace label and any non-`__name__` label outside `_SAFE_ROW_LABELS`, the fact SHALL have status `error` and null value. The reason SHALL name the fact and the first sorted offending label with no label value. Each shipped `rows` fact in `catalog.yaml` SHALL pass, and `dispatch.py`, `catalog.yaml`, and `docs/ROADMAP_WORKFLOW.md` SHALL state this default refusal.
@@ -820,11 +820,11 @@ The self-improvement section SHALL read the listing snapshot from the roadmap st
 - **THEN** `read_loki()` sends 4 contiguous `43200s` sub-queries without outer `topk`, sums values per `(namespace, container)` across all 4 slices, returns only the top 2 combined series sorted descending, and records 4 Loki reads.
 
 ### Requirement: The review reads the namespaces of its repository
-A review SHALL resolve its namespaces once, before its first fact and before the SRE section. They SHALL be the setting `roadmap.project_review.namespaces` when it lists names, else the namespaces that carry the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` of its repository. Each fact, the row check of each `rows` fact, the SRE section and the plan of a dry run SHALL use that one result. With no namespace, each fact that holds `{namespaces}` SHALL be skipped with a reason.
+A review SHALL resolve its namespaces once, before its first fact and before the SRE section. They SHALL be the setting `roadmap.project_review.namespaces` when it lists names, else the namespaces that carry the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` of its repository. Each fact, the row check of each `rows` fact and the SRE section SHALL use that one result. When no namespace carries the labels, each fact that holds `{namespaces}` SHALL be skipped with a reason.
 
 #### Scenario: The review reads the namespaces of its repository
 - **WHEN** a review runs for a repository with no labeled namespace
-- **THEN** each fact that holds `{namespaces}` is `skipped`, and its reason says that no namespace carries the labels
+- **THEN** each fact that holds `{namespaces}` is `skipped`, its reason says that no namespace carries the labels, and its query holds `<namespaces of the repository labels>` and no `namespace=~""`
 
 #### Scenario: A rows fact before the first namespaces fact reads the labeled namespaces
 - **WHEN** a review with an empty setting reads a `rows` fact before the first fact that holds `{namespaces}`

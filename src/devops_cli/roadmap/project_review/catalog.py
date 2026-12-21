@@ -471,8 +471,10 @@ def namespace_labels_query(repo: str | None) -> str:
 
 def namespaces_value(namespaces: Iterable[str]) -> str:
     """The value of `{namespaces}`: the namespaces of the review joined with `|`, the alternation
-    of a matcher `namespace=~"{namespaces}"`."""
-    return "|".join(namespaces)
+    of a matcher `namespace=~"{namespaces}"`. With no namespace, the value is the named
+    placeholder of a dry run. The review sends no query with no namespace, and the matcher
+    `namespace=~""` also matches a series with no namespace label (#10853)."""
+    return "|".join(namespaces) or MESSAGES.roadmap.review_placeholders["namespaces"]
 
 
 def window_placeholders(
