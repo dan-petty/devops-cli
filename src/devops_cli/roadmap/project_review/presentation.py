@@ -86,7 +86,7 @@ _FACT_LABELS: Final[dict[str, str]] = {
     "listing.renovate_merged": "Renovate PRs merged",
     "prometheus.oldest_pending_update": "Oldest pending dependency update",
     "prometheus.gateway_spend": "LLM gateway spend",
-    "prometheus.cli_spend": "CLI model spend",
+    "prometheus.cli_spend": "CLI model spend (all repositories)",
 }
 
 _DETAIL_ONLY_FACTS: Final[frozenset[str]] = frozenset(

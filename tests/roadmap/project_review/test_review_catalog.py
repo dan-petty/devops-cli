@@ -18,6 +18,7 @@ import pytest
 import yaml
 
 from devops_cli.exceptions.roadmap import RoadmapReviewError
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.project_review.catalog import (
     COLOR_ROLES,
     Catalog,
@@ -245,22 +246,44 @@ def test_the_placeholders_of_a_seven_day_window_keep_the_label_braces() -> None:
     ) == (f"2026-11-04T14:51:23Z..2026-11-11T14:51:23Z {'a' * 40} {'b' * 40}")
 
 
-def test_the_name_slug_placeholder_matches_the_job_names_of_the_repository() -> None:
-    """kube-state-metrics gives a Job by its name only, `devops-cli-<row>-<name slug>-...`."""
-    window = ReviewWindow(
-        kind=WindowKind.PERIOD,
-        id="w",
-        base_sha="a" * 40,
-        head_sha="b" * 40,
-        start=datetime(2026, 11, 4, 14, 51, 23, tzinfo=UTC),
-        end=datetime(2026, 11, 11, 14, 51, 23, tzinfo=UTC),
-        previous_id=None,
+@pytest.mark.parametrize("repo", ["Example/My.Project", "example/" + "a" * 70])
+def test_the_label_placeholders_give_the_label_values_of_the_repository(repo: str) -> None:
+    """The Service puts the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` on its
+    Jobs and pods, and kube-state-metrics exports them (#10855)."""
+    template = (
+        'kube_job_labels{label_roadmap_devops_cli_owner="{owner_label}", '
+        'label_roadmap_devops_cli_repo="{repo_label}"}'
     )
-    template = 'kube_job_status_start_time{job_name=~"devops-cli-implement-{name_slug}-.+"}'
 
-    sent = render_query(template, window_placeholders(window, "Example/My.Project", NAMESPACES))
+    sent = render_query(template, window_placeholders(WINDOW, repo, NAMESPACES))
 
-    assert sent == 'kube_job_status_start_time{job_name=~"devops-cli-implement-my-project-.+"}'
+    ref = RepoRef(repo)
+    assert sent == (
+        f'kube_job_labels{{label_roadmap_devops_cli_owner="{ref.owner_label}", '
+        f'label_roadmap_devops_cli_repo="{ref.repo_label}"}}'
+    )
+
+
+def test_the_label_placeholders_load(tmp_path: Path) -> None:
+    query = (
+        "count(max by (namespace, job_name) (kube_job_labels{"
+        'label_roadmap_devops_cli_owner="{owner_label}", '
+        'label_roadmap_devops_cli_repo="{repo_label}"}))'
+    )
+
+    def add(doc: dict[str, Any]) -> None:
+        doc["facts"][0].update(id="prometheus.jobs", query=query, unit="jobs")
+
+    assert _load(tmp_path, add).facts[0].query == query
+
+
+def test_the_name_slug_placeholder_is_refused(tmp_path: Path) -> None:
+    """The label placeholders replace `{name_slug}` (#10855)."""
+    query = 'count(kube_job_status_start_time{job_name=~"devops-cli-implement-{name_slug}-.+"})'
+
+    text = _refusal(tmp_path, lambda doc: doc["facts"][0].update(query=query))
+
+    assert ("prometheus.example" in text, "`query`" in text) == (True, True)
 
 
 def test_a_rows_fact_in_the_project_namespaces_loads(tmp_path: Path) -> None:
@@ -519,6 +542,51 @@ def test_the_stage_sli_is_the_share_of_good_stage_item_outcomes_of_the_repositor
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+HOUR = ReviewWindow(
+    kind=WindowKind.PERIOD,
+    id="w",
+    base_sha="a" * 40,
+    head_sha="b" * 40,
+    start=datetime(1970, 1, 1, 1, tzinfo=UTC),
+    end=datetime(1970, 1, 1, 2, tzinfo=UTC),
+    previous_id=None,
+)
+
+
+def _labels(metric: str, workload: str, repo: str) -> dict[str, str]:
+    """The labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` of the Job or pod
+    `workload` of `repo`, as kube-state-metrics exports them in each minute of the test."""
+    owner, _, name = repo.partition("/")
+    key = "job_name" if metric == "kube_job_labels" else "pod"
+    labels = (
+        f'namespace="devops", {key}="{workload}", label_roadmap_devops_cli_owner="{owner}", '
+        f'label_roadmap_devops_cli_repo="{name}"'
+    )
+    return {"series": f"{metric}{{{labels}}}", "values": "1x120"}
+
+
+def _promtool_cases(
+    tmp_path: Path, fact_id: str, groups: list[tuple[list[dict[str, str]], list[Any]]]
+) -> str:
+    """The promtool result of the query of the shipped fact `fact_id` for `example/project` in
+    the hour to the minute 120, on each group of input series, with the expected samples."""
+    [fact] = [fact for fact in load_catalog().facts if fact.id == fact_id]
+    query = render_query(fact.query, window_placeholders(HOUR, "example/project", NAMESPACES))
+    tests = [
+        {
+            "name": f"{fact_id} {index}",
+            "interval": "1m",
+            "input_series": series,
+            "promql_expr_test": [{"expr": query, "eval_time": "120m", "exp_samples": samples}],
+        }
+        for index, (series, samples) in enumerate(groups)
+    ]
+    unit_tests = tmp_path / "cases.yaml"
+    unit_tests.write_text(yaml.safe_dump({"tests": tests}, sort_keys=False), encoding="utf-8")
+    result = promtool("test", "rules", unit_tests)
+    return "" if result.returncode == 0 else result.stdout + result.stderr
+
+
 def _job_start(name: str, started: int, first_minute: int) -> dict[str, str]:
     """The start time gauge of the Job `name` that started at `started` (Unix seconds), as
     kube-state-metrics gives it from `first_minute` to the minute 120: the series stays after the
@@ -530,51 +598,36 @@ def _job_start(name: str, started: int, first_minute: int) -> dict[str, str]:
 
 
 @pytest.mark.live("promtool")
-def test_the_runner_jobs_started_are_the_implement_jobs_that_start_in_the_window(
+def test_the_runner_jobs_started_are_the_implement_jobs_of_the_repository_that_start_in_the_window(
     tmp_path: Path,
 ) -> None:
     """`prometheus.runner_jobs_started` counts the implement Jobs of the repository that start in
-    the window. A Job that started before the window still has a series in it for the
-    `ttlSecondsAfterFinished` of the Job (24 h), so a count of the series in the window would
-    count it too (#6612)."""
-    hour = ReviewWindow(
-        kind=WindowKind.PERIOD,
-        id="w",
-        base_sha="a" * 40,
-        head_sha="b" * 40,
-        start=datetime(1970, 1, 1, 1, tzinfo=UTC),
-        end=datetime(1970, 1, 1, 2, tzinfo=UTC),
-        previous_id=None,
-    )
-    [fact] = [fact for fact in load_catalog().facts if fact.id == "prometheus.runner_jobs_started"]
-    query = render_query(fact.query, window_placeholders(hour, "example/project", NAMESPACES))
-    before = _job_start("devops-cli-implement-project-11-aaaaaa", 1800, 0)
-    groups = [
+    the window, by the Job labels (#10855). A Job that started before the window still has a
+    series in it for the `ttlSecondsAfterFinished` of the Job (24 h), so a count of the series in
+    the window would count it too (#6612). A Job of another owner with the same repository name
+    does not count."""
+    before = "devops-cli-implement-project-11-aaaaaa"
+    inside = "devops-cli-implement-project-12-bbbbbb"
+    other_owner = "devops-cli-implement-project-13-cccccc"
+    before_series = [
+        _job_start(before, 1800, 0),
+        _labels("kube_job_labels", before, "example/project"),
+    ]
+    groups: list[tuple[list[dict[str, str]], list[Any]]] = [
         (
             [
-                before,
-                _job_start("devops-cli-implement-project-12-bbbbbb", 5400, 90),
-                _job_start("devops-cli-implement-other-13-cccccc", 5400, 90),
+                *before_series,
+                _job_start(inside, 5400, 90),
+                _labels("kube_job_labels", inside, "example/project"),
+                _job_start(other_owner, 5400, 90),
+                _labels("kube_job_labels", other_owner, "other/project"),
             ],
             [{"labels": "{}", "value": 1}],
         ),
-        ([before], []),
+        (before_series, []),
     ]
-    tests = [
-        {
-            "name": f"runner jobs {index}",
-            "interval": "1m",
-            "input_series": series,
-            "promql_expr_test": [{"expr": query, "eval_time": "120m", "exp_samples": samples}],
-        }
-        for index, (series, samples) in enumerate(groups)
-    ]
-    unit_tests = tmp_path / "runner_jobs.yaml"
-    unit_tests.write_text(yaml.safe_dump({"tests": tests}, sort_keys=False), encoding="utf-8")
 
-    result = promtool("test", "rules", unit_tests)
-
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert _promtool_cases(tmp_path, "prometheus.runner_jobs_started", groups) == ""
 
 
 def _job_times(name: str, started: int, completed: int) -> list[dict[str, str]]:
@@ -597,46 +650,113 @@ def test_the_runner_jobs_slo2_fact_counts_a_review_job_and_leaves_out_a_failed_j
     tmp_path: Path,
 ) -> None:
     """`prometheus.runner_jobs_slo2` counts the runner Jobs of each row of CronJob
-    `devops-cli-runner` and the review Jobs `review-<pull>-<head>`. It leaves out a Job with no
-    completion time, such as a failed Job, which the old query counted as a good event (#10492)."""
-    hour = ReviewWindow(
-        kind=WindowKind.PERIOD,
-        id="w",
-        base_sha="a" * 40,
-        head_sha="b" * 40,
-        start=datetime(1970, 1, 1, 1, tzinfo=UTC),
-        end=datetime(1970, 1, 1, 2, tzinfo=UTC),
-        previous_id=None,
-    )
-    [fact] = [fact for fact in load_catalog().facts if fact.id == "prometheus.runner_jobs_slo2"]
-    query = render_query(fact.query, window_placeholders(hour, "example/project", NAMESPACES))
-    slow_review = _job_times("review-10510-13b33b6562", 1000, 5000)
-    fast_fix_checks = _job_times("devops-cli-fix-checks-project-12-abc1234567", 9900, 10400)
-    failed_implement = _job_times("devops-cli-implement-project-12-abc1234567", 1000, 0)
+    `devops-cli-runner` and the review Jobs `review-<pull>-<head>` of the repository, by the Job
+    labels (#10855). It leaves out a Job with no completion time, such as a failed Job, which the
+    old query counted as a good event (#10492), and a fast Job of another repository."""
+    review = "review-10510-13b33b6562"
+    fix_checks = "devops-cli-fix-checks-project-12-abc1234567"
+    other_fix_checks = "devops-cli-fix-checks-other-14-abc1234567"
+    implement = "devops-cli-implement-project-12-abc1234567"
     failed = {
-        "series": 'kube_job_status_failed{namespace="devops", '
-        'job_name="devops-cli-implement-project-12-abc1234567"}',
+        "series": f'kube_job_status_failed{{namespace="devops", job_name="{implement}"}}',
         "values": "1x121",
     }
-    groups = [
-        ([*slow_review, *fast_fix_checks], [{"labels": "{}", "value": 0.5}]),
-        ([*failed_implement, failed], []),
+    groups: list[tuple[list[dict[str, str]], list[Any]]] = [
+        (
+            [
+                *_job_times(review, 1000, 5000),
+                _labels("kube_job_labels", review, "example/project"),
+                *_job_times(fix_checks, 9900, 10400),
+                _labels("kube_job_labels", fix_checks, "example/project"),
+                *_job_times(other_fix_checks, 9900, 10400),
+                _labels("kube_job_labels", other_fix_checks, "example/other"),
+            ],
+            [{"labels": "{}", "value": 0.5}],
+        ),
+        (
+            [
+                *_job_times(implement, 1000, 0),
+                _labels("kube_job_labels", implement, "example/project"),
+                failed,
+            ],
+            [],
+        ),
     ]
-    tests = [
-        {
-            "name": f"runner jobs slo2 {index}",
-            "interval": "1m",
-            "input_series": series,
-            "promql_expr_test": [{"expr": query, "eval_time": "120m", "exp_samples": samples}],
-        }
-        for index, (series, samples) in enumerate(groups)
+
+    assert _promtool_cases(tmp_path, "prometheus.runner_jobs_slo2", groups) == ""
+
+
+def _runner_pod(metric: str, pod: str, values: str) -> dict[str, str]:
+    labels = f'namespace="devops", pod="{pod}", container="agent"'
+    return {"series": f"{metric}{{{labels}}}", "values": values}
+
+
+@pytest.mark.live("promtool")
+@pytest.mark.parametrize(
+    ("fact_id", "metric", "mine", "other", "expected"),
+    [
+        (
+            "prometheus.runner_memory_p90",
+            "container_memory_working_set_bytes",
+            "100x120",
+            "900x120",
+            100,
+        ),
+        (
+            "prometheus.runner_cpu_max",
+            "container_cpu_usage_seconds_total",
+            "0+30x120",
+            "0+120x120",
+            0.5,
+        ),
+    ],
+)
+def test_the_runner_pod_facts_read_the_pods_of_the_repository(
+    tmp_path: Path, fact_id: str, metric: str, mine: str, other: str, expected: float
+) -> None:
+    """The runner pod facts read only the pods with the labels of the repository (#10855)."""
+    pod = "devops-cli-implement-project-1-aaaaaa"
+    other_pod = "devops-cli-implement-other-2-bbbbbb"
+    series = [
+        _runner_pod(metric, pod, mine),
+        _labels("kube_pod_labels", pod, "example/project"),
+        _runner_pod(metric, other_pod, other),
+        _labels("kube_pod_labels", other_pod, "example/other"),
     ]
-    unit_tests = tmp_path / "runner_jobs_slo2.yaml"
-    unit_tests.write_text(yaml.safe_dump({"tests": tests}, sort_keys=False), encoding="utf-8")
 
-    result = promtool("test", "rules", unit_tests)
+    assert (
+        _promtool_cases(tmp_path, fact_id, [(series, [{"labels": "{}", "value": expected}])]) == ""
+    )
 
-    assert result.returncode == 0, result.stdout + result.stderr
+
+def _spend(repo: str) -> dict[str, str]:
+    return {"series": f'litellm_spend_metric_total{{repo="{repo}"}}', "values": "0+1x120"}
+
+
+@pytest.mark.live("promtool")
+def test_the_gateway_spend_is_the_spend_of_the_repository(tmp_path: Path) -> None:
+    """`prometheus.gateway_spend` leaves out the spend of other repositories and the spend with
+    no repository, `repo="None"` (#10855)."""
+    series = [_spend("example/project"), _spend("example/other"), _spend("None")]
+
+    assert (
+        _promtool_cases(
+            tmp_path, "prometheus.gateway_spend", [(series, [{"labels": "{}", "value": 60}])]
+        )
+        == ""
+    )
+
+
+def test_the_gateway_spend_names_the_repository_and_the_spend_that_it_leaves_out() -> None:
+    [fact] = [fact for fact in load_catalog().facts if fact.id == "prometheus.gateway_spend"]
+
+    sent = render_query(fact.query, window_placeholders(WINDOW, "dan-petty/devops-cli", NAMESPACES))
+
+    assert ('repo="dan-petty/devops-cli"' in sent, fact.base) == (
+        True,
+        'litellm_spend_metric_total{repo!="None"}',
+    )
+    assert "with no repository" in fact.definition
 
 
 def _firing_alert(alertname: str, severity: str) -> dict[str, str]:
@@ -1029,10 +1149,6 @@ FIXED_NAMESPACE = re.compile(
 )
 # The shipped facts on a fixed namespace that read it in every review, and why (#10853).
 ALL_REVIEWS = {
-    "prometheus.runner_jobs_slo2": "the Jobs of all repositories run in devops (#10855)",
-    "prometheus.runner_jobs_started": "{name_slug} scopes the Jobs (#10855)",
-    "prometheus.runner_memory_p90": "the runner pods of all repositories (#10855)",
-    "prometheus.runner_cpu_max": "the runner pods of all repositories (#10855)",
     "loki.alternatives_checks": "the line filter holds {repo}",
     "prometheus.ingress_codes": "no namespace label; the definition names the roadmap Service",
     "prometheus.private_ingress_latency_p95": "cluster ingress, like ingress_latency_p95",
@@ -1062,12 +1178,57 @@ def test_each_shipped_fact_with_a_fixed_namespace_reads_the_namespaces_of_the_re
         if fact.id in ALL_REVIEWS
         and re.search(r'\bnamespace\s*=\s*"', fact.query)
         and "{repo}" not in fact.query
-        and "{name_slug}" not in fact.query
         and "of all repositories" not in fact.definition
     ]
 
     assert (unscoped, unscoped_base, unexplained) == ([], [], [])
     assert set(ALL_REVIEWS) <= {fact.id for fact in fixed}
+
+
+# A runner Job or pod: the facts on them select the Jobs or pods of the repository by their labels.
+RUNNER_WORKLOADS = re.compile(r"\bkube_job_status_\w+|devops-cli-\(implement\|runner\)")
+# The metrics of the CLI and of the roadmap jobs that have no repo label (#10855).
+NO_REPO_LABEL = re.compile(
+    r"\b(?:devops_cli_ai_spend_usd_total|devops_cli_roadmap_tool_calls_total"
+    r"|devops_cli_roadmap_tool_cuts_total)\b"
+)
+
+
+def test_each_shipped_runner_fact_selects_the_workloads_of_the_repository_by_their_labels() -> None:
+    """A runner fact joins the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` of
+    its Jobs or pods, else it counts the runners of all repositories (#10855)."""
+    runner = [
+        fact
+        for fact in load_catalog().facts
+        if RUNNER_WORKLOADS.search(fact.query) and "{namespaces}" not in fact.query
+    ]
+
+    unscoped = [
+        fact.id
+        for fact in runner
+        if "{owner_label}" not in fact.query or "{repo_label}" not in fact.query
+    ]
+
+    assert unscoped == []
+    assert {
+        "prometheus.runner_jobs_slo2",
+        "prometheus.runner_jobs_started",
+        "prometheus.runner_memory_p90",
+        "prometheus.runner_cpu_max",
+    } <= {fact.id for fact in runner}
+
+
+def test_each_shipped_fact_on_a_metric_with_no_repo_label_says_that_it_counts_all_repositories() -> (
+    None
+):
+    """The definition is the note of the value in the report, so the reader sees that the value is
+    not the value of the repository (#10855)."""
+    facts = [fact for fact in load_catalog().facts if NO_REPO_LABEL.search(fact.query)]
+
+    unmarked = [fact.id for fact in facts if "of all repositories" not in fact.definition]
+
+    assert unmarked == []
+    assert len(facts) >= 5
 
 
 def _working_set(namespace: str, container: str) -> dict[str, str]:

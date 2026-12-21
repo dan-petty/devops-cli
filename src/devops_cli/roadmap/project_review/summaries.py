@@ -325,7 +325,8 @@ def _build_evals_highlight(
     if total_calls > 0:
         rate = ok_calls / total_calls
         bits.append(
-            f"agentic tool calls succeeded {format_ratio_pct(rate)} across {round(total_calls):,} calls"
+            f"agentic tool calls of all repositories succeeded {format_ratio_pct(rate)} "
+            f"across {round(total_calls):,} calls"
         )
         status = "OK" if rate >= 0.9 else "Warn"
     if limit_hits > 0:
@@ -681,12 +682,12 @@ def _summarize_agentic_jobs(facts: Mapping[str, Fact]) -> str:
             and str((r.get("labels") or {}).get("outcome", "")).lower() == "ok"
         )
         sentences.append(
-            f"Agentic workflows executed {round(total_calls):,} tool calls at "
+            f"Agentic workflows of all repositories executed {round(total_calls):,} tool calls at "
             f"{format_ratio_pct(ok_calls / total_calls)} success."
         )
     total_spend = _sum_vector_values(spend_rows)
     if total_spend > 0:
-        sentences.append(f"Job-level model spend totaled ${total_spend:,.2f}.")
+        sentences.append(f"Job-level model spend of all repositories totaled ${total_spend:,.2f}.")
     total_limits = _sum_vector_values(limit_rows)
     if total_limits > 0:
         sentences.append(f"Guardrails recorded {round(total_limits):,} tool limit hits.")
@@ -738,9 +739,9 @@ def _summarize_spend(facts: Mapping[str, Fact]) -> str:
     cli = _num_value(facts, "prometheus.cli_spend")
     parts: list[str] = []
     if gw is not None:
-        parts.append(f"LLM gateway spend of ${gw:,.2f}")
+        parts.append(f"LLM gateway spend of the repository of ${gw:,.2f}")
     if cli is not None:
-        parts.append(f"CLI spend of ${cli:,.2f}")
+        parts.append(f"CLI spend of all repositories of ${cli:,.2f}")
     if parts:
         return "Recorded " + " and ".join(parts) + " across the review window."
     return "Spend telemetry was collected from Prometheus for this window."

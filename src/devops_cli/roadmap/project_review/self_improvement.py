@@ -20,7 +20,7 @@ from devops_cli.models.prometheus import PrometheusQueryResult
 from devops_cli.roadmap.job_grade import GradeWindow, JobGrade
 from devops_cli.roadmap.job_grade_report import build_grade_report, plan_grade_queries
 from devops_cli.roadmap.job_result import LINE_PREFIX
-from devops_cli.roadmap.project_review.catalog import ReaderKind, utc_text
+from devops_cli.roadmap.project_review.catalog import ReaderKind, namespaces_value, utc_text
 from devops_cli.roadmap.project_review.closing_commit import (
     ClosingCommitRecord,
     ItemReleaseInfo,
@@ -28,7 +28,12 @@ from devops_cli.roadmap.project_review.closing_commit import (
     extract_closing_items,
     resolve_item_release,
 )
-from devops_cli.roadmap.project_review.data import ReviewData, ReviewWindow, SelfImprovementReview
+from devops_cli.roadmap.project_review.data import (
+    ProjectNamespaces,
+    ReviewData,
+    ReviewWindow,
+    SelfImprovementReview,
+)
 from devops_cli.roadmap.project_review.effect_rows import (
     EffectRow,
     StoreObjectGetter,
@@ -69,9 +74,15 @@ CHANGES_PATH_GLOBS: Final[tuple[str, ...]] = (
     "src/devops_cli/roadmap/failure.py",
     "src/devops_cli/roadmap/**/*.py",
 )
+# The changes of the resourceVersion of the Service ConfigMap: the info gauge is always 1, so its
+# changes are always 0 (#10907). The intersection with the namespaces of the review reads the
+# ConfigMap only in the review of the repository that owns namespace `devops` (#10855).
 _CONFIGMAP_CHANGES_QUERY: Final = (
-    'sum(changes(kube_configmap_info{namespace="devops", configmap="devops-cli-config"}[{range}]))'
+    'max(changes(kube_configmap_metadata_resource_version{namespace="devops", '
+    'namespace=~"{namespaces}", configmap="devops-cli-config"}[{range}]))'
 )
+# The namespaces of a caller that gives none: the review reads no ConfigMap.
+_NO_NAMESPACE: Final = ProjectNamespaces()
 _PROM_LOWEST_TS_QUERY: Final = "prometheus_tsdb_lowest_timestamp_seconds"
 _LOKI_RETENTION_PROBE_QUERY: Final = 'sum(count_over_time({namespace="devops"} |~ "." [1h]))'
 _RETENTION_DAYS: Final[int] = 30
@@ -139,9 +150,12 @@ def planned_self_improvement(
     settings: Settings,
     repo: str,
     *,
+    namespaces: str | None = None,
     previous_window_available: bool = True,
 ) -> list[PlannedRequest]:
-    """Build exact dry-run requests for `self_improvement` (0 GitHub issue searches) (#5219)."""
+    """Build exact dry-run requests for `self_improvement` (0 GitHub issue searches) (#5219).
+    `namespaces` is the value of `{namespaces}` of the dry run, else its named placeholder."""
+    namespaces_text = namespaces if namespaces is not None else namespaces_value(())
     repo_ref: RepoRef | None = None
     if not repo.startswith("<") and "/" in repo:
         repo_ref = RepoRef(repo)
@@ -189,8 +203,11 @@ def planned_self_improvement(
             ),
             PlannedRequest(
                 method="prometheus",
-                target=f"self_improvement.config_changes: {_CONFIGMAP_CHANGES_QUERY.replace('{range}', window_range)}",
-                condition="when setting prometheus.url is set",
+                target="self_improvement.config_changes: "
+                + _CONFIGMAP_CHANGES_QUERY.replace("{range}", window_range).replace(
+                    "{namespaces}", namespaces_text
+                ),
+                condition="when setting prometheus.url is set and the review has namespaces",
             ),
             PlannedRequest(
                 method="prometheus",
@@ -420,6 +437,7 @@ def _probe_retention_and_config(
     active_reads: Reads,
     query_prom: PrometheusQueryFn,
     query_loki: LokiMetricsFn,
+    namespaces: ProjectNamespaces,
 ) -> tuple[datetime | None, int, float | None]:
     prom_lowest_ts: datetime | None = None
     loki_probe_ok: float | None = None
@@ -434,9 +452,14 @@ def _probe_retention_and_config(
                 prom_lowest_ts = datetime.fromtimestamp(raw_ts, tz=UTC)
         except DevOpsCLIError:
             pass
+    # With no namespace the review sends no ConfigMap read: the review sends no query with no
+    # namespace (#10853).
+    if settings.prometheus.url and namespaces.names:
         try:
             active_reads.add(ReaderKind.PROMETHEUS)
-            cfg_q = _CONFIGMAP_CHANGES_QUERY.replace("{range}", seconds_str)
+            cfg_q = _CONFIGMAP_CHANGES_QUERY.replace("{range}", seconds_str).replace(
+                "{namespaces}", namespaces_value(namespaces.names)
+            )
             res_cfg = query_prom(settings.prometheus.url, egress, cfg_q, window.end)
             cfg_val = _scalar_value(res_cfg)
             if cfg_val is not None:
@@ -736,8 +759,10 @@ def evaluate_self_improvement(
     live_config: Mapping[str, Any] | None = None,
     now: datetime | None = None,
     retention_days: int = _RETENTION_DAYS,
+    namespaces: ProjectNamespaces = _NO_NAMESPACE,
 ) -> SelfImprovementReview:
-    """Collect the full `self_improvement` payload for `ReviewData` (#5219)."""
+    """Collect the full `self_improvement` payload for `ReviewData` (#5219). The ConfigMap
+    changes read only the `namespaces` of the review; with no namespace there is no read."""
     at = now or datetime.now(UTC)
     active_reads = reads if reads is not None else Reads()
     config_limits = collect_config_limits(settings, live_config=live_config)
@@ -778,7 +803,7 @@ def evaluate_self_improvement(
     earliest_span = window.start - timedelta(days=7)
 
     prom_lowest_ts, configmap_changes, loki_probe_ok = _probe_retention_and_config(
-        settings, window, seconds_str, active_reads, query_prom, query_loki
+        settings, window, seconds_str, active_reads, query_prom, query_loki, namespaces
     )
     grade_rows, efficiency_rows, failure_modes = _collect_grade_rows(
         settings.loki.url, repo_ref, repo, window, seconds_str, active_reads, query_loki

@@ -5892,7 +5892,6 @@ class RoadmapMessages:
             "end": "<end time>",
             "range": "<window length>",
             "repo": "<owner/name>",
-            "name_slug": "<slug of the name>",
             "namespaces": "<namespaces of the repository labels>",
             "owner_label": "<owner label>",
             "repo_label": "<repo label>",

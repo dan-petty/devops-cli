@@ -87,7 +87,7 @@ The project review SHALL read the facts that are not git facts from `catalog.yam
 - **THEN** the loader raises `RoadmapReviewError`, and the message names `prometheus.example` and the field `section`
 
 ### Requirement: The catalog refuses unknown references and placeholders
-The loader SHALL refuse a section that the catalog does not list, two facts with one id, a disagreement that names an unknown fact, and a placeholder other than `{start}`, `{end}`, `{range}`, `{base}`, `{head}`, `{repo}`, `{name_slug}` and `{namespaces}`. A refusal SHALL raise `RoadmapReviewError` with a message that names the fact.
+The loader SHALL refuse a section that the catalog does not list, two facts with one id, a disagreement that names an unknown fact, and a placeholder other than `{start}`, `{end}`, `{range}`, `{base}`, `{head}`, `{repo}`, `{owner_label}`, `{repo_label}` and `{namespaces}`. A refusal SHALL raise `RoadmapReviewError` with a message that names the fact.
 
 #### Scenario: A section that the catalog does not list is refused
 - **WHEN** the fact `prometheus.example` names the section `unknown`, and `sections` does not list it
@@ -96,6 +96,10 @@ The loader SHALL refuse a section that the catalog does not list, two facts with
 #### Scenario: An unknown placeholder is refused
 - **WHEN** the query of the fact `github.example` holds `{owner}`
 - **THEN** the loader raises `RoadmapReviewError`, and the message names `github.example` and the field `query`
+
+#### Scenario: The removed name slug placeholder is refused
+- **WHEN** the query of the fact `prometheus.example` holds `{name_slug}`
+- **THEN** the loader raises `RoadmapReviewError`, and the message names `prometheus.example` and the field `query`
 
 ### Requirement: A Service metric query names its repository
 The catalog schema SHALL refuse a `prometheus` fact whose query names a metric that starts with `devops_cli_service_` and holds no `{repo}` placeholder. The loader SHALL also refuse each selector of such a metric, in the query or in the `base` metric of a fact, whose own braces hold no matcher `repo="{repo}"`.
@@ -114,21 +118,6 @@ The catalog schema SHALL refuse a `prometheus` or `loki` fact whose query groups
 #### Scenario: A query by node is refused
 - **WHEN** the query of the fact `prometheus.memory_requests` is `sum by (node) (kube_pod_container_resource_requests{resource="memory"})`
 - **THEN** the loader raises `RoadmapReviewError`, and the message names `prometheus.memory_requests`
-
-### Requirement: The dispatcher fills the placeholders of the window
-Before it sends a query, the dispatcher SHALL replace each placeholder: `{start}` and `{end}` with the UTC times of the window (`YYYY-MM-DDTHH:MM:SSZ`), `{range}` with the window length in whole seconds and the unit `s`, `{base}` and `{head}` with the two commits, `{repo}` with `owner/name`, `{name_slug}` with `RepoRef.name_slug` of the repository, and `{namespaces}` with the namespaces of the review joined with `|`. It SHALL keep every other brace.
-
-#### Scenario: The placeholders of a PromQL query
-- **WHEN** the window is the 7 days to `2026-11-11T14:51:23Z` of `example/project`, and a fact query is `sum(increase(devops_cli_service_jobs_total{repo="{repo}"}[{range}]))`
-- **THEN** the sent query is `sum(increase(devops_cli_service_jobs_total{repo="example/project"}[604800s]))`
-
-#### Scenario: The name slug of a Job name
-- **WHEN** the repository is `Example/My.Project`, and a fact query is `kube_job_status_start_time{job_name=~"devops-cli-implement-{name_slug}-.+"}`
-- **THEN** the sent query is `kube_job_status_start_time{job_name=~"devops-cli-implement-my-project-.+"}`
-
-#### Scenario: The project namespaces of a workload query
-- **WHEN** `roadmap.project_review.namespaces` is `devops` and `llm`, and the query of a `rows` fact is `max by (namespace, pod) (redis_memory_max_bytes{namespace=~"{namespaces}"} == 0)`
-- **THEN** the dispatcher sends `max by (namespace, pod) (redis_memory_max_bytes{namespace=~"devops|llm"} == 0)` to the fixture Prometheus
 
 ### Requirement: A Service SLI is the value of one repository
 A fact on a Service metric SHALL give the value of the repository of the review, and SHALL NOT add the values of the repositories together.
@@ -434,10 +423,10 @@ A fact MAY give `not_before`, a UTC time `YYYY-MM-DDTHH:MM:SSZ`. When the window
 - **THEN** the loader raises `RoadmapReviewError`, and the message names the fact and `not_before`
 
 ### Requirement: The runner Job count reads the Jobs that start in the window
-The shipped fact `prometheus.runner_jobs_started` SHALL count the implement Jobs of the repository of the review whose start time is at or after the window start. It SHALL NOT count a Job that started before the window, also when kube-state-metrics keeps the series of that Job in the window.
+The shipped fact `prometheus.runner_jobs_started` SHALL count the implement Jobs of the repository of the review whose start time is at or after the window start. It SHALL select the Jobs of the repository by their Job labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` in `kube_job_labels`. It SHALL NOT count a Job that started before the window, also when kube-state-metrics keeps the series of that Job in the window.
 
 #### Scenario: A Job that started before the window and a Job that started in it
-- **WHEN** promtool evaluates the query of the shipped `prometheus.runner_jobs_started`, filled for `example/project` and the window from `1970-01-01T01:00:00Z` to `1970-01-01T02:00:00Z`, over fixture series of `kube_job_status_start_time` of an implement Job of `example/project` that started before the window and has a series in it, an implement Job of `example/project` that started in the window, and an implement Job of another repository that started in the window
+- **WHEN** promtool evaluates the query of the shipped `prometheus.runner_jobs_started`, filled for `example/project` and the window from `1970-01-01T01:00:00Z` to `1970-01-01T02:00:00Z`, over fixture series of `kube_job_status_start_time` and `kube_job_labels` of an implement Job of `example/project` that started before the window and has a series in it, an implement Job of `example/project` that started in the window, and an implement Job of `other/project` that started in the window
 - **THEN** the value is 1
 
 #### Scenario: Only a Job that started before the window
@@ -833,3 +822,18 @@ A review SHALL resolve its namespaces once, before its first fact and before the
 #### Scenario: The run gives one result to the SRE section
 - **WHEN** a review runs with an empty setting
 - **THEN** the review sends the read of the labels once, and the SRE section gets the namespaces of that read
+
+### Requirement: The dispatcher fills the placeholders of the window and the repository labels
+Before it sends a query, the dispatcher SHALL replace each placeholder: `{start}` and `{end}` with the UTC window times, `{range}` with the window length in seconds and `s`, `{base}` and `{head}` with the commits, `{repo}` with `owner/name`, `{owner_label}` and `{repo_label}` with the `RepoRef` label values, and `{namespaces}` with the review namespaces joined with `|`. It SHALL keep every other brace.
+
+#### Scenario: The placeholders of a PromQL query
+- **WHEN** the window is the 7 days to `2026-11-11T14:51:23Z` of `example/project`, and a fact query is `sum(increase(devops_cli_service_jobs_total{repo="{repo}"}[{range}]))`
+- **THEN** the sent query is `sum(increase(devops_cli_service_jobs_total{repo="example/project"}[604800s]))`
+
+#### Scenario: The label values of a Job label query
+- **WHEN** the repository is `Example/My.Project`, and a fact query is `kube_job_labels{label_roadmap_devops_cli_owner="{owner_label}", label_roadmap_devops_cli_repo="{repo_label}"}`
+- **THEN** the sent query is `kube_job_labels{label_roadmap_devops_cli_owner="example", label_roadmap_devops_cli_repo="my.project"}`
+
+#### Scenario: The project namespaces of a workload query
+- **WHEN** `roadmap.project_review.namespaces` is `devops` and `llm`, and the query of a `rows` fact is `max by (namespace, pod) (redis_memory_max_bytes{namespace=~"{namespaces}"} == 0)`
+- **THEN** the dispatcher sends `max by (namespace, pod) (redis_memory_max_bytes{namespace=~"devops|llm"} == 0)` to the fixture Prometheus

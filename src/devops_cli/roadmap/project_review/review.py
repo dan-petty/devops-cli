@@ -193,6 +193,7 @@ def run_review(
             commits=closing_commits,
             tags=tags,
             now=moment,
+            namespaces=result.namespaces,
         )
     all_facts = [*facts, *result.facts]
     ci_cd: CiCdReview | None = None
@@ -243,13 +244,15 @@ def review_folder(repo: str, window_id: str) -> Path:
 
 def _plan_values(request: WindowRequest, repo: str | None) -> dict[str, str]:
     """The placeholders of a dry run: the times of a period, else a named placeholder for each
-    value that a read gives; the repository and the slug of its name when `repo` is given; and the
-    namespaces of the setting, which a settings load reads from files only, else a named
+    value that a read gives; the repository and the values of its labels when `repo` is given;
+    and the namespaces of the setting, which a settings load reads from files only, else a named
     placeholder for the namespaces that the read of the repository labels gives (#10852)."""
     texts = MESSAGES.roadmap.review_placeholders
     values = {name: texts[name] for name in ("start", "end", "range", "base", "head")}
     values["repo"] = repo or texts["repo"]
-    values["name_slug"] = RepoRef(repo).name_slug if repo else texts["name_slug"]
+    ref = RepoRef(repo) if repo else None
+    values["owner_label"] = ref.owner_label if ref else texts["owner_label"]
+    values["repo_label"] = ref.repo_label if ref else texts["repo_label"]
     values["namespaces"] = namespaces_value(load_settings().roadmap.project_review.namespaces)
     if isinstance(request, PeriodRequest):
         seconds = int((request.end - request.start).total_seconds())
@@ -318,6 +321,7 @@ def planned_review(
         plan_values["range"],
         load_settings(),
         plan_values["repo"],
+        namespaces=plan_values["namespaces"],
     )
     return [*git, *reads, *readiness, *si_plan]
 

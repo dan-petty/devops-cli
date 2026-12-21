@@ -41,14 +41,15 @@ dispatcher skips the fact for a window that starts before it, for example a coun
 name that a rename brought. A fact with no `base` can give `no_series_reason`, the reason of
 `skipped` when its query matches no series, for example a gauge that no code emits yet.
 
-The dispatcher replaces only the eight placeholders, with a regular expression: PromQL and LogQL
-hold braces, so `str.format` cannot fill them. `{name_slug}` is the slug of the repository name
-in the Job names of the Service (`RepoRef.name_slug`), because kube-state-metrics exports no Job
-label. `{namespaces}` is the namespaces of the review joined with `|`, the value of a matcher
-`namespace=~"{namespaces}"` (#6615). They are the setting `roadmap.project_review.namespaces`
-when it holds names, else the namespaces that carry the labels `roadmap.devops-cli/owner` and
-`roadmap.devops-cli/repo` of the repository (ADR 0022, #10659), read once for each review
-(#10853).
+The dispatcher replaces only the nine placeholders, with a regular expression: PromQL and LogQL
+hold braces, so `str.format` cannot fill them. `{owner_label}` and `{repo_label}` are the values
+of the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` that the Service puts on
+the Jobs and pods of the repository (`RepoRef.owner_label` and `RepoRef.repo_label`). A runner
+fact joins `kube_job_labels` or `kube_pod_labels` on them (#10855). `{namespaces}` is the
+namespaces of the review joined with `|`, the value of a matcher `namespace=~"{namespaces}"`
+(#6615). They are the setting `roadmap.project_review.namespaces` when it holds names, else the
+namespaces that carry the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` of the
+repository (ADR 0022, #10659), read once for each review (#10853).
 """
 
 from __future__ import annotations
@@ -71,7 +72,17 @@ from devops_cli.roadmap.project_review.data import ReviewWindow
 
 CATALOG_FILE: Final[Path] = Path(__file__).with_name("catalog.yaml")
 SCHEMA_FILE: Final[Path] = Path(__file__).with_name("catalog.schema.json")
-PLACEHOLDERS: Final = ("start", "end", "range", "base", "head", "repo", "name_slug", "namespaces")
+PLACEHOLDERS: Final = (
+    "start",
+    "end",
+    "range",
+    "base",
+    "head",
+    "repo",
+    "owner_label",
+    "repo_label",
+    "namespaces",
+)
 COLOR_ROLES: Final[tuple[str, ...]] = ("cat.1", "cat.2", "cat.3")
 # The names that a jq program of a fact reads: the window times in Unix seconds and the repository.
 PROGRAM_ARGUMENTS: Final = ("start", "end", "repo")
@@ -481,10 +492,12 @@ def window_placeholders(
     window: ReviewWindow, repo: str, namespaces: Iterable[str]
 ) -> dict[str, str]:
     """The value of each placeholder for `window` of `repo`: the UTC times, the length of the
-    window in whole seconds, the two commits, the repository as `owner/name`, the slug of its
-    name in the Job names of the Service, and the project `namespaces` joined with `|`."""
+    window in whole seconds, the two commits, the repository as `owner/name`, the values of its
+    labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo`, and the project `namespaces`
+    joined with `|`."""
     from devops_cli.github.repo_ref import RepoRef
 
+    ref = RepoRef(repo)
     seconds = int((window.end - window.start).total_seconds())
     return {
         "start": utc_text(window.start),
@@ -493,12 +506,13 @@ def window_placeholders(
         "base": window.base_sha,
         "head": window.head_sha,
         "repo": repo,
-        "name_slug": RepoRef(repo).name_slug,
+        "owner_label": ref.owner_label,
+        "repo_label": ref.repo_label,
         "namespaces": namespaces_value(namespaces),
     }
 
 
 def render_query(template: str, values: Mapping[str, str]) -> str:
-    """`template` with each of the eight placeholders replaced by its value in `values`; every
+    """`template` with each of the nine placeholders replaced by its value in `values`; every
     other brace stays."""
     return _PLACEHOLDER.sub(lambda match: values[match.group(1)], template)

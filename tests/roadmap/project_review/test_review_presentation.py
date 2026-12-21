@@ -1378,3 +1378,62 @@ def test_codebase_ticket_mix_alerts_and_sre_incident_summaries_render_without_wi
         "chart-tickets-by-scope",
         "chart-work-by-label",
     } <= chart_ids
+
+
+def _service_wide_fact(fact_id: str, section: str, value: Any) -> Fact:
+    end = datetime(2026, 12, 14, tzinfo=UTC)
+    return Fact(
+        id=fact_id,
+        section=section,
+        value=value,
+        unit="USD",
+        n=1,
+        source="prometheus",
+        query="q",
+        definition="d",
+        read_at=end,
+        status=FactStatus.OK,
+    )
+
+
+def test_the_summaries_name_the_spend_and_the_tool_calls_of_all_repositories() -> None:
+    """The CLI spend, the Job spend and the tool calls have no repo label, so each summary that
+    names them says that they are of all repositories (#10855)."""
+    from devops_cli.roadmap.project_review.summaries import build_section_summary
+
+    data = ReviewData(
+        repo="example/project",
+        window=_make_window("2026-W50", datetime(2026, 12, 7, tzinfo=UTC)),
+        facts=[],
+    )
+    spend = build_section_summary(
+        "spend",
+        "Spend",
+        [
+            _service_wide_fact("prometheus.gateway_spend", "spend", 2.0),
+            _service_wide_fact("prometheus.cli_spend", "spend", 5.0),
+        ],
+        data,
+    )
+    jobs = build_section_summary(
+        "agentic_jobs",
+        "Agentic jobs",
+        [
+            _service_wide_fact(
+                "prometheus.tool_calls",
+                "agentic_jobs",
+                [{"labels": {"row": "implement", "outcome": "ok"}, "value": 10}],
+            ),
+            _service_wide_fact(
+                "prometheus.spend_by_row",
+                "agentic_jobs",
+                [{"labels": {"row": "implement"}, "value": 3}],
+            ),
+        ],
+        data,
+    )
+
+    assert "CLI spend of all repositories of $5.00" in spend
+    assert "$2.00" in spend
+    assert jobs.count("of all repositories") == 2
+    assert human_label("prometheus.cli_spend") == "CLI model spend (all repositories)"
