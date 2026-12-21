@@ -119,6 +119,7 @@ def _options(unit: RunnerUnit) -> dict[str, Any]:
         "item": unit.item,
         "row": unit.row,
         "suspend": unit.suspend,
+        "private_rules_path": load_settings().roadmap.brain.private_rules_path,
     }
 
 

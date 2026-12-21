@@ -28,6 +28,7 @@ from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
 from devops_cli.config.defaults import DEFAULT_K8S_CONNECT_TIMEOUT_SECONDS
@@ -501,6 +502,7 @@ class ClusterJobs:
         item: int | None = None,
         row: ServiceRow | str | None = None,
         suspend: bool = False,
+        private_rules_path: Path | None = None,
         dry_run: bool = False,
         created: Callable[[str], None] | None = None,
     ) -> str:
@@ -508,8 +510,9 @@ class ClusterJobs:
         With `dry_run`, the API server runs its admission and makes no Job (`dry_run="All"`).
         `deadline` replaces the `activeDeadlineSeconds` of the template, `annotations` go on
         the Job, and `resources` replaces the named request and limit values of its container.
-        `suspend` creates it suspended (`build_job`). `created` gets the `metadata.uid` that the
-        API server gave the new Job (#4589).
+        `suspend` creates it suspended (`build_job`). `private_rules_path` adds ConfigMap
+        `brain-private-rules` to volume `config` of a runner Job (`build_job`, #10892). `created`
+        gets the `metadata.uid` that the API server gave the new Job (#4589).
         A caller that records the Job before it creates it chooses the name with `job_name`. A
         caller that records the digest of the image passes the `cronjob` that it read with
         `cronjob()`, so the record and the Job come from one read.
@@ -534,6 +537,7 @@ class ClusterJobs:
             item=item,
             row=row,
             suspend=suspend,
+            private_rules_path=private_rules_path,
         )
         try:
             response = self._custom().create_namespaced_custom_object(

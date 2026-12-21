@@ -23,6 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
 from devops_cli.config.constants import (
@@ -152,6 +153,10 @@ INFRA_KUBECONFIG_VOLUME = "kubeconfig"
 INFRA_KUBECONFIG_MOUNT_PATH = "/etc/devops-cli/kubeconfig"
 INFRA_KUBECONFIG_FILE = f"{INFRA_KUBECONFIG_MOUNT_PATH}/config"
 INFRA_KUBECONFIG_VARIABLE = "KUBECONFIG"
+# The ConfigMap of the brain private rules (#10892): volume `config` of a runner Job projects it
+# as a third source when `roadmap.brain.private_rules_path` is set, and the ValidatingAdmissionPolicy
+# `roadmap-service-jobs` admits it as the only third source of that volume.
+BRAIN_PRIVATE_RULES_CONFIGMAP = "brain-private-rules"
 
 
 class TemplateName(StrEnum):
@@ -800,6 +805,33 @@ def _with_infra_access(
         _with_infra_cluster_access(pod_spec, template)
 
 
+def _with_brain_private_rules(
+    pod_spec: dict[str, Any], template: JobTemplate, private_rules_path: Path | None
+) -> None:
+    """Project ConfigMap `brain-private-rules` in volume `config` of a runner Job when
+    `roadmap.brain.private_rules_path` is set (#10892). Volume `config` already mounts read-only
+    at `/config` in each container, so each key of the ConfigMap appears at `/config/<key>`. A scan
+    Job keeps the two sources of its template. Raises ClusterJobError when `template` is the
+    runner template and volume `config` is absent or not projected, so a template change cannot
+    drop the private rules in silence."""
+    if template != RUNNER_TEMPLATE or private_rules_path is None:
+        return
+    volume = next((v for v in pod_spec.get("volumes", []) if v.get("name") == "config"), None)
+    projected = (volume or {}).get("projected")
+    sources = projected.get("sources") if isinstance(projected, dict) else None
+    if not isinstance(sources, list):
+        raise ClusterJobError(
+            f"CronJob {JOB_NAMESPACE}/{template.cronjob} has no projected volume config for the "
+            f"brain private rules at {private_rules_path}"
+        )
+    if not any(
+        (source.get("configMap") or {}).get("name") == BRAIN_PRIVATE_RULES_CONFIGMAP
+        for source in sources
+        if isinstance(source, dict)
+    ):
+        sources.append({"configMap": {"name": BRAIN_PRIVATE_RULES_CONFIGMAP}})
+
+
 def build_job(
     cronjob: dict[str, Any],
     args: list[str],
@@ -815,6 +847,7 @@ def build_job(
     item: int | None = None,
     row: ServiceRow | str | None = None,
     suspend: bool = False,
+    private_rules_path: Path | None = None,
 ) -> dict[str, Any]:
     """The Job the CronJob's template makes, with only args, name, labels, `env`, the deadline,
     the annotations, the `resources` and the suspension changed.
@@ -826,6 +859,8 @@ def build_job(
     `activeDeadlineSeconds` of the template. `resources` maps `requests` and `limits` to the
     values that replace those of the container, such as `{"requests": {"memory": "2Gi"}}`.
     `suspend` creates the Job suspended: the Job controller starts no pod until a patch resumes it.
+    `private_rules_path` adds ConfigMap `brain-private-rules` to volume `config` of a runner Job
+    (#10892).
     """
     job_template = cronjob["spec"]["jobTemplate"]
     spec = copy.deepcopy(job_template["spec"])
@@ -861,6 +896,7 @@ def build_job(
 
     _with_command(pod_template["spec"], template, args, env, resources)
     _with_infra_access(pod_template["spec"], template, determined_row)
+    _with_brain_private_rules(pod_template["spec"], template, private_rules_path)
 
     metadata = _labelled(job_template.get("metadata"), merged_labels)
     metadata.update(name=name, namespace=JOB_NAMESPACE)
