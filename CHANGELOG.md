@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.405.0](https://github.com/dan-petty/devops-cli/compare/v0.404.3...v0.405.0) (2026-12-21)
+
+
+### Features
+
+* **roadmap:** scope spend and runner facts to the repository ([#10915](https://github.com/dan-petty/devops-cli/issues/10915)) ([f9301bc](https://github.com/dan-petty/devops-cli/commit/f9301bc5212fc417c0df686ca3cfcf1adc2608c7)), closes [#10855](https://github.com/dan-petty/devops-cli/issues/10855) [#10907](https://github.com/dan-petty/devops-cli/issues/10907)
+
 ## [0.404.3](https://github.com/dan-petty/devops-cli/compare/v0.404.2...v0.404.3) (2026-12-21)
 
 
