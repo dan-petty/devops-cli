@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.406.0](https://github.com/dan-petty/devops-cli/compare/v0.405.2...v0.406.0) (2026-12-21)
+
+
+### Features
+
+* **docs:** leave a root document out of the docs site ([#10950](https://github.com/dan-petty/devops-cli/issues/10950)) ([2e5507f](https://github.com/dan-petty/devops-cli/commit/2e5507fd9d48eb0d4700be0f3564b905f13b8ceb))
+
 ## [0.405.2](https://github.com/dan-petty/devops-cli/compare/v0.405.1...v0.405.2) (2026-12-21)
 
 
