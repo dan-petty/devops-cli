@@ -10,14 +10,18 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+import yaml
 
+from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
+    BRAIN_PRIVATE_RULES_CONFIGMAP,
     IMPLEMENT_WORKFLOW_TEMPLATE,
     PLANNER_TEMPLATE,
     RUNNER_TEMPLATE,
     TemplateName,
     build_job,
+    build_scan_job,
     image_digest,
     implement_workflow,
     implement_workflow_arguments,
@@ -29,11 +33,13 @@ from devops_cli.k8s.cluster_job import (
 )
 from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.job_launcher import RunnerUnit, runner_job
+from tests.k8s.test_roadmap_service_jobs_policy_brain_private_rules import evaluate_policy
 from tests.support.job_templates import (
     PHASE_RESOURCES,
     cronjob_template,
     phase_cronjob_template,
 )
+from tests.support.paths import REPO_ROOT
 
 REPO = RepoRef("Example/Project")
 DEADLINE = datetime(2026, 11, 13, 15, 0, tzinfo=UTC)
@@ -615,3 +621,103 @@ def test_admissionpolicy_workflows_cel_admits_valid_create_and_update_and_denies
     tampered_annotation = copy.deepcopy(wf)
     tampered_annotation["metadata"]["annotations"]["roadmap.devops-cli/branch"] = "evil"
     assert _evaluate("UPDATE", tampered_annotation, wf) is False
+
+
+CRONJOB_RUNNER_PATH = REPO_ROOT / "k8s" / "devops" / "cronjob-runner.yaml"
+CRONJOB_SCAN_RUN_PATH = REPO_ROOT / "k8s" / "devops" / "roadmap-service" / "cronjob-scan-run.yaml"
+PRIVATE_RULES_PATH_VARIABLE = "DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH"
+PRIVATE_RULES_PATH = "/config/brain-private-rules.toml"
+
+
+def _real_cronjob(path: Any) -> dict[str, Any]:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def _config_sources(job: dict[str, Any]) -> list[dict[str, Any]]:
+    pod_spec = job["spec"]["template"]["spec"]
+    volume = next(v for v in pod_spec["volumes"] if v["name"] == "config")
+    return list(volume["projected"]["sources"])
+
+
+def _source_names(job: dict[str, Any]) -> list[str]:
+    return [source["configMap"]["name"] for source in _config_sources(job)]
+
+
+def test_a_runner_job_with_brain_private_rules_path_projects_the_brain_private_rules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With `roadmap.brain.private_rules_path` set, `runner_job` adds ConfigMap
+    `brain-private-rules` as the third source of volume `config`, each container still mounts
+    `config` read-only at `/config`, and the admission policy admits the Job (#10892)."""
+    monkeypatch.setenv(PRIVATE_RULES_PATH_VARIABLE, PRIVATE_RULES_PATH)
+    job = runner_job(_real_cronjob(CRONJOB_RUNNER_PATH), _unit(ServiceRow.IMPLEMENT))
+
+    assert _config_sources(job)[2] == {"configMap": {"name": BRAIN_PRIVATE_RULES_CONFIGMAP}}
+    assert _source_names(job) == [
+        "devops-cli-config",
+        "devops-cli-config-overrides",
+        BRAIN_PRIVATE_RULES_CONFIGMAP,
+    ]
+    assert {
+        name: [
+            (mount["mountPath"], mount.get("readOnly"))
+            for mount in container["volumeMounts"]
+            if mount["name"] == "config"
+        ]
+        for name, container in _containers(job).items()
+    } == {
+        "prepare": [("/config", True)],
+        "agent": [("/config", True)],
+        "publish": [("/config", True)],
+    }
+    assert evaluate_policy(job) == []
+
+
+def test_a_scan_job_with_brain_private_rules_path_keeps_two_config_sources(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With `roadmap.brain.private_rules_path` set, a scan Job keeps the two sandbox sources of
+    volume `config` (#10892)."""
+    monkeypatch.setenv(PRIVATE_RULES_PATH_VARIABLE, PRIVATE_RULES_PATH)
+    job = build_scan_job(
+        _real_cronjob(CRONJOB_SCAN_RUN_PATH),
+        repo="example-org/project",
+        pull=42,
+        head="a" * 40,
+        base="main",
+        worktree_rel=".data/roadmap/example-org/project/scan-worktrees/aaaaaaaaaaaa",
+    )
+
+    assert _source_names(job) == ["devops-cli-config-sandbox", "devops-cli-config-overrides"]
+
+
+def test_a_runner_job_with_no_brain_private_rules_path_keeps_two_config_sources(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With `roadmap.brain.private_rules_path` unset, a runner Job keeps the two sources of volume
+    `config` (#10892)."""
+    monkeypatch.delenv(PRIVATE_RULES_PATH_VARIABLE, raising=False)
+    job = runner_job(_real_cronjob(CRONJOB_RUNNER_PATH), _unit(ServiceRow.IMPLEMENT))
+
+    assert _source_names(job) == ["devops-cli-config", "devops-cli-config-overrides"]
+
+
+@pytest.mark.parametrize(
+    "volume",
+    [None, {"name": "config", "emptyDir": {}}],
+    ids=["no-volume", "not-projected"],
+)
+def test_a_runner_job_with_brain_private_rules_path_and_no_projected_config_volume_raises(
+    monkeypatch: pytest.MonkeyPatch, volume: dict[str, Any] | None
+) -> None:
+    """With `roadmap.brain.private_rules_path` set, `build_job` raises ClusterJobError when the
+    runner template has no projected volume `config`, so a template change cannot drop the
+    private rules in silence (#10892)."""
+    monkeypatch.setenv(PRIVATE_RULES_PATH_VARIABLE, PRIVATE_RULES_PATH)
+    cronjob = phase_cronjob_template(RUNNER_TEMPLATE)
+    if volume is not None:
+        pod_spec = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        pod_spec["volumes"] = [volume]
+
+    with pytest.raises(ClusterJobError, match="projected volume config"):
+        runner_job(cronjob, _unit(ServiceRow.IMPLEMENT))

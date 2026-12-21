@@ -356,6 +356,10 @@ spec:
       reason: Forbidden
     # CronJob devops-cli-scan-run sets the 512Mi emptyDir.sizeLimit directly because
     # Kubernetes CEL drops EmptyDirVolumeSource.sizeLimit (Quantity uses oneOf, #7713).
+    # Volume `config` holds a third projected ConfigMap source named `brain-private-rules` on a
+    # runner Job whose `roadmap.brain.private_rules_path` is set (#10892). That ConfigMap is the
+    # only admitted third source, so the brain gate reads the private rule file and the Service
+    # reads no other ConfigMap of the namespace.
     - expression: >-
         object.kind != "Job" ||
         (!has(object.spec.template.spec.volumes) ||
@@ -383,16 +387,19 @@ spec:
         (variables.infraApply && v.name == "kubeconfig" && has(v.configMap) &&
         v.configMap.name == "devops-cli-infra-kubeconfig") ||
         (v.name == "config" && has(v.projected) && has(v.projected.sources) &&
-        size(v.projected.sources) == 2 &&
         has(v.projected.sources[0].configMap) &&
         ((!variables.scan && v.projected.sources[0].configMap.name == "devops-cli-config") ||
         (variables.scan && v.projected.sources[0].configMap.name == "devops-cli-config-sandbox")) &&
         has(v.projected.sources[1].configMap) &&
-        v.projected.sources[1].configMap.name == "devops-cli-config-overrides") ||
+        v.projected.sources[1].configMap.name == "devops-cli-config-overrides" &&
+        (size(v.projected.sources) == 2 ||
+        (size(v.projected.sources) == 3 &&
+        has(v.projected.sources[2].configMap) &&
+        v.projected.sources[2].configMap.name == "brain-private-rules"))) ||
         (variables.scan && v.name == "repo" && has(v.persistentVolumeClaim) &&
         v.persistentVolumeClaim.claimName == "roadmap-service-home" &&
         has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly)))
-      message: The pod may have only the volumes tmp and home (emptyDir), for a runner Job also run, state and the tmp and the home of each of its three containers (emptyDir), config (projected ConfigMap devops-cli-config or devops-cli-config-sandbox with devops-cli-config-overrides), ssh-dir (emptyDir, on a pod of an infra row), infra-ssh-key (Secret infra-ssh-key with mode 0400, optional, on a pod of an infra row), infra-token (projected token and kube-root-ca.crt, on infra-apply), kubeconfig (ConfigMap devops-cli-infra-kubeconfig, on infra-apply) and, for a scan Job, repo (claim roadmap-service-home, read only).
+      message: The pod may have only the volumes tmp and home (emptyDir), for a runner Job also run, state and the tmp and the home of each of its three containers (emptyDir), config (projected ConfigMap devops-cli-config or devops-cli-config-sandbox with devops-cli-config-overrides, and ConfigMap brain-private-rules as its only admitted third source), ssh-dir (emptyDir, on a pod of an infra row), infra-ssh-key (Secret infra-ssh-key with mode 0400, optional, on a pod of an infra row), infra-token (projected token and kube-root-ca.crt, on infra-apply), kubeconfig (ConfigMap devops-cli-infra-kubeconfig, on infra-apply) and, for a scan Job, repo (claim roadmap-service-home, read only). Volume config admits no other third source and no fourth source.
       reason: Forbidden
     # Each container of the three mounts only its own volumes at their fixed paths (#3700):
     # `prepare` writes the run folder and the state, `agent` writes the run folder and reads no
