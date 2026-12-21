@@ -20,6 +20,7 @@ from devops_cli.roadmap.project_review.data import (
     DATA_FILENAME,
     Fact,
     FactStatus,
+    ProjectNamespaces,
     ReviewData,
     ReviewWindow,
     SelfImprovementReview,
@@ -641,6 +642,7 @@ def test_self_improvement_mixed_links_owner_decisions_and_live_limits(
         usage_records_fn=fake_usage,
         live_config={"roadmap.intake.limit": 20},
         now=T1,
+        namespaces=ProjectNamespaces(names=("devops",)),
     )
     assert len(res.effects) == 5
     assert any(d["kind"] == "open_pr" for d in res.owner_decisions)

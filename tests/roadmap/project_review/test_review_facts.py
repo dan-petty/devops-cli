@@ -291,15 +291,15 @@ def test_the_facts_of_a_catalog_follow_the_git_facts_with_their_section(
     assert data.collection.reads == {"prometheus": 2}
 
 
-def test_the_sre_section_gets_the_namespaces_of_the_one_label_read(
+def test_the_sre_and_self_improvement_sections_get_the_namespaces_of_the_one_label_read(
     checkout: Path,
     tmp_path: Path,
     web: WebFake,
     config: Callable[..., Path],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The facts and the SRE section of a review read the namespaces of one label read
-    (#10852)."""
+    """The facts, the SRE section and the self-improvement section of a review read the
+    namespaces of one label read (#10852, #10855)."""
     from devops_cli.roadmap.project_review import review
     from devops_cli.roadmap.project_review.data import ProjectNamespaces, SreReview
 
@@ -329,13 +329,20 @@ def test_the_sre_section_gets_the_namespaces_of_the_one_label_read(
         captured.update(kwargs)
         return SreReview()
 
+    def fake_self_improvement(*_args: object, **kwargs: object) -> None:
+        captured["self_improvement"] = kwargs["namespaces"]
+
     monkeypatch.setattr(review, "evaluate_sre", fake_sre)
+    monkeypatch.setattr(review, "evaluate_self_improvement", fake_self_improvement)
     path = tmp_path / "catalog.yaml"
     path.write_text(
         yaml.safe_dump(
             {
                 "version": 1,
-                "sections": [{"id": "service", "title": "Service"}],
+                "sections": [
+                    {"id": "service", "title": "Service"},
+                    {"id": "self_improvement", "title": "Self-improvement"},
+                ],
                 "readers": {"prometheus": {"requires": ["setting:prometheus.url"]}},
                 "facts": [
                     {
@@ -364,6 +371,7 @@ def test_the_sre_section_gets_the_namespaces_of_the_one_label_read(
 
     sent = [request.url.params.get("query") for request in web.sent]
     assert captured["namespaces"] == ProjectNamespaces(names=("devops",))
+    assert captured["self_improvement"] == ProjectNamespaces(names=("devops",))
     assert sent.count(labeled) == 1
 
 

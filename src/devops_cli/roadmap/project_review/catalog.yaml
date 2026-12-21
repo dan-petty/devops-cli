@@ -1,10 +1,11 @@
 # yaml-language-server: $schema=catalog.schema.json
 # The fact catalog of the project review (#4692). Each fact is data: a new fact needs no code.
 # catalog.schema.json defines the form; catalog.py loads and validates it. A query names its
-# window with {start}, {end}, {range}, {base}, {head}, {repo}, {name_slug} (the slug of the
-# repository name in the Job names of the Service) and {namespaces} (the project namespaces, joined
-# with |: the setting roadmap.project_review.namespaces when it lists names, else the namespaces
-# that carry the labels of the repository, read once for each review); a jq program reads $start
+# window with {start}, {end}, {range}, {base}, {head}, {repo}, {owner_label} and {repo_label} (the
+# values of the labels roadmap.devops-cli/owner and roadmap.devops-cli/repo of the Jobs and pods of
+# the repository) and {namespaces} (the project namespaces, joined with |: the setting
+# roadmap.project_review.namespaces when it lists names, else the namespaces that carry the labels
+# of the repository, read once for each review); a jq program reads $start
 # and $end (Unix seconds) and $repo. A query gives no host name: no grouping by node or instance.
 # A query gives no name of a workload outside the project namespaces (#6615): a rows fact that
 # groups or joins by namespace or pod holds the matcher namespace=~"{namespaces}" in each selector
@@ -474,24 +475,32 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      count(max by (job_name) (max_over_time(kube_job_status_completion_time{namespace="devops",
+      count(max by (namespace, job_name) (max_over_time(kube_job_status_completion_time{
       job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{range}])) > 0
-      and (max by (job_name) (max_over_time(kube_job_status_completion_time{namespace="devops",
+      and (max by (namespace, job_name) (max_over_time(kube_job_status_completion_time{
       job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{range}]))
-      - max by (job_name) (max_over_time(kube_job_status_start_time{namespace="devops",
-      job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{range}]))) < 3600) /
-      count(max by (job_name) (max_over_time(kube_job_status_completion_time{namespace="devops",
-      job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{range}])) > 0)
+      - max by (namespace, job_name) (max_over_time(kube_job_status_start_time{
+      job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{range}]))) < 3600
+      and on (namespace, job_name) max by (namespace, job_name) (max_over_time(kube_job_labels{
+      label_roadmap_devops_cli_owner="{owner_label}", label_roadmap_devops_cli_repo="{repo_label}"}[{range}]))) /
+      count(max by (namespace, job_name) (max_over_time(kube_job_status_completion_time{
+      job_name=~"(devops-cli-(implement|runner|fix-checks|fix-conflict|docs-audit|infra-plan|infra-apply)-.+|review-[0-9]+-[0-9a-f]+)"}[{range}])) > 0
+      and on (namespace, job_name) max by (namespace, job_name) (max_over_time(kube_job_labels{
+      label_roadmap_devops_cli_owner="{owner_label}", label_roadmap_devops_cli_repo="{repo_label}"}[{range}])))
     shape: scalar
+    not_before: "2026-12-03T18:19:00Z"
+    no_series_reason: No runner Job of the repository ended in the window.
     unit: ratio
     definition: >-
-      SLO 2 (SRE Q3) of all repositories. The runner Jobs that ended within 3,600 s over the
-      runner Jobs that ended. A runner Job is the Job of one row of CronJob `devops-cli-runner`:
+      SLO 2 (SRE Q3) of the repository, by its Job labels roadmap.devops-cli/owner and
+      roadmap.devops-cli/repo (#10855). The runner Jobs that ended within 3,600 s over the runner
+      Jobs that ended. A runner Job is the Job of one row of CronJob `devops-cli-runner`:
       devops-cli-implement-* (the Service since #5739, 2026-11-14), devops-cli-runner-* (the runner
       template, and the Service before #5739), devops-cli-fix-checks-*, devops-cli-fix-conflict-*,
       devops-cli-docs-audit-*, devops-cli-infra-plan-* and devops-cli-infra-apply-*. The review
       Jobs review-<pull>-<head> also count. A Job with no completion time, such as a failed Job,
-      counts in neither side (#10492).
+      counts in neither side (#10492). kube-state-metrics exports the Job labels since
+      2026-12-03T18:19:00Z, so the fact is skipped for a window that starts before that time.
   - id: prometheus.gateway_availability
     reader: prometheus
     section: service
@@ -558,22 +567,21 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      count(max_over_time(kube_job_status_start_time{namespace="devops",
-      job_name=~"devops-cli-implement-{name_slug}(-[0-9]+)?-[0-9a-f]{6}"}[{range}])
-      >= time() - {range})
+      count(max by (namespace, job_name) (max_over_time(kube_job_status_start_time{
+      job_name=~"devops-cli-implement-.+"}[{range}])) >= time() - {range}
+      and on (namespace, job_name) max by (namespace, job_name) (max_over_time(kube_job_labels{
+      label_roadmap_devops_cli_owner="{owner_label}", label_roadmap_devops_cli_repo="{repo_label}"}[{range}])))
     shape: scalar
-    base: 'kube_job_status_start_time{namespace="devops"}'
-    not_before: "2026-11-14T22:29:00Z"
+    base: 'kube_job_labels{label_roadmap_devops_cli_repo!=""}'
+    not_before: "2026-12-03T18:19:00Z"
     unit: jobs
     definition: >-
-      The implement Jobs of the repository that kube-state-metrics saw start in the window.
+      The implement Jobs of the repository that kube-state-metrics saw start in the window, by
+      their Job labels roadmap.devops-cli/owner and roadmap.devops-cli/repo (#10855).
       kube-state-metrics keeps the series of a Job for the ttlSecondsAfterFinished of the Job
       (24 h), so the query counts only a start time at or after the window start (#6612).
-      kube-state-metrics exports no Job label, so the name gives the repository:
-      devops-cli-implement-<name slug>-<item>-<hex> since #5739, live at 2026-11-14T22:29:00Z
-      (release v0.144.0, #4558). Before that the Service named the Jobs of all repositories
-      devops-cli-runner-<time>-<hex>, so a window that starts before that time would count only
-      the later Jobs: the fact is skipped for it.
+      kube-state-metrics exports the Job labels since 2026-12-03T18:19:00Z, so a window that starts
+      before that time would count only the later Jobs: the fact is skipped for it.
   - id: prometheus.implement_failures
     reader: prometheus
     section: service
@@ -1114,26 +1122,36 @@ facts:
     reader: prometheus
     section: kubernetes
     query: >-
-      quantile(0.9, max by (pod) (max_over_time(container_memory_working_set_bytes{
-      namespace="devops", container=~"runner|agent", pod=~"devops-cli-(implement|runner)-.+"}[{range}])))
+      quantile(0.9, max by (namespace, pod) (max_over_time(container_memory_working_set_bytes{
+      container=~"runner|agent", pod=~"devops-cli-(implement|runner)-.+"}[{range}]))
+      and on (namespace, pod) max by (namespace, pod) (max_over_time(kube_pod_labels{
+      label_roadmap_devops_cli_owner="{owner_label}", label_roadmap_devops_cli_repo="{repo_label}"}[{range}])))
     shape: scalar
+    not_before: "2026-12-08T22:50:00Z"
+    no_series_reason: No runner pod of the repository ran in the window.
     unit: bytes
     definition: >-
-      The p90 of the peak working set of the runner pods of all repositories (Kubernetes Q21): the
-      pods of devops-cli-implement-* and devops-cli-runner-*, not the fix-checks pods. The container is
+      The p90 of the peak working set of the runner pods of the repository, by their pod labels
+      roadmap.devops-cli/owner and roadmap.devops-cli/repo (Kubernetes Q21, #10855): the pods of
+      devops-cli-implement-* and devops-cli-runner-*, not the fix-checks pods. The container is
       agent, the one with the size row, on the three containers of #3700, and runner on the one
-      container before it.
+      container before it. kube-state-metrics exports the pod labels since 2026-12-08T22:50:00Z,
+      so the fact is skipped for a window that starts before that time.
   - id: prometheus.runner_cpu_max
     reader: prometheus
     section: kubernetes
     query: >-
-      max(max_over_time(rate(container_cpu_usage_seconds_total{namespace="devops",
-      container=~"runner|agent", pod=~"devops-cli-(implement|runner)-.+"}[5m])[{range}:5m]))
+      max(max_over_time((max by (namespace, pod) (rate(container_cpu_usage_seconds_total{
+      container=~"runner|agent", pod=~"devops-cli-(implement|runner)-.+"}[5m]))
+      and on (namespace, pod) max by (namespace, pod) (kube_pod_labels{
+      label_roadmap_devops_cli_owner="{owner_label}", label_roadmap_devops_cli_repo="{repo_label}"}))[{range}:5m]))
     shape: scalar
+    not_before: "2026-12-08T22:50:00Z"
+    no_series_reason: No runner pod of the repository ran in the window.
     unit: cores
     definition: >-
-      The highest CPU use of a runner pod of all repositories (Kubernetes Q21), of the pods of
-      prometheus.runner_memory_p90.
+      The highest CPU use of a runner pod of the repository (Kubernetes Q21, #10855), of the pods
+      of prometheus.runner_memory_p90.
   - id: prometheus.node_threads
     reader: prometheus
     section: kubernetes
@@ -1172,7 +1190,9 @@ facts:
     shape: rows
     base: 'devops_cli_ai_spend_usd_total'
     unit: USD
-    definition: The spend of the agentic jobs for each row of the roadmap.
+    definition: >-
+      The spend of the agentic jobs for each row of the roadmap, of all repositories:
+      devops_cli_ai_spend_usd_total has no repo label.
   - id: prometheus.spend_by_model
     reader: prometheus
     section: agentic_jobs
@@ -1180,7 +1200,9 @@ facts:
     shape: rows
     base: 'devops_cli_ai_spend_usd_total'
     unit: USD
-    definition: The spend of the agentic jobs for each model.
+    definition: >-
+      The spend of the agentic jobs for each model, of all repositories:
+      devops_cli_ai_spend_usd_total has no repo label.
   - id: prometheus.tool_calls
     reader: prometheus
     section: agentic_jobs
@@ -1188,7 +1210,9 @@ facts:
     shape: rows
     base: 'devops_cli_roadmap_tool_calls_total'
     unit: calls
-    definition: The tool calls of the agentic jobs, for each row and outcome.
+    definition: >-
+      The tool calls of the agentic jobs of all repositories, for each row and outcome: the
+      counter has no repo label.
   - id: prometheus.tool_limit_hits
     reader: prometheus
     section: agentic_jobs
@@ -1234,11 +1258,14 @@ facts:
   - id: prometheus.gateway_spend
     reader: prometheus
     section: spend
-    query: sum(increase(litellm_spend_metric_total[{range}]))
+    query: sum(increase(litellm_spend_metric_total{repo="{repo}"}[{range}]))
     shape: scalar
-    base: 'litellm_spend_metric_total'
+    base: 'litellm_spend_metric_total{repo!="None"}'
     unit: USD
-    definition: The spend that the LLM gateway counted.
+    definition: >-
+      The spend that the LLM gateway counted for the repository, by the repo label of the request
+      (#4578). Spend with no repository (repo None: health checks, callers with no service name,
+      and model calls outside a repository scope) is not in this value (#10855).
   - id: prometheus.cli_spend
     reader: prometheus
     section: spend
@@ -1246,7 +1273,9 @@ facts:
     shape: scalar
     base: 'devops_cli_ai_spend_usd_total'
     unit: USD
-    definition: The spend that devops-cli counted for its model calls.
+    definition: >-
+      The spend that devops-cli counted for its model calls, of all repositories:
+      devops_cli_ai_spend_usd_total has no repo label.
 disagreements:
   - id: implement_failures
     left: prometheus.implement_failures
@@ -1259,6 +1288,6 @@ disagreements:
     tolerance: 0.1
     definition: >-
       The Service counts each implement Job of the repository once, when its round reports the
-      Job, and kube-state-metrics sees each implement Job of the repository start, by its name.
-      The right fact is skipped for a window that starts before 2026-11-14T22:29:00Z (#5739), so
-      the pair compares only later windows.
+      Job, and kube-state-metrics sees each implement Job of the repository start, by its Job
+      labels. The right fact is skipped for a window that starts before 2026-12-03T18:19:00Z
+      (#10855), so the pair compares only later windows.
