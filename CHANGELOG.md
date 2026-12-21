@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.404.0](https://github.com/dan-petty/devops-cli/compare/v0.403.1...v0.404.0) (2026-12-21)
+
+
+### Features
+
+* **mcp:** serve the brain role from brain-mcp ([#10872](https://github.com/dan-petty/devops-cli/issues/10872)) ([11d4b1d](https://github.com/dan-petty/devops-cli/commit/11d4b1d4e58c7a76fb2628a08735b883d825d3a9))
+
 ## [0.403.1](https://github.com/dan-petty/devops-cli/compare/v0.403.0...v0.403.1) (2026-12-21)
 
 
