@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.405.1](https://github.com/dan-petty/devops-cli/compare/v0.405.0...v0.405.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **docs:** remove the Executive summary card of the Vue docs site ([#10938](https://github.com/dan-petty/devops-cli/issues/10938)) ([b4a17d4](https://github.com/dan-petty/devops-cli/commit/b4a17d4bc1ac7fc976301f6abba7e9ceb2d74d7c))
+
 ## [0.405.0](https://github.com/dan-petty/devops-cli/compare/v0.404.3...v0.405.0) (2026-12-21)
 
 
