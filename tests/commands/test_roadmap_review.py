@@ -112,6 +112,39 @@ def test_a_dry_run_prints_the_project_namespaces_of_the_setting_and_sends_no_req
         True,
         False,
     )
+    assert "kube_namespace_labels" not in result.stdout
+    assert (process_fake.calls, refuse_requests) == ([], [])
+
+
+def test_a_dry_run_with_no_namespace_setting_plans_the_label_read(
+    cli: Callable[..., Any],
+    process_fake: ProcessFake,
+    config: Callable[..., Path],
+    refuse_requests: list[str],
+) -> None:
+    """With no setting, the plan names the namespaces that the label read gives, and lists that
+    read before the reads of the catalog (#10852)."""
+    config(
+        prometheus={"url": "http://prometheus.example.com:9090"},
+        roadmap={"project_review": {"namespaces": []}},
+    )
+
+    result = cli(
+        "roadmap", "review", "run", "--last", "7d", "--repo", "example/project", "--dry-run"
+    )
+
+    assert result.exit_code == 0, result.output
+    labels = (
+        'kube_namespace_labels{label_roadmap_devops_cli_owner="example",'
+        'label_roadmap_devops_cli_repo="project"}'
+    )
+    assert (
+        'namespace=~"<namespaces of the repository labels>"' in result.stdout,
+        labels in result.stdout,
+        'namespace=~""' in result.stdout,
+        "{namespaces}" in result.stdout,
+    ) == (True, True, False, False)
+    assert result.stdout.index(labels) < result.stdout.index("prometheus.restarts: ")
     assert (process_fake.calls, refuse_requests) == ([], [])
 
 

@@ -975,3 +975,157 @@ def test_the_shipped_catalog_reads_the_private_gateway() -> None:
         "prometheus.private_ingress_5xx_share",
     ):
         assert 'gateway="ingress/private"' in queries.get(fact_id, "")
+
+
+# The old form of `prometheus.restarts`: a rows fact by namespace on one fixed namespace (#10853).
+FIXED_RESTARTS = (
+    "sum by (namespace, container) (increase(kube_pod_container_status_restarts_total{"
+    'namespace="devops"}[{range}])) > 0'
+)
+
+
+def test_a_rows_fact_with_only_a_literal_namespace_is_refused(tmp_path: Path) -> None:
+    """A fixed namespace is not the namespaces of the review, so the row check of the dispatcher
+    gives `error` for each review of another repository (#10853)."""
+
+    def add(doc: dict[str, Any]) -> None:
+        doc["facts"][0].update(
+            id="prometheus.restarts",
+            query=FIXED_RESTARTS,
+            shape="rows",
+            base='kube_pod_container_status_restarts_total{namespace="devops"}',
+        )
+
+    text = _refusal(tmp_path, add)
+
+    assert ("prometheus.restarts" in text, "`query`" in text, "`namespace`" in text) == (
+        True,
+        True,
+        True,
+    )
+
+
+def test_a_rows_fact_on_a_fixed_namespace_and_the_namespaces_of_the_review_loads(
+    tmp_path: Path,
+) -> None:
+    """The intersection reads the fixed namespace only in the review that owns it."""
+    query = (
+        "max by (namespace, container) (max_over_time(container_memory_working_set_bytes{"
+        'namespace=~"{namespaces}", namespace="argo-workflows", container!=""}[{range}]))'
+    )
+    base = (
+        'container_memory_working_set_bytes{namespace=~"{namespaces}", namespace="argo-workflows"}'
+    )
+
+    def add(doc: dict[str, Any]) -> None:
+        doc["facts"][0].update(id="prometheus.argo", query=query, shape="rows", base=base)
+
+    assert _load(tmp_path, add).facts[0].base == base
+
+
+# A fixed namespace, or a selector whose value names the namespace of the Service or a Gateway.
+FIXED_NAMESPACE = re.compile(
+    r'\bnamespace\s*=\s*"|service=~"devops-roadmap-service|gateway="[a-z0-9-]+/'
+)
+# The shipped facts on a fixed namespace that read it in every review, and why (#10853).
+ALL_REVIEWS = {
+    "prometheus.runner_jobs_slo2": "the Jobs of all repositories run in devops (#10855)",
+    "prometheus.runner_jobs_started": "{name_slug} scopes the Jobs (#10855)",
+    "prometheus.runner_memory_p90": "the runner pods of all repositories (#10855)",
+    "prometheus.runner_cpu_max": "the runner pods of all repositories (#10855)",
+    "loki.alternatives_checks": "the line filter holds {repo}",
+    "prometheus.ingress_codes": "no namespace label; the definition names the roadmap Service",
+    "prometheus.private_ingress_latency_p95": "cluster ingress, like ingress_latency_p95",
+    "prometheus.private_ingress_5xx_share": "cluster ingress, like ingress_5xx_share",
+}
+
+
+def test_each_shipped_fact_with_a_fixed_namespace_reads_the_namespaces_of_the_review() -> None:
+    """A fact on one fixed namespace reads it only in the review of the repository that owns the
+    namespace, else it shows the data of that repository in every report (#10853)."""
+    catalog = load_catalog()
+    fixed = [
+        fact for fact in catalog.facts if FIXED_NAMESPACE.search(f"{fact.query} {fact.base or ''}")
+    ]
+
+    unscoped = [
+        fact.id for fact in fixed if fact.id not in ALL_REVIEWS and "{namespaces}" not in fact.query
+    ]
+    unscoped_base = [
+        fact.id
+        for fact in fixed
+        if fact.id not in ALL_REVIEWS and fact.base and "{namespaces}" not in fact.base
+    ]
+    unexplained = [
+        fact.id
+        for fact in fixed
+        if fact.id in ALL_REVIEWS
+        and re.search(r'\bnamespace\s*=\s*"', fact.query)
+        and "{repo}" not in fact.query
+        and "{name_slug}" not in fact.query
+        and "of all repositories" not in fact.definition
+    ]
+
+    assert (unscoped, unscoped_base, unexplained) == ([], [], [])
+    assert set(ALL_REVIEWS) <= {fact.id for fact in fixed}
+
+
+def _working_set(namespace: str, container: str) -> dict[str, str]:
+    labels = f'namespace="{namespace}", pod="p-{container}", container="{container}"'
+    return {"series": f"container_memory_working_set_bytes{{{labels}}}", "values": "100x120"}
+
+
+@pytest.mark.live("promtool")
+@pytest.mark.parametrize(
+    ("namespaces", "expected"),
+    [
+        (NAMESPACES, []),
+        (
+            ("argo-workflows",),
+            [
+                {
+                    "labels": '{container="controller", namespace="argo-workflows"}',
+                    "value": 100,
+                }
+            ],
+        ),
+    ],
+)
+def test_the_argo_workflows_memory_reads_only_in_the_review_that_owns_the_namespace(
+    tmp_path: Path, namespaces: tuple[str, ...], expected: list[dict[str, Any]]
+) -> None:
+    hour = ReviewWindow(
+        kind=WindowKind.PERIOD,
+        id="w",
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        start=datetime(1970, 1, 1, 1, tzinfo=UTC),
+        end=datetime(1970, 1, 1, 2, tzinfo=UTC),
+        previous_id=None,
+    )
+    [fact] = [f for f in load_catalog().facts if f.id == "prometheus.argo_workflows_memory"]
+    query = render_query(fact.query, window_placeholders(hour, "example/project", namespaces))
+    series = [_working_set("argo-workflows", "controller"), _working_set("devops", "service")]
+    unit_tests = tmp_path / "argo.yaml"
+    unit_tests.write_text(
+        yaml.safe_dump(
+            {
+                "tests": [
+                    {
+                        "name": "argo workflows memory",
+                        "interval": "1m",
+                        "input_series": series,
+                        "promql_expr_test": [
+                            {"expr": query, "eval_time": "120m", "exp_samples": expected}
+                        ],
+                    }
+                ]
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    result = promtool("test", "rules", unit_tests)
+
+    assert result.returncode == 0, result.stdout + result.stderr

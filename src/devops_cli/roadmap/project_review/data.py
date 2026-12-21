@@ -226,6 +226,43 @@ class IncidentSection(BaseModel):
     action_items: list[IncidentActionItem] = Field(
         default_factory=list, description="T10 follow-up action items."
     )
+    error_log_reason: str | None = Field(
+        default=None,
+        description=(
+            "Why the timeline holds no Loki error line: the review has no namespace to read, or "
+            "the read of the namespace labels failed (#10852)."
+        ),
+    )
+
+
+class ProjectNamespaces(BaseModel):
+    """The namespaces of one review, resolved once before its first fact (#10853): the names of
+    `roadmap.project_review.namespaces`, else the namespaces that carry the labels of the
+    repository. With no names, `error` or `reason` tells why. The default holds no namespace, so
+    a read with it reads no namespace."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    names: tuple[str, ...] = Field(default=(), description="The namespaces that the review reads.")
+    configured: bool = Field(
+        default=False,
+        description="True when the names come from roadmap.project_review.namespaces.",
+    )
+    error: str | None = Field(
+        default=None, description="The error of the failed read of the namespace labels (#10854)."
+    )
+    reason: str | None = Field(default=None, description="Why the review has no namespace to read.")
+
+    @model_validator(mode="after")
+    def _one_state(self) -> Self:
+        """Names, an error or a reason: never two of them."""
+        if sum((bool(self.names), self.error is not None, self.reason is not None)) > 1:
+            raise ValueError(MESSAGES.roadmap.review_namespaces_two_states)
+        return self
+
+    def missing(self, repo: str) -> str:
+        """Why the review of `repo` reads no namespace: the error of the read, else the reason."""
+        return self.error or self.reason or MESSAGES.roadmap.review_no_namespace.format(repo=repo)
 
 
 GoldenSignalName = Literal["latency", "traffic", "errors", "saturation"]

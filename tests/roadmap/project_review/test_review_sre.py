@@ -14,9 +14,11 @@ import httpx2
 import pytest
 
 from devops_cli.config.settings import RoadmapIncidentTriggersConfig
+from devops_cli.lang import MESSAGES
 from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
 from devops_cli.roadmap.project_review.data import (
     FactStatus,
+    ProjectNamespaces,
     ReviewData,
     ReviewWindow,
     WindowKind,
@@ -568,6 +570,7 @@ def test_every_sre_number_names_query_and_timeline_sorts_four_sources_in_utc(
         window=WINDOW,
         prometheus_url=PROM_URL,
         loki_url=LOKI_URL,
+        namespaces=ProjectNamespaces(names=("devops",)),
         slo_dir=slo_dir,
         commits=commits,
         tags=tags,
@@ -665,6 +668,7 @@ def test_golden_signals_and_capacity_appear_in_data_json_with_units_and_headroom
         repo=REPO,
         window=WINDOW,
         prometheus_url=PROM_URL,
+        namespaces=ProjectNamespaces(names=("devops",)),
         slo_dir=tmp_path / "no-slos",
         now=END,
     )
@@ -963,3 +967,160 @@ def test_incident_job_and_project_review_share_silence_read_function() -> None:
     from devops_cli.roadmap.project_review import sre
 
     assert sre.fetch_alertmanager_silences is incident.fetch_alertmanager_silences
+
+
+def _revert() -> Commit:
+    """A revert commit on main: a trigger of the incident section."""
+    return Commit(
+        sha="1" * 40,
+        time=START + timedelta(days=2, hours=3),
+        subject='Revert "feat(roadmap): change scheduler (#7100)"',
+        changes=(FileChange("src/devops_cli/roadmap/run.py", 1, 5),),
+    )
+
+
+def _loki_streams(_request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(
+        200, json={"status": "success", "data": {"resultType": "streams", "result": []}}
+    )
+
+
+def test_the_error_timeline_reads_only_the_namespaces_of_the_review(
+    web: WebFake, tmp_path: Path
+) -> None:
+    """The SRE section reads the error lines of the namespaces of the review, not of every
+    namespace (#10852)."""
+    web.serve(_loki_streams)
+
+    evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        loki_url=LOKI_URL,
+        namespaces=ProjectNamespaces(names=("devops", "llm")),
+        slo_dir=tmp_path / "no-slos",
+        commits=[_revert()],
+        now=END,
+    )
+
+    [sent] = [request for request in web.sent if request.url.path == "/loki/api/v1/query_range"]
+    assert sent.url.params["query"] == '{namespace=~"devops|llm"} |~ "(?i)error"'
+
+
+@pytest.mark.parametrize(
+    ("namespaces", "reason"),
+    [
+        (ProjectNamespaces(reason="No namespace carries the labels."), "No namespace carries"),
+        (ProjectNamespaces(error="The read failed: 503."), "The read failed: 503."),
+        (
+            ProjectNamespaces(),
+            MESSAGES.roadmap.review_no_namespace.format(repo=REPO),
+        ),
+    ],
+)
+def test_no_namespace_skips_the_error_log_read_with_a_reason(
+    web: WebFake, tmp_path: Path, namespaces: ProjectNamespaces, reason: str
+) -> None:
+    web.serve(_loki_streams)
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        loki_url=LOKI_URL,
+        namespaces=namespaces,
+        slo_dir=tmp_path / "no-slos",
+        commits=[_revert()],
+        now=END,
+    )
+
+    assert sre.incident is not None
+    assert [request.url.path for request in web.sent] == []
+    assert sre.incident.error_log_reason is not None
+    assert reason in sre.incident.error_log_reason
+    assert [e for e in sre.incident.timeline if e.source == "error_log"] == []
+
+
+def test_service_capacity_and_saturation_read_the_namespaces_of_the_review(
+    web: WebFake, tmp_path: Path
+) -> None:
+    """The Service facts of the SRE section read the namespaces of the review, as the catalog
+    copies of these facts do (#10853)."""
+    end_ts = END.timestamp()
+    web.serve(_prom_router(lambda query, _params: _golden_signal_prom_answer(query, end_ts)))
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        namespaces=ProjectNamespaces(names=("devops",)),
+        slo_dir=tmp_path / "no-slos",
+        now=END,
+    )
+
+    saturation = sre.golden_signals[3]
+    queries = [
+        saturation.query,
+        *(
+            number.query
+            for fact in sre.capacity
+            for number in (fact.use, fact.request, fact.limit)
+            if number is not None
+        ),
+    ]
+    assert len(queries) == 7
+    assert all('namespace=~"devops"' in query for query in queries)
+    assert [query for query in queries if 'namespace="devops"' in query] == []
+
+
+def test_with_no_namespace_the_service_capacity_sends_no_read(web: WebFake, tmp_path: Path) -> None:
+    end_ts = END.timestamp()
+    web.serve(_prom_router(lambda query, _params: _golden_signal_prom_answer(query, end_ts)))
+    reason = "No namespace carries the labels."
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        namespaces=ProjectNamespaces(reason=reason),
+        slo_dir=tmp_path / "no-slos",
+        now=END,
+    )
+
+    sent = [request.url.params.get("query", "") for request in web.sent]
+    saturation = sre.golden_signals[3]
+    assert sre.capacity == []
+    assert [query for query in sent if "kube_pod_container_resource" in query] == []
+    assert [query for query in sent if "container_cpu_usage_seconds_total" in query] == []
+    assert (saturation.signal, saturation.value, saturation.reason) == ("saturation", None, reason)
+
+
+def _incident(**fields: Any) -> dict[str, Any]:
+    return {
+        "summary": "Reliability threshold breached: Revert commit on main: x.",
+        "triggers": ["Revert commit on main: x"],
+        "impact": {},
+        "root_cause": "Revert commit on main: x",
+        **fields,
+    }
+
+
+def test_an_incident_with_no_error_log_reason_loads_and_a_reason_shows_once(
+    tmp_path: Path,
+) -> None:
+    """A `data.json` from before #10852 has no `error_log_reason`, and still loads."""
+    from devops_cli.roadmap.project_review.data import IncidentSection, SreReview
+    from devops_cli.roadmap.project_review.page import render_review_page
+
+    old = IncidentSection.model_validate(_incident())
+    reason = "No namespace carries the labels of the repository."
+    new = IncidentSection.model_validate(_incident(error_log_reason=reason))
+    data = ReviewData(repo=REPO, window=WINDOW, facts=[], sre=SreReview(incident=new))
+
+    text = render_review(data, tmp_path / "data.json")
+    page = render_review_page(data)
+
+    assert old.error_log_reason is None
+    assert (text.count(reason), page.count(reason)) == (1, 1)

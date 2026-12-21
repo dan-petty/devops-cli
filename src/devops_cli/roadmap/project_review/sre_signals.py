@@ -1,4 +1,9 @@
-"""Golden signals, capacity facts, and weekly toil aggregation for project reviews (#7350)."""
+"""Golden signals, capacity facts, and weekly toil aggregation for project reviews (#7350).
+
+The saturation signal and the capacity facts of the Service read the namespaces of the review
+(#10853), as the catalog copies of these facts do: only the review of the repository that owns
+the namespace of the Service reads them. With no namespace, they send no read and give the reason.
+"""
 
 from __future__ import annotations
 
@@ -10,11 +15,12 @@ from typing import Any, Final
 from devops_cli.config.constants import CONST_ROADMAP_IMPLEMENT_RETRY_COMMENT
 from devops_cli.models.prometheus import PrometheusQueryResult
 from devops_cli.prometheus.client import PrometheusClient
-from devops_cli.roadmap.project_review.catalog import utc_text
+from devops_cli.roadmap.project_review.catalog import namespaces_value, utc_text
 from devops_cli.roadmap.project_review.data import (
     CapacityFact,
     GoldenSignalFact,
     LatencyPercentiles,
+    ProjectNamespaces,
     QueriedNumber,
     ReviewWindow,
     ToilCategoryCount,
@@ -30,7 +36,10 @@ _SECONDS_PER_HOUR: Final[float] = 3600.0
 _MINUTES_PER_HOUR: Final[float] = 60.0
 _BYTES_PER_MIB: Final[float] = 1024.0 * 1024.0
 _SERVICE_PODS: Final[str] = "roadmap-service-[a-z0-9]+-[a-z0-9]+"
-_SERVICE_CONTAINERS: Final[str] = f'namespace="devops", pod=~"{_SERVICE_PODS}", container!=""'
+# `{namespaces}` is the namespaces of the review. `str.format` fills it, as it fills `{repo}`.
+_SERVICE_CONTAINERS: Final[str] = (
+    f'namespace=~"{{namespaces}}", pod=~"{_SERVICE_PODS}", container!=""'
+)
 
 _LATENCY_COUNT_TEMPLATE: Final[str] = (
     'sum(increase(devops_cli_roadmap_row_seconds_count{{job="roadmap-service", '
@@ -56,24 +65,30 @@ _ERRORS_TEMPLATE: Final[str] = (
 _SATURATION_TEMPLATE: Final[str] = (
     "max(sum by (pod, container) (max_over_time(container_memory_working_set_bytes{{"
     f"{_SERVICE_CONTAINERS}}}}}[{{window}}])) / sum by (pod, container) "
-    f'(kube_pod_container_resource_limits{{{{namespace="devops", pod=~"{_SERVICE_PODS}", '
+    f'(kube_pod_container_resource_limits{{{{namespace=~"{{namespaces}}", pod=~"{_SERVICE_PODS}", '
     'resource="memory"}})) and on () '
     '(sum(increase(devops_cli_service_jobs_total{{job="roadmap-service", '
     'container="service", repo="{repo}"}}[{window}])) >= 0)'
 )
 
+# A request or a limit of the Service containers. The first `str.format` fills the kind, the pods
+# and the resource, and keeps `{namespaces}` for the read.
+_SERVICE_RESOURCE: Final[str] = (
+    'sum(kube_pod_container_resource_{kind}{{{{namespace=~"{{namespaces}}", pod=~"{pods}", '
+    'resource="{resource}"}}}})'
+)
 _CAPACITY_QUERIES: Final[dict[str, tuple[str, str, str, str]]] = {
     "memory": (
         "bytes",
         f"sum(max_over_time(container_memory_working_set_bytes{{{{{_SERVICE_CONTAINERS}}}}}[{{window}}]))",
-        f'sum(kube_pod_container_resource_requests{{namespace="devops", pod=~"{_SERVICE_PODS}", resource="memory"}})',
-        f'sum(kube_pod_container_resource_limits{{namespace="devops", pod=~"{_SERVICE_PODS}", resource="memory"}})',
+        _SERVICE_RESOURCE.format(kind="requests", pods=_SERVICE_PODS, resource="memory"),
+        _SERVICE_RESOURCE.format(kind="limits", pods=_SERVICE_PODS, resource="memory"),
     ),
     "cpu": (
         "short",
         f"sum(rate(container_cpu_usage_seconds_total{{{{{_SERVICE_CONTAINERS}}}}}[{{window}}]))",
-        f'sum(kube_pod_container_resource_requests{{namespace="devops", pod=~"{_SERVICE_PODS}", resource="cpu"}})',
-        f'sum(kube_pod_container_resource_limits{{namespace="devops", pod=~"{_SERVICE_PODS}", resource="cpu"}})',
+        _SERVICE_RESOURCE.format(kind="requests", pods=_SERVICE_PODS, resource="cpu"),
+        _SERVICE_RESOURCE.format(kind="limits", pods=_SERVICE_PODS, resource="cpu"),
     ),
 }
 
@@ -171,8 +186,11 @@ def collect_golden_signals(
     repo: str,
     span: str,
     window: ReviewWindow,
+    namespaces: ProjectNamespaces,
 ) -> list[GoldenSignalFact]:
-    """Collect the four Service golden signals in DESIGN C12(d) order: latency, traffic, errors, saturation (#7350)."""
+    """Collect the four Service golden signals in DESIGN C12(d) order: latency, traffic, errors,
+    saturation (#7350). The saturation reads the `namespaces` of the review, and with no
+    namespace it sends no read and gives the reason (#10853)."""
     start_utc, end_utc = utc_text(window.start), utc_text(window.end)
 
     count_q = _LATENCY_COUNT_TEMPLATE.format(repo=repo, window=span)
@@ -208,10 +226,20 @@ def collect_golden_signals(
     errors_q = _ERRORS_TEMPLATE.format(repo=repo, window=span)
     errors_val = _query_scalar(client, errors_q, start_utc=start_utc, end_utc=end_utc, span=span)
 
-    saturation_q = _SATURATION_TEMPLATE.format(repo=repo, window=span)
-    saturation_val = _query_scalar(
-        client, saturation_q, start_utc=start_utc, end_utc=end_utc, span=span
+    saturation_q = _SATURATION_TEMPLATE.format(
+        repo=repo, window=span, namespaces=namespaces_value(namespaces.names)
     )
+    saturation_val = (
+        _query_scalar(client, saturation_q, start_utc=start_utc, end_utc=end_utc, span=span)
+        if namespaces.names
+        else None
+    )
+    if not namespaces.names:
+        saturation_reason = namespaces.missing(repo)
+    elif saturation_val is None:
+        saturation_reason = "no saturation series returned"
+    else:
+        saturation_reason = ""
 
     return [
         GoldenSignalFact(
@@ -245,7 +273,7 @@ def collect_golden_signals(
             source="prometheus",
             query=saturation_q,
             value=saturation_val,
-            reason="" if saturation_val is not None else "no saturation series returned",
+            reason=saturation_reason,
         ),
     ]
 
@@ -272,26 +300,32 @@ def collect_capacity_facts(
     *,
     span: str,
     window: ReviewWindow,
+    namespaces: ProjectNamespaces,
 ) -> list[CapacityFact]:
-    """Collect Service memory and CPU use, request, limit, and headroom text (DESIGN C12 f, #7350)."""
+    """Collect Service memory and CPU use, request, limit, and headroom text (DESIGN C12 f,
+    #7350) in the `namespaces` of the review. With no namespace there is no fact and no read
+    (#10853)."""
+    if not namespaces.names:
+        return []
     start_utc, end_utc = utc_text(window.start), utc_text(window.end)
+    scope = namespaces_value(namespaces.names)
     facts: list[CapacityFact] = []
     for resource in ("memory", "cpu"):
         unit, use_tmpl, req_tmpl, lim_tmpl = _CAPACITY_QUERIES[resource]
-        use_q = use_tmpl.format(window=span)
+        use_q = use_tmpl.format(window=span, namespaces=scope)
+        req_q = req_tmpl.format(namespaces=scope)
+        lim_q = lim_tmpl.format(namespaces=scope)
         use_val = _query_scalar(client, use_q, start_utc=start_utc, end_utc=end_utc, span=span)
-        req_val = _query_scalar(client, req_tmpl, start_utc=start_utc, end_utc=end_utc, span=span)
-        lim_val = _query_scalar(client, lim_tmpl, start_utc=start_utc, end_utc=end_utc, span=span)
+        req_val = _query_scalar(client, req_q, start_utc=start_utc, end_utc=end_utc, span=span)
+        lim_val = _query_scalar(client, lim_q, start_utc=start_utc, end_utc=end_utc, span=span)
         facts.append(
             CapacityFact(
                 resource="memory" if resource == "memory" else "cpu",
                 unit=unit,
                 source="prometheus",
                 use=QueriedNumber(value=use_val, query=use_q) if use_val is not None else None,
-                request=QueriedNumber(value=req_val, query=req_tmpl)
-                if req_val is not None
-                else None,
-                limit=QueriedNumber(value=lim_val, query=lim_tmpl) if lim_val is not None else None,
+                request=QueriedNumber(value=req_val, query=req_q) if req_val is not None else None,
+                limit=QueriedNumber(value=lim_val, query=lim_q) if lim_val is not None else None,
                 headroom=_format_headroom(resource, use_val, lim_val),
             )
         )

@@ -2,14 +2,19 @@
 # The fact catalog of the project review (#4692). Each fact is data: a new fact needs no code.
 # catalog.schema.json defines the form; catalog.py loads and validates it. A query names its
 # window with {start}, {end}, {range}, {base}, {head}, {repo}, {name_slug} (the slug of the
-# repository name in the Job names of the Service) and {namespaces} (the project namespaces of the
-# setting roadmap.project_review.namespaces, joined with |); a jq program reads $start and $end
-# (Unix seconds) and $repo. A query gives no host name: no grouping by node or instance.
+# repository name in the Job names of the Service) and {namespaces} (the project namespaces, joined
+# with |: the setting roadmap.project_review.namespaces when it lists names, else the namespaces
+# that carry the labels of the repository, read once for each review); a jq program reads $start
+# and $end (Unix seconds) and $repo. A query gives no host name: no grouping by node or instance.
 # A query gives no name of a workload outside the project namespaces (#6615): a rows fact that
 # groups or joins by namespace or pod holds the matcher namespace=~"{namespaces}" in each selector
-# whose metric has a namespace label, in its query and in its base. A row that holds a namespace
-# label outside the setting, or holds no namespace label and has a label (other than __name__) not
-# in _SAFE_ROW_LABELS, makes the dispatcher give error for the fact (dispatch.py, #6632). The
+# whose metric has a namespace label, in its query and in its base. A fixed namespace alone, such
+# as namespace="devops", is refused. A fact on a fixed namespace (argo-workflows, monitoring, the
+# namespace of the Service) adds namespace=~"{namespaces}" next to it, so only the review of the
+# repository that owns the namespace reads it (#10853). A row that holds a namespace label
+# outside the project namespaces, or holds no namespace label and has a label (other than
+# __name__) not in _SAFE_ROW_LABELS, makes the dispatcher give error for the fact (dispatch.py,
+# #6632). The
 # dispatcher refuses unlisted non-namespaced labels by default; add new safe grouping labels to
 # _SAFE_ROW_LABELS when adding a non-namespaced rows fact.
 # A listing fact counts only issues and pull requests that changed at or after the window start:
@@ -519,21 +524,26 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      avg_over_time((sum(kube_deployment_status_replicas_available{namespace="devops",
+      avg_over_time((sum(kube_deployment_status_replicas_available{namespace=~"{namespaces}",
       deployment="roadmap-service"}) < bool 1)[{range}:1m])
     shape: scalar
     unit: ratio
-    definition: The share of the minutes with no available replica of the roadmap Service (SRE Q7).
+    definition: >-
+      The share of the minutes with no available replica of the roadmap Service in the project
+      namespaces (SRE Q7). Only the review of the repository that owns the namespace of the
+      Service reads it.
   - id: prometheus.service_pods
     reader: prometheus
     section: service
     query: >-
-      count(count by (pod) (max_over_time(kube_pod_info{namespace="devops",
+      count(count by (pod) (max_over_time(kube_pod_info{namespace=~"{namespaces}",
       pod=~"roadmap-service-.*"}[{range}])))
     shape: scalar
-    base: 'kube_pod_info{namespace="devops"}'
+    base: 'kube_pod_info{namespace=~"{namespaces}", pod=~"roadmap-service-.*"}'
     unit: pods
-    definition: The pods of the roadmap Service in the window (SRE Q15).
+    definition: >-
+      The pods of the roadmap Service in the project namespaces in the window (SRE Q15). Only the
+      review of the repository that owns the namespace of the Service reads it.
   - id: prometheus.implement_runner_jobs
     reader: prometheus
     section: service
@@ -627,77 +637,89 @@ facts:
     section: service
     query: >-
       max(sum by (pod, container) (max_over_time(container_memory_working_set_bytes{
-      namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", container!=""}[{range}])) /
-      sum by (pod, container) (kube_pod_container_resource_limits{namespace="devops",
+      namespace=~"{namespaces}", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", container!=""}[{range}])) /
+      sum by (pod, container) (kube_pod_container_resource_limits{namespace=~"{namespaces}",
       pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"})) and on ()
       (sum(increase(devops_cli_service_jobs_total{job="roadmap-service", container="service",
       repo="{repo}"}[{range}])) >= 0)
     shape: scalar
-    base: 'container_memory_working_set_bytes{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+"}'
+    base: 'container_memory_working_set_bytes{namespace=~"{namespaces}", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+"}'
     unit: percentunit
     definition: >-
       Golden signal (saturation, DESIGN C12 d): highest ratio of Service container memory working
-      set to memory limit over the review window.
+      set to memory limit over the review window, in the project namespaces.
   - id: prometheus.service_capacity_memory_use
     reader: prometheus
     section: service
     query: >-
-      sum(max_over_time(container_memory_working_set_bytes{namespace="devops",
+      sum(max_over_time(container_memory_working_set_bytes{namespace=~"{namespaces}",
       pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", container!=""}[{range}]))
     shape: scalar
-    base: 'container_memory_working_set_bytes{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+"}'
+    base: 'container_memory_working_set_bytes{namespace=~"{namespaces}", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+"}'
     unit: bytes
-    definition: Peak Service container memory working set over the review window (DESIGN C12 f).
+    definition: >-
+      Peak Service container memory working set in the project namespaces over the review window
+      (DESIGN C12 f).
   - id: prometheus.service_capacity_memory_request
     reader: prometheus
     section: service
     query: >-
-      sum(kube_pod_container_resource_requests{namespace="devops",
+      sum(kube_pod_container_resource_requests{namespace=~"{namespaces}",
       pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"})
     shape: scalar
-    base: 'kube_pod_container_resource_requests{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"}'
+    base: 'kube_pod_container_resource_requests{namespace=~"{namespaces}", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"}'
     unit: bytes
-    definition: Sum of Service container memory requests at the window end (DESIGN C12 f).
+    definition: >-
+      Sum of Service container memory requests in the project namespaces at the window end
+      (DESIGN C12 f).
   - id: prometheus.service_capacity_memory_limit
     reader: prometheus
     section: service
     query: >-
-      sum(kube_pod_container_resource_limits{namespace="devops",
+      sum(kube_pod_container_resource_limits{namespace=~"{namespaces}",
       pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"})
     shape: scalar
-    base: 'kube_pod_container_resource_limits{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"}'
+    base: 'kube_pod_container_resource_limits{namespace=~"{namespaces}", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"}'
     unit: bytes
-    definition: Sum of Service container memory limits at the window end (DESIGN C12 f).
+    definition: >-
+      Sum of Service container memory limits in the project namespaces at the window end (DESIGN
+      C12 f).
   - id: prometheus.service_capacity_cpu_use
     reader: prometheus
     section: service
     query: >-
-      sum(rate(container_cpu_usage_seconds_total{namespace="devops",
+      sum(rate(container_cpu_usage_seconds_total{namespace=~"{namespaces}",
       pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", container!=""}[{range}]))
     shape: scalar
-    base: 'container_cpu_usage_seconds_total{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+"}'
+    base: 'container_cpu_usage_seconds_total{namespace=~"{namespaces}", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+"}'
     unit: short
-    definition: Average Service container CPU usage in cores over the review window (DESIGN C12 f).
+    definition: >-
+      Average Service container CPU usage in cores in the project namespaces over the review
+      window (DESIGN C12 f).
   - id: prometheus.service_capacity_cpu_request
     reader: prometheus
     section: service
     query: >-
-      sum(kube_pod_container_resource_requests{namespace="devops",
+      sum(kube_pod_container_resource_requests{namespace=~"{namespaces}",
       pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="cpu"})
     shape: scalar
-    base: 'kube_pod_container_resource_requests{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="cpu"}'
+    base: 'kube_pod_container_resource_requests{namespace=~"{namespaces}", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="cpu"}'
     unit: short
-    definition: Sum of Service container CPU requests in cores at the window end (DESIGN C12 f).
+    definition: >-
+      Sum of Service container CPU requests in cores in the project namespaces at the window end
+      (DESIGN C12 f).
   - id: prometheus.service_capacity_cpu_limit
     reader: prometheus
     section: service
     query: >-
-      sum(kube_pod_container_resource_limits{namespace="devops",
+      sum(kube_pod_container_resource_limits{namespace=~"{namespaces}",
       pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="cpu"})
     shape: scalar
-    base: 'kube_pod_container_resource_limits{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="cpu"}'
+    base: 'kube_pod_container_resource_limits{namespace=~"{namespaces}", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="cpu"}'
     unit: short
-    definition: Sum of Service container CPU limits in cores at the window end (DESIGN C12 f).
+    definition: >-
+      Sum of Service container CPU limits in cores in the project namespaces at the window end
+      (DESIGN C12 f).
   - id: listing.toil_pending_person_steps
     reader: listing
     section: service
@@ -791,21 +813,21 @@ facts:
     section: alerts
     query: >-
       sum by (namespace, container) (increase(kube_pod_container_status_restarts_total{
-      namespace="devops"}[{range}])) > 0
+      namespace=~"{namespaces}"}[{range}])) > 0
     shape: rows
-    base: 'kube_pod_container_status_restarts_total{namespace="devops"}'
+    base: 'kube_pod_container_status_restarts_total{namespace=~"{namespaces}"}'
     unit: restarts
-    definition: The restarts of each container of namespace devops (SRE Q13).
+    definition: The restarts of each container of the project namespaces (SRE Q13).
   - id: prometheus.oom_kills_devops
     reader: prometheus
     section: alerts
     query: >-
       count by (namespace, container, reason) (max_over_time((
-      kube_pod_init_container_status_terminated_reason{namespace="devops"} or
-      kube_pod_container_status_terminated_reason{namespace="devops"} or
-      kube_pod_container_status_last_terminated_reason{namespace="devops"})[{range}:5m]) == 1)
+      kube_pod_init_container_status_terminated_reason{namespace=~"{namespaces}"} or
+      kube_pod_container_status_terminated_reason{namespace=~"{namespaces}"} or
+      kube_pod_container_status_last_terminated_reason{namespace=~"{namespaces}"})[{range}:5m]) == 1)
     shape: rows
-    base: 'kube_pod_container_info{namespace="devops"}'
+    base: 'kube_pod_container_info{namespace=~"{namespaces}"}'
     base_reason: >-
       kube-state-metrics gives the end reason of an init container, such as the agent of a runner
       Job, in its own metric, and the last end reason of a container that restarted, such as the
@@ -813,8 +835,8 @@ facts:
       kube_pod_container_info shows that it reads the namespace.
     unit: containers
     definition: >-
-      The containers and init containers of namespace devops by the reason of their end (SRE
-      Q13).
+      The containers and init containers of the project namespaces by the reason of their end
+      (SRE Q13).
   - id: prometheus.requests_over_allocatable
     reader: prometheus
     section: alerts
@@ -1019,11 +1041,13 @@ facts:
     section: kubernetes
     query: >-
       max by (namespace, container) (max_over_time(container_memory_working_set_bytes{
-      namespace="argo-workflows", container!=""}[{range}]))
+      namespace=~"{namespaces}", namespace="argo-workflows", container!=""}[{range}]))
     shape: rows
-    base: 'container_memory_working_set_bytes{namespace="argo-workflows"}'
+    base: 'container_memory_working_set_bytes{namespace=~"{namespaces}", namespace="argo-workflows"}'
     unit: bytes
-    definition: The peak working set of each container of Argo Workflows (Kubernetes Q17).
+    definition: >-
+      The peak working set of each container of Argo Workflows (Kubernetes Q17), when its
+      namespace is a project namespace.
   - id: prometheus.valkey_memory
     reader: prometheus
     section: kubernetes
@@ -1058,20 +1082,24 @@ facts:
     reader: prometheus
     section: kubernetes
     query: >-
-      max(max_over_time(container_memory_working_set_bytes{namespace="monitoring",
-      pod=~"k8s-monitoring-alloy-profiles.*", container="alloy"}[{range}]))
+      max(max_over_time(container_memory_working_set_bytes{namespace=~"{namespaces}",
+      namespace="monitoring", pod=~"k8s-monitoring-alloy-profiles.*", container="alloy"}[{range}]))
     shape: scalar
     unit: bytes
-    definition: The peak working set of the eBPF profiler (Kubernetes Q19).
+    definition: >-
+      The peak working set of the eBPF profiler (Kubernetes Q19), when its namespace is a project
+      namespace.
   - id: prometheus.profiler_cpu
     reader: prometheus
     section: kubernetes
     query: >-
-      avg(avg_over_time(rate(container_cpu_usage_seconds_total{namespace="monitoring",
-      pod=~"k8s-monitoring-alloy-profiles.*", container="alloy"}[5m])[{range}:5m]))
+      avg(avg_over_time(rate(container_cpu_usage_seconds_total{namespace=~"{namespaces}",
+      namespace="monitoring", pod=~"k8s-monitoring-alloy-profiles.*", container="alloy"}[5m])[{range}:5m]))
     shape: scalar
     unit: cores
-    definition: The mean CPU use of the eBPF profiler (Kubernetes Q19).
+    definition: >-
+      The mean CPU use of the eBPF profiler (Kubernetes Q19), when its namespace is a project
+      namespace.
   - id: prometheus.gpu_memory
     reader: prometheus
     section: kubernetes
@@ -1091,8 +1119,8 @@ facts:
     shape: scalar
     unit: bytes
     definition: >-
-      The p90 of the peak working set of the runner pods (Kubernetes Q21): the pods of
-      devops-cli-implement-* and devops-cli-runner-*, not the fix-checks pods. The container is
+      The p90 of the peak working set of the runner pods of all repositories (Kubernetes Q21): the
+      pods of devops-cli-implement-* and devops-cli-runner-*, not the fix-checks pods. The container is
       agent, the one with the size row, on the three containers of #3700, and runner on the one
       container before it.
   - id: prometheus.runner_cpu_max
@@ -1104,7 +1132,7 @@ facts:
     shape: scalar
     unit: cores
     definition: >-
-      The highest CPU use of a runner pod (Kubernetes Q21), of the pods of
+      The highest CPU use of a runner pod of all repositories (Kubernetes Q21), of the pods of
       prometheus.runner_memory_p90.
   - id: prometheus.node_threads
     reader: prometheus

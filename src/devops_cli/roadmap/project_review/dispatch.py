@@ -13,9 +13,11 @@ with `$start` and `$end` (Unix seconds) and `$repo`. A Prometheus or Loki answer
 | A `requires` condition is false | `skipped`, the reason names it | none; a `path:` condition reads git |
 | The window starts before `not_before`, the first time of the series of the fact | `skipped`, the reason names that time | none |
 | The window start is older than the retention, less a grace of 1 hour | `expired`, the reason names the retention | none |
+| The fact holds `{namespaces}`, and the read of the namespace labels failed | `error`, the reason gives the error of that read | none |
+| The fact holds `{namespaces}`, and the review has no namespace | `skipped`, the reason tells why | none |
 | An earlier read of the reader kind got no answer from the network | `error`, the reason of that read | none |
 | The read raises a project error | `error`, the first line of the error | sent |
-| A row of a `rows` fact holds a namespace label outside `roadmap.project_review.namespaces`, or a workload label and no `namespace` | `error`, the reason names the fact and the label, never a label value | sent |
+| A row of a `rows` fact holds a namespace label outside the namespaces of the review, or a workload label and no `namespace` | `error`, the reason names the fact and the label, never a label value | sent |
 | A query gives no series, and the fact names no `base` metric or that metric has no series in the time scope of the query | `skipped`, with the `no_series_reason` of a fact with no base | sent |
 | A query gives no series, and the `base` metric of the fact has a series in the time scope of the query | `ok`, no rows or 0 | sent, and the probe of the base |
 | A program gives no value | `skipped` | sent |
@@ -35,11 +37,17 @@ answer from the network (a `ServiceRequestError` with no HTTP status) ends the r
 kind, so an address that does not answer costs one read and its retries, not one for each fact.
 Each other exception stops the run.
 
-A review gives no name of a workload outside the project namespaces (#6615). The loader reads the
-`by (...)` and `on (...)` clauses of a query. The dispatcher also reads the labels of each series
-of a `rows` fact (#6632): each series must hold only project namespaces in its `_NAMESPACE_LABELS`,
-or, when it holds no namespace label, keep only labels in `_SAFE_ROW_LABELS` (and `__name__`). Any
-series with an unlisted non-namespaced label makes the fact `error` by default.
+The namespaces of the review are resolved once, before the first fact (#10853): the setting
+`roadmap.project_review.namespaces` when it lists names, else one read of the namespaces that
+carry the labels of the repository. Each fact, the row check of each `rows` fact and the SRE
+section of the review use that one result.
+
+A review gives no name of a workload outside the namespaces of the review (#6615). The loader
+reads the `by (...)` and `on (...)` clauses of a query. The dispatcher also reads the labels of
+each series of a `rows` fact (#6632): each series must hold only namespaces of the review in its
+`_NAMESPACE_LABELS`, or, when it holds no namespace label, keep only labels in `_SAFE_ROW_LABELS`
+(and `__name__`). Any series with an unlisted non-namespaced label makes the fact `error` by
+default.
 """
 
 from __future__ import annotations
@@ -69,7 +77,7 @@ from devops_cli.roadmap.project_review.catalog import (
     ReaderKind,
     ReaderRules,
     Shape,
-    namespaces_value,
+    namespace_labels_query,
     render_query,
     utc_text,
     window_placeholders,
@@ -79,6 +87,7 @@ from devops_cli.roadmap.project_review.data import (
     Disagreement,
     Fact,
     FactStatus,
+    ProjectNamespaces,
     ReviewWindow,
 )
 from devops_cli.roadmap.project_review.git_read import holds_path, path_args
@@ -121,10 +130,7 @@ _RANGE: Final = "{range}"
 _NAMESPACES: Final = "{namespaces}"
 # The labels that hold a namespace: `namespace`, the namespace of a target that a scrape keeps as
 # `exported_namespace`, and the destination of an Argo CD application. In a series of a `rows`
-# fact, each of them holds a namespace of roadmap.project_review.namespaces, else the fact gives
-# `error`.
-# The labels that name a project namespace: a series with any of these must hold a configured
-# project namespace, else the fact gives `error`.
+# fact, each of them holds a namespace of the review, else the fact gives `error`.
 _NAMESPACE_LABELS: Final = ("namespace", "exported_namespace", "dest_namespace")
 # Safe-label allowlist for `rows` facts that keep no `_NAMESPACE_LABELS` (#6632): taken from the
 # labels that shipped `rows` facts keep plus Prometheus histogram `le` and summary `quantile`.
@@ -177,11 +183,13 @@ class ReadContext:
 
 @dataclass(frozen=True)
 class CatalogResult:
-    """The facts of the catalog, the pairs that disagree and the reads of the collection."""
+    """The facts of the catalog, the pairs that disagree, the reads of the collection and the
+    namespaces of the review, which the SRE section reads too."""
 
     facts: list[Fact]
     disagreements: list[Disagreement]
     collection: Collection
+    namespaces: ProjectNamespaces
 
 
 @dataclass
@@ -465,31 +473,40 @@ class _Answers:
             return _Answer(error=reason)
 
 
-def _project_namespaces(context: ReadContext, reads: Reads) -> list[str]:
-    """The namespaces that a review reads: the setting `roadmap.project_review.namespaces`, else
-    the namespaces that carry the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo`
-    of the repository (ADR 0022, #10659). A namespace with no such label is never read. No
-    address of Prometheus, or a failed read, gives no namespace."""
-    configured = list(context.settings.roadmap.project_review.namespaces)
-    if configured or context.settings.prometheus.url is None:
-        return configured
-    from devops_cli.github.repo_ref import RepoRef
+def resolve_namespaces(context: ReadContext, reads: Reads) -> ProjectNamespaces:
+    """The namespaces of the review: the setting `roadmap.project_review.namespaces` when it lists
+    names, with no read; else the namespaces that carry the labels `roadmap.devops-cli/owner` and
+    `roadmap.devops-cli/repo` of the repository (ADR 0022, #10659). A namespace with no such label
+    is never read. No address of Prometheus or no labeled namespace gives a reason, and a failed
+    read gives its error (#10854)."""
+    texts = MESSAGES.roadmap
+    configured = tuple(context.settings.roadmap.project_review.namespaces)
+    if configured:
+        return ProjectNamespaces(names=configured, configured=True)
+    if context.settings.prometheus.url is None:
+        return ProjectNamespaces(reason=texts.review_unset_setting.format(setting="prometheus.url"))
     from devops_cli.http.egress import configured_level
     from devops_cli.http.urls import service_base_url
 
-    ref = RepoRef(context.repo)
-    query = (
-        f'kube_namespace_labels{{label_roadmap_devops_cli_owner="{ref.owner_label}",'
-        f'label_roadmap_devops_cli_repo="{ref.repo_label}"}}'
-    )
     base = service_base_url(str(context.settings.prometheus.url), "prometheus.url")
     try:
         result = read_prometheus(
-            base, configured_level(context.settings.ai), query, context.window.end, reads
+            base,
+            configured_level(context.settings.ai),
+            namespace_labels_query(context.repo),
+            context.window.end,
+            reads,
         )
-    except _READ_ERRORS:
-        return []
-    return sorted({s.labels["namespace"] for s in result.series if "namespace" in s.labels})
+    except _READ_ERRORS as error:
+        return ProjectNamespaces(
+            error=texts.review_namespaces_unread.format(
+                repo=context.repo, reason=_first_line(error)
+            )
+        )
+    names = sorted({s.labels["namespace"] for s in result.series if "namespace" in s.labels})
+    if not names:
+        return ProjectNamespaces(reason=texts.review_no_namespace.format(repo=context.repo))
+    return ProjectNamespaces(names=tuple(names))
 
 
 def _reads_namespaces(fact: CatalogFact) -> bool:
@@ -566,31 +583,26 @@ def read_catalog(catalog: Catalog, context: ReadContext) -> CatalogResult:
     """Each fact of `catalog` for the window of `context`, in the catalog order."""
     started = time.monotonic()
     reads = Reads()
-    values = window_placeholders(context.window, context.repo, [])
+    scope = resolve_namespaces(context, reads)
+    values = window_placeholders(context.window, context.repo, scope.names)
     arguments = {
         "start": int(context.window.start.timestamp()),
         "end": int(context.window.end.timestamp()),
         "repo": context.repo,
     }
-    answers = _Answers(
-        context, reads, namespaces=tuple(context.settings.roadmap.project_review.namespaces)
-    )
-    namespaces: list[str] | None = None
+    answers = _Answers(context, reads, namespaces=scope.names)
     paths: dict[str, str | None] = {}
     facts: list[Fact] = []
     for fact in catalog.facts:
         rules = catalog.rules(fact)
         reason = _unmet(rules.requires, context, paths) or _too_early(fact, context)
         expired = None if reason else _expired(rules.retention_days, context)
-        if reason is None and expired is None and _reads_namespaces(fact) and namespaces is None:
-            # One read for the review, and only when a fact is about to read the namespaces.
-            namespaces = _project_namespaces(context, reads)
-            values = {**values, "namespaces": namespaces_value(namespaces)}
-            answers.namespaces = tuple(namespaces)
         query = render_query(fact.query, values)
-        if reason is None and expired is None and _reads_namespaces(fact) and not namespaces:
-            reason = MESSAGES.roadmap.review_no_namespace.format(repo=context.repo)
-        if reason is not None:
+        if reason is None and expired is None and _reads_namespaces(fact) and not scope.names:
+            # A failed read of the labels is an error, not a missing label (#10854).
+            status = FactStatus.SKIPPED if scope.error is None else FactStatus.ERROR
+            facts.append(_fact(fact, query, status=status, reason=scope.missing(context.repo)))
+        elif reason is not None:
             facts.append(_fact(fact, query, status=FactStatus.SKIPPED, reason=reason))
         elif expired is not None:
             facts.append(_fact(fact, query, status=FactStatus.EXPIRED, reason=expired))
@@ -599,7 +611,7 @@ def read_catalog(catalog: Catalog, context: ReadContext) -> CatalogResult:
     collection = Collection(
         reads=dict(answers.reads.counts), seconds=round(time.monotonic() - started, 1)
     )
-    return CatalogResult(facts, disagreements(catalog, facts), collection)
+    return CatalogResult(facts, disagreements(catalog, facts), collection, scope)
 
 
 def _condition(requires: Sequence[str]) -> str:
