@@ -19,12 +19,14 @@ Changes: `src/devops_cli/docs/site.py`, `src/devops_cli/docs/vue_pages.py`, `src
   - Verification: `$ uv run pytest tests/docs/test_site_unpublished.py`
 - [x] 2.2 Add `unpublished_root_documents` and `published_root_documents`, and use them in `stage_site`, `_copy_pages` and `_discover_markdown_files`.
   - Verification: `$ uv run pytest tests/docs/test_site_unpublished.py tests/docs/test_site.py tests/docs/test_vue_pages.py`
+- [x] 2.3 Add the tests of the edge cases: a project file that is not valid stops each renderer with `ConfigurationError`, and the Vue site drops a `.nav.yml` entry of a left-out document.
+  - Verification: `$ uv run pytest tests/docs/test_site_unpublished.py`
 
 ## 3. Documents (documentation)
 
 Kind: documentation. Changes: `src/devops_cli/lang/en/help.py`, `docs/commands/docs.md`, `docs/SDLC.md`, `CONTEXT.md`.
 
-- [x] 3.1 Name the key in the help of `devops docs site build`, in the docs site section of `docs/SDLC.md` with an example, and in the term "Project profile". Write `docs/commands/docs.md` again.
+- [x] 3.1 Name the key in the help of `devops docs site` (the row of `docs/CLI_REFERENCE.md`) and of `devops docs site build`, in the docs site section of `docs/SDLC.md` with an example, and in the term "Project profile". Write `docs/commands/docs.md` again.
   - Verification: `$ uv run devops docs check`
 
 ## Workflow follow-up

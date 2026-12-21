@@ -7,8 +7,8 @@
 - `src/devops_cli/project/profile.py`: the project profile gets the table `docs` with the key `unpublished`, a list of file names.
 - `src/devops_cli/docs/site.py`: `unpublished_root_documents` reads the key and refuses a name that is not a root document of the site, and the name `README.md`. `published_root_documents` gives the other root documents. `stage_site` (the Zensical renderer) stages and needs only these.
 - `src/devops_cli/docs/vue_pages.py`: `_discover_markdown_files` takes the root documents from `published_root_documents`.
-- `src/devops_cli/lang/en/messages.py`, `src/devops_cli/lang/en/help.py`: the text of the refusal, and the help of `devops docs site build`.
-- `docs/SDLC.md`, `docs/commands/docs.md`, `CONTEXT.md`: the key and an example.
+- `src/devops_cli/lang/en/messages.py`, `src/devops_cli/lang/en/help.py`: the text of the refusal, and the help of `devops docs site` and of `devops docs site build`.
+- `docs/SDLC.md`, `docs/commands/docs.md`, `docs/CLI_REFERENCE.md`, `CONTEXT.md`: the key and an example. `docs/SDLC.md` also says to remove a left-out document from `.nav.yml`, and that a project file that is not valid stops the build, because the build now reads the profile.
 - `tests/docs/test_site_unpublished.py`, `tests/project/test_profile.py`: the tests.
 
 ## Capabilities
