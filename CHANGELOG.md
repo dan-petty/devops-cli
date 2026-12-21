@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.402.0](https://github.com/dan-petty/devops-cli/compare/v0.401.0...v0.402.0) (2026-12-21)
+
+
+### Features
+
+* **k8s:** route the roadmap webhook through agentgateway ([#10851](https://github.com/dan-petty/devops-cli/issues/10851)) ([a032ed8](https://github.com/dan-petty/devops-cli/commit/a032ed887e730d96124dea64effa48b2a2d3d1d2)), closes [#10850](https://github.com/dan-petty/devops-cli/issues/10850)
+
 ## [0.401.0](https://github.com/dan-petty/devops-cli/compare/v0.400.4...v0.401.0) (2026-12-20)
 
 
