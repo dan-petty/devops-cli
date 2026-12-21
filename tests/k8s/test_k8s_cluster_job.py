@@ -488,7 +488,9 @@ def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
     config_maps = [s["configMap"]["name"] for s in config_vol["projected"]["sources"]]
     assert config_maps == ["devops-cli-config", "devops-cli-config-overrides"]
     assert spec["synchronization"]["mutexes"] == [
-        {"name": "item-{{workflow.parameters.lock}}-{{workflow.parameters.item}}"}
+        {
+            "name": "item-{{workflow.parameters.lock}}-shard-{{=asInt(workflow.parameters.item) % 16}}"
+        }
     ]
     assert spec["synchronization"]["semaphores"] == [
         {"configMapKeyRef": {"name": "roadmap-limits", "key": "agent"}}

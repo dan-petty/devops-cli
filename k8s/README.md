@@ -82,7 +82,7 @@ kustomize sets an image only in the fields that it knows, and the image field of
 
 ### Measurement
 
-WorkflowTemplate `devops-cli-noop` (`k8s/devops/workflowtemplate-devops-cli-noop.yaml`) is the no-op check of the roadmap Workflows (#4566). It runs `devops --version` in the Service image, then waits `hold` seconds with no pod. For the full Workflow, it holds the mutex `item-<owner>.<name>-<n>` from its parameters `repo` and `item` ([ADR 0022](../docs/adr/0022-one-repository-reference-names-the-objects-labels-and-keys-of-each-repository.md)). Its pods mount no account token, and its executor writes the task results as `argo-executor`.
+WorkflowTemplate `devops-cli-noop` (`k8s/devops/workflowtemplate-devops-cli-noop.yaml`) is the no-op check of the roadmap Workflows (#4566). It runs `devops --version` in the Service image, then waits `hold` seconds with no pod. For the full Workflow, it holds the mutex `item-<owner>.<name>-shard-<k>` from its parameters `repo` and `item`, with 16 shards and `<k>` the item number modulo 16 ([ADR 0022](../docs/adr/0022-one-repository-reference-names-the-objects-labels-and-keys-of-each-repository.md)). Its pods mount no account token, and its executor writes the task results as `argo-executor`.
 
 Run the five measurement steps against Application `devops` with `repo=<owner>.<name>` casefolded:
 

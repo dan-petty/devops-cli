@@ -41,7 +41,7 @@ spec:
       - name: item
   synchronization:
     mutexes:
-      - name: "alternatives-{{workflow.parameters.lock}}-{{workflow.parameters.item}}"
+      - name: "alternatives-{{workflow.parameters.lock}}-shard-{{=asInt(workflow.parameters.item) % 16}}"
     semaphores:
       - configMapKeyRef:
           name: roadmap-limits

@@ -43,6 +43,7 @@ _ID_SIZE: Final[int] = 16
 _LABEL_HASH_SIZE: Final[int] = 8
 _UNIT_HASH_SIZE: Final[int] = 10
 _RANDOM_BYTES: Final[int] = 3
+_LOCK_SHARDS: Final[int] = 16
 _VALKEY_ROOT: Final[str] = "roadmap:v1"
 _NOT_SLUG: Final = re.compile(r"[^a-z0-9]+")
 _EDGES_NOT_ALNUM: Final = re.compile(r"^[^a-z0-9]+|[^a-z0-9]+$")
@@ -188,11 +189,13 @@ class RepoRef:
         return self._object_name(row.value, f"{_item_tail(item)}-{hashed}")
 
     def lock_name(self, row: ServiceRow, item: int | None = None) -> str:
-        """`<row>-<owner>.<name>[-<item>]`, casefolded: an Argo mutex name and a ConfigMap key.
-        An owner holds no `.`, so the name splits at its first `.`. A row uses one form: always
-        with an item, or never."""
+        """`<row>-<owner>.<name>[-shard-<k>]`, casefolded: an Argo mutex name and a ConfigMap
+        key. An owner holds no `.`, so the name splits at its first `.`. `k` is the item number
+        modulo 16, so a row with an item uses one of 16 shards, and a row with no item has no
+        `-shard-` suffix."""
         owner, name = self.path_parts
-        return f"{row}-{owner}.{name}{_item_tail(item)}"
+        shard = "" if item is None else f"-shard-{item % _LOCK_SHARDS}"
+        return f"{row}-{owner}.{name}{shard}"
 
     def valkey_key(self, kind: str, ident: str | None = None) -> str:
         """The `valkey-roadmap` key of state of this repository,

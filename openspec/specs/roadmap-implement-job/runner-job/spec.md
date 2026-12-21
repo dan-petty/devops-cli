@@ -344,7 +344,7 @@ The policy `roadmap-service-jobs` SHALL admit the CPU and the memory of `agent` 
 - **THEN** the rule refuses it, because 1 of 38 fix-checks pods reached 14,572 MiB over 30 days
 
 ### Requirement: The implement WorkflowTemplate splits phases into ordered step pods
-WorkflowTemplate `roadmap-implement` SHALL run `prepare`, `agent`, and `publish` in order as separate step pods sharing one PVC (`volumeClaimGC: OnWorkflowCompletion`), retrying exit 75 up to 3 times, with item mutex `item-<lock>-<item>`, semaphore `agent`, and `automountServiceAccountToken: false`. Only `agent` SHALL read `devops-jobs-llm-key` and omit `/run/roadmap/state`; `publish` SHALL mount `run` and `state` read-only.
+WorkflowTemplate `roadmap-implement` SHALL run `prepare`, `agent`, and `publish` in order as separate step pods sharing one PVC (`volumeClaimGC: OnWorkflowCompletion`), retrying exit 75 up to 3 times, with item mutex `item-{{workflow.parameters.lock}}-shard-{{=asInt(workflow.parameters.item) % 16}}`, semaphore `agent`, and `automountServiceAccountToken: false`. Only `agent` SHALL read `devops-jobs-llm-key` and omit `/run/roadmap/state`; `publish` SHALL mount `run` and `state` read-only.
 
 #### Scenario: Manifest structure and secret split
 - **WHEN** `k8s/devops/workflowtemplate-roadmap-implement.yaml` is loaded and checked against `kubeconform`, `kube-linter`, and `argo-lint`

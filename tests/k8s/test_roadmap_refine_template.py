@@ -49,7 +49,12 @@ def test_the_refine_template_has_one_container_with_the_lane_and_the_limits() ->
         ["repo", "repository", "owner", "name", "lock", "item"],
         "devops-cli",
         False,
-        [{"name": "refine-{{workflow.parameters.lock}}-{{workflow.parameters.item}}"}],
+        [
+            {
+                "name": "refine-{{workflow.parameters.lock}}-shard-"
+                "{{=asInt(workflow.parameters.item) % 16}}"
+            }
+        ],
         [{"configMapKeyRef": {"name": "roadmap-limits", "key": "refine"}}],
         [
             "roadmap",
