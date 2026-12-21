@@ -255,6 +255,7 @@
   text-decoration: none;
 }
 .phosphor-link-card h3 {
+  margin-bottom: var(--space-4);
   color: var(--color-accent);
   overflow-wrap: anywhere;
 }
@@ -273,8 +274,9 @@
   line-height: var(--font-line-height-ui);
   overflow-wrap: anywhere;
 }
+/* A gap larger than space.1 puts a long path onto two lines in a grid of three cards. */
 .phosphor-link-card__mode {
-  margin-right: var(--space-2);
+  margin-right: var(--space-1);
   color: var(--color-phosphor);
 }
 
@@ -306,7 +308,7 @@
   content: "[" counter(phosphor-step, decimal-leading-zero) "]" / "";
 }
 .phosphor-steps h3 {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--space-4);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-semibold);

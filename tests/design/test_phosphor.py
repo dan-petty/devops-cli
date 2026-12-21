@@ -393,6 +393,23 @@ def test_the_layer_draws_paper_in_the_light_theme_and_glass_in_the_dark_theme(
     assert moving["typed"] == "phosphor-type"
 
 
+def test_the_card_titles_and_the_mode_of_a_path_have_the_gaps_of_the_concept() -> None:
+    """The title of a link card and of a step has `space.4` below it, and the title of a card
+    keeps `space.3`. The mode of a path has `space.1` after it: a larger gap puts a long path of a
+    link card onto two lines."""
+    assert (
+        _declaration(".phosphor-card h3", "margin"),
+        _declaration(".phosphor-link-card h3", "margin-bottom"),
+        _declaration(".phosphor-steps h3", "margin"),
+        _declaration(".phosphor-link-card__mode", "margin-right"),
+    ) == (
+        "0 0 var(--space-3)",
+        "var(--space-4)",
+        "0 0 var(--space-4)",
+        "var(--space-1)",
+    )
+
+
 # The hero prompt with each part of the intro: the typed command, the cursor and the output line.
 _PROMPT: Final[str] = (
     '<header class="phosphor-hero"><div class="phosphor-hero__tty" aria-hidden="true">'
@@ -433,3 +450,38 @@ def test_each_part_of_the_hero_prompt_shows_after_the_intro(chrome_page: Page) -
         {"typed": "none", "cursor": "1", "output": "1"},
         {"typed": "inset(0px 0% 0px 0px)", "cursor": "1", "output": "1"},
     )
+
+
+# A link card whose path box has the width that the concept gives it at 1280 px: 36 characters
+# and 0.58 of a character. The width is in `ch`, so the font of the runner does not change the
+# result.
+_LINK_CARD: Final[str] = (
+    '<a class="phosphor-card phosphor-link-card" href="#">'
+    '<p class="phosphor-link-card__path" style="width: 36.58ch">'
+    '<span class="phosphor-link-card__mode">drwxr-xr-x</span> retric-ai/github-actions/</p>'
+    "<h3>github-actions</h3><p>Reusable workflows.</p></a>"
+)
+_PATH_LINES: Final[str] = """() => {
+  const path = document.querySelector('.phosphor-link-card__path');
+  const style = getComputedStyle(path);
+  return {
+    lines: Math.round(path.getBoundingClientRect().height / parseFloat(style.lineHeight)),
+    gap: getComputedStyle(path.querySelector('.phosphor-link-card__mode')).marginRight,
+    title: getComputedStyle(document.querySelector('h3')).marginBottom,
+  };
+}"""
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_a_long_path_of_a_link_card_stays_on_one_line(chrome_page: Page) -> None:
+    """Google Chrome puts the path `drwxr-xr-x retric-ai/github-actions/` on one line in a path
+    box of the concept width. The gap after the mode is 4 px and the title has 16 px below it."""
+    page = chrome_page
+    page.emulate_media(reduced_motion="reduce")
+    page.set_content(
+        f"<!doctype html><html><head><style>{phosphor_css()}</style></head>"
+        f"<body>{_LINK_CARD}</body></html>"
+    )
+
+    assert page.evaluate(_PATH_LINES) == {"lines": 1, "gap": "4px", "title": "16px"}

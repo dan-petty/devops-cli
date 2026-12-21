@@ -16,7 +16,7 @@ Each page that holds the hero prompt of the phosphor layer shows the output line
 ## Feasibility
 - A page with the text of `devops design export` and the markup of the hero prompt, in Chromium 159 through the DevTools protocol, 5 s after the load in real time, 3 runs: `{"opacity":"0","progress":0.9999999999999991,"state":"finished"}` before the change and `{"opacity":"1","progress":1,"state":"finished"}` after it.
 - The new browser test, with the fixture `chrome_page` connected to that Chromium: `1 failed` on `output: '0'` before the change, `2 passed` after it.
-- With `--virtual-time-budget` the computed opacity is `1` before the change, but the screenshot does not paint the line. A check must thus wait in real time.
+- A read with `--virtual-time-budget` is not reliable: for the page before the change, one method gave the computed opacity `1` and another gave `0`, and the screenshot does not paint the line. A check must thus wait in real time.
 
 ## Existing Tool Considered
 No tool is necessary: the change is one CSS declaration. Playwright, which the browser tests use, reads the computed style after `Animation.finished`.

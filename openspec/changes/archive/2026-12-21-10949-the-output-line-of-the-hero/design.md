@@ -2,7 +2,7 @@
 
 `step-start` puts the jump at the start of the animation. Each progress above 0 then gives the last frame, so a progress that ends a fraction before 1 has no effect. The delay grows by one step (10 to 11) to keep the time at which the line shows: 11 × 120 ms = 1.32 s. The animation keeps `both`, so the line is hidden during the delay and visible after the end.
 
-The typed command (`steps(6)`) and the two cursors (`steps(1)` with a keyframe at 50% and no fill) end at the correct value in the same measurement, and the new test reads them also.
+The typed command (`steps(6)`) and the two cursors (`steps(1)` with a keyframe at 50% and no fill) end at the correct value in the same measurement. The new test reads the typed command and the cursor of the hero also.
 
 ## Rejected alternatives
 
