@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.403.1](https://github.com/dan-petty/devops-cli/compare/v0.403.0...v0.403.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **ai:** an output token limit is not an infrastructure cut ([#10870](https://github.com/dan-petty/devops-cli/issues/10870)) ([20e23b3](https://github.com/dan-petty/devops-cli/commit/20e23b3a60aaab02ffc7339b3a99c1bd7a67b61e))
+* **k8s:** warn on Pending Workflows only when no lock is taken ([#10869](https://github.com/dan-petty/devops-cli/issues/10869)) ([b54faec](https://github.com/dan-petty/devops-cli/commit/b54faec2aa6839786a29452f480ef9f2b56d41de)), closes [#10732](https://github.com/dan-petty/devops-cli/issues/10732)
+* **roadmap:** a refused alternatives result exits 0 ([#10871](https://github.com/dan-petty/devops-cli/issues/10871)) ([d97bda8](https://github.com/dan-petty/devops-cli/commit/d97bda8294bbc6bf414f5000c8eecc56ec76aecd))
+* **telemetry:** start the decision and brain proposal counters at zero ([#10873](https://github.com/dan-petty/devops-cli/issues/10873)) ([cf643d6](https://github.com/dan-petty/devops-cli/commit/cf643d629bec8bb968fe610797132d4df54056fd)), closes [#10779](https://github.com/dan-petty/devops-cli/issues/10779)
+
 ## [0.403.0](https://github.com/dan-petty/devops-cli/compare/v0.402.2...v0.403.0) (2026-12-21)
 
 
