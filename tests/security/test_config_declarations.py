@@ -477,6 +477,7 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_ROADMAP_BRAIN_PENDING_CURATOR_BYTES_MAX",  # #9691
         "DEVOPS_CLI_ROADMAP_BRAIN_DENY_BYTES_MAX",  # #9691
         "DEVOPS_CLI_ROADMAP_BRAIN_JOBDIGEST_BYTES_MAX",  # #9691
+        "DEVOPS_CLI_ROADMAP_BRAIN_TOKEN",  # #9693
         "DEVOPS_CLI_ROADMAP_BRAIN_TOTAL_BYTES_MAX",  # #9691
         "DEVOPS_CLI_ROADMAP_BRAIN_TIER_TIMEOUT_SECONDS",  # #9692
         "DEVOPS_CLI_ROADMAP_BRAIN_EMBED_TIMEOUT_SECONDS",  # #9692
@@ -529,6 +530,7 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "store.access_key_id": "store_access_key_id",  # #4761
     "store.secret_access_key": "store_secret_access_key",  # #4761
     "tf.github_reader.private_key": "tf_github_reader_private_key",  # #5320
+    "roadmap.brain.token": "roadmap_brain_token",  # #9693
     "roadmap.state.password": "roadmap_state_password",  # #7294
     "roadmap.state.sweep_password": "roadmap_state_sweep_password",  # #9468
     "roadmap.state.metrics_password": "roadmap_state_metrics_password",  # #9468

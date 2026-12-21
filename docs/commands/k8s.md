@@ -659,7 +659,8 @@ devops k8s browser-check [OPTIONS]
 
 ## `devops k8s mcp-server-check`
 
-**Verify `mcp-server` planning tools return cluster data and hold read-only RBAC.**
+**Verify `mcp-server` planning tools return cluster data and hold read-only RBAC, or with
+`--target brain` verify that `brain-mcp` lists the brain tools.**
 
 ```bash
 devops k8s mcp-server-check [OPTIONS]
@@ -671,6 +672,7 @@ devops k8s mcp-server-check [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--local-port` | `integer` | `18001` | Local port of the kubectl port-forward to Service mcp-server. Use a port that no program holds. |
+| `--target` | `choice (planning|brain)` | `planning` | The endpoint to check: planning (the default) for Service mcp-server, or brain for Service brain-mcp, which lists its 7 brain tools. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

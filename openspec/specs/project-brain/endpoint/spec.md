@@ -1,4 +1,10 @@
-## ADDED Requirements
+# project-brain/endpoint Specification
+
+## Purpose
+
+The Deployment `brain-mcp` that serves the project brain to the agents of the workstations over streamable HTTP, with its own token, its own credentials, a contract check on each call, state metrics and a check command.
+
+## Requirements
 
 ### Requirement: Deployment brain-mcp serves the role brain at /brain/mcp
 `devops mcp serve --transport streamable-http --role brain` SHALL serve only the stateless endpoint `/brain/mcp`. The paths `/planning/mcp` and `/ops/mcp` SHALL give 404. With no `--role`, the three job role paths SHALL answer as before and `/brain/mcp` SHALL give 404.
@@ -69,7 +75,7 @@ No parameter of the 7 brain tools SHALL take a secret or a URL.
 
 #### Scenario: Tool schemas
 - **WHEN** A test reads the schemas of the 7 tools.
-- **THEN** No parameter name holds `secret` or `url`, and no description asks for a credential or a URL.
+- **THEN** No parameter name holds `secret` or `url`, and no description asks for a credential. The `source` link of a proposal is stored and the server never fetches it.
 
 ### Requirement: The server logs tool, client and outcome, and no argument or entry text
 A log record and a span of a brain tool call SHALL name the tool, the client and the outcome, and SHALL hold no argument value and no entry text.
@@ -86,7 +92,7 @@ Each JSON answer of the brain role SHALL hold an integer `contract` and an integ
 - **THEN** The first two calls answer with `contract` and `max_schema`, and the third gives the upgrade message.
 
 ### Requirement: The Secret of brain-mcp holds exactly 4 keys
-The row of Secret `devops/brain-mcp` in the cluster Secret table SHALL hold exactly 4 keys: `roadmap.brain.token`, `roadmap.state.password`, `qdrant.api_key` (a JWT with the read-only claim for `devops_rag`) and `ai.api_key` (an embedding-only gateway key). The rows of Secret `devops/mcp-server` SHALL NOT change. No ESO copy of the Secret SHALL go to another namespace.
+The row of Secret `devops/brain-mcp` in the cluster Secret table SHALL hold exactly 4 keys: `roadmap.brain.token`, `roadmap.state.password`, `qdrant.api_key` (a JWT with the read-only claim for `devops_rag`) and `ai.api_key` (an embedding-only gateway key). The rows of Secret `devops/mcp-server` SHALL NOT change. The push MAY skip the gateway key when no agent made it, and the search then answers with outcome `degraded`. No ESO copy of the Secret SHALL go to another namespace.
 
 #### Scenario: The plan holds 4 keys
 - **WHEN** A test builds the push plan of `devops/brain-mcp`.
@@ -118,7 +124,7 @@ The exact-value gate SHALL refuse a text that holds the value of one of the 4 cr
 - **THEN** The gate refuses each text with the label `secret_value`.
 
 ### Requirement: The server exports the brain state gauges each minute
-The brain role SHALL export `entries`, `hash_bytes`, `hash_bytes_total`, `pending`, `proposal_oldest_age_seconds`, `conflicts_open`, `review_queue_depth`, `task_mode` and `task_last_success_timestamp_seconds` every 60 s, and SHALL count `mcp_requests_total{tool,outcome}` and `mcp_request_duration_seconds{tool}`. A failed read SHALL keep the last value.
+The brain role SHALL export `entries`, `hash_bytes`, `hash_total_bytes`, `pending`, `proposal_oldest_age_seconds`, `conflicts_open`, `review_queue_depth`, `task_mode` and `task_last_success_timestamp_seconds` every 60 s, and SHALL count `mcp_requests_total{tool,outcome}` and `mcp_request_duration_seconds{tool}`. A failed read SHALL keep the last value.
 
 #### Scenario: Gauges
 - **WHEN** A test runs one cycle of the loop against a fake store, and then a cycle with a failing store.

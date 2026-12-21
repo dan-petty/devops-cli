@@ -129,7 +129,7 @@ def test_removed_legacy_toolset_holders_and_rows_are_absent() -> None:
         "search_web",
     }
 
-    assert tools.HOLDERS == ("planning", "implementation", "review")
+    assert tools.HOLDERS == ("planning", "implementation", "review", "brain")
     assert all(not name.startswith(removed_const_prefix) for name in tools.__all__)
     assert removed_tools.isdisjoint(tools.TOOLS)
     assert all(entry.holders <= set(tools.HOLDERS) for entry in tools.TOOLS.values())

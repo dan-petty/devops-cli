@@ -1,0 +1,28 @@
+# Egress policy of Deployment brain-mcp (#9693). `devops-default-perimeter-ingress` gives the pod
+# no ingress from a pod of the cluster, and the ingress of the workstations is a rule of
+# dan-petty/homelab. `devops-default-perimeter-egress` gives the pod DNS, the LLM gateway (TCP
+# 4000), Qdrant (TCP 6333) and the OpenTelemetry collector (TCP 4318). It gives no path to
+# valkey-roadmap in this namespace, so this policy adds TCP 6379 to the pods of the store, as
+# `roadmap-brain-egress` does. The ingress rule of the store admits the pod by its label
+# valkey-client: "true" (k8s/devops/valkey-roadmap/kustomization.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: brain-mcp-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: brain-mcp
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: valkey
+      ports:
+        - protocol: TCP
+          port: 6379

@@ -1,0 +1,33 @@
+# promtool rule unit tests of the alert BrainConflictsGrowing in the group project-brain (#9693).
+# The rule compares a day with the same day 14 days before, so the file runs one round a day to stay
+# under the round budget.
+rule_files:
+  - project_brain.rules.yaml
+
+evaluation_interval: 1d
+
+tests:
+  - name: BrainConflictsGrowing fires when the open conflicts grew in 14 days
+    interval: 1d
+    input_series:
+      - series: 'devops_cli_brain_conflicts_open{job="brain-mcp", kind="insight"}'
+        values: '5x14 10x3'
+    alert_rule_test:
+      - eval_time: 16d
+        alertname: BrainConflictsGrowing
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+            exp_annotations:
+              summary: "The open conflicts of the project brain grew in 14 days"
+              description: "The least number of open brain conflicts of the last day is over the greatest number of 14 days ago, so the review does not close them as fast as they open. Read the conflict_with labels of the entries and run the review (k8s/README.md, Alerting)."
+
+  - name: BrainConflictsGrowing stays quiet when the conflicts do not grow
+    interval: 1d
+    input_series:
+      - series: 'devops_cli_brain_conflicts_open{job="brain-mcp", kind="insight"}'
+        values: '5x20'
+    alert_rule_test:
+      - eval_time: 16d
+        alertname: BrainConflictsGrowing
+        exp_alerts: []

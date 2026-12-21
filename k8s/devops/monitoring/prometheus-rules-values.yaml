@@ -1480,6 +1480,62 @@ serverFiles:
             annotations:
               summary: "Project brain refused a proposal at its capacity cap"
               description: "A project brain proposals step refused at least one proposal because the entries cap of its scope or of the store was reached. Check the cap in `brain.entries_repo_max` and `brain.entries_owner_max` settings, review the entries of the scope, and retire or merge old entries to make room (k8s/README.md, Alerting)."
+          # The brain endpoint (#9693). Deployment `brain-mcp` serves the continuous series of the
+          # state loop every 60 s, so these rules use plain `for:` windows. BrainMcpDown watches
+          # only `brain-mcp`; McpServerUnavailable keeps its watch on `mcp-server`.
+          - alert: BrainMcpDown
+            expr: >-
+              max by (namespace, deployment) (kube_deployment_status_replicas_available{namespace="devops", deployment="brain-mcp"}) < 1
+              and on (namespace, deployment)
+              max by (namespace, deployment) (kube_deployment_spec_replicas{namespace="devops", deployment="brain-mcp"}) > 0
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "The brain endpoint has no ready pod"
+              description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} wants a replica and has had none ready for 5 minutes, so no workstation agent can reach the project brain. Read the events with kubectl -n devops describe deployment/brain-mcp, and the log with kubectl -n devops logs deployment/brain-mcp (k8s/README.md, Alerting)."
+          - alert: BrainBytesNearBudget
+            expr: >-
+              max(devops_cli_brain_hash_total_bytes) > 0.8 * 16 * 1024 * 1024
+            for: 15m
+            labels:
+              severity: warning
+            annotations:
+              summary: "The brain hashes hold over 80 % of their 16 MiB budget"
+              description: "All brain hashes of valkey-roadmap hold {{ $value | humanize1024 }}B, over 80 % of the 16 MiB cap, for 15 minutes. A write is refused at the cap. Retire or merge old entries, and read the hash_bytes gauge by kind to find the hash that grew (k8s/README.md, Alerting)."
+          - alert: BrainProposalBacklog
+            expr: >-
+              max by (origin) (devops_cli_brain_proposal_oldest_age_seconds{origin=~"workstation|curator"}) > 3 * 86400
+              and on ()
+              max(devops_cli_brain_task_mode{task="daily", mode="on"}) == 1
+            for: 1h
+            labels:
+              severity: ticket
+            annotations:
+              summary: "A {{ $labels.origin }} brain proposal is older than 3 days"
+              description: "The oldest {{ $labels.origin }} proposal of the project brain waits for over 3 days while the daily task runs in mode on, so the accept step does not clear the queue. Read the last run of the proposals task in Loki (k8s/README.md, Alerting)."
+          - alert: BrainConflictsGrowing
+            expr: >-
+              sum(min_over_time(devops_cli_brain_conflicts_open[1d]))
+              > sum(max_over_time(devops_cli_brain_conflicts_open[1d] offset 14d))
+            for: 0m
+            labels:
+              severity: ticket
+            annotations:
+              summary: "The open conflicts of the project brain grew in 14 days"
+              description: "The least number of open brain conflicts of the last day is over the greatest number of 14 days ago, so the review does not close them as fast as they open. Read the conflict_with labels of the entries and run the review (k8s/README.md, Alerting)."
+          - alert: BrainSearchDegraded
+            expr: >-
+              sum(increase(devops_cli_brain_mcp_requests_total{tool="brain_search", outcome=~"degraded|unavailable"}[1h]))
+              / sum(increase(devops_cli_brain_mcp_requests_total{tool="brain_search"}[1h])) > 0.2
+              and
+              sum(increase(devops_cli_brain_mcp_requests_total{tool="brain_search"}[1h])) >= 20
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Over 20 % of the brain searches of the last hour were degraded or unavailable"
+              description: "At least 20 brain searches ran in the last hour, and over a fifth of them lacked a tier or answered from none. Read the unavailable field of the answers and the state of Qdrant, the model gateway and valkey-roadmap (k8s/README.md, Alerting)."
       # Shared coordination store valkey-roadmap (#4563): fires when the Valkey exporter reports
       # redis_up == 0 for 5 minutes or when the roadmap Service observes roadmap:v1:sentinel
       # missing (coordination keys fail closed with exit 75).
@@ -1528,6 +1584,321 @@ serverFiles:
       # and a file that is not the render is a defect. The render
       # replaces the text between the two markers and leaves the rest of the file as it is.
       # BEGIN slo-rules
+      - name: sloth-slo-sli-recordings-brain-mcp-availability
+        rules:
+        - record: slo:sli_error:ratio_rate5m
+          expr: |
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[5m])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[5m])) or vector(0)))
+            /
+            (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[5m])))
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+            sloth_window: 5m
+        - record: slo:sli_error:ratio_rate30m
+          expr: |
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[30m])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[30m])) or vector(0)))
+            /
+            (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[30m])))
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+            sloth_window: 30m
+        - record: slo:sli_error:ratio_rate1h
+          expr: |
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[1h])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[1h])) or vector(0)))
+            /
+            (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[1h])))
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+            sloth_window: 1h
+        - record: slo:sli_error:ratio_rate2h
+          expr: |
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[2h])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[2h])) or vector(0)))
+            /
+            (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[2h])))
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+            sloth_window: 2h
+        - record: slo:sli_error:ratio_rate6h
+          expr: |
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[6h])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[6h])) or vector(0)))
+            /
+            (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[6h])))
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+            sloth_window: 6h
+        - record: slo:sli_error:ratio_rate1d
+          expr: |
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[1d])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[1d])) or vector(0)))
+            /
+            (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[1d])))
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+            sloth_window: 1d
+        - record: slo:sli_error:ratio_rate3d
+          expr: |
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[3d])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[3d])) or vector(0)))
+            /
+            (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[3d])))
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+            sloth_window: 3d
+        - record: slo:sli_error:ratio_rate4w
+          expr: |
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[4w])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[4w])) or vector(0)))
+            /
+            (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[4w])))
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+            sloth_window: 4w
+      - name: sloth-slo-meta-recordings-brain-mcp-availability
+        rules:
+        - record: slo:objective:ratio
+          expr: vector(0.99)
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+        - record: slo:error_budget:ratio
+          expr: vector(1-0.99)
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+        - record: slo:time_period:days
+          expr: vector(28)
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+        - record: slo:current_burn_rate:ratio
+          expr: |
+            slo:sli_error:ratio_rate5m{sloth_id="brain-mcp-availability", sloth_service="brain-mcp", sloth_slo="availability"}
+            / on(sloth_id, sloth_slo, sloth_service) group_left
+            slo:error_budget:ratio{sloth_id="brain-mcp-availability", sloth_service="brain-mcp", sloth_slo="availability"}
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+        - record: slo:period_burn_rate:ratio
+          expr: |
+            slo:sli_error:ratio_rate4w{sloth_id="brain-mcp-availability", sloth_service="brain-mcp", sloth_slo="availability"}
+            / on(sloth_id, sloth_slo, sloth_service) group_left
+            slo:error_budget:ratio{sloth_id="brain-mcp-availability", sloth_service="brain-mcp", sloth_slo="availability"}
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+        - record: slo:period_error_budget_remaining:ratio
+          expr: 1 - slo:period_burn_rate:ratio{sloth_id="brain-mcp-availability", sloth_service="brain-mcp",
+            sloth_slo="availability"}
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_service: brain-mcp
+            sloth_slo: availability
+        - record: sloth_slo_info
+          expr: vector(1)
+          labels:
+            sloth_id: brain-mcp-availability
+            sloth_mode: cli-gen-prom
+            sloth_objective: '99'
+            sloth_service: brain-mcp
+            sloth_slo: availability
+            sloth_spec: prometheus/v1
+            sloth_version: v0.16.0
+      - name: sloth-slo-alerts-brain-mcp-availability
+        rules:
+        - alert: BrainMcpAvailability
+          expr: |
+            (
+                max(slo:sli_error:ratio_rate2h{sloth_id="brain-mcp-availability", sloth_service="brain-mcp", sloth_slo="availability"} > (2.8000000000000003 * 0.01)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate1d{sloth_id="brain-mcp-availability", sloth_service="brain-mcp", sloth_slo="availability"} > (2.8000000000000003 * 0.01)) without (sloth_window)
+            )
+            or
+            (
+                max(slo:sli_error:ratio_rate6h{sloth_id="brain-mcp-availability", sloth_service="brain-mcp", sloth_slo="availability"} > (0.9333333333333333 * 0.01)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate3d{sloth_id="brain-mcp-availability", sloth_service="brain-mcp", sloth_slo="availability"} > (0.9333333333333333 * 0.01)) without (sloth_window)
+            )
+          labels:
+            sloth_severity: ticket
+          annotations:
+            summary: '{{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is over expected.'
+            title: (ticket) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is too
+              fast.
+      - name: sloth-slo-sli-recordings-brain-mcp-latency
+        rules:
+        - record: slo:sli_error:ratio_rate5m
+          expr: |
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[5m])) - sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="2.5"}[5m])))
+            /
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[5m])))
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+            sloth_window: 5m
+        - record: slo:sli_error:ratio_rate30m
+          expr: |
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[30m])) - sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="2.5"}[30m])))
+            /
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[30m])))
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+            sloth_window: 30m
+        - record: slo:sli_error:ratio_rate1h
+          expr: |
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[1h])) - sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="2.5"}[1h])))
+            /
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[1h])))
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+            sloth_window: 1h
+        - record: slo:sli_error:ratio_rate2h
+          expr: |
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[2h])) - sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="2.5"}[2h])))
+            /
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[2h])))
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+            sloth_window: 2h
+        - record: slo:sli_error:ratio_rate6h
+          expr: |
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[6h])) - sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="2.5"}[6h])))
+            /
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[6h])))
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+            sloth_window: 6h
+        - record: slo:sli_error:ratio_rate1d
+          expr: |
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[1d])) - sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="2.5"}[1d])))
+            /
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[1d])))
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+            sloth_window: 1d
+        - record: slo:sli_error:ratio_rate3d
+          expr: |
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[3d])) - sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="2.5"}[3d])))
+            /
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[3d])))
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+            sloth_window: 3d
+        - record: slo:sli_error:ratio_rate4w
+          expr: |
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[4w])) - sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="2.5"}[4w])))
+            /
+            (sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[4w])))
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+            sloth_window: 4w
+      - name: sloth-slo-meta-recordings-brain-mcp-latency
+        rules:
+        - record: slo:objective:ratio
+          expr: vector(0.95)
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+        - record: slo:error_budget:ratio
+          expr: vector(1-0.95)
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+        - record: slo:time_period:days
+          expr: vector(28)
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+        - record: slo:current_burn_rate:ratio
+          expr: |
+            slo:sli_error:ratio_rate5m{sloth_id="brain-mcp-latency", sloth_service="brain-mcp", sloth_slo="latency"}
+            / on(sloth_id, sloth_slo, sloth_service) group_left
+            slo:error_budget:ratio{sloth_id="brain-mcp-latency", sloth_service="brain-mcp", sloth_slo="latency"}
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+        - record: slo:period_burn_rate:ratio
+          expr: |
+            slo:sli_error:ratio_rate4w{sloth_id="brain-mcp-latency", sloth_service="brain-mcp", sloth_slo="latency"}
+            / on(sloth_id, sloth_slo, sloth_service) group_left
+            slo:error_budget:ratio{sloth_id="brain-mcp-latency", sloth_service="brain-mcp", sloth_slo="latency"}
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+        - record: slo:period_error_budget_remaining:ratio
+          expr: 1 - slo:period_burn_rate:ratio{sloth_id="brain-mcp-latency", sloth_service="brain-mcp", sloth_slo="latency"}
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_service: brain-mcp
+            sloth_slo: latency
+        - record: sloth_slo_info
+          expr: vector(1)
+          labels:
+            sloth_id: brain-mcp-latency
+            sloth_mode: cli-gen-prom
+            sloth_objective: '95'
+            sloth_service: brain-mcp
+            sloth_slo: latency
+            sloth_spec: prometheus/v1
+            sloth_version: v0.16.0
+      - name: sloth-slo-alerts-brain-mcp-latency
+        rules:
+        - alert: BrainMcpLatency
+          expr: |
+            (
+                max(slo:sli_error:ratio_rate2h{sloth_id="brain-mcp-latency", sloth_service="brain-mcp", sloth_slo="latency"} > (2.8000000000000003 * 0.05)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate1d{sloth_id="brain-mcp-latency", sloth_service="brain-mcp", sloth_slo="latency"} > (2.8000000000000003 * 0.05)) without (sloth_window)
+            )
+            or
+            (
+                max(slo:sli_error:ratio_rate6h{sloth_id="brain-mcp-latency", sloth_service="brain-mcp", sloth_slo="latency"} > (0.9333333333333333 * 0.05)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate3d{sloth_id="brain-mcp-latency", sloth_service="brain-mcp", sloth_slo="latency"} > (0.9333333333333333 * 0.05)) without (sloth_window)
+            )
+          labels:
+            sloth_severity: ticket
+          annotations:
+            summary: '{{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is over expected.'
+            title: (ticket) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is too
+              fast.
       - name: sloth-slo-sli-recordings-llm-gateway-latency
         rules:
         - record: slo:sli_error:ratio_rate5m

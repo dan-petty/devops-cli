@@ -1388,6 +1388,54 @@
       "type": "object"
     }
   },
+  "brain_feedback": {
+    "description": "Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. The mark is a pending proposal.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Print the request that the command would send, and send nothing.",
+          "type": "boolean"
+        },
+        "entry_id": {
+          "description": "The id of the entry: 16 hex characters.",
+          "type": "string"
+        },
+        "json_output": {
+          "default": false,
+          "description": "Print the result as JSON.",
+          "type": "boolean"
+        },
+        "op": {
+          "description": "The mark: stale, wrong or confirm. Confirm works for an entry of the same client.",
+          "enum": [
+            "stale",
+            "wrong",
+            "confirm"
+          ],
+          "type": "string"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Repository as owner/name (default: this checkout's origin)."
+        }
+      },
+      "required": [
+        "entry_id",
+        "op"
+      ],
+      "type": "object"
+    }
+  },
   "brain_list": {
     "description": "List the durable brain entries that the caller may read, one page at a time.",
     "input_schema": {
@@ -1495,7 +1543,7 @@
           "type": "boolean"
         },
         "entry_id": {
-          "description": "The id of the entry to update: 16 hex characters.",
+          "description": "The id of the entry: 16 hex characters.",
           "type": "string"
         },
         "json_output": {
@@ -1537,7 +1585,7 @@
           "type": "boolean"
         },
         "entry_id": {
-          "description": "The id of the entry to update: 16 hex characters.",
+          "description": "The id of the entry: 16 hex characters.",
           "type": "string"
         },
         "json_output": {

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Iterable
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,6 +17,7 @@ from devops_cli.ai.mcp.remote import build_role_server
 from devops_cli.ai.mcp.roles import (
     _JOB_ROLE_TOOLS,
     JOB_ROLES,
+    ROLE_BRAIN,
     ROLE_IMPLEMENTATION,
     ROLE_OPS,
     ROLE_PLANNING,
@@ -396,3 +398,49 @@ def test_the_stdio_server_keeps_the_options_that_a_role_endpoint_leaves_out() ->
     ) == (False, False, True)
     assert "follow" not in logs["properties"]
     assert _TOOLS_THE_POD_CANNOT_SERVE <= set(stdio)
+
+
+BRAIN_TOOLS = frozenset(
+    {
+        "brain_search",
+        "brain_show",
+        "brain_list",
+        "brain_digest",
+        "brain_add",
+        "brain_update",
+        "brain_feedback",
+    }
+)
+BRAIN_WRITE_TOOLS = frozenset({"brain_add", "brain_update", "brain_feedback"})
+
+
+def test_the_brain_role_holds_the_seven_brain_tools() -> None:
+    """The brain role holds the 4 reads and the 3 proposal writes, and no other tool."""
+    assert _names(ROLE_BRAIN) == BRAIN_TOOLS
+
+
+def test_the_three_brain_write_tools_carry_the_proposal_write_flag() -> None:
+    """The registry flags the 3 writes, and no other tool carries the flag."""
+    flagged = {name for name, entry in TOOLS.items() if entry.proposal_write}
+    assert flagged == BRAIN_WRITE_TOOLS
+
+
+def test_a_brain_write_tool_without_the_flag_stays_out_of_the_brain_role(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tool that holds the brain table and is neither read-only nor flagged is not served."""
+    monkeypatch.setitem(TOOLS, "brain_add", replace(TOOLS["brain_add"], proposal_write=False))
+
+    assert "brain_add" not in {t.name for t in tools_for_role(ROLE_BRAIN, _catalogue())}
+
+
+def test_no_job_role_holds_a_brain_write_tool() -> None:
+    """The job roles keep `brain_search` and `brain_show` and hold no brain write tool."""
+    for role in JOB_ROLES:
+        names = _names(role)
+        assert names & BRAIN_TOOLS == {"brain_search", "brain_show"}
+
+
+def test_the_brain_role_is_no_job_role_and_ops_is_not_served() -> None:
+    """The role tables name the brain role apart from the job roles."""
+    assert (ROLE_BRAIN in JOB_ROLES, ROLE_OPS in JOB_ROLES) == (False, False)

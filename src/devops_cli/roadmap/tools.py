@@ -24,17 +24,21 @@ from devops_cli.exceptions.validation import ValidationError
 HOLDER_PLANNING: Final = "planning"
 HOLDER_IMPLEMENTATION: Final = "implementation"
 HOLDER_REVIEW: Final = "review"
+# The brain role of the brain endpoint (#9693). It is no job role: no job runs on it.
+HOLDER_BRAIN: Final = "brain"
 
 # The tables that name tools: the three MCP job roles.
 HOLDERS: Final[tuple[str, ...]] = (
     HOLDER_PLANNING,
     HOLDER_IMPLEMENTATION,
     HOLDER_REVIEW,
+    HOLDER_BRAIN,
 )
 
 _EVERY_JOB_ROLE: Final[frozenset[str]] = frozenset(
     {HOLDER_PLANNING, HOLDER_IMPLEMENTATION, HOLDER_REVIEW}
 )
+_BRAIN: Final[frozenset[str]] = frozenset({HOLDER_BRAIN})
 _PLANNING_AND_REVIEW: Final[frozenset[str]] = frozenset({HOLDER_PLANNING, HOLDER_REVIEW})
 _PLANNING: Final[frozenset[str]] = frozenset({HOLDER_PLANNING})
 _IMPLEMENTATION: Final[frozenset[str]] = frozenset({HOLDER_IMPLEMENTATION})
@@ -43,12 +47,19 @@ _IMPLEMENTATION: Final[frozenset[str]] = frozenset({HOLDER_IMPLEMENTATION})
 @dataclass(frozen=True)
 class ToolEntry:
     """One tool of the registry: the one-line purpose, the holders that name the tool, and whether
-    it changes anything. The key of `TOOLS` is the name of the tool. A role endpoint publishes the
+    it changes anything. `proposal_write` marks a tool that only writes a pending proposal to the
+    brain, which the brain role admits although the tool is not read-only. The key of `TOOLS` is the name of the tool. A role endpoint publishes the
     purpose as the description of the tool, so a person and the model of a chat client read it."""
 
     purpose: str
     holders: frozenset[str]
     read_only: bool
+    proposal_write: bool = False
+
+
+def _proposal(purpose: str) -> ToolEntry:
+    """An entry of a tool that writes one pending proposal to the brain and nothing else."""
+    return ToolEntry(purpose, _BRAIN, read_only=False, proposal_write=True)
 
 
 def _read(purpose: str, holders: frozenset[str]) -> ToolEntry:
@@ -91,9 +102,19 @@ TOOLS: Final[dict[str, ToolEntry]] = {
     ),
     "brain_search": _read(
         "Searches the project brain and gives the ranked entries with their sources.",
-        _EVERY_JOB_ROLE,
+        _EVERY_JOB_ROLE | _BRAIN,
     ),
-    "brain_show": _read("Shows one brain entry with its sources.", _EVERY_JOB_ROLE),
+    "brain_show": _read("Shows one brain entry with its sources.", _EVERY_JOB_ROLE | _BRAIN),
+    # The rest of the brain role. A job reads the brain through the library, so no job role
+    # holds these.
+    "brain_list": _read("Lists the durable brain entries that the caller may read.", _BRAIN),
+    "brain_digest": _read(
+        "Gives the start digest of one harness: the entries of the client from other harnesses.",
+        _BRAIN,
+    ),
+    "brain_add": _proposal("Adds a pending proposal to the project brain."),
+    "brain_update": _proposal("Writes a pending proposal that updates a brain entry."),
+    "brain_feedback": _proposal("Marks a brain entry as stale or wrong, or confirms it."),
     # The two security lookups, which planning and review hold.
     "security_intel_network": _read(
         "Looks up the reputation of a network address or a domain.", _PLANNING_AND_REVIEW
@@ -149,6 +170,7 @@ def check_tables(tables: Mapping[str, Iterable[str]]) -> list[str]:
 
 __all__ = [
     "HOLDERS",
+    "HOLDER_BRAIN",
     "HOLDER_IMPLEMENTATION",
     "HOLDER_PLANNING",
     "HOLDER_REVIEW",

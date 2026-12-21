@@ -23,9 +23,20 @@ from devops_cli.output import print_error, print_info, print_table, render_table
 app = new_typer(name="mcp", help=HELP.mcp.app)
 
 
-def server_args(transport: str, host: str, port: int, allow_remote: bool) -> dict[str, Any]:
-    """The arguments of `run_mcp_server`, as the start and its dry run use them."""
-    return {"transport": transport, "host": host, "port": port, "allow_remote": allow_remote}
+def server_args(
+    transport: str, host: str, port: int, allow_remote: bool, role: str | None = None
+) -> dict[str, Any]:
+    """The arguments of `run_mcp_server`, as the start and its dry run use them. The `role` key
+    is present only for the brain role, so the start of the job roles keeps its arguments."""
+    args: dict[str, Any] = {
+        "transport": transport,
+        "host": host,
+        "port": port,
+        "allow_remote": allow_remote,
+    }
+    if role is not None:
+        args["role"] = role
+    return args
 
 
 def plan_serve(args: dict[str, Any]) -> list[PlannedRequest]:
@@ -72,23 +83,30 @@ def serve_cmd(
             help=HELP.mcp.allow_remote,
         ),
     ] = False,
+    role: Annotated[
+        str | None,
+        typer.Option("--role", help=HELP.mcp.role),
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
     """Launch FastMCP server to expose devops-cli tools to MCP clients."""
     if transport not in {"stdio", "sse", "streamable-http"}:
         print_error(ERRORS.mcp.invalid_transport.format(transport=transport))
         raise typer.Exit(1)
+    if role is not None and (role != "brain" or transport != "streamable-http"):
+        print_error(ERRORS.mcp.unknown_role.format(role=role))
+        raise typer.Exit(1)
 
     from devops_cli.ai.mcp.server import check_bind, transport_token
 
     try:
         check_bind(transport, host, allow_remote=allow_remote)
-        transport_token(transport)
+        transport_token(transport, role)
     except ValueError as exc:
         print_error(str(exc))
         raise typer.Exit(1) from exc
 
-    args = server_args(transport, host, port, allow_remote)
+    args = server_args(transport, host, port, allow_remote, role)
     if dry_run or is_dry_run():
         render_request_plan(
             MESSAGES.mcp.serve_dry_run_heading, plan_serve(args), [MESSAGES.mcp.serve_dry_run_note]
@@ -101,7 +119,9 @@ def serve_cmd(
         from devops_cli.ai.mcp.roles import JOB_ROLES
 
         print_info(
-            MESSAGES.mcp.starting_http.format(roles=", ".join(JOB_ROLES), host=host, port=port)
+            MESSAGES.mcp.starting_http.format(
+                roles=role or ", ".join(JOB_ROLES), host=host, port=port
+            )
         )
     else:
         # For stdio, stdout must carry ONLY MCP JSON-RPC. Write status to stderr.

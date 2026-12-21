@@ -559,6 +559,11 @@ def _measure(client: ValkeyClient, scopes: Sequence[str]) -> dict[str, int]:
     return {key: int(reply or 0) for key, reply in zip(keys, replies, strict=True)}
 
 
+def measure_hashes(client: ValkeyClient, scopes: Sequence[str]) -> dict[str, int]:
+    """The bytes of each brain hash of `scopes`, by key (the state gauges of the brain endpoint)."""
+    return _measure(client, scopes)
+
+
 type _Window = tuple[RateLimitItemPerDay, tuple[str, ...]]
 
 
@@ -1131,6 +1136,7 @@ __all__ = [
     "h16",
     "known_scopes",
     "lift_deny",
+    "measure_hashes",
     "pending_key",
     "propose",
     "record_deny",

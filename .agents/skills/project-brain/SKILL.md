@@ -41,7 +41,10 @@ Record a pending proposal with the `brain add` or `brain update` subcommand (or 
 ```bash
 uv run devops brain add --title "<title>" --body "<text>" --source "<url>" --json
 uv run devops brain update item:7 --body "<text>" --source "<url>" --json
+uv run devops brain feedback entry:<id> --op stale --json
 ```
+
+Mark a durable entry that you read with `brain feedback` (or `brain_feedback`) and one of three ops: `stale` (it is out of date), `wrong` (it states a false claim) or `confirm` (you checked it and it holds). The call writes a pending proposal, as `add` does, and the accept step decides it. A call sends the client of the workstation, so no argument names a client.
 
 ## Rules for every entry
 
@@ -53,4 +56,4 @@ uv run devops brain update item:7 --body "<text>" --source "<url>" --json
 
 ## MCP access
 
-Call `hydrate_tool_domain` with `brain` to advertise `brain_search`, `brain_show`, `brain_add` and `brain_update` on the local server (`devops mcp serve`, role `ops`). The `ops` role is never served over the network, so no network role holds `brain_add` or `brain_update` today. The job roles (`planning`, `implementation` and `review`) of the HTTP server expose `brain_search` and `brain_show` only. #9693 adds the Deployment `brain-mcp`, which serves the role `brain` with the proposal writes and has its own token (`roadmap.brain.token` *(target)*).
+Call `hydrate_tool_domain` with `brain` to advertise `brain_search`, `brain_show`, `brain_list`, `brain_digest`, `brain_add`, `brain_update` and `brain_feedback` on the local server (`devops mcp serve`, role `ops`). The `ops` role is never served over the network. The job roles (`planning`, `implementation` and `review`) of the HTTP server expose `brain_search` and `brain_show` only. The Deployment `brain-mcp` serves the role `brain` with all 7 tools at `/brain/mcp` (`devops mcp serve --transport streamable-http --role brain --allow-remote`). It has its own token, `roadmap.brain.token`, and every proposal that it takes has the origin class workstation. `devops k8s mcp-server-check --target brain` lists its tools.

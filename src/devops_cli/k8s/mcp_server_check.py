@@ -13,6 +13,7 @@ from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.k8s import ServiceProbeError
 from devops_cli.k8s.service_probe import forward_argv, forward_service
+from devops_cli.roadmap.tools import HOLDER_BRAIN, tool_names
 
 NAMESPACE: Final = "devops"
 SERVICE: Final = "mcp-server"
@@ -20,6 +21,10 @@ SERVICE_ACCOUNT: Final = "mcp-server"
 SERVICE_PORT: Final = 8001
 HEALTH_PATH: Final = "/healthz"
 PLANNING_MCP_PATH: Final = "/planning/mcp"
+# The brain endpoint (#9693): Service `brain-mcp` serves the role brain at `/brain/mcp`, and the
+# check lists its tools. The expected names are the ones of the registry, so no second list drifts.
+BRAIN_SERVICE: Final = "brain-mcp"
+BRAIN_MCP_PATH: Final = "/brain/mcp"
 CHECKED_TOOLS: Final[tuple[str, ...]] = (
     "k8s_status",
     "k8s_pods",
@@ -119,6 +124,85 @@ def plan_check(local_port: int, *, context: str | None = None) -> list[PlannedRe
         )
     )
     return requests
+
+
+@dataclass(frozen=True)
+class BrainCheckReport:
+    """The tools of the brain endpoint that the listing lacks, and the error of a listing that
+    failed."""
+
+    missing: tuple[str, ...]
+    error: str = ""
+
+    @property
+    def passed(self) -> bool:
+        return not self.missing and not self.error
+
+
+def plan_brain_check(local_port: int, *, context: str | None = None) -> list[PlannedRequest]:
+    """The planned requests for `devops k8s mcp-server-check --target brain --dry-run`."""
+    base_url = f"http://127.0.0.1:{local_port}"
+    return [
+        PlannedRequest(
+            method="EXEC",
+            target=f"svc/{BRAIN_SERVICE} ({NAMESPACE})",
+            argv=tuple(
+                forward_argv(BRAIN_SERVICE, NAMESPACE, SERVICE_PORT, local_port, context=context)
+            ),
+        ),
+        PlannedRequest(method="GET", target=f"{base_url}{HEALTH_PATH}"),
+        PlannedRequest(method="POST", target=f"{base_url}{BRAIN_MCP_PATH}", stdin="tools/list"),
+    ]
+
+
+def run_brain_check(list_tools: Callable[[], list[str]]) -> BrainCheckReport:
+    """List the tools of the brain endpoint and report each expected tool that is absent."""
+    try:
+        listed = set(list_tools())
+    except (DevOpsCLIError, OSError, RuntimeError, ValueError) as exc:
+        return BrainCheckReport(missing=(), error=f"Error: {exc}")
+    return BrainCheckReport(
+        missing=tuple(name for name in tool_names(HOLDER_BRAIN) if name not in listed)
+    )
+
+
+def open_brain_tool_lister(
+    *,
+    local_port: int,
+    token: str,
+    context: str | None,
+    timeout_seconds: float,
+) -> Callable[[], list[str]]:
+    """A synchronous lister of the tool names of `svc/brain-mcp` `/brain/mcp`, over a port-forward.
+    It sends the brain token as the bearer token and calls no tool."""
+    from fastmcp import Client
+    from fastmcp.client.transports import StreamableHttpTransport
+    from fastmcp.exceptions import FastMCPError
+
+    def list_tools() -> list[str]:
+        with forward_service(
+            service=BRAIN_SERVICE,
+            namespace=NAMESPACE,
+            remote_port=SERVICE_PORT,
+            local_port=local_port,
+            health_path=HEALTH_PATH,
+            context=context,
+        ) as base_url:
+            transport = StreamableHttpTransport(
+                url=f"{base_url}{BRAIN_MCP_PATH}",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+
+            async def _list() -> list[str]:
+                try:
+                    async with Client(transport, timeout=timeout_seconds) as client:
+                        return [tool.name for tool in await client.list_tools()]
+                except FastMCPError as exc:
+                    raise ServiceProbeError(str(exc)) from exc
+
+            return asyncio.run(_list())
+
+    return list_tools
 
 
 def _extract_mcp_text(result: Any) -> str:
@@ -279,15 +363,21 @@ def run_mcp_server_check(
 
 
 __all__ = [
+    "BRAIN_MCP_PATH",
+    "BRAIN_SERVICE",
     "CHECKED_TOOLS",
     "TOOL_ARGUMENTS",
+    "BrainCheckReport",
     "McpServerCheckReport",
     "ToolCheckRow",
     "check_service_account_readonly",
     "check_service_account_reads_pod_logs",
     "is_tool_error",
+    "open_brain_tool_lister",
     "open_planning_tool_caller",
     "parse_forbidden_permission",
+    "plan_brain_check",
     "plan_check",
+    "run_brain_check",
     "run_mcp_server_check",
 ]

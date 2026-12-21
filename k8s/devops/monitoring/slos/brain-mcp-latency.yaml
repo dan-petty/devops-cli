@@ -1,0 +1,30 @@
+# SLO 7 of k8s/README.md (#9693): the time of the read calls of the brain endpoint over the 28-day
+# window. `src/devops_cli/prometheus/slo_render.py` runs `sloth generate` on this file and splices
+# the Sloth groups under `serverFiles.devops_cli_alerting_rules.yml` of
+# `k8s/devops/monitoring/prometheus-rules-values.yaml`, which the Prometheus server loads.
+#
+# Only the read tools count: a write tool makes a proposal and waits on the review, so its time
+# says nothing of the speed of the endpoint. The SLO has the ticket alerts only. A page
+# alert is off, because the endpoint serves a helper store and a stop of it blocks no merge.
+#
+# The duration histogram has the default buckets of the client library, so the bucket of 2.5 s is
+# the nearest one above the 2 s of the issue.
+version: "prometheus/v1"
+service: brain-mcp
+slos:
+  - name: latency
+    objective: 95
+    description: >-
+      A read call of the brain endpoint that ends in under 2.5 s, over the 28-day window. A call
+      that ends at 2.5 s or later is an error event, and each read call is a valid event.
+    sli:
+      events:
+        error_query: >-
+          sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[{{.window}}]))
+          - sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="2.5"}[{{.window}}]))
+        total_query: >-
+          sum(increase(devops_cli_brain_mcp_request_duration_seconds_bucket{tool=~"brain_search|brain_show|brain_list|brain_digest", le="+Inf"}[{{.window}}]))
+    alerting:
+      name: BrainMcpLatency
+      page_alert:
+        disable: true

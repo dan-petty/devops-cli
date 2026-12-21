@@ -1,0 +1,28 @@
+# SLO 6 of k8s/README.md (#9693): the answers of the read calls of the brain endpoint over the 28-day
+# window. `src/devops_cli/prometheus/slo_render.py` runs `sloth generate` on this file and splices
+# the Sloth groups under `serverFiles.devops_cli_alerting_rules.yml` of
+# `k8s/devops/monitoring/prometheus-rules-values.yaml`, which the Prometheus server loads.
+#
+# Only the read tools count: a write tool makes a proposal and waits on the review, so its time
+# says nothing of the availability of the endpoint. Each SLO has the ticket alerts only. A page
+# alert is off, because the endpoint serves a helper store and a stop of it blocks no merge.
+version: "prometheus/v1"
+service: brain-mcp
+slos:
+  - name: availability
+    objective: 99
+    description: >-
+      A read call of the brain endpoint that gets an answer, over the 28-day window. A call with
+      outcome unavailable or error, and a 502 or 504 answer of Traefik for the Service brain-mcp,
+      is an error event. Each read call is a valid event.
+    sli:
+      events:
+        error_query: >-
+          (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[{{.window}}])) or vector(0))
+          + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[{{.window}}])) or vector(0))
+        total_query: >-
+          sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[{{.window}}]))
+    alerting:
+      name: BrainMcpAvailability
+      page_alert:
+        disable: true

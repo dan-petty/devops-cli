@@ -1,0 +1,51 @@
+# promtool rule unit tests of the Sloth-generated groups for brain-mcp-latency in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#9693). The SLO has ticket alerts only.
+rule_files:
+  - slo-brain-mcp-latency.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: 8 read calls of 10 end at 2.5 s or later, so the ticket alert fires and no page alert exists
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_brain_mcp_request_duration_seconds_bucket{job="brain-mcp", tool="brain_search", le="+Inf"}'
+        values: '0+10x100'
+      - series: 'devops_cli_brain_mcp_request_duration_seconds_bucket{job="brain-mcp", tool="brain_search", le="2.5"}'
+        values: '0+2x100'
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: BrainMcpLatency
+        exp_alerts:
+          - exp_labels:
+              sloth_id: brain-mcp-latency
+              sloth_service: brain-mcp
+              sloth_slo: latency
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "brain-mcp latency SLO error budget burn rate is over expected."
+              title: "(ticket) brain-mcp latency SLO error budget burn rate is too fast."
+
+  - name: Every read call ends in under 2.5 s, so every window stays quiet
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_brain_mcp_request_duration_seconds_bucket{job="brain-mcp", tool="brain_search", le="+Inf"}'
+        values: '0+100x90'
+      - series: 'devops_cli_brain_mcp_request_duration_seconds_bucket{job="brain-mcp", tool="brain_search", le="2.5"}'
+        values: '0+100x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: BrainMcpLatency
+        exp_alerts: []
+
+  - name: A slow write tool does not count
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_brain_mcp_request_duration_seconds_bucket{job="brain-mcp", tool="brain_add", le="+Inf"}'
+        values: '0+10x100'
+      - series: 'devops_cli_brain_mcp_request_duration_seconds_bucket{job="brain-mcp", tool="brain_add", le="2.5"}'
+        values: '0+0x100'
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: BrainMcpLatency
+        exp_alerts: []

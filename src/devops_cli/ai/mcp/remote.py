@@ -20,10 +20,12 @@ refuses to start without one. The `ops` role has no endpoint.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import logging
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Annotated, Any, Final
 
 from fastapi import FastAPI
@@ -35,12 +37,14 @@ from fastmcp.tools.tool_transform import ArgTransform
 from fastmcp.utilities.lifespan import combine_lifespans
 from pydantic import Field
 
+from devops_cli.ai.mcp.brain_endpoint import BrainEndpointMiddleware
 from devops_cli.ai.mcp.generator import REPO_MAX_LENGTH
-from devops_cli.ai.mcp.roles import JOB_ROLES, tools_for_role
+from devops_cli.ai.mcp.roles import JOB_ROLES, ROLE_BRAIN, tools_for_role
 from devops_cli.ai.mcp.server import ArgumentContractMiddleware, mcp
 from devops_cli.config.constants import CONST_K8S_SUBDOMAIN_RE
 from devops_cli.exceptions import SecurityError
 from devops_cli.lang import ERRORS, HELP
+from devops_cli.roadmap.brain_store import WORKSTATION_CLIENT
 from devops_cli.roadmap.tools import TOOLS
 
 logger = logging.getLogger(__name__)
@@ -53,6 +57,9 @@ _HEALTH_PATH: Final = "/healthz"
 _MIN_TOKEN_LENGTH: Final = 32
 # The one caller that the bearer token names: the gateway in front of the server.
 _CLIENT_ID: Final = "mcp-gateway"
+# The one client that the brain token names (decision 6 of #9643). The commands of the brain tools
+# send their proposals as this client (`brain_store.WORKSTATION_CLIENT`), so no argument names one.
+BRAIN_CLIENT_ID: Final = WORKSTATION_CLIENT
 # The options that a role endpoint does not publish. A chat client pays for each option in each
 # chat, and these give it no data: `dry_run` only plans the command; `json_fields`, `jq_expr`,
 # `template` and `color` shape the output for a person at a terminal; `json_output` repeats the
@@ -90,15 +97,16 @@ class BearerTokenVerifier(TokenVerifier):
     `hmac.compare_digest`, so the time of a refusal tells nothing about the token or its length.
     """
 
-    def __init__(self, token: str) -> None:
+    def __init__(self, token: str, *, client_id: str = _CLIENT_ID) -> None:
         super().__init__()
-        check_token(token)
+        check_token(token, role=ROLE_BRAIN if client_id == BRAIN_CLIENT_ID else None)
+        self._client_id = client_id
         self._digest = hashlib.sha256(token.encode()).digest()
 
     async def verify_token(self, token: str) -> AccessToken | None:
         presented = hashlib.sha256(token.encode()).digest()
         if hmac.compare_digest(presented, self._digest):
-            return AccessToken(token=token, client_id=_CLIENT_ID, scopes=[])
+            return AccessToken(token=token, client_id=self._client_id, scopes=[])
         return None
 
 
@@ -114,22 +122,27 @@ class RoleAuditMiddleware(Middleware):
         return await call_next(context)
 
 
-def check_token(token: str | None) -> str:
-    """The token when it can protect a remote server; else `SecurityError`."""
+def check_token(token: str | None, role: str | None = None) -> str:
+    """The token when it can protect a remote server; else `SecurityError`. The error of the
+    brain role names `roadmap.brain.token`, and the other error names `mcp.token`."""
+    brain = role == ROLE_BRAIN
     if not token or not token.strip():
-        raise SecurityError(ERRORS.mcp.token_required)
+        raise SecurityError(ERRORS.mcp.brain_token_required if brain else ERRORS.mcp.token_required)
     if len(token) < _MIN_TOKEN_LENGTH:
-        raise SecurityError(ERRORS.mcp.token_too_short.format(minimum=_MIN_TOKEN_LENGTH))
+        message = ERRORS.mcp.brain_token_too_short if brain else ERRORS.mcp.token_too_short
+        raise SecurityError(message.format(minimum=_MIN_TOKEN_LENGTH))
     return token
 
 
-def resolve_token() -> str:
-    """The bearer token from the `mcp.token` credential; `SecurityError` when it is missing or
-    too short."""
-    from devops_cli.config.settings import get_mcp_token, load_settings
+def resolve_token(role: str | None = None) -> str:
+    """The bearer token of `role`: the `roadmap.brain.token` credential for the brain role, and
+    the `mcp.token` credential for the job roles. `SecurityError` when it is missing or too
+    short. The brain role never reads `mcp.token`."""
+    from devops_cli.config.settings import get_mcp_token, get_roadmap_brain_token, load_settings
 
-    token = get_mcp_token(load_settings())
-    return check_token(token.strip() if token else token)
+    settings = load_settings()
+    token = get_roadmap_brain_token(settings) if role == ROLE_BRAIN else get_mcp_token(settings)
+    return check_token(token.strip() if token else token, role)
 
 
 def _logs_of_one_pod() -> dict[str, ArgTransform]:
@@ -192,35 +205,61 @@ def build_role_server(role: str, *, auth: AuthProvider | None = None) -> FastMCP
         auth=auth,
     )
     for tool in tools_for_role(role, asyncio.run(mcp._list_tools())):
-        server.add_tool(role_tool(tool) if role in JOB_ROLES else tool)
+        server.add_tool(role_tool(tool) if role in (*JOB_ROLES, ROLE_BRAIN) else tool)
     # The audit is the outer layer, so it also logs a call that the argument contract refuses.
-    server.add_middleware(RoleAuditMiddleware(role))
+    server.add_middleware(
+        BrainEndpointMiddleware(role) if role == ROLE_BRAIN else RoleAuditMiddleware(role)
+    )
     server.add_middleware(ArgumentContractMiddleware(server))
     return server
 
 
-def build_http_app(token: str) -> FastAPI:
-    """The ASGI app that serves `/<role>/mcp` for each job role behind the bearer `token`.
+@asynccontextmanager
+async def _state_loop_lifespan(_app: Any) -> AsyncIterator[None]:
+    """Run the state loop of the brain gauges while the app runs, and stop it at shutdown."""
+    from devops_cli.roadmap import brain_state_metrics
 
-    Each endpoint keeps one session for each client and answers in an event stream, so cancellation
-    stays active and no connection sees the state of another connection. A path that is no role
-    endpoint gives 404, and `ops` has none.
+    task = asyncio.create_task(brain_state_metrics.state_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+def build_http_app(token: str, role: str | None = None) -> FastAPI:
+    """The ASGI app that serves the role endpoints behind the bearer `token`.
+
+    With no `role`, it serves `/<role>/mcp` for each job role. With `role="brain"`, it serves only
+    `/brain/mcp`, stateless, and names the client `ws-1` (#9693). A job endpoint keeps one session
+    for each client and answers in an event stream, so cancellation stays active and no connection
+    sees the state of another connection. A path that is no role endpoint gives 404, and `ops` has
+    none.
     """
-    verifier = BearerTokenVerifier(token)
+    brain = role == ROLE_BRAIN
+    verifier = (
+        BearerTokenVerifier(token, client_id=BRAIN_CLIENT_ID)
+        if brain
+        else BearerTokenVerifier(token)
+    )
     role_apps = {
-        role: build_role_server(role, auth=verifier).http_app(
+        served: build_role_server(served, auth=verifier).http_app(
             path=_ENDPOINT_PATH,
             transport="streamable-http",
             json_response=False,
-            stateless_http=False,
+            stateless_http=brain,
         )
-        for role in JOB_ROLES
+        for served in ((ROLE_BRAIN,) if brain else JOB_ROLES)
     }
     app = FastAPI(
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
-        lifespan=combine_lifespans(*(role_app.lifespan for role_app in role_apps.values())),
+        lifespan=combine_lifespans(
+            *(role_app.lifespan for role_app in role_apps.values()),
+            *((_state_loop_lifespan,) if brain else ()),
+        ),
     )
     for role, role_app in role_apps.items():
         app.mount(f"/{role}", role_app)
@@ -235,7 +274,7 @@ def build_http_app(token: str) -> FastAPI:
     return app
 
 
-def serve_streamable_http(host: str, port: int, token: str) -> None:
+def serve_streamable_http(host: str, port: int, token: str, role: str | None = None) -> None:
     """Serve the role endpoints on `host:port` until the process stops. uvicorn starts through
     the server-start seam, as for `devops serve`."""
     from devops_cli.server.start import get_server_starter
@@ -247,4 +286,4 @@ def serve_streamable_http(host: str, port: int, token: str) -> None:
         logger.addHandler(handler)
         logger.setLevel(logging.INFO)
         logger.propagate = False
-    get_server_starter().start(build_http_app(token), host=host, port=port, log_level="info")
+    get_server_starter().start(build_http_app(token, role), host=host, port=port, log_level="info")

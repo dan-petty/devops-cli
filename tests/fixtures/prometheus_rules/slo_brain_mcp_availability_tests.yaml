@@ -1,0 +1,51 @@
+# promtool rule unit tests of the Sloth-generated groups for brain-mcp-availability in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#9693). The SLO has ticket alerts only.
+rule_files:
+  - slo-brain-mcp-availability.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: Half of the read calls end unavailable, so the ticket alert fires and no page alert exists
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_brain_mcp_requests_total{job="brain-mcp", tool="brain_search", outcome="ok"}'
+        values: '0+5x100'
+      - series: 'devops_cli_brain_mcp_requests_total{job="brain-mcp", tool="brain_search", outcome="unavailable"}'
+        values: '0+5x100'
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: BrainMcpAvailability
+        exp_alerts:
+          - exp_labels:
+              sloth_id: brain-mcp-availability
+              sloth_service: brain-mcp
+              sloth_slo: availability
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "brain-mcp availability SLO error budget burn rate is over expected."
+              title: "(ticket) brain-mcp availability SLO error budget burn rate is too fast."
+
+  - name: Every read call gets an answer, so every window stays quiet
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_brain_mcp_requests_total{job="brain-mcp", tool="brain_search", outcome="ok"}'
+        values: '0+10x90'
+      - series: 'devops_cli_brain_mcp_requests_total{job="brain-mcp", tool="brain_search", outcome="degraded"}'
+        values: '0+2x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: BrainMcpAvailability
+        exp_alerts: []
+
+  - name: Failed write calls do not count
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_brain_mcp_requests_total{job="brain-mcp", tool="brain_add", outcome="error"}'
+        values: '0+10x100'
+      - series: 'devops_cli_brain_mcp_requests_total{job="brain-mcp", tool="brain_search", outcome="ok"}'
+        values: '0+10x100'
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: BrainMcpAvailability
+        exp_alerts: []

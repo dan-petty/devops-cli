@@ -949,3 +949,78 @@ def test_a_digest_line_escapes_an_id_with_a_control_character(
 
     assert len(payload["lines"]) == 1
     assert "\n" not in payload["lines"][0]
+
+
+ENTRIES = f"roadmap:v1:brain-entries:{REPO}"
+FEEDBACK_ID = "f" * 16
+
+
+@pytest.mark.parametrize("op", ["stale", "wrong"])
+def test_brain_feedback_writes_one_pending_proposal_with_the_op(
+    reader: FakeValkey, op: str
+) -> None:
+    """`brain feedback <id> --op stale|wrong` writes one pending proposal that names the entry,
+    the op and the author `ws-1`, and prints no entry text."""
+    result = CliRunner().invoke(
+        app, ["brain", "feedback", FEEDBACK_ID, "--op", op, "--json", "--repo", REPO]
+    )
+
+    record = _only_pending(reader)
+    assert (result.exit_code, json.loads(result.stdout)["answer"]) == (0, "pending")
+    assert (record["op"], record["identifier"], record["author"]) == (op, FEEDBACK_ID, "ws-1")
+
+
+def test_brain_feedback_confirm_of_an_own_entry_is_pending(reader: FakeValkey) -> None:
+    """A workstation client confirms an entry that its own client wrote."""
+    reader.hset(ENTRIES, FEEDBACK_ID, json.dumps({"provenance": {"client": "ws-1"}}))
+
+    result = CliRunner().invoke(
+        app, ["brain", "feedback", FEEDBACK_ID, "--op", "confirm", "--json", "--repo", REPO]
+    )
+
+    assert (result.exit_code, _only_pending(reader)["op"]) == (0, "confirm")
+
+
+def test_brain_feedback_confirm_of_another_client_is_refused_with_the_rule(
+    reader: FakeValkey,
+) -> None:
+    """A `confirm` of an entry that another client wrote exits 1 with the rule and writes no
+    proposal."""
+    reader.hset(ENTRIES, FEEDBACK_ID, json.dumps({"provenance": {"client": "ws-2"}}))
+
+    result = CliRunner().invoke(
+        app, ["brain", "feedback", FEEDBACK_ID, "--op", "confirm", "--repo", REPO]
+    )
+
+    assert (result.exit_code, reader.hgetall(PENDING)) == (1, {})
+    assert "rights" in result.output
+
+
+def test_brain_feedback_refuses_an_op_outside_the_three_with_code_2(reader: FakeValkey) -> None:
+    """An op other than `stale`, `wrong` and `confirm` is a usage error, and nothing is written."""
+    result = CliRunner().invoke(
+        app, ["brain", "feedback", FEEDBACK_ID, "--op", "delete", "--repo", REPO]
+    )
+
+    assert (result.exit_code, reader.hgetall(PENDING)) == (2, {})
+
+
+def test_brain_feedback_dry_run_writes_nothing(reader: FakeValkey) -> None:
+    """`--dry-run` prints the request and writes no proposal."""
+    result = CliRunner().invoke(
+        app, ["brain", "feedback", FEEDBACK_ID, "--op", "stale", "--dry-run", "--repo", REPO]
+    )
+
+    assert (result.exit_code, reader.hgetall(PENDING)) == (0, {})
+
+
+def test_brain_feedback_prints_an_id_with_a_line_break_as_escaped_text(
+    reader: FakeValkey,
+) -> None:
+    """A stored value never starts a line of plain output: an entry id with a line break prints
+    as a JSON string."""
+    result = CliRunner().invoke(
+        app, ["brain", "feedback", "bad\nid", "--op", "stale", "--dry-run", "--repo", REPO]
+    )
+
+    assert "bad\nid" not in result.output

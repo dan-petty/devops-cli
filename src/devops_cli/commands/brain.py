@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import sys
+from enum import StrEnum
 from typing import Annotated, Final
 
 import typer
@@ -55,6 +56,14 @@ _TIER_UNAVAILABLE: Final[str] = (
 )
 
 app = new_typer(help=HELP.brain.app, no_args_is_help=True)
+
+
+class FeedbackOp(StrEnum):
+    """The three marks of a workstation client on an entry (`brain_store._WORKSTATION_OPS`)."""
+
+    STALE = "stale"
+    WRONG = "wrong"
+    CONFIRM = "confirm"
 
 
 def _entry_line(record: BrainRecord) -> str:
@@ -280,6 +289,28 @@ def add_cmd(
 
 
 @dry_run_class("request-plan")
+def feedback_cmd(
+    entry_id: Annotated[str, typer.Argument(help=HELP.brain.entry_id)],
+    op: Annotated[FeedbackOp, typer.Option("--op", help=HELP.brain.feedback_op)],
+    repo: RepoOption = None,
+    json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.brain.dry_run)] = False,
+) -> None:
+    """Write a pending feedback proposal for a brain entry."""
+    target = _target(repo)
+    request = ProposalRequest(op=op.value, kind="", scope=target, identifier=entry_id)
+    if dry_run or is_dry_run():
+        render_dry_run_result(
+            command="brain feedback",
+            action="write a pending proposal to the brain of valkey-roadmap",
+            target=target,
+            details={**request.value(), "identifier": _cell(entry_id)},
+        )
+        return
+    _send(request, json_output)
+
+
+@dry_run_class("request-plan")
 def update_cmd(
     entry_id: Annotated[str, typer.Argument(help=HELP.brain.entry_id)],
     body: Annotated[str, typer.Option("--body", help=HELP.brain.body)],
@@ -347,4 +378,5 @@ app.command("list", help=HELP.brain.list)(list_cmd)
 app.command("digest", help=HELP.brain.digest)(digest_cmd)
 app.command("add", help=HELP.brain.add)(add_cmd)
 app.command("update", help=HELP.brain.update)(update_cmd)
+app.command("feedback", help=HELP.brain.feedback)(feedback_cmd)
 app.command("gate", help=HELP.brain.gate)(gate_cmd)

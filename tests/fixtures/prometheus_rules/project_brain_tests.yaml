@@ -229,3 +229,135 @@ tests:
       - eval_time: 5m
         alertname: BrainCapRefusals
         exp_alerts: []
+
+  # The brain endpoint alerts of #9693, on the continuous series of Deployment `brain-mcp`.
+  - name: BrainMcpDown fires when brain-mcp has had no ready pod for 5 minutes
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="devops", deployment="brain-mcp"}'
+        values: '0x20'
+      - series: 'kube_deployment_spec_replicas{namespace="devops", deployment="brain-mcp"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BrainMcpDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: devops
+              deployment: brain-mcp
+            exp_annotations:
+              summary: "The brain endpoint has no ready pod"
+              description: "Deployment devops/brain-mcp wants a replica and has had none ready for 5 minutes, so no workstation agent can reach the project brain. Read the events with kubectl -n devops describe deployment/brain-mcp, and the log with kubectl -n devops logs deployment/brain-mcp (k8s/README.md, Alerting)."
+
+  - name: BrainMcpDown stays quiet for a ready pod and for the Deployment mcp-server
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="devops", deployment="brain-mcp"}'
+        values: '1x20'
+      - series: 'kube_deployment_spec_replicas{namespace="devops", deployment="brain-mcp"}'
+        values: '1x20'
+      - series: 'kube_deployment_status_replicas_available{namespace="devops", deployment="mcp-server"}'
+        values: '0x20'
+      - series: 'kube_deployment_spec_replicas{namespace="devops", deployment="mcp-server"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BrainMcpDown
+        exp_alerts: []
+
+  - name: BrainBytesNearBudget fires over 80 percent of 16 MiB for 15 minutes
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_brain_hash_total_bytes{job="brain-mcp"}'
+        values: '14680064x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: BrainBytesNearBudget
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The brain hashes hold over 80 % of their 16 MiB budget"
+              description: "All brain hashes of valkey-roadmap hold 14MiB, over 80 % of the 16 MiB cap, for 15 minutes. A write is refused at the cap. Retire or merge old entries, and read the hash_bytes gauge by kind to find the hash that grew (k8s/README.md, Alerting)."
+
+  - name: BrainBytesNearBudget stays quiet below 80 percent
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_brain_hash_total_bytes{job="brain-mcp"}'
+        values: '12582912x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: BrainBytesNearBudget
+        exp_alerts: []
+
+  - name: BrainProposalBacklog fires for a 3 day old proposal while the daily row is on
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_brain_proposal_oldest_age_seconds{job="brain-mcp", origin="workstation"}'
+        values: '300000x90'
+      - series: 'devops_cli_brain_task_mode{job="brain-mcp", task="daily", mode="on"}'
+        values: '1x90'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: BrainProposalBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              origin: workstation
+            exp_annotations:
+              summary: "A workstation brain proposal is older than 3 days"
+              description: "The oldest workstation proposal of the project brain waits for over 3 days while the daily task runs in mode on, so the accept step does not clear the queue. Read the last run of the proposals task in Loki (k8s/README.md, Alerting)."
+
+  - name: BrainProposalBacklog stays quiet in mode plan and for a job proposal
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_brain_proposal_oldest_age_seconds{job="brain-mcp", origin="workstation"}'
+        values: '300000x90'
+      - series: 'devops_cli_brain_task_mode{job="brain-mcp", task="daily", mode="plan"}'
+        values: '1x90'
+      - series: 'devops_cli_brain_proposal_oldest_age_seconds{job="brain-mcp", origin="job"}'
+        values: '300000x90'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: BrainProposalBacklog
+        exp_alerts: []
+
+  - name: BrainSearchDegraded fires over 20 percent of at least 20 searches
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_brain_mcp_requests_total{job="brain-mcp", tool="brain_search", outcome="ok"}'
+        values: '0+1x120'
+      - series: 'devops_cli_brain_mcp_requests_total{job="brain-mcp", tool="brain_search", outcome="degraded"}'
+        values: '0+1x120'
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: BrainSearchDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Over 20 % of the brain searches of the last hour were degraded or unavailable"
+              description: "At least 20 brain searches ran in the last hour, and over a fifth of them lacked a tier or answered from none. Read the unavailable field of the answers and the state of Qdrant, the model gateway and valkey-roadmap (k8s/README.md, Alerting)."
+
+  - name: BrainSearchDegraded stays quiet for a healthy share and for fewer than 20 searches
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_brain_mcp_requests_total{job="brain-mcp", tool="brain_search", outcome="ok"}'
+        values: '0+10x120'
+      - series: 'devops_cli_brain_mcp_requests_total{job="brain-mcp", tool="brain_search", outcome="degraded"}'
+        values: '0+1x120'
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: BrainSearchDegraded
+        exp_alerts: []
+
+  - name: BrainSearchDegraded stays quiet when fewer than 20 searches ran
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_brain_mcp_requests_total{job="brain-mcp", tool="brain_search", outcome="unavailable"}'
+        values: '0+0.1x120'
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: BrainSearchDegraded
+        exp_alerts: []

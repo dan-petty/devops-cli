@@ -40,6 +40,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`argo_rollouts_analyze`](#argo_rollouts_analyze) | `false` | Evaluate metric rollback gates and trigger automated rollback on threshold violation. |
 | [`brain_add`](#brain_add) | `false` | Add a pending proposal to the project brain, as the client ws-1. |
 | [`brain_digest`](#brain_digest) | `true` | Print the start digest of one harness: the entries of the client from other harnesses. |
+| [`brain_feedback`](#brain_feedback) | `false` | Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. The mark is a pending proposal. |
 | [`brain_list`](#brain_list) | `true` | List the durable brain entries that the caller may read, one page at a time. |
 | [`brain_search`](#brain_search) | `true` | Search the project brain and print the ranked entries with their sources. |
 | [`brain_show`](#brain_show) | `true` | Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID. |
@@ -674,6 +675,22 @@ Print the start digest of one harness: the entries of the client from other harn
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |
 | `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
 
+### `brain_feedback`
+
+Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. The mark is a pending proposal.
+
+**Annotations:** `readOnlyHint: false`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `entry_id` | `string` | Yes | - | The id of the entry: 16 hex characters. |
+| `op` | `string (stale, wrong, confirm)` | Yes | - | The mark: stale, wrong or confirm. Confirm works for an entry of the same client. |
+| `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
+| `json_output` | `boolean` | No | `False` | Print the result as JSON. |
+| `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
+
 ### `brain_list`
 
 List the durable brain entries that the caller may read, one page at a time.
@@ -718,7 +735,7 @@ Show one brain entry with its sources. The id is item:7, entry:ID or proposal:ID
 
 | Parameter | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `entry_id` | `string` | Yes | - | The id of the entry to update: 16 hex characters. |
+| `entry_id` | `string` | Yes | - | The id of the entry: 16 hex characters. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `json_output` | `boolean` | No | `False` | Print the result as JSON. |
 | `dry_run` | `boolean` | No | `False` | Print the request that the command would send, and send nothing. |
@@ -733,7 +750,7 @@ Write a pending proposal that updates a brain entry, as the client ws-1.
 
 | Parameter | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `entry_id` | `string` | Yes | - | The id of the entry to update: 16 hex characters. |
+| `entry_id` | `string` | Yes | - | The id of the entry: 16 hex characters. |
 | `body` | `string` | Yes | - | The text of the proposal. |
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `title` | `string` | No | - | The title of the proposal. It is the handle of the note: a new body under the same title updates the same note. |

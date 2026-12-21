@@ -22,6 +22,7 @@ devops mcp serve [OPTIONS]
 | `--host`, `-h` | `string` | `127.0.0.1` | Host interface for the sse and streamable-http transports. |
 | `--port`, `-p` | `integer` | `8000` | Port number for the sse and streamable-http transports. |
 | `--allow-remote` | `boolean` | - | Permit binding a network transport to non-loopback network interfaces. |
+| `--role` | `string` | - | Serve one role. Use brain to serve only the brain endpoint /brain/mcp with its own token. With no role, the server serves the job roles. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

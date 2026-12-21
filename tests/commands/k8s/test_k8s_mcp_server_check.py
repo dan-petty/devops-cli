@@ -265,3 +265,122 @@ def test_mcp_server_check_live_session_and_error_edges(
         "k8s_pods:{'namespace': 'default'}",
         "prometheus_query:{'expr': 'vector(1)'}",
     )
+
+
+_BRAIN_TOOLS = [
+    "brain_search",
+    "brain_show",
+    "brain_list",
+    "brain_digest",
+    "brain_add",
+    "brain_update",
+    "brain_feedback",
+]
+_BRAIN_TOKEN = "brain-" + "b" * 40
+
+
+def _patch_brain_session(monkeypatch: pytest.MonkeyPatch, listed: list[str]) -> dict[str, Any]:
+    """Fake the port-forward and the MCP client of the brain target, and record what they get."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from devops_cli.commands.k8s import mcp_server_check as cmd_mod
+    from devops_cli.k8s import mcp_server_check as core_mod
+
+    seen: dict[str, Any] = {}
+
+    @contextmanager
+    def fake_forward(**kwargs: Any) -> Any:
+        seen["forward"] = kwargs
+        yield "http://127.0.0.1:18001"
+
+    class _FakeClient:
+        def __init__(self, transport: Any, *, timeout: float | None = None) -> None:
+            seen["transport"] = transport
+            seen["timeout"] = timeout
+
+        async def __aenter__(self) -> _FakeClient:
+            return self
+
+        async def __aexit__(self, *_args: Any) -> None:
+            return None
+
+        async def list_tools(self) -> list[Any]:
+            return [SimpleNamespace(name=name) for name in listed]
+
+    import fastmcp
+    import fastmcp.client.transports as transports
+
+    monkeypatch.setattr(core_mod, "forward_service", fake_forward)
+    monkeypatch.setattr(fastmcp, "Client", _FakeClient)
+    monkeypatch.setattr(transports, "StreamableHttpTransport", lambda **kw: kw)
+    monkeypatch.setattr(cmd_mod, "get_roadmap_brain_token", lambda _s: _BRAIN_TOKEN)
+    return seen
+
+
+def test_the_brain_target_forwards_to_brain_mcp_and_passes_with_the_seven_tools(
+    cli: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check forwards to Service `brain-mcp` port 8001, sends the brain token to `/brain/mcp`
+    and passes when the 7 brain tools are listed."""
+    seen = _patch_brain_session(monkeypatch, _BRAIN_TOOLS)
+
+    res = cli("k8s", "mcp-server-check", "--target", "brain")
+
+    forward = seen["forward"]
+    assert res.exit_code == 0, res.output
+    assert (forward["service"], forward["remote_port"]) == ("brain-mcp", 8001)
+    assert seen["transport"]["url"] == "http://127.0.0.1:18001/brain/mcp"
+    assert seen["transport"]["headers"] == {"Authorization": f"Bearer {_BRAIN_TOKEN}"}
+    assert _BRAIN_TOKEN not in res.output
+
+
+def test_the_brain_target_fails_and_names_the_missing_tool(
+    cli: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A listing of 6 of the 7 tools fails the check and names the tool that is missing."""
+    _patch_brain_session(monkeypatch, [n for n in _BRAIN_TOOLS if n != "brain_feedback"])
+
+    res = cli("k8s", "mcp-server-check", "--target", "brain")
+
+    assert (res.exit_code, "brain_feedback" in res.output) == (1, True)
+
+
+def test_the_brain_target_needs_the_brain_token_and_names_it(
+    cli: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no `roadmap.brain.token` the check stops and names the setting, not `mcp.token`."""
+    from devops_cli.commands.k8s import mcp_server_check as cmd_mod
+
+    monkeypatch.setattr(cmd_mod, "get_roadmap_brain_token", lambda _s: None)
+
+    res = cli("k8s", "mcp-server-check", "--target", "brain")
+
+    assert (res.exit_code, "roadmap.brain.token" in res.output) == (1, True)
+
+
+def test_the_brain_target_dry_run_plans_the_forward_and_the_listing(
+    cli: Callable[..., Any],
+) -> None:
+    """`--dry-run` names Service `brain-mcp` and the path `/brain/mcp`, and sends nothing."""
+    res = cli("k8s", "mcp-server-check", "--target", "brain", "--dry-run")
+
+    output = " ".join(res.output.split())
+    assert (res.exit_code, "svc/brain-mcp" in output, "/brain/mcp" in output) == (0, True, True)
+
+
+def test_the_check_timeout_is_longer_than_the_server_budget() -> None:
+    """The client waits longer than the server may take, so a slow answer is the server's answer
+    and not a timeout of the client."""
+    from devops_cli.config.defaults import DEFAULT_MCP_SERVER_CHECK_TIMEOUT_SECONDS
+    from devops_cli.config.settings import load_settings
+
+    assert (
+        DEFAULT_MCP_SERVER_CHECK_TIMEOUT_SECONDS
+        > load_settings().roadmap.brain.server_budget_seconds
+    )
+
+
+def test_an_unknown_target_is_a_usage_error(cli: Callable[..., Any]) -> None:
+    """A target other than `planning` and `brain` exits with code 2."""
+    assert cli("k8s", "mcp-server-check", "--target", "ops").exit_code == 2
