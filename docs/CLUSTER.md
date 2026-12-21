@@ -381,7 +381,7 @@ Deployment `valkey-roadmap` (`k8s/devops/valkey-roadmap/`) runs one [Valkey](htt
   | User | Reads | Writes |
   | --- | --- | --- |
   | `brain` | `roadmap:v1:brain-*`, `roadmap:pause` | `roadmap:v1:brain-*`, with `INFO`, `BGSAVE` and `BGREWRITEAOF` |
-  | `brainmcp` | `brain-entries*`, `brain-deny*`, `brain-rev`, `brain-run*`, `brain-pending-*`, `brain-item:*`, `brain-tool:*`, `brain-ref:*` | `brain-pending-ws*`, `brain-limits:ws:*` |
+  | `brainmcp` | `brain-entries*`, `brain-deny*`, `brain-rev`, `brain-run*`, `brain-pending-*`, `brain-item:*`, `brain-tool:*`, `brain-ref:*`, `brain-jobdigest*` | `brain-pending-ws*`, `brain-limits:ws:*` |
   | `agent` | the 9 old kinds (`brain-item`, `-tool`, `-ref`, `-sync`, `-events`, `-proposal`, `-insight`, `-judged`, `-run`), `roadmap:pause` | none |
   | `metrics` | none | none; the nine commands of an exporter scrape: `INFO`, `CONFIG GET`, `LATENCY LATEST`, `LATENCY HISTOGRAM`, `SLOWLOG LEN`, `SLOWLOG GET`, `COMMANDLOG LEN`, `COMMAND INFO`, `CLIENT SETNAME` |
   | `router` | the coordination keys, the old kinds | the old kinds, `limits:*`, `hold:*`, `halt:*`, `delivery:*`, `sentinel`, `sched:*`, `intake:*`, `release:*`, `failures:*`, the item and run records, `roadmap:pause` |

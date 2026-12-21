@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Sequence
+from fnmatch import fnmatchcase
+from typing import TYPE_CHECKING, Any, cast
 
 from devops_cli.config.env import env_var_for_option
 from devops_cli.k8s.cluster_secrets import (
     CLUSTER_SECRETS,
     OPTIONAL_FEATURE_SECRETS,
+    ROADMAP_STATE_VALKEY_ACL_TEMPLATE,
     ROADMAP_STATE_VALKEY_BRAINMCP_KEY,
     KeyringSource,
     QdrantJwtSource,
     SettingSource,
     Workload,
 )
+from devops_cli.roadmap.brain_store import OWNER_SCOPE, measure_hashes
+
+if TYPE_CHECKING:
+    from devops_cli.valkey.client import ValkeyClient
 
 SETTINGS = (
     "renovate.github_app_id",
@@ -149,3 +156,38 @@ def test_the_rows_of_the_mcp_server_secret_do_not_change() -> None:
         "DEVOPS_CLI_ARGOCD_TOKEN",
         "DEVOPS_CLI_GRAFANA_TOKEN",
     ]
+
+
+class _SizeRecorder:
+    """A store client that keeps the commands of one pipeline and gives each key a size of 0."""
+
+    def __init__(self) -> None:
+        self.commands: list[tuple[Any, ...]] = []
+
+    def pipeline(self, commands: Sequence[Sequence[Any]]) -> list[int]:
+        self.commands.extend(tuple(command) for command in commands)
+        return [0] * len(commands)
+
+
+def _brainmcp_selectors() -> list[str]:
+    """The key patterns of the `brainmcp` line of the aclfile, read (`%R~`) and read-write (`~`)."""
+    (line,) = (
+        line
+        for line in ROADMAP_STATE_VALKEY_ACL_TEMPLATE.splitlines()
+        if line.startswith("user brainmcp ")
+    )
+    return [word.split("~", 1)[1] for word in line.split() if word.startswith(("%R~", "~"))]
+
+
+def test_brainmcp_may_measure_each_hash_that_the_brain_state_cycle_measures() -> None:
+    """The state cycle of `brain-mcp` measures each brain hash with `MEMORY USAGE` in one
+    pipeline as `brainmcp`, so one key outside its selectors fails the pipeline with `NOPERM` and
+    the cycle sends no gauge (#10904)."""
+    client = _SizeRecorder()
+
+    measure_hashes(cast("ValkeyClient", client), (OWNER_SCOPE, "example/app"))
+
+    keys = [command[2] for command in client.commands]
+    selectors = _brainmcp_selectors()
+    assert {command[:2] for command in client.commands} == {("MEMORY", "USAGE")}
+    assert [key for key in keys if not any(fnmatchcase(key, s) for s in selectors)] == []

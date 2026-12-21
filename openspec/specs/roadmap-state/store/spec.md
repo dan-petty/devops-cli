@@ -52,7 +52,7 @@ The aclfile of the store SHALL hold `user default off` and one line for each of 
 
 #### Scenario: The role lines
 - **WHEN** a test plans the push of `devops/valkey-roadmap-auth` on the fake cluster with an empty keyring
-- **THEN** `brain` holds `~roadmap:v1:brain-*`, `%R~roadmap:pause` and `+@all -@dangerous +info +bgsave +bgrewriteaof`; `brainmcp` holds the read selectors `brain-entries*`, `brain-deny*`, `brain-rev`, `brain-run*`, `brain-pending-*`, `brain-item:*`, `brain-tool:*` and `brain-ref:*`, the write selectors `brain-pending-ws*` and `brain-limits:ws:*`, and `+@read +@write +@transaction +@scripting +@connection -@dangerous +info`; `agent` holds a read selector on each of the 9 old kinds (`brain-item`, `brain-tool`, `brain-ref`, `brain-sync`, `brain-events`, `brain-proposal`, `brain-insight`, `brain-judged`, `brain-run`), `%R~roadmap:pause` and `+@read +@connection -@dangerous`; and `metrics` holds no key pattern and only the commands `info`, `config|get`, `latency|latest`, `latency|histogram`, `slowlog|len`, `slowlog|get`, `commandlog|len`, `command|info` and `client|setname`
+- **THEN** `brain` holds `~roadmap:v1:brain-*`, `%R~roadmap:pause` and `+@all -@dangerous +info +bgsave +bgrewriteaof`; `brainmcp` holds the read selectors `brain-entries*`, `brain-deny*`, `brain-rev`, `brain-run*`, `brain-pending-*`, `brain-item:*`, `brain-tool:*`, `brain-ref:*` and `brain-jobdigest*`, the write selectors `brain-pending-ws*` and `brain-limits:ws:*`, and `+@read +@write +@transaction +@scripting +@connection -@dangerous +info`; `agent` holds a read selector on each of the 9 old kinds (`brain-item`, `brain-tool`, `brain-ref`, `brain-sync`, `brain-events`, `brain-proposal`, `brain-insight`, `brain-judged`, `brain-run`), `%R~roadmap:pause` and `+@read +@connection -@dangerous`; and `metrics` holds no key pattern and only the commands `info`, `config|get`, `latency|latest`, `latency|histogram`, `slowlog|len`, `slowlog|get`, `commandlog|len`, `command|info` and `client|setname`
 
 #### Scenario: A connection with no user
 - **WHEN** after the merge an agent runs `kubectl -n devops exec deploy/valkey-roadmap -c valkey -- valkey-cli ping`
@@ -69,6 +69,14 @@ The aclfile of the store SHALL hold `user default off` and one line for each of 
 #### Scenario: The roles of the brain keep to their pending hash
 - **WHEN** a test replays the recorded replies and sends `HSET roadmap:v1:brain-pending-ws:x f v` and `HSET roadmap:v1:brain-limits:ws:x f v` as `sweep`, `HSET roadmap:v1:brain-pending-job:x f v` as `brainmcp`, `MEMORY USAGE roadmap:v1:brain-entries:x SAMPLES 0` as `brainmcp`, and `INFO` as `brain`
 - **THEN** `sweep` and `brainmcp` get `NOPERM` for the three writes, and `brainmcp` reads the size and `brain` reads `INFO`
+
+
+### Requirement: brainmcp measures each brain hash
+The user `brainmcp` SHALL read each brain hash that `measure_hashes` measures, so the `MEMORY USAGE` pipeline of the brain state cycle and of the caps of a workstation proposal gets no `NOPERM`.
+
+#### Scenario: brainmcp measures each brain hash of a scope
+- **WHEN** a test replays the recorded replies, writes one field into the entry hash, the three pending hashes, the deny hash and the job digest hash of `example/app` as `brain`, and runs `measure_hashes` for that scope as `brainmcp`
+- **THEN** the one `MEMORY USAGE` pipeline gives a size above 0 for each of the 6 keys and no `NOPERM`
 
 ### Requirement: The passwords and the aclfile of valkey-roadmap come from one push
 The Secret table SHALL hold the row `devops/valkey-roadmap-auth` of the stack `devops` with one generated entry of 32 random bytes in hex for each of `brain`, `agent` and `metrics`, one generated entry of `token_urlsafe(32)` for each of `brainmcp`, `router` and `sweep`, and the derived entry `users.acl` that is built from these six values in the same push. A change of the Secret SHALL restart `deployment/valkey-roadmap`. No value SHALL be in git or in the output.
