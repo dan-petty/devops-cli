@@ -93,6 +93,35 @@ def test_minimal_repo_without_zensical_or_nav_builds_vue_hummingbird_site(
     assert {entry["title"] for entry in search_index} == {"Minimal App", "Install Guide"}
 
 
+def test_the_home_page_starts_with_the_document_and_keeps_the_build_data_in_the_footer(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The home page holds no summary card (#10936): the version and the commit are in the
+    footer only."""
+    _stub_git(process_fake, origin="https://github.com/example/one-page.git")
+    repo = tmp_path / "one-page"
+    repo.mkdir()
+    (repo / "version.txt").write_text("1.2.3\n", encoding="utf-8")
+    (repo / "README.md").write_text("# One Page\n\nThe first line.\n", encoding="utf-8")
+    out_dir = tmp_path / "built-site"
+
+    build_vue_docs_site(repo, output_dir=out_dir, strict=True, built_at=_BUILT_AT)
+
+    home_html = (out_dir / "index.html").read_text(encoding="utf-8")
+    main_html = home_html[home_html.index('<main class="docs-prose">') :]
+    assert main_html.removeprefix('<main class="docs-prose">').lstrip().startswith("<h1")
+    assert [
+        mark
+        for mark in ("devops-openui-slot", "docs-page-data", "summary_text", "published page")
+        if mark in home_html
+    ] == []
+    footer_html = main_html[main_html.index("<footer") : main_html.index("</footer>")]
+    assert ("<code>1.2.3</code>" in footer_html, "<code>0123456</code>" in footer_html) == (
+        True,
+        True,
+    )
+
+
 def test_full_repo_with_nav_yml_and_zensical_toml_preserves_nav_and_version(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
