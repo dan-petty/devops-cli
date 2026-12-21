@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.403.0](https://github.com/dan-petty/devops-cli/compare/v0.402.2...v0.403.0) (2026-12-21)
+
+
+### Features
+
+* **k8s:** remove the Traefik objects of the webhook route ([#10864](https://github.com/dan-petty/devops-cli/issues/10864)) ([f27c36a](https://github.com/dan-petty/devops-cli/commit/f27c36ad0651a6253183f7be35cbac626f6d7774)), closes [#10862](https://github.com/dan-petty/devops-cli/issues/10862)
+
 ## [0.402.2](https://github.com/dan-petty/devops-cli/compare/v0.402.1...v0.402.2) (2026-12-21)
 
 
