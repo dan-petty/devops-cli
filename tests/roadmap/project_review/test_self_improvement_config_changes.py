@@ -110,3 +110,14 @@ def test_the_dry_run_plans_the_config_change_read_in_the_namespaces_of_the_revie
 
     [target] = [p.target for p in planned if p.target.startswith("self_improvement.config_changes")]
     assert f'{CONFIGMAP}{{namespace="devops", namespace=~"devops|llm",' in target
+
+
+def test_the_dry_run_names_the_namespace_condition_of_the_config_change_read() -> None:
+    """The run sends the read only when the review has namespaces (#10853), and the dry run says
+    so."""
+    planned = planned_self_improvement(
+        "604800s", _settings(), "example/project", namespaces="devops|llm"
+    )
+
+    [request] = [p for p in planned if p.target.startswith("self_improvement.config_changes")]
+    assert request.condition == "when setting prometheus.url is set and the review has namespaces"

@@ -207,7 +207,7 @@ def planned_self_improvement(
                 + _CONFIGMAP_CHANGES_QUERY.replace("{range}", window_range).replace(
                     "{namespaces}", namespaces_text
                 ),
-                condition="when setting prometheus.url is set",
+                condition="when setting prometheus.url is set and the review has namespaces",
             ),
             PlannedRequest(
                 method="prometheus",

@@ -45,11 +45,11 @@ The dispatcher replaces only the nine placeholders, with a regular expression: P
 hold braces, so `str.format` cannot fill them. `{owner_label}` and `{repo_label}` are the values
 of the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` that the Service puts on
 the Jobs and pods of the repository (`RepoRef.owner_label` and `RepoRef.repo_label`). A runner
-fact joins `kube_job_labels` or `kube_pod_labels` on them (#10855). `{namespaces}` is the namespaces of the review joined with `|`, the value of a matcher
-`namespace=~"{namespaces}"` (#6615). They are the setting `roadmap.project_review.namespaces`
-when it holds names, else the namespaces that carry the labels `roadmap.devops-cli/owner` and
-`roadmap.devops-cli/repo` of the repository (ADR 0022, #10659), read once for each review
-(#10853).
+fact joins `kube_job_labels` or `kube_pod_labels` on them (#10855). `{namespaces}` is the
+namespaces of the review joined with `|`, the value of a matcher `namespace=~"{namespaces}"`
+(#6615). They are the setting `roadmap.project_review.namespaces` when it holds names, else the
+namespaces that carry the labels `roadmap.devops-cli/owner` and `roadmap.devops-cli/repo` of the
+repository (ADR 0022, #10659), read once for each review (#10853).
 """
 
 from __future__ import annotations

@@ -102,3 +102,4 @@ The self-improvement section SHALL count the changes of the ConfigMap `devops-cl
 #### Scenario: The dry run plans the read in the namespaces of the review
 - **WHEN** the dry run plans the self-improvement reads with the namespaces `devops|llm`
 - **THEN** the planned read of `self_improvement.config_changes` holds `namespace=~"devops|llm"`
+- **AND** its condition says that the review has namespaces
