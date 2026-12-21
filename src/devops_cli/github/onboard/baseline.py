@@ -21,6 +21,7 @@ import json
 import re
 import shutil
 import tempfile
+import threading
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,6 +54,9 @@ _COPIER: Final[str] = "copier"
 _COPIER_INSTALL: Final[str] = "uv tool install copier"
 # A clone of the template and a render took a few seconds on 2026-11-22; the bound stops a hang.
 _COPIER_TIMEOUT_SECONDS: Final[float] = 300.0
+# Copier keeps one mirror of the template for all renders, and refreshes it with no lock. Renders at
+# once, for example the lanes of the Service, then fail on a ref that another render moved (#10890).
+_COPIER_LOCK: Final[threading.Lock] = threading.Lock()
 # The start of a line of a plumbum error: the indent, an optional label and the `| ` marker that
 # comes before the text of the child process. Only this start goes, never a `| ` in the text.
 _PLUMBUM_PREFIX: Final[re.Pattern[str]] = re.compile(
@@ -371,11 +375,9 @@ def _render(program: str, template: str, ref: str, answers: dict[str, Any], dest
     Raises `BaselineUnreadableError` when the render fails. The error keeps the full masked
     output, which the layer that handles the error logs.
     """
-    result = run_subprocess(
-        _copier_argv(program, template, ref, answers, dest),
-        timeout=_COPIER_TIMEOUT_SECONDS,
-        quiet=True,
-    )
+    argv = _copier_argv(program, template, ref, answers, dest)
+    with _COPIER_LOCK:
+        result = run_subprocess(argv, timeout=_COPIER_TIMEOUT_SECONDS, quiet=True)
     if result.returncode != 0:
         masked = mask_secrets((result.stderr or result.stdout or "").strip())
         raise BaselineUnreadableError(
