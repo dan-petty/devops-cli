@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.404.2](https://github.com/dan-petty/devops-cli/compare/v0.404.1...v0.404.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **k8s:** admit the brain private rules in Service Job ([#10899](https://github.com/dan-petty/devops-cli/issues/10899)) ([aa34753](https://github.com/dan-petty/devops-cli/commit/aa34753995cddbbc5ebf3b8616c97a61f0adce5d))
+
 ## [0.404.1](https://github.com/dan-petty/devops-cli/compare/v0.404.0...v0.404.1) (2026-12-21)
 
 
