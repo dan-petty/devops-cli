@@ -17,6 +17,7 @@ from devops_cli.ai.client.models import (
     AgentLimitReachedError,
     AIClientError,
     AIKeySpendLimitError,
+    OutputTokenLimitError,
     StructuredOutputValidationError,
     spend_limit_error,
 )
@@ -625,6 +626,7 @@ class _CustomGitError(GitOperationError):
             AgentLimitReachedError("budget spent", limit="tool_calls_limit"),
             FailureClass.LIMIT_REACHED,
         ),
+        (OutputTokenLimitError("the limit cut the reply"), FailureClass.OUTPUT_CAP),
         (AIClientError("the provider is down"), FailureClass.PROVIDER),
         (RoadmapStageError("a plan broke a rule"), FailureClass.PLAN_DEFECT),
         (GitHubOperationError("the write failed"), FailureClass.CI_INFRA),
@@ -638,6 +640,18 @@ def test_class_by_exception_gives_each_mapped_exception_its_class(
     exc: DevOpsCLIError, expected: FailureClass
 ) -> None:
     assert failure_module.failure_class_of(exc) is expected
+
+
+def test_a_reply_the_output_limit_cut_is_no_infrastructure_cut() -> None:
+    """The model gave a reply that the output token limit cut, so the class is no cut of the
+    provider or the cluster, and the action asks for a higher limit, not a retry (#10865)."""
+    klass = failure_module.failure_class_of(OutputTokenLimitError("cut", limit=131072))
+
+    assert (klass, klass in INFRA_CLASSES, action_for(klass)) == (
+        FailureClass.OUTPUT_CAP,
+        False,
+        FailureAction.RAISE_LIMIT,
+    )
 
 
 def test_class_by_exception_puts_a_type_before_each_parent_it_is_a_subclass_of() -> None:
@@ -686,6 +700,7 @@ def test_retry_after_gives_each_class_its_wait() -> None:
         FailureClass.LIMIT_REACHED: 1,
         FailureClass("spend_limit"): 1,
         FailureClass.NETWORK: 5 / 60,
+        FailureClass.OUTPUT_CAP: 6,
     }
     if hasattr(FailureClass, "PLAN_UNREADABLE"):
         expected[getattr(FailureClass, "PLAN_UNREADABLE")] = 6

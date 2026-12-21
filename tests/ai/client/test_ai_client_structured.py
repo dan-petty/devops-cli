@@ -24,6 +24,7 @@ from pydantic_ai.providers.anthropic import AnthropicJsonSchemaTransformer
 
 from devops_cli.ai.client.models import (
     AIClientError,
+    OutputTokenLimitError,
     StructuredOutputValidationError,
 )
 from devops_cli.ai.client.structured import (
@@ -38,7 +39,7 @@ from devops_cli.models.ai import ChatMessage
 from devops_cli.roadmap.refine.refine import RefinementProposal
 from devops_cli.telemetry.tracer import get_tracer
 from tests.support.fakes.http import WebFake
-from tests.support.fakes.model import ModelFake
+from tests.support.fakes.model import ModelAnswer, ModelFake
 from tests.support.llm_stream_fakes import (
     anthropic_event,
     anthropic_text,
@@ -713,6 +714,54 @@ def test_run_structured_output_maps_non_validation_unexpected_behavior() -> None
             messages=[ChatMessage(role="user", content="hello")],
             schema=RefinementProposal,
         )
+
+
+@pytest.mark.parametrize(
+    ("answer", "limit"),
+    [
+        pytest.param(
+            ModelAnswer(content="", thinking="loop", finish_reason="length", output_tokens=131072),
+            None,
+            id="no-output",
+        ),
+        pytest.param(
+            ModelAnswer(content='{"title": "cut', finish_reason="length", output_tokens=4096),
+            4096,
+            id="cut-json",
+        ),
+    ],
+)
+def test_run_structured_output_raises_the_output_limit_error_for_a_reply_the_limit_cut(
+    answer: ModelAnswer, limit: int | None
+) -> None:
+    """A reply that the output token limit cut is a fault of the reply, not of the provider: the
+    error keeps the limit that the call set and the output tokens of the reply (#10865)."""
+    from devops_cli.ai.client.structured import run_structured_output
+
+    fake = ModelFake()
+    fake.answer(answer)
+    with pytest.raises(OutputTokenLimitError) as caught:
+        run_structured_output(
+            fake,
+            config=AIConfig(model="fake-model"),
+            system="sys",
+            messages=[ChatMessage(role="user", content="hello")],
+            schema=DemoReport,
+            completion_limit=limit,
+        )
+
+    assert (
+        caught.value.limit,
+        caught.value.output_tokens,
+        caught.value.reason,
+        fake.call_count,
+    ) == (
+        limit,
+        answer.output_tokens,
+        f"OUTPUT_TOKEN_LIMIT, limit {limit or 'provider default'}, "
+        f"{answer.output_tokens} output tokens",
+        1,
+    )
 
 
 # ── Every key of a structured reply schema is required (#9198) ────────────────────────────────

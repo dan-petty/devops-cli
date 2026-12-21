@@ -115,6 +115,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `ModelRetry` | `MODEL_RETRY_REQUESTED` | `14` | Ai | Raised by tools or output validators to request the model to retry with corrective feedback. |
 | `OtlpExportError` | `TELEMETRY_ERROR` | `1` | Telemetry | Raised when the collector does not take an OTLP export, with the failure as its message. |
 | `OtlpProtocolError` | `TELEMETRY_ERROR` | `1` | Telemetry | Raised when the OTLP protocol or endpoint asks for gRPC, which devops-cli does not send. |
+| `OutputTokenLimitError` | `OUTPUT_TOKEN_LIMIT` | `10` | Ai | Raised when the output token limit cut a structured reply before it held a valid output. |
 | `PageTextError` | `PAGE_TEXT_ERROR` | `1` | Ai | Raised when the browser server gives no usable text for a page. |
 | `PhaseOutputError` | `ROADMAP_IMPLEMENT_REFUSED` | `1` | Roadmap | Raised when `publish` cannot read an output of the agent phase as data: a link in its path, a file that is not a regular file, a file over its size limit, or text that is not the model of the file (#6601). |
 | `PoolLoadError` | `DEVOPS_CLI_ERROR` | `1` | Ai | Prometheus could not answer a pool load query. |

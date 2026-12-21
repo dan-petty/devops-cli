@@ -142,6 +142,38 @@ class AgentLimitReachedError(AIClientError):
         return self.error_code
 
 
+class OutputTokenLimitError(AIClientError):
+    """Raised when the output token limit cut a structured reply before it held a valid output.
+
+    pydantic-ai raises `OutputTokenLimitExceeded` for it and sends no retry. The model answered,
+    so the fault is in the reply and not in the provider (#10865). `limit` is the output token
+    limit that the call set, or None for the default of the provider. `output_tokens` is the
+    count of output tokens of the last reply, or None when the reply gave no usage.
+    """
+
+    error_code = "OUTPUT_TOKEN_LIMIT"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        limit: int | None = None,
+        output_tokens: int | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(message, **kwargs)
+        self.limit = limit
+        self.output_tokens = output_tokens
+
+    @property
+    def reason(self) -> str:
+        """The error code, the limit and the output tokens; never quotes the message."""
+        parts = [self.error_code, f"limit {self.limit or 'provider default'}"]
+        if self.output_tokens is not None:
+            parts.append(f"{self.output_tokens} output tokens")
+        return ", ".join(parts)
+
+
 class StructuredOutputValidationError(AIClientError):
     """Raised when the model answered, but no answer validated against the schema after retries.
 
