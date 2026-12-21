@@ -278,10 +278,20 @@ def test_the_glow_reads_the_glow_tokens() -> None:
 
 
 def test_the_bundle_holds_the_token_layers_in_cascade_order_then_the_components() -> None:
-    bundle = phosphor_css()
-    places = [bundle.index(export_text(name)) for name in EXPORT_FILES]
+    """The order is written here, not read from the package: a dark value must come after the
+    light value, and a component after each variable that it reads."""
+    order = [
+        "tokens-base.css",
+        "tokens-light.css",
+        "tokens-dark.css",
+        "tokens-dark-explicit.css",
+        "phosphor.css",
+    ]
 
-    assert (places == sorted(places), bundle.endswith(export_text("phosphor.css"))) == (True, True)
+    assert (list(EXPORT_FILES), phosphor_css()) == (
+        order,
+        "\n".join(export_text(name) for name in order),
+    )
 
 
 @pytest.mark.browser

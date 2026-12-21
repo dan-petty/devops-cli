@@ -41,26 +41,25 @@ def phosphor_css() -> str:
     return "\n".join(export_text(name) for name in EXPORT_FILES)
 
 
-def _directory(out_dir: Path) -> Path:
-    """`out_dir`, refused when the path exists and is not a directory."""
+def export_paths(out_dir: Path) -> list[Path]:
+    """The path of each file of `EXPORT_FILES` in `out_dir`, refused when `out_dir` exists and is
+    not a directory."""
     if out_dir.exists() and not out_dir.is_dir():
         raise ValidationError(MESSAGES.design.export_not_a_directory.format(path=out_dir))
-    return out_dir
+    return [out_dir / name for name in EXPORT_FILES]
 
 
 def export_css(out_dir: Path) -> list[Path]:
     """Write each file of `EXPORT_FILES` to `out_dir` and return the paths."""
-    target = _directory(out_dir)
-    return [write_text_file(target / name, export_text(name)) for name in EXPORT_FILES]
+    return [write_text_file(path, export_text(path.name)) for path in export_paths(out_dir)]
 
 
 def changed_export_files(out_dir: Path) -> list[str]:
-    """The name of each file of `EXPORT_FILES` that `out_dir` lacks or holds with another text
-    than the package."""
-    target = _directory(out_dir)
+    """The name of each file of `EXPORT_FILES` that `out_dir` lacks or holds with other bytes
+    than the package. The bytes are compared, so a file that is not UTF-8 text is a changed
+    file."""
     return [
-        name
-        for name in EXPORT_FILES
-        if not (target / name).is_file()
-        or (target / name).read_text(encoding="utf-8") != export_text(name)
+        path.name
+        for path in export_paths(out_dir)
+        if not path.is_file() or path.read_bytes() != export_text(path.name).encode("utf-8")
     ]

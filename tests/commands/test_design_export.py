@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from devops_cli.design.export import EXPORT_FILES, changed_export_files, export_css
-from devops_cli.exceptions.base import DevOpsCLIError
+from devops_cli.exceptions.validation import ValidationError
 from tests.support.design_tokens import PACKAGE_DESIGN_DIR
 
 
@@ -88,9 +88,48 @@ def test_check_fails_and_names_each_file_that_differs(
     assert (out / "tokens-light.css").read_text(encoding="utf-8") == ":root {}\n"
 
 
+def test_check_names_a_file_that_holds_no_text(cli: Callable[..., Any], tmp_path: Path) -> None:
+    """A file that is not UTF-8 text differs from the package data, as each other changed file."""
+    out = tmp_path / "design-css"
+    export_css(out)
+    (out / "phosphor.css").write_bytes(b"\xff\xfe\x00")
+
+    result = cli("design", "export", "--check", "--out", str(out))
+
+    assert (result.exit_code, changed_export_files(out)) == (1, ["phosphor.css"])
+    assert str(out / "phosphor.css") in result.output.replace("\n", "")
+
+
 def test_export_refuses_a_target_that_is_a_file(tmp_path: Path) -> None:
     target = tmp_path / "design-css"
     target.write_text("", encoding="utf-8")
 
-    with pytest.raises(DevOpsCLIError, match="is not a directory"):
+    with pytest.raises(ValidationError) as refused:
         export_css(target)
+
+    assert (refused.value.error_code, refused.value.exit_code, refused.value.message) == (
+        "VALIDATION_ERROR",
+        1,
+        f"{target} is not a directory. Give --out a directory.",
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        pytest.param(("design", "export"), id="export"),
+        pytest.param(("design", "export", "--check"), id="check"),
+        pytest.param(("--dry-run", "design", "export"), id="dry-run"),
+    ],
+)
+def test_each_form_of_the_command_refuses_a_target_that_is_a_file(
+    cli: Callable[..., Any], tmp_path: Path, arguments: tuple[str, ...]
+) -> None:
+    target = tmp_path / "design-css"
+    target.write_text("kept", encoding="utf-8")
+
+    result = cli(*arguments, "--out", str(target))
+
+    assert (result.exit_code, target.read_text(encoding="utf-8")) == (1, "kept")
+    assert "is not a directory" in result.output.replace("\n", " ")
+    assert "Would write" not in result.output

@@ -8,7 +8,12 @@ from typing import Annotated
 import typer
 
 from devops_cli.core.cli import new_typer
-from devops_cli.design.export import EXPORT_FILES, changed_export_files, export_css
+from devops_cli.design.export import (
+    EXPORT_FILES,
+    changed_export_files,
+    export_css,
+    export_paths,
+)
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.lang import HELP, MESSAGES
@@ -44,8 +49,8 @@ def export(
         )
         return
     if is_dry_run():
-        for name in EXPORT_FILES:
-            print_info(MESSAGES.design.export_would_write.format(path=out / name), prefix=False)
+        for path in export_paths(out):
+            print_info(MESSAGES.design.export_would_write.format(path=path), prefix=False)
         return
     for path in export_css(out):
         print_success(MESSAGES.design.export_wrote.format(path=path), prefix=False)
