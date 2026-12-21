@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.407.0](https://github.com/dan-petty/devops-cli/compare/v0.406.0...v0.407.0) (2026-12-21)
+
+
+### Features
+
+* **docs:** give the Vue docs site the phosphor page frame ([#10946](https://github.com/dan-petty/devops-cli/issues/10946)) ([3938017](https://github.com/dan-petty/devops-cli/commit/3938017a42902412c510b766f0f45812c8fc4238))
+
+
+### Bug Fixes
+
+* **k8s:** per-item mutex names grow Argo controller memory ([#10958](https://github.com/dan-petty/devops-cli/issues/10958)) ([d284ec4](https://github.com/dan-petty/devops-cli/commit/d284ec48fd92ea3685bc66f34be9c2899ccbac6f))
+* **roadmap:** runner facts miss the Workflow implement pods ([#10925](https://github.com/dan-petty/devops-cli/issues/10925)) ([8e3fd4a](https://github.com/dan-petty/devops-cli/commit/8e3fd4adb2be5fb80c510f611ce2f626b9faa6f9))
+
 ## [0.406.0](https://github.com/dan-petty/devops-cli/compare/v0.405.2...v0.406.0) (2026-12-21)
 
 
