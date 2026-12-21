@@ -152,7 +152,10 @@ spec:
               cpu: 100m
               memory: 256Mi
               ephemeral-storage: 128Mi
+            # The CPU limit answers the trivy-config rule that asks for one. One core holds a
+            # search and its embedding call with room.
             limits:
+              cpu: "1"
               memory: 1Gi
               ephemeral-storage: 512Mi
       volumes:
