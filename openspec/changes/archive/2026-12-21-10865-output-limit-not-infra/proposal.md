@@ -26,8 +26,9 @@ None.
 
 ## Impact
 
-- Source: `src/devops_cli/ai/client/models.py`, `src/devops_cli/ai/client/structured.py`, `src/devops_cli/ai/client/__init__.py`, `src/devops_cli/roadmap/failure.py`, `src/devops_cli/roadmap/refine/refine.py`.
-- Tests: `tests/ai/client/test_ai_client_structured.py`, `tests/roadmap/test_roadmap_failure.py`, `tests/roadmap/refine/test_roadmap_refine_failure_class.py`.
+- Source: `src/devops_cli/ai/client/models.py`, `src/devops_cli/ai/client/structured.py`, `src/devops_cli/ai/client/__init__.py`, `src/devops_cli/roadmap/failure.py`, `src/devops_cli/roadmap/refine/refine.py`, `src/devops_cli/server/counter_series.py` (comment only).
+- Tests: `tests/ai/client/test_ai_client_structured.py`, `tests/roadmap/test_roadmap_failure.py`, `tests/roadmap/refine/test_roadmap_refine_failure_class.py`, `tests/telemetry/test_service_counter_series.py`.
+- The job counter of the Service seeds each class of `CLASS_BY_EXCEPTION` but `plan_defect`, so it seeds `output_cap` too: a row has 13 label sets, and 19 rows of 9 repositories give 2223 label sets, inside the budget of 2,500.
 - Documents: `docs/ERRORS.md` (written by `uv run devops docs generate`), `docs/ROADMAP_WORKFLOW.md`, `docs/roadmap/stage.md`, the pydantic-ai page of the knowledge base.
 - The stage, intake, consolidate, alternatives and refine-review jobs read the class through `failure_class_of`, so each of them gets `output_cap` for this error with no other change. No new setting, dependency or egress.
 
