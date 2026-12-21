@@ -53,6 +53,17 @@ _REASON_NO_SOURCE: Final[str] = "the proposal names no source"
 _REASON_SOURCED: Final[str] = "the proposal names a source"
 _REASON_MISSING: Final[str] = "the entry that the proposal updates does not exist"
 _REASON_CAPACITY: Final[str] = "the scope holds no room for the entry"
+PROPOSAL_OUTCOMES: Final[tuple[str, ...]] = (
+    "accepted",
+    "refused_no_source",
+    "refused_gate",
+    "refused_cap",
+    "planned_accept",
+    "planned_refuse",
+    "planned_refused_cap",
+)
+"""The `outcome` values of `devops_cli_brain_proposals_total`, a closed set: 4 of mode `on` and
+3 of mode `plan` (#9640). A brain command starts each at zero (#10779)."""
 _SCAN_COUNT: Final[int] = 500
 # The pending hashes that this step decides. A job topic waits for the review of #9640.
 _ACCEPTED_ORIGINS: Final = (GateOrigin.WORKSTATION, GateOrigin.CURATOR)
@@ -334,6 +345,7 @@ def plan_proposals(scope: str, now: datetime) -> tuple[PlannedProposal, ...]:
 
 
 __all__ = [
+    "PROPOSAL_OUTCOMES",
     "PendingProposal",
     "PlannedProposal",
     "ProposalDecision",

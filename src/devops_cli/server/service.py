@@ -1009,6 +1009,11 @@ class ServiceManager:
             identity=config.github_app.bot_login or "unknown",
         )
         prime_state_gauges()
+        # The catalogue loads every decision point, so it loads here, not at module import.
+        from devops_cli.roadmap.decision_point import prime_decision_point_counters
+        from devops_cli.roadmap.decision_registry import REGISTRY
+
+        prime_decision_point_counters(REGISTRY)
         self._stop_event = threading.Event()
         self._ready = False
         self._draining = False

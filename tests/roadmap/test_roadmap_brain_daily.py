@@ -44,6 +44,7 @@ from devops_cli.telemetry.instruments import (
     BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
     BRAIN_TASK_RUNS_TOTAL,
 )
+from tests.support.alert_rules import uncovered_selectors
 from tests.support.fakes.model import deterministic_embedding
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -740,6 +741,54 @@ def test_brain_task_series_start_before_the_first_task(otlp: FakeCollector) -> N
         {"repair", "proposals", "consolidate", "evaluate", "daily"},
         True,
     )
+
+
+@pytest.mark.parametrize("task", ["daily", "repair"])
+def test_brain_proposal_outcome_series_start_before_the_first_decision(
+    otlp: FakeCollector, task: str
+) -> None:
+    """Test first for #10779: a brain command sends a zero sample of
+    `devops_cli_brain_proposals_total` for each of the 7 outcomes before its first decision, so
+    the selector of `BrainCapRefusals` reads a series before the first refusal at the cap."""
+    from devops_cli.roadmap import brain_audit
+
+    brain_audit.prime_brain_task_series(REPO, task, now=NOW)
+
+    primed = otlp.points(BRAIN_PROPOSALS_TOTAL.name)
+    assert (
+        sorted(attributes["outcome"] for attributes, _ in primed),
+        {value for _, value in primed},
+        uncovered_selectors("BrainCapRefusals", BRAIN_PROPOSALS_TOTAL.name, [a for a, _ in primed]),
+    ) == (
+        sorted(
+            (
+                "accepted",
+                "refused_no_source",
+                "refused_gate",
+                "refused_cap",
+                "planned_accept",
+                "planned_refuse",
+                "planned_refused_cap",
+            )
+        ),
+        {0.0},
+        [],
+    )
+
+
+def test_a_cap_refusal_adds_to_its_primed_series(otlp: FakeCollector) -> None:
+    """A refusal at the cap after the zero sample adds 1 to the same series (#10779)."""
+    from devops_cli.roadmap import brain_audit
+    from devops_cli.telemetry.instruments import emit
+
+    brain_audit.prime_brain_task_series(REPO, "daily", now=NOW)
+    emit(BRAIN_PROPOSALS_TOTAL, 1, {"outcome": "refused_cap"})
+
+    assert [
+        value
+        for attributes, value in otlp.points(BRAIN_PROPOSALS_TOTAL.name)
+        if attributes == {"outcome": "refused_cap"}
+    ] == [0.0, 1.0]
 
 
 def _propose_pending(**changes: Any) -> Any:

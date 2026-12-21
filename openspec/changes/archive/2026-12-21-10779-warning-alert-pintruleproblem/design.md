@@ -74,6 +74,14 @@ The deployed ConfigMap sets `ai.decision_model` to `typesafe/jev-1.14` (`k8s/dev
 
 The description of `DECISION_POINT_TOTAL` (`src/devops_cli/telemetry/instruments.py:543-556`) gets one sentence: the Service sends a zero sample of each label set of the registry at start, so the alert `RoadmapServiceDecisionFallbackHigh` reads a series before the first decision. The zero-series paragraph of `src/devops_cli/docs/generator.py:1423-1429` gets the same sentence, and `uv run devops docs generate` writes it to `docs/TELEMETRY.md:218`.
 
+### D5: Prime the 7 brain proposal outcomes at the start of each brain command
+
+`devops_cli_brain_proposals_total` has the attribute `outcome` with the 7 values of `PROPOSAL_OUTCOMES` (new in `src/devops_cli/roadmap/brain_proposals.py`). `prime_brain_task_series` (`src/devops_cli/roadmap/brain_audit.py`) already sends the zero series of `devops_cli_brain_task_runs_total` for every brain command, with and without a reachable Valkey, and it now sends the 7 zero series of the proposal counter with one more `prime_counter` call. Every brain command primes all 7 outcomes, as it primes all 25 run counter pairs, because the label sets are few and the command already runs in the pod of `job="roadmap-brain"`. The daily CronWorkflow `k8s/devops/cronworkflow-brain-daily.yaml` runs the command each day, so the 1-week range of `pint` holds a sample of the series also in a week with no release.
+
+### D6: Tie each prime to the selector of its rule in a test
+
+`tests/support/alert_rules.py` reads the expression of an alert from the product rules and gives the `=` matchers of each selector of a metric, without `job`, which is the OTel service name. The tests of both primes assert that a zero sample holds the matchers of each selector. A full check of all rules would need a map from each counter of each rule to the code that primes it; that map is no part of this change.
+
 ## Rejected alternatives
 
 - **Add a `pint disable` comment or an allowlist entry for the rule.** The issue names this as rejected, and `#10668` (closed as completed) fixed the same class of fault without one. The series is absent because the Service sends none; a disable comment would leave the alert `RoadmapServiceDecisionFallbackHigh` unable to fire for a real absence. The pint probe of `proposal.md` - Feasibility shows that `pint` would also still post the instant `count(...)` query and report a problem on a later absence.
