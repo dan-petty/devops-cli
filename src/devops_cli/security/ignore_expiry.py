@@ -24,6 +24,13 @@ _IGNORE_FILE_SCANNERS: Final[tuple[tuple[str, str], ...]] = (
     ("osv-scanner.toml", "osv-scanner"),
 )
 _CUSTOM_IGNORE_SUFFIX: Final[str] = "-ignore.yaml"
+_UV_AUDIT_EXPIRES_RE: Final[re.Pattern[str]] = re.compile(
+    r"\bexpires:?\s+(\d{4}-\d{2}-\d{2})\b", re.IGNORECASE
+)
+_UV_AUDIT_ENTRY_RE: Final[re.Pattern[str]] = re.compile(r'^\s*"([^"]+)"\s*,?\s*(#.*)?$')
+_UV_AUDIT_LIST_START_RE: Final[re.Pattern[str]] = re.compile(
+    r"^\s*(?:ignore|ignore-until-fixed)\s*=\s*\["
+)
 
 
 @dataclass(frozen=True)
@@ -182,6 +189,61 @@ def _read_osv_ignores(path: Path, today: date) -> list[IgnoreExpiryEntry]:
     return entries
 
 
+def _uv_audit_list_lines(path: Path) -> list[str]:
+    """Return raw lines inside `[tool.uv.audit]` `ignore` / `ignore-until-fixed` arrays."""
+    lines: list[str] = []
+    in_section = False
+    in_list = False
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        stripped = raw_line.strip()
+        if stripped.startswith("[") and not in_list:
+            in_section = stripped == "[tool.uv.audit]"
+            continue
+        if not in_section:
+            continue
+        if not in_list:
+            in_list = bool(_UV_AUDIT_LIST_START_RE.match(stripped)) and "]" not in stripped
+            continue
+        if stripped.startswith("]"):
+            in_list = False
+            lines.append("")
+            continue
+        lines.append(raw_line)
+    return lines
+
+
+def _read_uv_audit_ignores(path: Path, today: date) -> list[IgnoreExpiryEntry]:
+    """Read expiring entries from `[tool.uv.audit]` comments in `pyproject.toml` (#10970)."""
+    entries: list[IgnoreExpiryEntry] = []
+    pending_comments: list[str] = []
+    for raw_line in _uv_audit_list_lines(path):
+        stripped = raw_line.strip()
+        if not stripped:
+            pending_comments.clear()
+            continue
+        if stripped.startswith("#"):
+            pending_comments.append(stripped)
+            continue
+        match = _UV_AUDIT_ENTRY_RE.match(raw_line)
+        if match is None:
+            continue
+        comment_text = " ".join([*pending_comments, match.group(2) or ""]).strip()
+        pending_comments.clear()
+        exp_match = _UV_AUDIT_EXPIRES_RE.search(comment_text)
+        if exp_match is None:
+            continue
+        entry = _parse_entry(
+            match.group(1),
+            exp_match.group(1),
+            comment_text,
+            source=f"{path.name}:tool.uv.audit",
+            today=today,
+        )
+        if entry is not None:
+            entries.append(entry)
+    return entries
+
+
 def _ignore_files(root: Path, scanners: Collection[str]) -> list[Path]:
     """Each ignore file of `root` whose scanner is in `scanners`, in the order it is read."""
     paths = [root / name for name, scanner in _IGNORE_FILE_SCANNERS if scanner in scanners]
@@ -214,6 +276,10 @@ def collect_expiring_ignores(
 
     for path in _ignore_files(root, scanners):
         entries.extend(_read_ignore_file(path, ref_today))
+
+    pyproject = root / "pyproject.toml"
+    if pyproject.is_file():
+        entries.extend(_read_uv_audit_ignores(pyproject, ref_today))
 
     entries.sort(key=lambda entry: (entry.expires_on, entry.finding_id, entry.source))
     return tuple(entries)
