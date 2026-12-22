@@ -15,7 +15,6 @@ from typing import Any
 import anyio
 import httpx2
 import pytest
-from pydantic import ValidationError
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.exceptions import (
     ModelConnectionError,
@@ -347,142 +346,59 @@ def test_one_deadline_covers_every_send_of_a_call_that_is_not_streamed() -> None
     assert (raised.value.timeout, len(sends)) == (0.5, 2)
 
 
-def test_stalled_keepalive_stream_ends_at_first_token_timeout_and_reports_timed_out(
+def test_stalled_keepalive_stream_ends_at_request_timeout_and_reports_timed_out(
     web: WebFake,
 ) -> None:
-    """Keep-alive comments do not extend the wait for the first content event (#6000)."""
+    """Keep-alive comments do not extend `ai.request_timeout_seconds` (#6003)."""
     from devops_cli.ai.models.gateway import GatewayCallModel
-
-    pings: list[int] = []
 
     def stalled(_request: httpx2.Request) -> httpx2.Response:
         async def body() -> AsyncIterator[bytes]:
-            for _ in range(5):
-                pings.append(1)
+            for _ in range(10):
                 yield KEEPALIVE
-                await anyio.sleep(0.4)
+                await anyio.sleep(0.25)
 
         return httpx2.Response(200, headers={"content-type": SSE}, content=body())
 
     _gateway(web, stalled)
     settings = _settings(max_retries=0)
     base_model = pydantic_ai_bridge._resolve_string_model("devops-coder", settings).wrapped
-    model = GatewayCallModel(
-        base_model, max_retries=0, request_timeout=5.0, first_token_timeout=0.2
-    )
+    model = GatewayCallModel(base_model, max_retries=0, request_timeout=1.0)
 
     with pytest.raises(ModelRequestTimeout) as raised:
         Agent(model).run_sync("go", event_stream_handler=_drain)
 
     client_error = model_call_error(raised.value, "The call's")
-    assert (raised.value.setting, raised.value.timeout, len(pings), client_error.timed_out) == (
-        "first_event_timeout",
-        0.2,
-        1,
+    assert (raised.value.setting, raised.value.timeout, client_error.timed_out) == (
+        "request_timeout",
+        1.0,
         True,
     )
+    assert set(model.settings or {}) == {"request_timeout", "max_retries"}
 
 
-def test_stalled_first_send_closes_stream_and_resends_once(web: WebFake) -> None:
-    """When `max_retries` is 1, a stalled first send closes its stream and resends once."""
+def test_gateway_call_model_settings_and_defaults_hold_only_request_timeout() -> None:
+    """Only `request_timeout` remains on GatewayCallModel, AIConfig validators, and bridge (#6003)."""
+    import inspect
+
     from devops_cli.ai.models.gateway import GatewayCallModel
+    from devops_cli.config import defaults
 
-    closed: list[bool] = []
+    assert not any("FIRST_TOKEN" in name for name in dir(defaults))
+    assert not any("first_token" in name for name in AIConfig.model_fields)
+    assert "_check_timeout_nesting" not in AIConfig.__pydantic_decorators__.model_validators
+    assert set(inspect.signature(GatewayCallModel.__init__).parameters) == {
+        "self",
+        "wrapped",
+        "max_retries",
+        "request_timeout",
+        "max_tokens",
+    }
 
-    def stalled(_request: httpx2.Request) -> httpx2.Response:
-        async def body() -> AsyncIterator[bytes]:
-            try:
-                for _ in range(10):
-                    yield KEEPALIVE
-                    await anyio.sleep(0.05)
-            finally:
-                closed.append(True)
-
-        return httpx2.Response(200, headers={"content-type": SSE}, content=body())
-
-    calls = _gateway(web, stalled, lambda _r: _reply())
-    settings = _settings(max_retries=1)
-    base_model = pydantic_ai_bridge._resolve_string_model("devops-coder", settings).wrapped
-    model = GatewayCallModel(
-        base_model, max_retries=1, request_timeout=5.0, first_token_timeout=0.15
-    )
-
-    output = Agent(model).run_sync("go", event_stream_handler=_drain).output
-
-    assert (output, len(calls), closed) == (REPLY, 2, [True])
-
-
-def test_role_only_chunk_then_keepalive_stall_resends_on_first_token_timeout(
-    web: WebFake,
-) -> None:
-    """A role-only chunk does not emit content, so keep-alives after it still trigger resend."""
-    from devops_cli.ai.models.gateway import GatewayCallModel
-
-    role_chunk = sse_data(
-        {"choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}}]}
-    )
-
-    def role_stall(_request: httpx2.Request) -> httpx2.Response:
-        async def body() -> AsyncIterator[bytes]:
-            yield role_chunk
-            for _ in range(10):
-                yield KEEPALIVE
-                await anyio.sleep(0.05)
-
-        return httpx2.Response(200, headers={"content-type": SSE}, content=body())
-
-    calls = _gateway(web, role_stall, lambda _r: _reply())
-    settings = _settings(max_retries=1)
-    base_model = pydantic_ai_bridge._resolve_string_model("devops-coder", settings).wrapped
-    model = GatewayCallModel(
-        base_model, max_retries=1, request_timeout=5.0, first_token_timeout=0.15
-    )
-
-    output = Agent(model).run_sync("go", event_stream_handler=_drain).output
-
-    assert (output, len(calls)) == (REPLY, 2)
-
-
-def test_slow_stream_after_first_content_event_does_not_hit_first_token_timeout(
-    web: WebFake,
-) -> None:
-    """Once the first content event arrives, pauses longer than the deadline still finish."""
-    from devops_cli.ai.models.gateway import GatewayCallModel
-
-    def slow_tail(_request: httpx2.Request) -> httpx2.Response:
-        async def body() -> AsyncIterator[bytes]:
-            yield openai_chunk("first ")
-            await anyio.sleep(0.3)
-            yield openai_chunk("second")
-            yield openai_chunk(finish_reason="stop")
-            yield OPENAI_DONE
-
-        return httpx2.Response(200, headers={"content-type": SSE}, content=body())
-
-    calls = _gateway(web, slow_tail)
-    settings = _settings(max_retries=1)
-    base_model = pydantic_ai_bridge._resolve_string_model("devops-coder", settings).wrapped
-    model = GatewayCallModel(
-        base_model, max_retries=1, request_timeout=5.0, first_token_timeout=0.15
-    )
-
-    output = Agent(model).run_sync("go", event_stream_handler=_drain).output
-
-    assert (output, len(calls)) == ("first second", 1)
-
-
-def test_gateway_first_token_timeout_setting_default_bridge_and_nesting() -> None:
-    """Default `ai.first_token_timeout_seconds` is 60, wired to model settings, and nested."""
     settings = _settings()
     model = pydantic_ai_bridge.resolve_pydantic_ai_model("devops-coder", settings=settings)
-
-    assert (model.settings or {}).get("first_event_timeout") == (
-        settings.ai.first_token_timeout_seconds
-    )
-
-    with pytest.raises(ValidationError, match=r"ai\.first_token_timeout_seconds") as exc_info:
-        AIConfig(first_token_timeout_seconds=120, request_timeout_seconds=90)
-    assert "ai.request_timeout_seconds" in str(exc_info.value)
+    assert set(model.settings or {}) >= {"request_timeout", "max_retries"}
+    assert not any("first_event" in name for name in (model.settings or {}))
 
 
 def test_gateway_call_model_merges_task_max_tokens_under_wrapped_settings() -> None:
