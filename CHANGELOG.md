@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.410.0](https://github.com/dan-petty/devops-cli/compare/v0.409.0...v0.410.0) (2026-12-22)
+
+
+### Features
+
+* **ai:** emit cache_write metric and show cache-read share ([#10991](https://github.com/dan-petty/devops-cli/issues/10991)) ([f0f087b](https://github.com/dan-petty/devops-cli/commit/f0f087bb7076c0ac0263c7bdbab65b4e7c253820)), closes [#10680](https://github.com/dan-petty/devops-cli/issues/10680)
+* **docs:** give a built Vue docs site an icon ([#10993](https://github.com/dan-petty/devops-cli/issues/10993)) ([0475d9f](https://github.com/dan-petty/devops-cli/commit/0475d9f1d77570f8fba3e7813f26120bad7e5541))
+* **roadmap:** run the reconcile sweep on a cluster schedule ([#10978](https://github.com/dan-petty/devops-cli/issues/10978)) ([251379f](https://github.com/dan-petty/devops-cli/commit/251379f65bacb003d501b219df21e78875ba32b2)), closes [#4574](https://github.com/dan-petty/devops-cli/issues/4574)
+* **runner:** set runner Job uv index URL to devpi proxy ([#10984](https://github.com/dan-petty/devops-cli/issues/10984)) ([827c89c](https://github.com/dan-petty/devops-cli/commit/827c89cd0803e47d63877b3e115b78435273e162)), closes [#9090](https://github.com/dan-petty/devops-cli/issues/9090)
+
+
+### Bug Fixes
+
+* **roadmap:** pass has_spec_scope for stage plan PR titles ([#10989](https://github.com/dan-petty/devops-cli/issues/10989)) ([922dc6d](https://github.com/dan-petty/devops-cli/commit/922dc6de554d0ddb763554508156d75da2ab88c1)), closes [#10960](https://github.com/dan-petty/devops-cli/issues/10960)
+
 ## [0.409.0](https://github.com/dan-petty/devops-cli/compare/v0.408.0...v0.409.0) (2026-12-22)
 
 
