@@ -15,7 +15,7 @@ The change fits one pull request. It alters observable behavior, so it has a spe
 - Modified: `qdrant-request-retry`, `rag-ingest`.
 
 ## Impact
-A 408 that persists costs 2 more attempts and 1.5 s of wait before it fails. The operations that retry are reads and idempotent upserts and deletes.
+A 408 that persists costs 2 more attempts and 1.5 s of wait before it fails. Each operation that uses the retry loop now retries a 408, as it does a 500: the reads, the upserts, the deletes, `set_payload`, `create_payload_index` and `create_collection`. A repeat gives the same result, except for `create_collection`: if the attempt that got the 408 made the collection, the repeat fails because the collection exists, and the next run finds it.
 
 ## Feasibility
 Confirmed upstream: the Qdrant 1.21.0 release notes say "Return 408 instead of 500 when a read from a remote shard times out" (qdrant/qdrant#11822). Confirmed in the log of a failed `rag-ingest` run: `Scroll failed in 'devops_rag': Unexpected Response: 408 (Request Timeout)`, then `exit status 1`. Confirmed in source: `_RETRY_STATUSES` in `src/devops_cli/ai/rag/qdrant.py` omits 408, and `_is_transient_failure` in `src/devops_cli/ai/rag/ingest.py` maps a transient Qdrant cause to exit 75.

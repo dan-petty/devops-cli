@@ -14,5 +14,5 @@
 
 ## Workflow follow-up
 
-- Pending an agent: after the release that holds this change is deployed and 24 hours pass, run `kubectl -n devops get workflow -l workflows.argoproj.io/cron-workflow=rag-ingest` and read the log of each failed run, and post in one comment on #11073 that no run failed on one single 408.
+- Pending an agent: after the release that holds this change is deployed and 24 hours pass, run the Loki query `{namespace="devops", app_kubernetes_io_name="rag-ingest", container="main"} |~ "Unexpected Response: 408|exit status"` over those 24 hours, and post in one comment on #11073 that no pod with a 408 line ended with `exit status 1` (`exit status 75` is a 408 that persisted after the attempts). Post also the result of the Prometheus query `sum(increase(devops_cli_qdrant_retries_total{job="devops-cli-rag-ingest", operation="scroll_points", error_type="UnexpectedResponse"}[24h]))`: a value above 0 shows that an error answer occurred and got a retry.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
