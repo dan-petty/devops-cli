@@ -35,6 +35,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_COMMENT_INDEX_CHARS,
     CONST_ROADMAP_COMMENT_LINE_CHARS,
     CONST_ROADMAP_PLAN_STATE_KEY,
+    CONST_ROADMAP_SUPERSEDED_COMMENT_MARKER,
 )
 from devops_cli.roadmap.agent_run import cut_answer, empty_answer, error_answer, ok_answer
 from devops_cli.roadmap.stores.comment_repeat import comment_job
@@ -50,7 +51,7 @@ _STATE_KEY: Final[str] = CONST_ROADMAP_PLAN_STATE_KEY.partition("{pull}")[0]
 # How GitHub ends the login of every bot account.
 _BOT_SUFFIX: Final[str] = "[bot]"
 _UNKNOWN_AUTHOR: Final[str] = "unknown"
-SUPERSEDED_COMMENT_MARKER: Final[str] = "<!-- devops roadmap superseded -->"
+SUPERSEDED_COMMENT_MARKER: Final[str] = CONST_ROADMAP_SUPERSEDED_COMMENT_MARKER
 # What the stage request says of its comments.
 _REQUEST_NOTE: Final[str] = (
     "Every comment on the issue of a person with write access or of the Service, oldest first: "

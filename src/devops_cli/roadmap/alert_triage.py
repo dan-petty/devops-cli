@@ -8,11 +8,12 @@ import re
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from devops_cli.config.constants import CONST_ROADMAP_ALERT_LABELS_COMMENT_MARKER
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.roadmap.incident import allowlisted_alert_labels
 from devops_cli.roadmap.item_comments import SUPERSEDED_COMMENT_MARKER
 
-ALERT_LABELS_COMMENT_MARKER = "<!-- devops roadmap alert-labels -->"
+ALERT_LABELS_COMMENT_MARKER = CONST_ROADMAP_ALERT_LABELS_COMMENT_MARKER
 ALERT_LABELS_JSON_RE = re.compile(r"```json\s*(\[.*?\])\s*```", re.DOTALL)
 _LABELS_LINE_RE = re.compile(r"^Labels:\s*(\{.+?\})\s*$", re.MULTILINE)
 
