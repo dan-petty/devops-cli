@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.415.0](https://github.com/dan-petty/devops-cli/compare/v0.414.0...v0.415.0) (2026-12-22)
+
+
+### Features
+
+* **roadmap:** add brain-weekly aggregate and improve ([#11038](https://github.com/dan-petty/devops-cli/issues/11038)) ([6b119a4](https://github.com/dan-petty/devops-cli/commit/6b119a40f95e7635cf47d0508e8d791855995f1a))
+* **roadmap:** run refine unit in ordered isolated phases ([#11042](https://github.com/dan-petty/devops-cli/issues/11042)) ([18cc5f5](https://github.com/dan-petty/devops-cli/commit/18cc5f57c3e3546420993d96949bcbf0b17200fc))
+
 ## [0.414.0](https://github.com/dan-petty/devops-cli/compare/v0.413.0...v0.414.0) (2026-12-22)
 
 
