@@ -129,7 +129,8 @@ def resolve_profile(root: Path) -> ResolvedProfile:
     """The profile of the repository at `root`, from the files of the checkout.
 
     Raises:
-        ConfigurationError: `.devops/project.toml` is not TOML or does not fit the profile.
+        ConfigurationError: `.devops/project.toml` is not TOML or does not fit the profile, or
+            the parser refuses `ansible.cfg`.
     """
     declared = _project_file(root)
     detected_type, detected = _detect(root)
@@ -153,11 +154,30 @@ def resolve_profile(root: Path) -> ResolvedProfile:
     return ResolvedProfile(profile, sources, (root / PROJECT_FILE).is_file(), template)
 
 
+def _reason(exc: Exception) -> str:
+    """The reason of `exc` for a message: each failed key of a model error with its Pydantic
+    reason, else the first line of its text without a trailing period."""
+    if isinstance(exc, ValidationError):
+        return "; ".join(
+            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+            for error in exc.errors()
+        )
+    text = str(exc)
+    line = text.splitlines()[0] if text else type(exc).__name__
+    return line.removesuffix(".")
+
+
 def _invalid(exc: Exception) -> ConfigurationError:
-    reason = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
     return ConfigurationError(
-        ERRORS.config.project_file_invalid.format(file=PROJECT_FILE, reason=reason),
+        ERRORS.config.project_file_invalid.format(file=PROJECT_FILE, reason=_reason(exc)),
         key=PROJECT_FILE,
+    )
+
+
+def _invalid_ansible_config(exc: configparser.Error) -> ConfigurationError:
+    return ConfigurationError(
+        ERRORS.config.ansible_config_invalid.format(file=_ANSIBLE_CONFIG, reason=_reason(exc)),
+        key=_ANSIBLE_CONFIG,
     )
 
 
@@ -211,7 +231,10 @@ def _ansible_config_facts(root: Path, config: Path) -> dict[str, Any]:
     """The inventory sources and the role folders that `ansible.cfg` names, in the repository. A
     role folder that does not exist is left out, as Ansible skips it."""
     parser = configparser.ConfigParser(interpolation=None)
-    parser.read(config, encoding="utf-8")
+    try:
+        parser.read(config, encoding="utf-8")
+    except configparser.Error as exc:
+        raise _invalid_ansible_config(exc) from exc
     inventory = parser.get("defaults", "inventory", fallback="")
     roles = parser.get("defaults", "roles_path", fallback="")
     facts: dict[str, Any] = {}
