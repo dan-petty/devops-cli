@@ -1,4 +1,4 @@
-/* Homepage custom.css map (#8882, gethomepage/homepage v2.9.1). Uses design token CSS variables only. */
+/* Homepage custom.css map (#8882, #10920, gethomepage/homepage v2.9.1). Uses design token CSS variables only. */
 
 html,
 body,
@@ -33,6 +33,12 @@ a {
 .docker-status {
   background-color: var(--color-surface);
   color: var(--color-fg-muted);
+}
+
+/* The selected tab has the phosphor color on the surface (#10920, `src/components/tab.jsx`). */
+button[role="tab"][aria-selected="true"] {
+  background-color: var(--color-surface);
+  color: var(--color-phosphor);
 }
 
 :focus-visible {
