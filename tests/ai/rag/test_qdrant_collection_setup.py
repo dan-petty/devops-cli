@@ -1,4 +1,4 @@
-"""A new Qdrant collection is created with scalar quantization unless the caller opts out.
+"""A new Qdrant collection is created with 8-bit TurboQuant unless the caller opts out.
 
 The real client sends its requests to a loopback server that records them.
 """
@@ -29,8 +29,8 @@ def _created(served: ServedQdrant) -> dict[str, Any]:
     return body  # type: ignore[no-any-return]
 
 
-def test_new_collections_are_created_with_int8_quantization_held_in_ram() -> None:
-    """Quantization stores vectors as int8, held in RAM for fast scoring, with no sparse vectors."""
+def test_new_collections_are_created_with_8_bit_turboquant_pinned_in_ram() -> None:
+    """The quantized copy of each vector is 8-bit TurboQuant, pinned in RAM (#11074)."""
     with serving_qdrant() as served:
         QdrantClient(served.url, api_key="test-key", timeout=5.0).ensure_collection("docs", 768)
 
@@ -42,7 +42,7 @@ def test_new_collections_are_created_with_int8_quantization_held_in_ram() -> Non
     ) == (
         768,
         None,
-        {"scalar": {"type": "int8", "quantile": 0.99, "always_ram": True}},
+        {"turbo": {"bits": "bits8", "memory": "pinned"}},
     )
 
 
