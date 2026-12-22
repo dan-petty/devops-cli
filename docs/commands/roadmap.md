@@ -641,6 +641,46 @@ devops roadmap brain evaluate [OPTIONS]
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
 | `--format` | `choice (table|json)` | `table` | Output format (table or json). |
 
+### `devops roadmap brain purge`
+
+**Purge one brain entry, its copies, job digests, deny marker, and disk persistence.**
+
+```bash
+devops roadmap brain purge [OPTIONS] <entry_id>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `<entry_id>` | `string` | Yes | Identifier of the brain entry to purge. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--reason` | `string` | - | Reason recorded with the purge tombstone (for example privacy). |
+| `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
+| `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
+| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+
+### `devops roadmap brain restore-entries`
+
+**Restore durable brain entries and denies from a loopback snapshot URL.**
+
+```bash
+devops roadmap brain restore-entries [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--from` | `string` | - | Loopback URL of the snapshot Valkey server. |
+| `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
+| `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
+| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+
 ---
 
 ## `devops roadmap eval`
