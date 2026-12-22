@@ -1,14 +1,22 @@
-"""Check the layout and the contrast of the built docs site in a headless Google Chrome (#4745).
+"""Check the layout, the contrast and the page frame of the built docs site in a headless Google
+Chrome (#4745, #10918).
 
 Usage: `python .github/scripts/docs_theme_check.py <built site folder>`
 
-The script serves the folder on a loopback port and opens 3 pages at 2 widths with the light and
-the dark color scheme of the browser. That gives 12 views. A view fails when:
+The script serves the folder on a loopback port and opens 4 pages at 2 widths with the light and
+the dark color scheme of the browser. That gives 16 views. A view fails when:
 
 - the page scrolls sideways,
 - a text pair is under 4.5:1, or axe-core gives no text pair at all,
 - the body element does not carry `data-md-color-scheme` `default` (light) or `slate` (dark),
-- the reading text (`.md-typeset`) is not 16 px at 400 px wide and 18 px at 1280 px wide.
+- the reading text (`.md-typeset`) is not 16 px at 400 px wide and 18 px at 1280 px wide,
+- a part of the phosphor page frame is missing: the brand with its cursor in the mono face, the
+  section rule with the kicker `$ cat <path>.md`, the 88x31 button of the footer, a code block
+  that is not a screen panel, or the index cards of the documentation overview,
+- the token `space.6` is not 24 px in the page.
+
+The 404 page loads its files from the path of the published site, so the script reads its HTML
+and does not open it.
 
 axe-core computes each text pair (rule `color-contrast`), so this script holds no contrast code. An
 element that the rule cannot compute is printed and does not fail the view. The script starts the
@@ -30,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Final
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, Page, Playwright
 
-PAGES: Final[tuple[str, ...]] = ("", "docs/DESIGN/", "docs/CLI_REFERENCE/")
+PAGES: Final[tuple[str, ...]] = ("", "docs/", "docs/DESIGN/", "docs/CLI_REFERENCE/")
 WIDTHS: Final[tuple[int, ...]] = (400, 1280)
 HEIGHT: Final[int] = 900
 # The color scheme of the browser, and the scheme that the body element then carries.
@@ -39,6 +47,41 @@ MIN_RATIO: Final[float] = 4.5
 # The reading text size in px at each width: 16 px under 40rem (640 px) and 18 px from it.
 READING_SIZE_PX: Final[dict[int, str]] = {400: "16px", 1280: "18px"}
 READING_TEXT: Final[str] = ".md-content .md-typeset"
+# The parts of the phosphor page frame that each page holds, as CSS selectors.
+FRAME_PARTS: Final[tuple[str, ...]] = (
+    ".md-header .phosphor-menu__brand .phosphor-menu__cursor",
+    ".md-content .phosphor-rule .phosphor-rule__kicker",
+    ".md-footer .phosphor-button-88x31",
+)
+# The parts that one page adds: the index cards of the documentation overview.
+PAGE_PARTS: Final[dict[str, tuple[str, ...]]] = {"docs/": (".md-typeset .phosphor-card",)}
+BRAND_FONT: Final[str] = "Source Code Pro"
+# The theme has a root font size of 125 %. `space.6` is 1.5rem, and the page must show it as 24 px.
+SPACE_PX: Final[str] = "24px"
+NOT_FOUND_PAGE: Final[str] = "404.html"
+NOT_FOUND_PARTS: Final[tuple[str, ...]] = ("phosphor-not-found", "phosphor-screen")
+_KICKER_RE: Final[re.Pattern[str]] = re.compile(r"\$ cat \S+\.md")
+_CLASS_RE: Final[re.Pattern[str]] = re.compile(r'class="([^"]*)"')
+_FRAME_SCRIPT: Final[str] = """parts => {
+  const style = (selector, property) => {
+    const element = document.querySelector(selector);
+    return element ? getComputedStyle(element)[property] : null;
+  };
+  const kicker = document.querySelector('.md-content .phosphor-rule__kicker');
+  const probe = document.createElement('div');
+  probe.style.width = 'var(--space-6)';
+  document.querySelector('.md-content').appendChild(probe);
+  const space = getComputedStyle(probe).width;
+  probe.remove();
+  return {
+    missing: parts.filter(selector => !document.querySelector(selector)),
+    kicker: kicker ? kicker.textContent.replace(/\\s+/g, ' ').trim() : null,
+    brandFont: style('.md-header .phosphor-menu__brand', 'fontFamily'),
+    barePanels: [...document.querySelectorAll('.md-typeset pre:not(.mermaid)')]
+      .filter(pre => !pre.closest('.phosphor-screen')).length,
+    space,
+  };
+}"""
 TIMEOUT_MS: Final[int] = 20_000
 MERMAID_TIMEOUT_MS: Final[int] = 45_000
 # The theme script sets the scheme from the system preference after the page loads.
@@ -171,7 +214,43 @@ def _pairs(results: dict[str, Any]) -> list[tuple[str, float]]:
     return [(str(node["target"][0]), ratio) for node in nodes for ratio in _ratios(node)]
 
 
-def check_view(page: Page, url: str, width: int, scheme: str) -> list[str]:
+def frame_parts(path: str) -> tuple[str, ...]:
+    """The parts of the page frame that the page at `path` holds."""
+    return (*FRAME_PARTS, *PAGE_PARTS.get(path, ()))
+
+
+def frame_failures(label: str, state: dict[str, Any]) -> list[str]:
+    """Each failure of the page frame in the state that `_FRAME_SCRIPT` gives."""
+    failures = [f"{label}: the page holds no element {selector}" for selector in state["missing"]]
+    kicker = state.get("kicker")
+    if kicker is not None and not _KICKER_RE.fullmatch(kicker):
+        failures.append(f"{label}: the kicker is {kicker!r}, expected '$ cat <path>.md'")
+    brand_font = state.get("brandFont")
+    if brand_font is not None and BRAND_FONT not in brand_font.split(",")[0]:
+        failures.append(f"{label}: the brand has the font {brand_font}, expected {BRAND_FONT}")
+    if state["barePanels"]:
+        failures.append(f"{label}: {state['barePanels']} code block(s) are not in a screen panel")
+    if state["space"] != SPACE_PX:
+        failures.append(
+            f"{label}: the token space.6 is {state['space']} in the page, expected {SPACE_PX}"
+        )
+    return failures
+
+
+def not_found_failures(site: Path) -> list[str]:
+    """Each part of the frame that the HTML of the 404 page does not hold."""
+    text = (site / NOT_FOUND_PAGE).read_text(encoding="utf-8")
+    classes = {name for value in _CLASS_RE.findall(text) for name in value.split()}
+    return [
+        f"{NOT_FOUND_PAGE}: the page holds no class {part}"
+        for part in NOT_FOUND_PARTS
+        if part not in classes
+    ]
+
+
+def check_view(
+    page: Page, url: str, width: int, scheme: str, parts: tuple[str, ...] = FRAME_PARTS
+) -> list[str]:
     """Open `url` at `width` with the browser color scheme `scheme` and list each failure."""
     label = f"{url} {width}px {scheme}"
     expected = SCHEMES[scheme]
@@ -190,6 +269,7 @@ def check_view(page: Page, url: str, width: int, scheme: str) -> list[str]:
     )
     if size != READING_SIZE_PX[width]:
         failures.append(f"{label}: {READING_TEXT} is {size}, expected {READING_SIZE_PX[width]}")
+    failures.extend(frame_failures(label, page.evaluate(_FRAME_SCRIPT, list(parts))))
     from axe_playwright_python.sync_playwright import Axe
 
     results = Axe().run(page, options=_AXE_OPTIONS).response
@@ -334,7 +414,7 @@ def check_scheme(
             failure
             for width in WIDTHS
             for path in PAGES
-            for failure in check_view(page, base + path, width, scheme)
+            for failure in check_view(page, base + path, width, scheme, frame_parts(path))
         ]
         for path, count in mermaid_pages:
             page_failures = check_mermaid_page(page, base, path, count, scheme)
@@ -356,7 +436,7 @@ def main(argv: list[str]) -> int:
     if not mermaid_pages:
         print("FAIL no Mermaid pages found in built site", file=sys.stderr)
         return 1
-    failures: list[str] = []
+    failures: list[str] = not_found_failures(site)
     from playwright.sync_api import sync_playwright
 
     with serve(site) as base, sync_playwright() as playwright:

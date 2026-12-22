@@ -1,15 +1,108 @@
 @import url("https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;600&family=Source+Sans+3:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap");
 
 /*
- * The docs site theme (#4745, docs/DESIGN.md). It maps the variables of the Zensical theme to the
- * design tokens. It holds token variables only: no color literal.
+ * The docs site theme (#4745, #10918, docs/DESIGN.md). It maps the variables of the Zensical theme
+ * to the design tokens and gives the page the frame of the phosphor layer. It holds token
+ * variables only: no color literal. Its two @media widths are breakpoint.md (40rem) and
+ * breakpoint.lg (75rem). The site loads it after the token CSS and phosphor.css.
  *
  * The theme sets its variables on the body element (data-md-color-scheme), so a rule on :root
  * would lose to it. The dark token file, tokens-dark-docs.css, uses the same body selector.
  *
- * The theme sets the root font size to 125 %, so 1rem is 20 px. Each font size below is its size
- * token divided by 1.25.
+ * The parts of the frame with a class of phosphor.css are in the templates of `overrides/`: the
+ * brand with its cursor, the section rule with its kicker, the 404 page and the 88x31 button.
+ * The setting `pymdownx.highlight.css_class` of zensical.toml makes each code block a screen
+ * panel. The header, the tabs and the navigation keep the markup of the theme, so this file
+ * gives them the fonts and the colors of the menu bar.
  */
+
+/* ---------- Token sizes ---------- */
+
+/*
+ * The theme sets the root font size to 125 %, so 1rem is 20 px, and each token with a length in
+ * rem is 1.25 times too large. The body element holds each such token divided by 1.25 under a
+ * second name, and each child of the body element takes that value under the name of the token.
+ * A property cannot read its own name on one element, thus the two steps. From here, each rule
+ * for an element in the page reads a token and gets its size in px. The theme has a larger root
+ * font size from 1600 px; this file keeps it at 125 % so that one division is right.
+ * tests/docs/test_site_theme.py fails when a token with a length in rem has no line here.
+ */
+html {
+  font-size: 125%;
+}
+
+body {
+  --docs-font-size-xs: calc(var(--font-size-xs) / 1.25);
+  --docs-font-size-sm: calc(var(--font-size-sm) / 1.25);
+  --docs-font-size-md: calc(var(--font-size-md) / 1.25);
+  --docs-font-size-lg: calc(var(--font-size-lg) / 1.25);
+  --docs-font-size-xl: calc(var(--font-size-xl) / 1.25);
+  --docs-font-size-2xl: calc(var(--font-size-2xl) / 1.25);
+  --docs-font-size-3xl: calc(var(--font-size-3xl) / 1.25);
+  --docs-space-1: calc(var(--space-1) / 1.25);
+  --docs-space-2: calc(var(--space-2) / 1.25);
+  --docs-space-3: calc(var(--space-3) / 1.25);
+  --docs-space-4: calc(var(--space-4) / 1.25);
+  --docs-space-6: calc(var(--space-6) / 1.25);
+  --docs-space-8: calc(var(--space-8) / 1.25);
+  --docs-space-12: calc(var(--space-12) / 1.25);
+  --docs-space-16: calc(var(--space-16) / 1.25);
+  --docs-size-measure: calc(var(--size-measure) / 1.25);
+  --docs-size-wide: calc(var(--size-wide) / 1.25);
+  --docs-size-full: calc(var(--size-full) / 1.25);
+  --docs-size-margin: calc(var(--size-margin) / 1.25);
+  --docs-size-gutter: calc(var(--size-gutter) / 1.25);
+  --docs-size-target: calc(var(--size-target) / 1.25);
+  --docs-size-chart-min: calc(var(--size-chart-min) / 1.25);
+  --docs-size-feed: calc(var(--size-feed) / 1.25);
+  --docs-chart-font-size-tick: calc(var(--chart-font-size-tick) / 1.25);
+  --docs-chart-font-size-label: calc(var(--chart-font-size-label) / 1.25);
+  --docs-chart-font-size-title: calc(var(--chart-font-size-title) / 1.25);
+  --docs-glow-blur-text: calc(var(--glow-blur-text) / 1.25);
+}
+
+body > * {
+  --font-size-xs: var(--docs-font-size-xs);
+  --font-size-sm: var(--docs-font-size-sm);
+  --font-size-md: var(--docs-font-size-md);
+  --font-size-lg: var(--docs-font-size-lg);
+  --font-size-xl: var(--docs-font-size-xl);
+  --font-size-2xl: var(--docs-font-size-2xl);
+  --font-size-3xl: var(--docs-font-size-3xl);
+  --space-1: var(--docs-space-1);
+  --space-2: var(--docs-space-2);
+  --space-3: var(--docs-space-3);
+  --space-4: var(--docs-space-4);
+  --space-6: var(--docs-space-6);
+  --space-8: var(--docs-space-8);
+  --space-12: var(--docs-space-12);
+  --space-16: var(--docs-space-16);
+  --size-measure: var(--docs-size-measure);
+  --size-wide: var(--docs-size-wide);
+  --size-full: var(--docs-size-full);
+  --size-margin: var(--docs-size-margin);
+  --size-gutter: var(--docs-size-gutter);
+  --size-target: var(--docs-size-target);
+  --size-chart-min: var(--docs-size-chart-min);
+  --size-feed: var(--docs-size-feed);
+  --chart-font-size-tick: var(--docs-chart-font-size-tick);
+  --chart-font-size-label: var(--docs-chart-font-size-label);
+  --chart-font-size-title: var(--docs-chart-font-size-title);
+  --glow-blur-text: var(--docs-glow-blur-text);
+}
+
+/* The bands of a screen panel have a length in rem in the light theme only. */
+[data-md-color-scheme="default"] {
+  --docs-size-band: calc(var(--size-band) / 1.25);
+  --docs-size-band-period: calc(var(--size-band-period) / 1.25);
+}
+
+[data-md-color-scheme="default"] > * {
+  --size-band: var(--docs-size-band);
+  --size-band-period: var(--docs-size-band-period);
+}
+
+/* ---------- Theme variables ---------- */
 
 :root {
   --md-text-font: var(--font-family-sans);
@@ -82,21 +175,123 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.md-footer,
-.md-footer-meta {
-  background-color: var(--color-surface);
-  color: var(--color-fg);
+/* ---------- Menu bar: the header and the tabs ---------- */
+
+.md-header {
+  border-bottom: var(--border-width-hairline) solid var(--color-border);
+  background-color: var(--color-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  font-family: var(--font-family-mono);
 }
+
+/*
+ * The brand is the link to the home page at each width. The theme hides that link in a narrow
+ * window and shows the name of the site a second time as plain text; that text stays out.
+ */
+.md-header .md-header__button.md-logo {
+  display: inline-flex;
+}
+
+.md-header__title .md-header__ellipsis {
+  visibility: hidden;
+}
+
+/* The button of the drawer is before the brand, at the edge of a narrow window. */
+.md-header__button.md-logo + .md-header__button {
+  order: -1;
+}
+
+/* The drawer of a narrow window shows the name of the site as text, with no second brand. */
+.md-nav__title .md-logo {
+  display: none;
+}
+
+.md-header__button:focus-visible,
+.md-search__button:focus-visible {
+  outline: var(--border-width-focus) solid var(--color-focus);
+  outline-offset: var(--border-width-focus);
+}
+
+.md-search__button {
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  font-family: var(--font-family-mono);
+}
+
+.md-tabs {
+  background-color: var(--color-bg);
+  font-family: var(--font-family-mono);
+}
+
+.md-tabs__item {
+  display: flex;
+  align-items: center;
+  padding-inline: var(--space-1);
+}
+
+.md-tabs__link {
+  align-items: center;
+  min-height: var(--size-target);
+  margin-top: 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--color-fg);
+  font-size: var(--font-size-sm);
+  opacity: 1;
+}
+
+/* Inverse video on hover, as the items of the menu bar of phosphor.css. */
+.md-tabs__link:hover {
+  background-color: var(--color-fg);
+  color: var(--color-bg);
+  text-shadow: none;
+}
+
+/* The tab of the open section has the phosphor color in place of the underline of the theme. */
+.md-tabs__item--active {
+  border-bottom: 0;
+}
+
+.md-tabs__item--active .md-tabs__link:not(:hover) {
+  color: var(--color-phosphor);
+  font-weight: var(--font-weight-semibold);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+
+/* ---------- Navigation and table of contents ---------- */
+
+.md-nav {
+  font-family: var(--font-family-mono);
+}
+
+.md-nav__link {
+  border-radius: var(--radius-sm);
+}
+
+.md-nav__item .md-nav__link--active,
+.md-nav__item .md-nav__link--active code {
+  color: var(--color-phosphor);
+  font-weight: var(--font-weight-semibold);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+
+.md-path {
+  font-family: var(--font-family-mono);
+}
+
+/* ---------- Reading text ---------- */
 
 .md-typeset {
   font-family: var(--font-family-serif);
-  font-size: calc(var(--font-size-md) / 1.25);
+  font-size: var(--font-size-md);
   line-height: var(--font-line-height-reading);
 }
 
-@media (min-width: 40rem) {
+@media (min-width: 40rem) { /* breakpoint.md */
   .md-typeset {
-    font-size: calc(var(--font-size-lg) / 1.25);
+    font-size: var(--font-size-lg);
   }
 }
 
@@ -112,15 +307,276 @@
   font-family: var(--font-family-sans);
 }
 
+/* The section rule of the page: the kicker names the source file. */
+.md-typeset .phosphor-rule {
+  margin-top: var(--space-4);
+}
+
+.md-typeset .phosphor-rule__kicker {
+  margin: 0;
+}
+
+/*
+ * The headings of the text column, as in docs-site.css. A heading in a card or in the 404 page
+ * keeps the rule of its component.
+ */
+.md-typeset > h1,
+.md-typeset > h2,
+.md-typeset > h3,
+.md-typeset > h4,
+.md-typeset > h5,
+.md-typeset > h6 {
+  margin: var(--space-8) 0 var(--space-3);
+  color: var(--color-fg);
+  font-weight: var(--font-weight-regular);
+  letter-spacing: normal;
+  line-height: var(--font-line-height-tight);
+  text-wrap: balance;
+}
+
+.md-typeset > h1 {
+  margin: 0 0 var(--space-6);
+  font-size: var(--font-size-2xl);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+
+/* A section: space.16 above, a 1 px rule and space.6 padding (docs/DESIGN.md). */
+.md-typeset > h2 {
+  margin-top: var(--space-16);
+  padding-top: var(--space-6);
+  border-top: var(--border-width-hairline) solid var(--color-border-strong);
+  font-size: var(--font-size-xl);
+  text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+
+/* A document that puts a line before a section has that line as the rule of the section. */
+.md-typeset > hr + h2 {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.md-typeset > h3 {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.md-typeset > h4,
+.md-typeset > h5,
+.md-typeset > h6 {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+@media (min-width: 40rem) { /* breakpoint.md */
+  .md-typeset > h1 {
+    font-size: var(--font-size-3xl);
+  }
+
+  .md-typeset > h2 {
+    font-size: var(--font-size-2xl);
+  }
+
+  .md-typeset > h3 {
+    font-size: var(--font-size-xl);
+  }
+
+  .md-typeset > h4,
+  .md-typeset > h5,
+  .md-typeset > h6 {
+    font-size: var(--font-size-lg);
+  }
+}
+
+.md-typeset hr {
+  margin: var(--space-8) 0;
+  border-bottom: var(--border-width-hairline) dashed var(--color-border-strong);
+}
+
+.md-typeset li::marker {
+  color: var(--color-phosphor);
+}
+
+.md-typeset blockquote {
+  padding-left: var(--space-4);
+  border-left: var(--border-width-focus) solid var(--color-phosphor);
+  color: var(--color-fg-muted);
+}
+
+/* The link style of the theme must not replace the text style of a button. */
+.md-typeset a.phosphor-button,
+.md-typeset a.phosphor-button:hover {
+  color: var(--color-bg);
+  text-decoration: none;
+}
+
+.md-typeset a.phosphor-button-88x31 {
+  color: var(--color-fg);
+  text-decoration: none;
+}
+
+/* The 404 page: the heading keeps the mono face of its component. */
+.md-typeset .phosphor-not-found h1 {
+  font-family: var(--font-family-mono);
+}
+
+.md-typeset .phosphor-not-found .phosphor-screen p {
+  margin: 0;
+}
+
+/* ---------- Code block: a screen panel ---------- */
+
+.md-typeset .phosphor-screen {
+  margin: 0 0 var(--space-6);
+  color: var(--color-fg);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-code);
+}
+
+.md-typeset .phosphor-screen > pre {
+  margin: 0;
+  line-height: inherit;
+}
+
+/* A long line moves in the text area of the panel, not across its feed strips. */
+.md-typeset .phosphor-screen > pre > code {
+  padding: 0;
+  border-radius: var(--radius-none);
+  background-color: transparent;
+  font-size: inherit;
+}
+
+/* The copy button is in the right padding of the panel, so it covers no text. */
+.md-typeset .phosphor-screen .md-code__nav {
+  top: calc(-1 * var(--space-4));
+  right: calc(-1 * (var(--size-feed) + var(--space-3)));
+  background-color: var(--color-screen);
+}
+
+.md-typeset .phosphor-screen .md-code__button {
+  color: var(--color-fg-muted);
+}
+
+.md-typeset .phosphor-screen > :last-child {
+  margin-bottom: 0;
+}
+
+.md-typeset .phosphor-screen > :first-child {
+  margin-top: 0;
+}
+
+/* ---------- Tables: rules T2, T3, T4 and T7 of docs/DESIGN.md ---------- */
+
+.md-typeset table:not([class]) {
+  border: 0;
+  border-radius: var(--radius-none);
+  background-color: transparent;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums lining-nums;
+  line-height: var(--font-line-height-ui);
+}
+
+.md-typeset table:not([class]) th,
+.md-typeset table:not([class]) td {
+  padding: var(--space-2) var(--space-4) var(--space-2) 0;
+  border-top: 0;
+  border-bottom: var(--border-width-hairline) solid var(--color-border);
+}
+
+.md-typeset table:not([class]) th {
+  border-bottom: calc(2 * var(--border-width-hairline)) solid var(--color-fg);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* ---------- Callouts ---------- */
+
+.md-typeset .admonition,
+.md-typeset details {
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+}
+
+.md-typeset .admonition-title,
+.md-typeset summary {
+  font-family: var(--font-family-mono);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* ---------- Index cards ---------- */
+
+/* A list of pages as cards of phosphor.css: `<div class="doc-cards" markdown>` in a page. */
+.md-typeset .doc-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-margin)), 1fr));
+  gap: var(--space-6);
+  margin: var(--space-8) 0;
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-md);
+  line-height: var(--font-line-height-ui);
+}
+
+.md-typeset .doc-cards .phosphor-card > :last-child {
+  margin-bottom: 0;
+}
+
+/* ---------- Footer: the build data ---------- */
+
+.md-footer {
+  border-top: var(--border-width-hairline) solid var(--color-border);
+  background-color: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-family-mono);
+}
+
+.md-footer-meta {
+  border-top: var(--border-width-hairline) solid var(--color-border);
+  background-color: var(--color-bg);
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-mono);
+}
+
+.md-footer-meta__inner {
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+  padding-block: var(--space-3);
+}
+
+.md-footer-meta .md-copyright {
+  margin-block: 0;
+  padding: 0;
+  color: var(--color-fg-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+}
+
+.md-footer-meta .md-copyright code {
+  padding: 0;
+  background-color: transparent;
+  font-size: inherit;
+}
+
+.md-footer-meta .phosphor-button-88x31 {
+  margin-inline: var(--space-3);
+}
+
+/* ---------- Focus ---------- */
+
 :focus-visible {
   outline: var(--border-width-focus) solid var(--color-focus);
   outline-offset: var(--border-width-focus);
 }
 
+/* ---------- Captions ---------- */
+
 .doc-caption,
 .doc-caption--table {
   color: var(--color-fg-muted);
-  font-size: calc(var(--font-size-sm) / 1.25);
+  font-size: var(--font-size-sm);
   line-height: var(--font-line-height-ui);
 }
 

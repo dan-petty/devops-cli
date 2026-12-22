@@ -26,6 +26,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "src/devops_cli/docs/site.py"
+      - "src/devops_cli/design/css/phosphor.css"
       - ".github/workflows/docs-site.yml"
       - ".github/scripts/docs_theme_check.py"
 

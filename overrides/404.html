@@ -1,0 +1,17 @@
+{#- The 404 page of the docs site (#10918): the frame of the phosphor layer for a page that the
+    site does not hold. The answer of `cat` is in a screen panel. -#}
+{% extends "main.html" %}
+{% block content %}
+  <div class="phosphor-not-found">
+    <div class="phosphor-rule">
+      <p class="phosphor-rule__kicker"><span class="phosphor-rule__prompt">$</span> cat page.md</p>
+    </div>
+    <h1>404</h1>
+    <div class="phosphor-screen">
+      <p>cat: page.md: No such file or directory</p>
+    </div>
+    <p>
+      <a class="phosphor-button" href="{{ config.extra.homepage | d(nav.homepage.url, true) | url }}"><span class="phosphor-button__prompt" aria-hidden="true">$</span> cd {{ config.site_name }}</a>
+    </p>
+  </div>
+{% endblock %}
