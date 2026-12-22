@@ -130,6 +130,7 @@ class ModelSpendSummary(BaseModel):
     completion_tokens: int = 0
     total_tokens: int = 0
     reasoning_tokens: int = 0
+    cache_read_tokens: int = 0
     # The input tokens of embedding requests, counted in `prompt_tokens` too (#1623).
     embedding_tokens: int = 0
     approx_spend_usd: float = 0.0
