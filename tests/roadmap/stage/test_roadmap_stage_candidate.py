@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from devops_cli.exceptions import RoadmapStageError
@@ -37,6 +39,37 @@ def test_the_plan_title_and_body_name_the_issue_the_summary_and_the_change_folde
         "end the readers of the old plan form\n\nPlans #8039\n\n"
         f"Change: `openspec/changes/{CHANGE}/`"
     )
+
+
+def test_plan_texts_respects_has_spec_scope() -> None:
+    """`plan_texts` emits `docs: plan` when the repository lacks `scope/spec` (#10960)."""
+    no_scope = plan_texts(
+        622,
+        "622-wait-timer-drift",
+        "fix(env): new environment leaves wait_timer drift",
+        has_spec_scope=False,
+    )
+    with_scope = plan_texts(
+        622,
+        "622-wait-timer-drift",
+        "fix(env): new environment leaves wait_timer drift",
+        has_spec_scope=True,
+    )
+    assert no_scope.title.startswith("docs: plan #622 ")
+    assert with_scope.title.startswith("docs(spec): plan #622 ")
+
+
+def test_clone_has_spec_scope_reads_labels_file_and_defaults_true(tmp_path: Path) -> None:
+    """`_clone_has_spec_scope` returns False without `scope/spec`, True with it or absent (#10960)."""
+    from devops_cli.roadmap.stage.stage_job_phases import _clone_has_spec_scope
+
+    assert _clone_has_spec_scope(tmp_path) is True
+    labels = tmp_path / ".github" / "labels.yml"
+    labels.parent.mkdir(parents=True)
+    labels.write_text('- name: scope/k8s\n  color: "000000"\n', encoding="utf-8")
+    assert _clone_has_spec_scope(tmp_path) is False
+    labels.write_text('- name: scope/spec\n  color: "000000"\n', encoding="utf-8")
+    assert _clone_has_spec_scope(tmp_path) is True
 
 
 def test_a_summary_that_fits_the_room_comes_back_unchanged() -> None:
