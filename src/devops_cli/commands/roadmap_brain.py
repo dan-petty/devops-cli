@@ -271,10 +271,55 @@ def brain_evaluate_cmd(
     _execute_brain_task("evaluate", repo, confirm, dry_run, format_)
 
 
+@brain_app.command("purge", help=HELP.roadmap.brain_purge)
+@dry_run_class("request-plan")
+def brain_purge_cmd(
+    entry_id: Annotated[str, typer.Argument(help=HELP.roadmap.brain_purge_entry)],
+    reason: Annotated[str, typer.Option("--reason", help=HELP.roadmap.brain_purge_reason)],
+    confirm: Annotated[bool, typer.Option("--confirm", help=HELP.roadmap.brain_confirm)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.brain_dry_run)] = False,
+    format_: Annotated[
+        TableJsonFormat, typer.Option("--format", help=HELP.roadmap.brain_format)
+    ] = TableJsonFormat.TABLE,
+) -> None:
+    """Purge one durable brain entry, its copies, job digests, and disk persistence."""
+    from devops_cli.roadmap.brain_purge import purge_entry
+
+    res = purge_entry(entry_id, reason=reason, dry_run=dry_run or is_dry_run() or not confirm)
+    if format_ is TableJsonFormat.JSON:
+        write_stdout(json.dumps(res.__dict__))
+    else:
+        print_success(f"brain purge: id={res.entry_id} dry_run={res.dry_run}")
+
+
+@brain_app.command("restore-entries", help=HELP.roadmap.brain_restore_entries)
+@dry_run_class("request-plan")
+def brain_restore_entries_cmd(
+    from_url: Annotated[str, typer.Option("--from", help=HELP.roadmap.brain_restore_from)],
+    confirm: Annotated[bool, typer.Option("--confirm", help=HELP.roadmap.brain_confirm)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.brain_dry_run)] = False,
+    format_: Annotated[
+        TableJsonFormat, typer.Option("--format", help=HELP.roadmap.brain_format)
+    ] = TableJsonFormat.TABLE,
+) -> None:
+    """Restore durable brain entries and denies from a loopback snapshot URL."""
+    from devops_cli.roadmap.brain_purge import restore_entries
+
+    res = restore_entries(from_url, dry_run=dry_run or is_dry_run() or not confirm)
+    if format_ is TableJsonFormat.JSON:
+        write_stdout(json.dumps(res.__dict__))
+    else:
+        print_success(
+            f"brain restore-entries: restored={res.restored_entries} dry_run={res.dry_run}"
+        )
+
+
 __all__ = [
     "brain_app",
     "brain_consolidate_cmd",
     "brain_daily_cmd",
     "brain_evaluate_cmd",
+    "brain_purge_cmd",
     "brain_repair_cmd",
+    "brain_restore_entries_cmd",
 ]

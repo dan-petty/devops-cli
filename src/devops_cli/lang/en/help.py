@@ -2246,6 +2246,15 @@ class RoadmapCommandHelp:
     brain_repair: str = "Rebuild brain index keys, prune expired keys, verify reference links, and repair missing TTLs."
     brain_consolidate: str = "Apply deterministic merges and run bounded shortlist judgements."
     brain_evaluate: str = "Score brain entries deterministically and mark weak or stale entries."
+    brain_purge: str = (
+        "Purge one brain entry, its copies, job digests, deny marker, and disk persistence."
+    )
+    brain_purge_entry: str = "Identifier of the brain entry to purge."
+    brain_purge_reason: str = "Reason recorded with the purge tombstone (for example privacy)."
+    brain_restore_entries: str = (
+        "Restore durable brain entries and denies from a loopback snapshot URL."
+    )
+    brain_restore_from: str = "Loopback URL of the snapshot Valkey server."
     brain_confirm: str = "Apply store and GitHub writes when RowMode allows them."
     brain_plan: str = "Plan without writing store keys or mutating GitHub issues."
     brain_dry_run: str = "Make no request: print the requests a run would send."
