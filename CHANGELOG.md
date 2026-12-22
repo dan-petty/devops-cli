@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.408.0](https://github.com/dan-petty/devops-cli/compare/v0.407.0...v0.408.0) (2026-12-22)
+
+
+### Features
+
+* **design:** add the concept parts that the phosphor layer omits ([#10964](https://github.com/dan-petty/devops-cli/issues/10964)) ([6416a42](https://github.com/dan-petty/devops-cli/commit/6416a420a976e9d7db48bae8ed8efbb2495c5dd6)), closes [#10943](https://github.com/dan-petty/devops-cli/issues/10943)
+* **docs:** give the Zensical docs site the phosphor page frame ([#10966](https://github.com/dan-petty/devops-cli/issues/10966)) ([b29df26](https://github.com/dan-petty/devops-cli/commit/b29df26ee1ce996ca764af70099006519de5a363))
+
+
+### Bug Fixes
+
+* **security:** ignore the Pillow finding of uv audit until a fix ([#10971](https://github.com/dan-petty/devops-cli/issues/10971)) ([a72afca](https://github.com/dan-petty/devops-cli/commit/a72afca50d48d0ad6bcf5f3b4ccd326f3d7a2ba7))
+
 ## [0.407.0](https://github.com/dan-petty/devops-cli/compare/v0.406.0...v0.407.0) (2026-12-21)
 
 
