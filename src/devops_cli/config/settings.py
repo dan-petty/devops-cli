@@ -167,9 +167,15 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_PENDING_WS_MAX,
     DEFAULT_ROADMAP_BRAIN_PENDING_WS_SCOPE_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_SERVER_BUDGET_SECONDS,
+    DEFAULT_ROADMAP_BRAIN_SIGNALS,
     DEFAULT_ROADMAP_BRAIN_TIER_TIMEOUT_SECONDS,
     DEFAULT_ROADMAP_BRAIN_TOTAL_BYTES_MAX,
     DEFAULT_ROADMAP_BRAIN_VARIANT_MAX_BYTES,
+    DEFAULT_ROADMAP_BRAIN_WEEKLY_AREA_CHECKS,
+    DEFAULT_ROADMAP_BRAIN_WEEKLY_CAP_USD,
+    DEFAULT_ROADMAP_BRAIN_WEEKLY_ENRICH,
+    DEFAULT_ROADMAP_BRAIN_WEEKLY_MODE,
+    DEFAULT_ROADMAP_BRAIN_WEEKLY_PROPOSALS,
     DEFAULT_ROADMAP_BRAIN_WS_PER_DAY,
     DEFAULT_ROADMAP_DECISIONS,
     DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
@@ -2077,6 +2083,29 @@ def _brain_cap(default: int, description: str) -> Any:
     return Field(description=description, default=default, ge=1, le=default)
 
 
+class BrainSignalRow(BaseModel):
+    """One signal row read by `brain-weekly` through the fact catalog (#4693)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    fact_id: str = Field(
+        description="Fact id in src/devops_cli/roadmap/project_review/catalog.yaml"
+    )
+    threshold: float | None = Field(
+        description="Threshold value for flagging the signal, or null for report-only signals",
+        default=None,
+    )
+    period: str = Field(description="Window period of the signal", default="7d")
+    note: str = Field(description="Short owner note for the signal", default="")
+
+
+def _default_brain_signals() -> list[BrainSignalRow]:
+    return [
+        BrainSignalRow(fact_id=fact_id, threshold=threshold, period=period, note=note)
+        for fact_id, threshold, period, note in DEFAULT_ROADMAP_BRAIN_SIGNALS
+    ]
+
+
 class RoadmapBrainConfig(BaseModel):
     """What the roadmap jobs read of the project brain (ADR 0071 item 1, ADR 0072 item 6)."""
 
@@ -2095,6 +2124,32 @@ class RoadmapBrainConfig(BaseModel):
         default=DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
         gt=0,
         le=DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
+    )
+    weekly_mode: Annotated[RowMode, Variable()] = Field(
+        description="Mode of the scheduled `brain-weekly` workflow (`off`, `plan`, or `on`); starts in `plan` until a restore drill and 30 or more plan runs pass (#4693, ADR 0048)",
+        default=DEFAULT_ROADMAP_BRAIN_WEEKLY_MODE,
+    )
+    weekly_cap_usd: Annotated[float, Variable()] = Field(
+        description="Hard weekly USD spend ceiling across all model calls in `devops roadmap brain weekly` (#4693, ADR 0048)",
+        default=DEFAULT_ROADMAP_BRAIN_WEEKLY_CAP_USD,
+        gt=0,
+        le=DEFAULT_ROADMAP_BRAIN_WEEKLY_CAP_USD,
+    )
+    weekly_enrich: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_WEEKLY_ENRICH,
+        "Hard weekly cap on entries enriched from the fact cache in `brain-weekly` (#4693, ADR 0048)",
+    )
+    weekly_area_checks: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_WEEKLY_AREA_CHECKS,
+        "Hard weekly cap on area tool checks in `brain-weekly` (#4693, ADR 0048)",
+    )
+    weekly_proposals: Annotated[int, Variable()] = _brain_cap(
+        DEFAULT_ROADMAP_BRAIN_WEEKLY_PROPOSALS,
+        "Hard weekly cap on proposals filed through `devops roadmap intake` in `brain-weekly` (#4693, ADR 0048)",
+    )
+    signals: Annotated[list[BrainSignalRow], Variable()] = Field(
+        description="Catalog fact rows read by the weekly brain aggregate step (#4693)",
+        default_factory=_default_brain_signals,
     )
     private_rules_path: Annotated[Path | None, Variable()] = Field(
         description="Path to the private gitleaks TOML rule file that the brain privacy gate loads to detect private domains and local rules (#9687). When unset, missing, or empty, public promotion is blocked (`public_allowed=False`)",

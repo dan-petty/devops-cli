@@ -2250,6 +2250,13 @@ class RoadmapCommandHelp:
     brain_repair: str = "Rebuild brain index keys, prune expired keys, verify reference links, and repair missing TTLs."
     brain_consolidate: str = "Apply deterministic merges and run bounded shortlist judgements."
     brain_evaluate: str = "Score brain entries deterministically and mark weak or stale entries."
+    brain_weekly: str = (
+        "Run the weekly brain aggregate and improve steps under roadmap.brain.weekly_mode."
+    )
+    brain_aggregate: str = "Read weekly brain signals from the fact catalog, grades, and job outcomes with 0 model calls."
+    brain_improve: str = (
+        "Enrich entries, run bounded area tool checks, and plan or file capped intake proposals."
+    )
     brain_purge: str = (
         "Purge one brain entry, its copies, job digests, deny marker, and disk persistence."
     )

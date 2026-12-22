@@ -361,3 +361,28 @@ tests:
       - eval_time: 100m
         alertname: BrainSearchDegraded
         exp_alerts: []
+
+  - name: BrainSpendHigh fires when 7-day brain spend exceeds 1.20 USD
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_ai_spend_usd_total{row="brain_improve"}'
+        values: '0+1.0x4'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: BrainSpendHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Weekly project brain spend exceeded 1.20 USD"
+              description: "The 7-day project brain spend across brain_* rows exceeded 1.20 USD (3.00 USD). Check the brain spend 7 days panel on the Project Brain dashboard and verify weekly_cap_usd (k8s/README.md, Alerting)."
+
+  - name: BrainSpendHigh stays quiet at or below 1.20 USD
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_ai_spend_usd_total{row="brain_improve"}'
+        values: '0+0.2x4'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: BrainSpendHigh
+        exp_alerts: []
