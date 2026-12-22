@@ -7,16 +7,14 @@ metadata:
     app.kubernetes.io/name: roadmap-service
     app.kubernetes.io/part-of: devops-cli-stack
 spec:
-  # One replica. The Service acts as GitHub App devops-cli-service (ADR 0059) on each repository
-  # in service.repos. Argo CD self-heals this value, so a scale by hand does not stay. To stop
-  # the Service, do the stop switch in docs/CLUSTER.md, "Roadmap service".
-  replicas: 1
-  # A surge release (#6107): the new pod starts beside the old pod and gets the webhooks when
-  # /readyz passes, and only then does the old pod get SIGTERM. The PV of the home volume binds to
-  # one node, so the scheduler puts the new pod on that node, and ReadWriteOnce lets the two pods
-  # of that node mount the claim. Only the pod that holds the Lease roadmap-service-rows runs the
-  # rows, so the new pod waits for the Lease while the old pod drains (#6058; docs/CLUSTER.md,
-  # "Roadmap service").
+  # Two stateless webhook router replicas (#4575). The Service acts as GitHub App
+  # devops-cli-service (ADR 0059) on each repository in service.repos and keeps shared delivery
+  # marks, holds and request windows in valkey-roadmap (ADR 0047). Argo CD self-heals this value,
+  # so a scale by hand does not stay. To stop the Service, do the stop switch in docs/CLUSTER.md,
+  # "Roadmap service".
+  replicas: 2
+  # A surge release (pattern RL1, #4575): the new pod starts beside the old pods and gets the
+  # webhooks when /readyz passes, and only then does an old pod get SIGTERM.
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -45,13 +43,27 @@ spec:
         # until the process exits. uvicorn closes port 8000 on SIGTERM, before the drain (#4876).
         prometheus.io/port: "8001"
     spec:
-      # CONST_SERVICE_STOP_GRACE_SECONDS: the preStop sleep (10 s), the drain wait (600 s) and the
-      # cut wait (30 s) of the stop of the Service (#4485), the call that gives back the Lease
-      # (5 s), 15 s for the exit (#6058), and the wait of 60 s for the last scrape (#4876).
-      terminationGracePeriodSeconds: 720
-      # local-path binds the volume on the node where the pod first runs, and the root disk of the
-      # control-plane node has the least free space (#1634; k8s/README.md, Local-Path Volume Placement).
+      # CONST_SERVICE_STOP_GRACE_SECONDS: the preStop sleep (10 s), 15 s for the exit, and the
+      # wait of 60 s for the last scrape (#4876, #4575).
+      terminationGracePeriodSeconds: 85
+      # Spread the stateless router replicas across nodes (pattern RL1, #4575) and keep pods off
+      # the control-plane node (#1634; k8s/README.md, Local-Path Volume Placement).
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: roadmap-service
       affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: roadmap-service
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
@@ -159,9 +171,8 @@ spec:
               value: /home/devops/.data
             - name: OTEL_SERVICE_NAME
               value: roadmap-service
-            # The pod name: the holder identity of the Lease roadmap-service-rows, and the
-            # service.instance.id (`instance`) of the metrics. During a surge release two pods
-            # send at the same time, so each pod sends its own metric stream (#6058, #6107).
+            # The pod name: the service.instance.id (`instance`) of the metrics. With two replicas
+            # (and during a surge release), each pod sends its own metric stream (#6107, #4575).
             - name: POD_NAME
               valueFrom:
                 fieldRef:
@@ -260,8 +271,7 @@ spec:
         - name: tmp
           emptyDir: {}
         - name: home
-          persistentVolumeClaim:
-            claimName: roadmap-service-home
+          emptyDir: {}
         - name: config
           projected:
             sources:

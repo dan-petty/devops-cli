@@ -9,7 +9,7 @@
 # create, and the policy `roadmap-service-job-deletes` admits the delete of a suspended
 # fix-checks Job, and of no other Job. A Job can take Secret `devops-cli`, which the Service pod holds
 # already, so the Role gives no secret that the Service does not have. It reads no Secret and
-# creates nothing but Jobs, Workflows and the Lease of the rows. The rule for `workflows` lets the
+# creates nothing but Jobs and Workflows. The rule for `workflows` lets the
 # Service make the unit of a roadmap job as an Argo Workflow, patch its progress deadline or
 # terminate a stalled Workflow (#3105), and delete a failed one (#6592, ADR 0049). It grants no
 # rule for `workflowtemplates`; the policy `roadmap-service-workflows` limits each CREATE and UPDATE.

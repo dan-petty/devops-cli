@@ -182,7 +182,7 @@ def test_a_standby_pod_reports_ready_with_no_sentinel_once_it_takes_the_lease(
         asyncio.run(old.release())
         opened = wait_until(lambda: client.get("/readyz").status_code == 200)
 
-    assert (waited, before, opened, _holder(cluster)) == (True, 503, True, None)
+    assert (waited, before, opened, _holder(cluster)) == (True, 503, True, "pod-new")
 
 
 def test_the_lease_opens_the_gate_and_names_the_lease(
@@ -202,7 +202,7 @@ def test_the_lease_opens_the_gate_and_names_the_lease(
 
     opens = [m for m in caplog.messages if "start gate of the Service opened" in m]
     line = opens[0] if len(opens) == 1 else ""
-    assert (waited, opened, len(opens), _holder(cluster)) == (True, True, 1, None)
+    assert (waited, opened, len(opens), _holder(cluster)) == (True, True, 1, "pod-new")
     assert ("roadmap-service-rows" in line, "did not read the sentinel" in line) == (True, True)
     assert "roadmap:v1:sentinel" not in line
 

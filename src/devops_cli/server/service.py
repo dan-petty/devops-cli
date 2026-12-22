@@ -916,18 +916,11 @@ class ServiceManager:
         return True
 
     async def drain_and_stop(self) -> bool:
-        """Stop the Service in two bounded phases, and return whether every worker stopped
-        (#4485). First no worker starts a round, no round starts a row and no stage or refine
-        row starts an item, and the rounds in flight get `drain_seconds` to end. A round that
-        waits for the budget window ends at once, and the rounds that a pause holds do not run.
-        Then the budget refuses every GitHub request, so a round still in flight ends at its next
-        request through the stop path (#2753) within `cut_seconds`: it writes what it did and
-        counts no failure.
+        """Stop the stateless webhook router immediately (#4575).
 
-        The waits run in a thread, so the event loop keeps renewing the Lease of the rows while
-        the rounds end. When every worker stopped, the pod gives the Lease back, and the next pod
-        takes it within one retry period. When a round is still in flight, the pod keeps the
-        Lease, which ends after its duration (#6058)."""
+        `uvicorn.Server.shutdown` waits for open HTTP requests before the lifespan shutdown calls
+        this method. The router runs no lane round and holds no Lease, so this closes the shared
+        window state, cancels background tasks, and returns without waiting."""
         self._draining = True
         self._stop_event.set()
         self._cancel_timers()
@@ -946,21 +939,12 @@ class ServiceManager:
 
         for worker in self.workers.values():
             worker.stop()
-        stopped = await asyncio.to_thread(self._join_workers, self._drain_seconds)
-        if not stopped:
-            active = sum(worker.is_alive() for worker in self.workers.values())
-            logger.info(
-                MESSAGES.serve.drain_cut.format(seconds=f"{self._drain_seconds:g}", active=active)
-            )
-            if self.windows is not None:
-                self.windows.cut()
-            stopped = await asyncio.to_thread(self._join_workers, self._cut_seconds)
-        # A round that still runs keeps the cut gate, so it sends no request until the exit.
-        if stopped:
-            set_request_gate(None)
+        set_request_gate(None)
         await self._end_start_gate()
-        await self._end_rows_lease(stopped)
-        return stopped
+        if self._rows_task is not None:
+            self._rows_task.cancel()
+            await asyncio.gather(self._rows_task, return_exceptions=True)
+        return True
 
     async def _end_start_gate(self) -> None:
         """Stop the reads of the start gate."""
