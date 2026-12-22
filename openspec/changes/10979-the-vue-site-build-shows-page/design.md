@@ -69,11 +69,12 @@ options of `:631`, with `html: True`) and parses the text of each staged page. I
 
 - an `html_block` token at `token.map[0] + 1`, with `tag` the first line of `token.content`
   stripped, when `_TAG_START_RE = re.compile(r"^</?[A-Za-z]")` matches that line;
-- an `html_inline` child of an `inline` token, when the same pattern matches `child.content`. The
-  line is `token.map[0] + 1 + token.content.count("\n", 0, position)`, where `position` is the
-  index of the child in `token.content`: walk the children in order and advance a cursor over
-  `token.content` (a `softbreak` or a `hardbreak` moves the cursor to the next newline, another
-  child moves it past its own `content`).
+- an `html_inline` child of an `inline` token, when the same pattern matches `child.content`. To
+  locate its line accurately without drifting on Markdown delimiters (`**`, `` ` ``, `[text](url)`)
+  or flattened newlines in `code_inline`, search the raw source lines `lines[token.map[0]:token.map[1]]`
+  in order for the next unescaped occurrence of `child.content` (skipping matches preceded by an
+  odd number of backslashes and spans inside backtick code spans), advancing a `(line_offset, col)`
+  cursor per `html_inline` child so duplicate tags on separate lines report their own line numbers.
 
 The tokenizer of the same library that renders the page is the definition of what `html: False`
 escapes. Code spans and code blocks give `code_inline`, `fence` and `code_block` tokens, so a tag
@@ -87,10 +88,11 @@ The inline line calculation has its own probe:
 `uv run python -c "from markdown_it import MarkdownIt; t=MarkdownIt('gfm-like', {'html': True}).parse('line one\nline two <span>x</span>\n')[1]; print(t.type, t.map, [(c.type, c.content) for c in t.children])"`
 prints `inline [0, 2] [('text', 'line one'), ('softbreak', ''), ('text', 'line two '), ('html_inline', '<span>'), ('text', 'x'), ('html_inline', '</span>')]`, so the `<span>` on the second line of the paragraph gives line 2.
 
-The tokenizer over a page with two contiguous `<div>` blocks gives two `html_block` tokens, one
-for each block. A `<div>` block with no blank line gives one token, so one finding at its opening
-line. An inline pair such as `<b>x</b>` gives two `html_inline` children, so two findings, one
-for the opening tag and one for the closing tag.
+The tokenizer over a page with two `<div>` blocks separated by a blank line gives two `html_block`
+tokens, one for each block. Two contiguous `<div>` blocks with no blank line between them give one
+`html_block` token (CommonMark HTML block rule), so one finding at its opening line. An inline pair
+such as `<b>x</b>` gives two `html_inline` children, so two findings, one for the opening tag and
+one for the closing tag.
 
 ### D2. Run the check on the staged pages and fail strict before the render
 
@@ -172,8 +174,9 @@ generated pages.
 Widen the pattern to `r"<([a-zA-Z][^<>\n]*)>"`. `_replace_tag` then gives `<data dir>` the tag
 text `data dir`, which is not in `CONST_STANDARD_HTML_TAGS`, and escapes it to `\<data dir\>`;
 `<details>` and `<summary>` stay, as the test at `tests/docs/test_docs.py:417-419` requires.
-`uv run devops docs generate` rewrites the 3 lines of the generated pages. The census of D1 shows
-no other raw HTML tag in the 179 published pages, so no other page changes.
+`uv run devops docs generate` rewrites the 3 lines above plus the 9 `<repos.base_dir>` lines in
+`docs/commands/infra.md` (`:27,54,83,109,137,172,195,219,243`, from
+`src/devops_cli/lang/en/help.py:873`), 12 lines total. No other published page changes.
 
 ### D5. Scope: raw HTML tags, not comments or other HTML
 
@@ -236,8 +239,9 @@ their markers, which is a different change. The tasks name this as a follow-up i
   publishes. Mitigation: the docs state the rule and the strict mode; changing the shared
   workflow is outside this repository.
 - **The generator change widens which text is escaped.** A generated docstring that holds
-  `<two words>` in prose now shows `\<two words\>` instead of a tag. The census of the 179
-  published pages shows only the 3 tags of D1, so no other page changes.
+  `<two words>` or `<repos.base_dir>` in prose now shows `\<two words\>` instead of a tag. That
+  rewrites the 3 lines of D1 plus the 9 `<repos.base_dir>` lines in `docs/commands/infra.md`
+  (12 lines total); no other published page changes.
 
 ## Migration Plan
 

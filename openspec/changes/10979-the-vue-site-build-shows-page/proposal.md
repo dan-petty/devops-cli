@@ -23,10 +23,12 @@ after the merge, and no check failed.
   reports them with the existing defects of a built site. Two messages in
   `src/devops_cli/lang/en/messages.py` hold the warning and the strict error text.
 - `_escape_angle_brackets()` in `src/devops_cli/docs/generator.py` escapes a placeholder that
-  holds a space, such as `<data dir>` and `<window id>`. The 3 raw HTML tags of the generated
-  pages of devops-cli (`docs/CLI_REFERENCE.md:350`, `docs/commands/infra.md:63`,
-  `docs/commands/roadmap.md:804`) become escaped placeholders, and the strict Vue build of
-  devops-cli passes.
+  holds a space or dot, such as `<data dir>`, `<window id>`, and `<repos.base_dir>`. The 3 raw
+  HTML tags of the generated pages of devops-cli (`docs/CLI_REFERENCE.md:350`,
+  `docs/commands/infra.md:63`, `docs/commands/roadmap.md:804`) plus the 9 `<repos.base_dir>`
+  occurrences in `docs/commands/infra.md` (`:27,54,83,109,137,172,195,219,243`, from
+  `src/devops_cli/lang/en/help.py:873`) become escaped placeholders (12 lines total), and the
+  strict Vue build of devops-cli passes.
 - The `--strict` help text in `src/devops_cli/lang/en/help.py` and the docs site build section of
   `docs/SDLC.md` state the rule: a page holds no raw HTML tag. `devops docs generate` writes the
   help text into `docs/commands/docs.md`.
@@ -54,7 +56,9 @@ None.
 - `tests/docs/test_vue_pages.py`, `tests/commands/test_docs_site.py`, `tests/docs/test_docs.py`.
 - `docs/commands/docs.md`, `docs/CLI_REFERENCE.md`, `docs/commands/infra.md`,
   `docs/commands/roadmap.md` (generated) and `docs/SDLC.md`.
-- No dependency change: the check uses `markdown_it`, which `pyproject.toml:477` pins.
+- No dependency change: the check uses `markdown_it` (a transitive dependency resolved in
+  `uv.lock:2143` via `textual`/`rich`, listed under `[tool.deptry.per_rule_ignores] DEP003` at
+  `pyproject.toml:477`).
 
 ## Feasibility
 
@@ -104,8 +108,8 @@ of this repository found 2 findings (`docs/CLI_REFERENCE.md:350` and `docs/comma
 it missed the inline `<window id>` and the 10 HTML comment blocks, because MD033 reports only HTML
 elements. Neither tool reports the set that `markdown_it` escapes.
 
-The open library that covers the need is `markdown_it` (MIT, maintained, pinned at
-`pyproject.toml:477`), the renderer's own parser: `MarkdownIt("gfm-like", {"html": True})` gives
+The open library that covers the need is `markdown_it` (MIT, maintained; transitive dependency in
+`uv.lock:2143`, DEP003-ignored at `pyproject.toml:477`), the renderer's own parser: `MarkdownIt("gfm-like", {"html": True})` gives
 an `html_block` token with `map` for each block and an `html_inline` child for each inline tag,
 which is the exact set that `html: False` escapes. The change uses that tokenizer and adds no
 dependency. Cost to build, keep and fix the walk over the tokens: about 30 lines and 4 tests,
