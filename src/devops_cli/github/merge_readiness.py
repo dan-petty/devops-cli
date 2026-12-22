@@ -390,10 +390,11 @@ def _judge_code_scanning(
 ) -> None:
     """A required code scanning tool with no result on the head blocks, with the fix.
 
-    The rules of the base branch name the tools (#10974). A read of the head check runs that
-    fails is no proof that a tool holds a result, so it blocks and names no tool. Rules that
-    cannot be read name no tool, so they block nothing here."""
-    if rules is None or not rules.code_scanning_tools:
+    The rules of the base branch name the tools (#10974). While checks are still pending, the
+    result check run may not exist yet, so the check waits before reporting a missing tool. A read
+    of the head check runs that fails is no proof that a tool holds a result, so it blocks and names
+    no tool. Rules that cannot be read name no tool, so they block nothing here."""
+    if rules is None or not rules.code_scanning_tools or verdict.pending:
         return
     results = read_code_scanning_result_tools(owner, repo_name, head_sha, session=reads.session)
     if results.unread_reason:

@@ -1048,6 +1048,23 @@ def test_pr_ready_keeps_a_draft_that_holds_no_code_scanning_result(
     ) == (1, False, True, True), output
 
 
+def test_pr_ready_waits_when_checks_are_pending_with_a_code_scanning_rule(
+    cli: Callable[..., Any], draft: _GitHub
+) -> None:
+    """While checks are still running on a draft, `pr ready` exits 8 to wait instead of refusing
+    with a false missing-tool message (#10974)."""
+    draft.checks(_check("Analyze (python)", state="IN_PROGRESS", bucket="pending"))
+    draft.code_scanning("CodeQL")
+
+    exit_code, output = _ready(cli)
+
+    assert (
+        exit_code,
+        _readied(draft),
+        "no code scanning result from the required tool CodeQL" in output,
+    ) == (8, False, False), output
+
+
 def test_pr_ready_names_an_absent_code_scanning_result_of_a_pull_request_already_ready(
     cli: Callable[..., Any], github: _GitHub
 ) -> None:

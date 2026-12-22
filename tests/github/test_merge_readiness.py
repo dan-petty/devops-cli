@@ -591,6 +591,23 @@ def test_a_failed_code_scanning_result_check_is_no_absent_result(
     assert BlockerKind.CODE_SCANNING not in _assess(tmp_path).kinds
 
 
+def test_pending_checks_defer_the_code_scanning_result_check(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """While a check is still running, GitHub may not have posted the result check run yet, so
+    the verdict waits instead of blaming a missing tool (#10974)."""
+    github.checks(_check("Analyze (python)", bucket="pending", state="IN_PROGRESS"))
+    github.code_scanning("CodeQL", results=(("Analyze (python)", "github-actions"),))
+
+    verdict = _assess(tmp_path)
+
+    assert (
+        BlockerKind.CHECKS_PENDING in verdict.kinds,
+        BlockerKind.CODE_SCANNING in verdict.kinds,
+        [request for request in github.api.requested if "check-runs" in request],
+    ) == (True, False, [])
+
+
 def test_a_head_with_no_code_scanning_rule_reads_no_check_run(
     github: _GitHub, tmp_path: Path
 ) -> None:
