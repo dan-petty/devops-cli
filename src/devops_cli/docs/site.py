@@ -21,7 +21,7 @@ from typing import Any, Final
 from urllib.parse import quote, unquote, urlsplit
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from devops_cli.config.constants import CONST_DOCS_SITE_CONFIG_FILE
 from devops_cli.core.binaries import require_binary
@@ -109,13 +109,25 @@ class StagedSite(BaseModel):
     rewritten_links: int
 
 
+class RawHtmlTag(BaseModel):
+    """A raw HTML tag of a page that the Vue renderer shows as text."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    page: str
+    line: int
+    tag: str
+
+
 class SiteDefects(BaseModel):
-    """The built pages that no nav tab lists, and the built pages without the build commit."""
+    """The built pages that no nav tab lists, the built pages without the build commit, and the
+    raw HTML tags of the pages that the Vue renderer shows as text."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     outside_nav: list[str]
     without_build_commit: list[str]
+    raw_html: list[RawHtmlTag] = Field(default_factory=list)
 
 
 class SiteBuildReport(BaseModel):

@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlsplit
 
 import yaml
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 from devops_cli.config.constants import CONST_DOCS_SITE_CONFIG_FILE
 from devops_cli.core.process import run_subprocess
@@ -27,6 +28,7 @@ from devops_cli.design.export import FONT_CSS_FILE, FONT_DIR, FONT_FILES, export
 from devops_cli.docs.site import (
     BUILD_COMMIT_META,
     BuildData,
+    RawHtmlTag,
     SiteBuildReport,
     SiteDefects,
     StagedSite,
@@ -37,6 +39,7 @@ from devops_cli.docs.site import (
     published_root_documents,
 )
 from devops_cli.exceptions.validation import DocsSiteError
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.project_review.assets import (
     UI_CSS_REL_PATH,
     UI_JS_REL_PATH,
@@ -46,6 +49,11 @@ from devops_cli.roadmap.project_review.assets import (
 _UNPUBLISHED_DOCS: Final = frozenset({"agent"})
 _HEADING_RE: Final = re.compile(r"<h([1-6])>(.*?)</h\1>", re.DOTALL)
 _TAG_RE: Final = re.compile(r"<[^>]+>")
+# A raw HTML tag starts with the name of an element, as the HTML block and inline rules of
+# CommonMark read it. A comment, a processing instruction, a declaration and CDATA are no tag
+# (#10979); the docs generator and the synced-block tools write comments as markers.
+_TAG_START_RE: Final = re.compile(r"^</?[A-Za-z]")
+_BACKTICK_RUN_RE: Final = re.compile(r"`+")
 _SLUG_STRIP_RE: Final = re.compile(r"[^\w\s-]")
 _SLUG_SPACE_RE: Final = re.compile(r"[\s]+")
 _MD_LINK_RE: Final = re.compile(r'href="([^"]+)"')
@@ -635,6 +643,109 @@ def _write_site_outputs(
         )
 
 
+def _code_span_ranges(text: str) -> list[tuple[int, int]]:
+    """The `(start, end)` offset of each backtick code span of the raw source `text`."""
+    ranges: list[tuple[int, int]] = []
+    pos = 0
+    while (opening := _BACKTICK_RUN_RE.search(text, pos)) is not None:
+        fence = opening.group(0)
+        pos = opening.end()
+        closer = re.compile(rf"(?<!`){fence}(?!`)").search(text, pos)
+        if closer is not None:
+            ranges.append((opening.start(), closer.end()))
+            pos = closer.end()
+    return ranges
+
+
+def _escaped_at(text: str, index: int) -> bool:
+    """Whether an odd number of backslashes precedes `index`, and so escapes that character."""
+    count = 0
+    while index - count > 0 and text[index - count - 1] == "\\":
+        count += 1
+    return count % 2 == 1
+
+
+def _in_code_span(index: int, ranges: Sequence[tuple[int, int]]) -> bool:
+    """Whether `index` of the source is inside one of the code spans of `ranges`."""
+    return any(start <= index < end for start, end in ranges)
+
+
+def _next_tag_offset(
+    text: str, tag: str, start: int, code_ranges: Sequence[tuple[int, int]]
+) -> int | None:
+    """The offset of the next `tag` at or after `start` that no backslash escapes and that is
+    outside the code spans of `code_ranges`."""
+    index = text.find(tag, start)
+    while index != -1:
+        if not _escaped_at(text, index) and not _in_code_span(index, code_ranges):
+            return index
+        index = text.find(tag, index + 1)
+    return None
+
+
+def _inline_raw_html(page: str, first_line: int, token: Token) -> list[RawHtmlTag]:
+    """The raw HTML tags of one inline token, at the source line of each tag."""
+    source = token.content
+    code_ranges = _code_span_ranges(source)
+    findings: list[RawHtmlTag] = []
+    cursor = 0
+    for child in token.children or []:
+        if child.type != "html_inline" or not _TAG_START_RE.match(child.content):
+            continue
+        offset = _next_tag_offset(source, child.content, cursor, code_ranges)
+        if offset is None:
+            continue
+        cursor = offset + len(child.content)
+        line = first_line + source.count("\n", 0, offset)
+        findings.append(RawHtmlTag(page=page, line=line, tag=child.content))
+    return findings
+
+
+def _html_block_tag(token: Token) -> str:
+    """The first line of an HTML block token when it starts an HTML tag, else `""`."""
+    lines = token.content.splitlines()
+    first = lines[0].strip() if lines else ""
+    return first if _TAG_START_RE.match(first) else ""
+
+
+def _block_raw_html(page: str, token: Token) -> list[RawHtmlTag]:
+    """The raw HTML tags of one block token."""
+    if token.map is None:
+        return []
+    if token.type == "html_block":
+        tag = _html_block_tag(token)
+        return [RawHtmlTag(page=page, line=token.map[0] + 1, tag=tag)] if tag else []
+    if token.type == "inline":
+        return _inline_raw_html(page, token.map[0] + 1, token)
+    return []
+
+
+def _raw_html_tags(pages_dir: Path, md_files: Sequence[str]) -> list[RawHtmlTag]:
+    """The raw HTML tags of the pages that the Vue renderer shows as text, in page order.
+
+    The tokenizer is the parser of the renderer with `html: True`, so the tags are those that
+    `html: False` escapes. A tag in a code span or a code block gives no finding (#10979).
+    """
+    tokenizer = MarkdownIt("gfm-like", {"html": True, "linkify": False, "typographer": False})
+    findings: list[RawHtmlTag] = []
+    for rel_md in md_files:
+        text = (pages_dir / rel_md).read_text(encoding="utf-8")
+        for token in tokenizer.parse(text):
+            findings.extend(_block_raw_html(rel_md, token))
+    return findings
+
+
+def _raise_on_raw_html(raw_html: Sequence[RawHtmlTag]) -> None:
+    """Raise `DocsSiteError` that names the page and the line of each raw HTML tag."""
+    if not raw_html:
+        return
+    findings = ", ".join(f"{item.page}:{item.line}" for item in raw_html)
+    raise DocsSiteError(
+        MESSAGES.docs.site_raw_html_defects.format(findings=findings),
+        details={"raw_html": [item.model_dump() for item in raw_html]},
+    )
+
+
 def _render_markdown_pages(
     pages_dir: Path, md_files: Sequence[str], *, site_title: str
 ) -> dict[str, _DocPage]:
@@ -712,6 +823,10 @@ def build_vue_docs_site(
             _rewrite_page(pages_dir / rel_md, pages_dir, finder, links) for rel_md in md_files
         )
 
+    raw_html = _raw_html_tags(pages_dir, md_files)
+    if strict:
+        _raise_on_raw_html(raw_html)
+
     pages_by_md = _render_markdown_pages(pages_dir, md_files, site_title=resolved_title)
     nav_tree = _build_nav_tree(repo_root, pages_by_md, project_review_url=project_review_url)
     _write_site_outputs(
@@ -726,7 +841,7 @@ def build_vue_docs_site(
     all_built = built_pages(site_dir)
     nav_keys = _collect_nav_keys(nav_tree)
     outside_nav = [p for p in all_built if p not in nav_keys and p != ""]
-    defects = SiteDefects(outside_nav=outside_nav, without_build_commit=[])
+    defects = SiteDefects(outside_nav=outside_nav, without_build_commit=[], raw_html=raw_html)
     if strict and (defects.outside_nav or defects.without_build_commit):
         raise DocsSiteError(
             f"Built Vue docs site has defects: outside_nav={defects.outside_nav}",

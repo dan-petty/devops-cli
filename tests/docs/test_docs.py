@@ -436,6 +436,17 @@ def test_docs_cli_dry_run_and_format_helpers(runner: CliRunner, tmp_path: Path) 
         set_dry_run(False)
 
 
+def test_clean_text_escapes_a_placeholder_that_holds_a_space() -> None:
+    """A placeholder with a space, such as `<data dir>`, becomes text and no raw HTML tag (#10979)."""
+    from devops_cli.docs.generator import _clean_text
+
+    assert (
+        _clean_text("stay in <data dir>/infra/<owner>/.")
+        == "stay in \\<data dir\\>/infra/\\<owner\\>/."
+    )
+    assert _clean_text("project-review/<window id> under") == "project-review/\\<window id\\> under"
+
+
 @pytest.mark.parametrize(
     "option",
     [

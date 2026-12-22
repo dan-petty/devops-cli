@@ -912,7 +912,7 @@ devops roadmap review run [OPTIONS]
 | `--last` | `string` | - | The days up to now as Nd, such as 7d, from the start of this minute. |
 | `--repo`, `-R` | `string` | - | The repository as owner/name (default: the origin of the checkout). It must be the origin of the checkout. |
 | `--ref` | `string` | - | Branch or ref for the readiness report (reads file checks at that ref instead of the default branch). |
-| `--out` | `path` | - | The folder of data.json (default: project-review/\<owner\>/\<name\>/<window id> under the data directory). |
+| `--out` | `path` | - | The folder of data.json (default: project-review/\<owner\>/\<name\>/\<window id\> under the data directory). |
 | `--json` | `boolean` | - | Print data.json to standard output. |
 | `--publish` | `boolean` | - | Publish the rebuilt review window to the content store. |
 | `--replace` | `boolean` | - | Overwrite existing immutable objects when a published review window changed. |
