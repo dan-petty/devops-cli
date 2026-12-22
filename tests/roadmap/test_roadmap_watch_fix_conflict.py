@@ -17,6 +17,7 @@ from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
     COMPONENT_LABEL,
     OUTCOME_ANNOTATION,
+    RUNNER_FIX_CONFLICT_TEMPLATE,
     RUNNER_TEMPLATE,
     UNIT_KEY_ANNOTATION,
     template_container,
@@ -51,8 +52,15 @@ def github_api(github_api_and_gh: tuple[GitHubApiFake, ProcessFake]) -> GitHubAp
 
 @pytest.fixture(autouse=True)
 def runner_cronjob(cluster: FakeCluster) -> None:
+    fix_conflict = cronjob_template(RUNNER_FIX_CONFLICT_TEMPLATE)
+    runner = fix_conflict["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
+    runner["resources"] = {
+        "requests": {"cpu": "1", "memory": "512Mi"},
+        "limits": {"cpu": "1", "memory": "512Mi"},
+    }
     cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
-        cronjob_template(RUNNER_TEMPLATE)
+        cronjob_template(RUNNER_TEMPLATE),
+        fix_conflict,
     ]
 
 

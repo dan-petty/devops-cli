@@ -10,6 +10,7 @@ from devops_cli.config.settings import InfraConfig, InfraRepoConfig, Settings
 from devops_cli.github.client import IssueComment
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.infra.access import AgentAccess
+from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
 from devops_cli.models.infra import (
     ApplyReport,
     ApplyResult,
@@ -28,6 +29,7 @@ from devops_cli.roadmap.steps.infra_apply import (
     manage_apply_failure_issue,
     run_infra_apply,
 )
+from tests.support.job_templates import phase_cronjob_template
 
 REPO = "owner/infra"
 COMMIT = "a" * 40
@@ -143,6 +145,7 @@ def test_launch_infra_apply_refuses_plan_and_none_levels() -> None:
         )
     )
     jobs = MagicMock()
+    jobs.cronjob.return_value = phase_cronjob_template(RUNNER_TEMPLATE)
     jobs.create.return_value = "job-123"
 
     assert launch_infra_apply("owner/none-repo", 1, COMMIT, settings=settings, jobs=jobs) is None
