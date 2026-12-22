@@ -174,3 +174,73 @@ def test_purge_dry_run_makes_no_store_call() -> None:
     res = purge_entry("entry-dry", reason="privacy", dry_run=True)
     assert res.dry_run is True
     assert res.deleted_entries == 0
+
+
+def test_purge_edge_cases_and_cli_commands() -> None:
+    """Cover string INFO parsing, digest formats, BGSAVE error, empty id, and CLI dry-runs."""
+    from typer.testing import CliRunner
+
+    from devops_cli.commands.roadmap_brain import brain_app
+    from devops_cli.exceptions.validation import ValidationError
+    from devops_cli.roadmap.brain_purge import (
+        _is_loopback_host,
+        _parse_info,
+        _strip_entry_from_digest,
+    )
+
+    assert _parse_info("# Persistence\naof_rewrite_scheduled:0\nrdb_last_save_time:42\n") == {
+        "aof_rewrite_scheduled": "0",
+        "rdb_last_save_time": "42",
+    }
+    assert _strip_entry_from_digest("line-a\neid-1\nline-b", "eid-1") == "line-a\nline-b"
+    assert _strip_entry_from_digest(json.dumps(["eid-1", "keep"]), "eid-1") == json.dumps(["keep"])
+    assert _strip_entry_from_digest(json.dumps({"other": "eid-1"}), "eid-1") is not None
+    assert _is_loopback_host("localhost") is True
+    assert _is_loopback_host("") is False
+
+    with pytest.raises(ValidationError, match="non-empty"):
+        purge_entry("", reason="privacy")
+
+    base = valkey_client_on(FakeServer(server_type="valkey"))
+    base.execute("HSET", pending_key(GateOrigin.CURATOR, "owner"), "eid-direct", "not-json")
+    client = _PersistenceClient(
+        base,
+        [
+            {"rdb_last_save_time": "10"},
+            {
+                "aof_rewrite_scheduled": "0",
+                "aof_rewrite_in_progress": "0",
+                "aof_last_bgrewrite_status": "ok",
+            },
+            {
+                "rdb_bgsave_in_progress": "0",
+                "rdb_last_bgsave_status": "err",
+                "rdb_last_save_time": "10",
+            },
+        ],
+    )
+    with pytest.raises(BrainStoreError, match="BGSAVE"):
+        purge_entry(
+            "eid-direct",
+            reason="privacy",
+            client=client,  # type: ignore[arg-type]
+            now=_NOW,
+            poll_interval=0.0,
+            sleep_fn=lambda _s: None,
+        )
+
+    runner = CliRunner()
+    r1 = runner.invoke(brain_app, ["purge", "eid-cli", "--reason", "privacy", "--dry-run"])
+    r2 = runner.invoke(
+        brain_app, ["purge", "eid-cli", "--reason", "privacy", "--dry-run", "--format", "json"]
+    )
+    r3 = runner.invoke(
+        brain_app, ["restore-entries", "--from", "redis://127.0.0.1:6379/0", "--dry-run"]
+    )
+    r4 = runner.invoke(
+        brain_app,
+        ["restore-entries", "--from", "redis://127.0.0.1:6379/0", "--dry-run", "--format", "json"],
+    )
+    assert all(r.exit_code == 0 for r in (r1, r2, r3, r4))
+    assert json.loads(r2.stdout)["entry_id"] == "eid-cli"
+    assert json.loads(r4.stdout)["dry_run"] is True
