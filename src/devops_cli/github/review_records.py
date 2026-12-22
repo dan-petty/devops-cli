@@ -180,6 +180,7 @@ def record_pr_review(
         kind=CommentKind.STATE,
         key=f"{normalized_head}:{lens.value}",
         body=format_review_record_body(normalized_head, verdict, lens, commands),
+        allow_repeat=True,
     )
     return post_client_job_comment(
         repo,
