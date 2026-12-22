@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.416.0](https://github.com/dan-petty/devops-cli/compare/v0.415.1...v0.416.0) (2026-12-22)
+
+
+### Features
+
+* **roadmap:** add branch runs and judge ([#11044](https://github.com/dan-petty/devops-cli/issues/11044)) ([7da52e0](https://github.com/dan-petty/devops-cli/commit/7da52e070fc58ca506b0bd958103ca1fce2ca2bb))
+
+
+### Bug Fixes
+
+* **ci:** fail when the token build removes a committed file ([#11052](https://github.com/dan-petty/devops-cli/issues/11052)) ([7959ed1](https://github.com/dan-petty/devops-cli/commit/7959ed104bc04a7d7c71c98118494bde5953dc1b)), closes [#11036](https://github.com/dan-petty/devops-cli/issues/11036)
+* **docs:** the Vue site build shows page HTML as text ([#11041](https://github.com/dan-petty/devops-cli/issues/11041)) ([7050833](https://github.com/dan-petty/devops-cli/commit/70508337c611ba1c32d382e9bad8f0b019ffed5b))
+* **pr:** allow repeat guard bypass on new head review records ([#11054](https://github.com/dan-petty/devops-cli/issues/11054)) ([ce9e103](https://github.com/dan-petty/devops-cli/commit/ce9e1036a0d954338d43f7c98ee983d4736616ba)), closes [#11028](https://github.com/dan-petty/devops-cli/issues/11028)
+
 ## [0.415.1](https://github.com/dan-petty/devops-cli/compare/v0.415.0...v0.415.1) (2026-12-22)
 
 
