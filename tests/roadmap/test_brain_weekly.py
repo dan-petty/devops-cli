@@ -234,6 +234,7 @@ def test_improve_adr_conflict_declined_budget_cut_and_entries_key(
     assert report.filed[0].labels == ("type/docs",)
     assert "docs/adr/0028-example.md" in report.filed[0].body
     assert report.declined == ("dec-1",)
+    assert entries_key(REPO) == f"roadmap:v1:brain-entries:{REPO}"
     assert all(key == entries_key(REPO) for key, _, _ in tier.writes)
     assert all("brain-insights" not in key for key, _, _ in tier.writes)
     assert ("devops_cli_brain_proposals_total", 2, {"outcome": "accepted"}) in emitted
