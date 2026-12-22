@@ -103,29 +103,6 @@ A screen panel SHALL have the feed width `size.feed` in its side padding in both
 - **WHEN** the test reads the `padding` and the `background-image` of `.phosphor-screen`
 - **THEN** the padding is `var(--space-6) calc(var(--size-feed) + var(--space-4))`, the strip fill reads `var(--color-strip)`, the holes and the perforation line read `var(--color-hole)`, and the image reads no `var(--color-border)` and no `var(--color-screen)`
 
-### Requirement: The component stylesheet of the phosphor layer reads only token variables
-`src/devops_cli/design/css/phosphor.css` SHALL hold one class with the prefix `phosphor-` for each component of the table "Components" of `docs/DESIGN.md`, and the hero frame `phosphor-hero`. Each selector SHALL start at a class of the layer. Each declaration SHALL take its lengths, times and colors from token variables. Each `@media` rule SHALL be a breakpoint width or the reduced-motion query.
-
-#### Scenario: The stylesheet holds the 11 components
-- **WHEN** the test compares the blocks of the classes of the stylesheet with the table "Components"
-- **THEN** the table holds 11 classes, the stylesheet holds each of them, and its one other block is `phosphor-hero`
-
-#### Scenario: The stylesheet reads only variables
-- **WHEN** the test reads each declaration of the stylesheet
-- **THEN** no value holds a number with a length unit or a time unit, no `var()` reads an unknown variable, and the text holds no `color-mix(`
-
-#### Scenario: The media rules are the breakpoints and the motion query
-- **WHEN** the test reads the prelude of each `@media` rule
-- **THEN** the preludes are `(min-width: 40rem)`, `(min-width: 75rem)` and `(prefers-reduced-motion: no-preference)`
-
-#### Scenario: The hero heading and the panels take token values
-- **WHEN** the test reads the declarations of `.phosphor-hero h1`, `.phosphor-card`, `.phosphor-screen` and `.phosphor-facts > div`
-- **THEN** the `h1` has `calc(var(--font-size-3xl) * 1.6)` from 75rem, and each of the three boxes has the radius `var(--radius-sm)`
-
-#### Scenario: The glow reads the glow tokens
-- **WHEN** the test reads each `text-shadow` and the `filter` of `.phosphor-hero__art`
-- **THEN** each text glow is `0 0 var(--glow-blur-text) var(--color-glow-text)`, and the filter is `drop-shadow(0 0 var(--glow-blur-art) var(--color-glow-art))`
-
 ### Requirement: The one-time intro of the phosphor layer respects reduced motion
 `phosphor.css` SHALL hold each animation, each transition and each `@keyframes` block inside one `@media (prefers-reduced-motion: no-preference)` rule, and the intro SHALL need no script.
 
@@ -336,7 +313,7 @@ The repository and `make design-tokens` SHALL hold no Homepage stylesheet, token
 - **THEN** the `Start page` row names the Vue start page of `dan-petty/homelab#1491` and states that Homelab does not use Homepage, the `Hosted service UIs` row and the inherited-rule bullet name no `homepage.css`, and the test asserts that `docs/DESIGN.md` names no `homepage.css`
 
 ### Requirement: CI compares the committed token outputs with the build
-The job `Design Tokens` of `.github/workflows/design-tokens.yml` SHALL run `make design-tokens`. It SHALL then fail when the build changes, adds or removes a file of `docs/assets/css/` or `src/devops_cli/design/`.
+The job `Design Tokens` of `.github/workflows/design-tokens.yml` SHALL run `make design-tokens`, which SHALL delete each token output before it builds the outputs and SHALL delete no hand-written file. The job SHALL then fail when the build changes, adds or removes a file of `docs/assets/css/` or `src/devops_cli/design/`, and when git holds a token output that no config and no `cat` line writes.
 
 #### Scenario: Each difference from the build fails the step
 - **WHEN** the test runs the script of the step `Check the Committed Token Outputs` after a build that changes, adds or removes an output
@@ -345,6 +322,10 @@ The job `Design Tokens` of `.github/workflows/design-tokens.yml` SHALL run `make
 #### Scenario: An equal build passes the step
 - **WHEN** the test runs the same script after a build that leaves each output as git holds it
 - **THEN** the script exits 0
+
+#### Scenario: The build deletes a stale output and no hand-written file
+- **WHEN** the test runs the first line of the target `design-tokens` on a copy of the two folders that also holds a token output that no source builds
+- **THEN** the line deletes that output and each output of a config or a `cat` line, and it keeps each hand-written file
 
 ### Requirement: Argo CD bundle follows the theme class
 The bundle `argocd.css` SHALL take its dark tokens and its `color-scheme` from the class `theme-dark` that Argo CD sets on an element of the page, and SHALL NOT read the system theme. A page with no theme class SHALL be light. `argocd-light.css` and `argocd-dark.css` SHALL keep one theme and one `color-scheme`, whatever the class and the system theme are. The icon of an item of the sidebar SHALL have the color of the item.
@@ -380,3 +361,86 @@ A button of the login page under the pointer SHALL have `color.bg` on `color.fg`
 #### Scenario: Pointer and keyboard focus on the login page
 - **WHEN** the browser test puts the pointer on each button and the focus on each link and button of the login page
 - **THEN** the button under the pointer has `color.bg` on `color.fg`, and the focused element has an outline of 2 px or more with 3:1 or more on the panel
+
+### Requirement: The component stylesheet of the phosphor layer holds no literal value
+`src/devops_cli/design/css/phosphor.css` SHALL hold one class with the prefix `phosphor-` for each component of the table "Components" of `docs/DESIGN.md`, and the hero frame `phosphor-hero`. Each selector SHALL start at a class of the layer. Each declaration SHALL take its lengths, times and colors from token variables. Only a declaration for forced colors SHALL name a system color. Each `@media` rule SHALL be a breakpoint width, the reduced-motion query or the forced-colors query.
+
+#### Scenario: The stylesheet holds the 15 components
+- **WHEN** the test compares the blocks of the classes of the stylesheet with the table "Components"
+- **THEN** the table holds 15 classes, the stylesheet holds each of them, and its one other block is `phosphor-hero`
+
+#### Scenario: The stylesheet reads only variables
+- **WHEN** the test reads each declaration of the stylesheet
+- **THEN** no value holds a number with a length unit or a time unit, no `var()` reads an unknown variable, and the text holds no `color-mix(`
+
+#### Scenario: A system color is only for forced colors
+- **WHEN** the test reads each declaration that names a system color
+- **THEN** each of them is inside the `@media (forced-colors: active)` rule
+
+#### Scenario: The media rules are the breakpoints and the queries of the reader
+- **WHEN** the test reads the prelude of each `@media` rule
+- **THEN** the preludes are `(min-width: 40rem)`, `(min-width: 75rem)`, `(prefers-reduced-motion: no-preference)` and `(forced-colors: active)`
+
+#### Scenario: The hero heading and the panels take token values
+- **WHEN** the test reads the declarations of `.phosphor-hero h1`, `.phosphor-card`, `.phosphor-screen` and `.phosphor-facts > div`
+- **THEN** the `h1` has `calc(var(--font-size-3xl) * 1.6)` from 75rem, and each of the three boxes has the radius `var(--radius-sm)`
+
+#### Scenario: The glow reads the glow tokens
+- **WHEN** the test reads each `text-shadow` and the `filter` of `.phosphor-hero__art`
+- **THEN** each text glow is `0 0 var(--glow-blur-text) var(--color-glow-text)`, and the filter is `drop-shadow(0 0 var(--glow-blur-art) var(--color-glow-art))`
+
+### Requirement: The phosphor layer holds the parts of a page with service status and metrics
+`phosphor.css` SHALL hold `phosphor-card__status` on the top border of a card, `phosphor-card__metrics`, `phosphor-status`, `phosphor-table` and `phosphor-field`. In both themes, each text of the parts MUST have a WCAG 2.x contrast of 4.5:1 or more, and the border of a field MUST have 3:1 or more. A long word SHALL stay in its card. A status mark SHALL keep its color on a `p` in a card and in a step. The table SHALL follow the rules T2 to T4 and T7 of `docs/DESIGN.md`.
+
+#### Scenario: Google Chrome draws the parts in each theme
+- **WHEN** a browser test draws the parts at 1280 px and at 400 px in the light and in the dark theme
+- **THEN** the middle of the status is on the top border of its card, and each text and each field border has its contrast
+- **AND** a status of three lines with a word longer than the card stays above the title and ends `space.4` before the right edge of the card
+- **AND** a status mark on a `p` with `role="alert"` has the color of its state in a card and in a step
+- **AND** the header of the table has a 2 px rule, a row has a 1 px rule, and a number aligns right with `tabular-nums`
+- **AND** at 400 px the table scrolls in its box, the page does not scroll to the side, and the word of a status in a cell is on one line with the baseline of its row
+
+### Requirement: The status mark has one form in the phosphor layer and in the reports
+`phosphor-status` SHALL have the box, the text and the status colors of the `.status-mark` of `report.css`. `docs/DESIGN.md` SHALL give the four shapes of the report template.
+
+#### Scenario: The two status marks are compared
+- **WHEN** the test compares the declarations of `phosphor-status` and of `.status-mark`, and the shapes of `docs/DESIGN.md` and of `report.html.j2`
+- **THEN** the display, the alignment, the gap, the font, the size, the line height, the four colors and the four shapes are equal
+
+### Requirement: A menu item reads its selected state from the ARIA attribute
+`phosphor-menu__item` SHALL show no browser style on a button, and a link and a button SHALL have the same height. It SHALL show inverse video with `aria-pressed="true"` and with an `aria-current` that is not `false`.
+
+#### Scenario: Links and buttons in each state
+- **WHEN** a browser test draws a button with no state, with `aria-pressed` `false` and `true`, and a link with `aria-current` `false` and `page`, in both themes
+- **THEN** only the button with `true` and the link with `page` have `color.bg` on `color.fg`, and each button has no border and the font of the menu
+- **AND** a link and a button in a list have the same height of 24 px or more on a page with no reset of the box model
+- **AND** a button, a selected item, a field and the scroll box of a table with the keyboard focus have a 2 px outline in `color.focus`
+
+### Requirement: A meter takes its value and its color from its attributes
+`phosphor-meter` SHALL be the class of a `<meter>`. The length and the region of the value SHALL come from the attributes `value`, `low`, `high` and `optimum`, with no style attribute. The meter SHALL have the width of its container and the height `space.1`. The three regions SHALL have `color.status.ok`, `color.status.warn` and `color.status.error`, each with 3:1 or more on the page and on the track.
+
+#### Scenario: Google Chrome draws three regions
+- **WHEN** a browser test draws meters with the values 38, 75 and 93, `low="70"`, `high="85"` and `optimum="0"` in both themes
+- **THEN** the length of each value is its part of the track, the colors are the colors of OK, Warn and Fail, and each has 3:1 or more
+- **AND** each meter is as wide as its container and 4 px high
+
+#### Scenario: Each browser engine has its rules
+- **WHEN** the test reads the rules of the pseudo-elements of Chromium, WebKit and Firefox
+- **THEN** each region has its status color in each engine, and `CanvasText` with forced colors
+
+### Requirement: The parts stay readable with forced colors
+With `forced-colors: active`, a selected menu item SHALL have a ground of 3:1 or more on the page, and its focus outline SHALL have a system color. A meter SHALL show its value and a line around its track. A status SHALL keep its shape and its word.
+
+#### Scenario: Google Chrome emulates forced colors
+- **WHEN** a browser test draws the parts with forced colors in each scheme of the system and with each theme that the page sets
+- **THEN** the selected items, the value and the line of a meter have 3:1 or more on the page, and the shape and the word of each status have 4.5:1 or more
+- **AND** the focus outline of a selected item has the text color of the system, and the track of a meter has the ground of the page
+
+### Requirement: Argo CD layout pages show keyboard focus and readable form labels
+
+The Argo CD map `src/devops_cli/design/css/hosted/argocd.css` SHALL give each focused link and button (`a:focus-visible`, `button:focus-visible`) a solid `color.focus` outline of `var(--border-width-focus)` with positive offset using `!important`, and SHALL give `.argo-form-row label` the token `color.fg-muted` on themed pages regardless of stylesheet load order.
+
+#### Scenario: Focus outline and form-row label in the Argo CD layout
+- **WHEN** a browser test loads the upstream layout markup of Argo CD with each pair of system theme and theme class
+- **THEN** each focused link and button (`.sidebar__nav-item`, `.sidebar__nav-item--active`, `#text a`, `.argo-button--base`) has a solid outline of 2 px or more with offset of 1 px or more and contrast of 3:1 or more against its surrounding ground
+- **AND** `label[for="name"]` inside `.argo-form-row` has `color.fg-muted` and contrast of 4.5:1 or more in both themes

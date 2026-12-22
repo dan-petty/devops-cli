@@ -7,8 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-CHART_JS_VERSION: Final[str] = "4.6.3"
 ASSETS_DIR: Final[Path] = Path(__file__).with_name("assets")
+# `make web-ui` writes this file and the copy of Chart.js from the same package (#11061).
+CHART_JS_VERSION: Final[str] = (
+    (ASSETS_DIR / "vendor" / "chart.js.version").read_text(encoding="utf-8").strip()
+)
 CHART_JS_REL_PATH: Final[str] = f"vendor/chart.js/{CHART_JS_VERSION}/chart.umd.min.js"
 UI_CSS_REL_PATH: Final[str] = "ui/devops-ui.css"
 UI_JS_REL_PATH: Final[str] = "ui/devops-ui.iife.js"

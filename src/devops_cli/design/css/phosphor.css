@@ -72,6 +72,12 @@
   align-items: center;
   min-height: var(--size-target);
   padding: var(--space-1) var(--space-2);
+  /* An item is a link or a button. These lines give the two one box and remove the button style. */
+  box-sizing: border-box;
+  border: 0;
+  background-color: transparent;
+  font: inherit;
+  cursor: pointer;
   border-radius: var(--radius-sm);
   color: var(--color-fg);
   text-decoration: none;
@@ -84,8 +90,13 @@
   font-weight: var(--font-weight-semibold);
   text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
 }
-/* Inverse video on hover, as on a terminal. */
+/*
+ * Inverse video on hover, as on a terminal, and on the selected item. The page gives the selected
+ * state in the ARIA attribute only: aria-pressed on a button, aria-current on a link.
+ */
 .phosphor-menu__item:hover,
+.phosphor-menu__item[aria-pressed="true"],
+.phosphor-menu__item[aria-current]:not([aria-current="false"]),
 .phosphor-menu__item--cta {
   background-color: var(--color-fg);
   color: var(--color-bg);
@@ -95,6 +106,10 @@
 }
 .phosphor-menu__item:hover .phosphor-menu__bracket,
 .phosphor-menu__item:hover .phosphor-menu__key,
+.phosphor-menu__item[aria-pressed="true"] .phosphor-menu__bracket,
+.phosphor-menu__item[aria-pressed="true"] .phosphor-menu__key,
+.phosphor-menu__item[aria-current]:not([aria-current="false"]) .phosphor-menu__bracket,
+.phosphor-menu__item[aria-current]:not([aria-current="false"]) .phosphor-menu__key,
 .phosphor-menu__item--cta .phosphor-menu__bracket,
 .phosphor-menu__item--cta .phosphor-menu__key {
   color: inherit;
@@ -268,8 +283,9 @@
   stroke-linejoin: round;
   filter: drop-shadow(0 0 var(--glow-blur-art) var(--color-glow-art));
 }
-/* The number of the card, on its top border. */
-.phosphor-card .phosphor-card__id {
+/* The number of the card or the status of its service, on its top border. */
+.phosphor-card .phosphor-card__id,
+.phosphor-card .phosphor-card__status {
   position: absolute;
   top: 0;
   left: var(--space-4);
@@ -281,6 +297,11 @@
   font-size: var(--font-size-sm);
   line-height: var(--font-line-height-ui);
 }
+/* A long status goes to a second line and ends one side space before the edge of the card. */
+.phosphor-card .phosphor-card__status {
+  box-sizing: border-box;
+  max-width: calc(100% - var(--space-8));
+}
 .phosphor-card .phosphor-card__tags {
   margin: auto 0 0;
   padding-top: var(--space-3);
@@ -289,6 +310,29 @@
   font-family: var(--font-family-mono);
   font-size: var(--font-size-sm);
   line-height: var(--font-line-height-ui);
+}
+
+/* The metrics of a service at the bottom of the card: a `dl` with one `div` for each metric. */
+.phosphor-card__metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: auto 0 0;
+  padding-top: var(--space-3);
+  border-top: var(--border-width-hairline) dashed var(--color-border);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+  overflow-wrap: anywhere;
+}
+.phosphor-card__metrics dt {
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-sans);
+}
+.phosphor-card__metrics dd {
+  margin: 0;
+  color: var(--color-fg);
+  font-family: var(--font-family-mono);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 /* ---------- Link card: a card that is one link ---------- */
@@ -404,6 +448,155 @@
   .phosphor-facts dt {
     font-size: var(--font-size-2xl);
   }
+}
+
+/* ---------- Status mark: a shape and a word in the color of the state ---------- */
+
+/* The form of the status mark of the reports (report.css). The page draws the shape (rule T6). */
+.phosphor-status {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: var(--space-1);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+}
+.phosphor-status svg {
+  flex: none;
+}
+/* The word has the baseline of the text beside the mark. Only a word longer than its box breaks. */
+.phosphor-status > span {
+  align-self: baseline;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+/* Two classes, so that a mark on a `p` keeps its color in a card and in a step. */
+.phosphor-status.phosphor-status--ok {
+  color: var(--color-status-ok);
+}
+.phosphor-status.phosphor-status--warn {
+  color: var(--color-status-warn);
+}
+.phosphor-status.phosphor-status--fail {
+  color: var(--color-status-error);
+}
+.phosphor-status.phosphor-status--info {
+  color: var(--color-status-info);
+}
+
+/* ---------- Meter: a measured value between limits ---------- */
+
+/*
+ * The class of a <meter>. The browser takes the length and the region of the value from the
+ * attributes value, low, high and optimum, so the page needs no style attribute and no variable.
+ * Chromium and Safari have one pseudo-element for each region. Firefox has one pseudo-element and
+ * a pseudo-class for each region. One unknown name makes a selector list invalid, so each engine
+ * has rules of its own. The browser sets `top` on the track, and `static` puts it into its box.
+ */
+.phosphor-meter {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--space-1);
+  margin: var(--space-2) 0 0;
+  border: 0;
+  border-radius: var(--radius-none);
+  appearance: none;
+  background: var(--color-border);
+}
+.phosphor-meter::-webkit-meter-inner-element {
+  display: block;
+  height: 100%;
+}
+.phosphor-meter::-webkit-meter-bar {
+  position: static;
+  height: 100%;
+  border: 0;
+  border-radius: var(--radius-none);
+  background: var(--color-border);
+}
+.phosphor-meter::-webkit-meter-optimum-value {
+  background: var(--color-status-ok);
+}
+.phosphor-meter::-webkit-meter-suboptimum-value {
+  background: var(--color-status-warn);
+}
+.phosphor-meter::-webkit-meter-even-less-good-value {
+  background: var(--color-status-error);
+}
+.phosphor-meter::-moz-meter-bar {
+  background: var(--color-status-ok);
+}
+.phosphor-meter:-moz-meter-sub-optimum::-moz-meter-bar {
+  background: var(--color-status-warn);
+}
+.phosphor-meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
+  background: var(--color-status-error);
+}
+
+/* ---------- Table of measured values (docs/DESIGN.md, "Table rules") ---------- */
+
+.phosphor-table__box {
+  max-width: var(--size-wide);
+  overflow-x: auto;
+}
+.phosphor-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--color-fg);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+}
+.phosphor-table th,
+.phosphor-table td {
+  padding: var(--space-2) var(--space-4) var(--space-2) 0;
+  border-bottom: var(--border-width-hairline) solid var(--color-border);
+  font-weight: var(--font-weight-regular);
+  text-align: left;
+}
+/* The rule under the header is 2 px wide. */
+.phosphor-table thead th {
+  border-bottom: calc(2 * var(--border-width-hairline)) solid var(--color-fg);
+  font-weight: var(--font-weight-semibold);
+}
+/* A number, and the header of its column. */
+.phosphor-table .phosphor-table__number {
+  font-variant-numeric: tabular-nums lining-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+/* An identifier, such as the name of a node. */
+.phosphor-table .phosphor-table__name {
+  font-family: var(--font-family-mono);
+  white-space: nowrap;
+}
+
+/* ---------- Field: a text input or a search input ---------- */
+
+.phosphor-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--size-target);
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  appearance: none;
+  background-color: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
+}
+.phosphor-field::placeholder {
+  color: var(--color-fg-muted);
+  opacity: 1;
+}
+.phosphor-field:hover {
+  border-color: var(--color-accent);
 }
 
 /* ---------- Button ---------- */
@@ -626,9 +819,53 @@ a.phosphor-button-88x31:hover .phosphor-button-88x31__mark {
 .phosphor-menu__item:focus-visible,
 .phosphor-link-card:focus-visible,
 .phosphor-button:focus-visible,
-.phosphor-button-88x31:focus-visible {
+.phosphor-button-88x31:focus-visible,
+.phosphor-table__box:focus-visible,
+.phosphor-field:focus-visible {
   outline: var(--border-width-focus) solid var(--color-focus);
   outline-offset: var(--border-width-focus);
+}
+
+/* ---------- Forced colors: the browser removes each background ---------- */
+
+/*
+ * The selected item gets the two system colors of a selection, and its focus outline gets the text
+ * color. A meter shows each region in the text color of the system, and its track gets a line.
+ */
+@media (forced-colors: active) {
+  .phosphor-menu__item[aria-pressed="true"],
+  .phosphor-menu__item[aria-current]:not([aria-current="false"]) {
+    forced-color-adjust: none;
+    outline-color: CanvasText;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+  .phosphor-meter {
+    forced-color-adjust: none;
+    outline: var(--border-width-hairline) solid CanvasText;
+    background: Canvas;
+  }
+  .phosphor-meter::-webkit-meter-bar {
+    background: Canvas;
+  }
+  .phosphor-meter::-webkit-meter-optimum-value {
+    background: CanvasText;
+  }
+  .phosphor-meter::-webkit-meter-suboptimum-value {
+    background: CanvasText;
+  }
+  .phosphor-meter::-webkit-meter-even-less-good-value {
+    background: CanvasText;
+  }
+  .phosphor-meter::-moz-meter-bar {
+    background: CanvasText;
+  }
+  .phosphor-meter:-moz-meter-sub-optimum::-moz-meter-bar {
+    background: CanvasText;
+  }
+  .phosphor-meter:-moz-meter-sub-sub-optimum::-moz-meter-bar {
+    background: CanvasText;
+  }
 }
 
 /* ---------- Motion: short, one time, and only when the reader allows it ---------- */
@@ -643,7 +880,8 @@ a.phosphor-button-88x31:hover .phosphor-button-88x31__mark {
   .phosphor-link-card,
   .phosphor-button,
   .phosphor-button-88x31,
-  .phosphor-button-88x31__mark {
+  .phosphor-button-88x31__mark,
+  .phosphor-field {
     transition:
       background-color var(--motion-duration-fast) var(--motion-easing-standard),
       border-color var(--motion-duration-fast) var(--motion-easing-standard),

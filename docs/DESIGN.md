@@ -66,7 +66,7 @@ Renovate's npm manager proposes each new release of Style Dictionary, and the CI
 
 ### Checks
 
-- **The CI job "Design Tokens"** in `.github/workflows/design-tokens.yml` starts on a pull request that changes a file of its native `on.pull_request.paths` filter: `design/`, the lock, `src/devops_cli/design/`, `docs/assets/css/`, `.github/labels.yml`, the `Makefile` or `.github/workflows/design-tokens.yml`. It runs in the devtools image (no `npm ci` step), runs `make design-tokens`, fails when the build changes, adds or removes a file of `docs/assets/css/` or `src/devops_cli/design/`, and runs `tests/design`. It takes less than 1 minute. `make design-tokens` deletes no file, so the job does not find a committed output that no config and no `cat` line of the target writes. When you remove a config, a destination or a `cat` line, delete its output in the same pull request.
+- **The CI job "Design Tokens"** in `.github/workflows/design-tokens.yml` starts on a pull request that changes a file of its native `on.pull_request.paths` filter: `design/`, the lock, `src/devops_cli/design/`, `docs/assets/css/`, `.github/labels.yml`, the `Makefile` or `.github/workflows/design-tokens.yml`. It runs in the devtools image (no `npm ci` step), runs `make design-tokens`, fails when the build changes, adds or removes a file of `docs/assets/css/` or `src/devops_cli/design/`, and runs `tests/design`. It takes less than 1 minute. `make design-tokens` deletes the outputs before it builds them. The job thus also fails for a committed output that no config and no `cat` line of the target writes. When the build stops part-way or finds no `style-dictionary`, `make` prints the error and gives a non-zero exit code, and outputs are missing. To get them back, run `git restore 'docs/assets/css/tokens-*' 'src/devops_cli/design/tokens-*' 'src/devops_cli/design/hosted/*'`.
 - **`tests/design`** checks with coloraide:
   1. The light and the dark theme hold the same names in the sources, in the flat JSON and in each CSS file.
   2. The `hex` of each source color is the color of its `components`.
@@ -76,7 +76,7 @@ Renovate's npm manager proposes each new release of Style Dictionary, and the CI
   6. Each width in an `@media` rule of this spec, of the CSS of the package and of the docs theme CSS is `breakpoint.md` or `breakpoint.lg`.
   7. The dash patterns of the package are the patterns of [Line patterns](#line-patterns).
   8. The token counts of this spec are the counts of the sources, and the table of [Tokens of the layer](#tokens-of-the-layer) holds the built values.
-  9. `css/phosphor.css` holds the class of each component of [Components](#components) and the hero frame, and [Components](#components) names each part and each variant of the file. It reads only token variables, holds no length and no time as a literal, and holds each animation inside `prefers-reduced-motion: no-preference`.
+  9. `css/phosphor.css` holds the class of each component of [Components](#components) and the hero frame, and [Components](#components) names each part and each variant of the file. It reads only token variables and the system colors of forced colors, holds no length and no time as a literal, and holds each animation inside `prefers-reduced-motion: no-preference`. The status mark has the form and the shapes of the status mark of a report. In Google Chrome, the parts of a service page keep their contrast in both themes, and they stay readable with forced colors.
   10. Each hosted bundle holds the nine color variables of the phosphor layer. Each hosted map reads the colors of its column of [Phosphor colors of the hosted maps](#phosphor-colors-of-the-hosted-maps) and no other color of the layer. Each pair of text and background of these entries has 4.5:1 or more in both themes.
 - **The ast-grep rule `css-color-literal`** rejects a hex color, a call of a CSS color function and a CSS named color in the hand-written CSS of `src/devops_cli/design/css/`, of `docs/assets/css/site/` and of `web/src/`. The rule `css-font-literal` rejects a font name in the same trees: a font is a token variable, such as `var(--font-family-sans)`. The hook `ast-grep-scan` scans the three trees, including the stylesheet of the web UI bundle `web/src/styles.css` (#10919).
 
@@ -195,7 +195,7 @@ Code blocks are 14 px on a 1.5 line, and inline code is 0.875 em. The `h1` of a 
 - **Numbers.** Each numeric cell, stat and tick uses `tabular-nums lining-nums`. Numbers align right with fixed decimals in each column. Write `,` as the thousands separator, the minus sign U+2212 for a negative value, and a no-break space between a number and its unit ("212 ms", "99.9 %"). Write a multiplier with no space and the sign U+00D7 ("14.4×"). Use IEC prefixes for bytes (KiB, MiB, GiB), ISO 8601 dates and 24-hour UTC times ("14:00 UTC").
 - **Case.** Use sentence case for each heading, title, panel title, axis title, legend, form label and table header. Do not use all capitals, but for acronyms, unit symbols and the terminal text of the [phosphor layer](#rules-of-the-layer).
 - **Measure.** Reading text is 40rem wide (about 70 characters). Figures and tables are up to 60rem wide.
-- **Status marks.** On web pages, a status mark is an inline SVG shape, not a font glyph: web fonts do not have all mark glyphs.
+- **Status marks.** On web pages, a status mark is an inline SVG shape, not a font glyph: web fonts do not have all mark glyphs. [Markup of the parts of a service page](#markup-of-the-parts-of-a-service-page) gives the four shapes.
 
 ## Spacing and layout
 
@@ -217,7 +217,7 @@ Code blocks are 14 px on a 1.5 line, and inline code is 0.875 em. The `h1` of a 
 
 ## Phosphor layer
 
-The phosphor layer is the frame of each page of the project and of its sites (#10917). In the light theme, a page is a paper teletype printout: a screen panel is fan-fold paper with tractor-feed strips and green-bar bands. In the dark theme, a page is a phosphor CRT: a screen panel is glass with scan lines, and headings have a glow. The layer adds 13 tokens to each theme, one token to the base file and one stylesheet, `src/devops_cli/design/css/phosphor.css`. It changes no chart, no table and no dashboard.
+The phosphor layer is the frame of each page of the project and of its sites (#10917). In the light theme, a page is a paper teletype printout: a screen panel is fan-fold paper with tractor-feed strips and green-bar bands. In the dark theme, a page is a phosphor CRT: a screen panel is glass with scan lines, and headings have a glow. The layer adds 13 tokens to each theme, one token to the base file and one stylesheet, `src/devops_cli/design/css/phosphor.css`. It changes no chart and no dashboard, and a table has the look of the layer only with the class `phosphor-table`.
 
 ### Tokens of the layer
 
@@ -253,25 +253,76 @@ The phosphor layer is the frame of each page of the project and of its sites (#1
 - **Display heading.** The `h1` of a hero has `font.size.3xl`, and from 75rem it has the display size `calc(var(--font-size-3xl) * 1.6)` (57.6 px). A page has one hero at most. The `h1` of the 404 page has the display size from 40rem. Each other `h1` keeps `font.size.3xl`. The `h1` of a hero is 18 characters wide at most. A zero of Source Sans 3 is 0.497 of the font size wide, so the largest width is 9 times the font size: `calc(var(--font-size-3xl) * 9)`, and from 75rem `calc(var(--font-size-3xl) * 1.6 * 9)`. A dimension token of the DTCG format has the unit `px` or `rem` only, so `18ch` cannot be a token.
 - **Radius.** A card, a link card, a screen panel and the box of a fact use `radius.sm`.
 - **Sizes.** The stylesheet holds no length and no time as a literal: each one is a token variable or a `calc()` of token variables. For example, the 88 px of an 88x31 button is `space.16` and `space.6`. The 28 px of a card icon, of the logo mark and of the mark of an 88x31 button is `space.6` and `space.1`, and the 68 px of the text of an 88x31 button is `space.16` and `space.1`. Only the widths of the `@media` rules are literals.
+- **Selected state.** A menu item reads its selected state from the ARIA attribute, and no class repeats it: `aria-pressed="true"` on a button that is on, and `aria-current` on the link of the open page. The value `false` of each attribute is not selected.
+- **Sign of a state.** Color is never the only sign. A status has a shape and a word. A selected item has inverse video and the ARIA attribute. The value of a meter is in the text above it.
+- **Forced colors.** A high contrast mode of the system (`forced-colors: active`) removes each background. The selected menu item then has the system colors `Highlight` and `HighlightText`, and its focus outline has `CanvasText`. A meter has `CanvasText` for its value and for a line around its track. No other rule of the stylesheet names a color.
 - **Classes.** Each class starts with `phosphor-`. A part of a component is `phosphor-<component>__<part>`, and a variant is `phosphor-<component>--<variant>`. The stylesheet sets no style on a bare element, so it does not change a page that uses no class of the layer.
 
 ### Components
 
 | Component | Class | Use |
 | :--- | :--- | :--- |
-| Menu bar with hot keys | `phosphor-menu` | The primary navigation, sticky from 40rem. Parts: `__brand`, `__cursor`, `__list`, `__item`, `__bracket` and `__key`. In the brand, `__logo` is the slot of a logo mark of 28 px, and `__accent` gives the accent color to a part of the name. Put the name in one element (`<span>example<span class="phosphor-menu__accent">.com</span></span>`), because the brand puts a gap between its direct parts. The variant `__item--cta` marks the main action. An item shows inverse video on hover. |
+| Menu bar with hot keys | `phosphor-menu` | The primary navigation, sticky from 40rem. Parts: `__brand`, `__cursor`, `__list`, `__item`, `__bracket` and `__key`. In the brand, `__logo` is the slot of a logo mark of 28 px, and `__accent` gives the accent color to a part of the name. Put the name in one element (`<span>example<span class="phosphor-menu__accent">.com</span></span>`), because the brand puts a gap between its direct parts. The variant `__item--cta` marks the main action. An item is a link or a button, and a button shows no browser style. An item shows inverse video on hover and when it is selected ([Rules of the layer](#rules-of-the-layer)). |
 | Section rule with a kicker | `phosphor-rule` | The header of a section: a 1 px rule, the `h2` below it and a line of terminal text on the rule. Parts: `__kicker`, with `__prompt` for the prompt sign. The variant `--center` centers the heading and the kicker. |
 | Man-page header | `phosphor-man` | Terminal text on a section rule in place of the kicker: a name at each end (`__name`) and a title in the middle (`__title`, shown from 40rem). |
 | Screen panel | `phosphor-screen` | A panel of paper or glass for line art, steps or the text of a 404 page. It draws the feed strips, the bands or scan lines and the bloom from the tokens. |
-| Card | `phosphor-card` | One item of a grid: an `h3`, text, a number on the top border (`__id`) and a line of tags (`__tags`). A head (`__head`) puts an icon of 28 px in the accent color (`__icon`) at the side of the `h3`. |
+| Card | `phosphor-card` | One item of a grid: an `h3`, text, a number on the top border (`__id`) and a line of tags (`__tags`). A card of a service has a status mark on the top border (`__status`) in place of the number. The status is a short text, such as "Fail (0/1)": a long cause goes into the body of the card. A `dl` of metrics (`__metrics`) takes the place of the tags. It has one `div` for each pair of `dt` (the name) and `dd` (the value). The value is `-` when there is no value, and its color shows no state. A head (`__head`) puts an icon of 28 px in the accent color (`__icon`) at the side of the `h3`. |
 | Link card | `phosphor-link-card` | A card that is one link: an `a` element with `phosphor-card` also. Parts: a line of a directory list (`__path`, with `__mode`). |
 | Steps | `phosphor-steps` | An `ol` of an order of work. Each item gets a counter such as `[01]`. The variant `--total` shows the number of steps also, such as `[01/03]`: the page sets `--phosphor-steps-total` on the list to a string, such as `"03"`. |
 | Facts | `phosphor-facts` | A `dl` of short values, with one `div` for each pair of `dt` and `dd`. |
+| Status mark | `phosphor-status` | The state of a thing: an inline SVG shape and one `span` with the word (T6). Variants: `--ok`, `--warn`, `--fail` and `--info`. More text can follow the word, such as "Warn (1/2)". A page error is a status mark also: a `p` with `--fail` and `role="alert"`, whose text starts with "Fail:". |
+| Meter | `phosphor-meter` | A `<meter>` for a measured value between limits, such as the used memory. The browser takes the length and the color from the attributes, so the page sets no style and no class for the state. |
+| Table | `phosphor-table` | A `table` of measured values that follows the [table rules](#table-rules). Parts: the scroll box around the table (`__box`, T7), a number and the header of its column (`__number`, T4), and an identifier in the mono face (`__name`). |
+| Field | `phosphor-field` | A text input or a search input (`input`). It has the width of its container. The page gives its name with a `label` or with `aria-label`: a placeholder is not a name. |
 | Button | `phosphor-button` | A link that starts an action. Variants: `--ghost` and `--large`. Part: `__prompt`. |
 | 88x31 button | `phosphor-button-88x31` | A badge of the early web with live text, 88 px by 31 px. Parts: a mark of 28 px (`__mark`) and a text of 68 px at most, on one line or on two (`__text`). A word that is longer than a line breaks, and the button cuts a third line: keep the text to two lines of 8 characters. |
 | 404 page | `phosphor-not-found` | The frame of the 404 page. It holds a screen panel with the `h1` and a button to the home page. The panel has `space.12` above and below its text. |
 
 The hero frame `phosphor-hero` is not a component. It holds the display heading and the parts of the intro. The terminal lines are `__tty`, with `__modem`, `__prompt`, `__typed`, `__cursor` and `__output`. The line art is `__art`, with `__draw` on each stroke that has `pathLength="1"`. A page sets `--phosphor-step` on a stroke to give its place in the intro. A stroke of the line art has the phosphor color. Its parts give the other colors: `__grid` (the border color, 1 px), `__muted` and `__accent`. A shape with a fill and no stroke is `__face` (the screen color), `__dot` (the phosphor color) or `__led` (the amber color). The drawing is the work of the site.
+
+### Markup of the parts of a service page
+
+A page draws the shape of a status, because a stylesheet cannot give an inline SVG. The four shapes are the shapes of the reports:
+
+```html
+<span class="phosphor-status phosphor-status--ok"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 8.5 7 10.5 11 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>OK</span></span>
+<span class="phosphor-status phosphor-status--warn"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><polygon points="8,1.5 15,14 1,14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><line x1="8" y1="6" x2="8" y2="10" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="12" r="0.8" fill="currentColor"/></svg><span>Warn</span></span>
+<span class="phosphor-status phosphor-status--fail"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><polygon points="5,1.5 11,1.5 14.5,5 14.5,11 11,14.5 5,14.5 1.5,11 1.5,5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6 6 10 10M10 6 6 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Fail</span></span>
+<span class="phosphor-status phosphor-status--info"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="8" y1="7" x2="8" y2="11.5" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="4.8" r="0.8" fill="currentColor"/></svg><span>Info</span></span>
+```
+
+The status and the metrics of a service are in its card, and the state of a button is in its ARIA attribute:
+
+```html
+<a class="phosphor-card phosphor-link-card" href="https://example.com/">
+  <p class="phosphor-card__status"><!-- a status mark --></p>
+  <h3>Service</h3>
+  <dl class="phosphor-card__metrics"><div><dt>Requests</dt><dd>0.03/s</dd></div></dl>
+</a>
+<button type="button" class="phosphor-menu__item" aria-pressed="true">Dark</button>
+<input class="phosphor-field" type="search" placeholder="Filter services" aria-label="Filter services">
+```
+
+A meter comes after the text that gives its value. A value in a higher region has a status mark in that text:
+
+```html
+<p>Memory: 74.8 % of 156.9 GiB <!-- the status mark "Warn" -->
+<meter class="phosphor-meter" min="0" low="70" high="85" max="100" optimum="0" value="74.8" aria-label="Memory, percent"></meter></p>
+```
+
+- `low` and `high` are the two limits, and `optimum` is the best value. With `optimum="0"`, a value under `low` has `color.status.ok`, a value between the limits has `color.status.warn`, and a value above `high` has `color.status.error`. With `optimum="100"`, the order is the opposite, such as for an error budget. Browsers do not agree on a value that is equal to a limit.
+- `aria-label` or `aria-labelledby` gives the name. With no value, the page shows `-` and no meter.
+
+A table is in its scroll box. The box has a name, and the keyboard can scroll it (T7):
+
+```html
+<div class="phosphor-table__box" tabindex="0" role="region" aria-labelledby="nodes">
+  <table class="phosphor-table">
+    <thead><tr><th scope="col">Node</th><th scope="col" class="phosphor-table__number">CPU (%)</th></tr></thead>
+    <tbody><tr><th scope="row" class="phosphor-table__name">worker-1</th><td class="phosphor-table__number">12.4</td></tr></tbody>
+  </table>
+</div>
+```
 
 ### Use the CSS in another repository
 
@@ -391,8 +442,8 @@ The theme of Argo CD is a setting of the reader: light, dark or auto. Argo CD v3
 - **Signal.** `argocd.css` has the light tokens on `:root` and the dark tokens on `:root:has(.theme-dark)`. It does not read the system theme. A page with no theme class is light. `argocd-light.css` and `argocd-dark.css` read no signal and keep one theme.
 - **Native controls.** `color-scheme` is a token of the same rule as the colors. So the native controls and the scroll bars have the theme of the page.
 - **Login page.** The login page is not inside the element of the theme class, and upstream gives it a white panel in each theme. The map puts `color.bg` behind the panel and the word between the two login ways. The labels are `color.fg-muted`, the buttons and links are `color.accent` and an error is `color.status.error`. Each text has 4.5:1 or more in each theme.
-- **Fields of the login page.** A field is transparent, so the panel is its ground. Upstream holds the ground of a field that the browser filled for 5000 s. A field with its own ground keeps the old theme when the theme changes with the page open. A filled field gets the autofill color of the browser slowly. So its text is not readable when the light page stays open for about 45 minutes and then changes to the dark theme.
-- **States of the login page.** A button under the pointer is in inverse video: `color.bg` on `color.fg`. A link or a button with the keyboard focus has the focus outline. The map sets that outline with `!important`, because upstream removes it with `!important`.
+- **Fields of the login page.** A field is transparent, so the panel is its ground. Upstream holds the ground of a field that the browser filled for 5000 s. A field with its own ground keeps the old theme when the theme changes with the page open. A filled field gets the autofill color of the browser slowly. So its text is not readable when the light page stays open for about 45 minutes and then changes to the dark theme. On other pages, fields keep `color.bg`, so a filled field can keep the ground of the old theme after a theme change while the page stays open (known limit, #11062).
+- **States and labels.** A button of the login page under the pointer is in inverse video: `color.bg` on `color.fg`. A link or a button with the keyboard focus has the focus outline on each page (#11045, #11062). The map sets that outline and its offset with `!important`, because upstream removes the outline with `!important` and sets a negative offset on sidebar links. Form row labels use `color.fg-muted` on each page so they keep 4.5:1 or more in each theme (#11062).
 - **Sidebar.** The icon of an item has the color of the item. Upstream has a white icon for its dark sidebar, and the light sidebar of the map is almost white.
 - **Order of the styles.** Argo CD loads the styles of the login page after the bundle. So each selector of the login page is stronger than the upstream rule.
 - **Error page.** The error page has no theme class, but the background of the last page stays in the style attribute of the body. The map sets the background of the body with `!important`, because no selector wins against that attribute.

@@ -26,7 +26,6 @@ from tests.support.roadmap_implement import (
     BRANCH,
     PULL,
     WINDOW,
-    WORK_COMMIT,
     JobWorld,
     run_implement_phases,
 )
@@ -48,7 +47,10 @@ def test_a_planned_item_gets_one_commit_and_a_draft_that_closes_it(
     applied = planned_world.run(planned_world.delivers())
 
     status, record = _record(planned_world)
-    assert (applied.drafted, planned_world.origin_log()) == ((1,), [WORK_COMMIT])
+    assert (applied.drafted, planned_world.origin_log()) == (
+        (1,),
+        ["fix(roadmap): keep the last comment"],
+    )
     assert (status, record["implement.result"], record["implement.pr"]) == (
         "In Review",
         "drafted",

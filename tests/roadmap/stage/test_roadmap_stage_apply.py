@@ -401,7 +401,7 @@ def test_a_refused_push_stops_its_item_and_the_others_are_staged(
 
     assert applied.staged == (2,)
     (failure,) = applied.failed
-    assert (failure.number, failure.error) == (1, "GitOperationError")
+    assert (failure.number, failure.error) == (1, "HeadMovedError")
     assert "refused by the hook" in failure.reason
     assert _pushed(stage_repo) == ["fix/2-the-job-drops-a-label", "main"]
     posted = [r for r in opened.sent if r.method == "POST" and r.url.path == PULLS]

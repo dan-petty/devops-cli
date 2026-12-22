@@ -86,8 +86,9 @@ jobs:
           uv run python -m devops_cli.github.release_title --title "$PR_TITLE" --files "$RUNNER_TEMP/files.txt"
 
       # The packages of the step `Install Node dependencies` are the sources of the bundle, so the
-      # build reads the lock file of the pull request. `make web-ui-check` builds the bundle and
-      # fails when a file of `src/devops_cli/roadmap/project_review/assets/ui/` is not the build.
+      # build reads the lock file of the pull request. `make web-ui-check` builds the bundle, copies
+      # Chart.js (#11061) and fails when a file of `src/devops_cli/roadmap/project_review/assets/`
+      # is not that output.
       # The step has no condition and no path filter: a required check reports on each pull
       # request, and the build takes about 2 seconds.
       - name: Check the Packaged UI Bundle
@@ -101,6 +102,6 @@ jobs:
         if: failure() && steps.ui-bundle.outcome == 'failure'
         run: >-
           echo "::error title=Packaged UI bundle::The step 'Check the Packaged UI Bundle' of this
-          check failed. The title is not the cause. For a stale bundle, run 'npm ci
-          --ignore-scripts' and 'make web-ui', then commit
-          src/devops_cli/roadmap/project_review/assets/ui."
+          check failed. The title is not the cause. For a stale bundle or Chart.js copy, run
+          'npm ci --ignore-scripts' and 'make web-ui', then commit
+          src/devops_cli/roadmap/project_review/assets."

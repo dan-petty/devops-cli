@@ -144,7 +144,7 @@ _LAYOUT_PAGE: Final[str] = """
     <p id="text">Text with a <a href="#">link</a></p>
     <div class="white-box">
       <div class="white-box__details"><p>Details</p></div>
-      <div class="argo-form-row"><input id="name" class="argo-field" value="guestbook"></div>
+      <div class="argo-form-row"><label for="name">Name</label><input id="name" class="argo-field" value="guestbook"></div>
       <button class="argo-button argo-button--base">Create</button>
     </div>
   </div></div>
@@ -157,7 +157,13 @@ _LAYOUT_TEXTS: Final[tuple[str, ...]] = (
     "#text",
     "#text a",
     ".white-box__details p",
+    'label[for="name"]',
     "#name",
+    ".argo-button--base",
+)
+_LAYOUT_STOPS: Final[tuple[str, ...]] = (
+    *_SIDEBAR_ITEMS,
+    "#text a",
     ".argo-button--base",
 )
 # For each selector: the computed text color, and the first background with a color of the element
@@ -209,6 +215,37 @@ def _low_contrast(
     }
 
 
+def _focus_outline_faults(
+    page: Page, stops: tuple[str, ...], *, check_text: bool = True
+) -> dict[str, object]:
+    """Focus stops whose outline is missing, too thin, without offset, or under 3:1 against the
+    surrounding ground."""
+    faults: dict[str, object] = {}
+    for stop in stops:
+        page.focus(stop)
+        focused = _low_contrast(_read_colors(page, (stop,))) if check_text else {}
+        style, width, offset, color, surround = page.evaluate(
+            "(selector) => {"
+            "  const el = document.querySelector(selector);"
+            "  const st = getComputedStyle(el);"
+            "  let node = el.parentElement;"
+            "  let bg = 'white';"
+            "  while (node) {"
+            "    const fill = getComputedStyle(node).backgroundColor;"
+            "    if (!fill.endsWith(', 0)')) { bg = fill; break; }"
+            "    node = node.parentElement;"
+            "  }"
+            "  return [st.outlineStyle, parseFloat(st.outlineWidth),"
+            "    parseFloat(st.outlineOffset), st.outlineColor, bg];"
+            "}",
+            stop,
+        )
+        ratio = Color(color).contrast(_as_hex(surround), method="wcag21")
+        if focused or style != "solid" or width < 2 or offset < 1 or ratio < 3:
+            faults[f"focus {stop}"] = (focused, style, width, offset, color, round(ratio, 2))
+    return faults
+
+
 def _button_state_faults(page: Page, theme: ThemeMode) -> dict[str, object]:
     """The states of the login page that a reader cannot see. A button under the pointer has the
     text and the ground of the page in inverse video. A stop with the keyboard focus has an outline
@@ -222,19 +259,7 @@ def _button_state_faults(page: Page, theme: ThemeMode) -> dict[str, object]:
         if hovered != (values["color-bg"], values["color-fg"]):
             faults[f"hover {button}"] = hovered
         page.mouse.move(0, 0)
-    for stop in _LOGIN_STOPS:
-        page.focus(stop)
-        focused = _low_contrast(_read_colors(page, (stop,)))
-        style, width, offset, color = page.evaluate(
-            "(selector) => { const style = getComputedStyle(document.querySelector(selector));"
-            " return [style.outlineStyle, parseFloat(style.outlineWidth),"
-            " parseFloat(style.outlineOffset), style.outlineColor]; }",
-            stop,
-        )
-        ratio = Color(color).contrast(values["color-bg"], method="wcag21")
-        if focused or style != "solid" or width < 2 or offset < 1 or ratio < 3:
-            faults[f"focus {stop}"] = (focused, style, width, offset, color, round(ratio, 2))
-    return faults
+    return faults | _focus_outline_faults(page, _LOGIN_STOPS)
 
 
 def _open_argocd_page(
@@ -648,6 +673,9 @@ def test_argocd_page_follows_the_theme_class_and_not_the_system_theme(chrome_pag
             scheme = page.evaluate("() => getComputedStyle(document.body).colorScheme")
             if scheme != theme:
                 fault["color-scheme"] = scheme
+            if colors['label[for="name"]'][0] != tokens(theme)["color-fg-muted"]:
+                fault["label"] = colors['label[for="name"]']
+            fault |= _focus_outline_faults(page, _LAYOUT_STOPS, check_text=False)
             if fault:
                 faults[system, theme] = fault
 

@@ -566,9 +566,11 @@ def test_a_bundle_step_that_can_pass_a_stale_bundle_is_reported(
 
 # ── The check of the committed design token outputs (#11036) ──────────────────
 
+_TOKEN_OUTPUT_FOLDERS = ("docs/assets/css", "src/devops_cli/design")
+
 
 @pytest.mark.live("git", "sh")
-@pytest.mark.parametrize("folder", ["docs/assets/css", "src/devops_cli/design"])
+@pytest.mark.parametrize("folder", _TOKEN_OUTPUT_FOLDERS)
 @pytest.mark.parametrize(
     ("build", "exit_code"), [("equal", 0), ("changed", 1), ("new", 1), ("removed", 1)]
 )
@@ -580,7 +582,7 @@ def test_the_token_output_step_fails_on_each_difference_from_the_build(
     file that the build changes, adds or removes (#11036)."""
     steps = _load_workflow(WORKFLOWS_DIR / "design-tokens.yml")["jobs"]["design-tokens"]["steps"]
     step = next(s for s in steps if s.get("name") == "Check the Committed Token Outputs")
-    for held in ("docs/assets/css", "src/devops_cli/design"):
+    for held in _TOKEN_OUTPUT_FOLDERS:
         (tmp_path / held).mkdir(parents=True)
         (tmp_path / held / "tokens-base.css").write_text(":root {}\n", encoding="utf-8")
     git(tmp_path, "init", "--quiet")
@@ -603,6 +605,33 @@ def test_the_token_output_step_fails_on_each_difference_from_the_build(
 
     assert done.returncode == exit_code, done.stdout + done.stderr
     assert (f"{folder}/{output.name}" in done.stdout) is (build != "equal")
+
+
+@pytest.mark.live("sh")
+def test_the_token_build_first_deletes_each_output_and_no_other_file(tmp_path: Path) -> None:
+    """The first line of the target `design-tokens` runs over an empty copy of each file of the
+    two folders. One more output has no source. The line deletes that output and each file that
+    a config or a `cat` line writes. It keeps each hand-written file (#11055)."""
+    recipe = Path("Makefile").read_text(encoding="utf-8").split("\ndesign-tokens:\n")[1]
+    lines = recipe.split("\n\n")[0].splitlines()
+    configs = [json.loads(p.read_text(encoding="utf-8")) for p in Path("design/sd").rglob("*.json")]
+    outputs = {line.split(" > ")[1] for line in lines if " > " in line} | {
+        platform["buildPath"] + file["destination"]
+        for config in configs
+        for platform in config["platforms"].values()
+        for file in platform["files"]
+    }
+    stale = "src/devops_cli/design/tokens-stale.css"
+    held = {str(p) for f in _TOKEN_OUTPUT_FOLDERS for p in Path(f).rglob("*") if p.is_file()}
+    tree = tmp_path / "tree"
+    for name in held | {stale}:
+        (tree / name).parent.mkdir(parents=True, exist_ok=True)
+        (tree / name).touch()
+
+    subprocess.run(["sh", "-e", "-c", lines[0]], cwd=tree, check=True)
+
+    kept = {str(p.relative_to(tree)) for p in tree.rglob("*") if p.is_file()}
+    assert kept == held - outputs
 
 
 # ── The OpenSpec gate's workflows (#1844) ─────────────────────────────────────
@@ -662,12 +691,11 @@ def test_renovate_config_enables_automerge_without_approval_gates() -> None:
 # ── The title of a Renovate update of the UI bundle (#11050) ──────────────────
 
 RUNTIME_PREFIX = "fix(deps):"
-# The packages of `package.json` that change no byte of the bundle, each with its reason. Each other
-# package is a package of the bundle.
+# The packages of `package.json` that change no byte of the bundle and of its Chart.js copy, each
+# with its reason. Each other package is a package of the bundle.
 NOT_IN_BUNDLE = {
     "@conventional-commits/parser": "reads the squash message in the check `Semantic PR title`",
     "@fission-ai/openspec": "checks and archives the changes of openspec/",
-    "chart.js": "is external to the bundle, which reads the vendored copy as a global",
     "style-dictionary": "writes the token files, and the build reads them from git",
     "typescript": "is the type checker of an editor; Vite removes the types itself",
 }
@@ -750,10 +778,10 @@ def test_renovate_gives_each_package_of_the_ui_bundle_the_prefix_of_a_release() 
             "pinia has no rule with the prefix `fix(deps):`",
         ),
         (
-            "chart.js",
+            "typescript",
             {},
-            'import Chart from "chart.js/auto";',
-            "chart.js is in `NOT_IN_BUNDLE`, but web/ imports it",
+            'import ts from "typescript";',
+            "typescript is in `NOT_IN_BUNDLE`, but web/ imports it",
         ),
     ],
 )

@@ -1059,6 +1059,7 @@ def test_the_stalled_items_description_names_the_parked_item() -> None:
     assert declared["devops_cli_roadmap_stalled_items"] is ROADMAP_STALLED_ITEMS
     assert "parked" in ROADMAP_STALLED_ITEMS.description
     assert "effort" in ROADMAP_STALLED_ITEMS.description  # #10047
+    assert "open dependency" in ROADMAP_STALLED_ITEMS.description  # #10259
 
     document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
     row = (

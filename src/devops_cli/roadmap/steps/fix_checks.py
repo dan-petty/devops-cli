@@ -192,8 +192,8 @@ class PullCheckout:
     base: str = ""
 
 
-# The push of a patch as one commit: the target, the patch, the message and the claim check.
-Publisher = Callable[[PublishTarget, bytes, str, Callable[[NewTree], None]], Published | None]
+# The push of a real branch clone: target, clone_path, default_branch, message, claim check.
+Publisher = Callable[[PublishTarget, Path, str, str, Callable[[NewTree], None]], Published | None]
 
 
 @dataclass(frozen=True)

@@ -312,3 +312,33 @@ def test_publish_runs_openspec_validate_and_no_other_openspec_command(
     # The tool sets its own `config` keys first, in the scratch home of the run.
     runs = [call.argv for call in openspec_fake.calls if call.argv[0] != "config"]
     assert runs == [validate_args(PHASE_CHANGE)]
+
+
+def test_push_plan_empty_files_and_publish_refused_error(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty plan files in `push_plan` raise `RoadmapStageError`, and `PublishRefusedError` from
+    `publish_branch` in `stage_job_phases._Publish.push` becomes a plan defect (#11064)."""
+    from devops_cli.exceptions.roadmap import PublishRefusedError, RoadmapStageError
+    from devops_cli.roadmap.stage import stage_job_phases, stage_phases
+
+    with pytest.raises(RoadmapStageError, match="no"):
+        stage_phases.push_plan(
+            STAGE_REPO,
+            issue=1,
+            branch="feat/1-empty",
+            files={},
+            staged=gate_repo.origin_git("rev-parse", "main"),
+            message="docs: empty plan",
+            identity=("bot[bot]", "bot@example.com"),
+        )
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise PublishRefusedError("blocked by safety check")
+
+    monkeypatch.setattr(stage_job_phases, "publish_branch", refuse)
+    run, number = _publish(store, gate_repo, tmp_path, _plan)
+    assert _end(run, store, gate_repo, number) == REFUSED

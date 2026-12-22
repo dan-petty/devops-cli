@@ -54,10 +54,9 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_INPUT_FILE,
     CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
     CONST_ROADMAP_PHASE_OUTCOME_FILE,
-    CONST_ROADMAP_PHASE_PATCH_FILE,
-    CONST_ROADMAP_PHASE_PATCH_MAX_BYTES,
     CONST_ROADMAP_PHASE_STATE_FILE,
     CONST_ROADMAP_PHASE_SUMMARY_FILE,
+    CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
     publish_token_permissions,
 )
 from devops_cli.config.settings import load_settings
@@ -87,17 +86,15 @@ from devops_cli.roadmap.phases.files import (
     OutcomeKind,
     RunFolders,
     read_outcome,
-    read_output,
     read_run_file,
     write_json,
 )
-from devops_cli.roadmap.phases.patch import write_patch
 from devops_cli.roadmap.phases.publish import (
     NewTree,
     Published,
     PublishTarget,
     plan_workflows,
-    publish_patch,
+    publish_branch,
 )
 from devops_cli.roadmap.phases.rebase import (
     ConflictResolution,
@@ -450,12 +447,6 @@ def agent_phase(folders: RunFolders, repair: Repair, *, install_hooks: bool) -> 
     with tallied_run() as tally:
         outcome, report = _rebase_and_repair(inputs, repair, install_hooks=install_hooks)
     out = folders.make_out()
-    patch = out / CONST_ROADMAP_PHASE_PATCH_FILE
-    if outcome.kind is OutcomeKind.DONE:
-        # The patch from `onto` holds the whole branch; from the judged head, the fix alone.
-        write_patch(Path(inputs.checkout), inputs.onto or inputs.base, patch, head="HEAD")
-    else:
-        patch.write_bytes(b"")
     write_json(out / CONST_ROADMAP_PHASE_OUTCOME_FILE, outcome)
     write_json(out / CONST_ROADMAP_PHASE_SUMMARY_FILE, AgentSummary())
     counts = tally.counts(
@@ -577,12 +568,11 @@ def _push(
     client: Any,
     facts: FixRound,
     repair: Repair,
-    patch: bytes,
+    clone_path: Path,
     onto: str,
 ) -> Published | FixChecksReport:
-    """The publish of the patch on `onto` or on the judged head, with the claim check right
-    before the push: the commit, or the report of a round that the claim, a refusal, a move of the
-    head or an empty patch ends."""
+    """The publish of the branch clone with the claim check right before the push: the commit, or
+    the report of a round that the claim, a refusal, a move of the head or no commit ends."""
 
     def before_push(_tree: NewTree) -> None:
         if report := _claim(client, store, facts):
@@ -590,20 +580,31 @@ def _push(
 
     try:
         target = _target(repair, facts, onto or facts.status.head_sha)
+        default = facts.status.default_branch or facts.status.base_ref
         with token_permissions_scope(
             publish_token_permissions(workflows=bool(target.workflow_paths))
         ):
             message = _message(facts, facts.item, onto)
-            published = repair.publish(target, patch, message, before_push)
+            published = repair.publish(target, clone_path, default, message, before_push)
     except _ClaimedError as claim:
         return claim.report
     except PublishRefusedError as exc:
         end_round(store, facts, FixChecksResult.STOPPED)
         return facts.report(FixChecksResult.STOPPED, str(exc))
+    except HeadMovedError as exc:
+        return facts.report(
+            FixChecksResult.SKIPPED,
+            mask_secrets(str(exc)),
+            failure=FailureClass.HEAD_MOVED,
+        )
     except GitOperationError:
         if not head_moved(client, facts):
             raise
-        return facts.report(FixChecksResult.SKIPPED, "Head has moved: the lease refused the push")
+        return facts.report(
+            FixChecksResult.SKIPPED,
+            "Head has moved: the lease refused the push",
+            failure=FailureClass.HEAD_MOVED,
+        )
     if published is None:
         end_round(store, facts, FixChecksResult.FAILED)
         return facts.report(FixChecksResult.FAILED, "The repair made no commit to push")
@@ -633,10 +634,8 @@ def publish_round(
         if result not in _PUSHES:
             end_round(store, facts, result)
             return facts.report(result, _text(outcome.reason), tokens=tokens, failure=failure)
-        patch = read_output(
-            folders, CONST_ROADMAP_PHASE_PATCH_FILE, limit=CONST_ROADMAP_PHASE_PATCH_MAX_BYTES
-        )
-        published = _push(store, client, facts, repair, patch, judged.onto)
+        clone_path = folders.work / CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME
+        published = _push(store, client, facts, repair, clone_path, judged.onto)
         if isinstance(published, FixChecksReport):
             return published
         rounds = facts.rounds + 1
@@ -760,12 +759,16 @@ def job_repair(repo: str) -> Repair:
 
     def publish(
         target: PublishTarget,
-        patch: bytes,
+        clone_path: Path,
+        default_branch: str,
         message: str,
         before_push: Callable[[NewTree], None],
     ) -> Published | None:
+        del message
         # The new repository goes to the temporary folder of `publish` (#3700, #6743).
-        return publish_patch(target, patch, message, before_push=before_push)
+        return publish_branch(
+            target, clone_path, default_branch=default_branch, before_push=before_push
+        )
 
     def author() -> tuple[str, str]:
         session = get_github_session()
