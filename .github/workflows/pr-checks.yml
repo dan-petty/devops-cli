@@ -89,12 +89,18 @@ jobs:
       # build reads the lock file of the pull request. `make web-ui-check` builds the bundle and
       # fails when a file of `src/devops_cli/roadmap/project_review/assets/ui/` is not the build.
       # The step has no condition and no path filter: a required check reports on each pull
-      # request, and the build takes about 2 seconds. The name of the check does not name the
-      # bundle, so the annotation tells the cause on the page of the pull request.
+      # request, and the build takes about 2 seconds.
       - name: Check the Packaged UI Bundle
+        id: ui-bundle
         timeout-minutes: 2
-        run: |
-          make web-ui-check || {
-            echo "::error title=Packaged UI bundle::The step 'Check the Packaged UI Bundle' of this check failed. The title is not the cause. For a stale bundle, run 'npm ci --ignore-scripts' and 'make web-ui', then commit src/devops_cli/roadmap/project_review/assets/ui."
-            exit 1
-          }
+        run: make web-ui-check
+
+      # The name of the check does not name the bundle, so this annotation tells the cause on the
+      # page of the pull request. It is a step of its own, so it cannot hide the exit code above.
+      - name: Name the UI Bundle as the Cause
+        if: failure() && steps.ui-bundle.outcome == 'failure'
+        run: >-
+          echo "::error title=Packaged UI bundle::The step 'Check the Packaged UI Bundle' of this
+          check failed. The title is not the cause. For a stale bundle, run 'npm ci
+          --ignore-scripts' and 'make web-ui', then commit
+          src/devops_cli/roadmap/project_review/assets/ui."

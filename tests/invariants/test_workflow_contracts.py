@@ -503,7 +503,7 @@ def _bundle_check_problems(pr_checks_workflow: dict[str, Any]) -> list[str]:
         problems.append("the job `semantic-title` does not make the check `Semantic PR title`")
     runs = [str(step.get("run", "")) for step in job["steps"]]
     installs = [i for i, run in enumerate(runs) if run.strip() == BUNDLE_INSTALL]
-    checks = [i for i, run in enumerate(runs) if BUNDLE_CHECK in run]
+    checks = [i for i, run in enumerate(runs) if run.strip() == BUNDLE_CHECK]
     if len(checks) != 1:
         return [*problems, f"expected one step that runs `{BUNDLE_CHECK}`, found {len(checks)}"]
     if not installs or installs[0] > checks[0]:
@@ -531,6 +531,7 @@ def test_the_required_title_job_checks_the_ui_bundle_on_each_pull_request() -> N
     [
         ("no_install", f"no step runs `{BUNDLE_INSTALL}` before `{BUNDLE_CHECK}`"),
         ("no_check", f"expected one step that runs `{BUNDLE_CHECK}`, found 0"),
+        ("swallowed", f"expected one step that runs `{BUNDLE_CHECK}`, found 0"),
         ("condition", "the bundle step has `if`, so a stale bundle can pass"),
         ("soft_fail", "the bundle step has `continue-on-error`, so a stale bundle can pass"),
         ("paths", "the trigger has a `paths` filter, so the check can be absent"),
@@ -540,14 +541,17 @@ def test_a_bundle_step_that_can_pass_a_stale_bundle_is_reported(
     mutation: str, problem: str
 ) -> None:
     """Each way to lose the rule gives its problem: no install of the lock file packages (#9839
-    removes the Node setup of the job), no check, a condition, a soft failure or a path filter."""
+    removes the Node setup of the job), no check, a shell
+    form that hides the exit code, a condition, a soft failure or a path filter."""
     workflow = _load_workflow(WORKFLOWS_DIR / "pr-checks.yml")
     steps = workflow["jobs"]["semantic-title"]["steps"]
-    check = next(step for step in steps if BUNDLE_CHECK in str(step.get("run", "")))
+    check = next(step for step in steps if step.get("run") == BUNDLE_CHECK)
     if mutation == "no_install":
         steps[:] = [step for step in steps if str(step.get("run", "")).strip() != BUNDLE_INSTALL]
     elif mutation == "no_check":
         steps.remove(check)
+    elif mutation == "swallowed":
+        check["run"] = f"{BUNDLE_CHECK} || true"
     elif mutation == "condition":
         check["if"] = "hashFiles('web/**') != ''"
     elif mutation == "soft_fail":
