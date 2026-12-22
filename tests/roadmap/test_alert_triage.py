@@ -179,3 +179,51 @@ def test_held_comments_skips_superseded_marker() -> None:
 
     assert len(kept) == 1
     assert "kube-state-metrics-1" in kept[0].text
+
+
+def test_alert_triage_edge_cases() -> None:
+    """Cover invalid labels, response variants, missing JSON, and skipped comments (#10583)."""
+    from types import SimpleNamespace
+
+    from devops_cli.roadmap.alert_triage import (
+        _extract_series_from_response,
+        _latest_recorded_series,
+        parse_body_alert_labels,
+    )
+
+    assert parse_body_alert_labels("No labels line") is None
+    assert parse_body_alert_labels("Labels: {bad") is None
+    assert parse_body_alert_labels("Labels: [1, 2]") is None
+    assert _extract_series_from_response({"result": [{"metric": {"alertname": "A"}}]}) == [
+        {"alertname": "A"}
+    ]
+    assert _extract_series_from_response({"other": 1}) == []
+    assert _extract_series_from_response("bad") == []
+    assert _latest_recorded_series([_Comment(id=1, body=ALERT_LABELS_COMMENT_MARKER)]) is None
+    assert (
+        _latest_recorded_series(
+            [_Comment(id=2, body=f"{ALERT_LABELS_COMMENT_MARKER}\n```json\n[bad\n```")]
+        )
+        is None
+    )
+
+    store = _FakeStore(
+        comments=[
+            _Comment(id=1, body=f"{SUPERSEDED_COMMENT_MARKER}\nalready old"),
+            SimpleNamespace(id=None, body="no id comment"),  # type: ignore[list-item]
+        ]
+    )
+    assert (
+        refresh_alert_triage(
+            store, issue_number=1, body="Labels: {'namespace': 'prod'}", prom_client=_FakeProm([])
+        ).changed
+        is False
+    )
+    res = refresh_alert_triage(
+        store,
+        issue_number=1,
+        body="Labels: {'alertname': 'A', 'namespace': 'old'}",
+        prom_client=_FakeProm([{"metric": {"alertname": "A", "namespace": "new"}}]),
+    )
+    assert res.changed is True
+    assert store.edited == []
