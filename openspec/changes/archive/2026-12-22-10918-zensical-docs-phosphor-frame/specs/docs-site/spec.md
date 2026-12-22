@@ -21,7 +21,7 @@ Each page of the Zensical site of devops-cli SHALL hold the brand with its curso
 #### Scenario: The layout check fails when a part of the frame is missing
 
 - **WHEN** `.github/scripts/docs_theme_check.py` opens the home page, the documentation overview, `docs/DESIGN/` and `docs/CLI_REFERENCE/` of the built site at 400 px and 1280 px in the light and the dark color scheme
-- **THEN** each view has no sideways scroll, has each text pair at 4.5:1 or more, holds the brand in Source Code Pro, the kicker `$ cat <path>.md` and the 88x31 button, holds no code block outside a screen panel, and the documentation overview holds an index card (`phosphor-card`)
+- **THEN** each view has no sideways scroll, has each text pair at 4.5:1 or more, holds the brand in Source Code Pro, the kicker `$ cat <path>.md` and the 88x31 button, holds no code block outside a screen panel, and shows the open page of the navigation in `color.phosphor` on no background
 
 #### Scenario: The 404 page has its frame
 

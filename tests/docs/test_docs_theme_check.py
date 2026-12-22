@@ -147,6 +147,11 @@ _FRAME_STATE: dict[str, Any] = {
     "brandFont": '"Source Code Pro", ui-monospace, monospace',
     "barePanels": 0,
     "space": "24px",
+    "openPage": {
+        "color": "rgb(29, 106, 58)",
+        "phosphor": "rgb(29, 106, 58)",
+        "background": "rgba(0, 0, 0, 0)",
+    },
 }
 
 
@@ -159,7 +164,8 @@ def test_frame_failures_is_empty_for_a_page_with_the_phosphor_frame() -> None:
 
 def test_frame_failures_names_each_part_that_a_page_does_not_hold() -> None:
     """A missing part, a kicker that is not a `cat` line, a brand that is not in the mono face,
-    a code block outside a screen panel and a token with the wrong size each fail the view."""
+    a code block outside a screen panel, a token with the wrong size and an open page of the
+    navigation that is not in `color.phosphor` on no background each fail the view."""
     module = _load_theme_check()
     state = {
         "missing": [".md-footer .phosphor-button-88x31"],
@@ -167,6 +173,11 @@ def test_frame_failures_names_each_part_that_a_page_does_not_hold() -> None:
         "brandFont": '"Source Sans 3", sans-serif',
         "barePanels": 2,
         "space": "30px",
+        "openPage": {
+            "color": "rgb(11, 110, 138)",
+            "phosphor": "rgb(29, 106, 58)",
+            "background": "rgba(82, 108, 254, 0.1)",
+        },
     }
 
     assert module.frame_failures("/ 400px dark", state) == [
@@ -176,17 +187,16 @@ def test_frame_failures_names_each_part_that_a_page_does_not_hold() -> None:
         "expected Source Code Pro",
         "/ 400px dark: 2 code block(s) are not in a screen panel",
         "/ 400px dark: the token space.6 is 30px in the page, expected 24px",
+        "/ 400px dark: the open page of the navigation is rgb(11, 110, 138) on "
+        "rgba(82, 108, 254, 0.1), expected color.phosphor rgb(29, 106, 58) on no background",
     ]
 
 
-def test_frame_parts_adds_the_cards_of_the_documentation_overview() -> None:
-    """Each page holds the brand, the kicker and the 88x31 button. The documentation overview
-    also holds the index cards."""
+def test_frame_failures_takes_a_page_with_no_open_page_in_the_navigation() -> None:
+    """A page that the navigation does not list has no open page, and that is no failure."""
     module = _load_theme_check()
 
-    assert "docs/" in module.PAGES
-    assert module.frame_parts("docs/DESIGN/") == module.FRAME_PARTS
-    assert module.frame_parts("docs/") == (*module.FRAME_PARTS, ".md-typeset .phosphor-card")
+    assert module.frame_failures("/ 1280px light", {**_FRAME_STATE, "openPage": None}) == []
 
 
 def test_not_found_failures_needs_the_frame_of_the_404_page(tmp_path: Path) -> None:

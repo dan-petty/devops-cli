@@ -11,8 +11,9 @@ the dark color scheme of the browser. That gives 16 views. A view fails when:
 - the body element does not carry `data-md-color-scheme` `default` (light) or `slate` (dark),
 - the reading text (`.md-typeset`) is not 16 px at 400 px wide and 18 px at 1280 px wide,
 - a part of the phosphor page frame is missing: the brand with its cursor in the mono face, the
-  section rule with the kicker `$ cat <path>.md`, the 88x31 button of the footer, a code block
-  that is not a screen panel, or the index cards of the documentation overview,
+  section rule with the kicker `$ cat <path>.md`, the 88x31 button of the footer, or a code
+  block that is not a screen panel,
+- the open page of the navigation is not in `color.phosphor` on no background,
 - the token `space.6` is not 24 px in the page.
 
 The 404 page loads its files from the path of the published site, so the script reads its HTML
@@ -53,8 +54,6 @@ FRAME_PARTS: Final[tuple[str, ...]] = (
     ".md-content .phosphor-rule .phosphor-rule__kicker",
     ".md-footer .phosphor-button-88x31",
 )
-# The parts that one page adds: the index cards of the documentation overview.
-PAGE_PARTS: Final[dict[str, tuple[str, ...]]] = {"docs/": (".md-typeset .phosphor-card",)}
 BRAND_FONT: Final[str] = "Source Code Pro"
 # The theme has a root font size of 125 %. `space.6` is 1.5rem, and the page must show it as 24 px.
 SPACE_PX: Final[str] = "24px"
@@ -72,7 +71,11 @@ _FRAME_SCRIPT: Final[str] = """parts => {
   probe.style.width = 'var(--space-6)';
   document.querySelector('.md-content').appendChild(probe);
   const space = getComputedStyle(probe).width;
+  probe.style.color = 'var(--color-phosphor)';
+  const phosphor = getComputedStyle(probe).color;
   probe.remove();
+  const open = document.querySelector('.md-nav--primary a.md-nav__link--active');
+  const openStyle = open ? getComputedStyle(open) : null;
   return {
     missing: parts.filter(selector => !document.querySelector(selector)),
     kicker: kicker ? kicker.textContent.replace(/\\s+/g, ' ').trim() : null,
@@ -80,6 +83,9 @@ _FRAME_SCRIPT: Final[str] = """parts => {
     barePanels: [...document.querySelectorAll('.md-typeset pre:not(.mermaid)')]
       .filter(pre => !pre.closest('.phosphor-screen')).length,
     space,
+    openPage: openStyle
+      ? { color: openStyle.color, phosphor, background: openStyle.backgroundColor }
+      : null,
   };
 }"""
 TIMEOUT_MS: Final[int] = 20_000
@@ -214,9 +220,7 @@ def _pairs(results: dict[str, Any]) -> list[tuple[str, float]]:
     return [(str(node["target"][0]), ratio) for node in nodes for ratio in _ratios(node)]
 
 
-def frame_parts(path: str) -> tuple[str, ...]:
-    """The parts of the page frame that the page at `path` holds."""
-    return (*FRAME_PARTS, *PAGE_PARTS.get(path, ()))
+_NO_BACKGROUND: Final[str] = "rgba(0, 0, 0, 0)"
 
 
 def frame_failures(label: str, state: dict[str, Any]) -> list[str]:
@@ -234,6 +238,15 @@ def frame_failures(label: str, state: dict[str, Any]) -> list[str]:
         failures.append(
             f"{label}: the token space.6 is {state['space']} in the page, expected {SPACE_PX}"
         )
+    open_page = state.get("openPage")
+    if open_page is not None and (
+        open_page["color"] != open_page["phosphor"] or open_page["background"] != _NO_BACKGROUND
+    ):
+        failures.append(
+            f"{label}: the open page of the navigation is {open_page['color']} on "
+            f"{open_page['background']}, expected color.phosphor {open_page['phosphor']} "
+            "on no background"
+        )
     return failures
 
 
@@ -248,9 +261,7 @@ def not_found_failures(site: Path) -> list[str]:
     ]
 
 
-def check_view(
-    page: Page, url: str, width: int, scheme: str, parts: tuple[str, ...] = FRAME_PARTS
-) -> list[str]:
+def check_view(page: Page, url: str, width: int, scheme: str) -> list[str]:
     """Open `url` at `width` with the browser color scheme `scheme` and list each failure."""
     label = f"{url} {width}px {scheme}"
     expected = SCHEMES[scheme]
@@ -269,7 +280,7 @@ def check_view(
     )
     if size != READING_SIZE_PX[width]:
         failures.append(f"{label}: {READING_TEXT} is {size}, expected {READING_SIZE_PX[width]}")
-    failures.extend(frame_failures(label, page.evaluate(_FRAME_SCRIPT, list(parts))))
+    failures.extend(frame_failures(label, page.evaluate(_FRAME_SCRIPT, list(FRAME_PARTS))))
     from axe_playwright_python.sync_playwright import Axe
 
     results = Axe().run(page, options=_AXE_OPTIONS).response
@@ -414,7 +425,7 @@ def check_scheme(
             failure
             for width in WIDTHS
             for path in PAGES
-            for failure in check_view(page, base + path, width, scheme, frame_parts(path))
+            for failure in check_view(page, base + path, width, scheme)
         ]
         for path, count in mermaid_pages:
             page_failures = check_mermaid_page(page, base, path, count, scheme)

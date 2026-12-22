@@ -127,3 +127,46 @@ def test_the_text_of_a_code_block_passes_the_contrast_on_a_screen_panel(mode: Th
     }
 
     assert {pair: ratio for pair, ratio in pairs.items() if ratio < 4.5} == {}
+
+
+def _declarations(selector: str) -> dict[str, str]:
+    """The declarations of the one rule of the theme stylesheet with the selector `selector`."""
+    rules = [
+        body
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", _theme_css())
+        if " ".join(selectors.split()) == selector
+    ]
+    assert len(rules) == 1, selector
+    return dict(re.findall(r"([a-z-]+):\s*([^;]+);", rules[0]))
+
+
+def test_the_open_page_of_the_navigation_has_the_phosphor_color_on_no_background() -> None:
+    """The theme gives the open page the link color on a background with a literal color, under
+    the selector `.md-nav--primary .md-nav__item .md-nav__link--active`. The rule of the frame
+    holds that selector, so it wins."""
+    rule = _declarations(
+        ".md-nav__item .md-nav__link--active, "
+        ".md-nav--primary .md-nav__item .md-nav__link--active, "
+        ".md-nav__item .md-nav__link--active code"
+    )
+
+    assert (rule["color"], rule["background-color"]) == ("var(--color-phosphor)", "transparent")
+
+
+def test_the_search_button_keeps_its_text_on_the_surface_color_on_hover_and_with_focus() -> None:
+    """The theme puts `color.fg` on a muted background there. `color.fg` on `color.surface` is a
+    contrast rule of the tokens (tests/design/test_contrast.py)."""
+    assert _declarations(".md-search__button:hover, .md-search__button:focus") == {
+        "border-color": "var(--color-fg)",
+        "background-color": "var(--color-surface)",
+    }
+
+
+def test_the_brand_stays_on_one_line() -> None:
+    """At 320 px the name of the site and its cursor must not break into two lines."""
+    assert _declarations(".md-header .phosphor-menu__brand") == {"white-space": "nowrap"}
+
+
+def test_the_theme_stylesheet_changes_no_visual_order() -> None:
+    """The keyboard focus follows the order of the markup, so no rule sets `order`."""
+    assert re.findall(r"(?<![a-z-])order\s*:", _theme_css()) == []

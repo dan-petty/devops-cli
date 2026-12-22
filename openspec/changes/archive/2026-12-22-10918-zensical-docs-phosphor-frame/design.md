@@ -12,11 +12,13 @@ The kicker is the block `content` of `main.html`: a `phosphor-rule` with the kic
 
 An `h2` is a section, as in `docs-site.css`: `space.16` above it, a 1 px rule and `space.6` padding. A document that puts a line (`---`) before an `h2` keeps that line as the rule of the section. The rules for headings select the children of the text column only, so a heading in a card or in the 404 page keeps the rule of its component.
 
-The copy button of the theme is in the `pre` element. `theme.css` moves it into the right padding of the screen panel, so it covers no text.
+The copy button of the theme is in the `pre` element. `theme.css` puts it in the top right corner of the text area, beside the feed strip, so it covers no feed hole. A line that fills the panel goes under the button until the reader scrolls the line, as in the theme.
 
-The index cards are Markdown in HTML (`md_in_html`): a `<div class="doc-cards" markdown>` with one `<div class="phosphor-card" markdown>` for each page. The link of a card is a Markdown link, so the stage and the link check read it as each other link. `theme.css` holds only the grid of the cards.
+A page has no index cards. A card needs a `<div>` in the Markdown source, and the Vue renderer, which builds the published site from the same source, shows HTML as text.
 
-The layout check gets the parts of the frame from one script in the page: each selector with no element, the text of the kicker, the font of the brand, the count of code blocks that are not in a screen panel, and the width of an element of `var(--space-6)`.
+The open page of the navigation has `color.phosphor` on no background. The rule of `theme.css` holds the selector of the theme for the open page (`.md-nav--primary .md-nav__item .md-nav__link--active`), because that selector outranks a shorter one. The search button keeps `color.surface` on hover and with focus, where the theme puts `color.fg` on a muted background. No rule sets `order`, so the order on the screen is the order of the keyboard focus.
+
+The layout check gets the parts of the frame from one script in the page: each selector with no element, the text of the kicker, the font of the brand, the count of code blocks that are not in a screen panel, the width of an element of `var(--space-6)`, and the color and the background of the open page of the navigation.
 
 ## Differences from the concept
 
@@ -26,7 +28,7 @@ The layout check gets the parts of the frame from one script in the page: each s
 - A page has the navigation column and the column "On this page" of the theme. The concept has one column.
 - A page has one section rule with a kicker, above its `h1`. An `h2` has a rule with no kicker, as in the sites of the Vue renderer.
 - A page has no hero, no terminal lines and no line art: each page is a document.
-- A card has no number on its border and no tag line, and its heading is the link.
+- No page has cards.
 - A code block keeps its syntax colors and the copy button of the theme.
 - A page keeps the path line, the edit button and the view button of the theme above its text.
 - The footer holds the links to the previous and the next page, the build data and the 88x31 button.
@@ -34,6 +36,7 @@ The layout check gets the parts of the frame from one script in the page: each s
 
 ## Rejected alternatives
 
+- **Index cards in `docs/index.md` with `md_in_html`.** Rejected: the Vue renderer builds the published site from the same file and shows each `<div>` as text.
 - **Copy `partials/header.html` and `partials/tabs-item.html` to add the classes of the menu bar.** Rejected: the copies hold logic of the theme, and each release of the theme can change it.
 - **Replace the class in the HTML of the header with a `replace` filter around `super()`.** Rejected: it changes text that the theme owns, and it stops with no error when the theme changes that text.
 - **Set the root font size to 100 %.** Rejected: each length of the theme is in rem for a root font size of 125 %, so each part of the theme gets 20 % smaller.

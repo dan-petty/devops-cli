@@ -193,13 +193,13 @@ body > * {
   display: inline-flex;
 }
 
-.md-header__title .md-header__ellipsis {
-  visibility: hidden;
+/* The brand stays on one line in the narrowest window. */
+.md-header .phosphor-menu__brand {
+  white-space: nowrap;
 }
 
-/* The button of the drawer is before the brand, at the edge of a narrow window. */
-.md-header__button.md-logo + .md-header__button {
-  order: -1;
+.md-header__title .md-header__ellipsis {
+  visibility: hidden;
 }
 
 /* The drawer of a narrow window shows the name of the site as text, with no second brand. */
@@ -218,6 +218,13 @@ body > * {
   border-radius: var(--radius-sm);
   background-color: var(--color-surface);
   font-family: var(--font-family-mono);
+}
+
+/* The theme puts `color.fg` on a muted background on hover and with focus: under 4.5:1. */
+.md-search__button:hover,
+.md-search__button:focus {
+  border-color: var(--color-fg);
+  background-color: var(--color-surface);
 }
 
 .md-tabs {
@@ -270,8 +277,19 @@ body > * {
   border-radius: var(--radius-sm);
 }
 
+/* An entry of the table of contents is in a `md-typeset` element: it keeps the mono face. */
+.md-nav .md-typeset {
+  font-family: inherit;
+}
+
+/*
+ * The open page and the open entry. The second selector is the selector of the theme for the
+ * open page, which sets the link color on a background with a literal color.
+ */
 .md-nav__item .md-nav__link--active,
+.md-nav--primary .md-nav__item .md-nav__link--active,
 .md-nav__item .md-nav__link--active code {
+  background-color: transparent;
   color: var(--color-phosphor);
   font-weight: var(--font-weight-semibold);
   text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
@@ -317,8 +335,8 @@ body > * {
 }
 
 /*
- * The headings of the text column, as in docs-site.css. A heading in a card or in the 404 page
- * keeps the rule of its component.
+ * The headings of the text column, as in docs-site.css. A heading in a component, such as the
+ * 404 page, keeps the rule of its component.
  */
 .md-typeset > h1,
 .md-typeset > h2,
@@ -447,10 +465,10 @@ body > * {
   font-size: inherit;
 }
 
-/* The copy button is in the right padding of the panel, so it covers no text. */
+/* The copy button is in the top right corner of the text area, beside the feed strip. */
 .md-typeset .phosphor-screen .md-code__nav {
   top: calc(-1 * var(--space-4));
-  right: calc(-1 * (var(--size-feed) + var(--space-3)));
+  right: calc(-1 * var(--space-4));
   background-color: var(--color-screen);
 }
 
@@ -505,23 +523,6 @@ body > * {
 .md-typeset summary {
   font-family: var(--font-family-mono);
   font-weight: var(--font-weight-semibold);
-}
-
-/* ---------- Index cards ---------- */
-
-/* A list of pages as cards of phosphor.css: `<div class="doc-cards" markdown>` in a page. */
-.md-typeset .doc-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-margin)), 1fr));
-  gap: var(--space-6);
-  margin: var(--space-8) 0;
-  font-family: var(--font-family-sans);
-  font-size: var(--font-size-md);
-  line-height: var(--font-line-height-ui);
-}
-
-.md-typeset .doc-cards .phosphor-card > :last-child {
-  margin-bottom: 0;
 }
 
 /* ---------- Footer: the build data ---------- */
