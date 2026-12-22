@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
@@ -90,6 +91,18 @@ _RETENTION_GRACE: Final[timedelta] = timedelta(hours=1)
 _FAILURE_CANDIDATE_MIN: Final[int] = 5
 _EFFICIENCY_MIN_GRADE: Final[int] = 80
 _DEFAULT_LIMIT_MODEL_PREFIX: Final = "roadmap"
+
+
+@dataclass(frozen=True)
+class ProbeResult:
+    """The measurements of the self-improvement probes and the error entry of each failed read
+    (#10908)."""
+
+    prom_lowest_ts: datetime | None = None
+    configmap_changes: int | None = None
+    loki_probe_ok: float | None = None
+    errors: list[dict[str, JsonValue]] = field(default_factory=list)
+
 
 LokiMetricsFn = Callable[[list[str], str, str], list[PrometheusQueryResult]]
 PrometheusQueryFn = Callable[[str, EgressLevel, str, datetime], PrometheusQueryResult]
@@ -430,6 +443,16 @@ def _expired_self_improvement(
     )
 
 
+def _probe_error(probe: str, error: BaseException) -> dict[str, JsonValue]:
+    """One error entry of a failed probe read, with the first line of its reason (#10908)."""
+    text = str(error).strip()
+    return {
+        "status": "error",
+        "probe": probe,
+        "message": text.splitlines()[0] if text else type(error).__name__,
+    }
+
+
 def _probe_retention_and_config(
     settings: Settings,
     window: ReviewWindow,
@@ -438,10 +461,13 @@ def _probe_retention_and_config(
     query_prom: PrometheusQueryFn,
     query_loki: LokiMetricsFn,
     namespaces: ProjectNamespaces,
-) -> tuple[datetime | None, int, float | None]:
+) -> ProbeResult:
+    """Read the retention and ConfigMap probes. A failed read gives `None` as its measurement and
+    an error entry with the probe name and the reason (#10908)."""
     prom_lowest_ts: datetime | None = None
     loki_probe_ok: float | None = None
-    configmap_changes = 0
+    configmap_changes: int | None = 0
+    errors: list[dict[str, JsonValue]] = []
     egress = configured_level(settings.ai)
     if settings.prometheus.url:
         try:
@@ -450,8 +476,8 @@ def _probe_retention_and_config(
             raw_ts = _scalar_value(res_low)
             if raw_ts is not None:
                 prom_lowest_ts = datetime.fromtimestamp(raw_ts, tz=UTC)
-        except DevOpsCLIError:
-            pass
+        except DevOpsCLIError as error:
+            errors.append(_probe_error("prometheus", error))
     # With no namespace the review sends no ConfigMap read: the review sends no query with no
     # namespace (#10853).
     if settings.prometheus.url and namespaces.names:
@@ -464,8 +490,9 @@ def _probe_retention_and_config(
             cfg_val = _scalar_value(res_cfg)
             if cfg_val is not None:
                 configmap_changes = round(cfg_val)
-        except DevOpsCLIError:
-            pass
+        except DevOpsCLIError as error:
+            configmap_changes = None
+            errors.append(_probe_error("configmap", error))
     if settings.loki.url:
         try:
             active_reads.add(ReaderKind.LOKI)
@@ -473,9 +500,14 @@ def _probe_retention_and_config(
                 [_LOKI_RETENTION_PROBE_QUERY], settings.loki.url, utc_text(window.start)
             )
             loki_probe_ok = _scalar_value(probe_res)
-        except DevOpsCLIError:
-            pass
-    return prom_lowest_ts, configmap_changes, loki_probe_ok
+        except DevOpsCLIError as error:
+            errors.append(_probe_error("loki", error))
+    return ProbeResult(
+        prom_lowest_ts=prom_lowest_ts,
+        configmap_changes=configmap_changes,
+        loki_probe_ok=loki_probe_ok,
+        errors=errors,
+    )
 
 
 def _collect_grade_rows(
@@ -682,7 +714,7 @@ def _evaluate_all_effect_rows(
     commits: Sequence[ClosingCommitRecord],
     prom_lowest_ts: datetime | None,
     loki_probe_ok: float | None,
-    configmap_changes: int,
+    configmap_changes: int | None,
     attempts_by_job: Mapping[str, Sequence[VersionAttempt]],
     usage_records: Sequence[UsageErrorRecord],
 ) -> list[EffectRow]:
@@ -802,7 +834,7 @@ def evaluate_self_improvement(
     repo_ref = RepoRef(repo)
     earliest_span = window.start - timedelta(days=7)
 
-    prom_lowest_ts, configmap_changes, loki_probe_ok = _probe_retention_and_config(
+    probe = _probe_retention_and_config(
         settings, window, seconds_str, active_reads, query_prom, query_loki, namespaces
     )
     grade_rows, efficiency_rows, failure_modes = _collect_grade_rows(
@@ -858,9 +890,9 @@ def evaluate_self_improvement(
         window=window,
         at=at,
         commits=commits,
-        prom_lowest_ts=prom_lowest_ts,
-        loki_probe_ok=loki_probe_ok,
-        configmap_changes=configmap_changes,
+        prom_lowest_ts=probe.prom_lowest_ts,
+        loki_probe_ok=probe.loki_probe_ok,
+        configmap_changes=probe.configmap_changes,
         attempts_by_job=attempts_by_job,
         usage_records=usage_records,
     )
@@ -872,12 +904,12 @@ def evaluate_self_improvement(
             end=window.end,
         )
     )
-    if configmap_changes > 0:
+    if probe.configmap_changes is not None and probe.configmap_changes > 0:
         config_change_rows.append(
             {
                 "sha": "live-configmap",
                 "merged_at": window.end.isoformat(),
-                "changes": configmap_changes,
+                "changes": probe.configmap_changes,
             }
         )
     owner_decisions = (
@@ -915,6 +947,7 @@ def evaluate_self_improvement(
         coverage_rows=coverage_rows,
         candidates=candidates,
         before_bins_by_item=stored_before_bins,
+        probe_errors=probe.errors,
     )
 
 
