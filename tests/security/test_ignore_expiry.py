@@ -262,6 +262,36 @@ def test_the_ignore_file_table_names_the_config_scan_for_the_trivy_yaml_file() -
     assert trivy_rows == [(".trivyignore.yaml", "trivy-config")]
 
 
+def test_uv_audit_ignore_expiry_reads_comment_dates_from_pyproject(tmp_path: Path) -> None:
+    """`[tool.uv.audit]` entries with `Expires YYYY-MM-DD` comments are reported (#10970)."""
+    from devops_cli.security.ignore_expiry import evaluate_ignore_expiry
+
+    soon = (TODAY + timedelta(days=2)).isoformat()
+    urgent = (TODAY + timedelta(days=1)).isoformat()
+    far = (TODAY + timedelta(days=10)).isoformat()
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\nname = 'demo'\n\n"
+        "[tool.uv.audit]\n"
+        "ignore-until-fixed = [\n"
+        f"    # pkg 1.0.0 (#10969). Expires {soon}.\n"
+        '    "GHSA-SOON-0001",\n'
+        f"    # other 2.0.0 (#10999). Expires {far}.\n"
+        '    "GHSA-FAR-0002",\n'
+        "]\n"
+        "ignore = [\n"
+        f'    "GHSA-URG-0003",  # legacy (#10888). Expires: {urgent}\n'
+        "]\n",
+        encoding="utf-8",
+    )
+
+    report = evaluate_ignore_expiry(tmp_path, scanners={"osv-scanner"}, today=TODAY)
+    assert [(e.finding_id, e.issue, e.source, e.is_urgent) for e in report.entries] == [
+        ("GHSA-URG-0003", "#10888", "pyproject.toml:tool.uv.audit", True),
+        ("GHSA-SOON-0001", "#10969", "pyproject.toml:tool.uv.audit", False),
+    ]
+    assert report.exit_code == 1
+
+
 def test_scan_report_with_trivy_config_names_the_near_expiry_entry(
     tmp_path: Path, scanner_fake: ScannerFake
 ) -> None:
