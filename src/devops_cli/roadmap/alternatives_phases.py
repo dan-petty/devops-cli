@@ -41,7 +41,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
     CONST_ROADMAP_PHASE_STATE_FILE,
     CONST_ROADMAP_PHASE_SUMMARY_FILE,
-    CONST_ROADMAP_REFINE_TOOL_MAX_CHARS,
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS, RowMode
 from devops_cli.config.settings import load_settings
@@ -71,7 +70,6 @@ from devops_cli.roadmap.alternatives import (
     alternatives_prompt,
     alternatives_request,
     body_hash_of,
-    comments_indexed,
     job_comments_fit,
     package_systems_of,
     select_items,
@@ -86,7 +84,7 @@ from devops_cli.roadmap.decision_point import chain_of
 from devops_cli.roadmap.decision_step import Band
 from devops_cli.roadmap.failure import FailureClass, failure_class_of
 from devops_cli.roadmap.inventory import Inventory, project_of, read_inventory
-from devops_cli.roadmap.item_comments import CommentReader, HeldComment, held_comments
+from devops_cli.roadmap.item_comments import held_comments
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context
 from devops_cli.roadmap.page_fetch import TOOLSET_ALTERNATIVES, PageFetch, named_urls
 from devops_cli.roadmap.phases.files import AgentSummary, RunFolders, read_run_file, write_json
@@ -499,7 +497,6 @@ class AlternativesInput(_PhaseModel):
     fetch: bool = False
     adrs: tuple[SerializedAdr, ...] = ()
     comments: tuple[SerializedComment, ...] = ()
-    comments_indexed: bool = False
     earlier_code: str | None = None
 
 
@@ -672,7 +669,6 @@ def prepare_alternatives(
             fetch=web.fetch,
             adrs=serialized_adrs,
             comments=tuple(SerializedComment.from_comment(c) for c in comments),
-            comments_indexed=comments_indexed(fitted),
             earlier_code=item.job_record.get(AlternativesRecordKey.FAILED_REASON),
         ),
     )
@@ -716,15 +712,11 @@ def agent_alternatives(
         if agent_input.fetch
         else None
     )
-    held: tuple[HeldComment, ...] = held_comments(comments)
-    reader = CommentReader(held, max_chars=CONST_ROADMAP_REFINE_TOOL_MAX_CHARS)
     tools = AlternativesTools(
         store=None,
         pages=pages,
-        comments=reader,
         adrs=adrs,
         research=research_ask(pages, TOOLSET_ALTERNATIVES),
-        comments_indexed=agent_input.comments_indexed,
     )
     chain = chain_of(REPLY_FIXABLE, load_settings())
     checker = _OutputChecker(tools, chain, agent_input.item, agent_input.earlier_code)

@@ -259,8 +259,9 @@ def test_the_alternatives_request_separates_person_replies_and_job_comments() ->
     assert [c["job"] for c in request["job_comments"]] == ["intake"]
 
 
-def test_the_alternatives_request_shows_newest_whole_indexes_older_and_names_read_comment() -> None:
-    """When comments exceed room, the newest is whole, older comments are indexed, and the request names read_comment (#6203)."""
+def test_the_alternatives_request_shows_newest_whole_and_indexes_older() -> None:
+    """When comments exceed room, the newest is whole, older comments are indexed, and the request
+    holds no `note` key or `read_comment` text (#6203, #10780)."""
     item = Item(number=1, title="feat: test item", url="https://example.com/1", body="Body.")
     comments = [
         _comment(1, f"{CONST_ROADMAP_INTAKE_REASON_MARKER}\nOlder intake reason: {_words(50)}"),
@@ -269,7 +270,8 @@ def test_the_alternatives_request_shows_newest_whole_indexes_older_and_names_rea
     raw = alternatives_request(item, comments, adrs=[], max_comment_tokens=300)
     request = json.loads(raw)
 
-    assert "read_comment" in raw
+    assert "note" not in request
+    assert "read_comment" not in raw
     assert request["job_comments"][0].get("about") is not None
     assert request["job_comments"][0].get("text") is None
     assert request["job_comments"][1].get("text") is not None

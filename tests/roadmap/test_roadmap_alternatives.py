@@ -4393,23 +4393,11 @@ def _tools_and_note(store: InMemoryRoadmapStore) -> tuple[list[str], bool]:
     return script.tools_offered[0], "note" in _prompt_of(script.seen[0])
 
 
-def test_the_check_offers_read_comment_exactly_when_the_request_names_it(
+def test_the_check_offers_no_read_comment_when_older_job_comments_are_index_lines(
     store: InMemoryRoadmapStore, web_key: None
 ) -> None:
-    """The model reads the note, and the tool, only when the request lists older comments. In the
-    7 days to 2026-12-09 no alternatives run called `read_comment`, and its schema went with each
-    of 3,656 requests (#9225)."""
-    fits = _item(store)
-    store.comment(fits, f"{CONST_ROADMAP_INTAKE_REASON_MARKER}\nWhy this item.")
-
-    tools, noted = _tools_and_note(store)
-
-    assert ("read_comment" in tools, noted) == (False, False)
-
-
-def test_the_check_offers_read_comment_when_older_job_comments_are_index_lines(
-    store: InMemoryRoadmapStore, web_key: None
-) -> None:
+    """Alternatives runs no longer offer `read_comment`, even when older job comments are index
+    lines (#10780)."""
     number = _item(store)
     words = " ".join(f"word{n}" for n in range(2500))
     store.comment(number, f"{CONST_ROADMAP_INTAKE_REASON_MARKER}\nOlder: {words}")
@@ -4417,13 +4405,7 @@ def test_the_check_offers_read_comment_when_older_job_comments_are_index_lines(
 
     tools, noted = _tools_and_note(store)
 
-    assert ("read_comment" in tools, noted) == (True, True)
-
-
-def test_the_tools_of_a_run_hold_read_comment_only_when_the_request_lists_comments(
-    store: InMemoryRoadmapStore,
-) -> None:
-    listed = [tool.name for tool in AlternativesTools(store=store, comments_indexed=True).tools()]
-    unlisted = [tool.name for tool in AlternativesTools(store=store).tools()]
-
-    assert ("read_comment" in listed, "read_comment" in unlisted) == (True, False)
+    assert "read_comment" not in tools
+    assert "search_web" in tools
+    assert "read_adr" in tools
+    assert noted is False
