@@ -142,6 +142,7 @@ class ClusterJob:
     has_pod: bool = True
     pod_started: datetime | None = None
     uid: str = ""
+    counts_json: str = ""
 
 
 @dataclass(frozen=True)
@@ -319,6 +320,20 @@ def _newest_pod_start(nodes: list[Mapping[str, Any]]) -> datetime | None:
     )
 
 
+def _workflow_counts_output(status: Mapping[str, Any]) -> str:
+    """Return the `counts` output parameter JSON string from an Argo Workflow status, or `""`."""
+    outputs = status.get("outputs")
+    if not isinstance(outputs, Mapping):
+        return ""
+    parameters = outputs.get("parameters")
+    if not isinstance(parameters, list):
+        return ""
+    for param in parameters:
+        if isinstance(param, Mapping) and param.get("name") == "counts":
+            return str(param.get("value") or "")
+    return ""
+
+
 def _listed_workflow(workflow: Mapping[str, Any]) -> ClusterJob:
     status = workflow.get("status") or {}
     state = workflow_state(workflow)
@@ -344,6 +359,7 @@ def _listed_workflow(workflow: Mapping[str, Any]) -> ClusterJob:
         has_pod=bool(pod_nodes),
         pod_started=_newest_pod_start(pod_nodes),
         uid=str(workflow["metadata"].get("uid") or ""),
+        counts_json=_workflow_counts_output(status),
     )
 
 

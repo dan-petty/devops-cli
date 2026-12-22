@@ -384,6 +384,12 @@ spec:
             cpu: "4"
             memory: 23Gi
     - name: publish
+      outputs:
+        parameters:
+          - name: counts
+            valueFrom:
+              path: /tmp/counts.json
+              default: ""
       metadata:
         labels:
           app.kubernetes.io/name: devops-cli-job

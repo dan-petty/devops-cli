@@ -113,6 +113,12 @@ spec:
       # `CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS`, which must stay equal. The time budget of the
       # unit (`roadmap.stage.time_budget_seconds`) ends 1800 s before it.
       activeDeadlineSeconds: 10800
+      outputs:
+        parameters:
+          - name: counts
+            valueFrom:
+              path: /tmp/counts.json
+              default: ""
       metadata:
         labels:
           app.kubernetes.io/name: devops-cli-job

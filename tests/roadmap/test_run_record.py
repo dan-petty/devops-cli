@@ -376,3 +376,52 @@ def test_a_workflow_that_ended_gets_its_end_and_a_gone_workflow_is_marked(
         ENDED,
         "true",
     )
+
+
+def test_reconcile_writes_counts_from_finished_workflow_output_parameter(
+    jobs: FakeCluster, store: FakeValkey
+) -> None:
+    """A finished Workflow with `status.outputs.parameters` `counts` writes run counts (#10602)."""
+    from devops_cli.roadmap.intake_submit import submit_scoped_intake
+
+    submit_scoped_intake(REPO, 42)
+    workflow = jobs.custom_objects.objects[WORKFLOWS][0]
+    workflow["status"] = {
+        "phase": "Succeeded",
+        "finishedAt": ENDED,
+        "outputs": {"parameters": [{"name": "counts", "value": json.dumps(COUNTS)}]},
+    }
+
+    reconcile_runs(ClusterJobs(), REPO)
+    record = store.hgetall(RECORD)
+
+    assert record["state"] == "succeeded"
+    assert record["ended_at"] == ENDED
+    assert record["requests"] == "12"
+    assert record["input_tokens"] == "3400"
+    assert record["output_tokens"] == "560"
+    assert record["tool_calls"] == "7"
+    assert record["stop_reason"] == "repaired"
+
+
+def test_reconcile_warns_and_keeps_end_when_workflow_counts_output_is_invalid(
+    jobs: FakeCluster, store: FakeValkey, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Invalid JSON in a Workflow's `counts` output logs a warning and still records end (#10602)."""
+    from devops_cli.roadmap.intake_submit import submit_scoped_intake
+
+    submit_scoped_intake(REPO, 42)
+    workflow = jobs.custom_objects.objects[WORKFLOWS][0]
+    workflow["status"] = {
+        "phase": "Succeeded",
+        "finishedAt": ENDED,
+        "outputs": {"parameters": [{"name": "counts", "value": "{not-json"}]},
+    }
+
+    reconcile_runs(ClusterJobs(), REPO)
+    record = store.hgetall(RECORD)
+
+    assert record["state"] == "succeeded"
+    assert record["ended_at"] == ENDED
+    assert "requests" not in record
+    assert any("no counts" in rec.getMessage() for rec in caplog.records)
