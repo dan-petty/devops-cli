@@ -9,7 +9,16 @@ from typing import Any
 
 import pytest
 
-from devops_cli.design.export import EXPORT_FILES, changed_export_files, export_css
+from devops_cli.design.export import (
+    ALL_EXPORT_FILES,
+    EXPORT_FILES,
+    FONT_CSS_FILE,
+    FONT_DIR,
+    FONT_FILES,
+    changed_export_files,
+    export_bytes,
+    export_css,
+)
 from devops_cli.exceptions.validation import ValidationError
 from tests.support.design_tokens import PACKAGE_DESIGN_DIR
 
@@ -29,6 +38,8 @@ def test_export_writes_the_four_token_files_and_the_component_stylesheet(
     assert (result.exit_code, sorted(path.name for path in out.iterdir())) == (
         0,
         [
+            "fonts",
+            "fonts.css",
             "phosphor.css",
             "tokens-base.css",
             "tokens-dark-explicit.css",
@@ -39,7 +50,44 @@ def test_export_writes_the_four_token_files_and_the_component_stylesheet(
     assert {name: (out / name).read_text(encoding="utf-8") for name in EXPORT_FILES} == {
         name: _package_text(name) for name in EXPORT_FILES
     }
+    assert sorted(path.name for path in (out / FONT_DIR).iterdir()) == sorted(FONT_FILES)
+    assert (out / FONT_CSS_FILE).read_text(encoding="utf-8") == (
+        PACKAGE_DESIGN_DIR / FONT_CSS_FILE
+    ).read_text(encoding="utf-8")
+    assert {f"{FONT_DIR}/{name}": (out / FONT_DIR / name).read_bytes() for name in FONT_FILES} == {
+        f"{FONT_DIR}/{name}": export_bytes(f"{FONT_DIR}/{name}") for name in FONT_FILES
+    }
     assert [line for line in result.output.splitlines() if "phosphor.css" in line] != []
+
+
+def test_check_detects_changed_woff2_and_local_font_urls(
+    cli: Callable[..., Any], tmp_path: Path
+) -> None:
+    """Flipping one byte of an exported WOFF2 fails `--check`, and `fonts.css` stays local."""
+    import re
+
+    out = tmp_path / "design-css"
+    export_css(out)
+    fonts_css = (out / FONT_CSS_FILE).read_text(encoding="utf-8")
+    urls = re.findall(r'url\("([^"]+)"\)', fonts_css)
+    assert len(urls) == 7
+    for url in urls:
+        assert not url.startswith(("http://", "https://"))
+        assert (out / url).is_file()
+    for family in ("Source Serif 4", "Source Sans 3", "Source Code Pro"):
+        assert f'font-family: "{family}"' in fonts_css
+    assert "font-style: italic;" in fonts_css
+
+    target = out / FONT_DIR / FONT_FILES[0]
+    raw = bytearray(target.read_bytes())
+    raw[0] ^= 0xFF
+    target.write_bytes(bytes(raw))
+
+    result = cli("design", "export", "--check", "--out", str(out))
+
+    assert result.exit_code == 1
+    assert FONT_FILES[0] in result.output
+    assert f"{FONT_DIR}/{FONT_FILES[0]}" in ALL_EXPORT_FILES
 
 
 def test_a_dry_run_names_each_file_and_writes_none(cli: Callable[..., Any], tmp_path: Path) -> None:

@@ -1,9 +1,10 @@
-"""The CSS files that another repository takes from the design base (docs/DESIGN.md, "Use the
-CSS in another repository", #10917).
+"""The CSS files and self-hosted fonts that another repository takes from the design base
+(docs/DESIGN.md, "Use the CSS in another repository", #10917, #11004).
 
-Style Dictionary builds the four token files into this package, and `css/phosphor.css` holds the
-components of the phosphor layer. `devops design export` writes the five files to a directory, so
-no site copies a variable by hand.
+Style Dictionary builds the four token files into this package, `css/phosphor.css` holds the
+components of the phosphor layer, and `fonts.css` plus `fonts/` hold the OFL-1.1 WOFF2 font set.
+`devops design export` writes all of them to a directory, so no site copies a variable or fetches
+fonts from an outside origin.
 """
 
 from __future__ import annotations
@@ -27,16 +28,45 @@ PHOSPHOR_CSS_FILE: Final[str] = "phosphor.css"
 # The page frame of a site of the Vue renderer. It is not a file of an export: only
 # `docs_site_css` reads it.
 DOCS_SITE_CSS_FILE: Final[str] = "docs-site.css"
-# The files of an export, in the order in which a page loads them.
+# The five CSS files of the design base, in the order in which a page loads them.
 EXPORT_FILES: Final[tuple[str, ...]] = (*TOKEN_CSS_FILES, PHOSPHOR_CSS_FILE)
+FONT_CSS_FILE: Final[str] = "fonts.css"
+FONT_DIR: Final[str] = "fonts"
+FONT_LICENSE_FILE: Final[str] = "OFL.txt"
+FONT_FILES: Final[tuple[str, ...]] = (
+    "source-serif-4-latin-400-normal.woff2",
+    "source-serif-4-latin-600-normal.woff2",
+    "source-serif-4-latin-400-italic.woff2",
+    "source-sans-3-latin-400-normal.woff2",
+    "source-sans-3-latin-600-normal.woff2",
+    "source-code-pro-latin-400-normal.woff2",
+    "source-code-pro-latin-600-normal.woff2",
+    FONT_LICENSE_FILE,
+)
+FONT_EXPORT_PATHS: Final[tuple[str, ...]] = (
+    FONT_CSS_FILE,
+    *(f"{FONT_DIR}/{name}" for name in FONT_FILES),
+)
+ALL_EXPORT_FILES: Final[tuple[str, ...]] = (*EXPORT_FILES, *FONT_EXPORT_PATHS)
 _HAND_WRITTEN_DIR: Final[str] = "css"
 
 
 def export_text(name: str) -> str:
-    """The text of one file of `EXPORT_FILES` as the package holds it."""
+    """The text of one CSS file of `EXPORT_FILES` or `FONT_CSS_FILE` as the package holds it."""
     root = files("devops_cli.design")
-    source = root.joinpath(name) if name in TOKEN_CSS_FILES else root / _HAND_WRITTEN_DIR / name
+    if name in TOKEN_CSS_FILES or name == FONT_CSS_FILE:
+        source = root.joinpath(name)
+    else:
+        source = root / _HAND_WRITTEN_DIR / name
     return source.read_text(encoding="utf-8")
+
+
+def export_bytes(rel_path: str) -> bytes:
+    """The raw bytes of one exported file in `ALL_EXPORT_FILES`."""
+    root = files("devops_cli.design")
+    if rel_path.startswith(f"{FONT_DIR}/"):
+        return root.joinpath(FONT_DIR, rel_path.removeprefix(f"{FONT_DIR}/")).read_bytes()
+    return export_text(rel_path).encode("utf-8")
 
 
 def phosphor_css() -> str:
@@ -53,24 +83,32 @@ def docs_site_css() -> str:
 
 
 def export_paths(out_dir: Path) -> list[Path]:
-    """The path of each file of `EXPORT_FILES` in `out_dir`, refused when `out_dir` exists and is
-    not a directory."""
+    """The path of each file of `ALL_EXPORT_FILES` in `out_dir`, refused when `out_dir` exists and
+    is not a directory."""
     if out_dir.exists() and not out_dir.is_dir():
         raise ValidationError(MESSAGES.design.export_not_a_directory.format(path=out_dir))
-    return [out_dir / name for name in EXPORT_FILES]
+    return [out_dir / rel for rel in ALL_EXPORT_FILES]
 
 
 def export_css(out_dir: Path) -> list[Path]:
-    """Write each file of `EXPORT_FILES` to `out_dir` and return the paths."""
-    return [write_text_file(path, export_text(path.name)) for path in export_paths(out_dir)]
+    """Write each CSS file, `fonts.css`, and `fonts/*` of `ALL_EXPORT_FILES` to `out_dir`."""
+    written: list[Path] = []
+    for rel, path in zip(ALL_EXPORT_FILES, export_paths(out_dir), strict=True):
+        if rel.startswith(f"{FONT_DIR}/"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(export_bytes(rel))
+        else:
+            write_text_file(path, export_text(rel))
+        written.append(path)
+    return written
 
 
 def changed_export_files(out_dir: Path) -> list[str]:
-    """The name of each file of `EXPORT_FILES` that `out_dir` lacks or holds with other bytes
-    than the package. The bytes are compared, so a file that is not UTF-8 text is a changed
-    file."""
+    """The relative path of each file of `ALL_EXPORT_FILES` that `out_dir` lacks or holds with
+    other bytes than the package."""
+    export_paths(out_dir)
     return [
-        path.name
-        for path in export_paths(out_dir)
-        if not path.is_file() or path.read_bytes() != export_text(path.name).encode("utf-8")
+        rel
+        for rel in ALL_EXPORT_FILES
+        if not (out_dir / rel).is_file() or (out_dir / rel).read_bytes() != export_bytes(rel)
     ]

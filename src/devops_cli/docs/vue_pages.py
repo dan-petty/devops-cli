@@ -23,6 +23,7 @@ from devops_cli.config.constants import CONST_DOCS_SITE_CONFIG_FILE
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import resolve_store_path
 from devops_cli.design import docs_site_css
+from devops_cli.design.export import FONT_CSS_FILE, FONT_DIR, FONT_FILES, export_bytes, export_text
 from devops_cli.docs.site import (
     BUILD_COMMIT_META,
     BuildData,
@@ -54,6 +55,7 @@ _GIT_ORIGIN: Final = ("git", "remote", "get-url", "origin")
 # (docs/DESIGN.md, "Rules for each target", #10937). A page links it after the stylesheet of the
 # bundle, so its rules win.
 DESIGN_CSS_REL_PATH: Final = "design/site.css"
+FONTS_CSS_REL_PATH: Final = f"design/{FONT_CSS_FILE}"
 ICON_SVG_REL_PATH: Final = "icon.svg"
 _ICON_SVG: Final = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="Site icon">\n'
@@ -482,6 +484,7 @@ def _render_page_html(
     root_prefix = "../" * depth
     css_href = html.escape(f"{root_prefix}assets/{UI_CSS_REL_PATH}")
     design_href = html.escape(f"{root_prefix}assets/{DESIGN_CSS_REL_PATH}")
+    fonts_href = html.escape(f"{root_prefix}assets/{FONTS_CSS_REL_PATH}")
     icon_href = html.escape(f"{root_prefix}assets/{ICON_SVG_REL_PATH}")
     js_src = html.escape(f"{root_prefix}assets/{UI_JS_REL_PATH}")
     search_url = html.escape(f"{root_prefix}search-index.json")
@@ -517,7 +520,7 @@ def _render_page_html(
         f'  <meta name="{BUILD_COMMIT_META}" content="{html.escape(build.commit)}">\n'
         f'  <link rel="icon" type="image/svg+xml" href="{icon_href}">\n'
         f"  <title>{page_title}</title>\n"
-        f'  <link rel="stylesheet" href="{html.escape(FONTS_HREF)}">\n'
+        f'  <link rel="stylesheet" href="{fonts_href}">\n'
         f'  <link rel="stylesheet" href="{css_href}">\n'
         f'  <link rel="stylesheet" href="{design_href}">\n'
         "</head>\n"
@@ -564,6 +567,14 @@ def _write_site_outputs(
     design_css = site_dir / "assets" / DESIGN_CSS_REL_PATH
     design_css.parent.mkdir(parents=True, exist_ok=True)
     design_css.write_text(docs_site_css(), encoding="utf-8")
+
+    fonts_css = site_dir / "assets" / FONTS_CSS_REL_PATH
+    fonts_css.parent.mkdir(parents=True, exist_ok=True)
+    fonts_css.write_text(export_text(FONT_CSS_FILE), encoding="utf-8")
+    fonts_dir = fonts_css.parent / FONT_DIR
+    fonts_dir.mkdir(parents=True, exist_ok=True)
+    for font_name in FONT_FILES:
+        (fonts_dir / font_name).write_bytes(export_bytes(f"{FONT_DIR}/{font_name}"))
 
     icon_svg = site_dir / "assets" / ICON_SVG_REL_PATH
     icon_svg.parent.mkdir(parents=True, exist_ok=True)

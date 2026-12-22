@@ -9,7 +9,7 @@ import typer
 
 from devops_cli.core.cli import new_typer
 from devops_cli.design.export import (
-    EXPORT_FILES,
+    ALL_EXPORT_FILES,
     changed_export_files,
     export_css,
     export_paths,
@@ -45,7 +45,8 @@ def export(
         if changed:
             raise typer.Exit(1)
         print_success(
-            MESSAGES.design.export_current.format(count=len(EXPORT_FILES), path=out), prefix=False
+            MESSAGES.design.export_current.format(count=len(ALL_EXPORT_FILES), path=out),
+            prefix=False,
         )
         return
     if is_dry_run():
