@@ -825,6 +825,7 @@ devops roadmap eval review [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--repo` | `string` | - | Repository in OWNER/REPO format. |
+| `--dry-run` | `boolean` | - | Print planned requests without calling GitHub or a model. |
 
 ---
 

@@ -15,6 +15,7 @@ from typing import Annotated, Any, Final, Protocol
 
 import typer
 
+from devops_cli.dry_run import PlannedRequest, dry_run_class, is_dry_run, render_request_plan
 from devops_cli.output import write_stdout
 from devops_cli.roadmap.pr_verdict import pull_kind
 from devops_cli.roadmap.steps.review_facts import ReplyVerdict, ReviewCase, ReviewReply
@@ -164,22 +165,36 @@ def evaluate_review_pulls(
     return ReviewEvalReport(rows=tuple(rows))
 
 
+@dry_run_class("request-plan")
 def review_cmd(
     repo: Annotated[
         str | None,
         typer.Option("--repo", help="Repository in OWNER/REPO format."),
     ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Print planned requests without calling GitHub or a model."),
+    ] = False,
 ) -> None:
     """Compare the `review` model verdict with `human-verdict/*` labels on closed pull requests."""
     from devops_cli.config.settings import load_settings
-    from devops_cli.github.client import GitHubClient
     from devops_cli.github.session import get_github_session
     from devops_cli.roadmap.steps.review_judge import GatewayReviewJudge
 
     target = repo or (load_settings().service.repos[0] if load_settings().service.repos else "")
     if not target:
         raise typer.BadParameter("Pass --repo OWNER/REPO or configure service.repos.")
+    if dry_run or is_dry_run():
+        render_request_plan(
+            f"Would read closed pull requests for {target} and judge human-verdict/* cases.",
+            [
+                PlannedRequest(method="GET", target=f"/repos/{target}/pulls?state=closed"),
+                PlannedRequest(method="GET", target=f"/repos/{target}/issues/<number>"),
+                PlannedRequest(method="GET", target=f"/repos/{target}/pulls/<number>/files"),
+            ],
+        )
+        return
     report = evaluate_review_pulls(
-        target, client=GitHubClient(get_github_session()), judge=GatewayReviewJudge()
+        target, client=get_github_session().client, judge=GatewayReviewJudge()
     )
     write_stdout(report.render())
