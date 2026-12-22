@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Each pass repairs a wrong visibility
-A pass SHALL give each point of its repository the visibility that it reads, also when the pass before it stopped midway, when an index run stored another visibility, and when the head did not change.
+A pass SHALL give each point of its repository the visibility that it reads, also when the pass before it stopped midway, when an index run stored another visibility, and when the head did not change. A pass and an index run of the same project are not serialized. An index run that stores points after the rewrite of a pass can leave them with another visibility, and the first pass that starts after that run ends SHALL repair them.
 
 #### Scenario: A rewrite that stops midway before the repository flips back
 - **WHEN** the points of a repository hold `private`, a pass reads it as public and its `set_payload` fails after it changed one point, and the next pass reads it as private at the same head
@@ -16,6 +16,10 @@ A pass SHALL give each point of its repository the visibility that it reads, als
 #### Scenario: An index run with another visibility
 - **WHEN** the points of `owner/repo` hold `private`, and `index_workspace` stores a changed file of `owner/repo` with `visibility` `public`
 - **THEN** the next ingest pass that reads it as private sets each point to `private`
+
+#### Scenario: An index run during a pass
+- **WHEN** a pass reads `owner/repo` as private, and `index_workspace` stores a file of `owner/repo` with `visibility` `public` after the rewrite of that pass
+- **THEN** that pass can end with a public point, and the next pass that reads it as private sets each point to `private`, also at the same head
 
 ## MODIFIED Requirements
 

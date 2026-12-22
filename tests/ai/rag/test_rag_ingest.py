@@ -2314,6 +2314,32 @@ def test_an_index_run_with_another_visibility_makes_the_next_pass_rewrite_the_po
     assert (between, passes.labels) == ({"private", "public"}, {"private"})
 
 
+def test_public_points_that_an_index_run_stores_during_a_pass_are_hidden_by_the_next_pass(
+    tmp_path: Path,
+) -> None:
+    """The index run stores its points after the rewrite of the pass, so that pass ends with a
+    public point. The next pass hides it, also when it skips the index at the same head."""
+    passes = _Pass(tmp_path, FakeQdrantClient())
+    passes.run("private")
+    passes.push("f0.py", "def changed(): pass\n")
+    local = tmp_path / "local"
+    local.mkdir()
+    (local / "f3.py").write_text("def f3(): pass\n", encoding="utf-8")
+
+    class _IndexRunDuringThePass(FixedVectorEngine):
+        def _dispatch_embed(self, prefixed_miss: list[str]) -> list[list[float]]:
+            passes.indexer.index_workspace(local, project="owner/repo", visibility="public")
+            return super()._dispatch_embed(prefixed_miss)
+
+    during = passes.run("private", indexer=passes.indexer_with(_IndexRunDuringThePass()))
+    after_the_pass = passes.labels
+
+    following = passes.run("private")
+
+    assert (during.skipped, after_the_pass) == (False, {"private", "public"})
+    assert (following.skipped, passes.labels) == (True, {"private"})
+
+
 def test_points_with_no_recorded_state_get_one_visibility_rewrite_and_no_new_embedding(
     tmp_path: Path,
 ) -> None:
