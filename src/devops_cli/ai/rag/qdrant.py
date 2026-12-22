@@ -34,7 +34,6 @@ from devops_cli.config.defaults import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_QDRANT_DISTANCE,
     DEFAULT_QDRANT_QUANTIZATION_ENABLED,
-    DEFAULT_QDRANT_QUANTIZATION_QUANTILE,
     DEFAULT_QDRANT_URL,
 )
 from devops_cli.core import clock as clock_seam
@@ -95,7 +94,7 @@ class QdrantCollectionNotFoundError(QdrantClientError):
 
 
 class QdrantServerTooOldError(QdrantClientError):
-    """Raised when the live Qdrant server version is below the minimum required for the `code` text index (#9901)."""
+    """Raised when the live Qdrant server version is below the minimum for a new collection or the `code` text index (#9901)."""
 
     def __init__(self, version: str, *, required: str = CONST_RAG_MIN_QDRANT_VERSION) -> None:
         super().__init__(ERRORS.rag.server_too_old.format(version=version, required=required))
@@ -375,18 +374,17 @@ def _record_retry(
 
 
 def _build_quantization_config(enabled: bool) -> Any:
-    """Build the scalar quantization config for a collection, or None to store raw vectors.
+    """Build the 8-bit TurboQuant config of a new collection, or None to store raw vectors only.
 
-    Quantized vectors are kept in RAM while the originals stay on disk, so search touches
-    the compact representation and only rescores candidates against full precision.
+    The quantized copy of each vector is pinned in RAM. A search scores that copy: Qdrant rescores
+    against the full vectors by default only for the methods of 2 bits or less.
     """
     if not enabled:
         return None
-    return qmodels.ScalarQuantization(
-        scalar=qmodels.ScalarQuantizationConfig(
-            type=qmodels.ScalarType.INT8,
-            quantile=DEFAULT_QDRANT_QUANTIZATION_QUANTILE,
-            always_ram=True,
+    return qmodels.TurboQuantization(
+        turbo=qmodels.TurboQuantQuantizationConfig(
+            bits=qmodels.TurboQuantBitSize.BITS8,
+            memory=qmodels.Memory.PINNED,
         )
     )
 
@@ -856,8 +854,8 @@ class QdrantClient:
                 f"Error fetching Qdrant server version: {_error_text(exc)}"
             ) from exc
 
-    def _require_text_index_support(self) -> None:
-        """Refuse a `content` full-text index build when the live server is below 1.20.0 (#9901)."""
+    def _require_minimum_server_version(self) -> None:
+        """Refuse a new collection or `content` index when the live server is below 1.20.0 (#9901)."""
         if self._is_local_client():
             return
         from packaging.version import InvalidVersion, Version
@@ -879,11 +877,11 @@ class QdrantClient:
         *,
         text_index: bool = False,
     ) -> bool:
-        """Create a collection if absent, recreating it when the dimension changed.
+        """Create a collection if absent, and raise `EmbeddingsError` when its dimension differs.
 
-        `quantize` enables scalar quantization, which stores vectors as int8 rather than
-        float32. That trades a small amount of recall for roughly a quarter of the memory
-        footprint, which is what keeps a large index viable on a workstation.
+        `quantize` adds an 8-bit TurboQuant copy of each vector of a new collection. The copy
+        trades a small amount of recall for a quarter of the RAM that float32 vectors need. An
+        existing collection keeps its quantization.
         """
         if self._verified_collections.get(name) == vector_size and (
             not text_index or name in self._verified_text_index
@@ -908,15 +906,14 @@ class QdrantClient:
             elif isinstance(curr_size, int):
                 existing_schema = info.get("payload_schema", {})
                 if text_index and CONST_RAG_TEXT_INDEX_FIELD not in existing_schema:
-                    self._require_text_index_support()
+                    self._require_minimum_server_version()
                 self._ensure_payload_indexes(name, existing_schema, text_index=text_index)
                 self._verified_collections[name] = vector_size
                 if text_index:
                     self._verified_text_index.add(name)
                 return True
 
-        if text_index:
-            self._require_text_index_support()
+        self._require_minimum_server_version()
 
         dist_enum = getattr(qmodels.Distance, distance.upper(), qmodels.Distance.COSINE)
         try:

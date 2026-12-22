@@ -4,7 +4,7 @@ applies_to:
 sources:
   - "https://qdrant.tech/documentation/"
   - "https://github.com/qdrant/qdrant-client-python"
-reviewed: "2026-12-13"
+reviewed: "2026-12-22"
 tags:
   - "qdrant"
   - "rag"
@@ -29,7 +29,7 @@ tags:
 **Qdrant Client** is the official Python client library for Qdrant, a high-performance vector search engine written in Rust. It supports dense vector indexing, exact and Approximate Nearest Neighbors (ANN) via HNSW (Hierarchical Navigable Small World), payload filtering, and remote server connections.
 
 In `devops-cli`:
-- **RAG Grounding**: Powers the Retrieval-Augmented Generation (RAG) vector index. One collection, `devops_rag` (`<qdrant.collection_prefix>_rag`), holds the chunks of every repository, with a named `dense` vector and a `content` full-text payload index (`code` tokenizer, BM25 scoring, requiring Qdrant `1.20.0` or later; `devops ai rag status` reports the live server version).
+- **RAG Grounding**: Powers the Retrieval-Augmented Generation (RAG) vector index. One collection, `devops_rag` (`<qdrant.collection_prefix>_rag`), holds the chunks of every repository, with a named `dense` vector and a `content` full-text payload index (`code` tokenizer, BM25 scoring). A new collection needs Qdrant `1.20.0` or later; `devops ai rag status` reports the live server version.
 - **Knowledge Base Indexing**: Chunks and embeds repository documentation, architecture guides, and code symbols for semantic retrieval during code reviews.
 - **Server Connection**: Connects to a Qdrant server by URL (`qdrant.url`, or the in-cluster `llm/qdrant` service via the Kubernetes API proxy); no embedded mode is used; `.data/rag/` holds only the local index cache.
 
@@ -49,12 +49,13 @@ In `devops-cli`:
 ## 4. Key Concepts & Core Patterns
 
 1. **Collections**: Named vector spaces. `devops_rag` has a named `dense` vector (cosine distance) and a `content` full-text payload index with the `code` tokenizer and BM25 scoring (requires Qdrant `1.20.0` or later). The server builds the full-text index directly from each point's `content` payload field.
-2. **PointStruct**: Represents a document chunk with a unique ID, its named vectors, and a metadata payload (`file_path`, `content`, `project_name`, `visibility`, `category`).
-3. **Payload Filtering**: Combines semantic similarity with structured metadata filters. A `Filter` holds `must`, `should` and `must_not` lists. A payload index of the keyword type on a field makes its filter fast.
-4. **Query API**: `query_points` is the one search call. `QdrantClient` has no `search`, `recommend` or `discover` method in `qdrant-client` 1.20. A `Prefetch` runs one sub-query, and a fusion query such as `RrfQuery` merges the ranked lists of the prefetches on the server.
-5. **Filter Placement**: In a fusion query, the filter goes inside each `Prefetch`. Qdrant merges the root filter with the filter of each prefetch. It concatenates the `should` lists of the two, so two flat `should` groups join by OR (qdrant/qdrant#10594). Put an access rule that uses `should` inside a `must` of its own. A nested group joins by AND, and the root of the fusion query holds no `should`.
-6. **Facet**: `facet` counts the points of each value of a keyword field, so a list of distinct values needs no scan of every point.
-7. **Server Connection**: `QdrantClient(url=settings.qdrant.url)`
+2. **Quantization**: A new collection holds an 8-bit TurboQuant copy of each vector (`bits8`, requires Qdrant `1.20.0` or later) in the memory tier `pinned`, so the copy stays in RAM. The tier `memory` replaces the deprecated flag `always_ram`. A search scores the 8-bit copy. Qdrant rescores against the full vectors by default only for the methods of 2 bits or less. `ensure_collection` does not change the quantization of an existing collection.
+3. **PointStruct**: Represents a document chunk with a unique ID, its named vectors, and a metadata payload (`file_path`, `content`, `project_name`, `visibility`, `category`).
+4. **Payload Filtering**: Combines semantic similarity with structured metadata filters. A `Filter` holds `must`, `should` and `must_not` lists. A payload index of the keyword type on a field makes its filter fast.
+5. **Query API**: `query_points` is the one search call. `QdrantClient` has no `search`, `recommend` or `discover` method in `qdrant-client` 1.21. A `Prefetch` runs one sub-query, and a fusion query such as `RrfQuery` merges the ranked lists of the prefetches on the server.
+6. **Filter Placement**: In a fusion query, the filter goes inside each `Prefetch`. Qdrant merges the root filter with the filter of each prefetch. It concatenates the `should` lists of the two, so two flat `should` groups join by OR (qdrant/qdrant#10594). Put an access rule that uses `should` inside a `must` of its own. A nested group joins by AND, and the root of the fusion query holds no `should`.
+7. **Facet**: `facet` counts the points of each value of a keyword field, so a list of distinct values needs no scan of every point.
+8. **Server Connection**: `QdrantClient(url=settings.qdrant.url)`
 
 ---
 
@@ -67,11 +68,17 @@ from qdrant_client import QdrantClient, models
 client = QdrantClient(url="https://qdrant.example.com:6333")
 collection_name = "devops_rag"
 
-# Create the collection if absent: a dense vector and a `content` full-text index (Qdrant >= 1.20.0).
+# Create the collection if absent: a dense vector with an 8-bit TurboQuant copy in RAM, and a
+# `content` full-text index (Qdrant >= 1.20.0).
 if not client.collection_exists(collection_name):
     client.create_collection(
         collection_name=collection_name,
         vectors_config={"dense": models.VectorParams(size=1024, distance=models.Distance.COSINE)},
+        quantization_config=models.TurboQuantization(
+            turbo=models.TurboQuantQuantizationConfig(
+                bits=models.TurboQuantBitSize.BITS8, memory=models.Memory.PINNED
+            )
+        ),
     )
     client.create_payload_index(collection_name, "visibility", models.PayloadSchemaType.KEYWORD)
     client.create_payload_index(

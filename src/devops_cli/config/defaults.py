@@ -768,12 +768,9 @@ DEFAULT_BRAIN_VISIBILITY_FAILURE_TTL_SECONDS: float = 60.0
 DEFAULT_BM25_K1: float = 1.5
 DEFAULT_BM25_B: float = 0.75
 # ── Qdrant Vector Quantization ───────────────────────────────────────────────
-# Store vectors as int8 rather than float32. Trades a small amount of recall for roughly
-# a quarter of the memory footprint, which keeps a large index viable on a workstation.
+# Search an 8-bit TurboQuant copy of the vectors of a new collection, pinned in RAM. The copy
+# trades a small amount of recall for a quarter of the RAM that float32 vectors need.
 DEFAULT_QDRANT_QUANTIZATION_ENABLED: bool = True
-# Quantile bounding the int8 range, discarding extreme outliers that would otherwise
-# compress the scale for every other value.
-DEFAULT_QDRANT_QUANTIZATION_QUANTILE: float = 0.99
 
 # ── Client-Side Metric Analysis ──────────────────────────────────────────────
 # Standard deviations from the mean before a sample is reported as anomalous.

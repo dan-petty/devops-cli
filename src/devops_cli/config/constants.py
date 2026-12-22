@@ -3359,7 +3359,8 @@ CONST_RAG_RRF_TIE_MARGIN: Final[int] = 2
 
 # Payload field indexed for full-text BM25 retrieval with the Qdrant `code` tokenizer (#9901).
 CONST_RAG_TEXT_INDEX_FIELD: Final[str] = "content"
-# Minimum Qdrant server version that supports the `code` full-text tokenizer and BM25 scoring (#9901).
+# Minimum Qdrant server version for a new collection (8-bit TurboQuant, #11074) and for the `code`
+# full-text tokenizer with BM25 scoring (#9901).
 CONST_RAG_MIN_QDRANT_VERSION: Final[str] = "1.20.0"
 
 # Payload fields indexed when ensuring collections in Qdrant (#1388, #1389, #4921, #9901). The datetime index of

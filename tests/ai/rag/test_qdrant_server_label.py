@@ -7,12 +7,14 @@ No text that the client writes holds either. An address that is not a URL shows 
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from devops_cli.ai.rag.investigator import investigate_rag_context
 from devops_cli.ai.rag.qdrant import QdrantClient, QdrantClientError
+from devops_cli.config.constants import CONST_RAG_MIN_QDRANT_VERSION
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions import InvalidURLError
 from tests.support.fakes.clock import ClockFake
@@ -212,6 +214,9 @@ class _FailingNative:
 
     def _fail(self) -> None:
         raise RuntimeError(f"request to {_HTTP_URL} failed")
+
+    def info(self) -> SimpleNamespace:
+        return SimpleNamespace(version=CONST_RAG_MIN_QDRANT_VERSION)
 
     def get_collections(self) -> None:
         self._fail()

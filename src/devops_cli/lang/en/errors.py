@@ -563,8 +563,9 @@ class RAGErrorMessages:
         "To check the address, read the setting `qdrant.url`."
     )
     server_too_old: str = (
-        "Qdrant server version {version} is below {required}, which the `code` full-text index "
-        "requires. Upgrade Qdrant to {required} or later and run `devops ai rag index` again."
+        "Qdrant server version {version} is below {required}, which a new collection and the "
+        "`code` full-text index require. Upgrade Qdrant to {required} or later and run the command "
+        "again."
     )
     origin_path_no_repository: str = "The path {path} of a GitHub origin is no owner/name."
     git_remote_failed: str = "git remote exited with status {status}."
