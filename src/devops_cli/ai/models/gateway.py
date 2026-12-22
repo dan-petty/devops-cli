@@ -21,7 +21,7 @@ deadline covers every send of a call and the read of the stream:
 - For a stream, pydantic-ai sets a deadline on the stream that a model gives, and that stream must
   be unread. The `FallbackModel` read the first event already, so the call starts no deadline for
   the graph, as a `FallbackModel` does (#9837). The call starts the deadline itself, and each send
-  pulls its events under it and under a `first_event_timeout` deadline of its own (#6000).
+  pulls its events under it (#6003).
 
 The OpenAI SDK under the chat model makes no retry of its own (`ModelSettings.max_retries` 0).
 """
@@ -38,7 +38,6 @@ from pydantic_ai.exceptions import (
     FallbackExceptionGroup,
     ModelAPIError,
     ModelConnectionError,
-    ModelRequestTimeout,
     ModelTimeoutError,
     UnexpectedModelBehavior,
 )
@@ -72,8 +71,6 @@ def failed_before_first_event(error: Exception) -> bool:
         return True
     if isinstance(error, ModelAPIError) and error.in_stream:
         return True
-    if isinstance(error, ModelRequestTimeout):
-        return error.setting == "first_event_timeout"
     if isinstance(error, ModelConnectionError):
         return not isinstance(error, ModelTimeoutError)
     return isinstance(error, UnexpectedModelBehavior)
@@ -92,7 +89,7 @@ def _last_error() -> Iterator[None]:
 
 class _Send(WrapperModel):
     """One send of a streamed call: the chat model under the `request_timeout` deadline of the
-    whole call, and under a `first_event_timeout` deadline that starts with the send."""
+    whole call."""
 
     def __init__(self, wrapped: Model, call: RequestDeadline | None) -> None:
         super().__init__(wrapped)
@@ -117,15 +114,12 @@ class GatewayCallModel(WrapperModel):
         *,
         max_retries: int,
         request_timeout: float,
-        first_token_timeout: float | None = None,
         max_tokens: int | None = None,
     ) -> None:
         super().__init__(wrapped)
         self._sends = max_retries + 1
         self._calls = FallbackModel(*[self.wrapped] * self._sends, fallback_on=never_sent)
         defaults: ModelSettings = {"request_timeout": request_timeout, "max_retries": 0}
-        if first_token_timeout is not None:
-            defaults["first_event_timeout"] = first_token_timeout
         if max_tokens is not None:
             defaults["max_tokens"] = max_tokens
         self._defaults = defaults
