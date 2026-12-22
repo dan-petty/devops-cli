@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.419.2](https://github.com/dan-petty/devops-cli/compare/v0.419.1...v0.419.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **roadmap:** exclude open dependencies from stalled checks ([#11090](https://github.com/dan-petty/devops-cli/issues/11090)) ([8e94fd8](https://github.com/dan-petty/devops-cli/commit/8e94fd81da034965e1a74bb073b3f9c412ff4f9d)), closes [#10259](https://github.com/dan-petty/devops-cli/issues/10259)
+
 ## [0.419.1](https://github.com/dan-petty/devops-cli/compare/v0.419.0...v0.419.1) (2026-12-22)
 
 
