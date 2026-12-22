@@ -216,6 +216,7 @@ def _render_models_table(report: LifetimeSpendReport) -> None:
         ("Requests", "accent"),
         ("Total Tokens", "accent"),
         ("Reasoning Share", "accent"),
+        ("Cache-Read Share", "accent"),
         ("Approx Spend (USD)", "status.ok"),
         ("Hosted Equiv (USD)", "status.ok"),
     ]
@@ -227,6 +228,9 @@ def _render_models_table(report: LifetimeSpendReport) -> None:
             f"{m.total_tokens:,}",
             f"{(m.reasoning_tokens / m.completion_tokens) * 100:.1f}%"
             if m.completion_tokens > 0
+            else "0.0%",
+            f"{(m.cache_read_tokens / m.prompt_tokens) * 100:.1f}%"
+            if m.prompt_tokens > 0
             else "0.0%",
             f"${m.approx_spend_usd:,.4f}",
             _usd(m.cost_equivalent_usd),
