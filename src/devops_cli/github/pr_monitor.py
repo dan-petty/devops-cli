@@ -509,11 +509,14 @@ def _review_blockers(
     copilot_status: CopilotReviewStatus,
     review_decision: str | None,
     require_reviews: bool,
+    required_approvals: int | None,
 ) -> list[str]:
     """The monitor's review gate: what Copilot's review and the reviewers' verdicts block.
 
     `check-readiness` reads no review, so this gate is the monitor's own; the merge-readiness
-    verdict judges everything else.
+    verdict judges everything else. The approval of the head commit blocks only when the rules of
+    the base branch ask for at least one approval, or when their read failed (`None`), which
+    keeps the blocker the monitor named before (#10974). A requested change blocks always.
     """
     blockers: list[str] = []
     if copilot_status.state == "unread":
@@ -525,9 +528,10 @@ def _review_blockers(
         blockers.append(
             f"PR #{pr_number} Copilot review requested changes: {copilot_status.message}."
         )
+    requires_approval = required_approvals is None or required_approvals >= 1
     if review_decision == "CHANGES_REQUESTED":
         blockers.append(f"PR #{pr_number} has review changes requested.")
-    elif require_reviews and review_decision != "APPROVED":
+    elif require_reviews and requires_approval and review_decision != "APPROVED":
         blockers.append(
             f"PR #{pr_number} requires review approval before merging: current review decision "
             f"is '{review_decision or 'NONE'}'."
@@ -595,7 +599,13 @@ def get_pr_monitoring_status(
             status.pending_checks.append("checks")
     status.blockers = [
         *verdict.blockers,
-        *_review_blockers(pr_number, copilot_status, review_decision, require_reviews),
+        *_review_blockers(
+            pr_number,
+            copilot_status,
+            review_decision,
+            require_reviews,
+            verdict.branch_rules.required_approvals if verdict.branch_rules else None,
+        ),
     ]
     if not status.checks and not status.checks_failed and not status.terminal:
         no_checks_msg = f"PR #{pr_number} has no check runs reported yet."

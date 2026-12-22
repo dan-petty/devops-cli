@@ -223,8 +223,9 @@ def test_dry_run_plans_match_dispatched_arguments() -> None:
 
 
 def test_the_check_readiness_plan_lists_the_check_read_and_the_rules_read() -> None:
-    """The verdict reads the checks with `gh pr checks`, and reads the rules of the base branch
-    only when the head reports no check (#7508)."""
+    """The verdict reads the checks with `gh pr checks` and the rules of the base branch once,
+    which name the required checks, the approval count and the code scanning tools (#7508,
+    #10974)."""
     from devops_cli.github.check_verdict import pr_checks_args
     from devops_cli.github.pr_plans import plan_pr_check_readiness
 
@@ -243,7 +244,7 @@ def test_the_check_readiness_plan_lists_the_check_read_and_the_rules_read() -> N
                 "GET",
                 "repos/owner/repo/rules/branches/<base-ref>",
                 ("gh", "api", "repos/owner/repo/rules/branches/<base-ref>?per_page=100"),
-                "the head reports no check",
+                "",
             )
         ],
     )

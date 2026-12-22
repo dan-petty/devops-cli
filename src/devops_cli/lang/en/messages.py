@@ -2111,6 +2111,11 @@ class PRMessages:
         "The rules of {base} of {repo} require no check, and PR #{number} reports none, so there "
         "is nothing to wait for."
     )
+    code_scanning_absent: str = (
+        "PR #{number} has no code scanning result from the required tool {tool} for its head. "
+        "Push a new head, with an empty commit or an amended commit, to start the run of {tool}."
+    )
+    code_scanning_unread: str = "PR #{number} code scanning verification failed closed: {reason}"
     pr_already_merged: str = "PR #{number} is already merged into base branch '{base}'."
     pr_closed_unmerged: str = "PR #{number} is closed without being merged."
     pr_closed_success: str = "PR #{number} closed successfully."

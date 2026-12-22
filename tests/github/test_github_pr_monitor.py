@@ -498,6 +498,35 @@ def test_a_review_by_a_user_whose_login_contains_copilot_is_not_copilots(
     )
 
 
+@pytest.mark.parametrize(
+    ("required_approvals", "named"),
+    [
+        (0, False),
+        (1, True),
+        (None, True),
+    ],
+    ids=["no-approval-required", "one-approval-required", "rules-unread"],
+)
+def test_the_review_gate_names_the_approval_only_when_the_rules_require_one(
+    required_approvals: int | None, named: bool
+) -> None:
+    """The review gate names the approval of the head commit only when the rules of the base
+    branch ask for one approval, or when their read failed (#10974)."""
+    from devops_cli.github.pr_monitor import CopilotReviewStatus, _review_blockers
+
+    blockers = _review_blockers(
+        168,
+        CopilotReviewStatus(state="idle"),
+        "REVIEW_REQUIRED",
+        True,
+        required_approvals,
+    )
+
+    assert any(
+        b.startswith("PR #168 requires review approval before merging") for b in blockers
+    ) == (named)
+
+
 def test_get_pr_monitoring_status_blocks_with_only_one_clean_review(
     github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
     monkeypatch: pytest.MonkeyPatch,
