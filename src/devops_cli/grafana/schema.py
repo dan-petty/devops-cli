@@ -85,6 +85,12 @@ class Target(BaseModel):
     instant: bool = False
     label_selector: str | None = Field(default=None, alias="labelSelector")
     profile_type_id: str | None = Field(default=None, alias="profileTypeId")
+    url: str | None = Field(
+        default=None, description="Relative or full URL for Infinity datasource"
+    )
+    root_selector: str | None = Field(
+        default=None, description="JSON root selector for Infinity datasource"
+    )
 
 
 class Legend(BaseModel):

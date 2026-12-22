@@ -4496,6 +4496,229 @@
           "queryType": "instant"
         }
       ]
+    },
+    {
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "infinity"
+      },
+      "description": "Active Service Job runs from GET /api/v1/roadmap/runs (end time absent and gone=false). Host is configured in the infinity datasource (#4597).",
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No active runs in the selected range."
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "item"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open issue",
+                    "url": "https://github.com/${__data.fields[\"repo\"]}/issues/${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 179
+      },
+      "id": 917,
+      "options": {
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "infinity"
+          },
+          "refId": "A",
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "url": "/api/v1/roadmap/runs?since=${__from:date:iso}",
+          "url_options": {
+            "method": "GET"
+          },
+          "root_selector": "runs",
+          "columns": [
+            {
+              "selector": "repo",
+              "text": "repo",
+              "type": "string"
+            },
+            {
+              "selector": "row",
+              "text": "row",
+              "type": "string"
+            },
+            {
+              "selector": "item",
+              "text": "item",
+              "type": "number"
+            },
+            {
+              "selector": "job",
+              "text": "job",
+              "type": "string"
+            },
+            {
+              "selector": "started_at",
+              "text": "started_at",
+              "type": "string"
+            },
+            {
+              "selector": "ended_at",
+              "text": "ended_at",
+              "type": "string"
+            },
+            {
+              "selector": "state",
+              "text": "state",
+              "type": "string"
+            },
+            {
+              "selector": "gone",
+              "text": "gone",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "title": "Runs: active roadmap Service runs",
+      "transformations": [
+        {
+          "id": "filterByValue",
+          "options": {
+            "filters": [
+              {
+                "fieldName": "ended_at",
+                "config": {
+                  "id": "isNull",
+                  "options": {}
+                }
+              },
+              {
+                "fieldName": "gone",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": "false"
+                  }
+                }
+              }
+            ],
+            "match": "all",
+            "type": "include"
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "yesoreyeram-infinity-datasource",
+        "uid": "infinity"
+      },
+      "description": "Open claimed items from GET /api/v1/roadmap/claims. Host is configured in the infinity datasource (#4597).",
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No open claims."
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "number"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open issue",
+                    "url": "https://github.com/${__data.fields[\"repo\"]}/issues/${__value.raw}",
+                    "targetBlank": true
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 179
+      },
+      "id": 918,
+      "options": {
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "infinity"
+          },
+          "refId": "A",
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "url": "/api/v1/roadmap/claims",
+          "url_options": {
+            "method": "GET"
+          },
+          "root_selector": "claims",
+          "columns": [
+            {
+              "selector": "repo",
+              "text": "repo",
+              "type": "string"
+            },
+            {
+              "selector": "number",
+              "text": "number",
+              "type": "number"
+            },
+            {
+              "selector": "title",
+              "text": "title",
+              "type": "string"
+            },
+            {
+              "selector": "owner",
+              "text": "owner",
+              "type": "string"
+            },
+            {
+              "selector": "status",
+              "text": "status",
+              "type": "string"
+            },
+            {
+              "selector": "updated_at",
+              "text": "updated_at",
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "title": "Claims: open claimed roadmap items",
+      "type": "table"
     }
   ],
   "refresh": "1m",
