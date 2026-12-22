@@ -66,7 +66,7 @@ Renovate's npm manager proposes each new release of Style Dictionary, and the CI
 
 ### Checks
 
-- **The CI job "Design Tokens"** in `.github/workflows/design-tokens.yml` starts on a pull request that changes a file of its native `on.pull_request.paths` filter: `design/`, the lock, `src/devops_cli/design/`, `docs/assets/css/`, `.github/labels.yml`, the `Makefile` or `.github/workflows/design-tokens.yml`. It runs in the devtools image (no `npm ci` step), runs `make design-tokens`, fails when an output is not the build, and runs `tests/design`. It takes less than 1 minute.
+- **The CI job "Design Tokens"** in `.github/workflows/design-tokens.yml` starts on a pull request that changes a file of its native `on.pull_request.paths` filter: `design/`, the lock, `src/devops_cli/design/`, `docs/assets/css/`, `.github/labels.yml`, the `Makefile` or `.github/workflows/design-tokens.yml`. It runs in the devtools image (no `npm ci` step), runs `make design-tokens`, fails when the build changes, adds or removes a file of `docs/assets/css/` or `src/devops_cli/design/`, and runs `tests/design`. It takes less than 1 minute. `make design-tokens` deletes no file, so the job does not find a committed output that no config writes. When you remove a config or a destination, delete its output in the same pull request.
 - **`tests/design`** checks with coloraide:
   1. The light and the dark theme hold the same names in the sources, in the flat JSON and in each CSS file.
   2. The `hex` of each source color is the color of its `components`.
