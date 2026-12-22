@@ -14,10 +14,12 @@ from tests.support.design_tokens import (
     PACKAGE_DESIGN_DIR,
     contrast_rules,
     docs_theme_rules,
+    style_rules,
     var_reference,
 )
 
 _VAR_REF_RE = re.compile(r"var\(--([a-z0-9-]+)\)")
+_CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 
 
 def _failures(
@@ -85,6 +87,93 @@ def test_hosted_ui_mapped_pairs_pass_wcag_aa_in_both_themes() -> None:
                 assert ratio >= minimum, (
                     f"{service} {theme}: {fg} on {bg} is {ratio:.2f} < {minimum}"
                 )
+
+
+def test_each_phosphor_pair_of_a_hosted_map_passes_wcag_aa_in_both_themes() -> None:
+    """A hosted map puts `color.phosphor` on a selected element and `color.screen` behind the
+    console and the code of Gitea (#10920). The check reads each pair from the map: the
+    background of the rule that sets the phosphor text, and the Gitea variables that sit on each
+    other in the Actions view, in the code view and in a tab row. Each pair has 4.5:1 or more."""
+    hosted_dir = PACKAGE_DESIGN_DIR / "css" / "hosted"
+    pairs: set[tuple[str, str, str]] = set()
+    for service in ("argocd", "homepage"):
+        text = _CSS_COMMENT_RE.sub("", (hosted_dir / f"{service}.css").read_text(encoding="utf-8"))
+        for rule in style_rules(text):
+            declared = dict(rule.declarations)
+            if declared.get("color") == "var(--color-phosphor)":
+                pairs.add(
+                    (
+                        service,
+                        "color-phosphor",
+                        str(var_reference(declared["background-color"])).removeprefix("--"),
+                    )
+                )
+    text = _CSS_COMMENT_RE.sub("", (hosted_dir / "gitea.css").read_text(encoding="utf-8"))
+    gitea = {
+        name: str(var_reference(value)).removeprefix("--")
+        for rule in style_rules(text)
+        for name, value in rule.declarations
+        if name.startswith("--")
+    }
+    on_each_other = [
+        *(
+            (text_variable, background)
+            for text_variable in (
+                "--color-console-fg",
+                "--color-console-fg-subtle",
+                "--color-console-link",
+            )
+            for background in (
+                "--color-console-bg",
+                "--color-console-hover-bg",
+                "--color-console-menu-bg",
+            )
+        ),
+        ("--color-console-fg", "--color-console-active-bg"),
+        ("--color-console-fg-subtle", "--color-console-active-bg"),
+        ("--color-text", "--color-code-bg"),
+        ("--color-text-light", "--color-code-bg"),
+        ("--color-primary", "--color-code-bg"),
+    ]
+    pairs.update(("gitea", gitea[fg], gitea[bg]) for fg, bg in on_each_other)
+    tab_rule = next(
+        rule
+        for rule in style_rules(text)
+        if dict(rule.declarations).get("color") == "var(--color-phosphor)"
+    )
+    assert ".ui.secondary.pointing.menu .active.item" in tab_rule.selector
+    pairs.update(
+        ("gitea", "color-phosphor", gitea[bg])
+        for bg in ("--color-body", "--color-secondary-nav-bg")
+    )
+    ratios = {
+        (theme, *pair): Color(str(tokens(theme)[pair[1]])).contrast(
+            str(tokens(theme)[pair[2]]), method="wcag21"
+        )
+        for theme in THEME_MODES
+        for pair in pairs
+    }
+
+    assert (
+        sorted(pairs),
+        {key: round(ratio, 2) for key, ratio in ratios.items() if ratio < 4.5},
+    ) == (
+        [
+            ("argocd", "color-phosphor", "color-bg"),
+            ("gitea", "color-accent", "color-screen"),
+            ("gitea", "color-accent", "color-surface"),
+            ("gitea", "color-fg", "color-border"),
+            ("gitea", "color-fg", "color-screen"),
+            ("gitea", "color-fg", "color-surface"),
+            ("gitea", "color-fg-muted", "color-border"),
+            ("gitea", "color-fg-muted", "color-screen"),
+            ("gitea", "color-fg-muted", "color-surface"),
+            ("gitea", "color-phosphor", "color-bg"),
+            ("gitea", "color-phosphor", "color-surface"),
+            ("homepage", "color-phosphor", "color-surface"),
+        ],
+        {},
+    )
 
 
 def test_each_text_pair_of_the_docs_theme_passes_wcag_aa_in_both_themes() -> None:
