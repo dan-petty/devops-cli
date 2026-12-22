@@ -326,3 +326,55 @@ def test_weekly_manifests_and_dashboard_panels() -> None:
     titles = {panel["title"] for panel in dash["panels"]}
     assert "proposals 30 days" in titles
     assert "brain spend 7 days" in titles
+
+
+def test_weekly_cli_commands_and_branch_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
+    from devops_cli.commands import roadmap_brain
+
+    runner = CliRunner()
+    monkeypatch.setattr(roadmap_brain, "_target", lambda repo: repo or REPO)
+    monkeypatch.setattr(roadmap_brain, "_skip_scheduled_run_if_paused", lambda _skip: None)
+
+    assert resolve_weekly_mode(confirm=False, configured="on") == "plan"
+
+    # Missing catalog fact and default reader
+    missing = run_signals(
+        [BrainSignalRow(fact_id="prometheus.does_not_exist")],
+        read_fact=lambda _fid, _p: (1.0, "ok"),
+    )
+    assert missing[0].status == "missing_catalog_fact"
+    default_agg = run_aggregate(REPO)
+    assert default_agg.to_dict()["task"] == "aggregate"
+
+    # Enrich/area callbacks, area budget cut, and to_dict()
+    enriched: list[str] = []
+    checked: list[str] = []
+    imp = run_improve(
+        REPO,
+        insights=[
+            InsightCandidate(
+                id="a1", title="A1", members=("m1",), needs_enrichment=True, needs_area_check=True
+            ),
+            InsightCandidate(
+                id="a2", title="A2", members=("m2",), needs_enrichment=True, needs_area_check=True
+            ),
+        ],
+        mode="plan",
+        area_check_cost_usd=0.35,
+        cap_usd=0.50,
+        enrich_entry=lambda ins: enriched.append(ins.id),
+        check_area=lambda ins: checked.append(ins.id),
+    )
+    assert enriched == ["a1", "a2"]
+    assert checked == ["a1"]
+    assert imp.budget_cut is True
+    assert imp.to_dict()["task"] == "improve"
+    assert run_weekly(REPO, confirm=False).to_dict()["task"] == "weekly"
+
+    # CLI commands: dry-run, table, and json for weekly, aggregate, improve
+    for sub in ("weekly", "aggregate", "improve"):
+        assert runner.invoke(brain_app, [sub, "--repo", REPO, "--dry-run"]).exit_code == 0
+        assert runner.invoke(brain_app, [sub, "--repo", REPO, "--format", "table"]).exit_code == 0
+        res_json = runner.invoke(brain_app, [sub, "--repo", REPO, "--format", "json"])
+        assert res_json.exit_code == 0, res_json.output
+        assert json.loads(res_json.output)["task"] == sub
