@@ -301,6 +301,8 @@ pre,
   color: var(--color-fg);
 }
 
+body .theme-light .argo-form-row label,
+body .theme-dark .argo-form-row label,
 .login .argo-form-row label,
 .login .login__saml-separator > span {
   color: var(--color-fg-muted);
@@ -347,8 +349,10 @@ pre,
   color: var(--color-bg);
 }
 
-/* Upstream removes the outline of each link and button with `!important`. */
-.login a:focus-visible,
-.login button:focus-visible {
+/* Upstream removes the outline of each link and button with `!important`, and gives the sidebar
+   links a negative offset (#11045, #11062). */
+a:focus-visible,
+button:focus-visible {
   outline: var(--border-width-focus) solid var(--color-focus) !important;
+  outline-offset: var(--border-width-focus) !important;
 }
