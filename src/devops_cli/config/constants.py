@@ -2011,6 +2011,8 @@ CONST_SERVICE_METRIC_JOB_START_TIMESTAMP: Final[str] = (
 CONST_ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP: Final[str] = (
     "devops_cli_roadmap_sweep_last_success_timestamp_seconds"
 )
+# Number of absent repositories waiting for the 7-day cleanup window (#4603).
+CONST_ROADMAP_ABSENT_REPOSITORIES: Final[str] = "roadmap_absent_repositories"
 # Counts each time GitHub refused the Service's identity and every round stopped (#2161), and
 # each start that finds the halt kept from before, so the count stays above 0 while the Service
 # is halted (#2474). The `identity` label names the account, as the refusal does.

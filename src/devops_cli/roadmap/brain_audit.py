@@ -79,7 +79,6 @@ class BrainRunResult:
     mode: str = "plan"
     result: str = "ok"
     exit_code: int = 0
-    deleted_off_repo: int = 0
     deleted_orphans: int = 0
     merged_tools: int = 0
     merged_refs: int = 0

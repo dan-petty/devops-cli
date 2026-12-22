@@ -319,25 +319,16 @@ def test_repair_rebuilds_index_and_member_lists_with_zero_github_requests(
     assert fake.hget(sync_key, "number") == b"99"
 
 
-def test_repair_removes_off_repo_before_bound_and_bounds_deletions_and_sets_ttl(
+def test_repair_bounds_deletions_and_sets_ttl(
     roadmap_state_valkey: FakeValkey,
 ) -> None:
-    """Off-repo keys are removed before the 1,000-key deletion bound, and valkey-devops keys get TTL."""
+    """Repair enforces the 1,000-key deletion bound and ensures valkey-devops keys get TTL."""
     from devops_cli.roadmap import brain_upkeep
     from devops_cli.valkey.cache import ValkeyCacheTier
 
     server = FakeServer()
     fake = FakeValkey(server=server)
     tier = ValkeyCacheTier(valkey_client_on(server))
-
-    off_repo = RepoRef("Acme/OffRepo")
-    off_keys = [
-        off_repo.valkey_key("brain-item", "1"),
-        off_repo.valkey_key("brain-tool", "abcd" * 4),
-        off_repo.valkey_key("brain-ref", "ef01" * 4),
-    ]
-    for key in off_keys:
-        fake.hset(key, mapping={"schema": SCHEMA})
 
     # 1,200 orphan keys in active repo
     for idx in range(1200):
@@ -356,14 +347,11 @@ def test_repair_removes_off_repo_before_bound_and_bounds_deletions_and_sets_ttl(
         mode="on",
         tier=tier,
         devops_tier=devops_tier,
-        off_repos=("Acme/OffRepo",),
         blocks=[],
         now=NOW,
     )
 
-    assert all(not fake.exists(k) for k in off_keys)
     assert result.deleted_orphans == 1000
-    assert result.deleted_off_repo == 3
     assert devops_fake.ttl(devops_brain_key) > 0
 
 
