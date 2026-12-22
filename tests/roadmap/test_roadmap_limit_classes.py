@@ -387,6 +387,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "the mean of the findings that return a good plan in the verify eval; a score bar, not a limit of a job (#5411)",
     ),
+    "DEFAULT_ROADMAP_BRANCH_RUNS": (
+        "setting",
+        "default parallel branch runs per item for roadmap jobs (#5533, AW-J5)",
+    ),
     "DEFAULT_ROADMAP_STAGE_LIMIT": ("setting", "items of one stage round; already a setting"),
     "DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT": (
         "setting",

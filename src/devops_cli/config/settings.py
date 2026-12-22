@@ -177,6 +177,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_WEEKLY_MODE,
     DEFAULT_ROADMAP_BRAIN_WEEKLY_PROPOSALS,
     DEFAULT_ROADMAP_BRAIN_WS_PER_DAY,
+    DEFAULT_ROADMAP_BRANCH_RUNS,
     DEFAULT_ROADMAP_DECISIONS,
     DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
     DEFAULT_ROADMAP_DOCS_AUDIT_PROSE_CLAIM_LIMIT,
@@ -1635,6 +1636,12 @@ class RoadmapStageConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         default=DEFAULT_ROADMAP_STAGE_LIMIT,
         ge=1,
     )
+    branch_runs: Annotated[int, Variable()] = Field(
+        description="Parallel branch runs for one item (1 to 4); default 1 runs the plain branch with no judge (#5533, AW-J5)",
+        default=DEFAULT_ROADMAP_BRANCH_RUNS,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR,
+    )
     planned_limit: Annotated[int, Variable()] = Field(
         description="The count of open Planned items at which the stage job plans only items with the priority P0-Critical or P1-High. The item that `--item` names also passes the limit. `devops roadmap explain` names the limit for an item that it holds, and `devops roadmap inbox` states when it holds",
         default=DEFAULT_ROADMAP_STAGE_PLANNED_LIMIT,
@@ -1700,6 +1707,12 @@ class RoadmapImplementConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     in_runner: Annotated[bool, Variable()] = Field(
         description="Whether this process is the pod of a runner Job. Only then does `devops roadmap implement --confirm` run the agent. The shell of the agent is no security boundary: the runner is the sandbox, with a narrow token and no other credential. The Service pod and a workstation keep this false",
         default=False,
+    )
+    branch_runs: Annotated[int, Variable()] = Field(
+        description="Parallel branch runs for one item (1 to 4); default 1 runs the plain branch with no judge (#5533, AW-J5)",
+        default=DEFAULT_ROADMAP_BRANCH_RUNS,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR,
     )
     repair_rounds: Annotated[int, Variable()] = Field(
         description="The most times that the agent of an implement or fix-checks Job gets the output of a failed hook of the repository back, to fix the cause in the same conversation. When no round is left, the run stops. 0 gives the agent no repair round",
@@ -2640,6 +2653,12 @@ class RoadmapRefineConfig(RowCadenceConfig, _EvaluateSettingsMixin):
 
     interval_minutes: Annotated[int, Variable()] = _interval_minutes(
         DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES
+    )
+    branch_runs: Annotated[int, Variable()] = Field(
+        description="Parallel branch runs for one item (1 to 4); default 1 runs the plain branch with no judge (#5533, AW-J5)",
+        default=DEFAULT_ROADMAP_BRANCH_RUNS,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR,
     )
     max_tries: Annotated[int, Variable()] = Field(
         default=CONST_ROADMAP_REFINE_MAX_TRIES,
