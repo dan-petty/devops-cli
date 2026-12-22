@@ -7,7 +7,7 @@ tracker: 5482
 supersedes: ["0021"]
 amends: ["0009"]
 amended-by: ["0057"]
-body-hash: 68fd2336520398681f98f68e344996e5772c3753277579b6c24a2963c3375583
+body-hash: 13d1d5d829bf78bdfcebf59ebd0c8e93c8f79848932cc552352f665043e334e7
 ---
 
 # Roadmap jobs run in pods, and due_jobs names due work
@@ -91,3 +91,4 @@ Chosen option: "Pods on Argo Workflows, with one pure `due_jobs` function", beca
 2026-12-03: Supersedes ADR 0021 together with ADR 0047 and ADR 0048, and amends ADR 0009 (#5502).
 2026-12-06: Amended by ADR 0057, section Steps and verdicts.
 2026-12-10: Fact out of date: a Staged plan that names a workflow file waits for G1 whatever its effort pass (#9265).
+2026-12-22: Added `roadmap.<job>.branch_runs`, parallel `<branch>-<i>` branch runs, and the checks-first judge (#5533).
