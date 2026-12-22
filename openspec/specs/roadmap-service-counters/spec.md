@@ -56,13 +56,6 @@ The Service SHALL add 1 to `devops_cli_service_jobs_total` with the labels `repo
 - **WHEN** `promtool test rules` evaluates a `metrics` lane whose row `implement` fails each round and whose row `metrics` succeeds
 - **THEN** `RoadmapServiceJobsFailing` fires with the labels `repo`, `lane` `metrics` and `row` `implement`
 
-### Requirement: Alerts read a counter that starts at zero with increase
-The alerts `RoadmapServiceWebhooksRejected` and `RoadmapServiceSelfDeliveriesHigh` SHALL read their counter with `increase()` and no `offset` term, because the Service starts each label set at zero.
-
-#### Scenario: A rejected burst on a new pod
-- **WHEN** `promtool test rules` evaluates the rejected series of a pod that starts at 0 and reaches 25 within 15 minutes
-- **THEN** `RoadmapServiceWebhooksRejected` fires
-
 ### Requirement: A query gives the true total over a pod change
 A query of `sum(increase(devops_cli_service_implement_failures_total[1h]))` SHALL give the counts of all pods in the window, including the counts of a pod that started during the window. The only difference from the counts SHALL be the extrapolation of `increase()` to the window edges.
 
@@ -244,3 +237,10 @@ The counter `devops_cli_service_jobs_total` SHALL carry the label `class`. A job
 #### Scenario: Seeded label sets
 - **WHEN** The test `test_jobs_total_carries_row_label` in `tests/telemetry/test_service_counter_series.py` reads the series at start
 - **THEN** each label set holds `class`, and a success holds `none`
+
+### Requirement: The self-deliveries alert reads a counter that starts at zero with increase
+The alert `RoadmapServiceSelfDeliveriesHigh` SHALL read its counter with `increase()` and no `offset` term, because the Service starts each label set at zero.
+
+#### Scenario: A self-delivery burst on a new pod
+- **WHEN** `promtool test rules` evaluates the self-delivery series of a pod that starts at 0 with 5 self deliveries for each write for 120 minutes
+- **THEN** `RoadmapServiceSelfDeliveriesHigh` fires after 30 minutes
