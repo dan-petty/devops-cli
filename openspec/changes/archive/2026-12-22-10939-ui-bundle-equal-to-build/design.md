@@ -3,21 +3,21 @@
 ## Decisions
 
 ### 1. One Make target holds the check
-`make web-ui-check` has `web-ui` as its prerequisite. Then it runs `git add --intent-to-add` and `git diff --exit-code --stat` on `src/devops_cli/roadmap/project_review/assets/ui`. A person, an agent and the CI job run the same command. The option `--stat` keeps the minified lines out of the log. `emptyOutDir: true` of `web/vite.config.mjs:30` deletes a file that the build does not write, so the diff shows it as deleted. `git add --intent-to-add` makes a new file of the build show in the diff.
+`make web-ui-check` has `web-ui` as its prerequisite. Then it runs `git add --intent-to-add --ignore-removal` and `git diff --exit-code --stat` on `src/devops_cli/roadmap/project_review/assets/ui`. A person, an agent and the CI job run the same command. The option `--stat` keeps the minified lines out of the log. `emptyOutDir: true` of `web/vite.config.mjs:30` deletes a file that the build does not write. `git add` with a folder also records each deleted file in the index, and the diff then shows nothing: a scratch run with a file `extra.txt` in the index exited 0. The option `--ignore-removal` keeps the file in the index, so the diff shows it as deleted. `git add --intent-to-add` makes a new file of the build show in the diff.
 
-Proof on `origin/main` (e3179526b): the target exits with `make: *** [Makefile:110: web-ui-check] Error 1` and prints `1 file changed, 53 insertions(+), 42 deletions(-)` and the two message lines. A scratch build with `sourcemap: true` also fails and lists `devops-ui.iife.js.map`.
+Proof on `origin/main` (e3179526b): the target exits with `make: *** [Makefile:111: web-ui-check] Error 1` and prints `1 file changed, 53 insertions(+), 42 deletions(-)` and the two message lines. A scratch build with `sourcemap: true` also fails and lists `devops-ui.iife.js.map`. A scratch run with a file `extra.txt` in the index fails and prints `1 file changed, 1 deletion(-)`.
 
 ### 2. The message names the two commands
 On a difference, the target prints `Run 'npm ci --ignore-scripts' and 'make web-ui', then commit src/devops_cli/roadmap/project_review/assets/ui.` to standard error. This is the instruction for a Renovate pull request that updates a package of the bundle.
 
 ### 3. A workflow of its own with a path filter
-`.github/workflows/web-ui-bundle.yml` has the form of `design-tokens.yml`: the native `on.pull_request.paths` filter, one job in the devtools image, and the release pull request condition. `docs/SDLC.md` ("Where a check runs") gives this form to a check that is not required and applies to some paths. The filter holds each input of the bundle: `web/**`, `package.json`, `package-lock.json`, the token CSS files `src/devops_cli/design/tokens-*.css` (`web/src/styles.css:6-9`), the two `@source` folders (`web/src/styles.css:11-12`), the bundle folder, the `Makefile` and the workflow file.
+`.github/workflows/web-ui-bundle.yml` has the form of `design-tokens.yml`: the native `on.pull_request.paths` filter, one job in the devtools image, and the release pull request condition. `docs/SDLC.md` ("Where a check runs") gives this form to a check that is not required and applies to some paths. The filter holds each input of the bundle: `web/**`, `package.json`, `package-lock.json`, the token CSS files `src/devops_cli/design/tokens-*.css` (`web/src/styles.css:6-9`), the bundle folder, the `Makefile` and the workflow file. The `@source` lines of `web/src/styles.css:10-12` add no input: their paths resolve under `web/src/` and match no folder. A probe class in `review.html.j2` and one in `store/indexes.py` did not reach the build, and one in `ThemeSwitcher.vue` did.
 
 ### 4. The job installs the packages of the lock file
 The job runs `npm ci --ignore-scripts`, then `make web-ui-check`. Node, npm, `make` and git come from the devtools image, so the job has no setup action. The packages of the bundle are its sources. A pull request that changes `package-lock.json` must build with that lock file, as a pull request that changes `uv.lock` must test that lock file (`docs/SDLC.md`, #8930). The devtools image holds none of these packages: `npm/package.json` of dan-petty/devtools lists 7 tools, and none is a package of the bundle.
 
 ### 5. The dead code goes with the first equal build
-The two blocks of `web/src/main.ts` and the rules of the old shell classes of `web/src/styles.css` match no element of a page. The change deletes them before the build, so the first equal bundle holds no code of them.
+The two blocks of `web/src/main.ts` and the rules of the old shell classes of `web/src/styles.css` match no element of a page. The component `OpenUiExecutiveSlot.vue` has no other importer, and Tailwind CSS reads its classes while the file exists: its deletion changes `devops-ui.css` from 79323 to 79003 bytes. The change deletes them before the build, so the first equal bundle holds no code of them.
 
 ## Rejected alternatives
 
@@ -32,4 +32,4 @@ The two blocks of `web/src/main.ts` and the rules of the old shell classes of `w
 ## Limits
 
 - The check `UI Bundle` is not a required check of the ruleset `main`. GitHub auto-merge of a Renovate pull request reads only the required checks, so such a pull request can merge while the check fails. The next pull request that changes an input of the bundle then fails the check and names the build commands.
-- The path filter repeats the `@import` and `@source` lines of `web/src/styles.css`. A new line of another folder needs a new path in the workflow.
+- The path filter repeats the `@import` lines of `web/src/styles.css`. A new `@import` or `@source` line that reads another folder needs a new path in the workflow.

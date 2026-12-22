@@ -24,12 +24,16 @@ The UI bundle of git under `src/devops_cli/roadmap/project_review/assets/ui/` SH
 - **WHEN** `make web-ui-check` runs and the build writes a file that git does not hold
 - **THEN** `make web-ui-check` exits non-zero and lists the new file.
 
+#### Scenario: Deleted bundle file fails check
+- **WHEN** `make web-ui-check` runs and the build deletes a file of the bundle folder that git holds
+- **THEN** `make web-ui-check` exits non-zero and lists the deleted file.
+
 #### Scenario: Equal bundle passes check
 - **WHEN** `make web-ui-check` runs on a commit where the bundle of git is the build
 - **THEN** `make web-ui-check` exits 0.
 
 ### Requirement: CI runs the bundle check
-The workflow `.github/workflows/web-ui-bundle.yml` SHALL run `npm ci --ignore-scripts` and `make web-ui-check` in the devtools image on each pull request into `main` that changes an input of the bundle: a file of `web/`, `package.json`, `package-lock.json`, a token CSS file that `web/src/styles.css` imports, a folder that an `@source` line of that file names, the bundle folder, the `Makefile` or the workflow file.
+The workflow `.github/workflows/web-ui-bundle.yml` SHALL run `npm ci --ignore-scripts` and `make web-ui-check` in the devtools image on each pull request into `main` that changes an input of the bundle: a file of `web/`, `package.json`, `package-lock.json`, a token CSS file that `web/src/styles.css` imports, the bundle folder, the `Makefile` or the workflow file.
 
 #### Scenario: Workflow syntax passes
 - **WHEN** `uv run pre-commit run actionlint --hook-stage manual --all-files` runs
@@ -47,10 +51,14 @@ When a Renovate pull request updates a package of the bundle and does not hold t
 - **THEN** `make web-ui-check` exits non-zero and prints `make web-ui`.
 
 ### Requirement: Dead main.ts blocks removed
-The source of `web/src/main.ts` SHALL contain no block that reads `docs-page-data` and no block that hydrates `devops-openui-slot`.
+The source of `web/src/main.ts` SHALL contain no block that reads `docs-page-data` and no block that hydrates `devops-openui-slot`. `web/src/` SHALL hold no component `OpenUiExecutiveSlot`, which only these blocks mounted.
 
 #### Scenario: Dead blocks absent
 - **WHEN** `git grep -n -e docs-page-data -e devops-openui-slot -- web/src/main.ts src/devops_cli/roadmap/project_review/assets/ui` runs
+- **THEN** it finds no line.
+
+#### Scenario: Dead component absent
+- **WHEN** `git grep -n OpenUiExecutiveSlot -- web/src src/devops_cli/roadmap/project_review/assets/ui` runs
 - **THEN** it finds no line.
 
 ### Requirement: Dead CSS rules removed

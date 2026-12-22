@@ -15,9 +15,9 @@ Changes: `Makefile`, `.github/workflows/web-ui-bundle.yml`.
 ## 2. The dead code and the equal bundle (deletion and data)
 
 Kind: other. Reads: `web/src/main.ts`, `web/src/styles.css`, `src/devops_cli/roadmap/project_review/templates/review.html.j2`, `src/devops_cli/docs/`.
-Changes: `web/src/main.ts`, `web/src/styles.css`, `src/devops_cli/roadmap/project_review/assets/ui/devops-ui.iife.js`, `src/devops_cli/roadmap/project_review/assets/ui/devops-ui.css`.
+Changes: `web/src/main.ts`, `web/src/components/OpenUiExecutiveSlot.vue`, `web/src/styles.css`, `src/devops_cli/roadmap/project_review/assets/ui/devops-ui.iife.js`, `src/devops_cli/roadmap/project_review/assets/ui/devops-ui.css`.
 
-- [x] 2.1 Delete the block of `hydrateDocsPage` that reads `docs-page-data`, the block of `hydrateReviewPage` that mounts `devops-openui-slot`, and the import of `OpenUiExecutiveSlot`.
+- [x] 2.1 Delete the block of `hydrateDocsPage` that reads `docs-page-data`, the block of `hydrateReviewPage` that mounts `devops-openui-slot`, the import of `OpenUiExecutiveSlot`, the 3 type fields that no code reads, and the component file.
   - Verification: `$ ! git grep -n -e docs-page-data -e devops-openui-slot -- web/src/main.ts`
 - [x] 2.2 Delete the rules of `.docs-shell`, `.docs-grid`, `.docs-sidebar` and `.docs-prose`.
   - Verification: `$ ! git grep -n -e docs-shell -e docs-grid -e docs-sidebar -e docs-prose -- web/src/styles.css`

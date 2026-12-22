@@ -3,10 +3,9 @@ name: UI Bundle
 # Builds the packaged UI bundle with the packages of `package-lock.json` and checks that the bundle
 # of git is that build (#10939). The native `paths` filter stops the run before a runner starts, so
 # a pull request that changes no input of the bundle starts no job and shows no check (#4653). The
-# inputs are `web/`, the token CSS files that `web/src/styles.css` imports, the folders that its
-# `@source` lines name, the two package files and the `Makefile`. A new `@import` or `@source` line
-# of another folder adds its path here. The check is not required. The release pull request skips
-# the job.
+# inputs are `web/`, the token CSS files that `web/src/styles.css` imports, the two package files
+# and the `Makefile`. A new `@import` or `@source` line that reads another folder adds its path
+# here. The check is not required. The release pull request skips the job.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -17,8 +16,6 @@ on:
       - "package-lock.json"
       - "src/devops_cli/design/tokens-*.css"
       - "src/devops_cli/roadmap/project_review/assets/ui/**"
-      - "src/devops_cli/roadmap/project_review/templates/**"
-      - "src/devops_cli/store/**"
       - "Makefile"
       - ".github/workflows/web-ui-bundle.yml"
 

@@ -79,9 +79,6 @@ function hydrateReviewPage(): void {
   }
 
   const pageData = readJsonScript<{
-    openui_lang?: string;
-    narratives?: Array<{ kind: string; source: string; model_name?: string | null; text: string }>;
-    summary_text?: string;
     work_breakdown?: {
       issues: any[];
       pulls: any[];
