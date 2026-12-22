@@ -1,6 +1,7 @@
-# Scheduled GitHub settings OpenTofu drift check (#5328).
+# Scheduled GitHub settings OpenTofu drift check (#5328, #10924).
 # Resolves `tf.stacks` entries with `repo` and a `tf/github/` path, checks out each repository,
 # and runs read-only `devops tf drift` and `devops tf plan -detailed-exitcode -lock=false`.
+# A drift finding ends the Workflow Succeeded; a check error ends it Failed.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -144,10 +145,13 @@ spec:
             timeout 900 devops tf drift "$stack" || drift_rc=$?
             plan_rc=0
             timeout 900 devops tf plan "$stack" -detailed-exitcode -lock=false || plan_rc=$?
-            if [ "$plan_rc" -ne 0 ]; then
-              exit "$plan_rc"
+            if [ "$drift_rc" -ne 0 ] && [ "$drift_rc" -ne 2 ]; then
+              exit "$drift_rc"
             fi
-            exit "$drift_rc"
+            if [ "$plan_rc" -eq 2 ]; then
+              exit 0
+            fi
+            exit "$plan_rc"
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true

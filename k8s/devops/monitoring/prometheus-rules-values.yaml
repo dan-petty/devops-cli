@@ -856,7 +856,7 @@ serverFiles:
             labels:
               severity: warning
             annotations:
-              summary: "GitHub settings drift check failed or found drift"
+              summary: "GitHub settings drift check failed"
               description: "A Workflow of WorkflowTemplate github-settings-drift ended in phase Failed in the last hour. List Workflows with `kubectl -n devops get workflows -l workflows.argoproj.io/workflow-template=github-settings-drift` and inspect its logs in Loki (k8s/README.md, Alerting)."
       # The commands of each devops process that fail in a loop (#8408). devops_cli_command_total
       # counts each command of a workstation (job devops-cli), of the Service and of its Jobs, by

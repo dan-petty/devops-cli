@@ -146,7 +146,7 @@ tests:
               phase: Failed
               exported_namespace: devops
             exp_annotations:
-              summary: "GitHub settings drift check failed or found drift"
+              summary: "GitHub settings drift check failed"
               description: "A Workflow of WorkflowTemplate github-settings-drift ended in phase Failed in the last hour. List Workflows with `kubectl -n devops get workflows -l workflows.argoproj.io/workflow-template=github-settings-drift` and inspect its logs in Loki (k8s/README.md, Alerting)."
 
   - name: Healthy Succeeded runs of github-settings-drift do not fire GitHubSettingsDriftFailed
