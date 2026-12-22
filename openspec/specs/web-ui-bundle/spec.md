@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The packaged web UI bundle of git is the build of its sources with the packages of the lock file. A check on each pull request that changes an input of the bundle proves it, and the bundle holds no code of an element that no page holds.
+The packaged web UI bundle of git is the build of its sources with the packages of the lock file. A step of a required check proves it on each pull request, and the bundle holds no code of an element that no page holds.
 
 ## Requirements
 
@@ -33,7 +33,7 @@ The UI bundle of git under `src/devops_cli/roadmap/project_review/assets/ui/` SH
 - **THEN** `make web-ui-check` exits 0.
 
 ### Requirement: CI runs the bundle check
-The workflow `.github/workflows/web-ui-bundle.yml` SHALL run `npm ci --ignore-scripts` and `make web-ui-check` in the devtools image on each pull request into `main` that changes an input of the bundle: a file of `web/`, `package.json`, `package-lock.json`, a token CSS file that `web/src/styles.css` imports, the bundle folder, the `Makefile` or the workflow file.
+The job of the required check `Semantic PR title` in `.github/workflows/pr-checks.yml` SHALL run `make web-ui-check` on each pull request into `main`, after its `npm ci --ignore-scripts` step. The step SHALL have no condition, no `continue-on-error` and no path filter. On a failure it SHALL write an annotation that names the bundle and `make web-ui`. No other workflow SHALL run the bundle check.
 
 #### Scenario: Workflow syntax passes
 - **WHEN** `uv run pre-commit run actionlint --hook-stage manual --all-files` runs
@@ -43,12 +43,29 @@ The workflow `.github/workflows/web-ui-bundle.yml` SHALL run `npm ci --ignore-sc
 - **WHEN** `uv run pre-commit run zizmor --hook-stage manual --all-files` runs
 - **THEN** zizmor exits 0.
 
+#### Scenario: Required job holds the bundle step
+- **WHEN** `uv run pytest tests/invariants/test_workflow_contracts.py -k bundle` runs
+- **THEN** it passes: one step of `semantic-title` runs `make web-ui-check` after the install, with no `if` and no `continue-on-error`.
+- **AND** the trigger has no path filter, and `.github/workflows/web-ui-bundle.yml` does not exist.
+
+#### Scenario: Stale bundle fails the required check
+- **WHEN** a pull request into `main` holds a file of the bundle folder that is not the build
+- **THEN** a live run of the check `Semantic PR title` fails at the step `Check the Packaged UI Bundle`, and the run shows the annotation with `make web-ui`.
+
+#### Scenario: Equal bundle passes the required check
+- **WHEN** a pull request into `main` holds the bundle that is the build, and its title is correct
+- **THEN** a live run of the check `Semantic PR title` passes, and the step `Check the Packaged UI Bundle` ran.
+
 ### Requirement: Renovate PR gets build instruction
-When a Renovate pull request updates a package of the bundle and does not hold the new bundle, the check SHALL fail and SHALL name `npm ci --ignore-scripts` and `make web-ui`.
+When a Renovate pull request updates a package of the bundle and does not hold the new bundle, the required check `Semantic PR title` SHALL fail. Its output SHALL name `npm ci --ignore-scripts` and `make web-ui`. GitHub auto-merge then does not merge the pull request. `.github/renovate.json` SHALL hold no rule that turns off auto-merge for these packages.
 
 #### Scenario: Dependency update without bundle
 - **WHEN** `make web-ui-check` runs after a package update that changes the bundle
 - **THEN** `make web-ui-check` exits non-zero and prints `make web-ui`.
+
+#### Scenario: Auto-merge stays on
+- **WHEN** `uv run pytest tests/invariants/test_workflow_contracts.py -k renovate` runs
+- **THEN** it passes: no rule of `.github/renovate.json` sets `automerge` or `platformAutomerge` to false.
 
 ### Requirement: Dead main.ts blocks removed
 The source of `web/src/main.ts` SHALL contain no block that reads `docs-page-data` and no block that hydrates `devops-openui-slot`. `web/src/` SHALL hold no component `OpenUiExecutiveSlot`, which only these blocks mounted.
