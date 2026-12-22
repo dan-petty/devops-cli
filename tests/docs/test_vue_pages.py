@@ -95,7 +95,9 @@ def test_minimal_repo_without_zensical_or_nav_builds_vue_hummingbird_site(
     assert f"https://github.com/example/minimal-app/blob/{SITE_SHA}/src/main.py" in home_html
     assert 'href="docs/guide/#install"' in home_html
     assert "Project review" in home_html
-    assert _external_assets(home_html) == [_FONTS_HREF]
+    assert _external_assets(home_html) == []
+    assert "fonts.googleapis.com" not in home_html
+    assert "fonts.gstatic.com" not in home_html
 
     guide_html = (out_dir / "docs" / "guide" / "index.html").read_text(encoding="utf-8")
     assert 'href="../../assets/ui/devops-ui.css"' in guide_html
@@ -189,9 +191,18 @@ def test_each_page_has_the_phosphor_frame_and_the_design_stylesheet(
         re.findall(r'<link rel="stylesheet" href="([^"]+)"', page_html)
         for page_html in (home_html, guide_html)
     ] == [
-        [_FONTS_HREF, "assets/ui/devops-ui.css", "assets/design/site.css"],
-        [_FONTS_HREF, "../../assets/ui/devops-ui.css", "../../assets/design/site.css"],
+        ["assets/design/fonts.css", "assets/ui/devops-ui.css", "assets/design/site.css"],
+        [
+            "../../assets/design/fonts.css",
+            "../../assets/ui/devops-ui.css",
+            "../../assets/design/site.css",
+        ],
     ]
+    assert (out_dir / "assets" / "design" / "fonts.css").is_file()
+    for built in out_dir.rglob("*.html"):
+        text = built.read_text(encoding="utf-8")
+        assert "fonts.googleapis.com" not in text
+        assert "fonts.gstatic.com" not in text
     assert [
         mark
         for mark in (

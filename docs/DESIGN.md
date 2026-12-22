@@ -177,7 +177,7 @@ Grafana does not change a hex color with its theme. Series 1 and 2 use the hex v
 
 Grafana keeps its own fonts, because it has no font setting. The terminal uses the font of the user.
 
-**Delivery.** Each web target loads the fonts through the Google Fonts css2 API: Source Sans 3 400 and 600, Source Serif 4 with the optical sizes 8 to 60 at 400 and 600, and Source Code Pro 400 and 600, with `display=swap`. The CSP of agent artifacts permits only that font host. Each font stack has system fonts after the Source face.
+**Delivery.** The design base holds self-hosted OFL-1.1 WOFF2 fonts (latin subset, from Fontsource 5.3.2) under `src/devops_cli/design/fonts/` with `@font-face` rules in `src/devops_cli/design/fonts.css` (`font-display: swap`): Source Serif 4 (400 and 600 normal, 400 italic), Source Sans 3 (400 and 600 normal), and Source Code Pro (400 and 600 normal). The 7 WOFF2 files total 116,360 bytes (113.6 KiB), plus `fonts/OFL.txt` (4,314 bytes). Built Vue docs sites link local `assets/design/fonts.css` and make no request to `fonts.googleapis.com` or `fonts.gstatic.com`. Each font stack has system fonts after the Source face.
 
 | Token | Size | Line height | Weight | Use |
 | :--- | ---: | ---: | ---: | :--- |
@@ -275,7 +275,7 @@ The hero frame `phosphor-hero` is not a component. It holds the display heading 
 
 ### Use the CSS in another repository
 
-`devops design export` writes the built CSS from the package data to a directory: `tokens-base.css`, `tokens-light.css`, `tokens-dark.css`, `tokens-dark-explicit.css` and `phosphor.css`. A page loads the five files in that order. No repository copies a variable by hand. The option `--check` writes no file. It exits with code 1 and names each file that is absent or differs from the package data. Thus a check of the other repository finds an old copy.
+`devops design export` writes the built CSS and self-hosted font set from the package data to a directory: `tokens-base.css`, `tokens-light.css`, `tokens-dark.css`, `tokens-dark-explicit.css`, `phosphor.css`, `fonts.css`, and `fonts/` (7 WOFF2 files totaling 116,360 bytes plus `OFL.txt`). A page loads `fonts.css` and the five CSS files in that order with no external font origin. No repository copies a variable or downloads a font by hand. The option `--check` writes no file. It exits with code 1 and names each file that is absent or differs from the package data. Thus a check of the other repository finds an old copy.
 
 ```bash
 devops design export --out assets/css
