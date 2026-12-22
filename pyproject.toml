@@ -406,6 +406,17 @@ also_copy = [
 # malware check. `UV_MALWARE_CHECK=1` turns the check on, and `UV_MALWARE_CHECK=0` turns it off.
 preview-features = ["malware-check", "check-command", "audit-command"]
 
+[tool.uv.audit]
+# Time-limited ignore entries of `uv audit` (SECURITY.md, "A finding with no fix"). uv holds no
+# expiry date for an entry. `ignore-until-fixed` stops an entry when the advisory names a fixed
+# version. The comment of each entry holds the package, the pinned version, the tracking issue and
+# the expiry date: renew or remove the entry on or before that day.
+ignore-until-fixed = [
+    # pillow 13.0.0, CVE-2026-137940, severity medium: no released version holds a fix, and 13.0.0
+    # is the newest release (#10969). Expires 2026-12-25.
+    "GHSA-rr9w-vmjp-9cg9",
+]
+
 [tool.ty.environment]
 python-version = "3.15"
 
