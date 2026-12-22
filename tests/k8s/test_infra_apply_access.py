@@ -30,12 +30,11 @@ from devops_cli.k8s.cluster_job import (
     INFRA_TOKEN_MOUNT_PATH,
     INFRA_TOKEN_VOLUME,
 )
-from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.job_launcher import RunnerUnit, runner_job
 from tests.support.paths import REPO_ROOT
 
 REPO = "example-org/homelab"
-CRONJOB_RUNNER_PATH = REPO_ROOT / "k8s" / "devops" / "cronjob-runner.yaml"
+CRONJOB_RUNNER_PATH = REPO_ROOT / "k8s" / "devops" / "runner-sizes" / "base" / "cronjob-runner.yaml"
 POLICY_PATH = REPO_ROOT / "k8s" / "devops" / "roadmap-service" / "admissionpolicy.yaml"
 ACCESS_VOLUMES = frozenset({INFRA_TOKEN_VOLUME, INFRA_KUBECONFIG_VOLUME})
 
@@ -47,7 +46,6 @@ def _runner_job(row: ServiceRow) -> dict[str, Any]:
         repo=RepoRef(REPO),
         item=1,
         args=("roadmap", "step", str(row), "--repo", REPO),
-        size=RUNNER_SIZES[0],
         name=f"devops-cli-{row}-job-1",
         deadline=7200,
     )

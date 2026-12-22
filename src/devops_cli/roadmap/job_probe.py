@@ -46,7 +46,6 @@ from devops_cli.exceptions.k8s import (
 )
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
-    RUNNER_TEMPLATE,
     JobTemplate,
     implement_workflow,
     stage_workflow,
@@ -197,9 +196,9 @@ def _send_implement(api: ClusterJobs, repo: str, now: datetime) -> str:
 
 
 def _send_runner(api: ClusterJobs, cronjobs: _RoundCronJobs, unit: RunnerUnit) -> str:
-    """The dry-run create of the Job of `unit`, from CronJob `devops-cli-runner`, which the round
-    reads once for its six runner kinds. A missing CronJob fails the runner kinds only."""
-    return dry_run(api, unit, cronjob=cronjobs.get(RUNNER_TEMPLATE))
+    """The dry-run create of the Job of `unit`, from its runner CronJob template, which the round
+    reads once per template name. A missing CronJob fails only the kinds that use it."""
+    return dry_run(api, unit, cronjob=cronjobs.get(unit.template))
 
 
 def run_job_probe(

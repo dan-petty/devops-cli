@@ -36,6 +36,7 @@ from devops_cli.k8s.cluster_job import (
     MANAGED_BY_LABEL_VALUE,
     OUTCOME_ANNOTATION,
     RUNNER_TEMPLATE,
+    RUNNER_TEMPLATES,
     stage_job_labels,
 )
 from devops_cli.k8s.cluster_job_api import ClusterJobs
@@ -84,7 +85,7 @@ STOPPED_LINE = json.dumps(
 
 @pytest.fixture
 def kube(cluster: FakeCluster) -> FakeCluster:
-    cluster.custom_objects.objects[CRONJOBS] = [cronjob_template(RUNNER_TEMPLATE)]
+    cluster.custom_objects.objects[CRONJOBS] = [cronjob_template(t) for t in RUNNER_TEMPLATES]
     return cluster
 
 
@@ -183,7 +184,7 @@ def test_a_due_unit_in_mode_plan_gives_one_job_of_the_runner_template_with_no_co
         False,
         "roadmap-fix-checks",
         REPO,
-        "4",
+        "500m",
         fix_checks_deadline(load_settings().roadmap.implement),
         False,
     )
@@ -229,8 +230,8 @@ def test_a_second_create_of_the_same_unit_gets_409(kube: FakeCluster) -> None:
 def test_launch_creates_the_job_of_runner_job_with_a_memory_limit_equal_to_its_request(
     kube: FakeCluster,
 ) -> None:
-    """The probe of the Job creates sends `runner_job`, so `launch` must create that Job. The
-    fix-checks Job has the large row, with each limit equal to its request (#7422)."""
+    """The probe of the Job creates sends `runner_job`, so `launch` must create that Job, keeping
+    the resources of its CronJob template (#7422, #10536)."""
     unit = fix_unit(REPO, DUE, attempt=1, confirm=False, suspend=False, now=NOW)
 
     launch(ClusterJobs(), unit)
@@ -243,8 +244,8 @@ def test_launch_creates_the_job_of_runner_job_with_a_memory_limit_equal_to_its_r
         resources["limits"]["memory"],
     ) == (
         runner_job(cronjob_template(RUNNER_TEMPLATE), unit)["spec"],
-        "23Gi",
-        "23Gi",
+        "1Gi",
+        "2Gi",
     )
 
 

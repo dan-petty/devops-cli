@@ -13,11 +13,12 @@ from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
 from devops_cli.exceptions import ClusterJobError, RoadmapRunError, SharedStateUnavailableError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
+from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
 from devops_cli.roadmap import job_launcher
 from devops_cli.roadmap import pause as pause_mod
-from devops_cli.roadmap.implement.implement_size import RunnerSize
 from devops_cli.roadmap.job_launcher import RunnerUnit
 from devops_cli.server.app import create_app
+from tests.support.job_templates import phase_cronjob_template
 
 
 def test_pause_writes_valkey_key_with_ttl(
@@ -231,6 +232,9 @@ def test_manual_launch_proceeds_while_paused_and_service_poll_launch_blocks(
     created: list[str] = []
 
     class _FakeClusterJobs:
+        def cronjob(self, _template: Any) -> dict[str, Any]:
+            return phase_cronjob_template(RUNNER_TEMPLATE)
+
         def create(self, args: list[str], *, name: str, **_: Any) -> str:
             created.append(name)
             return name
@@ -240,7 +244,6 @@ def test_manual_launch_proceeds_while_paused_and_service_poll_launch_blocks(
         repo=RepoRef("example/repo"),
         item=2,
         args=("roadmap", "implement"),
-        size=RunnerSize(cpu="1", memory="5Gi", sample="small", peak_bytes=100),
         name="manual-runner-2",
         deadline=3600,
     )

@@ -17,7 +17,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.env import setting_variables
 from devops_cli.config.settings import reset_settings_cache
-from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
+from devops_cli.k8s.cluster_job import RUNNER_FIX_CONFLICT_TEMPLATE
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.roadmap.job_launcher import runner_job
 from devops_cli.roadmap.review_row import (
@@ -42,7 +42,9 @@ HEAD_B = "b" * 40
 NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 CRONJOBS = ("batch", "v1", "cronjobs")
 JOBS = ("batch", "v1", "jobs")
-RUNNER_CRONJOB_MANIFEST = Path(__file__).parents[2] / "k8s" / "devops" / "cronjob-runner.yaml"
+RUNNER_CRONJOB_MANIFEST = (
+    Path(__file__).parents[2] / "k8s" / "devops" / "runner-sizes" / "base" / "cronjob-runner.yaml"
+)
 
 
 @pytest.fixture
@@ -59,7 +61,9 @@ def github_api(github_api_and_gh: tuple[GitHubApiFake, ProcessFake]) -> GitHubAp
 
 @pytest.fixture
 def runner_cluster(cluster: FakeCluster) -> FakeCluster:
-    cluster.custom_objects.objects[CRONJOBS] = [phase_cronjob_template(RUNNER_TEMPLATE)]
+    cluster.custom_objects.objects[CRONJOBS] = [
+        phase_cronjob_template(RUNNER_FIX_CONFLICT_TEMPLATE)
+    ]
     return cluster
 
 
@@ -147,7 +151,7 @@ def test_review_job_args_end_with_phase_and_run_folder() -> None:
     """Scenario: Each container ends with its phase and the run folder."""
     due = ReviewDue(pull=12, head=HEAD_A, item=7)
     unit = review_unit(REPO, due, confirm=True, now=NOW)
-    job = runner_job(phase_cronjob_template(RUNNER_TEMPLATE), unit)
+    job = runner_job(phase_cronjob_template(RUNNER_FIX_CONFLICT_TEMPLATE), unit)
 
     pod_spec = job["spec"]["template"]["spec"]
     containers = [*pod_spec["initContainers"], *pod_spec["containers"]]

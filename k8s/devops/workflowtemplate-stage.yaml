@@ -525,7 +525,7 @@ spec:
             sizeLimit: 2Gi
         # The checks of a repository write their temporary files here. The first live stage unit
         # (2026-12-03, #7971) passed 1 GiB in the `agent` phase and the kubelet evicted the pod.
-        # The `agent` of cronjob-runner.yaml has the same size (#7953).
+        # The `agent` of runner-sizes/base/cronjob-runner.yaml has the same size (#7953).
         - name: agent-tmp
           emptyDir:
             sizeLimit: 4Gi

@@ -31,7 +31,6 @@ from devops_cli.k8s.cluster_job import (
     stage_workflow,
     template_container,
 )
-from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.job_launcher import RunnerUnit, runner_job
 from tests.k8s.test_roadmap_service_jobs_policy_brain_private_rules import evaluate_policy
 from tests.support.job_templates import (
@@ -270,7 +269,6 @@ def test_two_runner_jobs_carry_distinct_instance_ids_on_every_phase_container() 
                 repo=REPO,
                 item=item,
                 args=("roadmap", "step", "fix-checks", "--item", str(item)),
-                size=RUNNER_SIZES[0],
                 name=f"devops-cli-fix-checks-project-{item}-000{item}",
                 deadline=timedelta(hours=1),
                 labels={},
@@ -316,7 +314,6 @@ def _unit(row: ServiceRow) -> RunnerUnit:
         repo=REPO,
         item=42,
         args=("roadmap", "step", *command, "--repo", REPO.display, "--pull", "42"),
-        size=RUNNER_SIZES[0],
         name=f"devops-cli-{row}-job-x",
         deadline=7200,
     )
@@ -625,7 +622,7 @@ def test_admissionpolicy_workflows_cel_admits_valid_create_and_update_and_denies
     assert _evaluate("UPDATE", tampered_annotation, wf) is False
 
 
-CRONJOB_RUNNER_PATH = REPO_ROOT / "k8s" / "devops" / "cronjob-runner.yaml"
+CRONJOB_RUNNER_PATH = REPO_ROOT / "k8s" / "devops" / "runner-sizes" / "base" / "cronjob-runner.yaml"
 CRONJOB_SCAN_RUN_PATH = REPO_ROOT / "k8s" / "devops" / "roadmap-service" / "cronjob-scan-run.yaml"
 PRIVATE_RULES_PATH_VARIABLE = "DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH"
 PRIVATE_RULES_PATH = "/config/brain-private-rules.toml"

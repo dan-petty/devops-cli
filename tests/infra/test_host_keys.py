@@ -18,7 +18,6 @@ from devops_cli.exceptions.infra import InfraReadError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.infra.ansible_facts import AnsibleInventory
 from devops_cli.infra.host_keys import write_known_hosts
-from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.job_launcher import RunnerUnit, runner_job
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.infra import (
@@ -34,7 +33,7 @@ from tests.support.infra import (
 
 REPO_ROOT = Path(__file__).parents[2]
 POLICY_PATH = REPO_ROOT / "k8s" / "devops" / "roadmap-service" / "admissionpolicy.yaml"
-CRONJOB_RUNNER_PATH = REPO_ROOT / "k8s" / "devops" / "cronjob-runner.yaml"
+CRONJOB_RUNNER_PATH = REPO_ROOT / "k8s" / "devops" / "runner-sizes" / "base" / "cronjob-runner.yaml"
 INFRA_DRIFT_PATH = REPO_ROOT / "k8s" / "devops" / "workflowtemplate-infra-drift.yaml"
 REPO = "example-org/infra"
 PLAYBOOK = "ansible/playbooks/03_k3s.yaml"
@@ -347,7 +346,6 @@ def _real_runner_job(row: ServiceRow) -> dict[str, Any]:
         repo=RepoRef(REPO),
         item=1,
         args=("roadmap", "step", str(row), "--repo", REPO),
-        size=RUNNER_SIZES[0],
         name=f"devops-cli-{row}-job-x",
         deadline=7200,
     )

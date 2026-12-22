@@ -25,7 +25,7 @@ from devops_cli.config.settings import (
 )
 from devops_cli.exceptions.k8s import ClusterJobError, ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
-from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
+from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE, RUNNER_TEMPLATES
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.roadmap import job_launcher
 from devops_cli.roadmap.job_launcher import launch
@@ -59,9 +59,7 @@ def gauges() -> None:
 
 @pytest.fixture
 def kube(cluster: FakeCluster) -> FakeCluster:
-    cluster.custom_objects.objects[CRONJOBS] = [
-        phase_cronjob_template(RUNNER_TEMPLATE),
-    ]
+    cluster.custom_objects.objects[CRONJOBS] = [phase_cronjob_template(t) for t in RUNNER_TEMPLATES]
     return cluster
 
 
@@ -281,12 +279,22 @@ def test_a_runner_cronjob_with_no_pod_template_fails_the_runner_kinds_only(
 ) -> None:
     runner = phase_cronjob_template(RUNNER_TEMPLATE)
     del runner["spec"]["jobTemplate"]["spec"]["template"]
-    kube.custom_objects.objects[CRONJOBS] = [runner]
+    kube.custom_objects.objects[CRONJOBS] = [
+        runner,
+        *(phase_cronjob_template(t) for t in RUNNER_TEMPLATES if t != RUNNER_TEMPLATE),
+    ]
 
     with pytest.raises(ClusterJobError, match=r"spec\.jobTemplate\.spec\.template"):
         run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
 
-    assert [_row(call["body"]) for call in _sent(kube)] == ["stage", "implement"]
+    assert sorted(_row(call["body"]) for call in _sent(kube)) == [
+        "docs-audit",
+        "fix-conflict",
+        "implement",
+        "infra-plan",
+        "review",
+        "stage",
+    ]
 
 
 def test_a_round_reads_each_cronjob_once_and_sends_seven_creates(kube: FakeCluster) -> None:
@@ -294,7 +302,7 @@ def test_a_round_reads_each_cronjob_once_and_sends_seven_creates(kube: FakeClust
 
     calls = kube.custom_objects.calls
     reads = [kwargs for method, kwargs in calls if method == "get_namespaced_custom_object"]
-    assert (len(reads), len(_sent(kube))) == (1, len(KINDS))
+    assert (len(reads), len(_sent(kube))) == (len(RUNNER_TEMPLATES), len(KINDS))
 
 
 def test_a_failed_read_of_the_runner_cronjob_is_made_once_and_fails_the_six_runner_kinds(
@@ -306,7 +314,7 @@ def test_a_failed_read_of_the_runner_cronjob_is_made_once_and_fails_the_six_runn
         run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
 
     reads = [m for m, _ in kube.custom_objects.calls if m == "get_namespaced_custom_object"]
-    assert len(reads) == 1
+    assert len(reads) == len(RUNNER_TEMPLATES)
 
 
 def test_a_repository_row_with_no_repository_is_not_probed(kube: FakeCluster) -> None:

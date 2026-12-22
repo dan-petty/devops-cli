@@ -35,7 +35,6 @@ from devops_cli.infra.plan import (
 from devops_cli.infra.repo_tree import clone_repo, ref_name, resolve_ref
 from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.models.infra import InfraPlan, PlanStatus, ReadCommit
-from devops_cli.roadmap.implement.implement_size import runner_size
 from devops_cli.roadmap.job_launcher import RunnerUnit
 from devops_cli.roadmap.job_result import InfraPlanResult
 from devops_cli.roadmap.phases.files import RunFolders
@@ -85,7 +84,6 @@ def infra_plan_unit(
             "--playbook",
             playbook,
         ),
-        size=runner_size(ServiceRow.INFRA_PLAN),
         name=ref.unit_name(ServiceRow.INFRA_PLAN, head, pull),
         deadline=7200,
         annotations={

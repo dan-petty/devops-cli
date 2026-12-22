@@ -166,7 +166,9 @@ def test_the_release_comments_adapter_comments_a_release_and_keeps_its_ledger(
     digests = {f"{prefix}/service:v1.0.0": "sha256:" + "1" * 64}
     digests[f"{prefix}/runner:v1.0.0"] = "sha256:" + "2" * 64
     web.serve(RegistryFake(digests))
-    template = yaml.safe_load((REPO_ROOT / "k8s/devops/cronjob-runner.yaml").read_text("utf-8"))
+    template = yaml.safe_load(
+        (REPO_ROOT / "k8s/devops/runner-sizes/base/cronjob-runner.yaml").read_text("utf-8")
+    )
     template["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["image"] = (
         f"{prefix}/runner@sha256:{'3' * 64}"
     )
@@ -210,7 +212,9 @@ def test_rounds_with_a_404_on_a_new_release_up_to_the_limit_suspend_no_row(
     github.install(process_fake)
     prefix = "ghcr.io/dan-petty/devops-cli"
     web.serve(RegistryFake({}))
-    template = yaml.safe_load((REPO_ROOT / "k8s/devops/cronjob-runner.yaml").read_text("utf-8"))
+    template = yaml.safe_load(
+        (REPO_ROOT / "k8s/devops/runner-sizes/base/cronjob-runner.yaml").read_text("utf-8")
+    )
     template["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["image"] = (
         f"{prefix}/runner@sha256:{'2' * 64}"
     )

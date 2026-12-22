@@ -1,0 +1,33 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+nameSuffix: -docs-audit
+patches:
+  - target:
+      group: batch
+      version: v1
+      kind: CronJob
+      name: devops-cli-runner
+    patch: |-
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: devops-cli-runner
+      spec:
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                initContainers:
+                  - name: agent
+                    env:
+                      - name: PYTEST_XDIST_AUTO_NUM_WORKERS
+                        value: "3"
+                    resources:
+                      requests:
+                        cpu: "3"
+                        memory: 6Gi
+                      limits:
+                        cpu: "3"
+                        memory: 6Gi

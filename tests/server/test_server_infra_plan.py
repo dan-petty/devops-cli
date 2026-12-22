@@ -20,7 +20,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
 )
-from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
+from devops_cli.k8s.cluster_job import RUNNER_INFRA_PLAN_TEMPLATE
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.roadmap.steps.infra_plan import infra_plan_unit
@@ -45,7 +45,7 @@ CRONJOBS = ("batch", "v1", "cronjobs")
 
 @pytest.fixture
 def kube(cluster: FakeCluster) -> FakeCluster:
-    cluster.custom_objects.objects[CRONJOBS] = [phase_cronjob_template(RUNNER_TEMPLATE)]
+    cluster.custom_objects.objects[CRONJOBS] = [phase_cronjob_template(RUNNER_INFRA_PLAN_TEMPLATE)]
     return cluster
 
 

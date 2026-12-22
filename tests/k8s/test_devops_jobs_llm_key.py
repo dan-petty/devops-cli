@@ -15,7 +15,7 @@ DEVOPS_K8S = REPO_ROOT / "k8s" / "devops"
 JOB_MANIFESTS_USING_JOBS_LLM_KEY = (
     "cronjob.yaml",
     "cronjob-research-sweep.yaml",
-    "cronjob-runner.yaml",
+    "runner-sizes/base/cronjob-runner.yaml",
     "mcp-server/deployment.yaml",
     "workflowtemplate-grade-check.yaml",
     "workflowtemplate-infra-drift.yaml",

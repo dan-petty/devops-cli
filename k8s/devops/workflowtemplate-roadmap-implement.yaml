@@ -374,7 +374,8 @@ spec:
             mountPath: /config
             readOnly: true
         resources:
-          # The first row of `RUNNER_SIZES` (implement_size.py). At 2 CPU, the pods had a median
+          # Matches the default runner CronJob template `devops-cli-runner` (runner-sizes/base).
+          # At 2 CPU, the pods had a median
           # of 28 % and a maximum of 65 % of their CFS periods throttled over 3 days, above the
           # 25 % of T3 in docs/guidelines/kubernetes.md. Each limit equals its request (#10225).
           requests:
