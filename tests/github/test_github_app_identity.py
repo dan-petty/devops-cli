@@ -839,7 +839,7 @@ def test_fix_checks_phases_scope_token_permissions(
     def _repair(
         workflows: tuple[str, ...] = (),
         publish: Callable[
-            [PublishTarget, bytes, str, Callable[[NewTree], None]],
+            [PublishTarget, Path, str, str, Callable[[NewTree], None]],
             Published | None,
         ]
         | None = None,
@@ -908,7 +908,6 @@ def test_fix_checks_phases_scope_token_permissions(
             counts={},
         ),
     )
-    monkeypatch.setattr(fix_checks_phases, "read_output", lambda *_a, **_k: b"diff")
     monkeypatch.setattr(fix_checks_phases, "record_outcome", lambda *_a, **_k: None)
     monkeypatch.setattr(fix_checks_phases, "post_client_job_comment", lambda *_a, **_k: False)
     monkeypatch.setattr(fix_checks_phases, "_target", capture_ambient_target)
@@ -916,7 +915,8 @@ def test_fix_checks_phases_scope_token_permissions(
     def run_publish(workflows: tuple[str, ...]) -> None:
         def fake_publish(
             _target: PublishTarget,
-            _patch: bytes,
+            _clone_path: Path,
+            _default_branch: str,
             _message: str,
             _before: Callable[[NewTree], None],
         ) -> Published:
