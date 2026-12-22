@@ -224,8 +224,13 @@ class FakeRepair:
             return self.report
 
         def publish(
-            target: PublishTarget, patch: bytes, message: str, before_push: Any
+            target: PublishTarget,
+            clone_path: Path,
+            default_branch: str,
+            message: str,
+            before_push: Any,
         ) -> Published | None:
+            del clone_path, default_branch
             before_push(NewTree(self.path, ()))
             self.pushes += 1
             self.targets.append(target)
@@ -301,7 +306,14 @@ def test_the_named_check_is_the_check_of_the_round(world: PullWorld) -> None:
 def _refused_repair(tmp_path: Path) -> Repair:
     """A repair whose push the lease refuses."""
 
-    def refused(target: PublishTarget, patch: bytes, message: str, before_push: Any) -> None:
+    def refused(
+        target: PublishTarget,
+        clone_path: Path,
+        default_branch: str,
+        message: str,
+        before_push: Any,
+    ) -> None:
+        del clone_path, default_branch
         before_push(NewTree(tmp_path, ()))
         raise GitOperationError("git push refused: stale info", operation="roadmap.fix_checks")
 

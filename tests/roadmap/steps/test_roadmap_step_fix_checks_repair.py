@@ -11,6 +11,7 @@ import json
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 import pytest
@@ -46,7 +47,6 @@ from tests.support.roadmap_implement import (
     CHECK_LINK,
     FAIL,
     PULL,
-    TITLE,
     push_staged_branch,
     seed_staged,
 )
@@ -195,7 +195,7 @@ def test_a_fix_of_the_agent_is_one_commit_of_the_bot_on_the_judged_head(draft: D
     assert (result, _held(store)) == (FixChecksResult.REPAIRED, "repaired")
     assert repo.origin_git("rev-parse", f"{new_head}~1") == head
     assert repo.origin_git("log", "-1", "--format=%an %s", new_head) == (
-        f"{STAGE_NAME} fix: make check Static Analysis pass (#1)"
+        f"{STAGE_NAME} fix: return the text"
     )
     assert LOG.strip() in seen[0].task
 
@@ -203,8 +203,8 @@ def test_a_fix_of_the_agent_is_one_commit_of_the_bot_on_the_judged_head(draft: D
 def test_a_branch_behind_main_is_rebased_and_pushed_as_one_commit_on_main(
     draft: Draft, tmp_path: Path
 ) -> None:
-    """Main moved after the branch point (#6639): the pushed branch is one commit on the tip of
-    main, with the work of the branch and the fix."""
+    """Main moved after the branch point (#6639, #11065): the real branch commits are rebased onto
+    the tip of main with the work of the branch and the fix preserved."""
     repo, store, _head = draft
     advance_origin(repo, tmp_path, {"NEWS.md": "main moved\n"})
     main = repo.origin_git("rev-parse", "main")
@@ -214,11 +214,10 @@ def test_a_branch_behind_main_is_rebased_and_pushed_as_one_commit_on_main(
     new_head = repo.origin_git("rev-parse", BRANCH)
     assert result is FixChecksResult.REPAIRED
     assert (
-        repo.origin_git("rev-parse", f"{new_head}~1"),
-        repo.origin_git("log", "-1", "--format=%s", new_head),
+        repo.origin_git("merge-base", main, new_head),
         repo.origin_git("show", f"{new_head}:NEWS.md"),
         "upper" in repo.origin_git("show", f"{new_head}:{SOURCE}"),
-    ) == (main, f"{TITLE} (#1)", "main moved", True)
+    ) == (main, "main moved", True)
 
 
 def test_a_branch_behind_main_with_no_fix_is_pushed_rebased(draft: Draft, tmp_path: Path) -> None:
@@ -247,24 +246,39 @@ def test_a_rebase_conflict_stops_the_round_with_no_agent_and_no_push(
 
 
 def test_a_push_whose_lease_moved_keeps_the_other_writer(
-    draft: Draft, github_api_and_gh: tuple[GitHubApiFake, ProcessFake]
+    draft: Draft,
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Another writer moves the head branch before the push. The lease on the judged head refuses
-    the push, GitHub then gives the moved head, and the round records nothing (#5983)."""
+    """Another writer moves the head branch between the bounded fetch+rebase and push. The
+    unpinned `--force-with-lease` refuses the push with `HeadMovedError`, keeping the other
+    writer's commit and recording nothing (#5983, #11065)."""
+    from devops_cli.roadmap.phases import publish as phases_publish
+    from devops_cli.roadmap.steps import fix_checks_phases
+
     repo, store, head = draft
     api, _ = github_api_and_gh
     moved: list[str] = []
+    real_publish = phases_publish.publish_branch
 
-    def another_writer(checkout: Path) -> None:
-        _commit_fix(checkout)
-        tree = repo.git("rev-parse", f"{head}^{{tree}}")
-        moved.append(repo.git("commit-tree", tree, "-p", head, "-m", "work of another writer"))
-        repo.git("push", "-q", "origin", f"{moved[0]}:refs/heads/{BRANCH}")
-        # The live round and the claim check read the judged head; the lease then fails.
-        judged, after = (github_json(_status(sha)) for sha in (head, moved[0]))
-        api.route("GET", f"/repos/{STAGE_REPO}/pulls/{PULL}", judged, judged, after)
+    def publish_with_race(
+        target: Any, clone_path: Path, *, default_branch: str, before_push: Any
+    ) -> Any:
+        def race(tree: Any) -> None:
+            before_push(tree)
+            sha_tree = repo.git("rev-parse", f"{head}^{{tree}}")
+            moved.append(
+                repo.git("commit-tree", sha_tree, "-p", head, "-m", "work of another writer")
+            )
+            repo.git("push", "-q", "origin", f"{moved[0]}:refs/heads/{BRANCH}")
 
-    result, _ = _run(store, _repair([], work=another_writer))
+        return real_publish(target, clone_path, default_branch=default_branch, before_push=race)
+
+    judged = github_json(_status(head))
+    api.route("GET", f"/repos/{STAGE_REPO}/pulls/{PULL}", judged)
+    monkeypatch.setattr(fix_checks_phases, "publish_branch", publish_with_race)
+
+    result, _ = _run(store, _repair([]))
 
     assert (result, _held(store)) == (FixChecksResult.SKIPPED, None)
     assert repo.origin_git("rev-parse", BRANCH) == moved[0]
