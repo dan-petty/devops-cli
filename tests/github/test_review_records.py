@@ -221,3 +221,75 @@ def test_list_issue_comments_and_read_pr_review_records_carry_updated_at(
     summary = read_pr_review_records(_REPO, 42)
     assert len(summary.records) == 1
     assert summary.records[0].updated_at == expected_updated
+
+
+def test_record_pr_review_posts_new_head_with_identical_verdict_lens_and_commands(
+    github_api: GitHubApiFake,
+) -> None:
+    """Changing the pull request head SHA posts a new review record even when verdict, lens, and
+    commands match an earlier record within 7 days, while repeating the new head stays idempotent
+    (#11028)."""
+    current_head = _SHA1
+    now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    stored: list[dict[str, object]] = []
+
+    github_api.route("GET", "/user", github_json({"login": "devops-bot"}))
+
+    def handle(request: object) -> object | None:
+        method = str(getattr(request, "method", ""))
+        url = str(getattr(request, "url", ""))
+        if method == "GET" and url.endswith(f"/repos/{_REPO}/pulls/42"):
+            return github_json(pull_request_payload(title="feat: example", head_sha=current_head))
+        if method == "GET" and f"/repos/{_REPO}/issues/42/comments" in url:
+            return github_json(stored)
+        if method == "POST" and url.endswith(f"/repos/{_REPO}/issues/42/comments"):
+            payload = json.loads(getattr(request, "content", b"{}"))
+            comment_id = 200 + len(stored) + 1
+            stored.append(
+                {
+                    "id": comment_id,
+                    "body": payload["body"],
+                    "html_url": f"https://github.com/{_REPO}/pull/42#issuecomment-{comment_id}",
+                    "user": {"login": "devops-bot"},
+                    "created_at": now,
+                    "updated_at": now,
+                }
+            )
+            return github_json(stored[-1], status=201)
+        return None
+
+    github_api.serve(handle)
+
+    first = record_pr_review(
+        _REPO,
+        42,
+        head=_SHA1,
+        verdict=ReviewVerdict.CLEAN,
+        lens=Persona.ARCHITECT,
+        commands=("uv run pytest",),
+    )
+
+    current_head = _SHA2
+    second = record_pr_review(
+        _REPO,
+        42,
+        head=_SHA2,
+        verdict=ReviewVerdict.CLEAN,
+        lens=Persona.ARCHITECT,
+        commands=("uv run pytest",),
+    )
+    third = record_pr_review(
+        _REPO,
+        42,
+        head=_SHA2,
+        verdict=ReviewVerdict.CLEAN,
+        lens=Persona.ARCHITECT,
+        commands=("uv run pytest",),
+    )
+
+    posts = [req for req in github_api.sent if req.method == "POST"]
+    assert (first, second, third) == (True, True, False)
+    assert len(posts) == 2
+    assert _SHA1 in str(stored[0]["body"])
+    assert _SHA2 in str(stored[1]["body"])
+    assert f"{_SHA2}:architect" in str(stored[1]["body"])

@@ -40,3 +40,10 @@ The record reader SHALL carry the last-write time of each review record comment 
 #### Scenario: an edited review record comment
 - **WHEN** an issue comment with an `updated_at` later than its `created_at` holds a review record payload
 - **THEN** `read_pr_review_records` returns a record whose `updated_at` equals that `updated_at`
+
+### Requirement: New head record is posted
+`record_pr_review` SHALL post a new review record comment for a new head SHA even when the verdict, lens, and commands match an earlier record within 7 days.
+
+#### Scenario: Head changes with identical verdict, lens, and commands
+- **WHEN** `record_pr_review` runs for `<sha1>` and then for `<sha2>` with the same verdict, lens, and commands
+- **THEN** the second call sends a `POST` for key `<sha2>:<lens>`, the new comment body contains `<sha2>`, and a third call for `<sha2>` sends no additional `POST`
