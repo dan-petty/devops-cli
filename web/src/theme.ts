@@ -93,51 +93,29 @@ export interface ChartPalette {
 
 export function resolveChartPalette(): ChartPalette {
   const cs = getComputedStyle(document.documentElement);
-  const get = (name: string, fallback: string) => {
-    const value = cs.getPropertyValue(name).trim();
-    return value || fallback;
-  };
-  const isDark = document.documentElement.classList.contains("dark");
+  const read = (name: string) => cs.getPropertyValue(name).trim();
   return {
-    fg: get("--text-color-default", isDark ? "#e2e8f0" : "#1e293b"),
-    muted: get("--text-color-muted", isDark ? "#94a3b8" : "#64748b"),
-    grid: isDark ? "rgba(148, 163, 184, 0.14)" : "rgba(100, 116, 139, 0.14)",
-    surface: get("--background-color-default", isDark ? "#0f172a" : "#ffffff"),
-    border: isDark ? "rgba(148, 163, 184, 0.24)" : "rgba(100, 116, 139, 0.22)",
-    sans: get("--font-sans", "system-ui, sans-serif"),
-    // Curated, desaturated executive palette (light & dark tuned, non-bubbly).
-    colors: isDark
-      ? {
-          accent: "#6096d6",
-          ok: "#52b788",
-          warn: "#d9a441",
-          fail: "#e06c75",
-          error: "#e06c75",
-          info: "#56b6c2",
-          neutral: "#94a3b8",
-          muted: "#94a3b8",
-          cat1: "#6096d6",
-          cat2: "#52b788",
-          cat3: "#9d8df1",
-          cat4: "#d9a441",
-          cat5: "#56b6c2",
-          cat6: "#e06c75",
-        }
-      : {
-          accent: "#2c5282",
-          ok: "#266b4b",
-          warn: "#b7791f",
-          fail: "#a62b2b",
-          error: "#a62b2b",
-          info: "#2c7a7b",
-          neutral: "#64748b",
-          muted: "#64748b",
-          cat1: "#2c5282",
-          cat2: "#266b4b",
-          cat3: "#553c9a",
-          cat4: "#b7791f",
-          cat5: "#2c7a7b",
-          cat6: "#a62b2b",
-        },
+    fg: read("--color-fg"),
+    muted: read("--color-fg-muted"),
+    grid: read("--color-border"),
+    surface: read("--color-surface"),
+    border: read("--color-border-strong"),
+    sans: read("--font-family-sans"),
+    colors: {
+      accent: read("--color-accent"),
+      ok: read("--color-status-ok"),
+      warn: read("--color-status-warn"),
+      fail: read("--color-status-error"),
+      error: read("--color-status-error"),
+      info: read("--color-status-info"),
+      neutral: read("--color-data-neutral"),
+      muted: read("--color-fg-muted"),
+      cat1: read("--color-data-cat-1"),
+      cat2: read("--color-data-cat-2"),
+      cat3: read("--color-data-cat-3"),
+      cat4: read("--color-data-div-1"),
+      cat5: read("--color-data-div-9"),
+      cat6: read("--color-amber"),
+    },
   };
 }

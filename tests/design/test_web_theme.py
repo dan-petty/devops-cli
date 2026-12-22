@@ -59,7 +59,9 @@ _COMPONENTS: Final[tuple[str, ...]] = (
     ".report-topbar",
     ".section-nav",
     ".kpi-grid",
+    ".kpi-card",
     ".slo-band",
+    ".slo-tile",
     ".chart-card",
     ".status-mark",
     ".label-pill",
@@ -181,16 +183,80 @@ def test_each_variable_that_the_web_stylesheet_reads_is_a_design_variable() -> N
 def test_the_web_stylesheet_maps_each_theme_variable_to_one_design_variable() -> None:
     """The stylesheet sets each color, font family, font weight and radius variable of the theme of
     Tailwind CSS and of Hummingbird, and each custom property that it sets has the value of one
-    token variable."""
+    token variable. The two breakpoint literals must match the token breakpoints because CSS media
+    queries cannot use custom properties (#11011)."""
     declared = _theme_map(_web_css())
-    design = set(tokens("light"))
+    design = tokens("light")
+    allowed_breakpoints = {
+        "breakpoint-md": str(design["breakpoint-md"]),
+        "breakpoint-lg": str(design["breakpoint-lg"]),
+    }
     literal = {
         name: value
         for name, value in declared.items()
-        if not ((match := _ONE_VAR.fullmatch(value)) and match[1] in design)
+        if not (
+            ((match := _ONE_VAR.fullmatch(value)) and match[1] in design)
+            or (name in allowed_breakpoints and value == allowed_breakpoints[name])
+        )
     }
 
     assert (literal, sorted(_THEME_VARIABLES - set(declared))) == ({}, [])
+
+
+def test_theme_ts_has_no_color_literal_and_reads_design_tokens() -> None:
+    """`web/src/theme.ts` reads chart colors from design token variables with no literal color."""
+    source = (REPO_ROOT / "web" / "src" / "theme.ts").read_text(encoding="utf-8")
+    assert re.search(r"#[0-9a-fA-F]{3,8}\b", source) is None
+    assert re.search(r"\b(?:rgba?|hsla?)\(", source) is None
+    referenced = set(re.findall(r'read\("--([a-z0-9-]+)"\)', source))
+    assert referenced
+    assert sorted(referenced - set(tokens("light"))) == []
+
+
+def test_tiles_and_status_mark_match_between_web_and_report_css() -> None:
+    """`.kpi-card`, `.slo-tile`, and `.status-mark` match in both stylesheets, with no `::before`."""
+    web = _web_css()
+    report = package_css("report")
+    assert ".status-mark::before" not in web
+
+    def decls(text: str, selector: str) -> dict[str, str]:
+        found: dict[str, str] = {}
+        for selectors, body in _RULE.findall(text):
+            if any(part.strip() == selector for part in selectors.split(",")):
+                for line in body.split(";"):
+                    if ":" in line:
+                        prop, val = line.split(":", 1)
+                        found[prop.strip()] = " ".join(val.split())
+        return found
+
+    for selector in (".kpi-card", ".slo-tile", ".status-mark"):
+        assert decls(web, selector) == decls(report, selector), selector
+
+
+def test_no_uppercase_text_transform_in_web_or_report_css() -> None:
+    """Neither `web/src/styles.css` nor `report.css` sets `text-transform: uppercase`."""
+    for name, text in ((_WEB_STYLESHEET, _web_css()), (_REPORT_STYLESHEET, package_css("report"))):
+        assert re.search(r"text-transform\s*:\s*uppercase", text) is None, name
+
+
+def test_web_stylesheet_source_paths_resolve() -> None:
+    """Each `@source` directive in `web/src/styles.css` resolves to an existing directory."""
+    css_path = REPO_ROOT / _WEB_STYLESHEET
+    sources = re.findall(r'@source\s+"([^"]+)"', _web_css())
+    assert sources
+    for raw in sources:
+        assert (css_path.parent / raw).resolve().is_dir(), raw
+
+
+def test_web_media_queries_and_bundle_use_token_breakpoints() -> None:
+    """`web/src/styles.css` media queries and built bundle use token breakpoints `40rem`/`75rem`."""
+    web_widths = set(re.findall(r"@media\s*\([^)]*?(?:min|max)-width\s*:\s*([^)\s]+)", _web_css()))
+    assert web_widths == {"40rem", "75rem"}
+    bundle = _bundle()
+    assert "40rem" in bundle
+    assert "75rem" in bundle
+    assert "width>=48rem" not in bundle
+    assert "width>=64rem" not in bundle
 
 
 def test_the_bundle_declares_each_design_variable_as_often_as_the_token_files() -> None:

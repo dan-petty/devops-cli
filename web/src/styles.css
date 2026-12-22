@@ -7,9 +7,9 @@
 @import "../../src/devops_cli/design/tokens-light.css";
 @import "../../src/devops_cli/design/tokens-dark.css";
 @import "../../src/devops_cli/design/tokens-dark-explicit.css";
-@source "./src";
-@source "../src/devops_cli/roadmap/project_review/templates";
-@source "../src/devops_cli/store";
+@source ".";
+@source "../../src/devops_cli/roadmap/project_review/templates";
+@source "../../src/devops_cli/store";
 
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *) {
@@ -46,6 +46,9 @@
   --radius-2xl: var(--radius-sm);
   --radius-3xl: var(--radius-sm);
   --radius-4xl: var(--radius-sm);
+
+  --breakpoint-md: 40rem;
+  --breakpoint-lg: 75rem;
 
   --code-color: var(--color-fg);
 }
@@ -301,31 +304,30 @@
   margin-bottom: 2.25rem;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 40rem) {
   .kpi-grid,
   .slo-band {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 75rem) {
   .kpi-grid,
   .slo-band {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
-.kpi-card,
+.kpi-card {
+  background: var(--color-surface);
+  padding: var(--space-4);
+  border-top: 2px solid var(--color-border-strong);
+}
+
 .slo-tile {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  padding: 0.9rem 0.25rem 0.4rem 0;
-  border: 0;
-  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
   border-radius: var(--radius-none);
-  background: transparent;
-  box-shadow: none;
+  padding: var(--space-4);
 }
 
 .kpi-label,
@@ -333,7 +335,6 @@
   font-size: 0.7rem;
   font-weight: var(--font-weight-semibold);
   letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--color-fg-muted);
 }
 
@@ -387,7 +388,7 @@
   margin-bottom: 2.25rem;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 75rem) {
   .chart-grid--two {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -486,26 +487,11 @@ details.figure-table summary:hover {
 .status-mark {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0;
-  border: 0;
+  gap: var(--space-1);
   border-radius: var(--radius-none);
-  background: transparent;
   font-family: var(--font-family-sans);
-  font-size: 0.75rem;
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.2;
-  letter-spacing: 0.01em;
-}
-
-.status-mark::before {
-  content: "";
-  display: inline-block;
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 50%;
-  background-color: currentColor;
-  flex-shrink: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--font-line-height-ui);
 }
 
 .status-mark.status-ok,
@@ -611,7 +597,6 @@ details.figure-table summary:hover {
   font-size: 0.7rem;
   font-weight: var(--font-weight-semibold);
   letter-spacing: 0.05em;
-  text-transform: uppercase;
   color: var(--color-fg-muted);
   text-align: left;
   background: transparent;
@@ -742,7 +727,6 @@ details.figure-table summary:hover {
   font-size: 0.72rem;
   font-weight: var(--font-weight-semibold);
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--color-fg-muted);
   text-align: left;
 }
