@@ -17,7 +17,7 @@ On a difference, the target prints `Run 'npm ci --ignore-scripts' and 'make web-
 The job runs `npm ci --ignore-scripts`, then `make web-ui-check`. Node, npm, `make` and git come from the devtools image, so the job has no setup action. The packages of the bundle are its sources. A pull request that changes `package-lock.json` must build with that lock file, as a pull request that changes `uv.lock` must test that lock file (`docs/SDLC.md`, #8930). The devtools image holds none of these packages: `npm/package.json` of dan-petty/devtools lists 7 tools, and none is a package of the bundle.
 
 ### 5. The dead code goes with the first equal build
-The two blocks of `web/src/main.ts` and the rules of the old shell classes of `web/src/styles.css` match no element of a page. The component `OpenUiExecutiveSlot.vue` has no other importer, and Tailwind CSS reads its classes while the file exists: its deletion changes `devops-ui.css` from 79323 to 79003 bytes. The change deletes them before the build, so the first equal bundle holds no code of them.
+The two blocks of `web/src/main.ts` and the rules of the old shell classes of `web/src/styles.css` match no element of a page. The component `OpenUiExecutiveSlot.vue` has no other importer, and Tailwind CSS reads its classes while the file exists: its deletion changes `devops-ui.css` from 79178 to 78858 bytes. The change deletes them before the build, so the first equal bundle holds no code of them.
 
 ## Rejected alternatives
 

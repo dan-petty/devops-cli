@@ -13,7 +13,7 @@ The packaged UI bundle of #10939 is older than its sources. `package-lock.json` 
 
 The script and the stylesheet that each page loads change, and a new check can fail a pull request, so the change has a spec delta. The change fits one pull request.
 
-Internal code that the change deletes: 2 blocks, 1 import and 3 type fields of `web/src/main.ts` (41 lines), the component `OpenUiExecutiveSlot.vue` (59 lines), and 19 rule blocks of `web/src/styles.css` with their heading comment (120 lines).
+Internal code that the change deletes: 2 blocks, 1 import and 3 type fields of `web/src/main.ts` (41 lines), the component `OpenUiExecutiveSlot.vue` (59 lines), and 19 rule blocks of `web/src/styles.css` with their heading comment (119 lines).
 
 ## Capabilities
 - `web-ui-bundle` (new): the bundle of git equals its build, the check that proves it, and the dead code that the build no longer holds.
