@@ -6,6 +6,12 @@
   "source": [
     "design/tokens/light.tokens.json"
   ],
+  "tokens": {
+    "color-scheme": {
+      "$description": "The color scheme of the native controls. The Argo CD map reads it, so it changes with the color tokens.",
+      "$value": "light"
+    }
+  },
   "platforms": {
     "hosted": {
       "transformGroup": "css",

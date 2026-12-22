@@ -6,6 +6,12 @@
   "source": [
     "design/tokens/dark.tokens.json"
   ],
+  "tokens": {
+    "color-scheme": {
+      "$description": "The color scheme of the native controls. The Argo CD map reads it, so it changes with the color tokens.",
+      "$value": "dark"
+    }
+  },
   "platforms": {
     "hosted": {
       "transformGroup": "css",
@@ -15,10 +21,7 @@
           "destination": "tokens-argocd-dark.css",
           "format": "css/variables",
           "options": {
-            "selector": [
-              "@media (prefers-color-scheme: dark)",
-              ":root"
-            ],
+            "selector": ":root:has(.theme-dark)",
             "outputReferences": true
           }
         },

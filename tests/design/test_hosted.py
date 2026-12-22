@@ -9,7 +9,15 @@ import pytest
 from coloraide import Color
 from playwright.sync_api import Page
 
-from devops_cli.design import HOSTED_UIS, THEME_MODES, HostedService, hosted_css, tokens
+from devops_cli.design import (
+    HOSTED_UIS,
+    THEME_MODES,
+    HostedService,
+    HostedThemeMode,
+    ThemeMode,
+    hosted_css,
+    tokens,
+)
 from devops_cli.design.hosted import _HOSTED_SERVICE_MODES
 from devops_cli.exceptions.validation import ValidationError
 from tests.support.design_tokens import DESIGN_SPEC, PACKAGE_DESIGN_DIR, css_name
@@ -36,17 +44,18 @@ _GITEA_SCREEN: Final[dict[str, str]] = {
     "--color-console-menu-border": "color-border-strong",
 }
 # For each UI: the attribute of the root element that selects the theme (`{theme}` is `light` or
-# `dark`), the element that shows the selected state, the rule of the upstream stylesheet that
-# sets its color, the token of the background that the map gives the element, and the token of
-# its left border. The sources are Argo CD v3.6.7 (`ui/src/app/sidebar/sidebar.scss`) and Gitea
-# v28.5.0 (`web_src/css/modules/menu.css`). The
+# `dark`), the element that shows the selected state (in Argo CD, inside the element of the theme
+# class), the rule of the upstream stylesheet that sets its color, the token of the background that
+# the map gives the element, and the token of its left border. The sources are Argo CD v3.6.7
+# (`ui/src/app/sidebar/sidebar.scss`) and Gitea v28.5.0 (`web_src/css/modules/menu.css`). The
 # upstream rule comes after the bundle, so the rule of the map wins by its selector and not by
 # its place.
 _SELECTED_STATES: Final[dict[HostedService, tuple[str, str, str, str, str]]] = {
     "argocd": (
         "",
-        '<div class="sidebar"><a class="sidebar__nav-item sidebar__nav-item--active" href="#">'
-        "Applications</a></div>",
+        '<div class="theme-{theme}"><div class="sidebar">'
+        '<a class="sidebar__nav-item sidebar__nav-item--active" href="#">Applications</a>'
+        "</div></div>",
         ".sidebar__nav-item--active { color: white; }"
         " .sidebar__nav-item--active:hover, .sidebar__nav-item--active:focus { color: white; }",
         "color-bg",
@@ -61,6 +70,151 @@ _SELECTED_STATES: Final[dict[HostedService, tuple[str, str, str, str, str]]] = {
         "",
     ),
 }
+
+# The Argo CD theme of a page, and None for a page with no element of a theme class.
+_ARGOCD_THEMES: Final[tuple[ThemeMode | None, ...]] = (*THEME_MODES, None)
+_ARGOCD_UI_DIR: Final = REPO_ROOT / "tests" / "fixtures" / "argocd_ui"
+# Argo CD loads its main styles first and adds the link of `ui.cssurl` at run time. The login page
+# is a chunk of its own, so its styles come after the bundle.
+_ARGOCD_STYLES: Final[tuple[str, ...]] = ("main.css", "login.css")
+# The login page of Argo CD v3.6.6 (`ui/src/app/login/components/login.tsx` and the `FormField` of
+# argo-ui). `ThemeWrapper` of `ui/src/app/app.tsx` puts the theme class on an empty element, and
+# the login page is a sibling of that element and not a child.
+_LOGIN_PAGE: Final[str] = """
+<div id="app">{theme_element}<div><div class="login">
+  <div class="login__content show-for-medium"></div>
+  <div class="login__box">
+    <div class="login__box_saml width-control">
+      <a href="#"><button id="sso" class="argo-button argo-button--base argo-button--full-width
+        argo-button--xlg"><span>SSO Login</span></button></a>
+      <div class="login__saml-separator"><span>or</span></div>
+    </div>
+    <form role="form" class="width-control" onsubmit="return false">
+      <div class="argo-form-row"><div><div class="argo-field-container">
+        <input id="username" name="username" class="argo-field argo-has-value" value="admin">
+        <label for="username" class="argo-label-placeholder">Username</label>
+      </div></div></div>
+      <div class="argo-form-row"><div><div class="argo-field-container">
+        <input id="password" name="password" type="password" class="argo-field" value="">
+        <label for="password" class="argo-label-placeholder">Password</label>
+      </div><div class="argo-form-row__error-msg">Password is required</div></div></div>
+      <div class="login__form-row"><button id="sign-in" type="submit"
+        class="argo-button argo-button--full-width argo-button--xlg">Sign In</button></div>
+      <div class="login__form-row"><button id="in-progress" type="submit" disabled
+        class="argo-button argo-button--full-width argo-button--xlg">Sign In</button></div>
+    </form>
+    <div class="login__footer"><a href="#">argo</a></div>
+  </div>
+</div></div></div>
+"""
+# The parts of the login page that must share one ground, and the parts that show text.
+_LOGIN_GROUNDS: Final[tuple[str, ...]] = (
+    ".login__box",
+    ".login__saml-separator > span",
+    "#username",
+    "#password",
+)
+_LOGIN_TEXTS: Final[tuple[str, ...]] = (
+    "#username",
+    'label[for="username"]',
+    "#password",
+    'label[for="password"]',
+    ".argo-form-row__error-msg",
+    ".login__saml-separator > span",
+    "#sso span",
+    "#sign-in",
+    "#in-progress",
+    ".login__footer a",
+)
+# A page inside `Layout` of Argo CD v3.6.6 (`ui/src/app/shared/components/layout/layout.tsx`).
+_LAYOUT_PAGE: Final[str] = """
+<div id="app">{theme_element}<div class="theme-{theme}"><div class="cd-layout">
+  <div class="sidebar"><a class="sidebar__nav-item" href="#">Settings</a></div>
+  <div class="cd-layout__content custom-styles"><div class="page__content-wrapper">
+    <p id="text">Text with a <a href="#">link</a></p>
+    <div class="white-box">
+      <div class="white-box__details"><p>Details</p></div>
+      <div class="argo-form-row"><input id="name" class="argo-field" value="guestbook"></div>
+      <button class="argo-button argo-button--base">Create</button>
+    </div>
+  </div></div>
+</div></div></div>
+"""
+_LAYOUT_TEXTS: Final[tuple[str, ...]] = (
+    ".sidebar__nav-item",
+    "#text",
+    "#text a",
+    ".white-box__details p",
+    "#name",
+    ".argo-button--base",
+)
+# For each selector: the computed text color, and the first background with a color of the element
+# and its parents. The transitions of argo-ui end first.
+_READ_COLORS: Final[str] = """(selectors) => {
+  document.getAnimations().forEach((animation) => animation.finish());
+  const ground = (element) => {
+    for (let node = element; node; node = node.parentElement) {
+      const fill = getComputedStyle(node).backgroundColor;
+      if (fill !== "rgba(0, 0, 0, 0)") return fill;
+    }
+    return "white";
+  };
+  return Object.fromEntries(selectors.map((selector) => {
+    const element = document.querySelector(selector);
+    return [selector, [getComputedStyle(element).color, ground(element)]];
+  }));
+}"""
+
+
+def _as_hex(color: str) -> str:
+    """A computed CSS color as the hex value of a token."""
+    return Color(color).convert("srgb").to_string(hex=True)
+
+
+def _read_colors(page: Page, selectors: tuple[str, ...]) -> dict[str, tuple[str, str]]:
+    """The text color and the ground of each selector of the page, as hex values."""
+    found: dict[str, list[str]] = page.evaluate(_READ_COLORS, list(selectors))
+    return {
+        selector: (_as_hex(color), _as_hex(ground)) for selector, (color, ground) in found.items()
+    }
+
+
+def _low_contrast(colors: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str, float]]:
+    """The parts whose text has less than 4.5:1 on its ground, with the ratio to two places."""
+    ratios = {
+        part: (color, ground, Color(color).contrast(ground, method="wcag21"))
+        for part, (color, ground) in colors.items()
+    }
+    return {
+        part: (color, ground, round(ratio, 2))
+        for part, (color, ground, ratio) in ratios.items()
+        if ratio < 4.5
+    }
+
+
+def _open_argocd_page(
+    page: Page,
+    markup: str,
+    theme: ThemeMode | None,
+    *,
+    system: ThemeMode,
+    mode: HostedThemeMode = "auto",
+    bundle_place: int = 1,
+    body_ground: str = "",
+) -> None:
+    """Load `markup` with the theme class of Argo CD, the system theme and the styles of Argo CD.
+    `bundle_place` is the place of the bundle in the order main styles, login styles."""
+    styles = [(_ARGOCD_UI_DIR / name).read_text(encoding="utf-8") for name in _ARGOCD_STYLES]
+    styles.insert(bundle_place, hosted_css("argocd", mode))
+    head = "".join(f"<style>{style}</style>" for style in styles)
+    theme_element = f'<div class="theme-{theme}"></div>' if theme else ""
+    body = markup.replace("{theme_element}", theme_element).replace("{theme}", str(theme))
+    page.emulate_media(color_scheme=system)
+    page.mouse.move(0, 0)
+    page.set_content(
+        f"<!doctype html><html><head>{head}</head>"
+        f'<body style="background: {body_ground}">{body}</body></html>'
+    )
 
 
 def _phosphor_colors() -> list[str]:
@@ -97,8 +251,10 @@ def test_hosted_css_bundles_tokens_and_service_maps() -> None:
         assert "--color-accent:" in css
         assert "--font-family-sans:" in css
 
-    assert "@media (prefers-color-scheme: dark)" in argocd_auto
-    assert "@media (prefers-color-scheme: dark)" not in argocd_light
+    dark_scope = ":root:has(.theme-dark) {"
+    argocd_bundles = (argocd_auto, argocd_light, argocd_dark)
+    assert [dark_scope in css for css in argocd_bundles] == [True, False, False]
+    assert ["prefers-color-scheme" in css for css in argocd_bundles] == [False, False, False]
     assert "#ffffff" in argocd_light
     assert "#151514" in argocd_dark
     assert ".sidebar" in argocd_auto
@@ -253,16 +409,14 @@ def test_selected_state_of_each_hosted_ui_shows_the_phosphor_color_in_both_theme
 ) -> None:
     """The open page of the Argo CD sidebar and the open tab of Gitea have `color.phosphor`, also
     under the pointer and with the focus, and also when the rule of the upstream stylesheet comes
-    after the bundle. The left border of the Argo CD item has the same color. The background that
-    the map gives the element keeps the text at 4.5:1 or more."""
+    after the bundle. `gitea-auto` reads the system theme. Argo CD reads a class, so the test gives
+    it the opposite system theme. The left border of the Argo CD item has the same color. The
+    background that the map gives the element keeps the text at 4.5:1 or more."""
     page = chrome_page
     read = (
         "(selector) => { const style = getComputedStyle(document.querySelector(selector));"
         " return [style.color, style.backgroundColor, style.borderLeftColor]; }"
     )
-
-    def as_hex(color: str) -> str:
-        return Color(color).convert("srgb").to_string(hex=True)
 
     found: dict[tuple[str, str], dict[str, str]] = {}
     expected: dict[tuple[str, str], dict[str, str]] = {}
@@ -270,12 +424,13 @@ def test_selected_state_of_each_hosted_ui_shows_the_phosphor_color_in_both_theme
     for service, (root, markup, upstream, background, border) in _SELECTED_STATES.items():
         selector = "a"
         for theme in THEME_MODES:
-            page.emulate_media(color_scheme=theme)
+            opposite: ThemeMode = "light" if theme == "dark" else "dark"
+            page.emulate_media(color_scheme=theme if service == "gitea" else opposite)
             page.mouse.move(0, 0)
             page.set_content(
                 f"<!doctype html><html {root.format(theme=theme)}><head>"
                 f"<style>{hosted_css(service)}</style><style>{upstream}</style></head>"
-                f"<body>{markup}</body></html>"
+                f"<body>{markup.format(theme=theme)}</body></html>"
             )
             color, fill, edge = page.evaluate(read, selector)
             page.hover(selector)
@@ -286,11 +441,11 @@ def test_selected_state_of_each_hosted_ui_shows_the_phosphor_color_in_both_theme
             values = tokens(theme)
             phosphor = str(values["color-phosphor"])
             found[service, theme] = {
-                "color": as_hex(color),
-                "hover": as_hex(under_pointer),
-                "focus": as_hex(with_focus),
-                "background": as_hex(fill) if background else "",
-                "border": as_hex(edge) if border else "",
+                "color": _as_hex(color),
+                "hover": _as_hex(under_pointer),
+                "focus": _as_hex(with_focus),
+                "background": _as_hex(fill) if background else "",
+                "border": _as_hex(edge) if border else "",
             }
             expected[service, theme] = {
                 "color": phosphor,
@@ -324,3 +479,115 @@ def test_homepage_files_and_configs_are_absent() -> None:
         )
         == []
     )
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_argocd_login_page_has_one_ground_and_readable_text_for_each_theme_pair(
+    chrome_page: Page,
+) -> None:
+    """The login page takes the theme from the class of Argo CD for each system theme, and it is
+    light with no such class. The panel, the word between the two login ways and the fields have
+    `color.bg`. Each text has 4.5:1 or more, also under the pointer and with the focus. The color
+    scheme of the native controls is the same theme. This holds with the bundle before, between
+    and after the styles of Argo CD."""
+    page = chrome_page
+    faults: dict[tuple[str, str, int], dict[str, object]] = {}
+    for system in THEME_MODES:
+        for theme in _ARGOCD_THEMES:
+            for place in range(len(_ARGOCD_STYLES) + 1):
+                _open_argocd_page(page, _LOGIN_PAGE, theme, system=system, bundle_place=place)
+                expected = theme or "light"
+                ground = tokens(expected)["color-bg"]
+                fault: dict[str, object] = {
+                    f"ground {part}": found
+                    for part, (_, found) in _read_colors(page, _LOGIN_GROUNDS).items()
+                    if found != ground
+                }
+                fault |= _low_contrast(_read_colors(page, _LOGIN_TEXTS))
+                scheme = page.evaluate(
+                    "() => getComputedStyle(document.querySelector('#username')).colorScheme"
+                )
+                if scheme != expected:
+                    fault["color-scheme"] = scheme
+                for button in ("#sso", "#sign-in"):
+                    page.hover(button)
+                    hovered = _low_contrast(_read_colors(page, (button,)))
+                    fault |= {f"hover {part}": found for part, found in hovered.items()}
+                    page.mouse.move(0, 0)
+                    page.focus(button)
+                    focused = _low_contrast(_read_colors(page, (button,)))
+                    fault |= {f"focus {part}": found for part, found in focused.items()}
+                page.focus("#username")
+                label = _low_contrast(_read_colors(page, ('label[for="username"]',)))
+                fault |= {f"focus {part}": found for part, found in label.items()}
+                edges = page.evaluate(
+                    "() => ['#username', '#password'].map((field) =>"
+                    " getComputedStyle(document.querySelector(field)).borderBottomColor)"
+                )
+                lines = [tokens(expected)[name] for name in ("color-focus", "color-border-strong")]
+                if [_as_hex(edge) for edge in edges] != lines:
+                    fault["field lines"] = edges
+                if fault:
+                    faults[system, str(theme), place] = fault
+
+    assert faults == {}
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_argocd_page_follows_the_theme_class_and_not_the_system_theme(chrome_page: Page) -> None:
+    """A page inside the layout of Argo CD has the colors of its theme class for each system theme,
+    so its text has 4.5:1 or more on the grounds of the bundle and of Argo CD."""
+    page = chrome_page
+    faults: dict[tuple[str, str], dict[str, object]] = {}
+    for system in THEME_MODES:
+        for theme in THEME_MODES:
+            _open_argocd_page(page, _LAYOUT_PAGE, theme, system=system)
+            colors = _read_colors(page, _LAYOUT_TEXTS)
+            fault: dict[str, object] = dict(_low_contrast(colors))
+            if colors["#text"] != (tokens(theme)["color-fg"], tokens(theme)["color-bg"]):
+                fault["page"] = colors["#text"]
+            scheme = page.evaluate("() => getComputedStyle(document.body).colorScheme")
+            if scheme != theme:
+                fault["color-scheme"] = scheme
+            if fault:
+                faults[system, theme] = fault
+
+    assert faults == {}
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_argocd_error_page_is_readable_on_the_ground_that_the_layout_leaves(
+    chrome_page: Page,
+) -> None:
+    """When Argo CD fails, it draws an error page with no theme class. The background that the
+    dark layout wrote on the body stays there, and the text has 4.5:1 or more."""
+    page = chrome_page
+    markup = '<div id="app"><p>Something went wrong!</p><p><a href="#">Report</a></p></div>'
+    low = {}
+    for system in THEME_MODES:
+        _open_argocd_page(page, markup, None, system=system, body_ground="#100f0f")
+        low[system] = _low_contrast(_read_colors(page, ("p", "a")))
+
+    assert low == {"light": {}, "dark": {}}
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_each_standalone_argocd_bundle_keeps_its_theme_and_its_color_scheme(
+    chrome_page: Page,
+) -> None:
+    """`argocd-light.css` and `argocd-dark.css` hold one theme: no class and no system theme
+    changes the tokens or the color scheme."""
+    page = chrome_page
+    found = set()
+    for mode in THEME_MODES:
+        for system in THEME_MODES:
+            for theme in _ARGOCD_THEMES:
+                _open_argocd_page(page, _LOGIN_PAGE, theme, system=system, mode=mode)
+                scheme = page.evaluate("() => getComputedStyle(document.body).colorScheme")
+                found.add((mode, scheme, _read_colors(page, (".login__box",))[".login__box"][1]))
+
+    assert found == {(mode, mode, tokens(mode)["color-bg"]) for mode in THEME_MODES}

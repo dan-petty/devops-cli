@@ -1,0 +1,315 @@
+/* Rules of the main bundle of Argo CD v3.6.6 and its argo-ui f941b0a3ca094066dd9d5e002f48acdc5fda45a0 (Apache-2.0), compiled with Sass: ui/src/app/sidebar/sidebar.scss,
+   ui/src/app/shared/components/layout/layout.scss and argo-ui/src/styles/main.scss. */
+
+body {
+  margin: 0;
+}
+
+a {
+  background-color: transparent;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background: #fefefe;
+  font-family: "Heebo", sans-serif;
+  font-weight: normal;
+  line-height: 1.5;
+  color: #0a0a0a;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button {
+  padding: 0;
+  appearance: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  line-height: 1;
+  cursor: auto;
+}
+
+a {
+  line-height: inherit;
+  color: #1779ba;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+a:hover, a:focus {
+  color: rgb(7.7568627451%, 40.8078431373%, 62.7294117647%);
+}
+
+body {
+  margin: 0;
+  font-family: "Heebo", sans-serif;
+  font-weight: normal;
+  font-size: 16px;
+  font-style: normal;
+  color: #495763;
+  background: #DEE6EB;
+}
+
+body button, body a, body span, body input {
+  outline: none !important;
+}
+
+a, a:hover {
+  color: #00A2B3;
+}
+
+.argo-button {
+  cursor: pointer;
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  padding: 8px 18px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+  border-radius: 24px;
+  color: #00A2B3;
+  user-select: none;
+  transition: background-color 0.2s, border 0.2s, color 0.2s;
+  text-transform: uppercase;
+}
+
+.argo-button.disabled, .argo-button[disabled] {
+  color: #6D7F8B;
+  cursor: not-allowed;
+}
+
+.argo-button.disabled:hover, .argo-button[disabled]:hover {
+  color: #6D7F8B;
+}
+
+.argo-button.disabled:focus, .argo-button[disabled]:focus {
+  color: #6D7F8B;
+}
+
+.argo-button:not(.disabled):not([disabled]):hover {
+  background-color: #d1d5d9;
+}
+
+.argo-button:not(.disabled):not([disabled]):focus {
+  background-color: #d1d5d9;
+}
+
+.argo-button--base {
+  color: #F8FBFB;
+  background-color: #6D7F8B;
+}
+
+.argo-button--base:not(.disabled):not([disabled]):hover {
+  color: #F8FBFB;
+  background-color: #8FA4B1;
+}
+
+.argo-button--base:not(.disabled):not([disabled]):focus {
+  color: #F8FBFB;
+  background-color: #8FA4B1;
+  border: 1px solid #1FBDD0 !important;
+}
+
+.argo-button--base.disabled, .argo-button--base[disabled] {
+  color: #6D7F8B;
+  background-color: #CCD6DD;
+}
+
+.argo-button--base.disabled:hover, .argo-button--base[disabled]:hover {
+  color: #495763;
+}
+
+.argo-button--full-width {
+  width: 100%;
+}
+
+.argo-button--xlg {
+  font-size: 14px;
+  line-height: 42px;
+}
+
+.white-box {
+  position: relative;
+  padding: 30px;
+  font-size: 0.8125rem;
+}
+
+.theme-light .white-box {
+  background-color: #ffffff;
+  color: #6D7F8B;
+}
+
+.theme-dark .white-box {
+  background-color: #303237;
+  color: #EFF3F5;
+}
+
+.white-box {
+  border-radius: 4px;
+  box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.1);
+}
+
+.argo-form-row {
+  position: relative;
+  max-width: 100%;
+  margin: 32px 0;
+  padding: 12px 0 0;
+}
+
+.argo-form-row label {
+  font-size: 0.9em;
+}
+
+.theme-light .argo-form-row label {
+  color: #6D7F8B;
+}
+
+.theme-dark .argo-form-row label {
+  color: #EFF3F5;
+}
+
+.argo-form-row label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.argo-form-row__error-msg {
+  padding: 3px 0;
+  color: #E96D76;
+  font-size: 14px;
+}
+
+.argo-field, .argo-textarea {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  padding: 8px 0;
+  font-size: 15px;
+  background-color: transparent;
+}
+
+.theme-light .argo-field, .theme-light .argo-textarea {
+  color: #363C4A;
+  border-bottom: 2px solid #DEE6EB;
+}
+
+.theme-dark .argo-field, .theme-dark .argo-textarea {
+  color: #ffffff;
+  border-bottom: 2px solid #495763;
+}
+
+.argo-field, .argo-textarea {
+  border: 0;
+  transition: border 0.2s;
+}
+
+.argo-field:focus, .argo-textarea:focus {
+  outline: 0;
+  border-color: #00A2B3;
+}
+
+.argo-field-container {
+  position: relative;
+  display: grid;
+  padding-top: 12px;
+}
+
+.argo-field-container > .argo-field, .argo-field-container > .argo-textarea {
+  grid-area: 1/1;
+}
+
+.argo-field-container > label.argo-label-placeholder {
+  grid-area: 1/1;
+  align-self: center;
+  justify-self: start;
+  line-height: 1;
+  cursor: text;
+  font-size: 15px;
+  transform: translateY(6px);
+  transition: transform 0.2s, font 0.2s, color 0.2s;
+  pointer-events: none;
+}
+
+.argo-field-container > .argo-field:focus + label.argo-label-placeholder, .argo-field-container > .argo-textarea:focus + label.argo-label-placeholder, .argo-field-container > .argo-field.argo-focus-out + label.argo-label-placeholder, .argo-field-container > .argo-textarea.argo-focus-out + label.argo-label-placeholder {
+  transition: transform 0.2s, font 0.2s, color 0.2s;
+}
+
+.argo-field-container > .argo-field.argo-has-value + label.argo-label-placeholder, .argo-field-container > .argo-textarea.argo-has-value + label.argo-label-placeholder, .argo-field-container > .argo-field:focus + label.argo-label-placeholder, .argo-field-container > .argo-textarea:focus + label.argo-label-placeholder {
+  transform: translateY(-25px);
+  font-size: 12px;
+}
+
+.argo-field-container > .argo-field:focus + label.argo-label-placeholder, .argo-field-container > .argo-textarea:focus + label.argo-label-placeholder {
+  color: #00A2B3;
+}
+
+.theme-light, .theme-dark {
+  height: 100%;
+  display: flex;
+}
+
+.cd-layout {
+  display: flex;
+  height: 100%;
+  width: 100%;
+}
+
+.theme-light .cd-layout {
+  background-color: #DEE6EB;
+}
+
+.theme-dark .cd-layout {
+  background-color: #100f0f;
+}
+
+.cd-layout__content {
+  width: 100%;
+}
+
+.sidebar {
+  min-width: 230px;
+  width: 230px;
+  padding: 0 20px;
+  top: 0;
+  left: 0;
+  position: fixed;
+  height: 100vh;
+  max-height: 100vh;
+  color: white;
+  background-color: #0f2733;
+  overflow: auto;
+  z-index: 2;
+}
+
+.sidebar__nav-item {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 500;
+  height: 2.5em;
+  line-height: 2.5em;
+  color: #818d94;
+  width: 100%;
+  text-align: left;
+  text-decoration: none;
+  background: none;
+  border: none;
+  padding: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  font-family: inherit;
+}
+
+.sidebar__nav-item--active {
+  color: white;
+}
+
+.sidebar__nav-item--active:hover, .sidebar__nav-item--active:focus {
+  color: white;
+}

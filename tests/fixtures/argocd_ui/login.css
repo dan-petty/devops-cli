@@ -1,0 +1,83 @@
+/* Rules of ui/src/app/login/components/login.scss of Argo CD v3.6.6 (Apache-2.0), compiled
+   with Sass. The background of `.login` has no image. */
+
+.argo-field {
+  border-bottom: 2px solid #DEE6EB;
+}
+
+.login {
+  min-height: 100vh;
+  background: linear-gradient(to top left, rgba(122, 139, 207, 0.8) 0%, rgba(46, 50, 90, 0.8) 100%);
+  display: flex;
+}
+
+.login__content {
+  float: left;
+  margin: auto;
+  width: calc(100% - 320px);
+  text-align: center;
+}
+
+.login__box {
+  min-width: 320px;
+  width: 20%;
+  margin: 0 auto;
+  padding: 40px;
+  background-color: #fff;
+  position: relative;
+  float: right;
+  min-height: 100vh;
+}
+
+.login__box .width-control {
+  max-width: 200px;
+  margin: auto;
+}
+
+.login__box_saml {
+  padding: 40px 0;
+}
+
+.login__form-row {
+  padding: 20px 0;
+}
+
+.login__saml-separator {
+  margin-top: 15px;
+  color: #495763;
+  border-bottom: 1px solid #CCD6DD;
+  text-align: center;
+}
+
+.login__saml-separator > span {
+  position: relative;
+  top: 0.8em;
+  display: inline-block;
+  padding: 0 6px;
+  background: #fff;
+}
+
+.login__logo {
+  display: block;
+  background-repeat: no-repeat;
+  background-position: center;
+  text-align: center;
+}
+
+.login__footer {
+  color: #EFF3F5;
+  bottom: 20px;
+  position: absolute;
+  width: 90%;
+  text-align: center;
+  left: 20px;
+}
+
+.login__footer a {
+  color: #EFF3F5;
+}
+
+.login ::after {
+  content: "";
+  clear: both;
+}

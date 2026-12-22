@@ -38,7 +38,7 @@ Style Dictionary, at the version that `package-lock.json` pins, builds the token
 | `dark-explicit.json` | `dark.tokens.json` | `:root[data-theme="dark"]` | `tokens-dark-explicit.css` |
 | `dark-docs.json` | `dark.tokens.json` | `[data-md-color-scheme="slate"]` | `docs/assets/css/tokens-dark-docs.css` only |
 
-The build writes each CSS file to `docs/assets/css/` for the docs site, because the site build does not run Style Dictionary. It writes each CSS file and each JSON file to `src/devops_cli/design/` as package data. `src/devops_cli/design/css/` holds the hand-written CSS of the package, which reads only token variables. The outputs are in git. Do not edit an output by hand. The build gives 102 CSS variables: 51 base and 51 for each theme.
+The build writes each CSS file to `docs/assets/css/` for the docs site, because the site build does not run Style Dictionary. It writes each CSS file and each JSON file to `src/devops_cli/design/` as package data. `src/devops_cli/design/css/` holds the hand-written CSS of the package, which reads only token variables. The outputs are in git. Do not edit an output by hand. The build gives 102 CSS variables: 51 base and 51 for each theme. The two Argo CD configs hold one more token in their own file, `color-scheme`, which gives `light` or `dark` to the native controls.
 
 A page selects its theme with the CSS files: `tokens-light.css` on `:root`, `tokens-dark.css` when the system theme is dark and the page sets no `data-theme="light"`, and `tokens-dark-explicit.css` when the page sets `data-theme="dark"`. Set `color-scheme` with the theme, so that form controls and scroll bars agree. The docs site loads `tokens-dark-docs.css` in place of the two dark files: the theme of the docs site sets `data-md-color-scheme` on the body element and never sets `data-theme`, so the docs dark file takes the slate selector of the body element and holds no `:root`.
 
@@ -374,7 +374,7 @@ The start page of dan-petty/homelab is a Vue page (`dan-petty/homelab#1491`), so
 
 | Service | Supported option | Source | Decision |
 | :--- | :--- | :--- | :--- |
-| Argo CD | Custom CSS via `ui.cssurl` in `argocd-cm` ConfigMap | [Argo CD custom styles](https://argo-cd.readthedocs.io/en/stable/operator-manual/custom-styles/) | Generate `argocd.css`, `argocd-light.css`, and `argocd-dark.css` (`@media (prefers-color-scheme: dark)` system theme) |
+| Argo CD | Custom CSS via `ui.cssurl` in `argocd-cm` ConfigMap | [Argo CD custom styles](https://argo-cd.readthedocs.io/en/stable/operator-manual/custom-styles/) | Generate `argocd.css`, `argocd-light.css`, and `argocd-dark.css`. `argocd.css` reads the class `theme-dark` that Argo CD sets, and not the system theme ([Theme and login page of Argo CD](#theme-and-login-page-of-argo-cd)) |
 | Gitea | Built-in `gitea-auto` theme (`DEFAULT_THEME = gitea-auto`) and custom CSS override in `templates/custom/header.tmpl` (served file name must not start with `theme-`, because `services/webtheme/webtheme.go:35-36` lists each `theme-*.css` file in `public/assets/css` as a theme) | [Gitea look and feel](https://docs.gitea.com/administration/customizing-gitea#customizing-the-look-of-gitea) and [other additions](https://docs.gitea.com/administration/customizing-gitea#other-additions-to-the-page) | Generate `gitea.css` scoped to `gitea-light`, `gitea-dark`, and `gitea-auto` on top of the built-in theme |
 | Grafana | `[users] default_theme = system`; custom white-labeling requires Grafana Enterprise | [Grafana configuration](https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/#default_theme) | Set `default_theme = system`; keep dashboard colors under the Grafana row (`#4762`) |
 | Open WebUI | `WEBUI_NAME` and `EXTERNAL_PWA_MANIFEST_URL`; no theme env option or custom CSS option without an image build | [Open WebUI env configuration](https://docs.openwebui.com/reference/env-configuration/) | Keep the published theme (a new browser starts on System) and set name settings only; no patched image |
@@ -383,6 +383,16 @@ The start page of dan-petty/homelab is a Vue page (`dan-petty/homelab#1491`), so
 | Mattermost | `ThemeSettings.DefaultTheme` (`MM_THEMESETTINGS_DEFAULTTHEME`) on Team Edition; `AllowedThemes` restrictions require Commercial editions | [Mattermost ThemeSettings](https://docs.mattermost.com/configure/site-configuration-settings.html#theme-settings) | Use supported Team Edition `DefaultTheme` option only; no patched image or custom CSS |
 | Prometheus | Client-side Light, Dark, or System theme switcher in Prometheus 3 UI; no server config or custom CSS option | [Prometheus Web UI](https://prometheus.io/docs/prometheus/latest/getting_started/) | Stays as published |
 | Traefik | Built-in `api@internal` dashboard with static light UI and no theme or custom CSS option | [Traefik dashboard](https://doc.traefik.io/traefik/operations/dashboard/) | Stays as published (no middleware CSS injection) |
+
+### Theme and login page of Argo CD
+
+The theme of Argo CD is a setting of the reader: light, dark or auto. Argo CD v3.6.6 writes the result as the class `theme-light` or `theme-dark` on an element in the page, also when the setting is auto (#11045).
+
+- **Signal.** `argocd.css` has the light tokens on `:root` and the dark tokens on `:root:has(.theme-dark)`. It does not read the system theme. A page with no theme class is light. `argocd-light.css` and `argocd-dark.css` read no signal and keep one theme.
+- **Native controls.** `color-scheme` is a token of the same rule as the colors. So the native controls, the fields that the browser fills and the scroll bars have the theme of the page.
+- **Login page.** The login page is not inside the element of the theme class, and upstream gives it a white panel in each theme. The map puts `color.bg` behind the panel, the word between the two login ways and the fields. The labels are `color.fg-muted`, the buttons and links are `color.accent` and an error is `color.status.error`. Each text has 4.5:1 or more in each theme.
+- **Order of the styles.** Argo CD loads the styles of the login page after the bundle. So each selector of the login page is stronger than the upstream rule.
+- **Error page.** The error page has no theme class, but the background of the last page stays in the style attribute of the body. The map sets the background of the body with `!important`, because no selector wins against that attribute.
 
 ### Phosphor colors of the hosted maps
 

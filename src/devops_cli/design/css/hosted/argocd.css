@@ -1,7 +1,15 @@
-/* Argo CD custom styles map (#5186, #10920, ui.cssurl). Uses design token CSS variables only. */
+/* Argo CD custom styles map (#5186, #10920, #11045, ui.cssurl). Uses design token CSS variables
+   only. Argo CD puts the theme of the reader on an element in the page as the class `theme-light`
+   or `theme-dark`. The dark tokens of `argocd.css` read that class, not the system theme. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: var(--color-scheme);
+}
+
+/* The layout of Argo CD writes a background in the style attribute of the body, and leaves it
+   there on the error page, which has no theme class. No selector wins against that attribute. */
+body {
+  background-color: var(--color-bg) !important;
 }
 
 body,
@@ -104,4 +112,52 @@ pre,
 .sync-status--unknown {
   color: var(--color-status-error);
   background-color: var(--color-status-error-bg);
+}
+
+/* The login page (#11045). Argo CD loads the styles of this page after the bundle, and the page is
+   not inside the element of the theme class. So each selector is stronger than the upstream rule,
+   and the panel, the separator and the fields have one ground. */
+.login .login__box,
+.login .login__saml-separator > span,
+.login .argo-field {
+  background-color: var(--color-bg);
+  color: var(--color-fg);
+}
+
+.login .argo-form-row label,
+.login .login__saml-separator > span {
+  color: var(--color-fg-muted);
+}
+
+.login .login__saml-separator {
+  border-color: var(--color-border);
+}
+
+.login .argo-field {
+  border-bottom: var(--border-width-focus) solid var(--color-border-strong);
+}
+
+.login .argo-field:focus {
+  border-color: var(--color-focus);
+}
+
+.login .login__box a,
+.login .argo-button,
+.login .argo-field-container > .argo-field:focus + label.argo-label-placeholder {
+  color: var(--color-accent);
+}
+
+.login .argo-form-row__error-msg {
+  color: var(--color-status-error);
+}
+
+.login .login__box .argo-button[disabled] {
+  color: var(--color-fg-muted);
+}
+
+.login .login__box .argo-button--base,
+.login .argo-button:not(.disabled):not([disabled]):hover,
+.login .argo-button:not(.disabled):not([disabled]):focus {
+  background-color: var(--color-accent);
+  color: var(--color-bg);
 }
