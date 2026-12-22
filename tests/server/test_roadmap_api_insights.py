@@ -201,3 +201,82 @@ def test_openapi_lists_insights_route_with_limit_and_cursor() -> None:
     op = doc["paths"]["/api/v1/roadmap/repos/{owner}/{name}/insights"]["get"]
     params = {p["name"] for p in op["parameters"]}
     assert {"owner", "name", "limit", "cursor"}.issubset(params)
+
+
+def test_public_insights_projection_and_reader_edge_cases(store: FakeValkey) -> None:
+    """Cover link fallback, invalid numeric fields, empty ids, empty publish delete, malformed
+    hash values, and Valkey execution errors (#6599)."""
+    from devops_cli.exceptions.valkey import ValkeyError
+    from devops_cli.roadmap.brain_weekly import project_public_insight
+
+    assert project_public_insight(
+        {
+            "identifier": "p1",
+            "title": "Links fallback",
+            "score": "not-a-float",
+            "member_count": "not-an-int",
+            "links": [123, "gh:acme/widgets#7"],
+        }
+    ) == {
+        "id": "p1",
+        "title": "Links fallback",
+        "kind": "insight",
+        "score": 0.0,
+        "state": "",
+        "member_count": 0,
+        "issue_link": "gh:acme/widgets#7",
+    }
+    assert project_public_insight({"identifier": "p2", "links": ["note:plain"]})["issue_link"] == ""
+
+    assert (
+        publish_public_insights(
+            store,
+            REPO,
+            [
+                {
+                    "identifier": "",
+                    "visibility": "public",
+                    "review_state": "approved",
+                    "gate_private": False,
+                    "marks": [],
+                }
+            ],
+        )
+        == 0
+    )
+    assert store.exists(public_insights_key(REPO)) == 0
+
+    proj_key = public_insights_key(REPO)
+    store.hset(proj_key, "bad-json", "{not-json")
+    store.hset(proj_key, "not-dict", '["a", "b"]')
+    store.hset(
+        proj_key,
+        "bad-nums",
+        json.dumps({"id": "bad-nums", "title": "Bad nums", "score": "x", "member_count": "y"}),
+    )
+
+    resp = _client().get(INSIGHTS_PATH, headers=AUTH)
+    assert resp.status_code == 200
+    assert resp.json()["insights"] == [
+        {
+            "id": "bad-nums",
+            "title": "Bad nums",
+            "kind": "insight",
+            "score": 0.0,
+            "state": "",
+            "member_count": 0,
+            "issue_link": "",
+        }
+    ]
+
+    class _BoomClient:
+        def execute(self, *_args: object) -> object:
+            raise ValkeyError("boom")
+
+    class _BoomTier:
+        client = _BoomClient()
+
+    settings = Settings(service={"repos": [REPO], "api": {"tokens": {"grafana": TOKEN}}})
+    reader = ValkeyReader(settings, tier_factory=lambda: _BoomTier())  # type: ignore[arg-type,return-value]
+    with pytest.raises(ValkeyReadError, match="boom"):
+        reader.list_insights(REPO)
