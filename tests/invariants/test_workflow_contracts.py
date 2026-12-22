@@ -610,8 +610,8 @@ def test_the_token_output_step_fails_on_each_difference_from_the_build(
 @pytest.mark.live("sh")
 def test_the_token_build_first_deletes_each_output_and_no_other_file(tmp_path: Path) -> None:
     """The first line of the target `design-tokens` runs over an empty copy of each file of the
-    two folders, and over one output that no source builds. It deletes that output and each
-    file that a config or a `cat` line writes, and it keeps each hand-written file (#11055)."""
+    two folders. One more output has no source. The line deletes that output and each file that
+    a config or a `cat` line writes. It keeps each hand-written file (#11055)."""
     recipe = Path("Makefile").read_text(encoding="utf-8").split("\ndesign-tokens:\n")[1]
     lines = recipe.split("\n\n")[0].splitlines()
     configs = [json.loads(p.read_text(encoding="utf-8")) for p in Path("design/sd").rglob("*.json")]
