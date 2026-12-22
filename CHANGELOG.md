@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.414.0](https://github.com/dan-petty/devops-cli/compare/v0.413.0...v0.414.0) (2026-12-22)
+
+
+### Features
+
+* **design:** export self-hosted fonts with design base ([#11035](https://github.com/dan-petty/devops-cli/issues/11035)) ([bdf5877](https://github.com/dan-petty/devops-cli/commit/bdf587702adafbc7d4e961e239671be8d90019f3))
+* **roadmap:** add eval review command and human verdict labels ([#11034](https://github.com/dan-petty/devops-cli/issues/11034)) ([94db1b1](https://github.com/dan-petty/devops-cli/commit/94db1b1ecdec639df2d4fb28ea3649870ac358cc))
+
+
+### Bug Fixes
+
+* **ui:** align web report parts with design base ([#11033](https://github.com/dan-petty/devops-cli/issues/11033)) ([52973c4](https://github.com/dan-petty/devops-cli/commit/52973c477163a5ee5435de128bc3aff324c9307a))
+* **ui:** keep the packaged UI bundle equal to its build ([#11030](https://github.com/dan-petty/devops-cli/issues/11030)) ([27af319](https://github.com/dan-petty/devops-cli/commit/27af31958e31717cd4ea0c6858c275c4630e3f2c)), closes [#10939](https://github.com/dan-petty/devops-cli/issues/10939)
+
+
+### Code Refactoring
+
+* **k8s:** hold runner Job sizes in CronJob manifests ([#11031](https://github.com/dan-petty/devops-cli/issues/11031)) ([0089596](https://github.com/dan-petty/devops-cli/commit/008959687ca0abbbf3d047be27738e35205a3d30))
+
 ## [0.413.0](https://github.com/dan-petty/devops-cli/compare/v0.412.0...v0.413.0) (2026-12-22)
 
 
