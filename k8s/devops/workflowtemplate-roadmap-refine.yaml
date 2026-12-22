@@ -123,6 +123,12 @@ spec:
                 secretKeyRef:
                   name: valkey-roadmap-auth
                   key: sweep
+            - name: DEVOPS_CLI_QDRANT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: qdrant-research-token
+                  key: api-key
+                  optional: true
             - name: DEVOPS_CLI_CONFIG
               value: /config/devops-cli.yaml
             - name: DEVOPS_CLI_CONFIG_OVERRIDE
@@ -251,6 +257,12 @@ spec:
                 secretKeyRef:
                   name: valkey-roadmap-auth
                   key: sweep
+            - name: DEVOPS_CLI_QDRANT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: qdrant-research-token
+                  key: api-key
+                  optional: true
             - name: DEVOPS_CLI_CONFIG
               value: /config/devops-cli.yaml
             - name: DEVOPS_CLI_CONFIG_OVERRIDE

@@ -239,3 +239,75 @@ def test_workflowtemplate_has_five_ordered_phases_with_isolated_model_containers
         assert value_from_envs[0]["valueFrom"]["secretKeyRef"]["key"] == "api-key"
         mount_names = {m["name"] for m in model_container["volumeMounts"]}
         assert "state" not in mount_names
+
+
+def test_run_refine_phase_cli_dispatch_and_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typer.testing import CliRunner
+
+    from devops_cli.commands import roadmap_jobs
+    from devops_cli.core.cli import new_typer
+    from devops_cli.roadmap.refine.refine_phases import serialize_refined_item
+
+    for var in ("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY", "GH_TOKEN", "GITHUB_TOKEN"):
+        monkeypatch.delenv(var, raising=False)
+
+    app = new_typer()
+    app.command("refine")(roadmap_jobs.refine_cmd)
+    runner = CliRunner()
+    work = tmp_path / "run"
+
+    # Missing companion flag
+    assert (
+        runner.invoke(app, ["--repo", REPO, "--job-item", "42", "--phase", "agent"]).exit_code != 0
+    )
+    assert (
+        runner.invoke(app, ["--repo", REPO, "--phase", "agent", "--work", str(work)]).exit_code != 0
+    )
+    assert (
+        runner.invoke(
+            app, ["--repo", REPO, "--job-item", "42", "--phase", "bogus", "--work", str(work)]
+        ).exit_code
+        != 0
+    )
+
+    class _FakeStore:
+        def read_issue_body(self, number: int) -> str:
+            assert number == ITEM
+            return "Issue body"
+
+    monkeypatch.setattr(roadmap_jobs, "_open_store", lambda _repo: (None, _FakeStore()))
+
+    for ph in ("prepare", "agent", "read", "judge", "publish"):
+        res = runner.invoke(
+            app,
+            [
+                "--repo",
+                REPO,
+                "--job-item",
+                str(ITEM),
+                "--phase",
+                ph,
+                "--work",
+                str(work),
+            ],
+        )
+        assert res.exit_code == 0, f"{ph}: {res.output}"
+
+    # Exercise serialize_refined_item helper
+    from types import SimpleNamespace
+
+    summary = serialize_refined_item(
+        SimpleNamespace(
+            item=SimpleNamespace(number=ITEM, title="feat: t"),
+            next_step=SimpleNamespace(value="ready"),
+            proposal=None,
+        )  # type: ignore[arg-type]
+    )
+    assert summary == {
+        "number": ITEM,
+        "title": "feat: t",
+        "next_step": "ready",
+        "has_proposal": False,
+    }
