@@ -482,6 +482,81 @@ def test_required_pull_request_checks_never_skip() -> None:
     ]
 
 
+# ── The UI bundle check of a required check (#11039) ──────────────────────────
+
+BUNDLE_INSTALL = "npm ci --ignore-scripts"
+BUNDLE_CHECK = "make web-ui-check"
+
+
+def _bundle_check_problems(pr_checks_workflow: dict[str, Any]) -> list[str]:
+    """Return problems when the job of the required check `Semantic PR title` does not check the
+    packaged UI bundle on each pull request with the packages of the lock file."""
+    problems: list[str] = []
+    on_pr = pr_checks_workflow["on"]["pull_request"]
+    problems.extend(
+        f"the trigger has a `{key}` filter, so the check can be absent"
+        for key in ("paths", "paths-ignore")
+        if key in on_pr
+    )
+    job = pr_checks_workflow["jobs"]["semantic-title"]
+    if job.get("name") != "Semantic PR title":
+        problems.append("the job `semantic-title` does not make the check `Semantic PR title`")
+    runs = [str(step.get("run", "")) for step in job["steps"]]
+    installs = [i for i, run in enumerate(runs) if run.strip() == BUNDLE_INSTALL]
+    checks = [i for i, run in enumerate(runs) if BUNDLE_CHECK in run]
+    if len(checks) != 1:
+        return [*problems, f"expected one step that runs `{BUNDLE_CHECK}`, found {len(checks)}"]
+    if not installs or installs[0] > checks[0]:
+        problems.append(f"no step runs `{BUNDLE_INSTALL}` before `{BUNDLE_CHECK}`")
+    step = job["steps"][checks[0]]
+    problems.extend(
+        f"the bundle step has `{key}`, so a stale bundle can pass"
+        for key in ("if", "continue-on-error")
+        if key in step
+    )
+    return problems
+
+
+def test_the_required_title_job_checks_the_ui_bundle_on_each_pull_request() -> None:
+    """Renovate merges when the required checks pass, so the bundle check is a step of a required
+    check, after the install of the lock file packages, with no condition. No second workflow
+    holds the rule (#11039)."""
+    workflow = _load_workflow(WORKFLOWS_DIR / "pr-checks.yml")
+    assert _bundle_check_problems(workflow) == []
+    assert not (WORKFLOWS_DIR / "web-ui-bundle.yml").exists()
+
+
+@pytest.mark.parametrize(
+    ("mutation", "problem"),
+    [
+        ("no_install", f"no step runs `{BUNDLE_INSTALL}` before `{BUNDLE_CHECK}`"),
+        ("no_check", f"expected one step that runs `{BUNDLE_CHECK}`, found 0"),
+        ("condition", "the bundle step has `if`, so a stale bundle can pass"),
+        ("soft_fail", "the bundle step has `continue-on-error`, so a stale bundle can pass"),
+        ("paths", "the trigger has a `paths` filter, so the check can be absent"),
+    ],
+)
+def test_a_bundle_step_that_can_pass_a_stale_bundle_is_reported(
+    mutation: str, problem: str
+) -> None:
+    """Each way to lose the rule gives its problem: no install of the lock file packages (#9839
+    removes the Node setup of the job), no check, a condition, a soft failure or a path filter."""
+    workflow = _load_workflow(WORKFLOWS_DIR / "pr-checks.yml")
+    steps = workflow["jobs"]["semantic-title"]["steps"]
+    check = next(step for step in steps if BUNDLE_CHECK in str(step.get("run", "")))
+    if mutation == "no_install":
+        steps[:] = [step for step in steps if str(step.get("run", "")).strip() != BUNDLE_INSTALL]
+    elif mutation == "no_check":
+        steps.remove(check)
+    elif mutation == "condition":
+        check["if"] = "hashFiles('web/**') != ''"
+    elif mutation == "soft_fail":
+        check["continue-on-error"] = True
+    else:
+        workflow["on"]["pull_request"]["paths"] = ["web/**"]
+    assert _bundle_check_problems(workflow) == [problem]
+
+
 # ── The OpenSpec gate's workflows (#1844) ─────────────────────────────────────
 
 

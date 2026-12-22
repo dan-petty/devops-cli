@@ -10,6 +10,11 @@ name: PR Checks
 # a commit message may start with, such as `Merge`: release-please reads none of them. The first
 # line has at most 72 characters. The job also refuses a title of a type that ships no release,
 # hidden or not listed, when the pull request changes runtime code (#5224).
+#
+# The job also checks the packaged UI bundle (#11039). Renovate turns on the auto-merge of GitHub,
+# which waits only for the checks that the ruleset of main requires. So the bundle check is a step
+# of this required job and not a workflow of its own: a stale bundle then holds the merge. The job
+# has Node and the packages of `package-lock.json` already, so the step adds no install.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
@@ -79,3 +84,17 @@ jobs:
         run: |
           gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json files --jq '.files[].path' > "$RUNNER_TEMP/files.txt"
           uv run python -m devops_cli.github.release_title --title "$PR_TITLE" --files "$RUNNER_TEMP/files.txt"
+
+      # The packages of the step `Install Node dependencies` are the sources of the bundle, so the
+      # build reads the lock file of the pull request. `make web-ui-check` builds the bundle and
+      # fails when a file of `src/devops_cli/roadmap/project_review/assets/ui/` is not the build.
+      # The step has no condition and no path filter: a required check reports on each pull
+      # request, and the build takes about 2 seconds. The name of the check does not name the
+      # bundle, so the annotation tells the cause on the page of the pull request.
+      - name: Check the Packaged UI Bundle
+        timeout-minutes: 2
+        run: |
+          make web-ui-check || {
+            echo "::error title=Packaged UI bundle::The step 'Check the Packaged UI Bundle' of this check failed. The title is not the cause. For a stale bundle, run 'npm ci --ignore-scripts' and 'make web-ui', then commit src/devops_cli/roadmap/project_review/assets/ui."
+            exit 1
+          }
