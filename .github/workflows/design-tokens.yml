@@ -67,10 +67,12 @@ jobs:
         run: make design-tokens
 
       # `git add --intent-to-add` makes a new output that is not committed show in the diff.
+      # When the build removes an output, `--ignore-removal` keeps its index entry, so the diff
+      # shows the file as deleted (#11036).
       - name: Check the Committed Token Outputs
         timeout-minutes: 1
         run: |
-          git -c safe.directory="$GITHUB_WORKSPACE" add --intent-to-add -- docs/assets/css src/devops_cli/design
+          git -c safe.directory="$GITHUB_WORKSPACE" add --intent-to-add --ignore-removal -- docs/assets/css src/devops_cli/design
           git -c safe.directory="$GITHUB_WORKSPACE" diff --exit-code -- docs/assets/css src/devops_cli/design
 
       - name: Run the Design Tests

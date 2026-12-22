@@ -8,8 +8,10 @@ risks from inline expressions inside run blocks are eliminated.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -21,6 +23,7 @@ from devops_cli.config.constants import (
     CONST_OPENSPEC_CHANGE_FOLDER_RE,
 )
 from devops_cli.core.command_resolver import ArgvPlaceholder, ArgvToken, resolve_devops_argv
+from tests.support.git_calls import git
 from tests.support.markdown_examples import CodeSnippet, devops_commands
 
 WORKFLOWS_DIR = Path(".github/workflows")
@@ -559,6 +562,47 @@ def test_a_bundle_step_that_can_pass_a_stale_bundle_is_reported(
     else:
         workflow["on"]["pull_request"]["paths"] = ["web/**"]
     assert _bundle_check_problems(workflow) == [problem]
+
+
+# ── The check of the committed design token outputs (#11036) ──────────────────
+
+
+@pytest.mark.live("git", "sh")
+@pytest.mark.parametrize("folder", ["docs/assets/css", "src/devops_cli/design"])
+@pytest.mark.parametrize(
+    ("build", "exit_code"), [("equal", 0), ("changed", 1), ("new", 1), ("removed", 1)]
+)
+def test_the_token_output_step_fails_on_each_difference_from_the_build(
+    tmp_path: Path, folder: str, build: str, exit_code: int
+) -> None:
+    """The step of `design-tokens.yml` runs in a repository whose index holds one output in each
+    folder. It passes only when the build leaves each output as git holds it, and it names the
+    file that the build changes, adds or removes (#11036)."""
+    steps = _load_workflow(WORKFLOWS_DIR / "design-tokens.yml")["jobs"]["design-tokens"]["steps"]
+    step = next(s for s in steps if s.get("name") == "Check the Committed Token Outputs")
+    for held in ("docs/assets/css", "src/devops_cli/design"):
+        (tmp_path / held).mkdir(parents=True)
+        (tmp_path / held / "tokens-base.css").write_text(":root {}\n", encoding="utf-8")
+    git(tmp_path, "init", "--quiet")
+    git(tmp_path, "add", "--all")
+
+    output = tmp_path / folder / ("tokens-new.css" if build == "new" else "tokens-base.css")
+    if build == "removed":
+        output.unlink()
+    elif build != "equal":
+        output.write_text(":root { --a: 1; }\n", encoding="utf-8")
+
+    done = subprocess.run(
+        ["sh", "-e", "-c", step["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "GITHUB_WORKSPACE": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert done.returncode == exit_code, done.stdout + done.stderr
+    assert (f"{folder}/{output.name}" in done.stdout) is (build != "equal")
 
 
 # ── The OpenSpec gate's workflows (#1844) ─────────────────────────────────────
