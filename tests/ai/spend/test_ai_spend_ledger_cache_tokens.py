@@ -161,3 +161,46 @@ def test_track_request_spend_emits_cache_read_counter_with_row_label(
     labels, value = cache_read_points[0]
     assert labels["row"] == "stage"
     assert value == 40.0
+    cache_write_points = [(lbls, val) for lbls, val in points if lbls.get("type") == "cache_write"]
+    assert cache_write_points
+    write_labels, write_value = cache_write_points[0]
+    assert write_labels["model"] == "claude-haiku-5-5"
+    assert write_labels["row"] == "stage"
+    assert write_value == 5.0
+
+
+def test_cost_report_shows_cache_read_share_per_model(
+    spend_ledger: SpendLedger,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`devops ai cost report --by model` prints cache-read share (`0.0%` when prompt is 0) (#10680)."""
+    from typer.testing import CliRunner
+
+    from devops_cli.commands import ai_cost
+
+    spend_ledger.record_request(
+        provider="gateway",
+        server="llm.example.com",
+        model="cached-model",
+        prompt_tokens=2000,
+        completion_tokens=100,
+        cost_usd=0.01,
+        cache_read_tokens=500,
+    )
+    spend_ledger.record_request(
+        provider="gateway",
+        server="llm.example.com",
+        model="empty-model",
+        prompt_tokens=0,
+        completion_tokens=0,
+        cost_usd=0.0,
+        cache_read_tokens=0,
+    )
+    monkeypatch.setattr(ai_cost, "get_spend_ledger", lambda: spend_ledger)
+
+    result = CliRunner().invoke(ai_cost.app, ["report", "--by", "model"])
+
+    assert result.exit_code == 0, result.output
+    assert "Cache-Read Share" in result.output
+    assert "25.0%" in result.output
+    assert "0.0%" in result.output

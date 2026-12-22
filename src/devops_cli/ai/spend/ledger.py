@@ -192,6 +192,7 @@ SELECT
     COALESCE(SUM(total_tokens), 0) as t_tokens,
     COALESCE(SUM(CASE WHEN request_type = :embedding THEN prompt_tokens ELSE 0 END), 0) as e_tokens,
     COALESCE(SUM(reasoning_tokens), 0) as r_tokens,
+    COALESCE(SUM(cache_read_tokens), 0) as cr_tokens,
     COALESCE(SUM(cost_usd), 0.0) as m_cost,
     COALESCE(SUM(CASE WHEN cached=1 THEN 1 ELSE 0 END), 0) as cached_count
 FROM ai_spend_records
@@ -846,6 +847,7 @@ class SpendLedger:
                     total_tokens=int(r["t_tokens"] or 0),
                     embedding_tokens=int(r["e_tokens"] or 0),
                     reasoning_tokens=int(r["r_tokens"] or 0),
+                    cache_read_tokens=int(r["cr_tokens"] or 0),
                     approx_spend_usd=round(float(r["m_cost"] or 0.0), 6),
                     cached_requests=int(r["cached_count"] or 0),
                 )
@@ -1141,6 +1143,8 @@ def track_request_spend(
     emit(AI_TOKENS_TOTAL, completion_tokens, tokens | {"type": "completion"})
     if cache_read_tokens > 0:
         emit(AI_TOKENS_TOTAL, cache_read_tokens, tokens | {"type": "cache_read"})
+    if cache_write_tokens > 0:
+        emit(AI_TOKENS_TOTAL, cache_write_tokens, tokens | {"type": "cache_write"})
     if reasoning_tokens > 0:
         emit(AI_TOKENS_TOTAL, reasoning_tokens, tokens | {"type": "reasoning"})
     if cached:
