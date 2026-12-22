@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.417.0](https://github.com/dan-petty/devops-cli/compare/v0.416.1...v0.417.0) (2026-12-22)
+
+
+### Features
+
+* **roadmap:** serve public project insights and show in Grafana ([#11067](https://github.com/dan-petty/devops-cli/issues/11067)) ([a005f1a](https://github.com/dan-petty/devops-cli/commit/a005f1ac6964c0b636af32fed564847dc48b2f31)), closes [#6599](https://github.com/dan-petty/devops-cli/issues/6599)
+
 ## [0.416.1](https://github.com/dan-petty/devops-cli/compare/v0.416.0...v0.416.1) (2026-12-22)
 
 
