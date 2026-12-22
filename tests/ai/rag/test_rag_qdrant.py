@@ -314,6 +314,45 @@ def test_qdrant_must_not_filter(memory_qdrant_client: QdrantClient) -> None:
     assert res[0]["payload"]["file_path"] == "a.py"
 
 
+def test_collection_metadata_merges_by_top_level_key(contract_client: QdrantProtocol) -> None:
+    """The server replaces the value of a key whole, keeps each other key, and removes the key of
+    a null. An object is not merged into the stored object."""
+    contract_client.ensure_collection("c", 4)
+    empty = contract_client.get_collection_info("c")["metadata"]
+
+    contract_client.update_collection_metadata("c", {"o/a": {"x": 1, "y": 2}, "o/b": {"x": 3}})
+    contract_client.update_collection_metadata("c", {"o/a": {"x": 4}})
+    merged = contract_client.get_collection_info("c")["metadata"]
+    contract_client.update_collection_metadata("c", {"o/a": None, "o/none": None})
+    removed = contract_client.get_collection_info("c")["metadata"]
+
+    assert (empty, merged, removed) == (
+        {},
+        {"o/a": {"x": 4}, "o/b": {"x": 3}},
+        {"o/b": {"x": 3}},
+    )
+
+
+def test_a_metadata_write_to_a_missing_collection_raises(contract_client: QdrantProtocol) -> None:
+    with pytest.raises(QdrantClientError, match="none"):
+        contract_client.update_collection_metadata("none", {"o/a": {"x": 1}})
+
+
+def test_the_real_client_sends_a_null_for_a_removed_metadata_key(clock: ClockFake) -> None:
+    """The client must not drop the null: Qdrant removes a key only when it reads one. A gateway
+    answer is retried, and a 404 gives the typed error of a missing collection."""
+    with serving_qdrant() as served:
+        client = QdrantClient(served.url, timeout=5.0)
+        served.error_statuses = [503]
+        client.update_collection_metadata("any_col", {"o/a": None})
+        served.error_statuses = [404]
+        with pytest.raises(QdrantCollectionNotFoundError, match="any_col"):
+            client.update_collection_metadata("any_col", {"o/a": None})
+
+    sent = ("PATCH", "/collections/any_col", {"metadata": {"o/a": None}})
+    assert served.bodies == [sent] * 3
+
+
 def test_qdrant_set_payload(memory_qdrant_client: QdrantClient) -> None:
     """A write with no filter changes no point. A write with a filter changes the matching points."""
     memory_qdrant_client.ensure_collection("payload_col", vector_size=4)

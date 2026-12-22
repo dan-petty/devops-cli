@@ -6,6 +6,7 @@ upserts, cosine search, payload filtering, and simulated unreachable / refusing 
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import operator
@@ -161,6 +162,7 @@ class FakeQdrantClient(QdrantProtocol):
         self.base_url = "http://example.com:6333"
         self.collections: dict[str, list[dict[str, Any]]] = {}
         self.vector_sizes: dict[str, int] = {}
+        self.collection_metadata: dict[str, dict[str, Any]] = {}
         self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
         # Called with the collection name at the start of each search, so a test can hold or
         # fail one collection's search, as a slow or failing server does.
@@ -168,8 +170,8 @@ class FakeQdrantClient(QdrantProtocol):
         # The operations that raise `QdrantClientError`, as a server that refuses them does.
         self.failing_operations: set[str] = set()
         # While it holds, a scroll with a `project_name` filter raises `QdrantClientError`, as the
-        # read of the stored state of a project does when Qdrant refuses it. The scroll of the
-        # check of the model has no such filter and keeps working.
+        # read of the visibility of the points of a project does when Qdrant refuses it. The scroll
+        # of the check of the model has no such filter and keeps working.
         self.failing_project_reads = False
 
     def fail_operation(self, *names: str) -> None:
@@ -243,8 +245,24 @@ class FakeQdrantClient(QdrantProtocol):
                 "points_count": len(self.collections[name]),
                 "vector_size": size,
                 "config": {"params": {"vectors": {"size": size}}},
+                "metadata": copy.deepcopy(self.collection_metadata.get(name, {})),
             }
         return {}
+
+    def update_collection_metadata(self, name: str, metadata: dict[str, Any]) -> None:
+        """Merge by top-level key, as Qdrant does: a value replaces the stored value whole, and
+        None removes the key. A collection that is not there raises, as HTTP 404 does."""
+        if self.refusing:
+            raise QdrantClientError("Server is unreachable")
+        self._record("update_collection_metadata", name, copy.deepcopy(metadata))
+        if name not in self.collections:
+            raise QdrantCollectionNotFoundError(name)
+        stored = self.collection_metadata.setdefault(name, {})
+        for key, value in metadata.items():
+            if value is None:
+                stored.pop(key, None)
+            else:
+                stored[key] = copy.deepcopy(value)
 
     def list_collections(self) -> list[str]:
         if self.refusing:
@@ -258,6 +276,7 @@ class FakeQdrantClient(QdrantProtocol):
         self._record("delete_collection", name)
         self.collections.pop(name, None)
         self.vector_sizes.pop(name, None)
+        self.collection_metadata.pop(name, None)
         return True
 
     def upsert_points(
@@ -688,7 +707,7 @@ def _served_result(served: ServedQdrant, prefix: str, method: str, path: str) ->
         return {"operation_id": 0, "status": "completed"}
     if method == "PUT" and path.endswith(("/index", "/points")):
         return {"operation_id": 0, "status": "completed"}
-    if method == "PUT":
+    if method == "PUT" or (method == "PATCH" and is_collection):
         return True
     if method == "DELETE" and is_collection:
         return True
@@ -730,7 +749,7 @@ def serving_qdrant(
     It answers `GET <prefix>/collections` with `collections`, `GET <prefix>/collections/<name>`
     with `collection_info` when the test sets it, `POST <prefix>/collections/<name>/
     points/query` with `points`, `POST <prefix>/collections/<name>/facet` with `facet_hits`, and
-    `POST <prefix>/collections/<name>/points/payload`, `PUT` of a collection, of its index or of its points, and `DELETE` of a collection with success. Every other
+    `POST <prefix>/collections/<name>/points/payload`, `PUT` of a collection, of its index or of its points, and `PATCH` and `DELETE` of a collection with success. Every other
     path answers 404, as a collection that does not exist does. It records each request's method,
     path and headers, and the JSON body of each request that has one. The next `drop_connections` requests are cut without an answer, as a tunnel
     that closes a keep-alive connection cuts them. Each of the next requests after them takes the
@@ -748,7 +767,8 @@ def serving_qdrant(
     )
 
     class Handler(BaseHTTPRequestHandler):
-        def _answer(self, method: str) -> None:
+        def _answer(self) -> None:
+            method = self.command
             headers = {k.lower(): v for k, v in self.headers.items()}
             served.requests.append((method, self.path, headers))
             length = int(headers.get("content-length", "0"))
@@ -769,21 +789,11 @@ def serving_qdrant(
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self) -> None:
-            self._answer("GET")
-
-        def do_POST(self) -> None:
-            self._answer("POST")
-
-        def do_PUT(self) -> None:
-            self._answer("PUT")
-
-        def do_DELETE(self) -> None:
-            self._answer("DELETE")
-
         def log_message(self, format: str, *args: Any) -> None:
             return
 
+    for verb in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        setattr(Handler, f"do_{verb}", Handler._answer)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     served.url = f"http://127.0.0.1:{server.server_address[1]}"
     thread = threading.Thread(

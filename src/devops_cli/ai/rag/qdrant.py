@@ -519,6 +519,8 @@ class QdrantProtocol(Protocol):
 
     def get_collection_info(self, name: str) -> dict[str, Any]: ...
 
+    def update_collection_metadata(self, name: str, metadata: dict[str, Any]) -> None: ...
+
     def count_points(self, name: str, filter_payload: dict[str, Any] | None = None) -> int: ...
 
     def facet(
@@ -830,12 +832,36 @@ class QdrantClient:
                 "vectors_count": vectors_count,
                 "vector_size": vector_size,
                 "payload_schema": getattr(info, "payload_schema", {}) or {},
+                "metadata": getattr(info.config, "metadata", None) or {},
             }
         except Exception as exc:
             if _is_missing_collection(exc):
                 return {}
             logger.debug("Failed to get Qdrant collection %s info: %s", name, _error_text(exc))
             raise QdrantClientError(f"Error fetching collection info: {_error_text(exc)}") from exc
+
+    def update_collection_metadata(self, name: str, metadata: dict[str, Any]) -> None:
+        """Merge `metadata` into the metadata of a collection, by top-level key.
+
+        Qdrant replaces the value of each given key whole, removes the key of a None value, and
+        keeps each other key. The write touches no point.
+
+        Raises:
+            QdrantCollectionNotFoundError: Qdrant answered HTTP 404 for the collection.
+            QdrantClientError: Each other failure.
+        """
+        try:
+            self._execute_with_retry(
+                lambda c: c.update_collection(collection_name=name, metadata=metadata),
+                "update_collection_metadata",
+                name,
+            )
+        except Exception as exc:
+            if _is_not_found(exc):
+                raise QdrantCollectionNotFoundError(name) from exc
+            raise QdrantClientError(
+                f"Metadata update failed in '{name}': {_error_text(exc)}"
+            ) from exc
 
     def _is_local_client(self) -> bool:
         """Whether the wrapped SDK client runs against in-memory `QdrantLocal`."""

@@ -6,7 +6,7 @@ import json
 import logging
 import shutil
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -211,7 +211,7 @@ def cleanup_removed_repos(
     configured_repos: set[str],
     indexer: WorkspaceIndexer,
 ) -> None:
-    """Purge points and local checkout folder for `owner/name` repos removed from `service.repos`.
+    """Purge state, points and local checkout folder for `owner/name` repos removed from `service.repos`.
 
     A failed delete of the points raises `QdrantClientError`, and the local checkout of that
     repository stays: points that keep their visibility label stay readable, and a later pass
@@ -222,7 +222,7 @@ def cleanup_removed_repos(
     repos_dir = rag_dir / "repos"
     for proj in sorted(stored_repos - configured_repos):
         logger.info("Cleaning up removed repository '%s'", proj)
-        indexer.qdrant.delete_points_by_project(indexer.collection, proj, wait=True)
+        indexer.delete_project(proj)
         owner, name = proj.split("/", 1)
         shutil.rmtree(repos_dir / owner / name, ignore_errors=True)
 
@@ -231,18 +231,24 @@ def update_points_visibility(
     indexer: WorkspaceIndexer,
     repo: str,
     visibility: str,
+    state: Mapping[str, str],
 ) -> None:
-    """Rewrite the visibility payload field on the points of `repo`.
+    """Rewrite the visibility payload field on the points of `repo`, whose recorded state is `state`.
 
-    A failed write raises `QdrantClientError`: points that keep the old label `public` stay
-    visible to every task, so the pass of the repository fails and the next pass tries again.
+    The record loses its visibility before the rewrite and gets the new one after it. A rewrite
+    that stops midway leaves no record, so the next pass rewrites the points again, also when the
+    repository has its old visibility back. A failed write raises `QdrantClientError`: points that
+    keep the old label `public` stay visible to every task, so the pass of the repository fails
+    and the next pass tries again.
     """
+    rest = indexer.clear_recorded_visibility(repo, state)
     indexer.qdrant.set_payload(
         indexer.collection,
         {"visibility": visibility},
         filter_payload={"project_name": repo},
         wait=True,
     )
+    indexer.write_project_state(repo, {**rest, "visibility": visibility})
 
 
 def ingest_repository(
@@ -288,8 +294,11 @@ def ingest_repository(
     resolved_visibility = (
         visibility if visibility is not None else read_repo_visibility(repo, gh_runner)
     )
-    if state and state.get("visibility") != resolved_visibility:
-        update_points_visibility(repo_indexer, repo, resolved_visibility)
+    # A collection that is not there holds no point to rewrite, and the index run creates it.
+    if state.get("visibility") != resolved_visibility and repo_indexer.qdrant.get_collection_info(
+        repo_indexer.collection
+    ):
+        update_points_visibility(repo_indexer, repo, resolved_visibility, state)
 
     url = remote_url or f"https://github.com/{repo}.git"
     ls_res = git_runner(
@@ -330,7 +339,9 @@ def ingest_repository(
         commit=head,
     )
 
-    repo_indexer.write_project_state(repo, head=head, branch=branch, visibility=resolved_visibility)
+    repo_indexer.write_project_state(
+        repo, {"head": head, "branch": branch, "visibility": resolved_visibility}
+    )
     return IngestResult(
         repo=repo, head=head, branch=branch, visibility=resolved_visibility, success=True
     )

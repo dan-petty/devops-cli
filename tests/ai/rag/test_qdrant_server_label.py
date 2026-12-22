@@ -249,6 +249,9 @@ class _FailingNative:
     def set_payload(self, **_: Any) -> None:
         self._fail()
 
+    def update_collection(self, **_: Any) -> None:
+        self._fail()
+
 
 _CALLS: list[tuple[str, dict[str, bool], tuple[Any, ...], dict[str, Any]]] = [
     ("list_collections", {}, (), {}),
@@ -260,6 +263,7 @@ _CALLS: list[tuple[str, dict[str, bool], tuple[Any, ...], dict[str, Any]]] = [
     ("delete_points_by_files", {}, ("col", ["a.py"]), {}),
     ("delete_points_by_project", {}, ("col", "proj"), {}),
     ("set_payload", {}, ("col", {"a": 1}), {"filter_payload": {"k": "v"}}),
+    ("update_collection_metadata", {}, ("col", {"k": 1}), {}),
 ]
 
 
@@ -284,6 +288,7 @@ def _assert_no_url(
         "delete-files",
         "delete-project",
         "set-payload",
+        "update-metadata",
     ],
 )
 def test_each_failed_call_names_the_server_and_holds_no_url(
