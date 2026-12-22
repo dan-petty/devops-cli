@@ -370,24 +370,14 @@ serverFiles:
               summary: 'A roadmap Service pod exports {{ printf "%.0f" $value }} metric series, above the 8,000 series budget'
               description: 'One roadmap-service pod exported more than 8,000 series on /metrics for 30 minutes (docs/TELEMETRY.md, Metric Series Budget). Inspect cardinality with topk(10, count by (__name__) ({job="roadmap-service"})) and reduce unused or unbounded counter label sets.'
       # The webhook route of the roadmap Service (#2476), in a group apart from roadmap-service.
-      # The route counts each delivery that it refuses under outcome="rejected": unsigned, signed
-      # with no secret of a managed repository, too large, not JSON, or without its event name or
-      # delivery ID. A forged delivery counts under the event that it names, or under "other", so a
-      # flood can start a new label set. The Service starts each label set at zero (#3495), so
-      # increase() counts each delivery of a label set from its start, and the rule needs no
-      # workaround term. The Service serves this counter only on its /metrics, not through OTLP.
+      # The group holds alerts on GitHub's record of failed App deliveries and on missing subscribed
+      # events. The local counter devops_cli_service_webhook_deliveries_total with outcome="rejected"
+      # has no alert because forged deliveries increment it and GitHub does not record them (#10923).
+      # The Service serves this counter only on its /metrics, not through OTLP.
       - name: roadmap-service-webhooks
         rules:
-          - alert: RoadmapServiceWebhooksRejected
-            expr: sum(increase(devops_cli_service_webhook_deliveries_total{job="roadmap-service", outcome="rejected"}[15m])) > 20
-            for: 0m
-            labels:
-              severity: warning
-            annotations:
-              summary: 'The roadmap Service rejected {{ printf "%.0f" $value }} webhook deliveries in the last 15 minutes'
-              description: "The webhook route of the roadmap Service rejected more than 20 deliveries in 15 minutes: an App webhook secret mismatch, or forged deliveries. Check Advanced > Recent Deliveries in the GitHub App settings (docs/CLUSTER.md, Roadmap service)."
           # GitHub's record of the App webhook deliveries (#5017, #4417, #7038). A refusal at the Cloudflare
-          # edge answers before the Gateway and the route, so the counter above cannot see it. The
+          # edge answers before the Gateway and the route, so the local counter cannot see it. The
           # metrics row of the Service sets the gauge, by repo and code, to the unresolved deliveries (no 2xx
           # answer of the delivery or of a later attempt of its guid) since its last read, and at least in the last 15 minutes, each time it runs
           # (#6012), and keeps the value of its last read between reads.
@@ -398,7 +388,7 @@ serverFiles:
               severity: warning
             annotations:
               summary: 'GitHub could not deliver {{ printf "%.0f" $value }} webhook deliveries of {{ $labels.repo }} since the last read'
-              description: "More than 5 unresolved App webhook deliveries of {{ $labels.repo }} got no 2xx answer since the last read of the metrics row, as GitHub records them. A delivery that a later 2xx attempt of the same guid resolved does not count, and the redeliver row retries failed App deliveries (#4560). A 403 with the header Server: cloudflare comes from the Cloudflare edge, which RoadmapServiceWebhooksRejected cannot see. Check Advanced > Recent Deliveries in the GitHub App settings (docs/CLUSTER.md, Roadmap service)."
+              description: "More than 5 unresolved App webhook deliveries of {{ $labels.repo }} got no 2xx answer since the last read of the metrics row, as GitHub records them. A delivery that a later 2xx attempt of the same guid resolved does not count, and the redeliver row retries failed App deliveries (#4560). A 403 with the header Server: cloudflare comes from the Cloudflare edge, so the route does not see the delivery. Check Advanced > Recent Deliveries in the GitHub App settings (docs/CLUSTER.md, Roadmap service)."
           # Missing subscribed events on the GitHub App or a stopped /metrics scrape (#8441).
           # The route initializes each event/outcome label set at zero (#3495), so increase()
           # catches a flat zero series while preserving pre-restart increases across resets, and

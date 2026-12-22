@@ -181,34 +181,19 @@ Each description in the group SHALL end with `(docs/CLUSTER.md, Roadmap service)
 - **THEN** the case records the ratio at 0.5, the reading of the Service alone
 
 ### Requirement: The webhook route has its own alert group
-The rule group `roadmap-service-webhooks` in `k8s/devops/monitoring/prometheus-rules-values.yaml`, separate from the group `roadmap-service`, SHALL hold the warning alert `RoadmapServiceWebhooksRejected`. Its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name the alert.
+The rule group `roadmap-service-webhooks` in `k8s/devops/monitoring/prometheus-rules-values.yaml`, separate from the group `roadmap-service`, SHALL hold the warning alerts `RoadmapServiceWebhookDeliveriesFailed` and `RoadmapServiceWebhookEventMissing`, and SHALL NOT hold an alert on `devops_cli_service_webhook_deliveries_total` with the outcome `rejected`. Each description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name each alert.
 
 #### Scenario: The rule names the Service
 - **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
-- **THEN** each selector of `devops_cli_service_webhook_deliveries_total` has `job="roadmap-service"` and `outcome="rejected"`
+- **THEN** each selector of `devops_cli_service_webhook_deliveries_total` has `job="roadmap-service"`, and no alert rule selects `outcome="rejected"`
 
 #### Scenario: The README section
 - **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
-- **THEN** the description points to the section, and the section names the alert
+- **THEN** each description points to the section, and the section names each alert
 
-### Requirement: A burst of rejected webhook deliveries warns
-`RoadmapServiceWebhooksRejected` SHALL fire when the webhook route of the Service rejected more than 20 deliveries in 15 minutes, also when a series of rejected deliveries started in the 15 minutes. It SHALL NOT count the deliveries of another outcome or of another job.
-
-#### Scenario: A new series of rejected deliveries
-- **WHEN** `promtool test rules` evaluates a new series of rejected deliveries that grows by 5 each minute
-- **THEN** `RoadmapServiceWebhooksRejected` stays quiet while the series is at 20 or less, and fires when it gets to 25, and the summary gives 25
-
-#### Scenario: A few rejected deliveries of an older series
-- **WHEN** `promtool test rules` evaluates a series of rejected deliveries from before the 15 minutes that grows by 1 each minute
-- **THEN** `RoadmapServiceWebhooksRejected` stays quiet
-
-#### Scenario: A burst in an older series
-- **WHEN** the same series then grows by 3 each minute
-- **THEN** `RoadmapServiceWebhooksRejected` fires
-
-#### Scenario: Accepted deliveries and another job
-- **WHEN** `promtool test rules` evaluates 10 accepted deliveries of the Service each minute, and 10 rejected deliveries of the job `devops-cli` each minute
-- **THEN** `RoadmapServiceWebhooksRejected` stays quiet
+#### Scenario: A burst of rejected deliveries stays quiet
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of `tests/fixtures/prometheus_rules/roadmap_service_webhooks_tests.yaml` with the local rejection counter above 20 in 15 minutes and `devops_cli_service_webhook_delivery_failures` at zero
+- **THEN** the command exits 0 and the case shows no firing series for `RoadmapServiceWebhooksRejected`
 
 ### Requirement: The Service's activity has its own alert group
 The rule group `roadmap-service-activity` in `k8s/devops/monitoring/prometheus-rules-values.yaml`, apart from the group `roadmap-service`, SHALL hold the warning alerts `RoadmapServiceGitHubWritesHigh`, `RoadmapServiceSelfDeliveriesHigh`, `RoadmapServiceWebSearchRefused` and `RoadmapServiceAlternativesNotSearching`. promtool SHALL accept them. Each SHALL select only the Service's job and point to the section "Roadmap service" of `docs/CLUSTER.md`.
@@ -502,6 +487,10 @@ The rule group `roadmap-service-webhooks` SHALL hold the warning alert `RoadmapS
 - **WHEN** `promtool test rules` evaluates 5 unresolved failed App deliveries of one repository, then 6
 - **THEN** `RoadmapServiceWebhookDeliveriesFailed` stays quiet at 5, and fires at 6 with the label `repo` of that repository
 
+#### Scenario: A secret mismatch fires the existing alert
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case with `devops_cli_service_webhook_delivery_failures` above 5 and code `401` for one repository
+- **THEN** the command exits 0 and the case shows a firing series for `RoadmapServiceWebhookDeliveriesFailed` with the label `repo` of that repository
+
 #### Scenario: Another repository and another job
 - **WHEN** `promtool test rules` evaluates 3 failed App deliveries of another repository, and 20 of the job `devops-cli`
 - **THEN** `RoadmapServiceWebhookDeliveriesFailed` does not fire for them
@@ -611,3 +600,10 @@ The description of `RoadmapServiceItemStuck` in `k8s/devops/monitoring/prometheu
 #### Scenario: An item with an open dependency at zero
 - **WHEN** `promtool test rules` evaluates `devops_cli_roadmap_stalled_items` at 0 for phase `ready` over 1 hour while an item names an open dependency
 - **THEN** the alert stays quiet, and the rule description says that an item with an open dependency does not count
+
+### Requirement: The failed delivery alert description names the route
+The description of `RoadmapServiceWebhookDeliveriesFailed` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL say that the Cloudflare edge refuses before the route. It SHALL NOT name `RoadmapServiceWebhooksRejected`.
+
+#### Scenario: The firing case asserts the description
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool firing case of `RoadmapServiceWebhookDeliveriesFailed`
+- **THEN** the command exits 0 and the `description` annotation of the firing series holds `the route` and does not hold `RoadmapServiceWebhooksRejected`
