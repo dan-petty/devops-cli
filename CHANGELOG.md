@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.409.0](https://github.com/dan-petty/devops-cli/compare/v0.408.0...v0.409.0) (2026-12-22)
+
+
+### Features
+
+* **monitoring:** add Infinity panels for Service API runs and claims ([#10980](https://github.com/dan-petty/devops-cli/issues/10980)) ([bb57f8b](https://github.com/dan-petty/devops-cli/commit/bb57f8b30f5b7e1f5b125d828cce8a5342e528b2)), closes [#4597](https://github.com/dan-petty/devops-cli/issues/4597)
+
+
+### Code Refactoring
+
+* **ai:** remove the client first-token deadline ([#10983](https://github.com/dan-petty/devops-cli/issues/10983)) ([c66039a](https://github.com/dan-petty/devops-cli/commit/c66039a06933eb1ac7303aeaedcec1376cfab255)), closes [#6003](https://github.com/dan-petty/devops-cli/issues/6003)
+
 ## [0.408.0](https://github.com/dan-petty/devops-cli/compare/v0.407.0...v0.408.0) (2026-12-22)
 
 
