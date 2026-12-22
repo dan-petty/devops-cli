@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.416.1](https://github.com/dan-petty/devops-cli/compare/v0.416.0...v0.416.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **design:** make the Argo CD bundle follow its theme class ([#11053](https://github.com/dan-petty/devops-cli/issues/11053)) ([5ccca8e](https://github.com/dan-petty/devops-cli/commit/5ccca8e062e87ef328e35764c86568834d0aa53c)), closes [#11045](https://github.com/dan-petty/devops-cli/issues/11045)
+
 ## [0.416.0](https://github.com/dan-petty/devops-cli/compare/v0.415.1...v0.416.0) (2026-12-22)
 
 
