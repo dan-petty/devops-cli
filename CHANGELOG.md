@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.419.3](https://github.com/dan-petty/devops-cli/compare/v0.419.2...v0.419.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **monitoring:** drop noisy RoadmapServiceWebhooksRejected alert ([#11094](https://github.com/dan-petty/devops-cli/issues/11094)) ([767c542](https://github.com/dan-petty/devops-cli/commit/767c54277e4b5033ed1c3db14a07cd7117734405)), closes [#10923](https://github.com/dan-petty/devops-cli/issues/10923)
+* **monitoring:** map drift exit code 2 to 0 in drift workflow ([#11095](https://github.com/dan-petty/devops-cli/issues/11095)) ([07b0c71](https://github.com/dan-petty/devops-cli/commit/07b0c7149462ec6c01541c492c4deac2dbeff354)), closes [#10924](https://github.com/dan-petty/devops-cli/issues/10924)
+* **monitoring:** shorten RoadmapServiceRestarted window to 10m ([#11097](https://github.com/dan-petty/devops-cli/issues/11097)) ([0e3273a](https://github.com/dan-petty/devops-cli/commit/0e3273a9e4edc1ce1d4931bf92bfb6806903e145)), closes [#11008](https://github.com/dan-petty/devops-cli/issues/11008)
+* **rag:** stop the payload write to each point per ingest ([#11081](https://github.com/dan-petty/devops-cli/issues/11081)) ([015c636](https://github.com/dan-petty/devops-cli/commit/015c6361d57b309b6aca8ac68bc84c579e1a336c))
+* **roadmap:** drop unused read_comment tool from alternatives ([#11092](https://github.com/dan-petty/devops-cli/issues/11092)) ([33b7530](https://github.com/dan-petty/devops-cli/commit/33b7530a3da9f707803a5c7898090be5c5380fb3)), closes [#10780](https://github.com/dan-petty/devops-cli/issues/10780)
+
 ## [0.419.2](https://github.com/dan-petty/devops-cli/compare/v0.419.1...v0.419.2) (2026-12-22)
 
 
