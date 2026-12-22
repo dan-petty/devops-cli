@@ -19,13 +19,28 @@ _LAYER_HEADER: Final[list[str]] = ["Token", "Light", "Dark", "Use"]
 _HOSTED_PHOSPHOR_HEADER: Final[list[str]] = ["Token", "Argo CD", "Gitea", "Homepage"]
 # The option of each UI that takes the bundle, as the section "Hosted service UIs" names it.
 _UPSTREAM_OPTIONS: Final[tuple[str, ...]] = ("`ui.cssurl`", "`header.tmpl`", "`custom.css`")
+# The code view variable and the nine console variables of Gitea 1.25 to 28
+# (`web_src/css/themes/theme-gitea-light.css`), each with the token that the map gives it.
+_GITEA_SCREEN: Final[dict[str, str]] = {
+    "--color-code-bg": "color-screen",
+    "--color-console-bg": "color-screen",
+    "--color-console-fg": "color-fg",
+    "--color-console-fg-subtle": "color-fg-muted",
+    "--color-console-link": "color-accent",
+    "--color-console-border": "color-border",
+    "--color-console-hover-bg": "color-surface",
+    "--color-console-active-bg": "color-border",
+    "--color-console-menu-bg": "color-surface",
+    "--color-console-menu-border": "color-border-strong",
+}
 # For each UI: the attribute of the root element that selects the theme (`{theme}` is `light` or
 # `dark`), the element that shows the selected state, the rule of the upstream stylesheet that
-# sets its color, and the token of the background that the map gives the element. The sources are
-# Argo CD v3.6.7 (`ui/src/app/sidebar/sidebar.scss`), Gitea 1.27 (`web_src/css/modules/menu.css`)
-# and Homepage v2.9.1 (`src/components/tab.jsx`). The upstream rule comes after the bundle, so
-# the rule of the map wins by its selector and not by its place.
-_SELECTED_STATES: Final[dict[HostedService, tuple[str, str, str, str]]] = {
+# sets its color, the token of the background that the map gives the element, and the token of
+# its left border. The sources are Argo CD v3.6.7 (`ui/src/app/sidebar/sidebar.scss`), Gitea
+# v28.5.0 (`web_src/css/modules/menu.css`) and Homepage v2.9.1 (`src/components/tab.jsx`). The
+# upstream rule comes after the bundle, so the rule of the map wins by its selector and not by
+# its place.
+_SELECTED_STATES: Final[dict[HostedService, tuple[str, str, str, str, str]]] = {
     "argocd": (
         "",
         '<div class="sidebar"><a class="sidebar__nav-item sidebar__nav-item--active" href="#">'
@@ -33,12 +48,14 @@ _SELECTED_STATES: Final[dict[HostedService, tuple[str, str, str, str]]] = {
         ".sidebar__nav-item--active { color: white; }"
         " .sidebar__nav-item--active:hover, .sidebar__nav-item--active:focus { color: white; }",
         "color-bg",
+        "color-phosphor",
     ),
     "gitea": (
         'data-theme="gitea-auto"',
         '<div class="ui secondary pointing menu"><a class="active item" href="#">Code</a></div>',
         ".ui.secondary.pointing.menu .active.item, .ui.secondary.pointing.menu .active.item:hover"
         " { color: var(--color-text-dark); }",
+        "",
         "",
     ),
     "homepage": (
@@ -48,6 +65,7 @@ _SELECTED_STATES: Final[dict[HostedService, tuple[str, str, str, str]]] = {
         ".text-theme-700 { color: rgb(68 64 60); }"
         " .bg-theme-300\\/20 { background-color: rgb(214 211 209 / 0.2); }",
         "color-surface",
+        "",
     ),
 }
 
@@ -170,6 +188,22 @@ def test_each_hosted_map_reads_the_phosphor_colors_that_the_spec_lists() -> None
     )
 
 
+def test_the_gitea_map_puts_the_screen_behind_the_console_and_the_code_view_only() -> None:
+    """Of the variables that the Gitea map sets, only `--color-console-bg` and `--color-code-bg`
+    take `color.screen`. The map sets each of the nine console variables to its token, so no
+    console text and no console border keeps a color that Gitea made for another background."""
+    declared = dict(
+        re.findall(
+            r"^\s*(--[a-z0-9-]+):\s*var\(--([a-z0-9-]+)\);", _map_text("gitea"), re.MULTILINE
+        )
+    )
+
+    assert (
+        sorted(name for name, token in declared.items() if token == "color-screen"),
+        {name: declared.get(name) for name in _GITEA_SCREEN},
+    ) == (["--color-code-bg", "--color-console-bg"], _GITEA_SCREEN)
+
+
 def test_hosted_css_rejects_unknown_service_or_mode() -> None:
     """Unsupported hosted UI service names or modes raise `ValidationError`."""
     assert set(THEME_MODES) == {"light", "dark"}
@@ -235,35 +269,54 @@ def test_selected_state_of_each_hosted_ui_shows_the_phosphor_color_in_both_theme
     chrome_page: Page,
 ) -> None:
     """The open page of the Argo CD sidebar, the open tab of Gitea and the selected tab of
-    Homepage have `color.phosphor`, also when the rule of the upstream stylesheet comes after the
-    bundle. The background that the map gives the element keeps the text at 4.5:1 or more."""
+    Homepage have `color.phosphor`, also under the pointer and with the focus, and also when the
+    rule of the upstream stylesheet comes after the bundle. The left border of the Argo CD item
+    has the same color. The background that the map gives the element keeps the text at 4.5:1 or
+    more."""
     page = chrome_page
-    found: dict[tuple[str, str], tuple[str, str]] = {}
-    expected: dict[tuple[str, str], tuple[str, str]] = {}
+    read = (
+        "(selector) => { const style = getComputedStyle(document.querySelector(selector));"
+        " return [style.color, style.backgroundColor, style.borderLeftColor]; }"
+    )
+
+    def as_hex(color: str) -> str:
+        return Color(color).convert("srgb").to_string(hex=True)
+
+    found: dict[tuple[str, str], dict[str, str]] = {}
+    expected: dict[tuple[str, str], dict[str, str]] = {}
     ratios: dict[tuple[str, str], float] = {}
-    for service, (root, markup, upstream, background) in _SELECTED_STATES.items():
+    for service, (root, markup, upstream, background, border) in _SELECTED_STATES.items():
         selector = "a" if service != "homepage" else "button"
         for theme in THEME_MODES:
             page.emulate_media(color_scheme=theme)
+            page.mouse.move(0, 0)
             page.set_content(
                 f"<!doctype html><html {root.format(theme=theme)}><head>"
                 f"<style>{hosted_css(service)}</style><style>{upstream}</style></head>"
                 f"<body>{markup}</body></html>"
             )
-            color, fill = page.evaluate(
-                "(selector) => { const style = getComputedStyle(document.querySelector(selector));"
-                " return [style.color, style.backgroundColor]; }",
-                selector,
-            )
+            color, fill, edge = page.evaluate(read, selector)
+            page.hover(selector)
+            under_pointer = page.evaluate(read, selector)[0]
+            page.mouse.move(0, 0)
+            page.focus(selector)
+            with_focus = page.evaluate(read, selector)[0]
             values = tokens(theme)
-            found[service, theme] = (
-                Color(color).convert("srgb").to_string(hex=True),
-                Color(fill).convert("srgb").to_string(hex=True) if background else "",
-            )
-            expected[service, theme] = (
-                str(values["color-phosphor"]),
-                str(values[background]) if background else "",
-            )
+            phosphor = str(values["color-phosphor"])
+            found[service, theme] = {
+                "color": as_hex(color),
+                "hover": as_hex(under_pointer),
+                "focus": as_hex(with_focus),
+                "background": as_hex(fill) if background else "",
+                "border": as_hex(edge) if border else "",
+            }
+            expected[service, theme] = {
+                "color": phosphor,
+                "hover": phosphor,
+                "focus": phosphor,
+                "background": str(values[background]) if background else "",
+                "border": str(values[border]) if border else "",
+            }
             if background:
                 ratios[service, theme] = Color(color).contrast(fill, method="wcag21")
 
