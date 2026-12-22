@@ -18,7 +18,7 @@ Do not run bare `gh` commands. The `pre-commit` hooks and the `devops pr` comman
 1. Run `uv run devops repos worktrees add <issue> --type <type> --slug <slug>` to start work. Its branch name passes the branch-name hook.
 2. Run `git fetch origin && git rebase origin/main` right before each push. The pre-push hook refuses a branch that does not hold `origin/main`.
 3. Push only a new change or the fix of a conflict. Never push or update a pull request only to catch up with `main` (`docs/SDLC.md`, No Catch-Up Updates).
-4. On a rebase conflict in a generated document, run `git checkout --ours <file>` (in a rebase, "ours" is `main`). Then run `uv run devops docs generate`, `git add <file>` and `git rebase --continue`.
+4. On a rebase conflict in a generated document, run `git checkout --ours -- <file>` (in a rebase, "ours" is `main`), `git add <file>` and `git rebase --continue`. Then run `uv run devops docs generate` once on the final tree and commit.
 5. Run `uv run devops pr update-branch <number>` only when a required check failed on the head and its fix is on `main`.
 
 ## Set up a worktree
@@ -26,7 +26,7 @@ Do not run bare `gh` commands. The `pre-commit` hooks and the `devops pr` comman
 1. Run `uv run devops repos worktrees add <issue> --type <type> --slug <slug>` in the background. Write its output to a file in `.data/agent/scratch/`. It can take 3 minutes. Do not start a second copy.
 2. In the worktree, run `export PATH=$(echo "$PATH" | tr ":" "\n" | grep -v "/\.venv/bin$" | paste -sd:)` to remove the `.venv/bin` of the main checkout from `PATH`.
 3. Run `uv sync --frozen` once, before the first commit. The `pre-commit` hook needs `devops_cli` in the virtual environment of the worktree.
-4. Run any command that can take more than 100 s (`git commit`, `git push`, `pytest` on many files) in the background. Write its output to a file and end with `echo "exit $?"`. Then read the file until the exit line shows.
+4. Run any command that can take more than 100 s (`git commit`, `git push`, `pytest` on many files) in the background. Write its output to a file and end with `echo "exit $?"`. Wait for the notice that the command ended, then read the file for the exit line. Do not poll it.
 
 ## Run the branch gate before you push to GitHub
 
