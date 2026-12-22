@@ -256,15 +256,15 @@ The `RagIngestBehind` alert MUST fire when Prometheus has no series `devops_cli_
 - **THEN** the run stops with `EmbeddingsError` that has exit code 75
 
 #### Scenario: A Qdrant write that fails
-- **WHEN** the only repository of the pass fails with a `QdrantClientError` whose cause is a cut connection or an answer of HTTP 429, 502, 503 or 504
+- **WHEN** the only repository of the pass fails with a `QdrantClientError` whose cause is a cut connection or an answer of HTTP 408, 429, 500, 502, 503 or 504
 - **THEN** the pass raises `RagIngestError` with exit code 75
 
 #### Scenario: A Qdrant refusal
-- **WHEN** the only repository of the pass fails with a `QdrantClientError` that has no cause, or whose cause is an answer of HTTP 400, 401 or 500
+- **WHEN** the only repository of the pass fails with a `QdrantClientError` that has no cause, or whose cause is an answer of HTTP 400 or 401
 - **THEN** the pass raises `RagIngestError` with exit code 1
 
 ### Requirement: The typed transient errors of a pass
-A typed transient error of a pass SHALL be an `EmbeddingsError` with `is_transient` set, a `GitHubUnreadError` or a `GitHubRateLimitError`. It SHALL also be a `QdrantClientError` whose cause is a transient failure. Examples are a cut connection, or an answer of HTTP 429, 502, 503 or 504 after the retries of the client.
+A typed transient error of a pass SHALL be an `EmbeddingsError` with `is_transient` set, a `GitHubUnreadError` or a `GitHubRateLimitError`. It SHALL also be a `QdrantClientError` whose cause is a transient failure. Examples are a cut connection, or an answer of HTTP 408, 429, 500, 502, 503 or 504 after the retries of the client.
 
 #### Scenario: A Qdrant refusal is no transient error
 - **WHEN** the only repository of the pass fails with a `QdrantClientError` that has no cause

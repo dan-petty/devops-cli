@@ -17,7 +17,6 @@ from dataclasses import dataclass, field
 from typing import Any, Final
 from urllib.parse import urlsplit
 
-from devops_cli.config.constants import CONST_VALKEY_ROADMAP_PREFIX
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_WEEKLY_AGGREGATE_SECONDS,
     DEFAULT_ROADMAP_BRAIN_WEEKLY_AREA_CHECKS,
@@ -29,6 +28,7 @@ from devops_cli.config.defaults import (
 from devops_cli.config.settings import BrainSignalRow, load_settings
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_gate import GateOrigin
+from devops_cli.roadmap.brain_store import entries_key as store_entries_key
 from devops_cli.roadmap.brain_visibility import Purpose, Reader, allowed_visibility
 from devops_cli.roadmap.project_review.catalog import Catalog, load_catalog
 from devops_cli.telemetry.instruments import BRAIN_PROPOSALS_TOTAL, emit
@@ -42,7 +42,7 @@ SPEND_ROW_IMPROVE: Final[str] = "brain_improve"
 
 def entries_key(repo: str) -> str:
     """Return the durable Valkey entries key for `repo` (never legacy `brain-insights`)."""
-    return f"{CONST_VALKEY_ROADMAP_PREFIX}brain-entries:{repo}"
+    return store_entries_key(repo)
 
 
 def public_insights_key(repo: str) -> str:

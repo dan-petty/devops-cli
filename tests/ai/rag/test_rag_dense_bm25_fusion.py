@@ -61,9 +61,7 @@ def test_collection_schema_defines_dense_content_text_index_hnsw_quantization_an
     assert put_coll["vectors"]["dense"] == {"size": 1024, "distance": "Cosine"}
     assert "sparse_vectors" not in put_coll
     assert put_coll["hnsw_config"] == {"m": 16, "ef_construct": 100}
-    assert put_coll["quantization_config"] == {
-        "scalar": {"type": "int8", "quantile": 0.99, "always_ram": True}
-    }
+    assert put_coll["quantization_config"] == {"turbo": {"bits": "bits8", "memory": "pinned"}}
 
     index_schemas = {
         body["field_name"]: body["field_schema"]

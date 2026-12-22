@@ -58,28 +58,38 @@ def test_existing_collection_without_content_index_refuses_server_below_1_20() -
     assert not [entry for entry in served.bodies if entry[0] == "PUT" and "/index" in entry[1]]
 
 
-def test_new_collection_with_text_index_refuses_server_below_1_20_without_creating() -> None:
-    """A new collection with `text_index=True` raises `QdrantServerTooOldError` (unwrapped) and sends no PUT."""
+@pytest.mark.parametrize("text_index", [True, False])
+def test_new_collection_refuses_server_below_1_20_without_creating(text_index: bool) -> None:
+    """A new collection raises `QdrantServerTooOldError` (unwrapped) and sends no PUT (#11074)."""
     with serving_qdrant(server_version="1.19.0") as served:
         client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
         with pytest.raises(QdrantServerTooOldError, match=r"1\.19\.0") as exc_info:
-            client.ensure_collection("devops_rag", 4, text_index=True)
+            client.ensure_collection("devops_rag", 4, text_index=text_index)
         assert type(exc_info.value) is QdrantServerTooOldError
 
     assert not [entry for entry in served.requests if entry[0] == "PUT"]
 
 
 def test_unparseable_server_version_raises_server_too_old() -> None:
-    """An unparseable version string cannot prove `code` tokenizer support and raises `QdrantServerTooOldError`."""
+    """An unparseable version string cannot prove support and raises `QdrantServerTooOldError`."""
     with serving_qdrant(server_version="dev-unknown") as served:
         client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
         with pytest.raises(QdrantServerTooOldError, match="dev-unknown"):
             client.ensure_collection("devops_rag", 4, text_index=True)
 
 
-def test_call_without_text_index_skips_version_check_and_content_index() -> None:
-    """Callers that omit `text_index` work on Qdrant 1.19.0 without reading `GET /` or indexing `content`."""
+def test_existing_collection_without_text_index_skips_version_check_and_content_index() -> None:
+    """An existing collection works on Qdrant 1.19.0 when the caller omits `text_index`.
+
+    The client does not read `GET /`, does not create the collection and does not index `content`.
+    """
+    native = NativeQdrantClient(location=":memory:")
+    native.create_collection(
+        "research",
+        vectors_config={"dense": qmodels.VectorParams(size=4, distance=qmodels.Distance.COSINE)},
+    )
     with serving_qdrant(server_version="1.19.0") as served:
+        served.collection_info = native.get_collection("research").model_dump(mode="json")
         client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
         client.ensure_collection("research", 4)
 
@@ -89,7 +99,11 @@ def test_call_without_text_index_skips_version_check_and_content_index() -> None
         for method, path, body in served.bodies
         if method == "PUT" and "/index" in path
     ]
-    assert root_gets == []
+    creates = [
+        path for method, path, _ in served.bodies if method == "PUT" and "/index" not in path
+    ]
+    assert (root_gets, creates) == ([], [])
+    assert indexed_fields
     assert CONST_RAG_TEXT_INDEX_FIELD not in indexed_fields
 
 
