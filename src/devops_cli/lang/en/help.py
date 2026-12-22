@@ -2082,11 +2082,11 @@ class RoadmapCommandHelp:
     )
     sweep: str = (
         "Run one locked reconcile sweep pass over the due deterministic roadmap rows and unit "
-        "submissions for one repository or all service.repos (#4574)."
+        "submissions for one repository or all service.repos."
     )
     metrics: str = (
         "Read the GitHub and Cloudflare status pages once and collect project metrics across "
-        "service.repos (#4574)."
+        "service.repos."
     )
     refine: str = (
         "Refine roadmap items to Ready: investigate open questions with tools that read the code and "

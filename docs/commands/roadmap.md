@@ -206,7 +206,7 @@ devops roadmap run [OPTIONS]
 
 ## `devops roadmap sweep`
 
-**Run one locked reconcile sweep pass over the due deterministic roadmap rows and unit submissions for one repository or all service.repos (#4574).**
+**Run one locked reconcile sweep pass over the due deterministic roadmap rows and unit submissions for one repository or all service.repos.**
 
 ```bash
 devops roadmap sweep [OPTIONS]
@@ -224,7 +224,7 @@ devops roadmap sweep [OPTIONS]
 
 ## `devops roadmap metrics`
 
-**Read the GitHub and Cloudflare status pages once and collect project metrics across service.repos (#4574).**
+**Read the GitHub and Cloudflare status pages once and collect project metrics across service.repos.**
 
 ```bash
 devops roadmap metrics [OPTIONS]

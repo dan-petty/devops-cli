@@ -1598,7 +1598,7 @@ def metrics_cmd(
         bool, typer.Option("--dry-run", help="Print planned metrics repositories without running.")
     ] = False,
 ) -> None:
-    """Read GitHub and Cloudflare status pages once and collect project metrics across service.repos (#4574)."""
+    """Read GitHub and Cloudflare status pages once and collect project metrics across service.repos."""
     _skip_scheduled_run_if_paused(skip_if_paused)
     from devops_cli.config.settings import load_settings
 

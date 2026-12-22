@@ -10,7 +10,7 @@
 | refine | One item | The sweep, when `due_jobs` names refine for the item. In the Service, the row is also due after the alternatives check of a P0 or a P1 item, through an internal key (#9817). The Service makes no refine model call: it selects the items and submits one `roadmap-refine` Workflow for each (#4568) | [Refine](refine.md) |
 | alternatives | One item | The sweep, when `due_jobs` names the check for the item. In the Service, the row is due every 20 minutes while an item has no check | [Alternatives](alternatives.md) |
 | task | One ready `type/task` item, as WorkflowTemplate `roadmap-task` (`devops roadmap step task`) | The row, when the mode of `roadmap.task` is not `off` and an item is ready and unclaimed | [Task](task.md) |
-| intake | One batch of at most 5 candidates, as WorkflowTemplate `roadmap-intake` (`devops roadmap step intake`, mutex `intake-<owner>.<name>`, semaphore `triage`, deadline 900 s) | The sweep (the poll of the Service until #4574), when `_intake_due` is true; a new issue (#4540) | [Intake](intake.md) |
+| intake | One batch of at most 5 candidates, as WorkflowTemplate `roadmap-intake` (`devops roadmap step intake`, mutex `intake-<owner>.<name>`, semaphore `triage`, deadline 900 s) | The sweep, when `_intake_due` is true; a new issue (#4540) | [Intake](intake.md) |
 | scoped intake | One issue, as WorkflowTemplate `roadmap-intake` (`devops roadmap step intake --item <n>`) | The router creates the unit for an `issues` `opened`, `edited` or `reopened` delivery of a managed repository, and records the delivery id after the create succeeds or gets 409 ([ADR 0077](../adr/0077-the-router-creates-roadmap-units-from-github-deliveries.md)) | [Intake](intake.md) |
 | metrics and the two status pages | All repositories | A schedule from `roadmap.metrics.interval_minutes` (13 minutes by default, 20 in the cluster) | [Job success](job-success.md) |
 | `brain-daily`: repair, proposals, consolidate and evaluate | All repositories of `service.repos` (`--all-scopes`), and the owner scope for the proposals step | A schedule at 20:45 UTC each day | [ADR 0072](../adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md), item 6, #9640 |
@@ -25,7 +25,7 @@
 | review | One pull request head, as Job `review-<pull>-<head>` from CronJob `devops-cli-runner` | `WatchRoundResult.review_due` when `roadmap.review.mode` is `plan` or `on` | `src/devops_cli/roadmap/review_row.py`, [Roadmap workflow](../ROADMAP_WORKFLOW.md) |
 | `project-review` | Up to 3 due complete ISO weeks across `service.repos`, or one on-demand version range `A..B` | The schedule `7 * * * *` (UTC); manual submit with `-p window=A..B` | `openspec/specs/roadmap-project-review/run/spec.md` |
 
-Until the sweep step (#4574), the poll of the Service does the work of the sweep, and the watch row of the Service starts the fix Jobs (#5027, #5028). The function `due_jobs` in `src/devops_cli/roadmap/due.py` incorporates `due_steps` in `src/devops_cli/roadmap/steps/watch.py` for a pull request (#5504). A CronWorkflow is not a unit, so only the router and the sweep create units.
+The sweep runs the short rows and starts the fix Jobs (#5027, #5028). The function `due_jobs` in `src/devops_cli/roadmap/due.py` incorporates `due_steps` in `src/devops_cli/roadmap/steps/watch.py` for a pull request (#5504). A CronWorkflow is not a unit, so only the router and the sweep create units.
 
 ## The parts of a unit
 
