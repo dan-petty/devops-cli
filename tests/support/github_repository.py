@@ -279,10 +279,14 @@ def rendered_files(*, release_flow: bool, scopes: str = "") -> dict[str, str]:
         }
 
 
-def git_blob_sha(text: str) -> str:
-    """The object ID that git gives a file that holds `text`."""
+def git_blob_sha(text: str, object_format: str = "sha1") -> str:
+    """The object ID that git gives a file that holds `text` in the object format of the
+    repository: SHA-1 gives 40 hexadecimal characters, and SHA-256 gives 64."""
     data = text.encode()
-    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+    content = b"blob %d\0" % len(data) + data
+    if object_format == "sha256":
+        return hashlib.sha256(content).hexdigest()
+    return hashlib.sha1(content, usedforsecurity=False).hexdigest()
 
 
 def _folder_entries(files: dict[str, str], path: str) -> list[dict[str, str]]:
@@ -322,6 +326,8 @@ class RepositoryState:
     rulesets_forbidden: bool = False
     # How many entries the recursive tree read gives before GitHub cuts it off; None gives each.
     tree_limit: int | None = None
+    # The object format of the repository: `sha256` gives 64-character object IDs.
+    object_format: str = "sha1"
     payload: dict[str, Any] = field(default_factory=dict)
     vulnerability_alerts: bool = False
     private_reporting: bool | int = False
@@ -940,7 +946,7 @@ class RepositoryState:
             for end in range(1, len(parts))
         }
         entries = [
-            {"path": path, "type": "blob", "sha": git_blob_sha(text)}
+            {"path": path, "type": "blob", "sha": git_blob_sha(text, self.object_format)}
             for path, text in files.items()
         ] + [{"path": path, "type": "tree", "sha": f"tree-of-{path}"} for path in folders]
         entries.sort(key=lambda entry: entry["path"])
@@ -1176,15 +1182,6 @@ def _register_gh_pr_handlers(processes: ProcessFake, state: RepositoryState) -> 
     """Register `gh pr checks` and `gh pr merge` process answers backed by `state`."""
     from devops_cli.github.check_verdict import latest_run_of_each_check
 
-    def _pr_checks_watch(_call: ProcessCall) -> ProcessAnswer:
-        runs = latest_run_of_each_check(state.check_runs)
-        failed = any(
-            r.get("status") == "completed"
-            and r.get("conclusion") not in {"success", "neutral", "skipped"}
-            for r in runs
-        )
-        return ProcessAnswer(returncode=1 if failed else 0, stdout="")
-
     def _pr_checks_json(_call: ProcessCall) -> ProcessAnswer:
         if state.push_during_checks and TEMPLATE_BRANCH in state.refs:
             state.push_during_checks = False
@@ -1213,10 +1210,6 @@ def _register_gh_pr_handlers(processes: ProcessFake, state: RepositoryState) -> 
             pull["auto_merge"] = {"merge_method": "squash"}
         return ProcessAnswer(returncode=0, stdout="")
 
-    processes.answer(
-        lambda call: call.argv[:3] == ("gh", "pr", "checks") and "--watch" in call.argv,
-        _pr_checks_watch,
-    )
     processes.answer(
         lambda call: call.argv[:3] == ("gh", "pr", "checks") and "--json" in call.argv,
         _pr_checks_json,
