@@ -101,3 +101,11 @@ def test_admission_policy_refuses_job_with_the_outcome_fit_component() -> None:
 def test_admission_policy_admits_job_with_no_component_label() -> None:
     """A Job with `app.kubernetes.io/name: devops-cli-job` and no component label is admitted."""
     assert _evaluate_policy(_runner_job(None)) == []
+
+
+def test_admission_policy_refuses_job_with_the_roadmap_brain_component() -> None:
+    """A non-stage Job with component `roadmap-brain` is refused by the component-label rule."""
+    failures = _evaluate_policy(_runner_job("roadmap-brain"))
+
+    assert failures == [_component_rule_message()]
+    assert "roadmap-brain" in failures[0]

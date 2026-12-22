@@ -68,6 +68,7 @@ resources:
 - networkpolicy-project-review.yaml
 - networkpolicy-roadmap-usage-errors.yaml
 - networkpolicy-roadmap-brain.yaml
+- networkpolicy-roadmap-brain-prometheus.yaml
 - networkpolicy-roadmap-incident.yaml
 - networkpolicy-branch-gate.yaml
 - networkpolicy-runner-devpi.yaml
@@ -98,6 +99,8 @@ resources:
 - cronworkflow-roadmap-usage-errors.yaml
 - workflowtemplate-roadmap-brain.yaml
 - cronworkflow-brain-daily.yaml
+- workflowtemplate-roadmap-brain-weekly.yaml
+- cronworkflow-brain-weekly.yaml
 - workflowtemplate-grade-check.yaml
 - cronworkflow-grade-check.yaml
 - workflowtemplate-outcome-fit.yaml

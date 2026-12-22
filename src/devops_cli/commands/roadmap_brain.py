@@ -24,7 +24,7 @@ from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.lang import HELP
 from devops_cli.output import print_success, write_stdout
 from devops_cli.output.serialization import TableJsonFormat
-from devops_cli.roadmap import brain_upkeep
+from devops_cli.roadmap import brain_upkeep, brain_weekly
 from devops_cli.roadmap.brain_audit import prime_brain_task_series, record_task_metrics
 from devops_cli.roadmap.brain_store import OWNER_SCOPE
 from devops_cli.roadmap.request_plan import render_dry_run
@@ -271,6 +271,88 @@ def brain_evaluate_cmd(
     _execute_brain_task("evaluate", repo, confirm, dry_run, format_)
 
 
+@brain_app.command("weekly", help=HELP.roadmap.brain_weekly)
+@dry_run_class("request-plan")
+def brain_weekly_cmd(
+    repo: RepoOption = None,
+    confirm: Annotated[bool, typer.Option("--confirm", help=HELP.roadmap.brain_confirm)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.brain_dry_run)] = False,
+    format_: Annotated[
+        TableJsonFormat, typer.Option("--format", help=HELP.roadmap.brain_format)
+    ] = TableJsonFormat.TABLE,
+    skip_if_paused: SkipIfPausedOption = False,
+) -> None:
+    """Run the weekly brain aggregate and improve steps under `roadmap.brain.weekly_mode`."""
+    target = _target(repo)
+    if dry_run or is_dry_run():
+        render_dry_run("brain-weekly", target, _planned("weekly", target), [])
+        return
+    _skip_scheduled_run_if_paused(skip_if_paused)
+    report = brain_weekly.run_weekly(target, confirm=confirm)
+    if format_ is TableJsonFormat.JSON:
+        write_stdout(json.dumps(report.to_dict()))
+    else:
+        print_success(
+            f"brain weekly: mode={report.mode} signals={len(report.aggregate.signals)} "
+            f"planned={len(report.improve.planned)} filed={len(report.improve.filed)}"
+        )
+
+
+@brain_app.command("aggregate", help=HELP.roadmap.brain_aggregate)
+@dry_run_class("request-plan")
+def brain_aggregate_cmd(
+    repo: RepoOption = None,
+    confirm: Annotated[bool, typer.Option("--confirm", help=HELP.roadmap.brain_confirm)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.brain_dry_run)] = False,
+    format_: Annotated[
+        TableJsonFormat, typer.Option("--format", help=HELP.roadmap.brain_format)
+    ] = TableJsonFormat.TABLE,
+    skip_if_paused: SkipIfPausedOption = False,
+) -> None:
+    """Read weekly brain signals from the fact catalog with 0 model calls."""
+    del confirm
+    target = _target(repo)
+    if dry_run or is_dry_run():
+        render_dry_run("brain-aggregate", target, _planned("aggregate", target), [])
+        return
+    _skip_scheduled_run_if_paused(skip_if_paused)
+    report = brain_weekly.run_aggregate(target)
+    if format_ is TableJsonFormat.JSON:
+        write_stdout(json.dumps(report.to_dict()))
+    else:
+        print_success(
+            f"brain aggregate: signals={len(report.signals)} model_calls={report.model_calls}"
+        )
+
+
+@brain_app.command("improve", help=HELP.roadmap.brain_improve)
+@dry_run_class("request-plan")
+def brain_improve_cmd(
+    repo: RepoOption = None,
+    confirm: Annotated[bool, typer.Option("--confirm", help=HELP.roadmap.brain_confirm)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.brain_dry_run)] = False,
+    format_: Annotated[
+        TableJsonFormat, typer.Option("--format", help=HELP.roadmap.brain_format)
+    ] = TableJsonFormat.TABLE,
+    skip_if_paused: SkipIfPausedOption = False,
+) -> None:
+    """Enrich entries, run bounded area checks, and plan or file capped proposals."""
+    target = _target(repo)
+    if dry_run or is_dry_run():
+        render_dry_run("brain-improve", target, _planned("improve", target), [])
+        return
+    _skip_scheduled_run_if_paused(skip_if_paused)
+    mode = brain_weekly.resolve_weekly_mode(confirm=confirm)
+    report = brain_weekly.run_improve(target, mode=mode)
+    if format_ is TableJsonFormat.JSON:
+        write_stdout(json.dumps(report.to_dict()))
+    else:
+        print_success(
+            f"brain improve: mode={report.mode} planned={len(report.planned)} "
+            f"filed={len(report.filed)}"
+        )
+
+
 @brain_app.command("purge", help=HELP.roadmap.brain_purge)
 @dry_run_class("request-plan")
 def brain_purge_cmd(
@@ -315,11 +397,14 @@ def brain_restore_entries_cmd(
 
 
 __all__ = [
+    "brain_aggregate_cmd",
     "brain_app",
     "brain_consolidate_cmd",
     "brain_daily_cmd",
     "brain_evaluate_cmd",
+    "brain_improve_cmd",
     "brain_purge_cmd",
     "brain_repair_cmd",
     "brain_restore_entries_cmd",
+    "brain_weekly_cmd",
 ]

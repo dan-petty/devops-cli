@@ -1526,6 +1526,15 @@ serverFiles:
             annotations:
               summary: "Over 20 % of the brain searches of the last hour were degraded or unavailable"
               description: "At least 20 brain searches ran in the last hour, and over a fifth of them lacked a tier or answered from none. Read the unavailable field of the answers and the state of Qdrant, the model gateway and valkey-roadmap (k8s/README.md, Alerting)."
+          - alert: BrainSpendHigh
+            expr: >-
+              sum(increase(devops_cli_ai_spend_usd_total{row=~"brain_.*"}[7d])) > 1.20
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Weekly project brain spend exceeded 1.20 USD"
+              description: "The 7-day project brain spend across brain_* rows exceeded 1.20 USD ({{ $value | printf \"%.2f\" }} USD). Check the brain spend 7 days panel on the Project Brain dashboard and verify weekly_cap_usd (k8s/README.md, Alerting)."
       # Shared coordination store valkey-roadmap (#4563): fires when the Valkey exporter reports
       # redis_up == 0 for 5 minutes or when the roadmap Service observes roadmap:v1:sentinel
       # missing (coordination keys fail closed with exit 75).

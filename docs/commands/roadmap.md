@@ -641,6 +641,60 @@ devops roadmap brain evaluate [OPTIONS]
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
 | `--format` | `choice (table|json)` | `table` | Output format (table or json). |
 
+### `devops roadmap brain weekly`
+
+**Run the weekly brain aggregate and improve steps under roadmap.brain.weekly_mode.**
+
+```bash
+devops roadmap brain weekly [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
+| `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
+| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
+
+### `devops roadmap brain aggregate`
+
+**Read weekly brain signals from the fact catalog, grades, and job outcomes with 0 model calls.**
+
+```bash
+devops roadmap brain aggregate [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
+| `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
+| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
+
+### `devops roadmap brain improve`
+
+**Enrich entries, run bounded area tool checks, and plan or file capped intake proposals.**
+
+```bash
+devops roadmap brain improve [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
+| `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
+| `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
+
 ### `devops roadmap brain purge`
 
 **Purge one brain entry, its copies, job digests, deny marker, and disk persistence.**
