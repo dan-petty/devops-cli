@@ -66,26 +66,11 @@ The alternatives request SHALL keep comments of other roadmap jobs in a separate
 - **THEN** the `replies` list holds only the person reply and the `job_comments` list holds only the intake reason comment.
 
 ### Requirement: Comment window for alternatives
-The alternatives request SHALL show the newest comments whole, SHALL give one index line for each older comment, and SHALL name `read_comment` when comments do not all fit.
+The alternatives request SHALL show the newest comments whole and SHALL give one index line for each older comment.
 
 #### Scenario: Comments exceed token room
 - **WHEN** the comments of the item exceed the token room of the alternatives request
-- **THEN** the newest comment is whole, each older comment has an index line, and the request names `read_comment`.
-
-### Requirement: Read a job comment in full
-The alternatives check SHALL offer the `read_comment` tool only when the request names it, which is when it lists older comments by index or leaves some out. The tool SHALL return the whole text of a job comment when given its number.
-
-#### Scenario: Model reads an indexed job comment
-- **WHEN** the model calls `read_comment` with the number of an older job comment
-- **THEN** the tool returns the whole text of that comment.
-
-#### Scenario: Comments that fit whole
-- **WHEN** every job comment of the item fits whole in the request
-- **THEN** the request has no note about `read_comment` and the tools of the run hold no `read_comment`.
-
-#### Scenario: Older comments are indexed
-- **WHEN** older job comments are index lines in the request
-- **THEN** the request names `read_comment` and the tools of the run hold it.
+- **THEN** the newest comment is whole and each older comment has an index line
 
 ### Requirement: Prepare writes the agent input to the shared volume
 The prepare phase SHALL read the item with the token of its job row and SHALL write `state/state.json` and, for non-skip items, `work/input.json` to the shared `emptyDir`.
@@ -125,3 +110,14 @@ ValidatingAdmissionPolicy `roadmap-service-jobs` SHALL refuse any `roadmap-*` Wo
 #### Scenario: Validate the admission policy
 - **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files` runs on the changed `k8s/devops/roadmap-service/admissionpolicy.yaml`
 - **THEN** the command exits 0 and validates the policy with the `containerSet` rule
+
+### Requirement: The alternatives check offers no comment read tool
+The alternatives check SHALL offer no tool that reads a comment of the item. The tools of its run SHALL NOT hold `read_comment`, and the request SHALL NOT hold a `note` key.
+
+#### Scenario: Older job comments are index lines
+- **WHEN** the job comments of the item exceed the token room of the alternatives request, so that the older ones are index lines
+- **THEN** the request has no `note` key and the tools of the run hold no `read_comment`
+
+#### Scenario: The other tools of the run
+- **WHEN** the tools of an alternatives run are listed
+- **THEN** the names hold `search_web`, `deps_dev_package` and `read_adr`, and `github_repository` when the run has a store
