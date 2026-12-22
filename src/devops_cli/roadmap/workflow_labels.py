@@ -155,6 +155,21 @@ WORKFLOW_LABELS: Final[tuple[LabelSpec, ...]] = (
         LabelColor.RECORD,
         "Verdict Issue changed: the issue changed or related work merged; not scored",
     ),
+    _label(
+        "human-verdict/mergeable",
+        LabelColor.PASSES,
+        "Human verdict Mergeable: a person confirmed the pull request can merge",
+    ),
+    _label(
+        "human-verdict/reject",
+        LabelColor.STOPS_WORK,
+        "Human verdict Reject: a person rejected the pull request",
+    ),
+    _label(
+        "human-verdict/issue-changed",
+        LabelColor.RECORD,
+        "Human verdict Issue changed: the issue changed or related work merged; skipped by eval",
+    ),
     _label("source/agent", LabelColor.RECORD, "Filed by an agent"),
 )
 """The workflow labels, in the order of their families."""

@@ -812,6 +812,21 @@ devops roadmap eval calibrate [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--cases` | `path` | - | Folder holding bar.json and one JSON case file per labelled failed attempt. |
 
+### `devops roadmap eval review`
+
+**Evaluate the review model verdict against human-verdict/* labels on closed pull requests and print the agreement ratio and count. Writes nothing to GitHub.**
+
+```bash
+devops roadmap eval review [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--repo` | `string` | - | Repository in OWNER/REPO format. |
+| `--dry-run` | `boolean` | - | Print planned requests without calling GitHub or a model. |
+
 ---
 
 ## `devops roadmap review`

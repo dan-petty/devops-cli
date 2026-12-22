@@ -158,6 +158,10 @@ The result line of `stage` and `implement` tells only how the attempt ended. The
 
   `w` is `roadmap.verdict_partial_score`. The score is none when no pull request has a scored verdict. `--format json` gives the same values in the field `verdicts` of each row.
 
+### Evaluating a model change for `review`
+
+`devops roadmap eval review` compares the verdict of the `review` model against `human-verdict/mergeable` and `human-verdict/reject` labels on closed pull requests (skipping `human-verdict/issue-changed` and unlabeled pull requests) and prints `agreement=<ratio> count=<n>`. A model change of `review` uses this agreement together with the `p90` `input_tokens_max` from `devops roadmap eval grades --by-model`; `judged` alone does not suffice.
+
 ## The stage plan outcome
 
 Opening a plan pull request is only the proxy for `stage`. `devops roadmap eval grades` also scores each open plan pull request by whether its plan builds (`plan_outcome`, #5603):
