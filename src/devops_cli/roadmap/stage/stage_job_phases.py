@@ -102,7 +102,7 @@ from devops_cli.roadmap.phases.files import (
     write_json,
 )
 from devops_cli.roadmap.phases.patch import write_patch
-from devops_cli.roadmap.phases.publish import NewTree, git_call, publish_patch
+from devops_cli.roadmap.phases.publish import NewTree, git_call, publish_branch
 from devops_cli.roadmap.planned import PlannedChanges, open_plan_creates
 from devops_cli.roadmap.refine.refine import stage_comment_text
 from devops_cli.roadmap.refine.refine_investigation import task_window
@@ -204,6 +204,7 @@ class StageState(_Model):
     change: str = ""
     base: str = ""
     lease: str = ""
+    default: str = ""
     created: date | None = None
     identity: tuple[str, str] = ("", "")
     rejection: Rejection | None = None
@@ -542,6 +543,7 @@ class _Prepare:
                 change=target.change,
                 base=plan.sha,
                 lease=clone.lease,
+                default=clone.default,
                 created=created,
                 identity=identity,
                 rejection=rejection,
@@ -1261,17 +1263,44 @@ class _Publish:
         target = target_of(
             repo, branch, base=self.state.base, lease=self.state.lease, identity=identity
         )
+        default = self.state.default or "main"
+        branch_dir = Path(tempfile.mkdtemp(prefix="devops-stage-branch-"))
         try:
-            published = publish_patch(target, self.patch, message, before_push=self.check)
-        except PublishRefusedError as exc:
-            raise RoadmapStageError(texts.stage_publish_patch_refused.format(error=exc)) from exc
+            branch_repo = clone_at_base(branch_dir / "repo", repo, self.state.base, identity)
+            git_call(branch_repo, "switch", "--quiet", "-C", branch, self.state.base)
+            patch_path = branch_dir / CONST_ROADMAP_STAGE_PLAN_PATCH_FILE
+            patch_path.write_bytes(self.patch)
+            try:
+                git_call(branch_repo, "apply", "--index", "--binary", str(patch_path))
+            except GitOperationError as exc:
+                raise RoadmapStageError(
+                    texts.stage_publish_patch_refused.format(
+                        error=f"git apply refused the patch: {exc}"
+                    )
+                ) from exc
+            if not git_call(branch_repo, "diff", "--cached", "--name-only").strip():
+                raise RoadmapStageError(texts.stage_push_no_change.format(number=issue))
+            git_call(branch_repo, "commit", "--quiet", "-m", message)
+            try:
+                published = publish_branch(
+                    target, branch_repo, default_branch=default, before_push=self.check
+                )
+            except PublishRefusedError as exc:
+                raise RoadmapStageError(
+                    texts.stage_publish_patch_refused.format(error=exc)
+                ) from exc
+        finally:
+            shutil.rmtree(branch_dir, ignore_errors=True)
         if published is None:
             raise RoadmapStageError(texts.stage_push_no_change.format(number=issue))
         return published.commit
 
     def check(self, tree: NewTree) -> None:
         """The checks of the new tree before the push, as the module says."""
-        changes = _raw_changes(tree.repo, self.state.base, "HEAD", home=tree.home)
+        diff_base = (
+            f"refs/remotes/origin/{self.state.default}" if self.state.default else self.state.base
+        )
+        changes = _raw_changes(tree.repo, diff_base, "HEAD", home=tree.home)
         files = _plan_texts(tree.repo, changes, self.root)
         self.check_content(files)
         findings = _Findings([], [])
