@@ -45,7 +45,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import GitOperationError
-from devops_cli.exceptions.roadmap import PublishRefusedError
+from devops_cli.exceptions.roadmap import HeadMovedError, PublishRefusedError
 from devops_cli.git.worktree_inventory import git_message
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.commit_title import fitted_message
@@ -62,10 +62,6 @@ _DELETED = "D"
 _CREDENTIAL = ("credential.helper=", *CONST_GIT_GITHUB_CREDENTIAL_CONFIG)
 # Output substrings from git push when a remote branch tip moved after fetch (#10719).
 _HEAD_MOVED_MARKERS = ("stale info", "rejected", "non-fast-forward", "fetch first")
-
-
-class HeadMovedError(GitOperationError):
-    """Raised when `git push --force-with-lease` fails because the remote branch moved."""
 
 
 class PublishTarget(BaseModel):
@@ -321,8 +317,7 @@ def _push_branch_with_lease(
         if any(marker in lowered for marker in _HEAD_MOVED_MARKERS):
             raise HeadMovedError(
                 f"Remote branch {branch} head moved after fetch and rebase: "
-                f"{mask_secrets(str(exc))}",
-                operation=_OPERATION,
+                f"{mask_secrets(str(exc))}"
             ) from exc
         raise
     return Published(head, paths)
