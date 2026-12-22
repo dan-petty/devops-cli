@@ -134,6 +134,31 @@ def test_a_failed_zensical_build_fails_the_site_build(
     assert result.exit_code == 1, result.output
 
 
+def test_vue_strict_site_build_fails_on_a_raw_html_tag(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """A `<div>` block in a page of `docs/` fails the strict Vue build and names the page and
+    line, because the Vue renderer shows the tag as text."""
+    repo = write_site_repository(tmp_path / "repo", guide="# Guide\n\n<div>\ncard\n</div>\n")
+    _answer_git(process_fake)
+    out = tmp_path / "vue-site"
+
+    result = cli(
+        "docs",
+        "site",
+        "build",
+        "--renderer",
+        "vue",
+        "--strict",
+        "--root",
+        str(repo),
+        "--output",
+        str(out),
+    )
+
+    assert (result.exit_code, "docs/guide/page.md:3" in result.output) == (1, True), result.output
+
+
 def test_site_build_with_serve_serves_the_staged_site(
     cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
 ) -> None:

@@ -99,7 +99,7 @@ _EXIT_STATUS_MEANINGS: Final[dict[str, str]] = {
 _RICH_TAG_RE = re.compile(
     r"\[/?(?:bold|dim|green|cyan|yellow|red|magenta|blue|italic|underline)[^\]]*\]"
 )
-_PLACEHOLDER_TAG_RE = re.compile(r"<([a-zA-Z][a-zA-Z0-9_-]*)>")
+_PLACEHOLDER_TAG_RE = re.compile(r"<([a-zA-Z][^<>\n]*)>")
 
 _IGNORED_PARAM_NAMES = {"help", "install_completion", "show_completion"}
 

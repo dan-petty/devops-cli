@@ -1501,6 +1501,13 @@ class DocsMessages:
     )
     site_outside_nav: str = "The nav lists no link to the page {page}. Add it to .nav.yml."
     site_without_build_commit: str = "The page {page} does not hold the build commit."
+    site_raw_html: str = (
+        "The page {page} holds the raw HTML tag {tag} at line {line}. "
+        "The Vue renderer shows it as text."
+    )
+    site_raw_html_defects: str = (
+        "The Vue docs site holds raw HTML tags that the renderer shows as text: {findings}."
+    )
 
 
 @dataclass(frozen=True)

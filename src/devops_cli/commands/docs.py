@@ -255,6 +255,12 @@ def site_build(
         print_warning(MESSAGES.docs.site_outside_nav.format(page=page))
     for page in report.defects.without_build_commit:
         print_warning(MESSAGES.docs.site_without_build_commit.format(page=page))
+    for finding in report.defects.raw_html:
+        print_warning(
+            MESSAGES.docs.site_raw_html.format(
+                page=finding.page, line=finding.line, tag=finding.tag
+            )
+        )
     print_success(
         MESSAGES.docs.site_built.format(
             pages=report.built_pages,

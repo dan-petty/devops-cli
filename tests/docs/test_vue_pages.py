@@ -487,6 +487,150 @@ def test_vue_docs_site_fallbacks_and_empty_repo_error(
     assert (out_dir / "index.html").is_file()
 
 
+def _write_div_repository(tmp_path: Path, guide: str) -> Path:
+    """A repository with a home page and one page of `docs/` that holds `guide`."""
+    repo = tmp_path / "html-demo"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "README.md").write_text("# HTML Demo\n\nText.\n", encoding="utf-8")
+    (repo / "docs" / "guide.md").write_text(guide, encoding="utf-8")
+    return repo
+
+
+def test_strict_vue_build_fails_on_a_div_block_and_names_the_page_and_line(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """With `--strict`, a `<div>` block in a page fails the Vue build and names the page and line."""
+    import pytest
+
+    from devops_cli.exceptions.validation import DocsSiteError
+
+    _stub_git(process_fake)
+    repo = _write_div_repository(tmp_path, '# Guide\n\n<div class="a">\ncard\n</div>\n')
+
+    with pytest.raises(DocsSiteError, match=r"docs/guide\.md:3"):
+        build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+
+def test_vue_build_warns_for_each_div_block_without_strict(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """Without `--strict`, the build passes, builds the site and prints one warning per block."""
+    from devops_cli.commands.docs import app
+
+    _stub_git(process_fake, origin="https://github.com/example/html-demo.git")
+    repo = _write_div_repository(
+        tmp_path,
+        '# Guide\n\n<div class="a">\ncard\n</div>\n\n<div class="b">\ncard\n</div>\n',
+    )
+    out_dir = tmp_path / "out"
+
+    res = CliRunner().invoke(
+        app,
+        [
+            "site",
+            "build",
+            "--renderer",
+            "vue",
+            "--root",
+            str(repo),
+            "--output",
+            str(out_dir),
+        ],
+    )
+
+    assert (
+        res.exit_code,
+        (out_dir / "index.html").is_file(),
+        res.output.count("holds the raw HTML tag"),
+        "docs/guide.md" in res.output and "at line 3." in res.output,
+        "at line 7." in res.output,
+    ) == (0, True, 2, True, True), res.output
+
+
+def test_vue_build_reports_inline_html_tag_line_after_markdown_and_code_span(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """An inline tag reports its own source line, past a link, a code span and an escaped tag."""
+    _stub_git(process_fake)
+    repo = _write_div_repository(
+        tmp_path,
+        "# Inline\n"
+        "\n"
+        "Text with a [link](https://example.com)\n"
+        "\n"
+        "More `code\n"
+        "<span> in span` and \\<span> and a real <span> here.\n",
+    )
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert [(item.page, item.line, item.tag) for item in report.defects.raw_html] == [
+        ("docs/guide.md", 6, "<span>")
+    ]
+
+
+def test_vue_build_reports_inline_html_tag_after_escaped_backtick(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """An escaped opening backtick starts no code span, so a tag after it is reported."""
+    _stub_git(process_fake)
+    repo = _write_div_repository(
+        tmp_path,
+        "# Escaped\n\nHere \\`<span>y</span>` z.\n\nAnd \\`x <b>z</b>\\` plus `<i>in code</i>`.\n",
+    )
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert [(item.page, item.line, item.tag) for item in report.defects.raw_html] == [
+        ("docs/guide.md", 3, "<span>"),
+        ("docs/guide.md", 3, "</span>"),
+        ("docs/guide.md", 5, "<b>"),
+        ("docs/guide.md", 5, "</b>"),
+    ]
+
+
+def test_vue_build_excludes_html_comments_and_autolinks(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A comment block and an autolink are not raw HTML tags of the page."""
+    _stub_git(process_fake)
+    repo = _write_div_repository(
+        tmp_path, "# Comments\n\n<!-- marker -->\n\nSee <https://example.com>.\n"
+    )
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert report.defects.raw_html == []
+
+
+def test_vue_strict_build_ignores_a_tag_in_code(tmp_path: Path, process_fake: ProcessFake) -> None:
+    """A `<div>` in a fenced code block or in backticks is no raw HTML tag of the page."""
+    _stub_git(process_fake)
+    repo = _write_div_repository(
+        tmp_path,
+        "# Code\n\n```html\n<div>\ncard\n</div>\n```\n\nAnd `<div>` in backticks.\n",
+    )
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert report.defects.raw_html == []
+
+
+def test_vue_strict_build_passes_clean_pages(tmp_path: Path, process_fake: ProcessFake) -> None:
+    """A repository with no raw HTML tag passes the strict Vue build with no finding."""
+    _stub_git(process_fake)
+    repo = _write_div_repository(tmp_path, "# Guide\n\nNo HTML here.\n")
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", strict=True, built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert report.defects.raw_html == []
+
+
 def test_shared_ui_css_uses_neutral_code_color_not_pink() -> None:
     """Compiled `devops-ui.css` overrides Hummingbird's bright pink `--code-color` (#10132)."""
     css_path = (
