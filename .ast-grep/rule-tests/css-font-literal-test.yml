@@ -1,0 +1,15 @@
+id: css-font-literal
+valid:
+  - "a { font-family: var(--font-family-sans); }"
+  - "a { font-family: inherit; font-weight: 600; }"
+  - "@theme { --font-sans: var(--font-family-sans); --font-mono: var(--font-family-mono); }"
+  - "a { font-size: 0.875em; font-variant-numeric: tabular-nums lining-nums; }"
+  - "a { color: var(--color-fg); content: 'Figure'; }"
+invalid:
+  - "a { font-family: 'Source Sans 3', sans-serif; }"
+  - "a { font-family: Arial; }"
+  - "a { font-family: var(--font-family-sans), system-ui; }"
+  - "a { font-family: var(--font-sans, Helvetica); }"
+  - "a { font: 1rem/1.4 Georgia; }"
+  - "@theme { --font-sans: 'Figtree', ui-sans-serif; }"
+  - ":root { --font-family-brand: Inter; }"

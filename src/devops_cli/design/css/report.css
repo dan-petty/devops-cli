@@ -1,4 +1,7 @@
-/* Shared report stylesheet (`#4754`, `docs/DESIGN.md`). Token CSS variables only. */
+/* Shared report stylesheet (`#4754`, `docs/DESIGN.md`). Token CSS variables only. The report
+   components `.report-topbar`, `.section-nav`, `.kpi-grid`, `.slo-band`, `.chart-card`,
+   `.status-mark`, `.label-pill`, `.empty-state` and `.coverage-details` read the same color, font
+   and radius variables as in `web/src/styles.css`, the stylesheet of the web UI bundle. */
 
 :root {
   color-scheme: light dark;
@@ -134,23 +137,24 @@ a {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  border-radius: var(--radius-none);
   font-size: var(--font-size-sm);
   line-height: var(--font-line-height-ui);
 }
 
-.status-ok {
+.status-mark.status-ok {
   color: var(--color-status-ok);
 }
 
-.status-warn {
+.status-mark.status-warn {
   color: var(--color-status-warn);
 }
 
-.status-fail {
+.status-mark.status-fail {
   color: var(--color-status-error);
 }
 
-.status-info {
+.status-mark.status-info {
   color: var(--color-status-info);
 }
 
@@ -344,20 +348,24 @@ pre code {
 .section-nav {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-1) var(--space-4);
   margin: 0 0 var(--space-8);
-  padding: var(--space-3) var(--space-4);
-  background: var(--color-surface);
+  padding-bottom: var(--space-3);
+  border-bottom: var(--border-width-hairline) solid var(--color-border);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-sm);
 }
 
 .section-nav a {
+  border-bottom: var(--border-width-focus) solid transparent;
+  color: var(--color-fg-muted);
   text-decoration: none;
 }
 
-.section-nav a:hover {
-  text-decoration: underline;
+.section-nav a:hover,
+.section-nav a:focus-visible {
+  border-bottom-color: var(--color-fg);
+  color: var(--color-fg);
 }
 
 .kpi-grid {
@@ -429,6 +437,7 @@ pre code {
 
 .chart-card {
   border-top: var(--border-width-hairline) solid var(--color-border);
+  border-radius: var(--radius-none);
   padding-top: var(--space-4);
   margin: 0;
 }
@@ -464,10 +473,10 @@ pre code {
 .label-pill {
   display: inline-block;
   padding: 0 var(--space-2);
-  border: var(--border-width-hairline) solid var(--color-border);
+  border: 0;
   border-radius: var(--radius-sm);
   background: var(--color-surface);
-  color: var(--color-fg);
+  color: var(--color-phosphor);
   font-family: var(--font-family-mono);
   font-size: var(--font-size-xs);
   line-height: var(--font-line-height-reading);
@@ -514,6 +523,8 @@ button.label-pill {
 
 .empty-state {
   padding: var(--space-4);
+  border-left: var(--border-width-focus) solid var(--color-border);
+  border-radius: var(--radius-none);
   background: var(--color-surface);
   color: var(--color-fg-muted);
   font-family: var(--font-family-sans);
@@ -524,6 +535,7 @@ button.label-pill {
 .coverage-details {
   margin: var(--space-3) 0;
   border-bottom: var(--border-width-hairline) solid var(--color-border);
+  border-radius: var(--radius-none);
   padding-bottom: var(--space-3);
 }
 

@@ -1,5 +1,12 @@
+/* The stylesheet of the shared web UI bundle (ADR 0075, docs/DESIGN.md, "Rules for each target").
+   It holds no color and no font of its own: the four token CSS files give the design variables,
+   and the theme of Tailwind CSS and of Hummingbird reads them. */
 @import "tailwindcss";
 @import "@hummingbirdui/hummingbird";
+@import "../../src/devops_cli/design/tokens-base.css";
+@import "../../src/devops_cli/design/tokens-light.css";
+@import "../../src/devops_cli/design/tokens-dark.css";
+@import "../../src/devops_cli/design/tokens-dark-explicit.css";
 @source "./src";
 @source "../src/devops_cli/roadmap/project_review/templates";
 @source "../src/devops_cli/store";
@@ -15,38 +22,105 @@
   }
 }
 
+/* Fonts, weights, radii and the color of inline code. The design has two weights and one radius:
+   500 and less is `font.weight.regular`, 600 and more is `font.weight.semibold`, and each radius
+   key is `radius.sm`. */
 @theme {
-  --code-color: var(--text-color-emphasis);
+  --font-sans: var(--font-family-sans);
+  --font-serif: var(--font-family-serif);
+  --font-mono: var(--font-family-mono);
+
+  --font-weight-thin: var(--font-weight-regular);
+  --font-weight-extralight: var(--font-weight-regular);
+  --font-weight-light: var(--font-weight-regular);
+  --font-weight-normal: var(--font-weight-regular);
+  --font-weight-medium: var(--font-weight-regular);
+  --font-weight-bold: var(--font-weight-semibold);
+  --font-weight-extrabold: var(--font-weight-semibold);
+  --font-weight-black: var(--font-weight-semibold);
+
+  --radius-xs: var(--radius-sm);
+  --radius-md: var(--radius-sm);
+  --radius-lg: var(--radius-sm);
+  --radius-xl: var(--radius-sm);
+  --radius-2xl: var(--radius-sm);
+  --radius-3xl: var(--radius-sm);
+  --radius-4xl: var(--radius-sm);
+
+  --code-color: var(--color-fg);
 }
 
-:root {
-  --code-color: var(--text-color-emphasis, #0f172a);
-  --exec-ok: #266b4b;
-  --exec-warn: #a16207;
-  --exec-fail: #a62b2b;
-  --exec-info: #2c5282;
-  --exec-hairline: color-mix(in oklab, var(--border-color-subtle, #e2e8f0) 85%, transparent);
-  --exec-wash: color-mix(in oklab, var(--background-color-subtle, #f8fafc) 65%, transparent);
+/* A theme key with the name of a token. Tailwind CSS writes no value for it, so the bundle
+   holds only the value of the token CSS. */
+@theme inline reference {
+  --font-weight-semibold: var(--font-weight-semibold);
+  --radius-sm: var(--radius-sm);
 }
 
-:root[data-theme="dark"],
-.dark {
-  --exec-ok: #52b788;
-  --exec-warn: #d9a441;
-  --exec-fail: #e06c75;
-  --exec-info: #6fa3dc;
-  --exec-hairline: color-mix(in oklab, var(--border-color-subtle, #334155) 75%, transparent);
-  --exec-wash: color-mix(in oklab, var(--background-color-subtle, #1e293b) 55%, transparent);
-}
+/* Colors. Hummingbird sets each color of its theme two times in the theme layer: for the light
+   variant and for the dark variant. This rule comes after the two, and a token variable changes
+   with the theme, so one map gives the two themes. */
+@layer theme {
+  :root,
+  :host {
+    --background-color-subtle: var(--color-surface);
+    --background-color-muted: var(--color-surface);
+    --background-color-default: var(--color-bg);
+    --background-color-highlight: var(--color-surface);
+    --background-color-emphasis: var(--color-border);
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --exec-ok: #52b788;
-    --exec-warn: #d9a441;
-    --exec-fail: #e06c75;
-    --exec-info: #6fa3dc;
-    --exec-hairline: color-mix(in oklab, var(--border-color-subtle, #334155) 75%, transparent);
-    --exec-wash: color-mix(in oklab, var(--background-color-subtle, #1e293b) 55%, transparent);
+    --text-color-subtle: var(--color-fg-muted);
+    --text-color-muted: var(--color-fg-muted);
+    --text-color-default: var(--color-fg);
+    --text-color-highlight: var(--color-fg);
+    --text-color-emphasis: var(--color-fg);
+
+    --border-color-subtle: var(--color-border);
+    --border-color-muted: var(--color-border);
+    --border-color-default: var(--color-border);
+    --border-color-highlight: var(--color-border-strong);
+    --border-color-emphasis: var(--color-border-strong);
+
+    --color-neutral: var(--color-fg);
+    --color-inverse: var(--color-bg);
+
+    --color-primary-lighter: var(--color-surface);
+    --color-primary-light: var(--color-accent);
+    --color-primary: var(--color-accent);
+    --color-primary-dark: var(--color-accent);
+    --color-primary-darker: var(--color-fg);
+
+    --color-secondary-lighter: var(--color-surface);
+    --color-secondary-light: var(--color-phosphor);
+    --color-secondary: var(--color-phosphor);
+    --color-secondary-dark: var(--color-phosphor);
+    --color-secondary-darker: var(--color-fg);
+
+    --color-danger-lighter: var(--color-status-error-bg);
+    --color-danger-light: var(--color-status-error);
+    --color-danger: var(--color-status-error);
+    --color-danger-dark: var(--color-status-error);
+    --color-danger-darker: var(--color-fg);
+
+    --color-warning-lighter: var(--color-status-warn-bg);
+    --color-warning-light: var(--color-status-warn);
+    --color-warning: var(--color-status-warn);
+    --color-warning-dark: var(--color-status-warn);
+    --color-warning-darker: var(--color-fg);
+
+    --color-success-lighter: var(--color-status-ok-bg);
+    --color-success-light: var(--color-status-ok);
+    --color-success: var(--color-status-ok);
+    --color-success-dark: var(--color-status-ok);
+    --color-success-darker: var(--color-fg);
+
+    --color-info-lighter: var(--color-surface);
+    --color-info-light: var(--color-status-info);
+    --color-info: var(--color-status-info);
+    --color-info-dark: var(--color-status-info);
+    --color-info-darker: var(--color-fg);
+
+    --input-border-color: var(--color-border-strong);
   }
 }
 
@@ -65,8 +139,8 @@
   }
 
   body {
-    font-family: var(--font-sans);
-    font-weight: 400;
+    font-family: var(--font-family-sans);
+    font-weight: var(--font-weight-regular);
     line-height: 1.6;
     overflow-x: clip;
     -webkit-font-smoothing: antialiased;
@@ -77,24 +151,24 @@
   td,
   dd,
   figcaption {
-    font-weight: 400;
+    font-weight: var(--font-weight-regular);
   }
 
   h1,
   h2,
   h3,
   h4 {
-    font-weight: 700;
+    font-weight: var(--font-weight-semibold);
     letter-spacing: -0.02em;
   }
 
   code {
-    color: var(--code-color);
+    color: var(--color-fg);
   }
 
   :not(pre) > code {
-    background: var(--exec-wash);
-    border-radius: 3px;
+    background: var(--color-surface);
+    border-radius: var(--radius-sm);
     padding: 0.1em 0.35em;
     font-size: 0.875em;
   }
@@ -102,7 +176,7 @@
   pre code {
     background: transparent;
     padding: 0;
-    border-radius: 0;
+    border-radius: var(--radius-none);
     color: inherit;
     font-size: inherit;
   }
@@ -112,10 +186,16 @@
   font-variant-numeric: tabular-nums lining-nums;
 }
 
+/* A badge is a tag with the small radius, not a pill. */
+.badge {
+  --badge-border-radius: var(--radius-sm);
+}
+
 /* ── Topbar & Theme Switcher ──────────────────────────────────────────────── */
 
 .report-topbar {
-  border-bottom: 1px solid var(--exec-hairline);
+  border-bottom: 1px solid var(--color-border);
+  font-family: var(--font-family-sans);
 }
 
 .theme-switcher {
@@ -127,24 +207,24 @@
 
 .theme-switcher .btn {
   border: 0 !important;
-  border-radius: 4px !important;
+  border-radius: var(--radius-sm) !important;
   background: transparent !important;
-  color: var(--text-color-muted);
+  color: var(--color-fg-muted);
   font-size: 0.75rem;
-  font-weight: 500;
+  font-weight: var(--font-weight-regular);
   padding: 0.25rem 0.55rem;
   box-shadow: none !important;
 }
 
 .theme-switcher .btn:hover {
-  color: var(--text-color-emphasis);
-  background: var(--exec-wash) !important;
+  color: var(--color-fg);
+  background: var(--color-surface) !important;
 }
 
 .theme-switcher .btn[aria-pressed="true"] {
-  color: var(--text-color-emphasis);
-  background: var(--exec-wash) !important;
-  font-weight: 600;
+  color: var(--color-phosphor);
+  background: var(--color-surface) !important;
+  font-weight: var(--font-weight-semibold);
 }
 
 /* ── Section Navigation (clean horizontal underline strip) ────────────────── */
@@ -159,7 +239,8 @@
   gap: 0.25rem 1.25rem;
   margin-bottom: 2rem;
   padding-bottom: 0.65rem;
-  border-bottom: 1px solid var(--exec-hairline);
+  border-bottom: 1px solid var(--color-border);
+  font-family: var(--font-family-sans);
 }
 
 .section-nav a {
@@ -168,17 +249,17 @@
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--text-color-muted);
+  color: var(--color-fg-muted);
   font-size: 0.8125rem;
-  font-weight: 500;
+  font-weight: var(--font-weight-regular);
   text-decoration: none;
   transition: color 120ms ease, border-color 120ms ease;
 }
 
 .section-nav a:hover,
 .section-nav a:focus-visible {
-  color: var(--text-color-emphasis);
-  border-bottom-color: var(--text-color-emphasis);
+  color: var(--color-fg);
+  border-bottom-color: var(--color-fg);
   outline: none;
 }
 
@@ -187,9 +268,9 @@
 .report-summary,
 .report-summary.card {
   border: 0 !important;
-  border-left: 2px solid var(--text-color-emphasis) !important;
-  border-radius: 0 !important;
-  background: var(--exec-wash) !important;
+  border-left: 2px solid var(--color-fg) !important;
+  border-radius: var(--radius-none) !important;
+  background: var(--color-surface) !important;
   box-shadow: none !important;
   margin-bottom: 2rem;
 }
@@ -200,8 +281,8 @@
 
 .report-narrative .card {
   border: 0 !important;
-  border-left: 2px solid var(--exec-hairline) !important;
-  border-radius: 0 !important;
+  border-left: 2px solid var(--color-border) !important;
+  border-radius: var(--radius-none) !important;
   background: transparent !important;
   box-shadow: none !important;
 }
@@ -241,8 +322,8 @@
   gap: 0.3rem;
   padding: 0.9rem 0.25rem 0.4rem 0;
   border: 0;
-  border-top: 1px solid var(--exec-hairline);
-  border-radius: 0;
+  border-top: 1px solid var(--color-border);
+  border-radius: var(--radius-none);
   background: transparent;
   box-shadow: none;
 }
@@ -250,19 +331,19 @@
 .kpi-label,
 .slo-label {
   font-size: 0.7rem;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-color-muted);
+  color: var(--color-fg-muted);
 }
 
 .kpi-value,
 .slo-value {
   font-size: 1.75rem;
   line-height: 1.15;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: -0.025em;
-  color: var(--text-color-emphasis);
+  color: var(--color-fg);
   font-variant-numeric: tabular-nums lining-nums;
 }
 
@@ -278,7 +359,7 @@
 .metric-sub {
   display: block;
   font-size: 0.78rem;
-  color: var(--text-color-muted);
+  color: var(--color-fg-muted);
 }
 
 /* ── Charts (open whitespace with fine top hairline, zero box frames) ─────── */
@@ -316,8 +397,8 @@
   margin: 0;
   padding: 1.15rem 0 0.25rem;
   border: 0;
-  border-top: 1px solid var(--exec-hairline);
-  border-radius: 0;
+  border-top: 1px solid var(--color-border);
+  border-radius: var(--radius-none);
   background: transparent;
   box-shadow: none;
 }
@@ -325,16 +406,16 @@
 .chart-title {
   margin: 0 0 0.75rem;
   font-size: 0.9rem;
-  font-weight: 700;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: -0.01em;
-  color: var(--text-color-emphasis);
+  color: var(--color-fg);
 }
 
 .chart-fallback {
   margin-top: 0.5rem;
   font-size: 0.78rem;
-  font-weight: 400;
-  color: var(--text-color-muted);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-fg-muted);
 }
 
 /* ── Collapsibles, Tables, & Empty States ─────────────────────────────────── */
@@ -343,13 +424,13 @@ details.figure-table summary {
   cursor: pointer;
   user-select: none;
   font-size: 0.8rem;
-  font-weight: 500;
-  color: var(--text-color-muted);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-fg-muted);
   padding: 0.35rem 0;
 }
 
 details.figure-table summary:hover {
-  color: var(--text-color-emphasis);
+  color: var(--color-fg);
 }
 
 .table-scroll,
@@ -362,29 +443,30 @@ details.figure-table summary:hover {
 .table-caption {
   margin: 1.5rem 0 0.5rem;
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0.02em;
-  color: var(--text-color-muted);
+  color: var(--color-fg-muted);
 }
 
 .empty-state {
   margin: 0.75rem 0 1.25rem;
   padding: 0.75rem 1rem;
   border: 0;
-  border-left: 2px solid var(--exec-hairline);
-  border-radius: 0;
-  background: var(--exec-wash);
+  border-left: 2px solid var(--color-border);
+  border-radius: var(--radius-none);
+  background: var(--color-surface);
+  font-family: var(--font-family-sans);
   font-size: 0.85rem;
-  font-weight: 400;
-  color: var(--text-color-muted);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-fg-muted);
 }
 
 .coverage-details {
   margin-bottom: 0.5rem;
   padding: 0.65rem 0;
   border: 0;
-  border-bottom: 1px solid var(--exec-hairline);
-  border-radius: 0;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: var(--radius-none);
   background: transparent;
   box-shadow: none;
 }
@@ -395,6 +477,7 @@ details.figure-table summary:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+  font-family: var(--font-family-sans);
   font-size: 0.85rem;
 }
 
@@ -406,10 +489,11 @@ details.figure-table summary:hover {
   gap: 0.35rem;
   padding: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-none);
   background: transparent;
+  font-family: var(--font-family-sans);
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   line-height: 1.2;
   letter-spacing: 0.01em;
 }
@@ -419,14 +503,14 @@ details.figure-table summary:hover {
   display: inline-block;
   width: 0.4rem;
   height: 0.4rem;
-  border-radius: 999px;
+  border-radius: 50%;
   background-color: currentColor;
   flex-shrink: 0;
 }
 
 .status-mark.status-ok,
 .delta-ok {
-  color: var(--exec-ok);
+  color: var(--color-status-ok);
   background: transparent;
   border: 0;
   padding: 0;
@@ -434,7 +518,7 @@ details.figure-table summary:hover {
 
 .status-mark.status-warn,
 .delta-warn {
-  color: var(--exec-warn);
+  color: var(--color-status-warn);
   background: transparent;
   border: 0;
   padding: 0;
@@ -442,14 +526,14 @@ details.figure-table summary:hover {
 
 .status-mark.status-fail,
 .delta-fail {
-  color: var(--exec-fail);
+  color: var(--color-status-error);
   background: transparent;
   border: 0;
   padding: 0;
 }
 
 .status-mark.status-info {
-  color: var(--exec-info);
+  color: var(--color-status-info);
   background: transparent;
   border: 0;
   padding: 0;
@@ -461,7 +545,7 @@ details.figure-table summary:hover {
 .delta-neutral {
   display: inline;
   font-size: 0.78rem;
-  font-weight: 500;
+  font-weight: var(--font-weight-regular);
   font-variant-numeric: tabular-nums lining-nums;
   background: transparent;
   border: 0;
@@ -469,19 +553,19 @@ details.figure-table summary:hover {
 }
 
 .delta-neutral {
-  color: var(--text-color-muted);
+  color: var(--color-fg-muted);
 }
 
 .label-pill {
   display: inline-block;
   padding: 0.1rem 0.4rem;
   border: 0;
-  border-radius: 3px;
-  background: var(--exec-wash);
-  color: var(--text-color-default);
-  font-family: var(--font-mono);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-phosphor);
+  font-family: var(--font-family-mono);
   font-size: 0.72rem;
-  font-weight: 500;
+  font-weight: var(--font-weight-regular);
 }
 
 /* ── Report Typography & Minimalist Tables ────────────────────────────────── */
@@ -494,22 +578,22 @@ details.figure-table summary:hover {
   margin-top: 3rem;
   margin-bottom: 0.85rem;
   padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--exec-hairline);
+  border-bottom: 1px solid var(--color-border);
   font-size: 1.25rem;
-  font-weight: 700;
-  color: var(--text-color-emphasis);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-fg);
 }
 
 .report-content h3 {
   margin-top: 1.75rem;
   margin-bottom: 0.6rem;
   font-size: 0.95rem;
-  font-weight: 700;
-  color: var(--text-color-emphasis);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-fg);
 }
 
 .report-content p {
-  font-weight: 400;
+  font-weight: var(--font-weight-regular);
 }
 
 .report-content table {
@@ -523,12 +607,12 @@ details.figure-table summary:hover {
 .report-content table th {
   padding: 0.55rem 0.75rem 0.55rem 0;
   border-top: 0;
-  border-bottom: 1px solid var(--exec-hairline);
+  border-bottom: 1px solid var(--color-border);
   font-size: 0.7rem;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--text-color-muted);
+  color: var(--color-fg-muted);
   text-align: left;
   background: transparent;
 }
@@ -536,12 +620,12 @@ details.figure-table summary:hover {
 .report-content table td {
   padding: 0.6rem 0.75rem 0.6rem 0;
   border-top: 0;
-  border-bottom: 1px solid color-mix(in oklab, var(--exec-hairline) 65%, transparent);
+  border-bottom: 1px solid var(--color-border);
   vertical-align: top;
 }
 
 .report-content table tbody tr:hover {
-  background: var(--exec-wash);
+  background: var(--color-surface);
 }
 
 .report-content td.num,
@@ -553,7 +637,7 @@ details.figure-table summary:hover {
 .report-content figcaption {
   margin-top: 0.6rem;
   font-size: 0.76rem;
-  color: var(--text-color-muted);
+  color: var(--color-fg-muted);
 }
 
 /* ── Vue/Hummingbird Docs Site Layout (matches minimalist executive tone) ─── */
@@ -568,7 +652,7 @@ details.figure-table summary:hover {
 
 .docs-sidebar {
   font-size: 0.85rem;
-  border-right: 1px solid var(--exec-hairline);
+  border-right: 1px solid var(--color-border);
   padding-right: 1.25rem;
 }
 
@@ -580,22 +664,22 @@ details.figure-table summary:hover {
   display: block;
   padding: 0.3rem 0.6rem;
   border-left: 2px solid transparent;
-  border-radius: 0;
+  border-radius: var(--radius-none);
   font-size: 0.84rem;
-  color: var(--text-color-muted);
+  color: var(--color-fg-muted);
   text-decoration: none;
   transition: color 120ms ease, border-color 120ms ease;
 }
 
 .docs-sidebar a:hover {
-  color: var(--text-color-emphasis);
+  color: var(--color-fg);
 }
 
 .docs-sidebar a[aria-current="page"] {
-  border-left-color: var(--text-color-emphasis);
-  color: var(--text-color-emphasis);
-  font-weight: 600;
-  background: var(--exec-wash);
+  border-left-color: var(--color-fg);
+  color: var(--color-fg);
+  font-weight: var(--font-weight-semibold);
+  background: var(--color-surface);
 }
 
 .docs-prose {
@@ -611,10 +695,10 @@ details.figure-table summary:hover {
   margin-top: 2.25rem;
   margin-bottom: 0.75rem;
   padding-bottom: 0.45rem;
-  border-bottom: 1px solid var(--exec-hairline);
+  border-bottom: 1px solid var(--color-border);
   font-size: 1.3rem;
-  font-weight: 700;
-  color: var(--text-color-emphasis);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-fg);
 }
 
 .docs-prose h3 {
@@ -634,9 +718,9 @@ details.figure-table summary:hover {
   margin: 1.25rem 0;
   overflow-x: auto;
   border: 0;
-  border-left: 2px solid var(--exec-hairline);
-  border-radius: 0;
-  background: var(--exec-wash);
+  border-left: 2px solid var(--color-border);
+  border-radius: var(--radius-none);
+  background: var(--color-surface);
   padding: 1rem 1.15rem;
   font-size: 0.8rem;
 }
@@ -654,24 +738,24 @@ details.figure-table summary:hover {
 
 .docs-prose table th {
   padding: 0.5rem 0.75rem 0.5rem 0;
-  border-bottom: 1px solid var(--exec-hairline);
+  border-bottom: 1px solid var(--color-border);
   font-size: 0.72rem;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--text-color-muted);
+  color: var(--color-fg-muted);
   text-align: left;
 }
 
 .docs-prose table td {
   padding: 0.55rem 0.75rem 0.55rem 0;
-  border-bottom: 1px solid color-mix(in oklab, var(--exec-hairline) 65%, transparent);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .docs-prose blockquote {
   margin: 1.25rem 0;
-  border-left: 2px solid var(--text-color-emphasis);
-  background: var(--exec-wash);
+  border-left: 2px solid var(--color-fg);
+  background: var(--color-surface);
   padding: 0.75rem 1rem;
   font-size: 0.88rem;
 }

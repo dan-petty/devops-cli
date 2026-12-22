@@ -220,6 +220,29 @@ def _pairs(results: dict[str, Any]) -> list[tuple[str, float]]:
     return [(str(node["target"][0]), ratio) for node in nodes for ratio in _ratios(node)]
 
 
+def contrast_pairs(page: Page, label: str) -> list[tuple[str, float]]:
+    """Each text pair that the axe rule `color-contrast` computes in the open page: the element and
+    its contrast ratio. An element that the rule cannot compute is printed with `label`."""
+    from axe_playwright_python.sync_playwright import Axe
+
+    results = Axe().run(page, options=_AXE_OPTIONS).response
+    for rule in results.get("incomplete", []):
+        for node in rule["nodes"]:
+            print(f"not computed by axe: {label}: {node['target'][0]!s}")
+    return _pairs(results)
+
+
+def contrast_failures(label: str, pairs: list[tuple[str, float]]) -> list[str]:
+    """Each contrast failure of a view: no text pair at all, and each pair under `MIN_RATIO`."""
+    failures = [] if pairs else [f"{label}: the axe rule color-contrast gave no text pair"]
+    failures.extend(
+        f"{label}: {target} has a contrast of {ratio}:1, under {MIN_RATIO}:1"
+        for target, ratio in pairs
+        if ratio < MIN_RATIO
+    )
+    return failures
+
+
 _NO_BACKGROUND: Final[str] = "rgba(0, 0, 0, 0)"
 
 
@@ -281,20 +304,8 @@ def check_view(page: Page, url: str, width: int, scheme: str) -> list[str]:
     if size != READING_SIZE_PX[width]:
         failures.append(f"{label}: {READING_TEXT} is {size}, expected {READING_SIZE_PX[width]}")
     failures.extend(frame_failures(label, page.evaluate(_FRAME_SCRIPT, list(FRAME_PARTS))))
-    from axe_playwright_python.sync_playwright import Axe
-
-    results = Axe().run(page, options=_AXE_OPTIONS).response
-    pairs = _pairs(results)
-    if not pairs:
-        failures.append(f"{label}: the axe rule color-contrast gave no text pair")
-    failures.extend(
-        f"{label}: {target} has a contrast of {ratio}:1, under {MIN_RATIO}:1"
-        for target, ratio in pairs
-        if ratio < MIN_RATIO
-    )
-    for rule in results.get("incomplete", []):
-        for node in rule["nodes"]:
-            print(f"not computed by axe: {label}: {node['target'][0]!s}")
+    pairs = contrast_pairs(page, label)
+    failures.extend(contrast_failures(label, pairs))
     print(f"{label}: {len(pairs)} text pairs, {len(failures)} failures")
     return failures
 

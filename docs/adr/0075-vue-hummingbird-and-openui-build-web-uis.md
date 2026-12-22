@@ -61,3 +61,5 @@ Exit cost: Replacing the frontend stack touches `web/`, `package.json`, `src/dev
 ## Status History
 
 2026-12-14: Proposed in #10090.
+
+2026-12-22: Fact out of date: the reports and the content-store indexes read the DTCG token variables through the theme map of `web/src/styles.css`, not the default theme of Hummingbird (#10919).

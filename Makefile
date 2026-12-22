@@ -53,7 +53,7 @@ test-openspec:
 # which a default test run deselects (#8639). Each test ends after 60 s, under the step limit of CI.
 .PHONY: test-browser
 test-browser:
-	uv run --no-sync pytest -m browser -n 0 --timeout=60 tests/roadmap/project_review/test_review_page_browser.py tests/design/test_hosted.py tests/design/test_report_layout.py tests/design/test_phosphor.py tests/docs/test_vue_site_layout.py
+	uv run --no-sync pytest -m browser -n 0 --timeout=60 tests/roadmap/project_review/test_review_page_browser.py tests/design/test_hosted.py tests/design/test_report_layout.py tests/design/test_phosphor.py tests/design/test_web_theme.py tests/docs/test_vue_site_layout.py
 
 # `mutate` runs mutmut over the functions that match `MUTANTS`, a glob over the names that mutmut
 # gives a function: `make mutate MUTANTS='devops_cli.ai.personas.*'` (#853, #8042). mutmut copies the
