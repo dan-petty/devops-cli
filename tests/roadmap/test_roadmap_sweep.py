@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -255,3 +256,130 @@ def test_run_sweep_runs_steps_in_pipeline_order_and_rereads_after_each() -> None
     )
 
     assert events == ["run:implement", "reread:implement", "run:watch", "reread:watch"]
+
+
+def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`devops roadmap sweep` covers dry-run, empty target list, locked skip, and full pass."""
+    from types import SimpleNamespace
+
+    from typer.testing import CliRunner
+
+    from devops_cli.commands.roadmap import app as roadmap_app
+    from devops_cli.roadmap import run as run_mod
+    from devops_cli.roadmap import shared_state, sweep
+    from devops_cli.roadmap.stage import stage_pending
+    from devops_cli.roadmap.stores import store as store_mod
+
+    runner = CliRunner()
+    fake_settings = SimpleNamespace(service=SimpleNamespace(repos=["example/app"]))
+    monkeypatch.setattr("devops_cli.config.settings.load_settings", lambda: fake_settings)
+    monkeypatch.setattr(
+        "devops_cli.commands.roadmap_jobs._skip_scheduled_run_if_paused", lambda _s: None
+    )
+
+    dry = runner.invoke(roadmap_app, ["sweep", "--dry-run"])
+    assert dry.exit_code == 0
+    assert "Dry run: would sweep 1 repos: example/app" in dry.output
+
+    fake_settings.service.repos = []
+    empty = runner.invoke(roadmap_app, ["sweep"])
+    assert empty.exit_code == 0
+    assert "No repositories configured for sweep." in empty.output
+
+    fake_settings.service.repos = ["example/app"]
+    fake_windows = SimpleNamespace(limit=100, spent=lambda: 20)
+    monkeypatch.setattr(
+        shared_state, "install_shared_windows", lambda _r, optional=True: fake_windows
+    )
+    fake_store = SimpleNamespace(open_items=lambda: [SimpleNamespace(number=1)])
+    monkeypatch.setattr(store_mod, "get_roadmap_store", lambda _r: fake_store)
+    monkeypatch.setattr(stage_pending, "orphan_mark", lambda _item, _now: None)
+    ran_steps: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        run_mod,
+        "run_due_jobs",
+        lambda repo, _store, *, batch, table, clone_dirname: ran_steps.append(
+            (repo, clone_dirname)
+        ),
+    )
+
+    def _run_sweep(
+        repo: str,
+        *,
+        remaining_ratio: float | None = None,
+        orphan_check: Any = None,
+        step_runner: Any = None,
+    ) -> Any:
+        assert remaining_ratio == pytest.approx(0.8)
+        orphan_check()
+        step_runner(sweep.SWEEP_ROWS[0].name)
+        return SimpleNamespace(skipped_locked=False, ran=("watch",), skipped_budget=())
+
+    monkeypatch.setattr(sweep, "run_sweep_for_repo", _run_sweep)
+    ok = runner.invoke(roadmap_app, ["sweep", "--repo", "example/app"])
+    assert ok.exit_code == 0
+    assert "Swept example/app: ran=1 skipped_budget=0" in ok.output
+    assert ran_steps == [("example/app", "clone")]
+
+    monkeypatch.setattr(
+        sweep,
+        "run_sweep_for_repo",
+        lambda *_a, **_kw: SimpleNamespace(skipped_locked=True, ran=(), skipped_budget=()),
+    )
+    locked = runner.invoke(roadmap_app, ["sweep", "--repo", "example/app"])
+    assert locked.exit_code == 0
+    assert "Skipped example/app: sweep lock held." in locked.output
+
+
+def test_metrics_cmd_dry_run_empty_and_collect(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`devops roadmap metrics` covers dry-run, empty target list, and single status emit."""
+    from types import SimpleNamespace
+
+    from typer.testing import CliRunner
+
+    from devops_cli.commands.roadmap import app as roadmap_app
+    from devops_cli.roadmap import run as run_mod
+    from devops_cli.roadmap import shared_state
+    from devops_cli.roadmap.stores import store as store_mod
+    from devops_cli.telemetry import service_status
+
+    runner = CliRunner()
+    fake_settings = SimpleNamespace(service=SimpleNamespace(repos=["example/a", "example/b"]))
+    monkeypatch.setattr("devops_cli.config.settings.load_settings", lambda: fake_settings)
+    monkeypatch.setattr(
+        "devops_cli.commands.roadmap_jobs._skip_scheduled_run_if_paused", lambda _s: None
+    )
+
+    dry = runner.invoke(roadmap_app, ["metrics", "--dry-run"])
+    assert dry.exit_code == 0
+    assert "Dry run: would collect status and metrics for 2 repos" in dry.output
+
+    fake_settings.service.repos = []
+    empty = runner.invoke(roadmap_app, ["metrics"])
+    assert empty.exit_code == 0
+    assert "No repositories configured for metrics." in empty.output
+
+    fake_settings.service.repos = ["example/a", "example/b"]
+    monkeypatch.setattr(run_mod, "_resolve_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(shared_state, "install_shared_windows", lambda _r, optional=True: None)
+    monkeypatch.setattr(store_mod, "get_roadmap_store", lambda _r: SimpleNamespace())
+    emitted: list[str] = []
+    collected: list[str] = []
+    monkeypatch.setattr(service_status, "fetch_github_status", lambda: SimpleNamespace(ok=True))
+    monkeypatch.setattr(service_status, "fetch_cloudflare_status", lambda: SimpleNamespace(ok=True))
+    monkeypatch.setattr(
+        service_status,
+        "emit_service_status_telemetry",
+        lambda _status, source: emitted.append(source),
+    )
+    monkeypatch.setattr(
+        run_mod,
+        "_run_metrics_adapter",
+        lambda _store, *, repo, clone_path: collected.append(repo),
+    )
+    res = runner.invoke(roadmap_app, ["metrics"])
+    assert res.exit_code == 0
+    assert collected == ["example/a", "example/b"]
+    assert emitted == ["github", "cloudflare"]
