@@ -3,7 +3,6 @@ import "@hummingbirdui/hummingbird";
 import { createApp, h, watch } from "vue";
 import { renderChartCanvas, type ChartSpec } from "./chartRenderer";
 import DocsSiteSearch from "./components/DocsSiteSearch.vue";
-import OpenUiExecutiveSlot from "./components/OpenUiExecutiveSlot.vue";
 import StoreIndexApp, { type StoreIndexPayload } from "./components/StoreIndexApp.vue";
 import ThemeSwitcher from "./components/ThemeSwitcher.vue";
 import WorkBreakdownTabs from "./components/WorkBreakdownTabs.vue";
@@ -91,22 +90,6 @@ function hydrateReviewPage(): void {
     };
   }>("review-page-data");
 
-  const openuiSlot = document.getElementById("devops-openui-slot");
-  if (openuiSlot && pageData && (pageData.openui_lang || pageData.narratives?.length)) {
-    try {
-      createApp({
-        render: () =>
-          h(OpenUiExecutiveSlot, {
-            openuiLang: pageData.openui_lang,
-            narratives: pageData.narratives,
-            summaryText: pageData.summary_text,
-          }),
-      }).mount(openuiSlot);
-    } catch (err) {
-      console.error("Failed to mount OpenUI narrative slot:", err);
-    }
-  }
-
   const workSlot = document.getElementById("devops-work-breakdown-app");
   if (workSlot && pageData?.work_breakdown) {
     const wb = pageData.work_breakdown;
@@ -157,27 +140,6 @@ function hydrateDocsPage(): void {
       }).mount(searchSlot);
     } catch (err) {
       console.error("Failed to mount docs search:", err);
-    }
-  }
-
-  const pageData = readJsonScript<{
-    openui_lang?: string;
-    narratives?: Array<{ kind: string; source: string; model_name?: string | null; text: string }>;
-    summary_text?: string;
-  }>("docs-page-data");
-  const openuiSlot = document.getElementById("devops-openui-slot");
-  if (openuiSlot && pageData && (pageData.openui_lang || pageData.narratives?.length || pageData.summary_text)) {
-    try {
-      createApp({
-        render: () =>
-          h(OpenUiExecutiveSlot, {
-            openuiLang: pageData.openui_lang,
-            narratives: pageData.narratives,
-            summaryText: pageData.summary_text,
-          }),
-      }).mount(openuiSlot);
-    } catch (err) {
-      console.error("Failed to mount docs OpenUI slot:", err);
     }
   }
 }

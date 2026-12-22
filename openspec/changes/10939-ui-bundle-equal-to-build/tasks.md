@@ -17,20 +17,20 @@ Changes: `Makefile`, `.github/workflows/web-ui-bundle.yml`.
 Kind: other. Reads: `web/src/main.ts`, `web/src/styles.css`, `src/devops_cli/roadmap/project_review/templates/review.html.j2`, `src/devops_cli/docs/`.
 Changes: `web/src/main.ts`, `web/src/styles.css`, `src/devops_cli/roadmap/project_review/assets/ui/devops-ui.iife.js`, `src/devops_cli/roadmap/project_review/assets/ui/devops-ui.css`.
 
-- [ ] 2.1 Delete the block of `hydrateDocsPage` that reads `docs-page-data`, the block of `hydrateReviewPage` that mounts `devops-openui-slot`, and the import of `OpenUiExecutiveSlot`.
+- [x] 2.1 Delete the block of `hydrateDocsPage` that reads `docs-page-data`, the block of `hydrateReviewPage` that mounts `devops-openui-slot`, and the import of `OpenUiExecutiveSlot`.
   - Verification: `$ ! git grep -n -e docs-page-data -e devops-openui-slot -- web/src/main.ts`
-- [ ] 2.2 Delete the rules of `.docs-shell`, `.docs-grid`, `.docs-sidebar` and `.docs-prose`.
+- [x] 2.2 Delete the rules of `.docs-shell`, `.docs-grid`, `.docs-sidebar` and `.docs-prose`.
   - Verification: `$ ! git grep -n -e docs-shell -e docs-grid -e docs-sidebar -e docs-prose -- web/src/styles.css`
-- [ ] 2.3 Build the bundle with `npm ci --ignore-scripts` and `make web-ui`, and see `make web-ui-check` pass.
+- [x] 2.3 Build the bundle with `npm ci --ignore-scripts` and `make web-ui`, and see `make web-ui-check` pass.
   - Verification: `$ make web-ui-check`
-- [ ] 2.4 Run the tests that read the bundle. Open one generated project review and one content-store index with the new bundle in Chromium, and see that each page hydrates with no console error.
+- [x] 2.4 Run the tests that read the bundle. Open one generated project review and one content-store index with the new bundle in Chromium, and see that each page hydrates with no console error.
   - Verification: `$ uv run pytest tests/design/test_web_theme.py tests/docs/test_vue_pages.py tests/docs/test_vue_site_layout.py tests/roadmap/project_review`
 
 ## 3. The documents (documents)
 
 Kind: documents. Changes: `docs/SDLC.md`, `CONTRIBUTING.md`.
 
-- [ ] 3.1 Add the section of the job `UI Bundle` and its `npm ci` exception to `docs/SDLC.md`, and name the build step for a Renovate pull request in `CONTRIBUTING.md`.
+- [x] 3.1 Add the section of the job `UI Bundle` and its `npm ci` exception to `docs/SDLC.md`, and name the build step for a Renovate pull request in `CONTRIBUTING.md`.
   - Verification: `$ uv run devops docs check`
 
 ## Workflow follow-up
