@@ -113,10 +113,10 @@ The shared preset `github>dan-petty/infra//renovate/base` SHALL use time zone UT
 - **THEN** Renovate groups the cross-manager `uv` updates into one `uv` pull request and keeps `dan-petty/github-workflows` workflow callers on one branch without opening a mid-week duplicate `copier` pull request
 
 ### Requirement: A Renovate update of the UI bundle has the prefix of a release
-A rule of `.github/renovate.json` SHALL give the prefix `fix(deps):` to each update of a package that changes the build of the UI bundle, because the bundle is runtime code. The title SHALL have the prefix when Renovate opens the pull request, because GitHub stores the squash title when auto-merge turns on.
+A rule of `.github/renovate.json` SHALL give the prefix `fix(deps):` to each update of a package that changes the build of the UI bundle and to each update of `chart.js`, because the bundle and the Chart.js copy are runtime code. The title SHALL have the prefix when Renovate opens the pull request, because GitHub stores the squash title when auto-merge turns on.
 
 #### Scenario: An update of a package of the UI bundle
-- **WHEN** Renovate opens a pull request that updates a package that changes the build of the UI bundle, alone or in the group `tailwindcss monorepo` or `vue monorepo`
+- **WHEN** Renovate opens a pull request that updates `chart.js` or a package that changes the build of the UI bundle, alone or in the group `tailwindcss monorepo` or `vue monorepo`
 - **THEN** its first title has the prefix `fix(deps):`, and the commit on `main` has the type `fix` with no manual retitle
 
 #### Scenario: A new package with no rule
