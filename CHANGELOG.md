@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.417.1](https://github.com/dan-petty/devops-cli/compare/v0.417.0...v0.417.1) (2026-12-22)
+
+
+### Code Refactoring
+
+* **roadmap:** publish fix_conflict from real branch clone ([#11071](https://github.com/dan-petty/devops-cli/issues/11071)) ([95c0dfb](https://github.com/dan-petty/devops-cli/commit/95c0dfbb5959fe8e967bc1cabc82299681fa9cbb)), closes [#11068](https://github.com/dan-petty/devops-cli/issues/11068)
+
 ## [0.417.0](https://github.com/dan-petty/devops-cli/compare/v0.416.1...v0.417.0) (2026-12-22)
 
 
