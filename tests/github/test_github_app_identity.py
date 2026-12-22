@@ -996,7 +996,6 @@ def test_fix_conflict_phases_scope_token_permissions(
         "get_github_session",
         lambda: SimpleNamespace(login="bot[bot]", commit_email="bot@example.com"),
     )
-    monkeypatch.setattr(fix_conflict_phases, "read_output", lambda *_a, **_k: b"diff")
     monkeypatch.setattr(
         fix_conflict_phases.fix_conflict, "record_fix_conflict_marks", lambda *_a, **_k: None
     )
@@ -1015,15 +1014,20 @@ def test_fix_conflict_phases_scope_token_permissions(
             seen.append(("fix_conflict_publish_ambient", active_token_permissions()))
             return workflows
 
-        def fake_publish_patch(
-            _target: object, _patch: bytes, _message: str, before_push: object = None
+        def fake_publish_branch(
+            _target: object,
+            _clone_path: object,
+            *,
+            default_branch: str,
+            before_push: object = None,
         ) -> SimpleNamespace:
+            del default_branch, before_push
             tag = "fix_conflict_publish_wf" if workflows else "fix_conflict_publish_no_wf"
             seen.append((tag, active_token_permissions()))
             return SimpleNamespace(commit="c" * 40)
 
         monkeypatch.setattr(fix_conflict_phases, "plan_workflows", fake_merged)
-        monkeypatch.setattr(fix_conflict_phases, "publish_patch", fake_publish_patch)
+        monkeypatch.setattr(fix_conflict_phases, "publish_branch", fake_publish_branch)
         round_obj = ConflictRound(
             "o/r", 3, status, 3, SimpleNamespace(title="T"), SimpleNamespace(), 0, ()
         )

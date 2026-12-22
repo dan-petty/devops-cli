@@ -45,7 +45,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import GitOperationError
-from devops_cli.exceptions.roadmap import PublishRefusedError
+from devops_cli.exceptions.roadmap import HeadMovedError, PublishRefusedError
 from devops_cli.git.worktree_inventory import git_message
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.commit_title import fitted_message
@@ -60,6 +60,8 @@ _LEASE = r"^([0-9a-f]{40})?$"
 _DELETED = "D"
 # The credential helper of each git call: the configured helpers are cleared first.
 _CREDENTIAL = ("credential.helper=", *CONST_GIT_GITHUB_CREDENTIAL_CONFIG)
+# Output substrings from git push when a remote branch tip moved after fetch (#10719).
+_HEAD_MOVED_MARKERS = ("stale info", "rejected", "non-fast-forward", "fetch first")
 
 
 class PublishTarget(BaseModel):
@@ -167,9 +169,7 @@ class NewTree:
             return None
 
 
-def _changes(repo: Path, home: Path) -> list[_Change]:
-    """Each change of the index from `HEAD`, as `git diff --cached --raw -z` lists it."""
-    listed = git_call(repo, "diff", "--cached", "--raw", "-z", "--no-renames", home=home)
+def _parse_raw_changes(listed: str) -> list[_Change]:
     fields = listed.split("\0")
     changes: list[_Change] = []
     for head, path in zip(fields[0::2], fields[1::2], strict=False):
@@ -178,6 +178,18 @@ def _changes(repo: Path, home: Path) -> list[_Change]:
         old_mode, new_mode, _old, _new, status = head[1:].split(" ")
         changes.append(_Change(old_mode, new_mode, status, path))
     return changes
+
+
+def _changes(repo: Path, home: Path) -> list[_Change]:
+    """Each change of the index from `HEAD`, as `git diff --cached --raw -z` lists it."""
+    listed = git_call(repo, "diff", "--cached", "--raw", "-z", "--no-renames", home=home)
+    return _parse_raw_changes(listed)
+
+
+def _diff_changes(repo: Path, base_ref: str, head_ref: str, home: Path) -> list[_Change]:
+    """Each change between `base_ref` and `head_ref`, as `git diff --raw -z` lists it."""
+    listed = git_call(repo, "diff", "--raw", "-z", "--no-renames", base_ref, head_ref, home=home)
+    return _parse_raw_changes(listed)
 
 
 def _refusals(changes: Sequence[_Change], workflow_paths: Sequence[str]) -> list[str]:
@@ -280,6 +292,131 @@ def publish_patch(
         shutil.rmtree(parent, ignore_errors=True)
 
 
+def _push_branch_with_lease(
+    repo: Path, branch: str, remote_tip: str, paths: tuple[str, ...], home: Path
+) -> Published:
+    tree = git_call(repo, "rev-parse", "HEAD^{tree}", home=home).strip()
+    if (
+        remote_tip
+        and git_call(repo, "rev-parse", f"{remote_tip}^{{tree}}", home=home).strip() == tree
+    ):
+        return Published(remote_tip, paths)
+    head = git_call(repo, "rev-parse", "HEAD", home=home).strip()
+    try:
+        git_call(
+            repo,
+            "push",
+            "--quiet",
+            "--force-with-lease",
+            "origin",
+            f"refs/heads/{branch}:refs/heads/{branch}",
+            home=home,
+        )
+    except GitOperationError as exc:
+        lowered = str(exc).lower()
+        if any(marker in lowered for marker in _HEAD_MOVED_MARKERS):
+            raise HeadMovedError(
+                f"Remote branch {branch} head moved after fetch and rebase: "
+                f"{mask_secrets(str(exc))}"
+            ) from exc
+        raise
+    return Published(head, paths)
+
+
+def _rebase_onto_default(
+    repo: Path, default_ref: str, default_branch: str, identity: Sequence[str], home: Path
+) -> None:
+    try:
+        git_call(repo, "rebase", "--quiet", default_ref, config=identity, home=home)
+    except GitOperationError as exc:
+        try:
+            git_call(repo, "rebase", "--abort", home=home)
+        except GitOperationError:
+            pass
+        raise PublishRefusedError(
+            f"Rebase onto origin/{default_branch} failed: {mask_secrets(str(exc))}"
+        ) from exc
+
+
+def publish_branch(
+    target: PublishTarget,
+    clone_path: Path,
+    *,
+    default_branch: str,
+    before_push: Callable[[NewTree], None],
+    scratch: Path | None = None,
+) -> Published | None:
+    """Fetch `target.branch` from the agent clone as pure git objects into a fresh isolated
+    repository, perform one bounded `git fetch origin` and `git rebase origin/<default_branch>`,
+    verify tree safety rules and `before_push`, and push with `--force-with-lease` (no recorded
+    SHA pin, #10719). Raises `HeadMovedError` if the remote branch moves after the fetch."""
+    if not clone_path.is_dir():
+        raise PublishRefusedError(f"Agent clone directory is missing: {clone_path}")
+    parent = Path(tempfile.mkdtemp(prefix="devops-publish-", dir=scratch))
+    identity = (
+        f"user.name={target.author}",
+        f"user.email={target.email}",
+        f"committer.name={target.author}",
+        f"committer.email={target.email}",
+    )
+    try:
+        repo = parent / "repo"
+        git_call(parent, "init", "--quiet", str(repo), home=parent)
+        git_call(repo, "remote", "add", "origin", target.url, home=parent)
+        git_call(
+            repo,
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-recurse-submodules",
+            str(clone_path),
+            f"refs/heads/{target.branch}:refs/heads/{target.branch}",
+            home=parent,
+        )
+        git_call(repo, "switch", "--quiet", target.branch, home=parent)
+        git_call(repo, "fetch", "--quiet", "--no-tags", "origin", home=parent)
+        remote_branch = f"refs/remotes/origin/{target.branch}"
+        remote_tip = git_call(
+            repo, "for-each-ref", "--format=%(objectname)", remote_branch, home=parent
+        ).strip()
+        if remote_tip:
+            git_call(
+                repo,
+                "branch",
+                "--quiet",
+                f"--set-upstream-to={remote_branch}",
+                target.branch,
+                home=parent,
+            )
+        default_ref = f"refs/remotes/origin/{default_branch}"
+        _rebase_onto_default(repo, default_ref, default_branch, identity, parent)
+        ahead = git_call(repo, "rev-list", "--count", f"{default_ref}..HEAD", home=parent).strip()
+        if ahead == "0":
+            return None
+        changes = _diff_changes(repo, default_ref, "HEAD", parent)
+        if not changes:
+            return None
+        reasons = _refusals(changes, target.workflow_paths)
+        if reasons:
+            raise PublishRefusedError(f"publish refused the branch: {'; '.join(reasons)}")
+        paths = tuple(change.path for change in changes)
+        changed = git_call(
+            repo,
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "--diff-filter=ACMR",
+            "-z",
+            default_ref,
+            "HEAD",
+            home=parent,
+        )
+        before_push(NewTree(repo, tuple(name for name in changed.split("\0") if name), parent))
+        return _push_branch_with_lease(repo, target.branch, remote_tip, paths, parent)
+    finally:
+        shutil.rmtree(parent, ignore_errors=True)
+
+
 def delete_branch(target: PublishTarget) -> None:
     """Delete the branch of `target` on `origin`, with a lease on its tip `target.lease`: a branch
     that `publish` made, whose draft pull request GitHub refused."""
@@ -297,12 +434,14 @@ def delete_branch(target: PublishTarget) -> None:
 
 
 __all__ = [
+    "HeadMovedError",
     "NewTree",
     "PublishTarget",
     "Published",
     "delete_branch",
     "git_call",
     "plan_workflows",
+    "publish_branch",
     "publish_patch",
     "workflow_paths",
 ]

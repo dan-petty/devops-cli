@@ -48,10 +48,9 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_INPUT_FILE,
     CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
     CONST_ROADMAP_PHASE_OUTCOME_FILE,
-    CONST_ROADMAP_PHASE_PATCH_FILE,
-    CONST_ROADMAP_PHASE_PATCH_MAX_BYTES,
     CONST_ROADMAP_PHASE_STATE_FILE,
     CONST_ROADMAP_PHASE_SUMMARY_FILE,
+    CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
     publish_token_permissions,
 )
 from devops_cli.config.settings import load_settings
@@ -69,16 +68,15 @@ from devops_cli.roadmap.phases.files import (
     OutcomeKind,
     RunFolders,
     read_outcome,
-    read_output,
     read_run_file,
     write_json,
 )
-from devops_cli.roadmap.phases.patch import write_patch
 from devops_cli.roadmap.phases.publish import (
+    HeadMovedError,
     NewTree,
     PublishTarget,
     plan_workflows,
-    publish_patch,
+    publish_branch,
 )
 from devops_cli.roadmap.phases.rebase import (
     ConflictResolution,
@@ -441,11 +439,6 @@ def agent_phase(
     with tallied_run() as tally:
         outcome = _round(path, inputs, model=model, model_loader=model_loader, window=window)
     out = folders.make_out()
-    patch = out / CONST_ROADMAP_PHASE_PATCH_FILE
-    if outcome.kind is OutcomeKind.DONE:
-        write_patch(path, inputs.onto, patch, head="HEAD")
-    else:
-        patch.write_bytes(b"")
     write_json(out / CONST_ROADMAP_PHASE_OUTCOME_FILE, outcome)
     write_json(out / CONST_ROADMAP_PHASE_SUMMARY_FILE, AgentSummary())
     write_run_counts(out, tally.counts(stop_reason=outcome.failure or outcome.result))
@@ -525,7 +518,6 @@ def publish_round(
 
         session = get_github_session()
         default = status.default_branch or status.base_ref
-        title = item.title if item is not None else (status.title or f"PR #{judged.pull}")
         target = PublishTarget(
             url=CONST_GITHUB_CLONE_URL.format(repo=judged.repo),
             branch=status.head_ref,
@@ -539,20 +531,28 @@ def publish_round(
             with token_permissions_scope(
                 publish_token_permissions(workflows=bool(target.workflow_paths))
             ):
-                patch = read_output(
-                    folders,
-                    CONST_ROADMAP_PHASE_PATCH_FILE,
-                    limit=CONST_ROADMAP_PHASE_PATCH_MAX_BYTES,
+                clone_path = folders.work / CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME
+                published = publish_branch(
+                    target,
+                    clone_path,
+                    default_branch=default,
+                    before_push=before_push,
                 )
-                message = _WORK_MESSAGE.format(
-                    title=mask_secrets(" ".join(title.split())), number=number
-                )
-                published = publish_patch(target, patch, message, before_push=before_push)
         except _AdmissionError as exc:
             record(FixConflictResult.REFUSED)
             reason = exc.reason
             return judged.report(
                 FixConflictResult.REFUSED, reason, rounds=rounds, files=prepared.files
+            )
+        except HeadMovedError as exc:
+            record(FixConflictResult.STOPPED)
+            reason = mask_secrets(str(exc))
+            return judged.report(
+                FixConflictResult.STOPPED,
+                reason,
+                rounds=rounds,
+                files=prepared.files,
+                failure=FailureClass.HEAD_MOVED.value,
             )
         except (GitOperationError, PublishRefusedError) as exc:
             record(FixConflictResult.STOPPED)
