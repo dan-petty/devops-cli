@@ -43,7 +43,7 @@ From 2026-11-07 to 2026-11-11, 53 of 71 restarts of the Service stopped a stage 
 - **A commit status for verdicts**: rejected, because the App has no permission for it.
 - **A PriorityClass for P0 work**: rejected, because a P0 from inheritance gets order only.
 - **A review check run**: deferred until the review unit reaches 80 % precision on 30 pull requests.
-- **A `-n` branch suffix**: deferred until a job runs more than one candidate (#5533).
+- **A `-n` branch suffix**: added with `roadmap.<job>.branch_runs` and the judge step (#5533).
 
 ## Decision Outcome
 
