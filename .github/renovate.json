@@ -118,6 +118,21 @@
       "schedule": ["at any time"]
     },
     {
+      "description": "The packages that Vite builds into the UI bundle src/devops_cli/roadmap/project_review/assets/ui/, and the tools of that build (#11050). The bundle is runtime code, and GitHub stores the squash title when Renovate turns on auto-merge, so the first title must be a fix. A group takes the prefix of its first update: the preset groups tailwindcss monorepo and vue monorepo hold only packages of this list, so each member has the prefix. A tool update that leaves the bundle as it is also releases a patch, because no build exists when Renovate writes the title. chart.js, typescript and style-dictionary change no byte of the build and stay chore.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": [
+        "@hummingbirdui/hummingbird",
+        "@openuidev/vue-lang",
+        "@tailwindcss/vite",
+        "@vitejs/plugin-vue",
+        "tailwindcss",
+        "vite",
+        "vue",
+        "zod"
+      ],
+      "commitMessagePrefix": "fix(deps):"
+    },
+    {
       "description": "A feature update writes the devcontainer lockfile again with the Dev Containers CLI of the devtools image.",
       "matchManagers": ["devcontainer"],
       "matchDatasources": ["docker"],
