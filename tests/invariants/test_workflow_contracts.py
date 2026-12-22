@@ -613,3 +613,109 @@ def test_renovate_config_enables_automerge_without_approval_gates() -> None:
     assert all(rule.get("automerge") is not False for rule in rules)
     assert all(rule.get("dependencyDashboardApproval") is not True for rule in rules)
     assert all(rule.get("platformAutomerge") is not False for rule in rules)
+
+
+# ── The title of a Renovate update of the UI bundle (#11050) ──────────────────
+
+RUNTIME_PREFIX = "fix(deps):"
+# The packages of `package.json` that change no byte of the bundle, each with its reason. Each other
+# package is a package of the bundle.
+NOT_IN_BUNDLE = {
+    "@conventional-commits/parser": "reads the squash message in the check `Semantic PR title`",
+    "@fission-ai/openspec": "checks and archives the changes of openspec/",
+    "chart.js": "is external to the bundle, which reads the vendored copy as a global",
+    "style-dictionary": "writes the token files, and the build reads them from git",
+    "typescript": "is the type checker of an editor; Vite removes the types itself",
+}
+
+
+def _bundle_title_problems(
+    packages: set[str], rules: list[dict[str, Any]], web_sources: str
+) -> list[str]:
+    """Return problems when a package of the UI bundle has no rule that gives it the prefix of a
+    release, or when the web sources import a package that `NOT_IN_BUNDLE` leaves out."""
+    prefixes: dict[str, set[str]] = {}
+    for rule in rules:
+        matchers = {key for key in rule if key.startswith("match")} - {"matchPackageNames"}
+        each_npm_update = not matchers or (
+            matchers == {"matchManagers"} and rule["matchManagers"] == ["npm"]
+        )
+        if each_npm_update and "commitMessagePrefix" in rule:
+            for name in rule.get("matchPackageNames", []):
+                prefixes.setdefault(name, set()).add(rule["commitMessagePrefix"])
+    problems = [
+        f"{name} has no rule with the prefix `{RUNTIME_PREFIX}`"
+        for name in sorted(packages - NOT_IN_BUNDLE.keys())
+        if prefixes.get(name) != {RUNTIME_PREFIX}
+    ]
+    imports = set(
+        re.findall(r"""(?:\bfrom|\bimport|@import|@plugin)[ (]*["']([^"']+)""", web_sources)
+    )
+    return problems + [
+        f"{name} is in `NOT_IN_BUNDLE`, but web/ imports it"
+        for name in sorted(NOT_IN_BUNDLE)
+        if any(target == name or target.startswith(f"{name}/") for target in imports)
+    ]
+
+
+def test_renovate_gives_each_package_of_the_ui_bundle_the_prefix_of_a_release() -> None:
+    """GitHub stores the squash title when Renovate turns on auto-merge, so the first title of an
+    update of the bundle must have a released type. A new package of `package.json` fails here until
+    it gets the rule or a reason in `NOT_IN_BUNDLE` (#11050)."""
+    package = json.loads(Path("package.json").read_text(encoding="utf-8"))
+    packages = {*package.get("dependencies", {}), *package["devDependencies"]}
+    rules = json.loads((GITHUB_DIR / "renovate.json").read_text(encoding="utf-8"))["packageRules"]
+    sources = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted(Path("web").rglob("*"))
+        if path.suffix in {".css", ".mjs", ".ts", ".vue"}
+    )
+
+    assert _bundle_title_problems(packages, rules, sources) == []
+    assert packages >= NOT_IN_BUNDLE.keys()
+
+
+@pytest.mark.parametrize(
+    ("package", "rule", "source", "problem"),
+    [
+        ("pinia", {}, "", "pinia has no rule with the prefix `fix(deps):`"),
+        (
+            "pinia",
+            {"matchPackageNames": ["pinia"], "commitMessagePrefix": "chore(deps):"},
+            "",
+            "pinia has no rule with the prefix `fix(deps):`",
+        ),
+        (
+            "pinia",
+            {
+                "matchManagers": ["pep621"],
+                "matchPackageNames": ["pinia"],
+                "commitMessagePrefix": "fix(deps):",
+            },
+            "",
+            "pinia has no rule with the prefix `fix(deps):`",
+        ),
+        (
+            "pinia",
+            {
+                "matchUpdateTypes": ["major"],
+                "matchPackageNames": ["pinia"],
+                "commitMessagePrefix": "fix(deps):",
+            },
+            "",
+            "pinia has no rule with the prefix `fix(deps):`",
+        ),
+        (
+            "chart.js",
+            {},
+            'import Chart from "chart.js/auto";',
+            "chart.js is in `NOT_IN_BUNDLE`, but web/ imports it",
+        ),
+    ],
+)
+def test_a_bundle_package_with_no_release_title_is_reported(
+    package: str, rule: dict[str, Any], source: str, problem: str
+) -> None:
+    """A new package with no rule, a hidden prefix, a rule of another manager or of one update type,
+    and an import of a package that the list leaves out each give their problem."""
+    assert _bundle_title_problems({package}, [rule], source) == [problem]
