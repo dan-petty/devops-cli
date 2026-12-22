@@ -173,3 +173,5 @@ ADR 0001, ADR 0016 and the rules of ADR 0021 section 3 stay as they are. GitHub 
 2026-12-13: Superseded by ADR 0071.
 
 2026-12-13: Superseded by ADR 0072.
+
+2026-12-22: Fact out of date: the brain keeps no `brain-events` stream; decisions log an ids-only `brain_accept` JSON line (`openspec/specs/project-brain/upkeep/spec.md`, `src/devops_cli/roadmap/brain_proposals.py`) (#10822).
