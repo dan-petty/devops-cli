@@ -1,0 +1,31 @@
+id: css-font-literal
+language: css
+severity: error
+# The hand-written CSS of the package, of the docs site and of the web UI bundle (#10919). The
+# token CSS holds the three font stacks (`font.family.*` of design/tokens/base.tokens.json).
+files:
+  - "src/devops_cli/design/css/**"
+  - "docs/assets/css/site/**"
+  - "web/src/**"
+message: A font name in hand-written CSS. Read the font from a token variable, such as var(--font-family-sans) or var(--font-family-mono).
+note: |
+  The token source design/tokens/base.tokens.json holds each font stack, and Style Dictionary
+  writes it to the token CSS (docs/DESIGN.md, "Type"). Hand-written CSS reads only the token
+  variables, so a change of a font changes one file. inherit, initial, unset, revert and
+  revert-layer are not font names.
+# A font name is a string or a word in the value of `font-family`, of the `font` shorthand or of
+# a custom property whose name starts with `--font-family` or is a font key of the Tailwind CSS
+# theme (`--font-sans`, `--font-serif`, `--font-mono`). The name of a custom property inside
+# var() is not a font name.
+rule:
+  any:
+    - kind: string_value
+    - kind: plain_value
+      not:
+        regex: '^(--[A-Za-z0-9_-]+|(?i:inherit|initial|unset|revert|revert-layer))$'
+  inside:
+    kind: declaration
+    stopBy: end
+    has:
+      kind: property_name
+      regex: '^(?i:font-family|font|--font-family(-[a-z0-9-]+)?|--font-(sans|serif|mono))$'

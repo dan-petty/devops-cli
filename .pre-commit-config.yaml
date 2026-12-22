@@ -172,7 +172,7 @@ repos:
         # files; manual runs scan all tracked Python files (#4776, #8041).
         entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync ast-grep scan --error=unused-suppression --error=no-suppress-all
         language: unsupported
-        files: ^(src|tests|docs/assets/css/site)/
+        files: ^(src|tests|docs/assets/css/site|web/src)/
         types_or: [python, css]
         stages: [pre-commit, pre-push, manual]
 
