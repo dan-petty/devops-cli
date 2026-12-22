@@ -1,4 +1,4 @@
-/* Gitea theme override map (#5186, #8905). Uses design token CSS variables only. */
+/* Gitea theme override map (#5186, #8905, #10920). Uses design token CSS variables only. */
 
 html[data-theme="gitea-light"],
 html[data-theme="gitea-dark"],
@@ -33,7 +33,25 @@ html[data-theme="gitea-auto"] {
   --color-red: var(--color-status-error);
   --color-red-light: var(--color-status-error-bg);
   --color-info-text: var(--color-fg-muted);
+  --color-code-bg: var(--color-screen);
+  --color-console-bg: var(--color-screen);
+  --color-console-fg: var(--color-fg);
+  --color-console-fg-subtle: var(--color-fg-muted);
+  --color-console-link: var(--color-accent);
+  --color-console-border: var(--color-border);
+  --color-console-hover-bg: var(--color-surface);
+  --color-console-active-bg: var(--color-border);
+  --color-console-menu-bg: var(--color-surface);
+  --color-console-menu-border: var(--color-border-strong);
   --border-radius: var(--radius-sm);
+}
+
+/* The open tab of a tab row has the phosphor color (#10920). Gitea holds no theme variable for
+   it: `web_src/css/modules/menu.css` gives it `--color-text-dark`, the color of all strong text. */
+html[data-theme="gitea-light"] .ui.secondary.pointing.menu .active.item,
+html[data-theme="gitea-dark"] .ui.secondary.pointing.menu .active.item,
+html[data-theme="gitea-auto"] .ui.secondary.pointing.menu .active.item {
+  color: var(--color-phosphor);
 }
 
 html[data-theme="gitea-light"] :focus-visible,
