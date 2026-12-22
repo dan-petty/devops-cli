@@ -30,7 +30,6 @@ from devops_cli.roadmap.intake.intake_model import ModelProposal
 from devops_cli.roadmap.run import (
     SCOPED_UPDATES,
     _run_intake_adapter,
-    service_lanes,
 )
 from devops_cli.roadmap.state_stores import IntakeRecordStore
 from devops_cli.roadmap.stores.store import install_roadmap_store
@@ -112,21 +111,12 @@ def test_launcher_passes_casefolded_repo_and_repo_path_and_409_on_duplicate(
     assert second.existed == name_first
 
 
-def test_intake_scoped_update_and_intake_lane_removed_while_shared_queue_stays(
+def test_intake_scoped_update_removed_while_intake_adapter_submits_unit(
     cluster: FakeCluster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`SCOPED_UPDATES` holds no intake row, `service_lanes()` holds no intake lane,
-    `enqueue_scoped` and `_pending_scoped` remain, and `_run_intake_adapter` submits a unit
-    without calling intake selection or `model_call_slot` (#4567)."""
+    """`SCOPED_UPDATES` holds no intake row, and `_run_intake_adapter` submits a unit without
+    calling intake selection or `model_call_slot` (#4567, #4574)."""
     assert all(update.job != "intake" for update in SCOPED_UPDATES.values())
-    lanes = service_lanes()
-    assert "intake" not in lanes
-    assert [row.name for row in lanes["retitle"]] == ["retitle", "intake"]
-    manager = ServiceManager(
-        ServiceConfig(repos=[REPO]), WEBHOOK_SECRET, {"watch": lambda _b: None}, lambda: NOW
-    )
-    assert manager.enqueue_scoped(REPO, "watch", lambda: None) is True
-    assert len(manager.workers[(REPO, "watch")]._pending_scoped) == 1
 
     store = InMemoryRoadmapStore(repo=REPO)
     store.seed_issue("New bug", body="Broken behavior.")

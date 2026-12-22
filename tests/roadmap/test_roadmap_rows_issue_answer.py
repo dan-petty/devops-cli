@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +27,6 @@ from devops_cli.roadmap.alternatives import (
 )
 from devops_cli.roadmap.implement.implement import reset_retry_reads
 from devops_cli.roadmap.planned import PlannedChanges
-from devops_cli.roadmap.run import service_job
 from devops_cli.roadmap.stage.stage import StageFailure, write_each
 from devops_cli.roadmap.status_sync import (
     ClosedCleared,
@@ -43,10 +41,8 @@ from devops_cli.roadmap.stores.store import (
     ImplementRecordKey,
     ItemField,
     encode_job_record,
-    install_roadmap_store,
     with_record,
 )
-from devops_cli.server.service import TriggerBatch
 from tests.support.builders import make_item
 from tests.support.fakes.github import RunnerSession
 from tests.support.fakes.github_repository import GitHubFake
@@ -261,52 +257,6 @@ def test_the_status_passes_of_the_implement_row_leave_out_an_item_that_left_and_
     assert sorted(path.split("/issues/")[1][0] for path in read) == ["6", "7", "8"]
     assert _lines_about(caplog, 7) == [
         f"#7 is no issue of {REPO} now: GitHub answers with {OTHER}#12. The store leaves it out."
-    ]
-
-
-@pytest.mark.parametrize("action", ["transferred", "deleted"])
-def test_a_round_drops_the_record_of_an_issue_that_a_delivery_says_left(
-    github: GitHubFake,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    action: str,
-) -> None:
-    """The batch of a lane holds an `issues` delivery with the action `transferred` or `deleted`
-    for #7. The round of the lane drops the record of #7 from its listing before any row runs,
-    with no read of #7 from GitHub, and no later round lists it. A batch of another delivery
-    drops nothing."""
-    monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(tmp_path / "data"))
-    listing = IncrementalListing(FileSnapshotStore(tmp_path / "listing"))
-    install_roadmap_store(lambda repo, *, listing=None, **_: _round(github, listing))
-    assert _numbers(_round(github, listing)) == [7, 12]
-    at = datetime(2026, 11, 26, tzinfo=UTC)
-    other = TriggerBatch(
-        repo=REPO,
-        counts={("webhook", "issues", "labeled"): 1},
-        first_at=at,
-        last_at=at,
-        subjects=frozenset({7}),
-    )
-    left = other.model_copy(
-        update={"counts": {("webhook", "issues", action): 1}, "left": frozenset({7})}
-    )
-
-    service_job(other, table=(), lane="status", listing=listing)
-    listed_after_another_delivery = _numbers(_round(github, listing))
-    github.move_issue(7, to=OTHER, as_number=12)
-    with caplog.at_level(logging.INFO):
-        service_job(left, table=(), lane="status", listing=listing)
-
-    read = [args for args in github.calls if f"repos/{REPO}/issues/7" in " ".join(args)]
-    assert (listed_after_another_delivery, _numbers(_round(github, listing)), read) == (
-        [7, 12],
-        [12],
-        [],
-    )
-    assert _lines_about(caplog, 7) == [
-        f"#7 is no issue of {REPO} now: a delivery says that it left. The lane status leaves "
-        "it out."
     ]
 
 

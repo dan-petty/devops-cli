@@ -40,10 +40,10 @@ def test_source_specs_and_non_adr_docs_name_no_removed_lane() -> None:
     assert hits == []
 
 
-def test_roadmap_service_prometheus_fixture_uses_row_lane_labels() -> None:
+def test_roadmap_service_prometheus_fixture_uses_no_removed_lane_labels() -> None:
     fixture = REPO_ROOT / "tests" / "fixtures" / "prometheus_rules" / "roadmap_service_tests.yaml"
     text = fixture.read_text(encoding="utf-8")
     assert 'lane="model"' not in text
     assert 'lane="status"' not in text
-    assert 'lane="refine"' in text
-    assert 'lane="metrics"' in text
+    assert 'lane="refine"' not in text
+    assert 'lane="metrics"' not in text

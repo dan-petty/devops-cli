@@ -56,6 +56,10 @@ INTAKE_WORKFLOW_TEMPLATE = "roadmap-intake"
 TASK_WORKFLOW_TEMPLATE = "roadmap-task"
 # The WorkflowTemplate of the per-item refine unit (#4568).
 REFINE_WORKFLOW_TEMPLATE = "roadmap-refine"
+# The WorkflowTemplate of the reconcile sweep (#4574).
+SWEEP_WORKFLOW_TEMPLATE = "roadmap-sweep"
+# The WorkflowTemplate of the one-shot metrics runner (#4574).
+METRICS_WORKFLOW_TEMPLATE = "roadmap-metrics"
 # The labels of ADR 0022, section 3, on the Job of a row of the Service and on its pod.
 COMPONENT_LABEL = "app.kubernetes.io/component"
 PART_OF_LABEL = "app.kubernetes.io/part-of"
@@ -109,6 +113,8 @@ ALTERNATIVES_COMPONENT = f"roadmap-{ServiceRow.ALTERNATIVES}"
 INTAKE_COMPONENT = f"roadmap-{ServiceRow.INTAKE}"
 TASK_COMPONENT = f"roadmap-{ServiceRow.TASK}"
 REFINE_COMPONENT = f"roadmap-{ServiceRow.REFINE}"
+SWEEP_COMPONENT = f"roadmap-{ServiceRow.SWEEP}"
+METRICS_COMPONENT = f"roadmap-{ServiceRow.METRICS}"
 FIX_CHECKS_COMPONENT = f"roadmap-{ServiceRow.FIX_CHECKS}"
 FIX_CONFLICT_COMPONENT = f"roadmap-{ServiceRow.FIX_CONFLICT}"
 REVIEW_COMPONENT = f"roadmap-{ServiceRow.REVIEW}"
@@ -432,6 +438,51 @@ def intake_workflow(repo: RepoRef, name: str, *, item: int | None = None) -> dic
             "arguments": {
                 "parameters": [{"name": key, "value": value} for key, value in arguments.items()]
             },
+        },
+    }
+
+
+def sweep_job_name(repo: RepoRef, now: datetime) -> str:
+    """Deterministic `roadmap-sweep` Workflow name for `repo` in the 5-minute UTC tick of `now`.
+
+    Two wake hints in the same 5-minute tick share one name, so the second create gets HTTP 409
+    and no due mark or sweep mark is written (#4574, ADR 0049).
+    """
+    utc = now.astimezone(UTC)
+    bucket_minute = (utc.minute // 5) * 5
+    tick = f"{utc.strftime('%Y%m%d%H')}{bucket_minute:02d}"
+    return repo.unit_name(ServiceRow.SWEEP, tick)
+
+
+def sweep_job_labels(repo: RepoRef) -> dict[str, str]:
+    """The ADR 0022 labels of the sweep Workflow for `repo` (#4574)."""
+    return {
+        COMPONENT_LABEL: SWEEP_COMPONENT,
+        PART_OF_LABEL: PART_OF_LABEL_VALUE,
+        MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE,
+        OWNER_LABEL: repo.owner_label,
+        REPO_LABEL: repo.repo_label,
+    }
+
+
+def sweep_workflow(repo: RepoRef, name: str) -> dict[str, Any]:
+    """Build the `roadmap-sweep` Workflow `name` with only `workflowTemplateRef` and `arguments`
+    (admission policy `roadmap-service-workflows`, #4574)."""
+    return {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Workflow",
+        "metadata": {
+            "name": name,
+            "namespace": JOB_NAMESPACE,
+            "labels": {
+                JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE,
+                **sweep_job_labels(repo),
+            },
+            "annotations": {REPOSITORY_ANNOTATION: repo.key},
+        },
+        "spec": {
+            "workflowTemplateRef": {"name": SWEEP_WORKFLOW_TEMPLATE},
+            "arguments": {"parameters": [{"name": "repo", "value": repo.key}]},
         },
     }
 

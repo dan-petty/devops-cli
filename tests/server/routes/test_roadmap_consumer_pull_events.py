@@ -201,13 +201,18 @@ def _requests_for(api: GitHubApiFake, pull: int) -> list[str]:
 
 
 def test_a_signed_pull_request_delivery_runs_the_scoped_update(
-    roadmap_store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
+    roadmap_store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A signed `pull_request` `synchronize` delivery of pull request 42 runs the watch row on the
-    status lane, scoped to 42: the round reads pull request 42 and no other, and the delivery
-    queues no full round on any lane. An unsigned delivery is refused, the App bot's own delivery
-    runs no scoped update, and a `check_suite` `requested` delivery stays a whole-round hint
-    (#4413)."""
+    """Signed `pull_request` and `check_suite` deliveries submit stateless roadmap-sweep Workflows;
+    unsigned and own-write deliveries submit none (#4413, #4574)."""
+    sweeps: list[str] = []
+    monkeypatch.setattr(
+        "devops_cli.roadmap.sweep.submit_sweep_workflow",
+        lambda repo: sweeps.append(repo),
+    )
     _staged_draft(roadmap_store, 42)
     _staged_draft(roadmap_store, 43)
     _route_open_draft(github_api, 42)
@@ -255,8 +260,4 @@ def test_a_signed_pull_request_delivery_runs_the_scoped_update(
         202,
         {"status": "accepted"},
     )
-    assert (lanes.scoped, lanes.triggers) == (
-        [(REPO, STATUS_LANE)],
-        [],
-    )
-    assert (bool(_requests_for(github_api, 42)), _requests_for(github_api, 43)) == (True, [])
+    assert sweeps == [REPO, REPO]

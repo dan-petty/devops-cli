@@ -204,6 +204,41 @@ devops roadmap run [OPTIONS]
 
 ---
 
+## `devops roadmap sweep`
+
+**Run one locked reconcile sweep pass over the due deterministic roadmap rows and unit submissions for one repository or all service.repos.**
+
+```bash
+devops roadmap sweep [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--repo` | `string` | `` | Repository owner/name, or empty for all. |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
+| `--dry-run` | `boolean` | - | Print planned sweep repositories without running. |
+
+---
+
+## `devops roadmap metrics`
+
+**Read the GitHub and Cloudflare status pages once and collect project metrics across service.repos.**
+
+```bash
+devops roadmap metrics [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
+| `--dry-run` | `boolean` | - | Print planned metrics repositories without running. |
+
+---
+
 ## `devops roadmap implement`
 
 **Implement a Staged or Planned item: the job takes items, runs one agent on the change of each item, and opens or updates its draft pull request. Details: docs/roadmap/implement.md.**

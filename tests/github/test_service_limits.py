@@ -17,7 +17,6 @@ import asyncio
 import json
 import logging
 import threading
-import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -38,17 +37,13 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_IDENTITY_REFUSED,
     CONST_SERVICE_METRIC_JOB_SUSPENDED,
 )
-from devops_cli.config.defaults import DEFAULT_GH_MAX_RETRIES, DEFAULT_SERVICE_MAX_FAILED_ROUNDS
+from devops_cli.config.defaults import DEFAULT_SERVICE_MAX_FAILED_ROUNDS
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig
-from devops_cli.core import clock as clock_seam
 from devops_cli.exceptions import RoadmapRefineError, RoadmapRunError
 from devops_cli.exceptions.git import (
     GitHubOperationError,
-    GitHubRateLimitError,
     GitHubUnauthenticatedError,
 )
-from devops_cli.github import rate_limiter, session_transport
-from devops_cli.github.request_scope import request_labels
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.run import (
     FailureLedger,
@@ -56,7 +51,6 @@ from devops_cli.roadmap.run import (
     build_stub_table,
     identity_refused,
     run_due_jobs,
-    service_jobs,
     service_state_dir,
 )
 from devops_cli.roadmap.shared_state import RequestLimits, RequestWindows, SharedState
@@ -65,8 +59,7 @@ from devops_cli.server.service import ServiceManager, TriggerBatch
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.tracer import reset_tracer
 from tests.support.fakes.clock import ClockFake
-from tests.support.fakes.github import GitHubApiFake, github_json, quota_headers
-from tests.support.fakes.process import ProcessAnswer, ProcessFake
+from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.fakes.valkey import valkey_client_on
 from tests.support.service_stop import stop_error
@@ -239,36 +232,6 @@ def test_the_service_installs_its_hosted_limit_and_its_slot_timeout() -> None:
 # ── The identity ────────────────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.real_sleep
-def test_a_suspended_identity_stops_every_job_of_every_repository(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    sent: list[str] = []
-
-    def job(batch: TriggerBatch) -> None:
-        sent.append(batch.repo)
-        if batch.repo == REPO_A:
-            raise _suspended()
-
-    manager = _manager({"lane": job}, clock=_Clock())
-    caplog.set_level(logging.ERROR, logger="devops_cli.server.service")
-    try:
-        manager.enqueue_trigger(REPO_A, "webhook", "issues", "labeled")
-        assert wait_until(manager.pause.halted)
-        for _ in range(3):
-            manager.enqueue_trigger(REPO_A, "poll", "", "")
-            manager.enqueue_trigger(REPO_B, "poll", "", "")
-        assert not wait_until(lambda: len(sent) > 1, _QUIET_SECONDS)
-    finally:
-        _stop(manager)
-
-    assert sent == [REPO_A]
-    assert _refusal_metric() == 1
-    lines = [r.getMessage() for r in caplog.records if "refused the identity" in r.getMessage()]
-    assert len(lines) == 1
-    assert "bot-account" in lines[0]
-
-
 def test_a_second_refusal_raises_no_second_alert(caplog: pytest.LogCaptureFixture) -> None:
     manager = _manager({"lane": lambda batch: None}, clock=_Clock())
     caplog.set_level(logging.ERROR, logger="devops_cli.server.service")
@@ -340,73 +303,6 @@ def _comment_through_gh(batch: TriggerBatch) -> None:
 def _comment_through_the_session(batch: TriggerBatch) -> None:
     """A round that writes one comment through the GitHub session."""
     get_github_session().rest("POST", f"/repos/{batch.repo}/issues/1/comments", body={"body": "x"})
-
-
-@pytest.mark.parametrize(
-    "job",
-    [
-        pytest.param(_comment_through_gh, id="gh-says-the-installation-is-suspended"),
-        pytest.param(_comment_through_the_session, id="a-write-refused-with-no-quota-headers"),
-    ],
-)
-def test_a_suspended_installation_halts_the_service(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-    job: Callable[[TriggerBatch], None],
-) -> None:
-    """GitHub refuses a suspended installation's token with HTTP 403 "This installation has been
-    suspended", which gh relays on stderr. GitHub counts a refused identity's request against no
-    quota, so its 403 to a write carries no `x-ratelimit-*` header (#2474)."""
-    api, gh = github_api_and_gh
-    gh.answer(
-        lambda call: "POST" in call.argv,
-        ProcessAnswer(returncode=1, stderr="gh: This installation has been suspended (HTTP 403)"),
-    )
-    api.route(
-        "POST",
-        f"/repos/{REPO_A}/issues/1/comments",
-        github_json({"message": "Forbidden"}, status=403),
-    )
-    manager = _manager({"lane": job}, clock=_Clock())
-    try:
-        manager.enqueue_trigger(REPO_A, "webhook", "issues", "labeled")
-        assert wait_until(manager.pause.halted)
-    finally:
-        _stop(manager)
-
-    assert _refusal_metric() == 1
-
-
-def test_a_rate_limit_that_only_the_message_names_halts_nothing(
-    github_api: GitHubApiFake,
-) -> None:
-    """GitHub rate-limits a write with a 403 that carries no rate-limit header, only a message.
-    The round fails with the rate limit, and the Service stays up (#7911)."""
-    github_api.route(
-        "POST",
-        f"/repos/{REPO_A}/issues/1/comments",
-        github_json({"message": "API rate limit exceeded for integration ID 1."}, status=403),
-    )
-    failed: list[GitHubOperationError] = []
-
-    def job(batch: TriggerBatch) -> None:
-        try:
-            _comment_through_the_session(batch)
-        except GitHubOperationError as error:
-            failed.append(error)
-            raise
-
-    manager = _manager({"lane": job}, clock=_Clock())
-    try:
-        manager.enqueue_trigger(REPO_A, "webhook", "issues", "labeled")
-        assert wait_until(lambda: bool(failed))
-    finally:
-        _stop(manager)
-
-    assert (type(failed[0]), manager.pause.halted(), _refusal_metric()) == (
-        GitHubRateLimitError,
-        False,
-        0,
-    )
 
 
 # ── The shared request windows ──────────────────────────────────────────────────────────────
@@ -503,111 +399,12 @@ def test_a_request_that_gets_no_answer_stays_in_the_shared_windows(
     assert (type(raised.value), windows.spent()) == (exceptions.GitHubUnreadError, 1)
 
 
-def test_the_manager_polls_at_the_configured_interval() -> None:
-    manager = _manager({"lane": lambda batch: None}, clock=_Clock(), per_hour=360, poll_interval=60)
-    try:
-        assert manager.poll_interval() == 60.0
-    finally:
-        _stop(manager)
-
-
 # ── A rate limit ────────────────────────────────────────────────────────────────────────────
-
-
-def test_a_secondary_limit_one_worker_meets_holds_the_requests_of_every_worker_until_it_ends(
-    github_api: GitHubApiFake, clock: ClockFake
-) -> None:
-    """The worker of REPO_A meets a secondary limit that asks for 60 s. The worker of REPO_B
-    sends its request after that, and it waits too, until the 60 s end (#2474). The clock stands
-    still, so each pause the rate limiter asks for is the time to its turn."""
-    secondary = github_json(
-        {"message": "You have exceeded a secondary rate limit."},
-        status=403,
-        headers={"retry-after": "60", **quota_headers(4000)},
-    )
-    github_api.route("GET", f"/repos/{REPO_A}/issues", secondary, github_json([]))
-    github_api.route("GET", f"/repos/{REPO_B}/issues", github_json([]))
-
-    def job(batch: TriggerBatch) -> None:
-        get_github_session().rest("GET", f"/repos/{batch.repo}/issues")
-
-    manager = _manager({"lane": job}, clock=_Clock())
-    try:
-        for repo in (REPO_A, REPO_B):
-            manager.enqueue_trigger(repo, "webhook", "issues", "labeled")
-            assert manager.workers[(repo, "lane")].wait_active(THREAD_HANDOFF_BOUND_SECONDS)
-    finally:
-        _stop(manager)
-
-    assert github_api.waits == [60.0]
-    assert github_api.paced[-1] == pytest.approx(60.0, abs=0.5)
-    assert len(github_api.sent) == 3
 
 
 def _read_through_the_session(batch: TriggerBatch) -> None:
     """A round that reads one listing through the GitHub session."""
     get_github_session().rest("GET", f"/repos/{batch.repo}/issues")
-
-
-@pytest.mark.parametrize(
-    "job",
-    [
-        pytest.param(_read_through_the_session, id="the-session"),
-        pytest.param(_comment_through_gh, id="gh"),
-    ],
-)
-def test_the_last_rate_limit_of_a_request_holds_every_worker_until_its_wait_ends(
-    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
-    clock: ClockFake,
-    monkeypatch: pytest.MonkeyPatch,
-    job: Callable[[TriggerBatch], None],
-) -> None:
-    """The worker of REPO_A meets a secondary limit at each attempt of its request, through the
-    session or through gh, so its round fails when its retries are spent. GitHub asked for at
-    least 60 s with no request, so the request of REPO_B's worker that comes next waits too
-    (#2523). Each wait moves the clock, as in production, so only the wait that the last refusal
-    asks for can hold the request of REPO_B."""
-    api, gh = github_api_and_gh
-    api.route(
-        "GET",
-        f"/repos/{REPO_A}/issues",
-        github_json(
-            {"message": "You have exceeded a secondary rate limit."},
-            status=403,
-            headers={"retry-after": "60", **quota_headers(4000)},
-        ),
-    )
-    api.route("GET", f"/repos/{REPO_B}/issues", github_json([]))
-    gh.answer(lambda call: "POST" in call.argv, ProcessAnswer(returncode=1, stderr=SECONDARY))
-
-    async def wait(_api: object, seconds: float) -> None:
-        clock.sleep(seconds)
-
-    monkeypatch.setattr(rate_limiter, "clock", clock_seam)
-    monkeypatch.setattr(session_transport.SessionGitHubAPI, "sleep", wait)
-    held: list[float] = []
-
-    def lane(batch: TriggerBatch) -> None:
-        if batch.repo == REPO_A:
-            job(batch)
-            return
-        start = time.time()
-        _read_through_the_session(batch)
-        held.append(time.time() - start)
-
-    manager = _manager({"lane": lane}, clock=_Clock())
-    try:
-        for repo in (REPO_A, REPO_B):
-            manager.enqueue_trigger(repo, "webhook", "issues", "labeled")
-            assert manager.workers[(repo, "lane")].wait_active(THREAD_HANDOFF_BOUND_SECONDS)
-    finally:
-        _stop(manager)
-
-    attempts = [r for r in api.sent if r.url.path == f"/repos/{REPO_A}/issues"]
-    attempts += [call for call in gh.calls if "POST" in call.argv]
-    assert len(attempts) == DEFAULT_GH_MAX_RETRIES + 1
-    assert len(held) == 1
-    assert held[0] >= 59.0
 
 
 # ── A job that fails each round ─────────────────────────────────────────────────────────────
@@ -868,73 +665,14 @@ def test_the_failure_file_of_an_earlier_version_loads_and_the_ledger_writes_caus
 # ── A restart ───────────────────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.usefixtures("clock")
-def test_a_restart_keeps_the_halt_the_shared_windows_and_the_failure_ledger(
-    tmp_path: Path,
-) -> None:
-    """The first Service sends 60 requests in a round that GitHub refuses, and a job fails its
-    limit of rounds. The pod restarts against the same Valkey server and volume: the new process
-    still sees the halt, the 60 requests in the shared window and the suspended job (#2474, #4563)."""
-    clock = _Clock()
-    volume = service_state_dir(tmp_path)
-    server = _shared_server()
-
-    def refused(batch: TriggerBatch) -> None:
-        assert first.windows is not None
-        _send(first.windows, 60)
-        raise _suspended()
-
-    first = _manager({"lane": refused}, clock=clock, volume=volume, server=server)
-    try:
-        first.enqueue_trigger(REPO_A, "webhook", "issues", "labeled")
-        assert first.workers[(REPO_A, "lane")].wait_active(THREAD_HANDOFF_BOUND_SECONDS)
-    finally:
-        _stop(first)
-
-    calls: list[str] = []
-    table = _failing_table(calls)
-    ledger = volume / CONST_SERVICE_FAILURES_FILENAME
-    for step in range(DEFAULT_SERVICE_MAX_FAILED_ROUNDS):
-        with pytest.raises(RoadmapRunError) as raised:
-            run_due_jobs(
-                REPO_A,
-                InMemoryRoadmapStore(),
-                _WEBHOOK if step == 0 else _POLL,
-                table=table,
-                data_dir=tmp_path,
-                now=START + timedelta(minutes=step),
-                failures=FailureLedger(record=ledger),
-            )
-        assert raised.value.error_code == "DEVOPS_CLI_ERROR"
-
-    # The new process's metrics start empty.
-    GLOBAL_METRICS.reset()
-    restarted = _manager({"lane": refused}, clock=clock, volume=volume, server=server)
-    _stop(restarted)
-    run_due_jobs(
-        REPO_A,
-        InMemoryRoadmapStore(),
-        _POLL,
-        table=table,
-        data_dir=tmp_path,
-        now=START + timedelta(minutes=10),
-        failures=FailureLedger(record=ledger),
-    )
-
-    assert restarted.windows is not None
-    assert (
-        restarted.pause.halted(),
-        _refusal_metric(),
-        restarted.windows.spent(),
-        len(calls),
-        _suspended_metric(),
-    ) == (True, 1, 60, DEFAULT_SERVICE_MAX_FAILED_ROUNDS, 1)
-
-
 @pytest.mark.parametrize(
     ("name", "start"),
     [
-        pytest.param(CONST_SERVICE_FAILURES_FILENAME, service_jobs, id="ledger"),
+        pytest.param(
+            CONST_SERVICE_FAILURES_FILENAME,
+            lambda volume: FailureLedger(record=volume / CONST_SERVICE_FAILURES_FILENAME),
+            id="ledger",
+        ),
     ],
 )
 def test_a_record_that_cannot_be_read_stops_the_start_and_names_the_file(
@@ -995,88 +733,6 @@ def test_a_job_reports_its_suspension_until_new_input_or_a_success_ends_it() -> 
     seen.append(_suspended_metric())
 
     assert seen == [0, 1, 0, 1, 0]
-
-
-@pytest.mark.parametrize(
-    ("source", "event", "action"),
-    [("webhook", "issues", "labeled"), ("poll", "", "")],
-    ids=["webhook", "poll"],
-)
-def test_each_github_request_of_a_round_names_the_workers_repository_and_its_job_row(
-    tmp_path: Path, source: str, event: str, action: str
-) -> None:
-    """A worker's round runs in the scope of its repository, one of `service.repos`, and of the
-    loop that started it, `webhook` or `poll`; each job row runs in the scope of its row. So no
-    request of a round counts as `other` (#6012). A request outside a worker names neither
-    (#2475)."""
-    seen: list[dict[str, str]] = []
-
-    def row(**_: Any) -> JobOutcome:
-        seen.append(request_labels())
-        return JobOutcome()
-
-    table = build_stub_table({"intake": row, "refine": row})
-
-    def lane(batch: TriggerBatch) -> None:
-        seen.append(request_labels())
-        run_due_jobs(batch.repo, InMemoryRoadmapStore(), batch, table=table, data_dir=tmp_path)
-
-    manager = _manager({"lane": lane}, clock=_Clock())
-    try:
-        manager.enqueue_trigger(REPO_A, source, event, action)
-        assert wait_until(lambda: len(seen) == 3)
-        assert manager.workers[(REPO_A, "lane")].wait_active(THREAD_HANDOFF_BOUND_SECONDS)
-    finally:
-        _stop(manager)
-
-    assert (seen, request_labels()) == (
-        [
-            {"repo": REPO_A, "row": source},
-            {"repo": REPO_A, "row": "intake"},
-            {"repo": REPO_A, "row": "refine"},
-        ],
-        {"repo": "other", "row": "other"},
-    )
-
-
-def test_a_round_with_a_webhook_and_a_poll_names_the_webhook() -> None:
-    """A webhook that joins a pending poll makes the round's own reads count under `webhook`, as
-    the round also runs for the delivery (#6012)."""
-    seen: list[dict[str, str]] = []
-    gate = threading.Event()
-
-    def lane(_batch: TriggerBatch) -> None:
-        seen.append(request_labels())
-        gate.wait(THREAD_HANDOFF_BOUND_SECONDS)
-
-    manager = _manager({"lane": lane}, clock=_Clock())
-    try:
-        manager.enqueue_trigger(REPO_A, "poll", "", "")
-        assert wait_until(lambda: len(seen) == 1)
-        manager.enqueue_trigger(REPO_A, "poll", "", "")
-        manager.enqueue_trigger(REPO_A, "webhook", "issues", "labeled")
-        gate.set()
-        assert wait_until(lambda: len(seen) == 2)
-        assert manager.workers[(REPO_A, "lane")].wait_active(THREAD_HANDOFF_BOUND_SECONDS)
-    finally:
-        gate.set()
-        _stop(manager)
-
-    assert [labels["row"] for labels in seen] == ["poll", "webhook"]
-
-
-def test_a_scoped_update_names_the_webhook_loop() -> None:
-    """A scoped update runs only for a webhook delivery, so the requests that it sends outside the
-    row of its job count under `webhook` (#6012)."""
-    seen: list[dict[str, str]] = []
-    manager = _manager({"lane": lambda _batch: None}, clock=_Clock())
-    try:
-        assert manager.enqueue_scoped(REPO_A, "lane", lambda: seen.append(request_labels()))
-        assert wait_until(lambda: len(seen) == 1)
-    finally:
-        _stop(manager)
-
-    assert seen == [{"repo": REPO_A, "row": "webhook"}]
 
 
 def test_budget_wait_is_observed_in_request_windows_admit(

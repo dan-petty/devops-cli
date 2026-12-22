@@ -5,7 +5,6 @@ Projects requests it never sends (#1361, ADR 0042).
 from __future__ import annotations
 
 from datetime import timedelta
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -13,25 +12,20 @@ import pytest
 
 from devops_cli.roadmap.run import (
     run_due_jobs,
-    service_job,
 )
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.store import Change, ChangeKind
 from tests.support.fakes.github import API, RunnerSession
 from tests.support.fakes.github_repository import GitHubFake
-from tests.support.fakes.process import ProcessFake
 from tests.support.roadmap_run import (
     NOW,
     PLANNED,
-    POLL,
     POLL_KEY,
     REPO,
     IntakeModel,
     intake_table,
     labeled_changes,
     poll_round,
-    serve_over,
-    service_github,
     stamp_successes,
 )
 
@@ -78,28 +72,6 @@ def test_a_poll_whose_changes_are_all_the_services_own_sends_no_graphql_request(
     assert (ran, [args[-1].split("?")[0] for args in github.calls]) == (
         (),
         [f"{API}/repos/{REPO}/issues/events"],
-    )
-
-
-@pytest.mark.usefixtures("roadmap_bot")
-def test_a_service_round_that_places_a_candidate_sends_no_projects_request(
-    process_fake: ProcessFake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A reopened issue makes intake due in a model-lane round. The round places the candidate
-    with labels alone: it sends no request to a project board and reads no
-    `.github/roadmap.toml` (ADR 0042)."""
-    reopened = {"event": "reopened", "actor": {"login": "alice"}, "issue": {"number": 4}}
-    github = service_github([reopened])
-    github.seed_issue(4, "A candidate", body="Export the report as CSV.")
-    serve_over(tmp_path, monkeypatch, github)
-    github.install(process_fake)
-    model, ran = IntakeModel(), []
-    lane = partial(service_job, table=intake_table(model, ran), lane="intake")
-    lane(POLL)
-    assert (ran, github.project_calls(), sorted(github.labels(4))) == (
-        ["intake"],
-        [],
-        ["effort/low", "priority/p2-medium", "status/new", "type/feature", "value/medium"],
     )
 
 

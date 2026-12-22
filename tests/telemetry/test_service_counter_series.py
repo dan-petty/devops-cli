@@ -18,7 +18,6 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
     CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
     CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
-    CONST_SERVICE_METRIC_JOB_SECONDS,
     CONST_SERVICE_METRIC_JOBS,
     CONST_SERVICE_METRIC_ROUND_FAILURES,
     CONST_SERVICE_METRIC_TRIGGERS,
@@ -32,12 +31,11 @@ from devops_cli.config.constants import (
     CONST_SERVICE_SOURCE_WEBHOOK,
 )
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig
-from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.failure import FailureClass
-from devops_cli.roadmap.run import service_lanes
+from devops_cli.roadmap.run import DEFAULT_DUE_TABLE
 from devops_cli.roadmap.stage.stage_size import SIZE_BUCKETS
 from devops_cli.server.routes.webhooks import create_webhook_router
-from devops_cli.server.service import RepoWorker, ServiceManager, TriggerBatch
+from devops_cli.server.service import ServiceManager
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 
 REPOS = ["example/app", "example/tools"]
@@ -114,9 +112,9 @@ def test_round_failures_counter_exists_at_zero_for_each_repository_and_lane() ->
 
     series = _series(CONST_SERVICE_METRIC_ROUND_FAILURES)
     expected = {
-        frozenset({("repo", repo), ("lane", lane)}): 0.0
+        frozenset({("repo", repo), ("lane", row.name)}): 0.0
         for repo in REPOS
-        for lane in service_lanes()
+        for row in DEFAULT_DUE_TABLE
     }
 
     assert {key: series.get(key) for key in expected} == expected
@@ -172,27 +170,6 @@ def test_repo_label_of_a_configured_repository_is_its_casefolded_key() -> None:
     assert _label_values(CONST_SERVICE_METRIC_IMPLEMENT_FAILURES, "repo") == {"example-org/repo1"}
 
 
-def test_a_worker_of_a_repository_outside_service_repos_counts_under_other() -> None:
-    """A round of a repository that `service.repos` does not hold counts under `other`, and a
-    round of a configured repository counts under its key (#4576)."""
-    GLOBAL_METRICS.reset()
-    now = datetime(2026, 11, 5, 12, 0, 0, tzinfo=UTC)
-    configured = [RepoRef("example/app")]
-    for repo in ("Example/App", "example/outside"):
-        worker = RepoWorker(
-            repo=repo,
-            lane="status",
-            job_func=lambda _batch: None,
-            clock=lambda: now,
-            configured=configured,
-        )
-        worker._execute_batch(
-            TriggerBatch(repo=repo, counts={("poll", "", ""): 1}, first_at=now, last_at=now)
-        )
-
-    assert _label_values(CONST_SERVICE_METRIC_JOB_SECONDS, "repo") == {"example/app", "other"}
-
-
 # The label sets of one row: an error has the class of its exception, which is one of the classes
 # that `CLASS_BY_EXCEPTION` gives but `plan_defect`, and any other end has none (#10640).
 _JOB_SERIES = {
@@ -236,26 +213,6 @@ def test_jobs_total_carries_row_label() -> None:
         "severity": "ok",
         "class": "none",
     } in label_sets
-
-
-def test_jobs_total_exists_at_zero_under_the_lane_that_the_setting_gives_a_row() -> None:
-    """Test first for #5553: by default the series of a row has the lane of the row's name. With
-    `service.lanes` `{model: [stage, refine]}`, the series of `refine` has the lane `model`."""
-    _manager(REPOS)
-    default = {
-        (labels["lane"], labels["row"]) for labels in map(dict, _series(CONST_SERVICE_METRIC_JOBS))
-    }
-    _manager(REPOS, {"model": ["stage", "refine"]})
-    grouped = {
-        (labels["lane"], labels["row"]) for labels in map(dict, _series(CONST_SERVICE_METRIC_JOBS))
-    }
-
-    assert (
-        ("refine", "refine") in default,
-        ("model", "refine") in grouped,
-        ("refine", "refine") in grouped,
-        ("retitle", "intake") in grouped,
-    ) == (True, True, False, True)
 
 
 def test_jobs_total_exists_at_zero_for_each_result_of_a_row() -> None:

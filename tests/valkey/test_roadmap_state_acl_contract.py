@@ -109,6 +109,7 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
         3,
     ),
     "brainmcp_measures_each_brain_hash": (6, True, True, 6),
+    "sweep_acquires_the_sweep_lock": (True, False, 0),
 }
 
 
@@ -284,6 +285,15 @@ def test_brainmcp_measures_each_brain_hash_with_the_pipeline_of_the_state_cycle(
     the size of each brain hash of a scope, the job digest too, in one pipeline (#10904)."""
     assert _replay(_scenario("brainmcp_measures_each_brain_hash")) == (
         EXPECTED["brainmcp_measures_each_brain_hash"],
+        [],
+        0,
+    )
+
+
+def test_sweep_acquires_the_sweep_lock() -> None:
+    """`sweep` acquires, contends with, and releases its per-repository lock key (#4574)."""
+    assert _replay(_scenario("sweep_acquires_the_sweep_lock")) == (
+        EXPECTED["sweep_acquires_the_sweep_lock"],
         [],
         0,
     )

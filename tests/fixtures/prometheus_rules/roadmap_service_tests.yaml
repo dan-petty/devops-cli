@@ -175,14 +175,14 @@ tests:
       # The recorded increase of the last hour (#4562): the refine row of the refine lane reaches 3
       # failed jobs, and the metrics row of the metrics lane gets one more error while its recorded
       # success series grows, so the alert clears that row.
-      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", lane="refine", row="refine", result="error"}'
+      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", row="refine", result="error"}'
         values: '_x60 1x4 2x4 3x40'
-      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", lane="metrics", row="metrics", result="error"}'
+      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", row="metrics", result="error"}'
         values: '5x70 6x40'
-      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", lane="metrics", row="metrics", result="success"}'
+      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", row="metrics", result="success"}'
         values: '0+1x110'
       # The raw series of another job: the recorded series holds no job label, and no rule reads it.
-      - series: 'devops_cli_service_jobs_total{job="kubernetes-pods", repo="example/app", lane="refine", row="refine", result="error"}'
+      - series: 'devops_cli_service_jobs_total{job="kubernetes-pods", repo="example/app", row="refine", result="error"}'
         values: '0+1x110'
     alert_rule_test:
       - eval_time: 62m
@@ -197,18 +197,17 @@ tests:
           - exp_labels:
               severity: warning
               repo: example/app
-              lane: refine
               row: refine
             exp_annotations:
-              summary: "All refine jobs of example/app failed in the last hour, on the refine lane"
-              description: '{namespace="devops"} | json | repo="example/app" | lane="refine" (docs/CLUSTER.md, Roadmap service)'
+              summary: "All refine jobs of example/app failed in the last hour"
+              description: '{namespace="devops"} | json | repo="example/app" | row="refine" (docs/CLUSTER.md, Roadmap service)'
 
   - name: An error series with no sample near the start of the hour counts only the errors of the hour
     interval: 10m
     input_series:
       # The recorded increase of the hour (#4562) at 50m, 70m and 110m: the recorded value counts
       # the errors of the hour, so the alert fires at 120m and counts no earlier failure.
-      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", lane="refine", row="refine", result="error"}'
+      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", row="refine", result="error"}'
         values: '_x5 5 _ 6 _ _ _ 7'
     alert_rule_test:
       - eval_time: 120m
@@ -217,18 +216,17 @@ tests:
           - exp_labels:
               severity: warning
               repo: example/app
-              lane: refine
               row: refine
             exp_annotations:
-              summary: "All refine jobs of example/app failed in the last hour, on the refine lane"
-              description: '{namespace="devops"} | json | repo="example/app" | lane="refine" (docs/CLUSTER.md, Roadmap service)'
+              summary: "All refine jobs of example/app failed in the last hour"
+              description: '{namespace="devops"} | json | repo="example/app" | row="refine" (docs/CLUSTER.md, Roadmap service)'
 
   - name: A new error series with one sample of 3 fires
     interval: 10m
     input_series:
       # The recorded increase of the hour (#4562) starts at 60m with one sample of 3: 3 jobs failed
       # before the Service sent the series. The alert waits 30 minutes before it fires.
-      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", lane="refine", row="refine", result="error"}'
+      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", row="refine", result="error"}'
         values: '_x5 0 3'
     alert_rule_test:
       - eval_time: 65m
@@ -240,23 +238,19 @@ tests:
           - exp_labels:
               severity: warning
               repo: example/app
-              lane: refine
               row: refine
             exp_annotations:
-              summary: "All refine jobs of example/app failed in the last hour, on the refine lane"
-              description: '{namespace="devops"} | json | repo="example/app" | lane="refine" (docs/CLUSTER.md, Roadmap service)'
+              summary: "All refine jobs of example/app failed in the last hour"
+              description: '{namespace="devops"} | json | repo="example/app" | row="refine" (docs/CLUSTER.md, Roadmap service)'
 
-  - name: A row that fails each round fires while another row of its lane succeeds
+  - name: A row that fails each round fires while another row succeeds
     interval: 1m
     input_series:
-      # The recorded increase of the hour (#4562): the implement row fails each round while its
-      # recorded success series stays at 0, so the alert fires for that row, and the metrics row of
-      # the same lane succeeds, so it holds no recorded error series.
-      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", lane="metrics", row="implement", result="error"}'
+      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", row="implement", result="error"}'
         values: '1x110'
-      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", lane="metrics", row="implement", result="success"}'
+      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", row="implement", result="success"}'
         values: '0x110'
-      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", lane="metrics", row="metrics", result="success"}'
+      - series: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", row="metrics", result="success"}'
         values: '1x110'
     alert_rule_test:
       - eval_time: 45m
@@ -265,77 +259,33 @@ tests:
           - exp_labels:
               severity: warning
               repo: example/app
-              lane: metrics
               row: implement
             exp_annotations:
-              summary: "All implement jobs of example/app failed in the last hour, on the metrics lane"
-              description: '{namespace="devops"} | json | repo="example/app" | lane="metrics" (docs/CLUSTER.md, Roadmap service)'
+              summary: "All implement jobs of example/app failed in the last hour"
+              description: '{namespace="devops"} | json | repo="example/app" | row="implement" (docs/CLUSTER.md, Roadmap service)'
 
-  - name: A lane with no job start for over 2 hours fires after 10 minutes while a replica is available
+  - name: A sweep with no success for over 15 minutes fires RoadmapSweepStalled (#4574)
     interval: 1m
     input_series:
-      # The last job of the lane started at time 0.
-      - series: 'devops_cli_service_job_start_timestamp_seconds{job="roadmap-service", repo="example/app", lane="refine"}'
-        values: '0x140'
-      # A job of the lane starts each minute.
-      - series: 'devops_cli_service_job_start_timestamp_seconds{job="roadmap-service", repo="example/app", lane="metrics"}'
-        values: '0+60x140'
-      - series: 'devops_cli_service_job_start_timestamp_seconds{job="kubernetes-pods", repo="example/app", lane="default"}'
-        values: '0x140'
-      - series: 'kube_deployment_status_replicas_available{namespace="devops", deployment="roadmap-service"}'
-        values: '1x140'
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", repo="example/app"}'
+        values: '0x30'
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", repo="example/healthy"}'
+        values: '0+60x30'
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="devops-cli", repo="example/workstation"}'
+        values: '0x30'
     alert_rule_test:
-      - eval_time: 125m
-        alertname: RoadmapServiceLaneStalled
+      - eval_time: 10m
+        alertname: RoadmapSweepStalled
         exp_alerts: []
-      - eval_time: 135m
-        alertname: RoadmapServiceLaneStalled
+      - eval_time: 16m
+        alertname: RoadmapSweepStalled
         exp_alerts:
           - exp_labels:
               severity: warning
               repo: example/app
-              lane: refine
             exp_annotations:
-              summary: "No refine job of example/app started for 2h 15m 0s"
-              description: "The roadmap Service has an available replica, but no refine job of example/app started for over 2 hours (docs/CLUSTER.md, Roadmap service)."
-
-  - name: A lane with no job start stays quiet while no replica is available
-    interval: 1m
-    input_series:
-      - series: 'devops_cli_service_job_start_timestamp_seconds{job="roadmap-service", repo="example/app", lane="refine"}'
-        values: '0x140'
-      - series: 'kube_deployment_status_replicas_available{namespace="devops", deployment="roadmap-service"}'
-        values: '0x140'
-    alert_rule_test:
-      - eval_time: 135m
-        alertname: RoadmapServiceLaneStalled
-        exp_alerts: []
-
-  - name: A lane of a new pod that starts no job fires 2 hours after its worker started
-    interval: 1m
-    input_series:
-      # The last model job of the old pod started at time 0, and the old pod stops at 30m.
-      - series: 'devops_cli_service_job_start_timestamp_seconds{job="roadmap-service", instance="192.0.2.10:8000", repo="example/app", lane="refine"}'
-        values: '0x30 stale'
-      # The worker of the new pod starts at 31m (1860 s) and starts no job.
-      - series: 'devops_cli_service_job_start_timestamp_seconds{job="roadmap-service", instance="192.0.2.11:8000", repo="example/app", lane="refine"}'
-        values: '_x31 1860x190'
-      - series: 'kube_deployment_status_replicas_available{namespace="devops", deployment="roadmap-service"}'
-        values: '1x220'
-    alert_rule_test:
-      - eval_time: 155m
-        alertname: RoadmapServiceLaneStalled
-        exp_alerts: []
-      - eval_time: 200m
-        alertname: RoadmapServiceLaneStalled
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              repo: example/app
-              lane: refine
-            exp_annotations:
-              summary: "No refine job of example/app started for 2h 49m 0s"
-              description: "The roadmap Service has an available replica, but no refine job of example/app started for over 2 hours (docs/CLUSTER.md, Roadmap service)."
+              summary: "No reconcile sweep of example/app succeeded for 16m 0s"
+              description: "CronWorkflow roadmap-sweep has not recorded a successful sweep of example/app for over 15 minutes (docs/CLUSTER.md, Roadmap service)."
 
   - name: A restart of the service container fires with its last termination reason; a pod with no restart and another namespace do not
     interval: 1m
@@ -948,12 +898,10 @@ tests:
               summary: "A fix-checks Job of example/slow ended with no result line in the last hour"
               description: "The pod of the Job wrote no result line. After an eviction, a drain or a kill (result none) the watch row starts the next attempt within roadmap.implement.continuations_per_item; after an exit 1 (result error) or the end by its deadline (result deadline) it starts none. Read the Job with kubectl get jobs -n devops -l app.kubernetes.io/component=roadmap-fix-checks (docs/CLUSTER.md, Roadmap service)."
 
-  - name: A lane whose rounds fail before any row runs fires after 30 minutes (#3666)
+  - name: A repo whose rounds fail before any row runs fires after 30 minutes (#3666, #4574)
     interval: 1m
     input_series:
-      # The round failure counter of the metrics lane grows by one each minute, and no row of the
-      # lane counts a job, so the alert holds for 30 minutes and then fires.
-      - series: 'devops_cli_service_round_failures_total{job="roadmap-service", repo="example/app", lane="metrics"}'
+      - series: 'devops_cli_service_round_failures_total{job="roadmap-sweep", repo="example/app"}'
         values: '0+1x120'
     alert_rule_test:
       - eval_time: 20m
@@ -965,19 +913,16 @@ tests:
           - exp_labels:
               severity: warning
               repo: example/app
-              lane: metrics
             exp_annotations:
-              summary: "The rounds of the metrics lane of example/app failed before any row ran in the last hour"
-              description: '{namespace="devops"} | json | repo="example/app" | lane="metrics" (docs/CLUSTER.md, Roadmap service)'
+              summary: "The rounds of example/app failed before any row ran in the last hour"
+              description: '{namespace="devops"} | json | repo="example/app" (docs/CLUSTER.md, Roadmap service)'
 
-  - name: A lane whose rounds fail while one of its rows succeeds does not fire (#3666)
+  - name: A repo whose rounds fail while one of its rows succeeds does not fire (#3666, #4574)
     interval: 1m
     input_series:
-      - series: 'devops_cli_service_round_failures_total{job="roadmap-service", repo="example/app", lane="metrics"}'
+      - series: 'devops_cli_service_round_failures_total{job="roadmap-sweep", repo="example/app"}'
         values: '0+1x120'
-      # The row metrics of the same lane runs and counts a success in each hour, so the rounds
-      # that fail before their rows do not start the alert: a row ran.
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="example/app", lane="metrics", row="metrics", result="success"}'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", repo="example/app", row="metrics", result="success"}'
         values: '0+1x120'
     alert_rule_test:
       - eval_time: 60m

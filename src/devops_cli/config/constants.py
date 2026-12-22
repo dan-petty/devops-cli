@@ -2007,7 +2007,10 @@ CONST_SERVICE_JOB_RESULT_HELD: Final[str] = "held"
 CONST_SERVICE_METRIC_JOB_START_TIMESTAMP: Final[str] = (
     "devops_cli_service_job_start_timestamp_seconds"
 )
-CONST_SERVICE_METRIC_QUEUE_DEPTH: Final[str] = "devops_cli_service_queue_depth"
+# The epoch timestamp when the last reconcile sweep of a repository completed (#4574).
+CONST_ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP: Final[str] = (
+    "devops_cli_roadmap_sweep_last_success_timestamp_seconds"
+)
 # Counts each time GitHub refused the Service's identity and every round stopped (#2161), and
 # each start that finds the halt kept from before, so the count stays above 0 while the Service
 # is halted (#2474). The `identity` label names the account, as the refusal does.

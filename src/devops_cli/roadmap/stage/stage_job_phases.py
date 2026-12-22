@@ -967,6 +967,21 @@ def _raw_changes(repo: Path, *revisions: str, home: Path | None = None) -> list[
     return found
 
 
+def _clone_has_spec_scope(source: Path) -> bool:
+    """Whether `source`'s `.github/labels.yml` declares `scope/spec`, defaulting to True if absent."""
+    from devops_cli.config.constants import (
+        CONST_ROADMAP_LABELS_PATH,
+        CONST_ROADMAP_SCOPE_LABEL_PREFIX,
+    )
+    from devops_cli.roadmap.title_labels import declared_label_names
+
+    labels_file = source / CONST_ROADMAP_LABELS_PATH
+    if not labels_file.is_file():
+        return True
+    text = labels_file.read_text(encoding="utf-8")
+    return f"{CONST_ROADMAP_SCOPE_LABEL_PREFIX}spec" in declared_label_names(text)
+
+
 def _plan_texts(repo: Path, changes: list[_Change], root: str) -> dict[str, str]:
     """The text of each changed file of the change folder `root` in the working tree of `repo`.
     Raises `RoadmapStageError` for a change of another path, a mode other than `100644` or a
@@ -1221,7 +1236,10 @@ class _Publish:
         finally:
             git_call(source, "reset", "--hard", "--quiet", self.state.base)
         item = self.target.item
-        texts = plan_texts(item.number, self.state.change, item.title)
+        has_spec_scope = _clone_has_spec_scope(source)
+        texts = plan_texts(
+            item.number, self.state.change, item.title, has_spec_scope=has_spec_scope
+        )
         return StagedChange(
             self.target, clean_text(texts.title), clean_text(texts.body), files, True
         )

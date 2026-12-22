@@ -84,12 +84,18 @@ def _body(number: int, change: str, text: str) -> str:
     )
 
 
-def plan_texts(number: int, change: str, issue_title: str) -> PlanTexts:
+def plan_texts(
+    number: int, change: str, issue_title: str, *, has_spec_scope: bool = True
+) -> PlanTexts:
     """The title and the body of the plan pull request of item `number`, whose change folder is
     `change`, from the summary of `issue_title`. The title holds the first words of the summary
     that fit `title_room(number)`, and the body holds the whole summary (#8489)."""
     summary = issue_summary(issue_title)
-    title = plan_title(number, fit_summary(safe_title(summary), title_room(number)))
+    title = plan_title(
+        number,
+        fit_summary(safe_title(summary), title_room(number)),
+        has_spec_scope=has_spec_scope,
+    )
     return PlanTexts(title, _body(number, change, summary))
 
 

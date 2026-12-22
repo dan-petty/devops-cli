@@ -248,12 +248,13 @@ def test_inherit_dry_run_sends_zero_requests_and_names_raise(
     assert any(entry["issue"] == blocker for entry in payload["raised"])
 
 
-def test_sweep_and_scoped_priority_change_include_inherit() -> None:
-    """Both the sweep table and scoped label wake list include `inherit` (#5510)."""
-    from devops_cli.roadmap.run import DEFAULT_DUE_TABLE, routed_lanes
+def test_sweep_includes_inherit() -> None:
+    """Both the default due table and the sweep table include `inherit` (#5510, #4574)."""
+    from devops_cli.roadmap.run import DEFAULT_DUE_TABLE
+    from devops_cli.roadmap.sweep import SWEEP_ROWS
 
     assert "inherit" in [row.name for row in DEFAULT_DUE_TABLE]
-    assert "inherit" in routed_lanes(("webhook", "issues", "labeled"), lanes=("inherit", "refine"))
+    assert "inherit" in [row.name for row in SWEEP_ROWS]
 
 
 def test_inherit_cli_edge_paths_and_run_adapter(

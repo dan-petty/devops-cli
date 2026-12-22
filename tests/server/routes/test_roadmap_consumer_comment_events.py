@@ -236,14 +236,15 @@ def test_a_bot_an_edited_action_an_untrusted_author_or_a_pull_request_comment_is
     assert _ignored_comments() - before == 5.0
 
 
-def test_a_trusted_retry_comment_runs_the_implement_row_and_a_trusted_reply_runs_the_refine_row() -> (
-    None
-):
-    """Test first for #4415: a trusted `implement: retry` comment on issue 7 runs the scoped
-    update of the `implement` row on the lane of that row, and a trusted reply on issue 9 runs the
-    scoped update of the `refine` row on the lane of its own. Each delivery carries the text and
-    the time of the comment and the number of the issue that it is about, and neither queues a
-    whole round."""
+def test_a_trusted_retry_comment_runs_the_implement_row_and_a_trusted_reply_runs_the_refine_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Trusted `implement: retry` and reply comments submit stateless roadmap-sweep Workflows (#4415, #4574)."""
+    sweeps: list[str] = []
+    monkeypatch.setattr(
+        "devops_cli.roadmap.sweep.submit_sweep_workflow",
+        lambda repo: sweeps.append(repo),
+    )
     service = _Service()
 
     with TestClient(_app(service)) as client:
@@ -263,14 +264,4 @@ def test_a_trusted_retry_comment_runs_the_implement_row_and_a_trusted_reply_runs
         202,
         {"status": CONST_SERVICE_OUTCOME_ACCEPTED},
     )
-    assert (service.scoped, service.triggers) == (
-        [(REPO, IMPLEMENT_LANE), (REPO, REFINE_LANE)],
-        [],
-    )
-    assert [
-        (delivery.event, delivery.action, delivery.number, delivery.comment, delivery.comment_at)
-        for delivery in map(_delivery_of, service.updates)
-    ] == [
-        (COMMENT_EVENT, "created", 7, RETRY, COMMENTED_AT),
-        (COMMENT_EVENT, "created", 9, REPLY, COMMENTED_AT),
-    ]
+    assert sweeps == [REPO, REPO]

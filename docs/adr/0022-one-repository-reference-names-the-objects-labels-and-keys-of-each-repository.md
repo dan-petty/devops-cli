@@ -162,3 +162,4 @@ The pull request of #5061 amends section 2 on 2026-11-12. It adds the row `fix-p
 2026-12-04: Fact out of date: sections 9 and Consequences, the stage plan record is gone, and no Valkey key holds a plan (#8332).
 2026-12-14: Fact out of date: section 2, the implement Workflow (`roadmap-implement`, #3105) replaced the implement runner Job.
 2026-12-21: Amended by the owner decision in #10868, section 4, item lock names use 16 shards.
+2026-12-22: Fact out of date: the reconcile sweep runs on a cluster schedule (#4574).

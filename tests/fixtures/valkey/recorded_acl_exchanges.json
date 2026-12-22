@@ -3,7 +3,7 @@
  "server": {
   "valkey_version": "9.2.2"
  },
- "acl_template_sha256": "898fa785165b0aa07ed70af87dfd46b6b98be7a000f72d1eb51953560f6e4908",
+ "acl_template_sha256": "a0ea2e3bda90a032345f3eae20f7811023da21ec64103bbc31dbef78a4dce0c5",
  "scenarios": {
   "router_writes_the_sentinel": [
    {
@@ -146,7 +146,7 @@
     "command": [
      "TIME"
     ],
-    "reply": "*2\r\n$10\r\n1797860696\r\n$6\r\n550894\r\n"
+    "reply": "*2\r\n$10\r\n1797904627\r\n$6\r\n490439\r\n"
    },
    {
     "command": [
@@ -1534,7 +1534,7 @@
      "INFO",
      "server"
     ],
-    "reply": "$721\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:0\r\nredis_build_id:e1fde3e9bfd988f7\r\nserver_mode:standalone\r\nos:Linux 6.18.58.1-microsoft-standard-WSL2 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 3072.19 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:14.2.0\r\nprocess_id:2\r\nprocess_supervised:no\r\nrun_id:6edd7b7415bfa89df6af18b57f2dcb37b7b92527\r\ntcp_port:6379\r\nserver_time_usec:1797860697673843\r\nuptime_in_seconds:25\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:2698585\r\nexecutable:/data/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=*,bind=-::*,port=6379\r\n\r\n"
+    "reply": "$720\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:0\r\nredis_build_id:e1fde3e9bfd988f7\r\nserver_mode:standalone\r\nos:Linux 6.18.58.1-microsoft-standard-WSL2 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 3072.19 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:14.2.0\r\nprocess_id:2\r\nprocess_supervised:no\r\nrun_id:6366f0356f58f4d70177a4d3255a1f2c9e1df7c5\r\ntcp_port:6379\r\nserver_time_usec:1797904629525811\r\nuptime_in_seconds:4\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:2742517\r\nexecutable:/data/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=*,bind=-::*,port=6379\r\n\r\n"
    },
    {
     "command": [
@@ -1714,6 +1714,73 @@
      "roadmap:v1:brain-jobdigest:example/app"
     ],
     "reply": ":6\r\n"
+   }
+  ],
+  "sweep_acquires_the_sweep_lock": [
+   {
+    "command": [
+     "AUTH",
+     "sweep",
+     "sweep-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:lock:sweep:dan-petty/devops-cli",
+     "sweep-lock-test-token",
+     "PX",
+     "60000",
+     "NX"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:lock:sweep:dan-petty/devops-cli",
+     "sweep-lock-other-token",
+     "PX",
+     "60000",
+     "NX"
+    ],
+    "reply": "$-1\r\n"
+   },
+   {
+    "command": [
+     "EVALSHA",
+     "c3f8721cbb97f72bc19e972846bd7aaf91901658",
+     "1",
+     "roadmap:v1:lock:sweep:dan-petty/devops-cli",
+     "sweep-lock-test-token"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "EXISTS",
+     "roadmap:v1:lock:sweep:dan-petty/devops-cli"
+    ],
+    "reply": ":0\r\n"
    }
   ]
  }
