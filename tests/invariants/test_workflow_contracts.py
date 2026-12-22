@@ -662,12 +662,11 @@ def test_renovate_config_enables_automerge_without_approval_gates() -> None:
 # ── The title of a Renovate update of the UI bundle (#11050) ──────────────────
 
 RUNTIME_PREFIX = "fix(deps):"
-# The packages of `package.json` that change no byte of the bundle, each with its reason. Each other
-# package is a package of the bundle.
+# The packages of `package.json` that change no byte of the bundle and of its Chart.js copy, each
+# with its reason. Each other package is a package of the bundle.
 NOT_IN_BUNDLE = {
     "@conventional-commits/parser": "reads the squash message in the check `Semantic PR title`",
     "@fission-ai/openspec": "checks and archives the changes of openspec/",
-    "chart.js": "is external to the bundle, which reads the vendored copy as a global",
     "style-dictionary": "writes the token files, and the build reads them from git",
     "typescript": "is the type checker of an editor; Vite removes the types itself",
 }
@@ -750,10 +749,10 @@ def test_renovate_gives_each_package_of_the_ui_bundle_the_prefix_of_a_release() 
             "pinia has no rule with the prefix `fix(deps):`",
         ),
         (
-            "chart.js",
+            "typescript",
             {},
-            'import Chart from "chart.js/auto";',
-            "chart.js is in `NOT_IN_BUNDLE`, but web/ imports it",
+            'import ts from "typescript";',
+            "typescript is in `NOT_IN_BUNDLE`, but web/ imports it",
         ),
     ],
 )

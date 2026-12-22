@@ -92,25 +92,26 @@ design-tokens:
 	cat src/devops_cli/design/tokens-base.css src/devops_cli/design/hosted/tokens-argocd-light.css src/devops_cli/design/hosted/tokens-argocd-dark.css src/devops_cli/design/css/hosted/argocd.css > src/devops_cli/design/hosted/argocd.css
 	cat src/devops_cli/design/tokens-base.css src/devops_cli/design/hosted/tokens-gitea-light.css src/devops_cli/design/hosted/tokens-gitea-dark.css src/devops_cli/design/hosted/tokens-gitea-dark-explicit.css src/devops_cli/design/css/hosted/gitea.css > src/devops_cli/design/hosted/gitea.css
 
-# Build the shared Vue 3 + Hummingbird + OpenUI bundle and vendor Chart.js into packaged assets (ADR 0075).
-.PHONY: web-ui review-assets
+# `web-ui` writes the packaged web assets (ADR 0075): Vite builds the shared Vue 3 + Hummingbird +
+# OpenUI bundle into `ui/`, and `vendor/` gets the Chart.js file of the installed package. The
+# version of that package goes into `vendor/chart.js.version`. The published path of Chart.js
+# holds it, so a new file never gets an old path (#11061).
+WEB_UI_ASSETS := src/devops_cli/roadmap/project_review/assets
+.PHONY: web-ui
 web-ui:
 	./node_modules/.bin/vite build --config web/vite.config.mjs
-	@python3 -c 'from pathlib import Path; [p.write_bytes(b if b.endswith(b"\n") else b + b"\n") for p in Path("src/devops_cli/roadmap/project_review/assets/ui").glob("*") if p.is_file() and (b := p.read_bytes())]'
+	cp node_modules/chart.js/dist/chart.umd.min.js $(WEB_UI_ASSETS)/vendor/chart.umd.min.js
+	node -p 'require("./node_modules/chart.js/package.json").version' > $(WEB_UI_ASSETS)/vendor/chart.js.version
+	@python3 -c 'from pathlib import Path; [p.write_bytes(b if b.endswith(b"\n") else b + b"\n") for p in Path("$(WEB_UI_ASSETS)").glob("*/*") if p.is_file() and (b := p.read_bytes())]'
 
-# `web-ui-check` builds the bundle and fails when the bundle of git is not that build (#10939).
+# `web-ui-check` runs `web-ui` and fails when the assets of git are not its output (#10939).
 # `git add --intent-to-add` makes a new file of the build show in the diff, and `--ignore-removal`
 # keeps a file that the build deletes in the index, so the diff shows it as deleted. Run
 # `npm ci --ignore-scripts` first, so the build reads the packages of package-lock.json.
 .PHONY: web-ui-check
 web-ui-check: web-ui
-	git add --intent-to-add --ignore-removal -- src/devops_cli/roadmap/project_review/assets/ui
-	@git diff --exit-code --stat -- src/devops_cli/roadmap/project_review/assets/ui || { \
-		echo "The packaged UI bundle of git is not the build of its sources." >&2; \
-		echo "Run 'npm ci --ignore-scripts' and 'make web-ui', then commit src/devops_cli/roadmap/project_review/assets/ui." >&2; \
+	git add --intent-to-add --ignore-removal -- $(WEB_UI_ASSETS)
+	@git diff --exit-code --stat -- $(WEB_UI_ASSETS) || { \
+		echo "The packaged UI bundle or Chart.js copy of git is not the build of its sources." >&2; \
+		echo "Run 'npm ci --ignore-scripts' and 'make web-ui', then commit $(WEB_UI_ASSETS)." >&2; \
 		exit 1; }
-
-review-assets: web-ui
-	mkdir -p src/devops_cli/roadmap/project_review/assets/vendor
-	cp node_modules/chart.js/dist/chart.umd.min.js src/devops_cli/roadmap/project_review/assets/vendor/chart.umd.min.js
-	@python3 -c 'from pathlib import Path; p = Path("src/devops_cli/roadmap/project_review/assets/vendor/chart.umd.min.js"); b = p.read_bytes(); p.write_bytes(b if b.endswith(b"\n") else b + b"\n")'

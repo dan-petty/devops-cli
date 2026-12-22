@@ -107,7 +107,10 @@ def test_bucket_asset_base_and_local_staging(tmp_path: Path) -> None:
     assert bucket_asset_base("index.html") == "assets"
 
     staged = stage_local_assets(tmp_path)
-    assert (tmp_path / "assets" / CHART_JS_REL_PATH).is_file()
+    chart_js = (tmp_path / "assets" / CHART_JS_REL_PATH).read_text(encoding="utf-8")
+    # The path is the cache key of the file, so it holds the version of the file (#11061).
+    version = chart_js.partition("Chart.js v")[2].split()[0]
+    assert CHART_JS_REL_PATH == f"vendor/chart.js/{version}/chart.umd.min.js"
     assert (tmp_path / "assets" / UI_CSS_REL_PATH).is_file()
     assert (tmp_path / "assets" / UI_JS_REL_PATH).is_file()
     assert len(staged) == 3
