@@ -1121,6 +1121,7 @@ def _qdrant_write_failure(*, status: int | None = None, drops: int = 0) -> Qdran
 @pytest.mark.parametrize(
     ("failure", "exit_code"),
     [
+        (lambda: _qdrant_write_failure(status=408), CONST_EXIT_TEMPFAIL),
         (lambda: _qdrant_write_failure(status=429), CONST_EXIT_TEMPFAIL),
         (lambda: _qdrant_write_failure(status=502), CONST_EXIT_TEMPFAIL),
         (lambda: _qdrant_write_failure(status=503), CONST_EXIT_TEMPFAIL),
@@ -1132,6 +1133,7 @@ def _qdrant_write_failure(*, status: int | None = None, drops: int = 0) -> Qdran
         (lambda: QdrantClientError("Set payload failed"), CONST_EXIT_FAILURE),
     ],
     ids=[
+        "http-408",
         "http-429",
         "http-502",
         "http-503",

@@ -110,11 +110,13 @@ def _is_not_found(exc: BaseException) -> bool:
     return isinstance(exc, UnexpectedResponse) and exc.status_code == HTTPStatus.NOT_FOUND
 
 
-# A server that limits the rate, a proxy in front of Qdrant whose backend does not answer, or an
-# internal error such as a shard that timed out (500, #10580). A retry can succeed. Each other
-# error status, such as 400, 401, 403, 404 or 408, is permanent.
+# A server that limits the rate, a proxy in front of Qdrant whose backend does not answer, an
+# internal error (500, #10580), or a read that timed out on a shard, which Qdrant answers with 408
+# from 1.21 and with 500 before (#11073). A retry can succeed. Each other error status, such as
+# 400, 401, 403 or 404, is permanent.
 _RETRY_STATUSES: Final[frozenset[HTTPStatus]] = frozenset(
     {
+        HTTPStatus.REQUEST_TIMEOUT,
         HTTPStatus.TOO_MANY_REQUESTS,
         HTTPStatus.INTERNAL_SERVER_ERROR,
         HTTPStatus.BAD_GATEWAY,
@@ -128,8 +130,8 @@ def _is_transient_qdrant_error(exc: BaseException) -> bool:
     """Check if an exception is a transient connection, timeout, server disconnect or gateway error.
 
     For an answer with an error status (`UnexpectedResponse`) the status alone decides (#6757):
-    the words of the answer, such as "Timeout" in the reason phrase of a 408, do not. A 429
-    with a Retry-After header (`ResourceExhaustedResponse`) is transient and obeys Retry-After.
+    the words of the answer, such as "Timeout" in the body of a 400, do not. A 429 with a
+    Retry-After header (`ResourceExhaustedResponse`) is transient and obeys Retry-After.
     """
     try:
         from qdrant_client.common.client_exceptions import ResourceExhaustedResponse
@@ -351,8 +353,9 @@ def _record_retry(
     name becomes a metric label (#975). qdrant_client raises every transport error as a
     `ResponseHandlingException`, so the type is the error it wraps: a dropped keep-alive
     connection (`RemoteProtocolError`), retried at once, and a read that waited out the
-    timeout (`ReadTimeout`) would otherwise share one label. A 429, 502, 503 or 504 answer is
-    not wrapped, so it counts as `UnexpectedResponse` or `ResourceExhaustedResponse`.
+    timeout (`ReadTimeout`) would otherwise share one label. An answer with a status of
+    `_RETRY_STATUSES` is not wrapped, so it counts as `UnexpectedResponse` or
+    `ResourceExhaustedResponse`.
     """
     if state.outcome is None or (exc := state.outcome.exception()) is None:
         return
