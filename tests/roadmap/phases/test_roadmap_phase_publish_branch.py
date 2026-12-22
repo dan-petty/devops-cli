@@ -154,3 +154,58 @@ def test_publish_branch_raises_head_moved_when_remote_advances_after_fetch(
             default_branch=default,
             before_push=move_remote_branch,
         )
+
+
+def test_publish_branch_handles_missing_clone_equal_tree_empty_diff_and_rebase_conflict(
+    stage_repo: StageRepo, real_git: ProcessFake, tmp_path: Path
+) -> None:
+    """Cover missing clone directory, unchanged remote tree, zero commits ahead, and rebase
+    conflict abort (#11068)."""
+    clone_path, default, base = _setup_branch(stage_repo, tmp_path)
+
+    with pytest.raises(PublishRefusedError, match="missing"):
+        publish_branch(
+            _target(stage_repo, base, base),
+            tmp_path / "does-not-exist",
+            default_branch=default,
+            before_push=_none,
+        )
+
+    # Identical remote tree returns remote tip without pushing.
+    remote_tip = stage_repo.origin_git("rev-parse", BRANCH)
+    same = publish_branch(
+        _target(stage_repo, base, base),
+        clone_path,
+        default_branch=default,
+        before_push=_none,
+    )
+    assert same is not None
+    assert same.commit == remote_tip
+
+    # Conflicting update on default branch aborts rebase and raises PublishRefusedError.
+    stage_repo.git("switch", "-q", default)
+    (stage_repo.clone / "feature.txt").write_text("conflicting main\n", encoding="utf-8")
+    stage_repo.git("add", "feature.txt")
+    stage_repo.git("commit", "-q", "-m", "chore: conflicting main change")
+    stage_repo.git("push", "-q", "origin", default)
+    with pytest.raises(PublishRefusedError, match="Rebase onto"):
+        publish_branch(
+            _target(stage_repo, base, base),
+            clone_path,
+            default_branch=default,
+            before_push=_none,
+        )
+
+    # Branch at default tip (0 commits ahead) returns None.
+    new_default = stage_repo.origin_git("rev-parse", default)
+    run_git(clone_path, "fetch", "-q", "origin", default)
+    run_git(clone_path, "reset", "-q", "--hard", new_default)
+    assert (
+        publish_branch(
+            _target(stage_repo, base, base),
+            clone_path,
+            default_branch=default,
+            before_push=_none,
+        )
+        is None
+    )
