@@ -1035,11 +1035,10 @@ class WorkspaceIndexer:
         )
 
     def read_project_state(self, project: str) -> dict[str, Any]:
-        """Read the recorded ingest state (`head`, `branch`, `visibility`) of `project`.
+        """Read the recorded ingest state (`head`, `branch`) of `project`.
 
         The metadata of the collection holds one object for each project. A collection that Qdrant
-        does not hold, and a project with no record, give `{}`. A recorded `visibility` says that
-        each point of the project holds it.
+        does not hold, and a project with no record, give `{}`.
 
         Raises:
             QdrantClientError: The read failed. A read that fails says nothing about the stored
@@ -1055,18 +1054,6 @@ class WorkspaceIndexer:
         """
         self.qdrant.update_collection_metadata(self.collection, {project: dict(state) or None})
 
-    def clear_recorded_visibility(self, project: str, state: Mapping[str, str]) -> dict[str, str]:
-        """Remove `visibility` from the recorded `state` of `project`, and return the rest.
-
-        Call it before a write that gives some points of the project another visibility. When that
-        write stops midway, no record says which visibility the points hold, and the next ingest
-        pass rewrites each one.
-        """
-        rest = {key: value for key, value in state.items() if key != "visibility"}
-        if rest != state:
-            self.write_project_state(project, rest)
-        return rest
-
     def read_points_visibility(self, project: str) -> str | None:
         """The `visibility` of the first point of `project`, or None when it has no point.
 
@@ -1075,15 +1062,6 @@ class WorkspaceIndexer:
         """
         points = self.qdrant.scroll_points(self.collection, {"project_name": project}, limit=1)
         return points[0]["payload"].get("visibility") if points else None
-
-    def delete_project(self, project: str) -> None:
-        """Delete the recorded state of `project`, and then its points.
-
-        The state goes first: a recorded head with no point would make each later pass skip the
-        repository. When the delete of the points fails, the next cleanup still finds the points.
-        """
-        self.write_project_state(project, {})
-        self.qdrant.delete_points_by_project(self.collection, project, wait=True)
 
     def list_project_names(self) -> set[str]:
         """Return the distinct `project_name` values held in the collection.
@@ -1173,7 +1151,7 @@ class WorkspaceIndexer:
                     force_projects.add(proj)
 
         for proj in sorted(force_projects):
-            self.delete_project(proj)
+            self.qdrant.delete_points_by_project(self.collection, proj, wait=True)
 
         return force_projects
 
@@ -1256,11 +1234,9 @@ class WorkspaceIndexer:
             generated_map = _load_generated_from_map()
             scanned_projects = self._resolve_scanned_projects(files, root_dir, project)
             force_projects = self._prepare_force_projects(scanned_projects, force=force)
-            # A recorded visibility holds for each point of the project, and this run writes points.
-            for proj in sorted(scanned_projects):
-                state = self.read_project_state(proj)
-                if state.get("visibility", visibility) != visibility:
-                    self.clear_recorded_visibility(proj, state)
+            # A run that stops midway must leave no recorded head: a pass at that head would skip
+            # the files that this run did not store.
+            self.qdrant.update_collection_metadata(self.collection, dict.fromkeys(scanned_projects))
 
             cache = self._load_cache()
             if force_projects:

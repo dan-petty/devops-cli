@@ -164,6 +164,8 @@ class FakeQdrantClient(QdrantProtocol):
         self.vector_sizes: dict[str, int] = {}
         self.collection_metadata: dict[str, dict[str, Any]] = {}
         self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+        # How many points `set_payload` wrote.
+        self.payload_writes = 0
         # Called with the collection name at the start of each search, so a test can hold or
         # fail one collection's search, as a slow or failing server does.
         self.on_search: Callable[[str], None] | None = None
@@ -503,6 +505,7 @@ class FakeQdrantClient(QdrantProtocol):
             p_payload = p.setdefault("payload", {})
             if _matches_fake_filter(p_payload, filter_payload):
                 p_payload.update(payload)
+                self.payload_writes += 1
 
     def delete_points_by_files(
         self,
@@ -678,6 +681,7 @@ class ServedQdrant:
     drop_connections: int = 0
     error_statuses: list[int] = field(default_factory=list)
     error_body: str = ""
+    payload_statuses: list[str] = field(default_factory=list)
     retry_after: str | None = None
     collection_info: dict[str, Any] | None = None
     facet_hits: list[dict[str, Any]] = field(default_factory=list)
@@ -704,7 +708,8 @@ def _served_result(served: ServedQdrant, prefix: str, method: str, path: str) ->
     if method == "POST" and path.endswith("/facet"):
         return {"hits": served.facet_hits}
     if method == "POST" and path.endswith("/points/payload"):
-        return {"operation_id": 0, "status": "completed"}
+        status = served.payload_statuses.pop(0) if served.payload_statuses else "completed"
+        return {"operation_id": 0, "status": status}
     if method == "PUT" and path.endswith(("/index", "/points")):
         return {"operation_id": 0, "status": "completed"}
     if method == "PUT" or (method == "PATCH" and is_collection):
@@ -749,7 +754,8 @@ def serving_qdrant(
     It answers `GET <prefix>/collections` with `collections`, `GET <prefix>/collections/<name>`
     with `collection_info` when the test sets it, `POST <prefix>/collections/<name>/
     points/query` with `points`, `POST <prefix>/collections/<name>/facet` with `facet_hits`, and
-    `POST <prefix>/collections/<name>/points/payload`, `PUT` of a collection, of its index or of its points, and `PATCH` and `DELETE` of a collection with success. Every other
+    `POST <prefix>/collections/<name>/points/payload`, `PUT` of a collection, of its index or of its points, and `PATCH` and `DELETE` of a collection with success. A payload
+    write answers the next status of `payload_statuses`, or `completed` when it is empty. Every other
     path answers 404, as a collection that does not exist does. It records each request's method,
     path and headers, and the JSON body of each request that has one. The next `drop_connections` requests are cut without an answer, as a tunnel
     that closes a keep-alive connection cuts them. Each of the next requests after them takes the

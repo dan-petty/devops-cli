@@ -1505,19 +1505,24 @@ class QdrantClient:
         Raises:
             QdrantCollectionNotFoundError: Qdrant answered HTTP 404 for the collection.
             QdrantClientError: Each other failure. The status decides, not the words of the
-                answer, and a failed write never reads as a write that is done.
+                answer, and a failed write never reads as a write that is done. A write that
+                Qdrant has not finished at its time limit is sent again, and waits behind the
+                first one. It raises when the last attempt is not finished either.
         """
         query_filter = build_payload_filter(filter_payload)
         if query_filter is None:
             return
 
         def _set_op(client: NativeQdrantClient) -> Any:
-            return client.set_payload(
+            result = client.set_payload(
                 collection_name=name,
                 payload=payload,
                 points=query_filter,
                 wait=wait,
             )
+            # Qdrant answers HTTP 200 for a write that it accepted and has not finished.
+            if result.status == qmodels.UpdateStatus.WAIT_TIMEOUT:
+                raise TimeoutError("Qdrant timed out before it finished the write")
 
         try:
             self._execute_with_retry(_set_op, "set_payload", name)

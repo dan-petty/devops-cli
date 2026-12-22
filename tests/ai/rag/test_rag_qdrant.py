@@ -13,6 +13,7 @@ from devops_cli.ai.rag.qdrant import (
     QdrantClientError,
     QdrantCollectionNotFoundError,
     QdrantProtocol,
+    is_transient_qdrant_failure,
 )
 from devops_cli.exceptions import ValidationError
 from tests.support.fakes.clock import ClockFake
@@ -449,6 +450,29 @@ def test_the_real_client_sends_set_payload_and_waits_for_qdrant(clock: ClockFake
         sent = [path for method, path, _ in served.requests if method == "POST"]
 
     assert sent == ["/collections/any_col/points/payload?wait=true"]
+
+
+def test_a_payload_write_that_qdrant_has_not_finished_is_sent_again(clock: ClockFake) -> None:
+    """At its time limit Qdrant answers HTTP 200 with the status `wait_timeout`, and some points
+    still hold the old value. The call returns only after an answer `completed`."""
+    with serving_qdrant() as served:
+        served.payload_statuses = ["wait_timeout", "completed"]
+        client = QdrantClient(served.url, timeout=5.0)
+        client.set_payload("any_col", {"visibility": "private"}, {"project_name": "org/a"})
+
+    assert len(served.requests) == 2
+
+
+def test_a_payload_write_that_qdrant_never_finishes_raises_a_transient_error(
+    clock: ClockFake,
+) -> None:
+    with serving_qdrant() as served:
+        served.payload_statuses = ["wait_timeout"] * 3
+        client = QdrantClient(served.url, timeout=5.0)
+        with pytest.raises(QdrantClientError, match="before it finished the write") as raised:
+            client.set_payload("any_col", {"visibility": "private"}, {"project_name": "org/a"})
+
+    assert (len(served.requests), is_transient_qdrant_failure(raised.value)) == (3, True)
 
 
 def _seed_scoped_points(client: QdrantProtocol) -> None:

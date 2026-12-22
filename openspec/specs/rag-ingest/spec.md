@@ -27,15 +27,15 @@ An empty `service.repos` SHALL fail with a `ConfigurationError` naming `service.
 - **THEN** The command raises `ConfigurationError` naming `service.repos` and deletes no point
 
 ### Requirement: Visibility read and payload updates
-The visibility read SHALL use `run_gh`, public SHALL count as public, and any other value SHALL count as private. If the recorded value is another one or absent, the run SHALL rewrite `visibility` on the points via `set_payload`. A failed write, of the visibility or of the stored state of the repository, SHALL raise `QdrantClientError` and fail the pass of that repository. A point that keeps `public` is visible to every task. The next pass SHALL try again.
+The visibility read SHALL use `run_gh`, public SHALL count as public, and any other value SHALL count as private. Each pass SHALL set `visibility` via `set_payload`, with a filter that matches only the points of the repository that do not hold the value. A failed write, of the visibility or of the stored state of the repository, SHALL raise `QdrantClientError` and fail the pass of that repository. The next pass SHALL try again.
 
 #### Scenario: Visibility request and update
-- **WHEN** A repository recorded public is read as private
-- **THEN** The run updates the existing points with `visibility: private` via `set_payload`
+- **WHEN** a repository whose points hold `public` is read as private
+- **THEN** the run updates the existing points with `visibility: private` via `set_payload`
 
 #### Scenario: A pass that changes one file
-- **WHEN** a repository is recorded public and is read as public, and one of its files changed
-- **THEN** the pass indexes that file and sends no `set_payload`
+- **WHEN** the points of a repository hold `public`, it is read as public, and one of its files changed
+- **THEN** the pass indexes that file, and its `set_payload` changes no point
 
 #### Scenario: A write that fails
 - **WHEN** `update_points_visibility` calls a `set_payload` that fails with `QdrantClientError`
@@ -46,7 +46,7 @@ The visibility read SHALL use `run_gh`, public SHALL count as public, and any ot
 - **THEN** the pass raises `RagIngestError` whose message names the repository and the failure, and the points still hold `public`. After the store recovers, the next pass sets each point to `private`
 
 #### Scenario: A state write that fails
-- **WHEN** the pass of a repository indexes its files and the metadata write that stores `head`, `branch` and `visibility` fails with `QdrantClientError`
+- **WHEN** the pass of a repository indexes its files and the metadata write that stores `head` and `branch` fails with `QdrantClientError`
 - **THEN** `write_project_state` raises that error and the pass of that repository fails. The next pass finds no new `head` and compares the files again
 
 ### Requirement: A failed read of GitHub counts as private
@@ -57,7 +57,7 @@ A failed read of the repository from GitHub, and an answer that is no JSON, SHAL
 - **THEN** `read_repo_visibility` returns `private`, and the pass of that repository goes on with `private`
 
 ### Requirement: Removed repository cleanup
-The pass SHALL delete the recorded state and then the points of each `owner/name` project held in the vector store that `service.repos` does not list, and MUST touch no other project.
+The pass SHALL delete the recorded state and then the points of each `owner/name` project that has a point or a recorded state and that `service.repos` does not list, and MUST touch no other project.
 
 #### Scenario: Removed repository beside a workstation project
 - **WHEN** the vector store holds points for `owner/gone`, `owner/kept`, and a workstation project, `service.repos` lists only `owner/kept`, and the pass runs with a new empty data folder
@@ -71,6 +71,10 @@ The pass SHALL delete the recorded state and then the points of each `owner/name
 - **WHEN** the cleanup removed `owner/gone`, and `service.repos` lists it again at the same head
 - **THEN** the pass finds no recorded state and indexes the repository
 
+#### Scenario: A removed repository with no point
+- **WHEN** the metadata holds a state of `owner/gone`, the store holds no point of it, and `service.repos` does not list it
+- **THEN** the cleanup removes that state
+
 ### Requirement: Data paths containment
 The checkout and indexer cache SHALL sit under `repos/<owner>/<name>` in `data.rag_dir` and MUST be resolved with `safe_resolve_subpath`, and the pass SHALL write no `state.json`.
 
@@ -79,7 +83,7 @@ The checkout and indexer cache SHALL sit under `repos/<owner>/<name>` in `data.r
 - **THEN** each path is under `data.rag_dir/repos/owner/name`, no `state.json` exists there, and a traversal path is refused
 
 ### Requirement: Atomic state write
-The pass SHALL record `head`, `branch` and `visibility` in the metadata of the collection, as one object under the name of the project. It SHALL record `head` only after `index_workspace` returns. A purge of the points of a project SHALL remove the recorded state of that project first. No point SHALL hold `head` or `branch`.
+The pass SHALL record `head` and `branch` in the metadata of the collection, as one object under the name of the project. It SHALL record them only after `index_workspace` returns. `index_workspace` SHALL remove the recorded state of each project that it scans before it stores a point. The pass SHALL NOT write `head` or `branch` onto a point.
 
 #### Scenario: Failed run records no state
 - **WHEN** the indexer raises an error after embedding part of a repository
@@ -92,6 +96,10 @@ The pass SHALL record `head`, `branch` and `visibility` in the metadata of the c
 #### Scenario: A refill that fails
 - **WHEN** the points of a repository are gone, and the pass that indexes them again fails after one file
 - **THEN** no `head` is recorded, and the next pass indexes the other files
+
+#### Scenario: A head that comes back after a failed pass
+- **WHEN** a pass for a new head deletes the points of a changed file and fails, the remote branch goes back to the head before it, and the next pass runs in a new empty data folder
+- **THEN** the next pass indexes the changed file again
 
 ### Requirement: Qdrant URL required
 The command SHALL fail with a `ConfigurationError` naming `qdrant.url` before any request or clone when `qdrant.url` is unset, and MUST NOT use the localhost default.
@@ -271,7 +279,7 @@ A typed transient error of a pass SHALL be an `EmbeddingsError` with `is_transie
 - **THEN** the pass raises `RagIngestError` with exit code 1
 
 ### Requirement: A payload write raises a typed error on every failure
-`QdrantClient.set_payload` and `QdrantClient.update_collection_metadata` SHALL raise on every failure. An HTTP 404 SHALL give `QdrantCollectionNotFoundError`, decided on the status code. Each other failure SHALL give `QdrantClientError`, whatever the text of the answer says. `update_points_visibility` and `write_project_state` SHALL raise these errors, and no failed write SHALL return a value.
+`QdrantClient.set_payload` and `QdrantClient.update_collection_metadata` SHALL raise on every failure, and so SHALL `update_points_visibility` and `write_project_state`. An HTTP 404 SHALL give `QdrantCollectionNotFoundError`, decided on the status code. Each other failure SHALL give `QdrantClientError`, whatever the text of the answer says. An answer with the status `wait_timeout` is a transient failure, and the client SHALL send the write again.
 
 #### Scenario: A missing collection
 - **WHEN** `set_payload` or `update_collection_metadata` runs against `serving_qdrant()` that answers HTTP 404
@@ -281,12 +289,16 @@ A typed transient error of a pass SHALL be an `EmbeddingsError` with `is_transie
 - **WHEN** Qdrant answers a `set_payload` call with HTTP 400, 401, 403 or 500 and a body that says "Not found" and "404"
 - **THEN** it raises `QdrantClientError` and the error is no `QdrantCollectionNotFoundError`
 
+#### Scenario: A payload write that Qdrant has not finished
+- **WHEN** Qdrant answers a `set_payload` call with HTTP 200 and the status `wait_timeout`, and answers the next one with `completed`
+- **THEN** the call returns after the second answer. With `wait_timeout` on each of the 3 attempts, it raises `QdrantClientError`
+
 #### Scenario: The writes of a pass
 - **WHEN** `set_payload` fails during `update_points_visibility`, and `update_collection_metadata` fails during `write_project_state`
 - **THEN** each function raises the error of the failure
 
 ### Requirement: A failed read of the project state fails the pass
-`read_project_state` SHALL raise `QdrantClientError` when Qdrant fails the read. A collection that does not exist and a project with no recorded state SHALL give an empty state. A failed read SHALL fail the pass of that repository, and the pass SHALL exit 75 when the cause is transient. A failed read SHALL NOT read as a project with no recorded visibility.
+`read_project_state` SHALL raise `QdrantClientError` when Qdrant fails the read. A collection that does not exist and a project with no recorded state SHALL give an empty state. A failed read SHALL fail the pass of that repository, and the pass SHALL exit 75 when the cause is transient. A failed read SHALL NOT read as a project with no recorded state.
 
 #### Scenario: A read that fails
 - **WHEN** the read of the state of a repository fails with an HTTP 500 `QdrantClientError`, and GitHub reports the repository as private
@@ -322,17 +334,17 @@ The cleanup of a removed repository SHALL raise the error of `delete_points_by_p
 - **WHEN** the pass runs while `service.repos` no longer lists `owner/gone`, the store holds points of `owner/gone`, and the delete of those points raises `QdrantClientError`
 - **THEN** `run_ingest_pass` indexes `owner/kept`, then raises `RagIngestError` with exit 75 when the cause of the error is transient and exit 1 otherwise, and the checkout folder of `owner/gone` stays on disk
 
-### Requirement: A recorded visibility is true for each point
-A recorded visibility SHALL mean that each point of the project holds it. A rewrite of the visibility SHALL remove the recorded value first, and SHALL record the new one only after the rewrite succeeds. `WorkspaceIndexer.index_workspace` SHALL remove the recorded value before it writes points of the project with another visibility.
+### Requirement: Each pass repairs a wrong visibility
+A pass SHALL give each point of its repository the visibility that it reads, also when the pass before it stopped midway, when an index run stored another visibility, and when the head did not change.
 
 #### Scenario: A rewrite that stops midway before the repository flips back
-- **WHEN** a repository is recorded private, a pass reads it as public and its `set_payload` fails after it changed one point, and the next pass reads it as private
-- **THEN** no visibility is recorded after the first pass, and the next pass sets each point to `private`
+- **WHEN** the points of a repository hold `private`, a pass reads it as public and its `set_payload` fails after it changed one point, and the next pass reads it as private at the same head
+- **THEN** the next pass sets that point to `private`
 
 #### Scenario: Points of a pass that failed
 - **WHEN** a pass stores a public point of a new repository and then fails, and the next pass reads the repository as private
 - **THEN** the next pass sets that point to `private`
 
 #### Scenario: An index run with another visibility
-- **WHEN** a pass recorded `owner/repo` as private, and `index_workspace` stores a changed file of `owner/repo` with `visibility` `public`
-- **THEN** no visibility is recorded for `owner/repo`, and the next ingest pass that reads it as private sets each point to `private`
+- **WHEN** the points of `owner/repo` hold `private`, and `index_workspace` stores a changed file of `owner/repo` with `visibility` `public`
+- **THEN** the next ingest pass that reads it as private sets each point to `private`
