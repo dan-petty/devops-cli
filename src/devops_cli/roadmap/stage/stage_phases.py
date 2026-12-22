@@ -31,7 +31,6 @@ from pathlib import Path
 
 from devops_cli.config.constants import (
     CONST_GITHUB_CLONE_URL,
-    CONST_ROADMAP_PHASE_PATCH_FILE,
     CONST_ROADMAP_STAGE_RUNS_DIR,
 )
 from devops_cli.config.settings import load_settings
@@ -40,13 +39,12 @@ from devops_cli.exceptions.roadmap import RoadmapStageError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.phases.checkout import BranchClone, clone_branch
 from devops_cli.roadmap.phases.files import RunFolders
-from devops_cli.roadmap.phases.patch import write_patch
 from devops_cli.roadmap.phases.publish import (
     NewTree,
     PublishTarget,
     delete_branch,
     git_call,
-    publish_patch,
+    publish_branch,
 )
 from devops_cli.roadmap.stage.stage_change import write_change_files
 
@@ -83,12 +81,14 @@ def push_plan(
         folders = RunFolders(Path(root)).make()
         url = CONST_GITHUB_CLONE_URL.format(repo=repo)
         clone = clone_branch(folders.work, url=url, issue=issue, branch=branch, identity=identity)
-        # The plan replaces the change folder of a pushed branch: the patch holds only the files
-        # of the plan, from the commit that the planner read.
+        # The plan replaces the change folder of a pushed branch: commit directly on the branch
+        # at the commit that the planner read, then publish via `publish_branch` (#11064).
         git_call(clone.path, "switch", "--quiet", "-C", branch, staged, home=folders.state)
         write_change_files(clone.path, files)
-        patch = folders.make_out() / CONST_ROADMAP_PHASE_PATCH_FILE
-        write_patch(clone.path, staged, patch)
+        git_call(clone.path, "add", "-A", home=folders.state)
+        if not git_call(clone.path, "diff", "--cached", "--name-only", home=folders.state).strip():
+            raise RoadmapStageError(MESSAGES.roadmap.stage_push_no_change.format(number=issue))
+        git_call(clone.path, "commit", "--quiet", "-m", message, home=folders.state)
         target = PublishTarget(
             url=url,
             branch=branch,
@@ -97,7 +97,9 @@ def push_plan(
             author=identity[0],
             email=identity[1],
         )
-        published = publish_patch(target, patch.read_bytes(), message, before_push=_no_check)
+        published = publish_branch(
+            target, clone.path, default_branch=clone.default, before_push=_no_check
+        )
     if published is None:
         raise RoadmapStageError(MESSAGES.roadmap.stage_push_no_change.format(number=issue))
     return published.commit

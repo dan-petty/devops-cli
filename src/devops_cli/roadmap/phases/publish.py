@@ -379,6 +379,11 @@ def publish_branch(
         remote_tip = git_call(
             repo, "for-each-ref", "--format=%(objectname)", remote_branch, home=parent
         ).strip()
+        if not target.lease and remote_tip:
+            raise GitOperationError(
+                f"git push refused: stale info — remote branch {target.branch} already exists",
+                operation=_OPERATION,
+            )
         if remote_tip:
             git_call(
                 repo,
