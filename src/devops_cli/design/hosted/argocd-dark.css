@@ -266,8 +266,15 @@ body .theme-dark .argo-form-row label,
 }
 
 .login .login__box a,
-.login .argo-button,
-.login .argo-field-container > .argo-field:focus + label.argo-label-placeholder {
+.login .argo-button {
+  color: var(--color-accent);
+}
+
+/* On each page. The selector is stronger than the upstream rule, which can come after the bundle. */
+body
+  .argo-field-container
+  > :is(.argo-field, .argo-textarea):focus
+  + label.argo-label-placeholder {
   color: var(--color-accent);
 }
 
@@ -291,10 +298,20 @@ body .theme-dark .argo-form-row label,
   color: var(--color-bg);
 }
 
-/* Upstream removes the outline of each link and button with `!important`, and gives the sidebar
-   links a negative offset (#11045, #11062). */
+/* Upstream removes the outline of each link and button with `!important`. The outline of a link is
+   inside the link, as upstream does for its row links, because upstream cuts the overflow of most
+   parents of a link: a table cell, the breadcrumbs, the revision of an application (#11093). */
 a:focus-visible,
 button:focus-visible {
   outline: var(--border-width-focus) solid var(--color-focus) !important;
+  outline-offset: calc(-1 * var(--border-width-focus)) !important;
+}
+
+/* A button has a fill, also when it is a link with `.argo-button` or is in a link of the login page.
+   So its outline is outside, and above the next button. */
+button:focus-visible,
+.argo-button:focus-visible,
+.login a:focus-visible {
   outline-offset: var(--border-width-focus) !important;
+  z-index: 1;
 }
