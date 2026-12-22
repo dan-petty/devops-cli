@@ -570,6 +570,27 @@ def test_vue_build_reports_inline_html_tag_line_after_markdown_and_code_span(
     ]
 
 
+def test_vue_build_reports_inline_html_tag_after_escaped_backtick(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """An escaped opening backtick starts no code span, so a tag after it is reported."""
+    _stub_git(process_fake)
+    repo = _write_div_repository(
+        tmp_path,
+        "# Escaped\n\nHere \\`<span>y</span>` z.\n\nAnd \\`x <b>z</b>\\` plus `<i>in code</i>`.\n",
+    )
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert [(item.page, item.line, item.tag) for item in report.defects.raw_html] == [
+        ("docs/guide.md", 3, "<span>"),
+        ("docs/guide.md", 3, "</span>"),
+        ("docs/guide.md", 5, "<b>"),
+        ("docs/guide.md", 5, "</b>"),
+    ]
+
+
 def test_vue_build_excludes_html_comments_and_autolinks(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:

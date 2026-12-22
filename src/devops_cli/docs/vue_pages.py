@@ -650,6 +650,8 @@ def _code_span_ranges(text: str) -> list[tuple[int, int]]:
     while (opening := _BACKTICK_RUN_RE.search(text, pos)) is not None:
         fence = opening.group(0)
         pos = opening.end()
+        if _escaped_at(text, opening.start()):
+            continue
         closer = re.compile(rf"(?<!`){fence}(?!`)").search(text, pos)
         if closer is not None:
             ranges.append((opening.start(), closer.end()))
