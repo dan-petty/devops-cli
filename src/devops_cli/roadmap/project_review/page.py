@@ -931,6 +931,7 @@ def _self_improvement_subsections(
         tuple[str, Sequence[Mapping[str, Any]], str | None, str | None, list[dict[str, Any]]],
         ...,
     ] = (
+        ("Probe errors", si.probe_errors, None, None, []),
         ("Job grades", si.grades, None, None, _si_grade_charts(si.grades)),
         (
             "Leading failure modes and items",

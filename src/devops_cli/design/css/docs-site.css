@@ -6,7 +6,7 @@
  * the footer. Load it after the token CSS and phosphor.css.
  * Each color, font, space and size comes from the token CSS. The literal sizes are 0.875em for
  * inline code and the size of the window. Each class of the frame starts with `docs-site`. The
- * one @media width is breakpoint.md (40rem).
+ * The two @media widths are breakpoint.md (40rem) and breakpoint.lg (75rem).
  * A page also loads the stylesheet of the UI bundle for its search field and its theme switch.
  * The rules of that stylesheet for these pages are in cascade layers, so each rule of this file
  * wins.
@@ -196,7 +196,7 @@ body.docs-site {
   min-width: 0;
   padding-block: var(--space-12) var(--space-8);
 }
-/* Under breakpoint.md the navigation comes after the text. */
+/* Under breakpoint.lg the navigation comes after the text so 640 px stays full width (#10962). */
 .docs-site__nav {
   order: 2;
   padding-block: var(--space-6);
@@ -205,7 +205,7 @@ body.docs-site {
   font-size: var(--font-size-sm);
   line-height: var(--font-line-height-ui);
 }
-@media (min-width: 40rem) { /* breakpoint.md */
+@media (min-width: 75rem) { /* breakpoint.lg */
   .docs-site__grid {
     grid-template-columns: var(--size-margin) minmax(0, 1fr);
   }
@@ -453,6 +453,8 @@ body.docs-site {
   color: var(--color-fg);
   text-align: left;
   vertical-align: top;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 .docs-site__table th {
   border-bottom: calc(2 * var(--border-width-hairline)) solid var(--color-fg);

@@ -67,7 +67,7 @@ _ICON_SVG: Final = (
     "</svg>\n"
 )
 # The font link of docs/DESIGN.md, "Delivery": the three Source families with `display=swap`.
-_FONTS_HREF: Final = (
+FONTS_HREF: Final = (
     "https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;600"
     "&family=Source+Sans+3:wght@400;600"
     "&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap"
@@ -463,8 +463,8 @@ def _render_footer_html(*, repo_url: str, build: BuildData) -> str:
     )
     return (
         '        <footer class="docs-site__footer">\n'
-        f"          <p>Version <code>{html.escape(build.version)}</code> · Commit {commit_html} "
-        f"({html.escape(build.commit_date)}) · Built {html.escape(build.built_at)}</p>\n"
+        f"          <p>Version <code>{html.escape(build.version)}</code>&nbsp;· Commit {commit_html} "
+        f"({html.escape(build.commit_date)})&nbsp;· Built {html.escape(build.built_at)}</p>\n"
         f"{source_button}"
         "        </footer>\n"
     )
@@ -517,7 +517,7 @@ def _render_page_html(
         f'  <meta name="{BUILD_COMMIT_META}" content="{html.escape(build.commit)}">\n'
         f'  <link rel="icon" type="image/svg+xml" href="{icon_href}">\n'
         f"  <title>{page_title}</title>\n"
-        f'  <link rel="stylesheet" href="{html.escape(_FONTS_HREF)}">\n'
+        f'  <link rel="stylesheet" href="{html.escape(FONTS_HREF)}">\n'
         f'  <link rel="stylesheet" href="{css_href}">\n'
         f'  <link rel="stylesheet" href="{design_href}">\n'
         "</head>\n"

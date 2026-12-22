@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from datetime import UTC, datetime
@@ -11,24 +12,27 @@ from typing import TYPE_CHECKING
 from typer.testing import CliRunner
 
 from devops_cli.design import docs_site_css
-from devops_cli.docs.vue_pages import build_vue_docs_site
+from devops_cli.docs.vue_pages import FONTS_HREF, build_vue_docs_site
 from tests.support.docs_site import SITE_SHA, write_site_repository
 from tests.support.fakes.process import ProcessAnswer
 
 if TYPE_CHECKING:
     from tests.support.fakes.process import ProcessFake
 
-# Each stylesheet and each script that a page loads from another host.
+# Each stylesheet and each script that a page loads from another host, regardless of attribute order.
 _EXTERNAL_ASSET_RE = re.compile(
-    r'<(?:link rel="stylesheet" href|script[^>]* src)="((?:https?:)?//[^"]*)"', re.IGNORECASE
+    r'<link(?=[^>]*\brel=["\']stylesheet["\'])[^>]*\bhref=["\']((?:https?:)?//[^"\']*)["\']'
+    r'|<script[^>]*\bsrc=["\']((?:https?:)?//[^"\']*)["\']',
+    re.IGNORECASE,
 )
+
+
+def _external_assets(markup: str) -> list[str]:
+    return [href or src for href, src in _EXTERNAL_ASSET_RE.findall(markup)]
+
+
 _BUILT_AT = datetime(2026, 12, 15, 1, 0, tzinfo=UTC)
-# The font link of docs/DESIGN.md, "Delivery": the three Source families with `display=swap`.
-_FONTS_HREF = (
-    "https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;600"
-    "&amp;family=Source+Sans+3:wght@400;600"
-    "&amp;family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&amp;display=swap"
-)
+_FONTS_HREF = html.escape(FONTS_HREF)
 
 
 def _stub_git(
@@ -91,7 +95,7 @@ def test_minimal_repo_without_zensical_or_nav_builds_vue_hummingbird_site(
     assert f"https://github.com/example/minimal-app/blob/{SITE_SHA}/src/main.py" in home_html
     assert 'href="docs/guide/#install"' in home_html
     assert "Project review" in home_html
-    assert _EXTERNAL_ASSET_RE.findall(home_html) == [_FONTS_HREF]
+    assert _external_assets(home_html) == [_FONTS_HREF]
 
     guide_html = (out_dir / "docs" / "guide" / "index.html").read_text(encoding="utf-8")
     assert 'href="../../assets/ui/devops-ui.css"' in guide_html
@@ -101,6 +105,20 @@ def test_minimal_repo_without_zensical_or_nav_builds_vue_hummingbird_site(
     search_index = json.loads((out_dir / "search-index.json").read_text(encoding="utf-8"))
     assert len(search_index) == 2
     assert {entry["title"] for entry in search_index} == {"Minimal App", "Install Guide"}
+
+
+def test_external_asset_check_matches_link_attributes_in_any_order() -> None:
+    """External stylesheet detection works when `href` appears before `rel` (#10962)."""
+    markup = (
+        '<link href="https://example.com/a.css" rel="stylesheet">'
+        '<link rel="stylesheet" href="https://example.com/b.css">'
+        '<script defer src="https://example.com/c.js"></script>'
+    )
+    assert _external_assets(markup) == [
+        "https://example.com/a.css",
+        "https://example.com/b.css",
+        "https://example.com/c.js",
+    ]
 
 
 def test_the_home_page_starts_with_the_document_and_keeps_the_build_data_in_the_footer(

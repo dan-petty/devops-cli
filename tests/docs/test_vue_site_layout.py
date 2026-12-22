@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
 _BUILT_AT: Final[datetime] = datetime(2026, 12, 15, 1, 0, tzinfo=UTC)
 _BREAKPOINT_MD: Final[str] = "@media (min-width: 40rem)"
+_BREAKPOINT_LG: Final[str] = "@media (min-width: 75rem)"
 _VAR = re.compile(r"var\(--([a-z0-9-]+)")
 _CLASS = re.compile(r"\.([a-z][a-z0-9_-]*)")
 # A number with a length unit or a time unit. A percentage, a fraction (`1fr`) and a number with
@@ -88,6 +89,13 @@ _MEASURE_JS: Final[str] = """() => {
     const texts = {
         'paragraph': '.docs-site__prose p',
         'heading': '.docs-site__prose h1',
+        'heading 2': '.docs-site__prose h2',
+        'heading 3': '.docs-site__prose h3',
+        'heading 4': '.docs-site__prose h4',
+        'kicker': '.docs-site__kicker',
+        'list item': '.docs-site__prose li',
+        'hotkey': 'kbd',
+        'search result': '.docs-site__search .card a',
         'link': '.docs-site__prose a',
         'inline code': '.docs-site__prose p code',
         'code block': '.docs-site__code code',
@@ -114,6 +122,10 @@ _MEASURE_JS: Final[str] = """() => {
     const field = document.querySelector('.docs-site__search input');
     if (field !== null) {
         pairs['search placeholder'] = [getComputedStyle(field, '::placeholder').color, ground(field)];
+    }
+    const listItem = document.querySelector('.docs-site__prose li');
+    if (listItem !== null) {
+        pairs['list marker'] = [getComputedStyle(listItem, '::marker').color, ground(listItem)];
     }
     const root = document.documentElement;
     const body = getComputedStyle(document.body);
@@ -189,7 +201,7 @@ def test_the_frame_stylesheet_reads_only_token_variables() -> None:
 
 
 def test_each_media_rule_of_the_frame_stylesheet_is_the_medium_breakpoint() -> None:
-    assert {rule.media for rule in _rules()} == {"", _BREAKPOINT_MD}
+    assert {rule.media for rule in _rules()} == {"", _BREAKPOINT_MD, _BREAKPOINT_LG}
 
 
 def test_each_class_of_the_frame_stylesheet_is_a_frame_class_or_a_phosphor_class() -> None:

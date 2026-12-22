@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.411.0](https://github.com/dan-petty/devops-cli/compare/v0.410.0...v0.411.0) (2026-12-22)
+
+
+### Features
+
+* **roadmap:** delete the data of a removed repository ([#10995](https://github.com/dan-petty/devops-cli/issues/10995)) ([fea7cce](https://github.com/dan-petty/devops-cli/commit/fea7cce06bde42d486f0a9fffcd350287c139045))
+* **roadmap:** link alert issues that share one cause ([#10985](https://github.com/dan-petty/devops-cli/issues/10985)) ([df68c82](https://github.com/dan-petty/devops-cli/commit/df68c82bc4227d803bfd735743ae135a128bde22)), closes [#10582](https://github.com/dan-petty/devops-cli/issues/10582)
+* **roadmap:** mark alert triage stale when live labels change ([#10986](https://github.com/dan-petty/devops-cli/issues/10986)) ([0c03af8](https://github.com/dan-petty/devops-cli/commit/0c03af8289c5ecc7bece017cbe86b5711844b674)), closes [#10583](https://github.com/dan-petty/devops-cli/issues/10583)
+* **service:** make the webhook router stateless ([#10994](https://github.com/dan-petty/devops-cli/issues/10994)) ([d279750](https://github.com/dan-petty/devops-cli/commit/d27975002b451fe1382b8a069e42a1eab22acb90))
+
 ## [0.410.0](https://github.com/dan-petty/devops-cli/compare/v0.409.0...v0.410.0) (2026-12-22)
 
 
