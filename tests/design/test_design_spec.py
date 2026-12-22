@@ -172,7 +172,17 @@ def test_design_spec_lists_hosted_service_uis_and_their_upstream_options() -> No
 
 def test_each_theme_variable_takes_a_token_variable_under_the_scheme_selectors() -> None:
     """The theme declares its variables on the body element, so the map sits under both scheme
-    selectors, and each value is a `var()` of a variable that a token CSS file declares."""
+    selectors, and each value is a `var()` of a variable that a token CSS file declares. A size
+    line (#10918) holds a token divided by 1.25 under a `--docs-` name, or gives that value back
+    to the name of the token."""
+
+    def token_of(name: str, value: str) -> str | None:
+        if name.startswith("--docs-"):
+            divided = re.fullmatch(r"calc\(var\((--[a-z0-9-]+)\) / 1\.25\)", value)
+            return divided[1] if divided and divided[1] == f"--{name[7:]}" else None
+        reference = var_reference(value)
+        return name if reference == f"--docs-{name[2:]}" else reference
+
     rules = docs_theme_rules()
     declared = {
         f"--{name}"
@@ -188,7 +198,7 @@ def test_each_theme_variable_takes_a_token_variable_under_the_scheme_selectors()
         (selector, name)
         for selector, declarations in custom.items()
         for name, value in declarations.items()
-        if var_reference(value) not in declared
+        if token_of(name, value) not in declared
     }
 
     assert (
@@ -254,8 +264,9 @@ def test_the_theme_loads_the_three_source_faces_in_one_request() -> None:
 
 
 def test_the_reading_text_is_serif_at_16_px_and_from_40rem_at_18_px() -> None:
-    """The theme sets the root font size to 125 %, so each size token is divided by 1.25: 16 px
-    is `font.size.md` and 18 px is `font.size.lg`."""
+    """16 px is `font.size.md` and 18 px is `font.size.lg`. The theme sets the root font size to
+    125 %, and the size lines of the stylesheet give each element of the page the size tokens
+    divided by 1.25 (tests/docs/test_site_theme.py), so each font size is a size token."""
     rules = docs_theme_rules()
     text = docs_theme_css()
     media = MEDIA_RULE.findall(text)
@@ -269,13 +280,13 @@ def test_the_reading_text_is_serif_at_16_px_and_from_40rem_at_18_px() -> None:
         [
             size
             for size in sizes
-            if not re.fullmatch(r"calc\(var\(--font-size-[a-z0-9]+\) / 1\.25\)", size)
+            if not re.fullmatch(r"var\(--font-size-[a-z0-9]+\)|inherit|125%", size)
         ],
     ) == (
         "var(--font-family-serif)",
         "var(--font-line-height-reading)",
-        "calc(var(--font-size-md) / 1.25)",
-        [("40rem", ".md-typeset", "font-size: calc(var(--font-size-lg) / 1.25);")],
+        "var(--font-size-md)",
+        [("40rem", ".md-typeset", "font-size: var(--font-size-lg);")],
         [],
     )
     assert rules[
@@ -299,7 +310,7 @@ def test_the_caption_classes_take_the_small_muted_style() -> None:
     assert (shared, rules[".doc-caption"], rules[".doc-caption--table"]) == (
         {
             "color": "var(--color-fg-muted)",
-            "font-size": "calc(var(--font-size-sm) / 1.25)",
+            "font-size": "var(--font-size-sm)",
             "line-height": "var(--font-line-height-ui)",
         },
         {"margin": "var(--space-2) 0 0"},

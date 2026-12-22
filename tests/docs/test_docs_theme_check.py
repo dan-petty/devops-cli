@@ -139,3 +139,80 @@ def test_theme_check_imports_without_playwright_and_reports_timeout(
     assert len(failures) == 1
     assert "timed out waiting for Mermaid SVG" in failures[0]
     assert "mermaid=undefined" in failures[0]
+
+
+_FRAME_STATE: dict[str, Any] = {
+    "missing": [],
+    "kicker": "$ cat docs/DESIGN.md",
+    "brandFont": '"Source Code Pro", ui-monospace, monospace',
+    "barePanels": 0,
+    "space": "24px",
+    "openPage": {
+        "color": "rgb(29, 106, 58)",
+        "phosphor": "rgb(29, 106, 58)",
+        "background": "rgba(0, 0, 0, 0)",
+    },
+}
+
+
+def test_frame_failures_is_empty_for_a_page_with_the_phosphor_frame() -> None:
+    """A page with each part of the frame gives no failure (#10918)."""
+    module = _load_theme_check()
+
+    assert module.frame_failures("docs/DESIGN/ 1280px light", _FRAME_STATE) == []
+
+
+def test_frame_failures_names_each_part_that_a_page_does_not_hold() -> None:
+    """A missing part, a kicker that is not a `cat` line, a brand that is not in the mono face,
+    a code block outside a screen panel, a token with the wrong size and an open page of the
+    navigation that is not in `color.phosphor` on no background each fail the view."""
+    module = _load_theme_check()
+    state = {
+        "missing": [".md-footer .phosphor-button-88x31"],
+        "kicker": "Design spec",
+        "brandFont": '"Source Sans 3", sans-serif',
+        "barePanels": 2,
+        "space": "30px",
+        "openPage": {
+            "color": "rgb(11, 110, 138)",
+            "phosphor": "rgb(29, 106, 58)",
+            "background": "rgba(82, 108, 254, 0.1)",
+        },
+    }
+
+    assert module.frame_failures("/ 400px dark", state) == [
+        "/ 400px dark: the page holds no element .md-footer .phosphor-button-88x31",
+        "/ 400px dark: the kicker is 'Design spec', expected '$ cat <path>.md'",
+        '/ 400px dark: the brand has the font "Source Sans 3", sans-serif, '
+        "expected Source Code Pro",
+        "/ 400px dark: 2 code block(s) are not in a screen panel",
+        "/ 400px dark: the token space.6 is 30px in the page, expected 24px",
+        "/ 400px dark: the open page of the navigation is rgb(11, 110, 138) on "
+        "rgba(82, 108, 254, 0.1), expected color.phosphor rgb(29, 106, 58) on no background",
+    ]
+
+
+def test_frame_failures_takes_a_page_with_no_open_page_in_the_navigation() -> None:
+    """A page that the navigation does not list has no open page, and that is no failure."""
+    module = _load_theme_check()
+
+    assert module.frame_failures("/ 1280px light", {**_FRAME_STATE, "openPage": None}) == []
+
+
+def test_not_found_failures_needs_the_frame_of_the_404_page(tmp_path: Path) -> None:
+    """The 404 page loads its files from the path of the published site, so the check reads its
+    HTML and does not open it."""
+    module = _load_theme_check()
+    (tmp_path / "404.html").write_text("<h1>404 - Not found</h1>", encoding="utf-8")
+
+    assert module.not_found_failures(tmp_path) == [
+        "404.html: the page holds no class phosphor-not-found",
+        "404.html: the page holds no class phosphor-screen",
+    ]
+
+    (tmp_path / "404.html").write_text(
+        '<div class="phosphor-not-found"><div class="phosphor-screen"></div></div>',
+        encoding="utf-8",
+    )
+
+    assert module.not_found_failures(tmp_path) == []

@@ -373,6 +373,31 @@ def _github_time_from_seconds(raw: str | None) -> float:
         return _MAX_GITHUB_WORKFLOW_RUNS_WINDOW_SECONDS + 1.0
 
 
+_INFINITY_DATASOURCE_TYPE = "yesoreyeram-infinity-datasource"
+
+
+def _check_infinity_target(panel: Panel, query: Target) -> list[DashboardLintIssue]:
+    """Validate `url` and `root_selector` for a `yesoreyeram-infinity-datasource` target (#4597)."""
+    issues: list[DashboardLintIssue] = []
+    if not (query.url or "").strip():
+        issues.append(
+            _issue(
+                "error",
+                f"Panel {panel.title!r} Infinity target is missing url",
+                panel.title,
+            )
+        )
+    if not (query.root_selector or "").strip():
+        issues.append(
+            _issue(
+                "error",
+                f"Panel {panel.title!r} Infinity target is missing root_selector",
+                panel.title,
+            )
+        )
+    return issues
+
+
 def _check_github_target(panel: Panel, query: Target) -> list[DashboardLintIssue]:
     """Validate `queryType` and cost bounds for a `grafana-github-datasource` target (#4747)."""
     query_type = (query.query_type or "").strip()
@@ -410,6 +435,8 @@ def _check_one_target(
         return []
     if datasource.type == CONST_GRAFANA_GITHUB_DATASOURCE_TYPE:
         return _check_github_target(panel, query)
+    if datasource.type == _INFINITY_DATASOURCE_TYPE or datasource.uid == "infinity":
+        return _check_infinity_target(panel, query)
 
     expression = datasource.type == CONST_GRAFANA_EXPRESSION_DATASOURCE_TYPE
     text = (query.expression or "") if expression else query.expr

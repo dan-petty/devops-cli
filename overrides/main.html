@@ -1,6 +1,7 @@
 {#- The theme override of the docs site (#5152). `devops docs site build` writes
     `config.extra.build` into the staged config. The meta tag gives the Pages job the commit of
-    the build of each page. -#}
+    the build of each page. The block `content` puts the section rule of the phosphor layer above
+    each page (#10918). -#}
 {% extends "base.html" %}
 {% block extrahead %}
   {{ super() }}
@@ -20,4 +21,14 @@
       mask-image: var(--md-status--deprecated);
     }
   </style>
+{% endblock %}
+{#- The kicker is the source file of the page as a `cat` command. The edit link of the theme
+    holds the path of the file in the repository. -#}
+{% block content %}
+  {% if page.edit_url %}
+    <div class="phosphor-rule">
+      <p class="phosphor-rule__kicker"><span class="phosphor-rule__prompt">$</span> cat {{ page.edit_url | replace(config.repo_url ~ "/" ~ config.edit_uri, "") | trim("/") }}</p>
+    </div>
+  {% endif %}
+  {{ super() }}
 {% endblock %}
