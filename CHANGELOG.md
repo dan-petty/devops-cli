@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.411.2](https://github.com/dan-petty/devops-cli/compare/v0.411.1...v0.411.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **repos:** onboard row 9 writes a new commit on each run ([#10967](https://github.com/dan-petty/devops-cli/issues/10967)) ([fec8877](https://github.com/dan-petty/devops-cli/commit/fec8877307900ab7437259bc8e1be9350b259ec4))
+* **security:** uv audit ignore entries expiry check ([#11001](https://github.com/dan-petty/devops-cli/issues/11001)) ([5880fae](https://github.com/dan-petty/devops-cli/commit/5880fae04a824c0a1e0571cdacb9c43765c2644e))
+
 ## [0.411.1](https://github.com/dan-petty/devops-cli/compare/v0.411.0...v0.411.1) (2026-12-22)
 
 
