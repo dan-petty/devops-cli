@@ -101,6 +101,18 @@ web-ui:
 	./node_modules/.bin/vite build --config web/vite.config.mjs
 	@python3 -c 'from pathlib import Path; [p.write_bytes(b if b.endswith(b"\n") else b + b"\n") for p in Path("src/devops_cli/roadmap/project_review/assets/ui").glob("*") if p.is_file() and (b := p.read_bytes())]'
 
+# `web-ui-check` builds the bundle and fails when the bundle of git is not that build (#10939).
+# `git add --intent-to-add` makes a new file of the build show in the diff, and `--ignore-removal`
+# keeps a file that the build deletes in the index, so the diff shows it as deleted. Run
+# `npm ci --ignore-scripts` first, so the build reads the packages of package-lock.json.
+.PHONY: web-ui-check
+web-ui-check: web-ui
+	git add --intent-to-add --ignore-removal -- src/devops_cli/roadmap/project_review/assets/ui
+	@git diff --exit-code --stat -- src/devops_cli/roadmap/project_review/assets/ui || { \
+		echo "The packaged UI bundle of git is not the build of its sources." >&2; \
+		echo "Run 'npm ci --ignore-scripts' and 'make web-ui', then commit src/devops_cli/roadmap/project_review/assets/ui." >&2; \
+		exit 1; }
+
 review-assets: web-ui
 	mkdir -p src/devops_cli/roadmap/project_review/assets/vendor
 	cp node_modules/chart.js/dist/chart.umd.min.js src/devops_cli/roadmap/project_review/assets/vendor/chart.umd.min.js
