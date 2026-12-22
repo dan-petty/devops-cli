@@ -1270,14 +1270,7 @@ class _Publish:
             git_call(branch_repo, "switch", "--quiet", "-C", branch, self.state.base)
             patch_path = branch_dir / CONST_ROADMAP_STAGE_PLAN_PATCH_FILE
             patch_path.write_bytes(self.patch)
-            try:
-                git_call(branch_repo, "apply", "--index", "--binary", str(patch_path))
-            except GitOperationError as exc:
-                raise RoadmapStageError(
-                    texts.stage_publish_patch_refused.format(
-                        error=f"git apply refused the patch: {exc}"
-                    )
-                ) from exc
+            git_call(branch_repo, "apply", "--index", "--binary", str(patch_path))
             if not git_call(branch_repo, "diff", "--cached", "--name-only").strip():
                 raise RoadmapStageError(texts.stage_push_no_change.format(number=issue))
             git_call(branch_repo, "commit", "--quiet", "-m", message)
