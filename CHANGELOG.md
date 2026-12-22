@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.419.0](https://github.com/dan-petty/devops-cli/compare/v0.418.0...v0.419.0) (2026-12-22)
+
+
+### Features
+
+* **design:** add status, metric, table, meter and field parts ([#11072](https://github.com/dan-petty/devops-cli/issues/11072)) ([ad959a2](https://github.com/dan-petty/devops-cli/commit/ad959a216bd9dbc551026b8440233335ae18eb2d)), closes [#11040](https://github.com/dan-petty/devops-cli/issues/11040)
+
+
+### Bug Fixes
+
+* **design:** fail the token check for a stale output ([#11083](https://github.com/dan-petty/devops-cli/issues/11083)) ([c601bad](https://github.com/dan-petty/devops-cli/commit/c601bad077c749bbc17f8fb606bcf3f6bf77427f)), closes [#11055](https://github.com/dan-petty/devops-cli/issues/11055)
+* **web:** fail the UI check when the Chart.js copy is stale ([#11084](https://github.com/dan-petty/devops-cli/issues/11084)) ([b5cb47e](https://github.com/dan-petty/devops-cli/commit/b5cb47ebcc85d8fcbe44d5d7e658757a7ca589c1)), closes [#11061](https://github.com/dan-petty/devops-cli/issues/11061)
+
+
+### Code Refactoring
+
+* **roadmap:** publish fix_checks from real branch clone ([#11085](https://github.com/dan-petty/devops-cli/issues/11085)) ([594caed](https://github.com/dan-petty/devops-cli/commit/594caed390014668738087b9782b268515525082)), closes [#11065](https://github.com/dan-petty/devops-cli/issues/11065)
+* **roadmap:** publish implement from real branch clone ([#11086](https://github.com/dan-petty/devops-cli/issues/11086)) ([9ce5a47](https://github.com/dan-petty/devops-cli/commit/9ce5a479653155383c425bc367dcf1700164c22d)), closes [#11063](https://github.com/dan-petty/devops-cli/issues/11063)
+* **roadmap:** publish stage from real branch clone ([#11087](https://github.com/dan-petty/devops-cli/issues/11087)) ([7612fbb](https://github.com/dan-petty/devops-cli/commit/7612fbb15f2def74a4c48f3e70eb95d56cfc6431)), closes [#11064](https://github.com/dan-petty/devops-cli/issues/11064)
+
 ## [0.418.0](https://github.com/dan-petty/devops-cli/compare/v0.417.1...v0.418.0) (2026-12-22)
 
 
