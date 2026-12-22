@@ -35,6 +35,13 @@ _COMPONENT_HEADER: Final[list[str]] = ["Component", "Class", "Use"]
 _HERO: Final[str] = "phosphor-hero"
 _REDUCED_MOTION: Final[str] = "@media (prefers-reduced-motion: no-preference)"
 _FORCED_COLORS: Final[str] = "@media (forced-colors: active)"
+# The system colors of CSS Color 4. A name in a variable, such as `--color-mark`, is not one.
+_SYSTEM_COLOR: Final[re.Pattern[str]] = re.compile(
+    r"(?<![\w-])(?:AccentColor(?:Text)?|ActiveText|Button(?:Border|Face|Text)|Canvas(?:Text)?"
+    r"|Field(?:Text)?|GrayText|Highlight(?:Text)?|LinkText|Mark(?:Text)?|SelectedItem(?:Text)?"
+    r"|VisitedText)(?![\w-])",
+    re.IGNORECASE,
+)
 _BREAKPOINT_MD: Final[str] = "@media (min-width: 40rem)"
 _BREAKPOINT_LG: Final[str] = "@media (min-width: 75rem)"
 _GLOW_NAMES: Final[tuple[str, ...]] = ("text", "art", "screen")
@@ -405,6 +412,15 @@ def test_the_stylesheet_reads_only_token_variables() -> None:
     )
 
 
+def test_only_the_forced_colors_block_names_a_system_color() -> None:
+    assert {
+        rule.media
+        for rule in _rules()
+        for _name, value in rule.declarations
+        if _SYSTEM_COLOR.search(value)
+    } == {_FORCED_COLORS}
+
+
 def test_each_media_rule_is_a_breakpoint_or_a_query_of_the_reader() -> None:
     """The two queries of the reader are reduced motion and forced colors."""
     assert {rule.media for rule in _rules()} == {
@@ -734,7 +750,7 @@ def test_the_concept_parts_have_the_sizes_and_the_places_of_the_concept(chrome_p
 
 # ---------- The parts of a page with service status and metrics (#11040) ----------
 
-# The four states of a status mark: the variant of the layer, the variant of a report, the word.
+# The four states of a status mark: the variant, which the layer and the reports share, and the word.
 _STATES: Final[tuple[tuple[str, str], ...]] = (
     ("ok", "OK"),
     ("warn", "Warn"),
@@ -767,7 +783,7 @@ def test_the_status_mark_has_the_form_and_the_shapes_of_a_report() -> None:
 
     assert {name: layer.get(name) for name in form} == {name: report[name] for name in form}
     assert {
-        state: _merged("phosphor", f".phosphor-status--{state}").get("color")
+        state: _merged("phosphor", f".phosphor-status.phosphor-status--{state}").get("color")
         for state, _word in _STATES
     } == {
         state: _merged("report", f".status-mark.status-{state}")["color"]
@@ -798,12 +814,12 @@ def test_a_meter_has_the_status_colors_in_each_browser_engine() -> None:
     }
 
 
-def _status(state: str, text: str) -> str:
+def _status(state: str, text: str, tag: str = "span", role: str = "") -> str:
     return (
-        f'<span class="phosphor-status phosphor-status--{state}" data-state="{state}">'
+        f'<{tag} class="phosphor-status phosphor-status--{state}" data-state="{state}"{role}>'
         '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">'
         '<circle cx="8" cy="8" r="7" fill="none" stroke="currentColor"/></svg>'
-        f"<span>{text}</span></span>"
+        f"<span>{text}</span></{tag}>"
     )
 
 
@@ -815,28 +831,39 @@ def _meter(value: int) -> str:
 
 
 _LONG: Final[str] = "AWordThatIsLongerThanTheCardOfTheServiceAndHasNoPlaceToBreakAtAll"
+# A status of three lines in each fallback font: a short line and one word wider than the card. The
+# status is on the border, so a status of four lines covers the title.
+_LONG_STATUS: Final[str] = f"Warn (0/3): {_LONG[:45]}"
+# The form of a page error: a paragraph with a role.
+_ALERTS: Final[str] = "".join(
+    _status(state, word, tag="p", role=' role="alert"') for state, word in _STATES
+)
 _SERVICE_PARTS: Final[str] = (
     '<header class="phosphor-menu"><div class="phosphor-menu__list">'
     '<input class="phosphor-field" id="field" type="search" placeholder="Filter services" '
     'aria-label="Filter services">'
-    '<input class="phosphor-field" id="field-off" disabled value="Not ready" aria-label="Off">'
     '<button type="button" class="phosphor-menu__item" id="plain">'
     '<span class="phosphor-menu__bracket">[</span><span class="phosphor-menu__key">R</span>'
     '<span class="phosphor-menu__bracket">]</span>efresh</button>'
-    '<button type="button" class="phosphor-menu__item" id="off" disabled>Refresh</button>'
     '<button type="button" class="phosphor-menu__item" id="not" aria-pressed="false">Light</button>'
     '<button type="button" class="phosphor-menu__item" id="pressed" aria-pressed="true">'
     '<span class="phosphor-menu__key">D</span>ark</button>'
     '<a class="phosphor-menu__item" id="link" href="#a" aria-current="false">Docs</a>'
     '<a class="phosphor-menu__item" id="current" href="#b" aria-current="page">'
-    '<span class="phosphor-menu__key">H</span>ome</a></div></header>'
+    '<span class="phosphor-menu__key">H</span>ome</a></div>'
+    '<ul class="phosphor-menu__list">'
+    '<li><a class="phosphor-menu__item" id="listed-link" href="#d">Docs</a></li>'
+    '<li><button type="button" class="phosphor-menu__item" id="listed-button">Light</button></li>'
+    "</ul></header>"
     '<a class="phosphor-card phosphor-link-card" id="card" href="#c">'
     f'<p class="phosphor-card__status">{_status("ok", "OK (1/1)")}</p>'
     "<h3>Argo CD</h3><p>Applies the manifests.</p>"
     '<dl class="phosphor-card__metrics"><div><dt>Apps</dt><dd>67</dd></div>'
     f"<div><dt>Out of sync</dt><dd>-</dd></div><div><dt>{_LONG}</dt><dd>{_LONG}</dd></div></dl></a>"
     '<div class="phosphor-card" id="long" style="width: 280px"><p class="phosphor-card__status">'
-    f"{_status('warn', f'Warn (0/3): {_LONG}')}</p><h3>Files</h3></div>"
+    f"{_status('warn', _LONG_STATUS)}</p><h3>Files</h3></div>"
+    f'<div class="phosphor-card" id="card-alerts">{_ALERTS}</div>'
+    f'<ol class="phosphor-steps" id="steps-alerts"><li>{_ALERTS}</li></ol>'
     + "".join(_status(state, word) for state, word in _STATES)
     + '<div class="phosphor-table__box" tabindex="0" role="region" aria-label="Nodes">'
     '<table class="phosphor-table"><thead><tr><th scope="col">Node</th><th scope="col">Status</th>'
@@ -870,6 +897,9 @@ _SERVICE_MEASURES: Final[str] = """() => {
     family: style(selector).fontFamily === style('.phosphor-menu').fontFamily,
     height: box(selector).height >= 24,
   });
+  const marks = (selector) => Object.fromEntries([...document.querySelectorAll(selector)].map(
+    (mark) => [mark.dataset.state, [getComputedStyle(mark).color,
+                                    getComputedStyle(mark.querySelector('circle')).stroke]]));
   const middle = (box('.phosphor-card__status').top + box('.phosphor-card__status').bottom) / 2;
   const root = document.documentElement;
   return {
@@ -881,10 +911,11 @@ _SERVICE_MEASURES: Final[str] = """() => {
       ground: style('.phosphor-card__status').backgroundColor,
       long: [inside('#long .phosphor-card__status', '#long'),
              box('#long .phosphor-card__status').bottom <= box('#long h3').top],
+      right: box('#long').right - box('#long .phosphor-card__status').right,
+      shape: box('#long .phosphor-status svg').width,
     },
-    status: Object.fromEntries([...document.querySelectorAll('body > .phosphor-status')].map(
-      (mark) => [mark.dataset.state, [getComputedStyle(mark).color,
-                                      getComputedStyle(mark.querySelector('circle')).stroke]])),
+    status: marks('body > .phosphor-status'),
+    alerts: [marks('#card-alerts > [role="alert"]'), marks('#steps-alerts [role="alert"]')],
     metrics: {
       label: [style('.phosphor-card__metrics dt').color, style('.phosphor-card__metrics dt').fontSize],
       value: style('.phosphor-card__metrics dd').color,
@@ -902,6 +933,8 @@ _SERVICE_MEASURES: Final[str] = """() => {
       weight: [style('.phosphor-table thead th').fontWeight, style('.phosphor-table tbody th').fontWeight],
       figures: style('.phosphor-table tbody td.phosphor-table__number').fontVariantNumeric,
       wrap: style('.phosphor-table tbody td.phosphor-table__number').whiteSpace,
+      name: [style('.phosphor-table__name').fontFamily === style('.phosphor-menu').fontFamily,
+             style('.phosphor-table__name').whiteSpace],
       size: style('.phosphor-table').fontSize,
       scroll: [style('.phosphor-table__box').overflowX,
                find('.phosphor-table__box').scrollWidth > find('.phosphor-table__box').clientWidth],
@@ -914,8 +947,10 @@ _SERVICE_MEASURES: Final[str] = """() => {
       ...item('#field'), edge: style('#field').borderTopColor,
       hint: style('#field', '::placeholder').color, fits: box('#field').right <= root.clientWidth,
     },
-    off: { ...item('#field-off') },
-    items: Object.fromEntries(['plain', 'off', 'not', 'pressed', 'link', 'current'].map(
+    meter: [box('#meter-38').width - find('#meter-38').parentElement.clientWidth,
+            box('#meter-38').height],
+    listed: ['#listed-link', '#listed-button'].map((id) => box(id).height),
+    items: Object.fromEntries(['plain', 'not', 'pressed', 'link', 'current'].map(
       (id) => [id, item(`#${id}`)])),
     keys: ['pressed', 'current'].map((id) => style(`#${id} .phosphor-menu__key`).color),
   };
@@ -930,11 +965,13 @@ def _ratio(front: str, back: str) -> float:
     return Color(front).contrast(back, method="wcag21")
 
 
-def _service_page(page: Page, width: int, **media: Any) -> None:
+def _service_page(page: Page, width: int, manual: ThemeMode | None = None, **media: Any) -> None:
+    """Open the page with no reset of a box model. `manual` is the theme that the page sets."""
+    root = f' data-theme="{manual}"' if manual else ""
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(reduced_motion="reduce", **media)
     page.set_content(
-        "<!doctype html><html><head><style>"
+        f"<!doctype html><html{root}><head><style>"
         f"{phosphor_css()}body {{ background-color: var(--color-bg); color: var(--color-fg) }}"
         f"</style></head><body>{_SERVICE_PARTS}</body></html>"
     )
@@ -977,9 +1014,10 @@ def test_the_parts_of_a_service_page_have_their_form_in_each_theme(
     chrome_page: Page, theme: ThemeMode
 ) -> None:
     """Google Chrome draws the parts at 1280 px and at 400 px. The status is on the top border of its
-    card and a long status stays in the card, above the title. Each text has 4.5:1 or more and the
-    border of a field has 3:1 or more. The table has the rules T2 to T4 and T7. The page does not
-    scroll to the side."""
+    card. A status of three lines stays in the card, above the title, and ends one side space before the edge.
+    A status that is a paragraph keeps its color in a card and in a step. Each text has 4.5:1 or
+    more and the border of a field has 3:1 or more. The table has the rules T2 to T4 and T7. The
+    page does not scroll to the side."""
     page, values = chrome_page, {name: str(value) for name, value in tokens(theme).items()}
     seen: dict[int, dict[str, Any]] = {}
     for width in (1280, 400):
@@ -989,13 +1027,23 @@ def test_the_parts_of_a_service_page_have_their_form_in_each_theme(
     for width, found in seen.items():
         ground = found["page"]
         assert (_hex(ground), found["sideways"]) == (values["color-bg"], False)
-        assert found["slot"] == {"onBorder": True, "left": 17, "ground": ground, "long": [True] * 2}
-        assert {
-            state: [_hex(value) for value in pair] for state, pair in found["status"].items()
-        } == {
-            state: [values[f"color-status-{'error' if state == 'fail' else state}"]] * 2
-            for state, _word in _STATES
+        assert found["slot"] == {
+            "onBorder": True,
+            "left": 17,
+            "right": 17,
+            "ground": ground,
+            "long": [True] * 2,
+            "shape": 14,
         }
+        assert [
+            {state: [_hex(value) for value in pair] for state, pair in marks.items()}
+            for marks in (found["status"], *found["alerts"])
+        ] == [
+            {
+                state: [values[f"color-status-{'error' if state == 'fail' else state}"]] * 2
+                for state, _word in _STATES
+            }
+        ] * 3
         assert min(_ratio(pair[0], ground) for pair in found["status"].values()) >= 4.5
         metrics = found["metrics"]
         assert (_hex(metrics["label"][0]), metrics["label"][1]) == (
@@ -1021,6 +1069,7 @@ def test_the_parts_of_a_service_page_have_their_form_in_each_theme(
             "nowrap",
             "14px",
         )
+        assert table["name"] == [True, "nowrap"]
         assert table["scroll"] == ["auto", width == 400]
         assert found["mark"] == {"lines": 1, "drop": 0}
         field = found["field"]
@@ -1032,7 +1081,6 @@ def test_the_parts_of_a_service_page_have_their_form_in_each_theme(
         )
         assert _ratio(field["edge"], ground) >= 3
         assert min(_ratio(field["hint"], ground), _ratio(field["text"], ground)) >= 4.5
-        assert _ratio(found["off"]["text"], found["off"]["ground"]) >= 4.5
 
 
 @pytest.mark.browser
@@ -1043,7 +1091,7 @@ def test_a_menu_item_reads_its_state_from_the_aria_attribute(
 ) -> None:
     """A menu item that is a button shows no style of a browser button. `aria-pressed="true"` and
     `aria-current="page"` show inverse video, and the value `false` does not. The keyboard focus
-    shows an outline. An item that is off does not change under the pointer."""
+    shows an outline. A link and a button have the same height in a list."""
     page, values = chrome_page, {name: str(value) for name, value in tokens(theme).items()}
     _service_page(page, 1280, color_scheme=theme)
     found = page.evaluate(_SERVICE_MEASURES)
@@ -1053,10 +1101,9 @@ def test_a_menu_item_reads_its_state_from_the_aria_attribute(
     assert {
         name: (_hex(item["text"]), item["ground"])
         for name, item in items.items()
-        if name in ("plain", "off", "not", "link")
+        if name in ("plain", "not", "link")
     } == {
         "plain": (values["color-fg"], clear),
-        "off": (values["color-fg-muted"], clear),
         "not": (values["color-fg"], clear),
         "link": (values["color-fg"], clear),
     }
@@ -1067,9 +1114,10 @@ def test_a_menu_item_reads_its_state_from_the_aria_attribute(
     assert {
         (item["border"], item["size"], item["family"], item["height"]) for item in items.values()
     } == {("0px", "14px", True, True)}
+    assert found["listed"][0] == found["listed"][1] >= 24
 
     under_the_pointer = {}
-    for name in ("plain", "off", "field", "field-off"):
+    for name in ("plain", "field"):
         page.locator(f"#{name}").hover(force=True)
         under_the_pointer[name] = page.evaluate(
             "(id) => { const s = getComputedStyle(document.getElementById(id));"
@@ -1077,9 +1125,7 @@ def test_a_menu_item_reads_its_state_from_the_aria_attribute(
             name,
         )
     assert [_hex(value) for value in under_the_pointer["plain"][:2]] == list(inverse)
-    assert under_the_pointer["off"][:2] == [items["off"]["text"], clear]
     assert _hex(under_the_pointer["field"][2]) == values["color-accent"]
-    assert _hex(under_the_pointer["field-off"][2]) == values["color-border"]
 
     outlines = set()
     for selector in ("#plain", "#pressed", "#current", "#field", ".phosphor-table__box"):
@@ -1101,9 +1147,10 @@ def test_a_menu_item_reads_its_state_from_the_aria_attribute(
 def test_a_meter_shows_its_value_and_its_region(chrome_page: Page, theme: ThemeMode) -> None:
     """The browser takes the length and the region of a `<meter>` from its attributes, so the page
     needs no style attribute. The value has the color of its region and 3:1 or more on the page and
-    on the track, and it is on the track."""
+    on the track, and it is on the track. The meter is as wide as its container and 4 px high."""
     page, values = chrome_page, {name: str(value) for name, value in tokens(theme).items()}
     _service_page(page, 400, color_scheme=theme)
+    assert page.evaluate(_SERVICE_MEASURES)["meter"] == [0, 4]
     regions = {
         38: ("optimum", "ok"),
         75: ("suboptimum", "warn"),
@@ -1125,12 +1172,16 @@ def test_a_meter_shows_its_value_and_its_region(chrome_page: Page, theme: ThemeM
 @pytest.mark.browser
 @pytest.mark.live("google-chrome", "node")
 @pytest.mark.parametrize("theme", THEME_MODES)
-def test_the_parts_stay_readable_in_forced_colors(chrome_page: Page, theme: ThemeMode) -> None:
+@pytest.mark.parametrize("manual", THEME_MODES)
+def test_the_parts_stay_readable_in_forced_colors(
+    chrome_page: Page, theme: ThemeMode, manual: ThemeMode
+) -> None:
     """With forced colors, the browser removes each background. A selected menu item keeps a ground
-    and a text of the system, a meter keeps its value and gets a line around its track, and a status
-    keeps its shape and its word."""
+    and a text of the system, and its focus outline has a color of the system. A meter keeps its value
+    and gets a line around its track. A status keeps its shape and its word. The theme that the page
+    sets does not change this."""
     page = chrome_page
-    _service_page(page, 1280, color_scheme=theme, forced_colors="active")
+    _service_page(page, 1280, manual, color_scheme=theme, forced_colors="active")
     found = page.evaluate(_SERVICE_MEASURES)
     ground, items = found["page"], found["items"]
     paint = _meter_paint(page, 75)
@@ -1142,7 +1193,11 @@ def test_the_parts_stay_readable_in_forced_colors(chrome_page: Page, theme: Them
     for name in ("pressed", "current"):
         assert _ratio(items[name]["text"], items[name]["ground"]) >= 4.5
         assert _ratio(items[name]["ground"], ground) >= 3
+        page.locator(f"#{name}").focus()
+        ring = page.evaluate("getComputedStyle(document.activeElement).outlineColor")
+        assert _hex(ring) == _hex(items["not"]["text"])
     assert _ratio(items["not"]["text"], ground) >= 4.5
     assert _ratio(paint["-webkit-meter-suboptimum-value"][0], ground) >= 3
+    assert _hex(paint["-webkit-meter-bar"][0]) == _hex(ground)
     assert (outline[0], _ratio(outline[1], ground) >= 3) == ("solid", True)
     assert min(_ratio(color, ground) for pair in found["status"].values() for color in pair) >= 4.5

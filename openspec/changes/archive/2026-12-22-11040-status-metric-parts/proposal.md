@@ -10,7 +10,7 @@ The start page of dan-petty/homelab uses the phosphor layer, and the layer has n
   3. `phosphor-meter`, the class of a `<meter>`.
   4. `phosphor-table` with `__box`, `__number` and `__name`, after the table rules T2 to T4 and T7.
   5. `phosphor-field`, the class of a text input or a search input.
-  6. Menu item: no browser style on a button, the selected state from `aria-pressed` and `aria-current`, and the state `disabled`.
+  6. Menu item: no browser style on a button, one height for a link and a button, and the selected state from `aria-pressed` and `aria-current`.
   7. One `@media (forced-colors: active)` block for the selected item and the meter.
 - An error text of a page gets no part. It is a status mark `--fail` with `role="alert"`.
 - `docs/DESIGN.md` names each part, gives its markup and states the rules for a selected state and for forced colors.
@@ -22,7 +22,7 @@ The change fits one pull request.
 - Modified: `design-tokens`.
 
 ## Impact
-No page changes with this pull request. The Vue docs site uses the menu item, and its pages are equal to the pixel before and after the change. The export writes the same five files, and no token changes. A page gets the parts when it runs `devops design export` again. The reports do not change (#11011 holds their faults).
+No page changes with this pull request. The Vue docs site uses the menu item, and its pages are equal to the pixel before and after the change: the UI bundle of the site sets `box-sizing: border-box` already. On a page with no such reset, a menu link is 27.6 px high and not 32 px. The export writes the same five files, and no token changes. A page gets the parts when it runs `devops design export` again. The reports do not change (#11011 holds their faults).
 
 ## Feasibility
 - The page rules are in dan-petty/homelab, `startpage-ui/src/styles.css`: `.status-mark`, `.alert`, `.meter`, `.table`, `.table-box`, `.filter input`, `button.phosphor-menu__item` and `.tile__metrics`. Its `src/design/phosphor.css` is equal to the file of this repository.
@@ -32,7 +32,7 @@ No page changes with this pull request. The Vue docs site uses the menu item, an
 ## Existing Tool Considered
 Hummingbird 1.4.1 (`@hummingbirdui/hummingbird`, MIT, [ADR 0075](../../../../docs/adr/0075-vue-hummingbird-and-openui-build-web-uis.md)) has a badge, a table, a progress bar and an input. It cannot give the parts to a page that loads only the five exported CSS files. Read in the installed package:
 - `src/components/*.css` is source for Tailwind CSS: 33 of the 36 files hold `@utility` blocks, and the files of the badge, the table, the progress bar, the input and the button call `@apply` 54 times. A browser reads neither, so the page needs a Tailwind build.
-- The built file `dist/hummingbird.css` needs no build. It has 295,038 bytes, against 28,987 for `phosphor.css` with the new parts. Its layer `base` resets bare elements (`*`, `html`, `table`, `button`), which the layer must not do, and its colors and its font are not the tokens.
+- The built file `dist/hummingbird.css` needs no build. It has 295,038 bytes, against 28,962 for `phosphor.css` with the new parts. Its layer `base` resets bare elements (`*`, `html`, `table`, `button`), which the layer must not do, and its colors and its font are not the tokens.
 - The forms are different: a badge is a pill with a ground, a table has 16 px of padding and no 2 px rule, and a progress bar gets its width from a style attribute.
 - The package holds no `meter`, no `aria-pressed`, no `aria-current` and no `forced-colors` (0 matches in `src/components` and `dist/hummingbird.css`). It has no slot on a card border.
 

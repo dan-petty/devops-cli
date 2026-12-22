@@ -72,7 +72,8 @@
   align-items: center;
   min-height: var(--size-target);
   padding: var(--space-1) var(--space-2);
-  /* An item is a link or a button. These four lines remove the style of a browser button. */
+  /* An item is a link or a button. These lines give the two one box and remove the button style. */
+  box-sizing: border-box;
   border: 0;
   background-color: transparent;
   font: inherit;
@@ -103,18 +104,12 @@
 .phosphor-menu__item--cta {
   background-color: var(--color-accent);
 }
-.phosphor-menu__item:disabled {
-  background-color: transparent;
-  color: var(--color-fg-muted);
-  cursor: not-allowed;
-}
 .phosphor-menu__item:hover .phosphor-menu__bracket,
 .phosphor-menu__item:hover .phosphor-menu__key,
 .phosphor-menu__item[aria-pressed="true"] .phosphor-menu__bracket,
 .phosphor-menu__item[aria-pressed="true"] .phosphor-menu__key,
 .phosphor-menu__item[aria-current]:not([aria-current="false"]) .phosphor-menu__bracket,
 .phosphor-menu__item[aria-current]:not([aria-current="false"]) .phosphor-menu__key,
-.phosphor-menu__item:disabled .phosphor-menu__key,
 .phosphor-menu__item--cta .phosphor-menu__bracket,
 .phosphor-menu__item--cta .phosphor-menu__key {
   color: inherit;
@@ -302,8 +297,9 @@
   font-size: var(--font-size-sm);
   line-height: var(--font-line-height-ui);
 }
-/* A long status goes to a second line and stays in the card. */
+/* A long status goes to a second line and ends one side space before the edge of the card. */
 .phosphor-card .phosphor-card__status {
+  box-sizing: border-box;
   max-width: calc(100% - var(--space-8));
 }
 .phosphor-card .phosphor-card__tags {
@@ -475,16 +471,17 @@
   min-width: 0;
   overflow-wrap: break-word;
 }
-.phosphor-status--ok {
+/* Two classes, so that a mark on a `p` keeps its color in a card and in a step. */
+.phosphor-status.phosphor-status--ok {
   color: var(--color-status-ok);
 }
-.phosphor-status--warn {
+.phosphor-status.phosphor-status--warn {
   color: var(--color-status-warn);
 }
-.phosphor-status--fail {
+.phosphor-status.phosphor-status--fail {
   color: var(--color-status-error);
 }
-.phosphor-status--info {
+.phosphor-status.phosphor-status--info {
   color: var(--color-status-info);
 }
 
@@ -600,12 +597,6 @@
 }
 .phosphor-field:hover {
   border-color: var(--color-accent);
-}
-.phosphor-field:disabled {
-  border-color: var(--color-border);
-  background-color: var(--color-surface);
-  color: var(--color-fg-muted);
-  cursor: not-allowed;
 }
 
 /* ---------- Button ---------- */
@@ -838,13 +829,14 @@ a.phosphor-button-88x31:hover .phosphor-button-88x31__mark {
 /* ---------- Forced colors: the browser removes each background ---------- */
 
 /*
- * The selected item gets the two system colors of a selection. A meter shows each
- * region in the text color of the system, and its track gets a line.
+ * The selected item gets the two system colors of a selection, and its focus outline gets the text
+ * color. A meter shows each region in the text color of the system, and its track gets a line.
  */
 @media (forced-colors: active) {
   .phosphor-menu__item[aria-pressed="true"],
   .phosphor-menu__item[aria-current]:not([aria-current="false"]) {
     forced-color-adjust: none;
+    outline-color: CanvasText;
     background-color: Highlight;
     color: HighlightText;
   }

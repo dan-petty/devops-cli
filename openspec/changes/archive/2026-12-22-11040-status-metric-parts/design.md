@@ -17,7 +17,7 @@ The box, the text and the four colors are the declarations of `.status-mark` in 
 The alert box of the start page has a border and a tint, but no shape. The status mark gives the shape, the word and the color that T6 asks for, so one more part has no purpose.
 
 ### 5. The status takes the place of the number
-`__status` has the place of `__id`, as on the live start page, so the marks of a grid are in one column. A card has a number or a status. A long status goes to a second line and is not cut, because a cut status loses its cause.
+`__status` has the place of `__id`, as on the live start page, so the marks of a grid are in one column. A card has a number or a status. The status is a short text, and a long cause goes into the body of the card. A long status goes to a second line and is not cut, but four lines or more cover the title.
 
 ### 6. A metric value has the color of the text
 The start page shows the values in `color.phosphor`. The token table gives that color to prompts, hot keys and tags, and a green value beside a red status can look like a good state. Thus the value has `color.fg`. The label has 14 px, because 12 px is only for chart ticks.
@@ -28,6 +28,14 @@ The start page shows the values in `color.phosphor`. The token table gives that 
 ### 8. System colors only with forced colors
 In this mode the browser removes each background, so the selected item and the value of a meter disappear. System colors are not color literals, and the rule `css-color-literal` accepts them.
 
+The focus outline of the selected item has a system color also: a theme that the page sets can be the opposite of the system palette, and `color.focus` is then near 1.9:1.
+
+### 9. One box for a menu link and a menu button
+A browser gives `box-sizing: border-box` to a button only. On a page with no reset, a link was 32 px high and a button 27.6 px. The item sets `border-box`, as the reset of the concept, the start page and the Vue docs site does. The height is above the target of 24 px, and those pages keep their pixels.
+
+### 10. Two classes for the color of a status
+`.phosphor-card p` and `.phosphor-steps p` set the muted color, and they win over one class. A page error is a `p`, so each color rule names `.phosphor-status` and the variant, as `report.css` does.
+
 ## Rejected alternatives
 
 - **A `div` with `role="meter"`.** The value needs a style attribute, which a strict `style-src` blocks, or a script. The page must also write `aria-valuenow`, `aria-valuemin` and `aria-valuemax`.
@@ -36,6 +44,7 @@ In this mode the browser removes each background, so the selected item and the v
 - **The shape as a CSS mask.** `docs/DESIGN.md` asks for an inline SVG, and a data URL in the stylesheet is a second copy of each shape.
 - **A mono face for each row header.** T3 asks for Source Sans 3. Only an identifier has the mono face, with `__name`.
 - **`overflow-wrap: anywhere` on the word of a status.** At 400 px, a table column then breaks "Fail" after the letter "i".
+- **A state `disabled` for the menu item and the field.** The issue does not ask for it, and no page uses it.
 
 ## Limits
 
