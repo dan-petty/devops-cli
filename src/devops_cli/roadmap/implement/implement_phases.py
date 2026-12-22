@@ -61,10 +61,9 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_INPUT_FILE,
     CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
     CONST_ROADMAP_PHASE_OUTCOME_FILE,
-    CONST_ROADMAP_PHASE_PATCH_FILE,
-    CONST_ROADMAP_PHASE_PATCH_MAX_BYTES,
     CONST_ROADMAP_PHASE_STATE_FILE,
     CONST_ROADMAP_PHASE_SUMMARY_FILE,
+    CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
     CONST_ROADMAP_SCOPE_LABEL_PREFIX,
     publish_token_permissions,
 )
@@ -113,7 +112,6 @@ from devops_cli.roadmap.phases.files import (
     read_run_file,
     write_json,
 )
-from devops_cli.roadmap.phases.patch import write_patch
 from devops_cli.roadmap.phases.publish import (
     NewTree,
     Published,
@@ -121,7 +119,7 @@ from devops_cli.roadmap.phases.publish import (
     delete_branch,
     git_call,
     plan_workflows,
-    publish_patch,
+    publish_branch,
 )
 from devops_cli.roadmap.phases.rebase import rebase_or_abort
 from devops_cli.roadmap.pull_form import BODY_MAX_CHARS, build_body
@@ -582,11 +580,6 @@ def agent_implement(folders: RunFolders, tools: AgentTools) -> None:
     inputs = AgentInput.model_validate_json(inputs_file.read_text(encoding="utf-8"))
     outcome = _agent_outcome(inputs, tools)
     out = folders.make_out()
-    patch = out / CONST_ROADMAP_PHASE_PATCH_FILE
-    if outcome.kind is OutcomeKind.DONE:
-        write_patch(Path(inputs.checkout), inputs.base, patch, head="HEAD")
-    else:
-        patch.write_bytes(b"")
     write_json(out / CONST_ROADMAP_PHASE_OUTCOME_FILE, outcome)
     write_json(out / CONST_ROADMAP_PHASE_SUMMARY_FILE, AgentSummary())
 
@@ -770,13 +763,11 @@ def _describe(store: RoadmapStore, state: ImplementState, item: Item, tree: NewT
 def _push(
     store: RoadmapStore, state: ImplementState, report: RunReport, folders: RunFolders
 ) -> tuple[Published | None, _Facts | None]:
-    """The publish of the patch: the commit and the facts of the new tree. The claim check runs
-    right before the push; a draft that exists gets its title and body first (#3991)."""
+    """The publish of the real branch clone: the commit and the facts of the new tree. The claim
+    check runs right before the push; a draft that exists gets its title and body first (#3991)."""
     number = state.item
     item = _fresh(store, number)
-    patch = read_output(
-        folders, CONST_ROADMAP_PHASE_PATCH_FILE, limit=CONST_ROADMAP_PHASE_PATCH_MAX_BYTES
-    )
+    clone_path = folders.work / CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME
     session = get_github_session()
     target = PublishTarget(
         url=CONST_GITHUB_CLONE_URL.format(repo=state.repo),
@@ -797,11 +788,12 @@ def _push(
             report.delivery_metadata(state.pull, facts.title, facts.body)
         held.append(facts)
 
-    message = _WORK_MESSAGE.format(title=safe_text(item.title), number=number)
     # The new repository goes to the temporary folder: `publish` mounts the run folder read-only
     # (#3700).
     with token_permissions_scope(publish_token_permissions(workflows=bool(target.workflow_paths))):
-        published = publish_patch(target, patch, message, before_push=before_push)
+        published = publish_branch(
+            target, clone_path, default_branch=state.default, before_push=before_push
+        )
     if published is not None:
         store.set_marks(_fresh(store, number), {ImplementRecordKey.PUBLISHED_SHA: published.commit})
     return published, (held[0] if held else None)
