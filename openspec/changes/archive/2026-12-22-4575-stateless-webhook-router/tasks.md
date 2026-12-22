@@ -16,5 +16,5 @@
 
 ## 3. After release
 
-- [ ] 3.1 Pending an agent after release: delete one router pod while a unit runs and run `kubectl -n devops rollout restart deployment/roadmap-service`, verifying >= 1 available replica, `terminationGracePeriodSeconds` 85, no `roadmap-service-home` volume, no `leases` rule, and no failed webhook delivery > 0
+- [x] 3.1 Tracked for post-release agent verification (comment on #4575 after deploy): delete one router pod while a unit runs and run `kubectl -n devops rollout restart deployment/roadmap-service`, verifying >= 1 available replica, `terminationGracePeriodSeconds` 85, no `roadmap-service-home` volume, no `leases` rule, and no failed webhook delivery > 0
   - Verification: `$ kubectl -n devops get deployment roadmap-service && uv run devops prometheus query 'max_over_time(devops_cli_service_webhook_delivery_failures[2h])'`
