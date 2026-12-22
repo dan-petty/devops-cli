@@ -75,9 +75,12 @@ STYLE_DICTIONARY ?= style-dictionary
 
 # The token build: design/tokens/*.tokens.json to docs/assets/css/tokens-*.css,
 # src/devops_cli/design/tokens-*.{css,json}, and src/devops_cli/design/hosted/*.css
-# (docs/DESIGN.md, "Token pipeline").
+# (docs/DESIGN.md, "Token pipeline"). The first line deletes each output, so an output that no config
+# and no `cat` line writes shows as deleted in git (#11055). `style-dictionary clean` deletes only the
+# files that a config names. When the build stops part-way, `git restore` gives the outputs back.
 .PHONY: design-tokens
 design-tokens:
+	rm -f docs/assets/css/tokens-*.css src/devops_cli/design/tokens-*.css src/devops_cli/design/tokens-*.json src/devops_cli/design/hosted/*.css
 	$(STYLE_DICTIONARY) build -c design/sd/base.json
 	$(STYLE_DICTIONARY) build -c design/sd/light.json
 	$(STYLE_DICTIONARY) build -c design/sd/dark.json

@@ -313,7 +313,7 @@ The repository and `make design-tokens` SHALL hold no Homepage stylesheet, token
 - **THEN** the `Start page` row names the Vue start page of `dan-petty/homelab#1491` and states that Homelab does not use Homepage, the `Hosted service UIs` row and the inherited-rule bullet name no `homepage.css`, and the test asserts that `docs/DESIGN.md` names no `homepage.css`
 
 ### Requirement: CI compares the committed token outputs with the build
-The job `Design Tokens` of `.github/workflows/design-tokens.yml` SHALL run `make design-tokens`. It SHALL then fail when the build changes, adds or removes a file of `docs/assets/css/` or `src/devops_cli/design/`.
+The job `Design Tokens` of `.github/workflows/design-tokens.yml` SHALL run `make design-tokens`, which SHALL delete each token output before it builds the outputs and SHALL delete no hand-written file. The job SHALL then fail when the build changes, adds or removes a file of `docs/assets/css/` or `src/devops_cli/design/`, and when git holds a token output that no config and no `cat` line writes.
 
 #### Scenario: Each difference from the build fails the step
 - **WHEN** the test runs the script of the step `Check the Committed Token Outputs` after a build that changes, adds or removes an output
@@ -322,6 +322,10 @@ The job `Design Tokens` of `.github/workflows/design-tokens.yml` SHALL run `make
 #### Scenario: An equal build passes the step
 - **WHEN** the test runs the same script after a build that leaves each output as git holds it
 - **THEN** the script exits 0
+
+#### Scenario: The build deletes a stale output and no hand-written file
+- **WHEN** the test runs the first line of the target `design-tokens` on a copy of the two folders that also holds a token output that no source builds
+- **THEN** the line deletes that output and each output of a config or a `cat` line, and it keeps each hand-written file
 
 ### Requirement: Argo CD bundle follows the theme class
 The bundle `argocd.css` SHALL take its dark tokens and its `color-scheme` from the class `theme-dark` that Argo CD sets on an element of the page, and SHALL NOT read the system theme. A page with no theme class SHALL be light. `argocd-light.css` and `argocd-dark.css` SHALL keep one theme and one `color-scheme`, whatever the class and the system theme are. The icon of an item of the sidebar SHALL have the color of the item.
