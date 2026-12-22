@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.413.0](https://github.com/dan-petty/devops-cli/compare/v0.412.0...v0.413.0) (2026-12-22)
+
+
+### Features
+
+* **roadmap:** purge brain entries and restore from a snapshot ([#10998](https://github.com/dan-petty/devops-cli/issues/10998)) ([47107ab](https://github.com/dan-petty/devops-cli/commit/47107abdab54b07171b09272a3c8d68417e7cf22))
+* **roadmap:** record run counts from Service Workflows ([#11002](https://github.com/dan-petty/devops-cli/issues/11002)) ([c99e148](https://github.com/dan-petty/devops-cli/commit/c99e148660ec67248a8707fda3439292c90b6915))
+
+
+### Bug Fixes
+
+* name file and key in profile errors ([#11013](https://github.com/dan-petty/devops-cli/issues/11013)) ([ac33cba](https://github.com/dan-petty/devops-cli/commit/ac33cbad68c864a16017c3f6144a3f70c2fdf449))
+* **pr:** monitor misses an absent code scanning result ([89a2307](https://github.com/dan-petty/devops-cli/commit/89a2307eeb8f99927c8ba8146350389b6fe9e556))
+* **pr:** monitor misses an absent code scanning result ([#11016](https://github.com/dan-petty/devops-cli/issues/11016)) ([89a2307](https://github.com/dan-petty/devops-cli/commit/89a2307eeb8f99927c8ba8146350389b6fe9e556))
+
 ## [0.412.0](https://github.com/dan-petty/devops-cli/compare/v0.411.2...v0.412.0) (2026-12-22)
 
 
