@@ -1517,3 +1517,118 @@ def renovate_artifacts_cmd(
     with _exit_on_failure("Could not inspect Renovate artifact failures"):
         report = run_renovate_artifacts(target, dry_run=dry_run or is_dry_run())
     write_stdout(render_renovate_artifacts_report(report))
+
+
+def sweep_cmd(
+    repo: Annotated[
+        str, typer.Option("--repo", help="Repository owner/name, or empty for all.")
+    ] = "",
+    skip_if_paused: SkipIfPausedOption = False,
+) -> None:
+    """Run one locked reconcile sweep pass over due deterministic rows and unit submissions (#4574)."""
+    _skip_scheduled_run_if_paused(skip_if_paused)
+    from devops_cli.config.settings import load_settings
+    from devops_cli.roadmap.run import run_due_jobs
+    from devops_cli.roadmap.shared_state import install_shared_windows
+    from devops_cli.roadmap.stage.stage_pending import orphan_mark
+    from devops_cli.roadmap.stores.store import get_roadmap_store
+    from devops_cli.roadmap.sweep import SWEEP_ROWS, run_sweep_for_repo
+
+    settings = load_settings()
+    targets = [repo.strip()] if repo.strip() else list(settings.service.repos)
+    if not targets:
+        write_stdout("No repositories configured for sweep.\n")
+        return
+
+    for target in targets:
+        windows = install_shared_windows(target, optional=True)
+        remaining_ratio: float | None = None
+        if windows is not None and windows.limit > 0:
+            remaining_ratio = max(0.0, (windows.limit - windows.spent()) / windows.limit)
+        store = get_roadmap_store(target)
+
+        def _check_orphans(_store: object = store) -> None:
+            now = datetime.now(UTC)
+            for item in _store.open_items():  # type: ignore[attr-defined]
+                orphan_mark(item, now)
+
+        def _run_step(
+            name: str,
+            *,
+            _repo: str = target,
+            _store: object = store,
+        ) -> None:
+            selected = tuple(row for row in SWEEP_ROWS if row.name == name)
+            if selected:
+                run_due_jobs(
+                    _repo,
+                    _store,  # type: ignore[arg-type]
+                    batch={("poll", "", ""): 1},
+                    table=selected,
+                    clone_dirname="clone",
+                )
+
+        result = run_sweep_for_repo(
+            target,
+            remaining_ratio=remaining_ratio,
+            orphan_check=_check_orphans,
+            step_runner=_run_step,
+        )
+        if result.skipped_locked:
+            write_stdout(f"Skipped {target}: sweep lock held.\n")
+        else:
+            write_stdout(
+                f"Swept {target}: ran={len(result.ran)} skipped_budget={len(result.skipped_budget)}\n"
+            )
+
+
+def metrics_cmd(
+    skip_if_paused: SkipIfPausedOption = False,
+) -> None:
+    """Read GitHub and Cloudflare status pages once and collect project metrics across service.repos (#4574)."""
+    _skip_scheduled_run_if_paused(skip_if_paused)
+    from devops_cli.config.settings import load_settings
+    from devops_cli.roadmap.run import _resolve_data_dir, _run_metrics_adapter
+    from devops_cli.roadmap.shared_state import install_shared_windows
+    from devops_cli.roadmap.stores.store import get_roadmap_store
+    from devops_cli.roadmap.sweep import run_metrics_sweep, sweep_clone_path
+    from devops_cli.telemetry.service_status import (
+        emit_service_status_telemetry,
+        fetch_cloudflare_status,
+        fetch_github_status,
+    )
+
+    settings = load_settings()
+    targets = list(settings.service.repos)
+    if not targets:
+        write_stdout("No repositories configured for metrics.\n")
+        return
+
+    data_dir = _resolve_data_dir()
+    emitted_sources: set[str] = set()
+
+    def _emit_once(status: object, source: str, _repo: str) -> None:
+        if source not in emitted_sources:
+            emitted_sources.add(source)
+            emit_service_status_telemetry(status, source)  # type: ignore[arg-type]
+
+    def _collect(repo_name: str) -> None:
+        install_shared_windows(repo_name, optional=True)
+        store = get_roadmap_store(repo_name)
+        _run_metrics_adapter(
+            store,
+            repo=repo_name,
+            clone_path=sweep_clone_path(data_dir, repo_name),
+        )
+
+    result = run_metrics_sweep(
+        targets,
+        fetch_github=fetch_github_status,  # type: ignore[arg-type]
+        fetch_cloudflare=fetch_cloudflare_status,  # type: ignore[arg-type]
+        emit_status=_emit_once,
+        run_repo_metrics=_collect,
+    )
+    write_stdout(
+        f"Metrics collected for {len(result.repos)} repo(s) "
+        f"(github_ok={result.github_ok} cloudflare_ok={result.cloudflare_ok})\n"
+    )

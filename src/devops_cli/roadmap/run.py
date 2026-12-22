@@ -65,10 +65,10 @@ import shutil
 import subprocess
 import threading
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from functools import cache, partial
+from functools import cache
 from itertools import islice
 from operator import attrgetter
 from pathlib import Path
@@ -81,7 +81,6 @@ from pydantic import ValidationError as MalformedRecordError
 from devops_cli.config.constants import (
     CONST_GIT_CLI,
     CONST_GITHUB_CLONE_URL,
-    CONST_GITHUB_REQUEST_ROW_IDLE_CHECK,
     CONST_ROADMAP_ALTERNATIVES_BATCH_KEYS,
     CONST_ROADMAP_CLEANUP_BATCH_KEYS,
     CONST_ROADMAP_INHERIT_BATCH_KEYS,
@@ -94,14 +93,12 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_RUN_CLONE_DIRNAME,
     CONST_ROADMAP_RUN_LANES_DIRNAME,
     CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
-    CONST_ROADMAP_RUN_RETIRED_CLONE_DIRNAMES,
     CONST_ROADMAP_RUN_STATE_FILENAME,
     CONST_ROADMAP_STAGE_BATCH_KEYS,
     CONST_ROADMAP_URGENT_CHECKED_KEY,
     CONST_ROADMAP_URGENT_PLACED_KEY,
     CONST_ROADMAP_WATCH_LEDGER_FILENAME,
     CONST_SERVICE_CAUSE_UNKNOWN,
-    CONST_SERVICE_FAILURES_FILENAME,
     CONST_SERVICE_JOB_RESULT_SUCCESS,
     CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
     CONST_SERVICE_METRIC_JOB_SUSPENDED,
@@ -129,7 +126,6 @@ from devops_cli.core.paths import (
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import (
-    ConfigurationError,
     DevOpsCLIError,
     GitOperationError,
     RoadmapRunError,
@@ -140,7 +136,7 @@ from devops_cli.exceptions import (
 from devops_cli.exceptions.git import GitHubUnauthenticatedError
 from devops_cli.git.network import run_git_network
 from devops_cli.github.request_scope import request_scope
-from devops_cli.lang import ERRORS, MESSAGES
+from devops_cli.lang import MESSAGES
 from devops_cli.models.webhooks import WebhookRelease
 
 # `alternatives_submit` imports `alternatives` (and `pydantic_ai`): import at module level (#2535).
@@ -169,12 +165,6 @@ from devops_cli.roadmap.step_metrics import ROUND_ROW, observe_step, step_scope
 from devops_cli.roadmap.steps.cleanup import run_cleanup
 from devops_cli.roadmap.steps.inherit import run_inherit
 from devops_cli.roadmap.steps.retitle import run_retitle_step
-from devops_cli.roadmap.stores.listing_snapshot import (
-    IncrementalListing,
-    intake_listing,
-    lane_listing,
-    lane_snapshot_dirs,
-)
 from devops_cli.roadmap.stores.store import Change, ChangeKind, RoadmapStore
 from devops_cli.roadmap.trust import is_person_comment
 from devops_cli.roadmap.watch_row import watch_round
@@ -187,8 +177,6 @@ from devops_cli.roadmap.work_span import (
 )
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.server.service import (
-    LaneJob,
-    LaneWaker,
     StateRecord,
     TriggerBatch,
     keep_state_record,
@@ -1451,69 +1439,6 @@ DEFAULT_DUE_TABLE: tuple[JobRow, ...] = (*NO_MODEL_ROWS, *INTAKE_ROWS, *MODEL_RO
 the Service, each row runs in a lane of its own by default (`service_lanes`, #5553)."""
 
 
-def service_lanes(
-    groups: Mapping[str, Sequence[str]] | None = None,
-) -> dict[str, tuple[JobRow, ...]]:
-    """The lanes of the Service and the rows of each, in the order of `DEFAULT_DUE_TABLE` (#5553).
-    Each row is a lane of its own, named after the row, unless a lane of `groups`, the setting
-    `service.lanes`, names it. The row `intake` has no lane of its own since #4567: it submits a
-    unit and takes no model slot, so it runs after `retitle` in the lane of `retitle`. A lane of `groups` takes the place of its first row in the table,
-    and its rows run in the order of the table. An unknown row, and a lane name that is the name
-    of a row that the lane does not hold, raise `ConfigurationError`."""
-    groups = groups or {}
-    names = [row.name for row in DEFAULT_DUE_TABLE]
-    owner: dict[str, str] = {}
-    for group, members in groups.items():
-        for member in members:
-            if member not in names:
-                raise ConfigurationError(
-                    ERRORS.config.service_lane_row_unknown.format(
-                        row=member, lane=group, rows=", ".join(names)
-                    ),
-                    key=_LANES_KEY,
-                )
-            owner[member] = group
-        if group in names and owner.get(group) != group:
-            raise ConfigurationError(
-                ERRORS.config.service_lane_name_of_row.format(lane=group), key=_LANES_KEY
-            )
-    lanes: dict[str, tuple[JobRow, ...]] = {}
-    for row in DEFAULT_DUE_TABLE:
-        if row.name == "intake" and row.name not in owner:
-            lane = owner.get("retitle", "retitle")
-        else:
-            lane = owner.get(row.name, row.name)
-        lanes[lane] = (*lanes.get(lane, ()), row)
-    return lanes
-
-
-@dataclass(frozen=True)
-class LaneSpec:
-    """One lane of the Service: its name, the rows of its lane in the order of the due table, and
-    the clone directory that its worker uses (#3885). `service_jobs` builds the job of a lane from
-    its spec, and the Service app keeps the specs on its state, so the job and the metadata of a
-    lane cannot drift."""
-
-    name: str
-    table: tuple[JobRow, ...]
-    clone_dirname: str
-
-
-def lane_specs(groups: Mapping[str, Sequence[str]] | None = None) -> dict[str, LaneSpec]:
-    """The `LaneSpec` of each lane of `service_lanes(groups)`, in the same order."""
-    return {
-        lane: LaneSpec(name=lane, table=rows, clone_dirname=lane_clone_dirname(lane))
-        for lane, rows in service_lanes(groups).items()
-    }
-
-
-def lane_of_row(row: str, groups: Mapping[str, Sequence[str]] | None = None) -> str:
-    """The name of the lane that runs `row`: the lane of `groups` that names it, else the row's
-    own lane, which has its name (#5553). The row `intake` is the exception: it has no lane of its
-    own, so `service_lanes` is the source of its lane (#4567)."""
-    return next((lane for lane, rows in (groups or {}).items() if row in rows), row)
-
-
 def lane_clone_dirname(lane: str) -> str:
     """The clone of the Service lane `lane` in the repository directory, `lanes/<lane>`, so no two
     lanes share a working tree (#5553)."""
@@ -1597,45 +1522,6 @@ _DUE_STAMP_TARGETS: Mapping[str, frozenset[str]] = MappingProxyType(
 )
 
 
-def routed_lanes(
-    key: tuple[str, str, str],
-    lanes: Iterable[str],
-    groups: Mapping[str, Sequence[str]] | None = None,
-) -> tuple[str, ...]:
-    """The lanes of `lanes` whose rows declare `key` in their `batch_keys` (#5555)."""
-    table_of = service_lanes(groups)
-    return tuple(
-        lane for lane in lanes if any(key in row.batch_keys for row in table_of.get(lane, ()))
-    )
-
-
-def lanes_to_wake(
-    job: str,
-    lanes: Iterable[str],
-    groups: Mapping[str, Sequence[str]] | None = None,
-    *,
-    key: tuple[str, str, str] | None = None,
-) -> tuple[str, ...]:
-    """The lanes of `lanes` that the wake after a scoped update of `job` reaches (#4412, #5553,
-    #5555): when `key` is given, only lanes holding a row other than `job` whose `batch_keys`
-    declare `key` or whose due stamp targets `job`; otherwise every lane holding a row other than
-    `job`."""
-    table_of = service_lanes(groups)
-    if key is None:
-        return tuple(
-            lane for lane in lanes if any(row.name != job for row in table_of.get(lane, ()))
-        )
-    stamped = _DUE_STAMP_TARGETS.get(job, frozenset())
-    return tuple(
-        lane
-        for lane in lanes
-        if any(
-            row.name != job and (key in row.batch_keys or row.name in stamped)
-            for row in table_of.get(lane, ())
-        )
-    )
-
-
 def run_scoped_update(
     delivery: WebhookDelivery,
     store: RoadmapStore,
@@ -1657,7 +1543,7 @@ def run_scoped_update(
     update = scoped_update_of(delivery)
     if update is None:
         return None
-    counted_lane = lane or lane_of_row(update.job)
+    counted_lane = lane or update.job
     resolved = _resolve_data_dir(data_dir)
     schedule_path = _resolve_roadmap_repo_path(
         resolved,
@@ -2684,142 +2570,6 @@ def _waking_after(
     return after_row
 
 
-def service_job(
-    batch: TriggerBatch,
-    *,
-    table: Sequence[JobRow],
-    lane: str,
-    failures: FailureLedger | None = None,
-    listing: IncrementalListing | None = None,
-    polls: PollCache | None = None,
-    idle: Callable[[str, bool], None] | None = None,
-    wake: Callable[[str, tuple[str, str, str]], None] | None = None,
-) -> None:
-    """Service mode adapter that runs the due roadmap jobs of the lane `lane`, `table`, for a
-    coalesced trigger batch, on the roadmap store of the batch's repository, counting its failed
-    rounds in `failures`. `idle` receives whether the repository has no open work after the
-    round (#3672); that read counts under the row `idle_check` (#6012). The clone rows work in
-    the clone of the lane, `lanes/<lane>`, so no two lanes share a working tree (#5553). The store reads every issue through `listing` when one is
-    given, else the whole listing. The store reads no repository file: a repository needs no
-    roadmap configuration (ADR 0042). Before any row runs, `listing` drops the record of each
-    number that a delivery of the batch says left the repository (`TriggerBatch.left`), with no
-    GitHub read, so no row of the lane selects it (#7337). After a row whose outcome says that it
-    checked a P0 or a P1 item, `wake` gets the repository and the internal key that makes refine
-    due (#9817)."""
-    from devops_cli.roadmap.stores import store as roadmap_store
-
-    repo = batch.repo
-    if listing is not None:
-        for number in sorted(batch.left):
-            listing.drop(repo, number)
-            logger.warning(
-                "#%d is no issue of %s now: a delivery says that it left. The lane %s leaves it "
-                "out.",
-                number,
-                repo,
-                lane,
-            )
-    store = roadmap_store.get_roadmap_store(repo, listing=listing)
-    run_due_jobs(
-        repo,
-        store,
-        batch=batch,
-        table=table,
-        clone_dirname=lane_clone_dirname(lane),
-        failures=failures,
-        lane=lane,
-        polls=polls,
-        after_row=_waking_after(repo, wake),
-    )
-    if idle is not None:
-        with (
-            step_scope(row=ROUND_ROW, lane=lane),
-            _round_step(repo, lane, StepName.IDLE_CHECK),
-            request_scope(row=CONST_GITHUB_REQUEST_ROW_IDLE_CHECK),
-        ):
-            idle(repo, repository_is_idle(store))
-
-
-def service_jobs(
-    state_dir: Path,
-    lanes: Mapping[str, Sequence[str]] | None = None,
-    idle: Callable[[str, bool], None] | None = None,
-    failures: FailureLedger | None = None,
-    waker: LaneWaker | None = None,
-) -> Mapping[str, LaneJob]:
-    """Each lane's job, which `devops serve --service` runs in one worker per lane of each
-    repository (#1532): one lane for each row, unless `lanes`, else the setting `service.lanes`,
-    puts rows into a shared lane (`service_lanes`, #5553). Every lane of every repository shares
-    one ledger of failed rounds, kept in `state_dir`, so a restart keeps it (#2474): `failures`,
-    else a ledger that reads its record now. A pod that waits for the Lease of the rows gives a
-    ledger that reads its record when the pod takes the rows (#6058). The lane
-    that holds `intake` reads every issue through the listing snapshot in `state_dir` (#3670); its
-    rounds and the scoped updates run one at a time on its worker, so one writer keeps the
-    snapshot of each repository. Each other lane has its
-    own snapshot file, which only its worker writes (#4854). The lanes of a repository share one
-    parsed snapshot in the process, so a lane parses and writes the listing only when it changed
-    (#8211). Only the
-    lane that holds `intake` reads the open work of the repository for `idle` after its round: each lane
-    runs a round for each trigger, so one read gives the state that a read in each lane gave, at
-    one request in place of one for each lane (#6012). With a `waker`, a lane wakes the lanes whose
-    rows declare an internal key, after the row of the lane checked a P0 or a P1 item (#9817)."""
-    groups = load_settings().service.lanes if lanes is None else lanes
-    if failures is None:
-        failures = FailureLedger(record=state_dir / CONST_SERVICE_FAILURES_FILENAME)
-    cache = PollCache()
-    jobs: dict[str, LaneJob] = {}
-    specs = lane_specs(groups)
-
-    def wake(repo: str, key: tuple[str, str, str]) -> None:
-        if waker is not None:
-            waker.wake(repo, key, routed_lanes(key, tuple(specs), groups))
-
-    for lane, spec in specs.items():
-        triage = any(row.name == "intake" for row in spec.table)
-        jobs[lane] = partial(
-            service_job,
-            table=spec.table,
-            lane=spec.name,
-            failures=failures,
-            listing=intake_listing(state_dir) if triage else lane_listing(state_dir, lane),
-            polls=cache,
-            idle=idle if triage else None,
-            wake=wake if waker is not None else None,
-        )
-    return jobs
-
-
-def _report_unremoved(function: Callable[..., Any], path: str, error: BaseException) -> None:
-    """Log a path of a retired lane that the start of the Service could not remove."""
-    logger.warning(MESSAGES.roadmap.run_lane_state_unremoved.format(path=path, error=error))
-
-
-def retire_lane_state(
-    state_dir: Path, repos: Sequence[str], lanes: Mapping[str, Sequence[str]] | None = None
-) -> tuple[Path, ...]:
-    """Remove the clones and the snapshots of the lanes that the Service does not run, and give
-    the paths it removed (#5553): in the directory of each repository of `repos`, each clone
-    under `lanes/` whose lane is not a lane of `lanes` (`service_lanes`) and the clones of the
-    three earlier lanes; in `state_dir`, each snapshot directory `listing-<name>` whose lane is
-    not a lane. They are caches: a lane clones again, and reads the whole listing once. A path
-    that cannot be removed goes to the log, and the rest go on."""
-    running = set(service_lanes(lanes))
-    retired: list[Path] = []
-    for repo in repos:
-        repo_dir = _resolve_roadmap_repo_path(
-            state_dir.parent, repo, CONST_ROADMAP_RUN_STATE_FILENAME, error_cls=GitOperationError
-        ).parent
-        lanes_dir = repo_dir / CONST_ROADMAP_RUN_LANES_DIRNAME
-        clones = [repo_dir / name for name in CONST_ROADMAP_RUN_RETIRED_CLONE_DIRNAMES]
-        if lanes_dir.is_dir():
-            clones += [path for path in lanes_dir.iterdir() if path.name not in running]
-        retired += [path for path in clones if path.is_dir()]
-    retired += [path for lane, path in lane_snapshot_dirs(state_dir).items() if lane not in running]
-    for path in retired:
-        shutil.rmtree(path, onexc=_report_unremoved)
-    return tuple(retired)
-
-
 __all__ = [
     "DEFAULT_DUE_TABLE",
     "INTAKE_ROWS",
@@ -2829,26 +2579,17 @@ __all__ = [
     "FailureLedger",
     "JobOutcome",
     "JobRow",
-    "LaneSpec",
     "ScopedUpdate",
     "WebhookDelivery",
     "build_stub_table",
     "ensure_checkout",
     "identity_refused",
     "lane_clone_dirname",
-    "lane_of_row",
-    "lane_specs",
-    "lanes_to_wake",
     "model_clone",
     "parse_due_tuple",
-    "retire_lane_state",
-    "routed_lanes",
     "run_due_jobs",
     "run_scoped_update",
     "scoped_update_of",
     "scoped_update_wakes_lanes",
-    "service_job",
-    "service_jobs",
-    "service_lanes",
     "service_state_dir",
 ]

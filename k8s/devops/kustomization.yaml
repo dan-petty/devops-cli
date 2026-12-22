@@ -82,6 +82,10 @@ resources:
 - cronworkflow-roadmap-resolve.yaml
 - workflowtemplate-roadmap-split.yaml
 - workflowtemplate-roadmap-task.yaml
+- workflowtemplate-roadmap-sweep.yaml
+- cronworkflow-roadmap-sweep.yaml
+- workflowtemplate-roadmap-metrics.yaml
+- cronworkflow-roadmap-metrics.yaml
 - cronworkflow-roadmap-split.yaml
 - workflowtemplate-roadmap-docs.yaml
 - cronworkflow-roadmap-pages-health.yaml

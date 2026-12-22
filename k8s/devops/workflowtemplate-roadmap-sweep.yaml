@@ -1,0 +1,151 @@
+# Reconcile sweep WorkflowTemplate (#4574, ADR 0049, ADR 0052).
+# Runs on a 5-minute CronWorkflow schedule (`cronworkflow-roadmap-sweep.yaml`) and from stateless
+# router wake hints (deterministic Workflow name per repo and 5-minute tick, so duplicates get 409).
+# Acquires the per-repository Valkey lock `roadmap:v1:lock:sweep:<owner>/<name>` as ACL user `sweep`
+# and uses `brain` for `brain-sync`. Retries exit 75 only.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: roadmap-sweep
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli-job
+    app.kubernetes.io/component: roadmap-sweep
+    app.kubernetes.io/part-of: devops-cli-stack
+    app.kubernetes.io/managed-by: roadmap-service
+spec:
+  entrypoint: sweep
+  arguments:
+    parameters:
+      # Optional casefolded `<owner>/<name>` repository to sweep; empty string sweeps all `service.repos`.
+      - name: repo
+        value: ""
+  serviceAccountName: roadmap-service
+  automountServiceAccountToken: false
+  executor:
+    serviceAccountName: argo-executor
+  activeDeadlineSeconds: 600
+  ttlStrategy:
+    secondsAfterSuccess: 600
+    secondsAfterFailure: 691200
+  podGC:
+    strategy: OnWorkflowSuccess
+  podPriorityClassName: batch
+  podMetadata:
+    labels:
+      app.kubernetes.io/name: devops-cli-job
+      app.kubernetes.io/component: roadmap-sweep
+      app.kubernetes.io/part-of: devops-cli-stack
+      app.kubernetes.io/managed-by: roadmap-service
+      valkey-client: "true"
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  templates:
+    - name: sweep
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: roadmap-sweep
+          app.kubernetes.io/part-of: devops-cli-stack
+          app.kubernetes.io/managed-by: roadmap-service
+          valkey-client: "true"
+      retryStrategy:
+        limit: "3"
+        expression: "asInt(lastRetry.exitCode) == 75"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args:
+          - roadmap
+          - sweep
+          - --repo
+          - "{{workflow.parameters.repo}}"
+          - --skip-if-paused
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        env:
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+          - name: DEVOPS_CLI_ROADMAP_STATE_USER
+            value: sweep
+          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: valkey-roadmap-auth
+                key: sweep
+          - name: DEVOPS_CLI_ROADMAP_STATE_BRAIN_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: valkey-roadmap-auth
+                key: brain
+                optional: true
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: OTEL_SERVICE_NAME
+            value: roadmap-sweep
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops/.data
+          - name: config
+            mountPath: /config
+            readOnly: true
+          - name: kube-api-access
+            mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+            readOnly: true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: "2"
+            memory: 2Gi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          persistentVolumeClaim:
+            claimName: roadmap-service-home
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides
+        - name: kube-api-access
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt

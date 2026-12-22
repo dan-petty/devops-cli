@@ -320,6 +320,8 @@ SERVED_SERIES = frozenset(
         "traefik_service_requests_total",
         # The brain-mcp Deployment (#9693).
         "devops_cli_brain_hash_total_bytes",
+        # Reconcile sweep dead-man gauge (#4574).
+        "devops_cli_roadmap_sweep_last_success_timestamp_seconds",
         "devops_cli_brain_proposal_oldest_age_seconds",
         "devops_cli_brain_task_mode",
         "devops_cli_brain_conflicts_open",

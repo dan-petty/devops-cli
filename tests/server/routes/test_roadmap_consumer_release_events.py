@@ -192,13 +192,15 @@ def _delivery_of(scoped: Callable[[], None]) -> WebhookDelivery:
     return deliveries[0]
 
 
-def test_an_unwanted_release_is_refused_with_no_request(github_api: GitHubApiFake) -> None:
-    """Test first for #4416: a release delivery of an action that is not `published`, one of a
-    draft, one of a prerelease and one that holds no publication time are each refused before
-    `deliver`: each answers `CONST_SERVICE_STATUS_RELEASE_REFUSED`, queues no whole round and no
-    scoped update, and records no GitHub request. A published release delivery, and one whose
-    payload carries no release object, are not refused, so the delivery without a release still
-    queues its round."""
+def test_an_unwanted_release_is_refused_with_no_request(
+    github_api: GitHubApiFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unwanted release deliveries are refused with no sweep submit; accepted ones submit a sweep (#4416, #4574)."""
+    sweeps: list[str] = []
+    monkeypatch.setattr(
+        "devops_cli.roadmap.sweep.submit_sweep_workflow",
+        lambda repo: sweeps.append(repo),
+    )
     service = _Service()
 
     with TestClient(_app(service)) as client:
@@ -217,7 +219,7 @@ def test_an_unwanted_release_is_refused_with_no_request(github_api: GitHubApiFak
         "prerelease": (200, {"status": REFUSED}),
         "unpublished": (200, {"status": REFUSED}),
     }
-    assert (service.triggers, service.scoped, github_api.requested) == ([], [], [])
+    assert (sweeps, github_api.requested) == ([], [])
 
     taken = _Service()
 
@@ -230,55 +232,40 @@ def test_an_unwanted_release_is_refused_with_no_request(github_api: GitHubApiFak
         {"status": CONST_SERVICE_OUTCOME_ACCEPTED},
         202,
     )
-    assert (REPO, RELEASE_EVENT, "published", None) in taken.triggers
+    assert sweeps == [REPO, REPO]
 
 
-def test_a_published_release_delivery_runs_the_scoped_release_update() -> None:
-    """Test first for #4416: a signed `release` `published` delivery that carries a release runs
-    the scoped update of the `release_comments` row on the lane of that row, at once, and queues
-    no whole round. The delivery carries the release of the payload, so the scoped update reads
-    its tag without a second read of the release."""
+def test_a_published_release_delivery_runs_the_scoped_release_update(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A signed `release` `published` delivery submits a stateless roadmap-sweep Workflow (#4416, #4574)."""
+    sweeps: list[str] = []
+    monkeypatch.setattr(
+        "devops_cli.roadmap.sweep.submit_sweep_workflow",
+        lambda repo: sweeps.append(repo),
+    )
     service = _Service()
 
     with TestClient(_app(service)) as client:
         reply = _deliver(client, _release_payload(), "release-published")
 
     assert (reply.status_code, reply.json()) == (202, {"status": CONST_SERVICE_OUTCOME_ACCEPTED})
-    assert (service.scoped, service.triggers) == ([(REPO, RELEASE_LANE)], [])
-    delivery = _delivery_of(service.updates[0])
-    assert (delivery.event, delivery.action, delivery.number, delivery.pull_numbers) == (
-        RELEASE_EVENT,
-        "published",
-        None,
-        (),
-    )
-    assert delivery.release is not None
-    assert (
-        delivery.release.tag_name,
-        delivery.release.html_url,
-        delivery.release.body,
-        delivery.release.draft,
-        delivery.release.prerelease,
-    ) == (
-        TAG,
-        f"https://github.com/{REPO}/releases/tag/{TAG}",
-        "Closes #123",
-        False,
-        False,
-    )
+    assert sweeps == [REPO]
 
 
-def test_a_release_delivery_with_no_release_keeps_a_whole_round_hint() -> None:
-    """A signed `release` `published` delivery whose payload holds no release object has nothing
-    to scope, so it queues one whole-round trigger, which every lane of the Service takes, and no
-    scoped update (#4416)."""
+def test_a_release_delivery_with_no_release_keeps_a_whole_round_hint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A signed `release` `published` delivery without a release object submits a sweep (#4416, #4574)."""
+    sweeps: list[str] = []
+    monkeypatch.setattr(
+        "devops_cli.roadmap.sweep.submit_sweep_workflow",
+        lambda repo: sweeps.append(repo),
+    )
     service = _Service()
 
     with TestClient(_app(service)) as client:
         reply = _deliver(client, _payload_without_release(), "release-no-object")
 
     assert (reply.status_code, reply.json()) == (202, {"status": CONST_SERVICE_OUTCOME_ACCEPTED})
-    assert (service.scoped, service.triggers) == (
-        [],
-        [(REPO, RELEASE_EVENT, "published", None)],
-    )
+    assert sweeps == [REPO]

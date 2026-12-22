@@ -374,8 +374,28 @@ def sync_brain_index(
     return result
 
 
+def _brain_sync_tier() -> ValkeyCacheTier | None:
+    """Return the `valkey-roadmap` tier authenticated as ACL user `brain` when
+    `DEVOPS_CLI_ROADMAP_STATE_BRAIN_PASSWORD` is present, so a sweep pod running as `sweep`
+    never writes brain keys under the `sweep` user (#4574)."""
+    import os
+
+    from devops_cli.valkey.cache import ValkeyCacheTier, roadmap_state_client_as
+
+    brain_password = os.environ.get("DEVOPS_CLI_ROADMAP_STATE_BRAIN_PASSWORD", "").strip()
+    if brain_password:
+        client = roadmap_state_client_as("brain", brain_password)
+        if client is not None:
+            return ValkeyCacheTier(client=client)
+    return roadmap_state_tier()
+
+
 def sync_alternatives_round(
-    store: RoadmapStore, plan: AlternativesPlan, *, now: datetime | None = None
+    store: RoadmapStore,
+    plan: AlternativesPlan,
+    *,
+    now: datetime | None = None,
+    tier: ValkeyCacheTier | None = None,
 ) -> BrainSync | None:
     """The `brain-sync` step of the alternatives round that gave `plan`: copy the checks of the
     issues that `store` holds into the brain index of the repository. `store` read its listing
@@ -387,7 +407,7 @@ def sync_alternatives_round(
     return sync_brain_index(
         plan.repo,
         store.issues(),
-        tier=roadmap_state_tier(),
+        tier=_brain_sync_tier() if tier is None else tier,
         checked=frozenset(check.item.number for check in plan.checks),
         now=now,
     )

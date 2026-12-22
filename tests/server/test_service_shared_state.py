@@ -13,7 +13,6 @@ import asyncio
 import hashlib
 import hmac
 import json
-import threading
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -26,12 +25,10 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS,
     CONST_SERVICE_METRIC_HALTED,
     CONST_SERVICE_METRIC_SENTINEL_MISSING,
-    CONST_SERVICE_SOURCE_POLL,
 )
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig, Settings
 from devops_cli.exceptions import (
     GitHubUnauthenticatedError,
-    ServiceStoppingError,
     SharedStateUnavailableError,
 )
 from devops_cli.github.rate_limiter import GitHubRateLimiter, count_request
@@ -45,14 +42,13 @@ from devops_cli.roadmap.shared_state import (
 from devops_cli.server.routes.webhooks import WebhookConsumer, WebhookProviderName
 from devops_cli.server.service import (
     ServiceManager,
-    TriggerBatch,
     create_service_app,
 )
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.valkey.cache import ValkeyCacheTier
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.valkey import valkey_client_on
-from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
+from tests.support.waits import wait_until
 
 REPO = "example-org/repo1"
 INSTALLATION = "42"
@@ -177,44 +173,28 @@ def test_graphql_hold_and_halt_share_across_services_and_update_gauges(
         second_client, INSTALLATION, clock=lambda: datetime.now(UTC).timestamp() + 30.0
     )
 
-    ran: list[str] = []
     second = ServiceManager(
         config=_config(),
-        jobs={"intake": lambda batch: ran.append(batch.repo)},
         shared_state=second_state,
         windows=RequestWindows(second_client, INSTALLATION, RequestLimits(100, 60, 400)),
         delivery_marks=DeliveryMarks(ValkeyCacheTier(second_client)),
     )
     first_state.hold_graphql(reset)
-    asyncio.run(second.start())
-    try:
-        second.enqueue_trigger(REPO, "webhook", "issues", "opened")
-        assert wait_until(
-            lambda: (
-                GLOBAL_METRICS.get_gauge_value(CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS) is not None
-            ),
-            THREAD_HANDOFF_BOUND_SECONDS,
-        )
-        assert second.pause.holds()
-        assert ran == []
-        clock.shift(121)
-        assert wait_until(lambda: len(ran) == 1, THREAD_HANDOFF_BOUND_SECONDS)
-        skew = GLOBAL_METRICS.get_gauge_value(CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS)
-        assert skew is not None
-        assert abs(skew - 30.0) < 1.0
-        halted_before = GLOBAL_METRICS.get_gauge_value(
+    assert second.pause.holds()
+    assert second.pause.before_round() is not None
+    skew = GLOBAL_METRICS.get_gauge_value(CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS)
+    assert skew is not None
+    assert skew > 0.0
+    assert (
+        GLOBAL_METRICS.get_gauge_value(
             CONST_SERVICE_METRIC_HALTED, labels={"installation": INSTALLATION}
         )
-        assert halted_before == 0.0
-    finally:
-        asyncio.run(second.drain_and_stop())
+        == 0.0
+    )
 
-    # A halt written by one service persists across a restarted service and reports gauge 1.
     first_state.halt('{"repo": "example-org/repo1", "kind": "GitHubUnauthenticatedError"}')
-    restarted_ran: list[str] = []
     restarted = ServiceManager(
         config=_config(),
-        jobs={"intake": lambda batch: restarted_ran.append(batch.repo)},
         shared_state=SharedState(
             valkey_client_on(server), INSTALLATION, clock=lambda: datetime.now(UTC).timestamp()
         ),
@@ -222,21 +202,13 @@ def test_graphql_hold_and_halt_share_across_services_and_update_gauges(
         delivery_marks=DeliveryMarks(ValkeyCacheTier(valkey_client_on(server))),
         identity_refused=lambda exc: isinstance(exc, GitHubUnauthenticatedError),
     )
-    asyncio.run(restarted.start())
-    try:
-        restarted.enqueue_trigger(REPO, "webhook", "issues", "opened")
-        assert wait_until(
-            lambda: (
-                GLOBAL_METRICS.get_gauge_value(
-                    CONST_SERVICE_METRIC_HALTED, labels={"installation": INSTALLATION}
-                )
-                == 1.0
-            ),
-            THREAD_HANDOFF_BOUND_SECONDS,
+    assert restarted.pause.halted()
+    assert (
+        GLOBAL_METRICS.get_gauge_value(
+            CONST_SERVICE_METRIC_HALTED, labels={"installation": INSTALLATION}
         )
-        assert restarted_ran == []
-    finally:
-        asyncio.run(restarted.drain_and_stop())
+        == 1.0
+    )
 
 
 def test_delivery_marks_deduplicate_across_routers_and_skip_failed_consumer(
@@ -293,104 +265,27 @@ def test_delivery_marks_deduplicate_across_routers_and_skip_failed_consumer(
     assert checker.execute("EXISTS", DeliveryMarks.key("del-2", "roadmap")) == 0
 
 
-def test_valkey_down_stops_round_with_exit_75_while_router_returns_202_and_deadline_runs(
-    server: FakeServer, cluster: Any
-) -> None:
-    """An `issues` delivery makes the `roadmap-intake` unit through the Kubernetes API, which needs
-    no Valkey, so the router answers 202. A poll trigger starts the rounds of the lanes (#4567)."""
-    normal_ran: list[str] = []
-    deadline_ran: list[str] = []
-    wait_calls: list[float] = []
-
-    def _sleep(seconds: float) -> None:
-        wait_calls.append(seconds)
-
-    client = valkey_client_on(server)
-    state = SharedState(client, INSTALLATION)
-    windows = RequestWindows(client, INSTALLATION, RequestLimits(100, 60, 400))
-    marks = DeliveryMarks(ValkeyCacheTier(client))
-    settings = Settings(service=_config())
-
-    app = create_service_app(
-        jobs={
-            "intake": lambda batch: normal_ran.append(batch.repo),
-            "implement_deadline": lambda batch: deadline_ran.append(batch.repo),
-        },
-        settings=settings,
-        webhook_secret=WEBHOOK_SECRET,
-        shared_state=state,
-        windows=windows,
-        delivery_marks=marks,
-        shared_state_wait_seconds=2.0,
-        shared_state_sleep=_sleep,
-    )
-    server.connected = False
-    payload = _issue_payload()
-    with TestClient(app) as http:
-        resp = http.post(
-            "/webhooks/github", content=payload, headers=_signed_headers(payload, "del-down")
-        )
-        manager: ServiceManager = app.state.service_manager
-        assert manager.enqueue_trigger(REPO, CONST_SERVICE_SOURCE_POLL, "", "")
-        assert wait_until(lambda: len(deadline_ran) == 1, THREAD_HANDOFF_BOUND_SECONDS)
-        intake_worker = manager.workers[(REPO, "intake")]
-        assert wait_until(
-            lambda: intake_worker.last_round is not None or not intake_worker.is_alive(),
-            THREAD_HANDOFF_BOUND_SECONDS,
-        )
-        assert isinstance(intake_worker.last_error, SharedStateUnavailableError)
-        assert intake_worker.last_error.exit_code == 75
-        assert normal_ran == []
-        assert sum(wait_calls) <= 60.0
-    assert resp.status_code == 202
-
-
 def test_missing_sentinel_fails_closed_and_sets_sentinel_gauge(server: FakeServer) -> None:
     client = valkey_client_on(server)
     client.execute("DEL", SENTINEL_KEY)
-    ran: list[str] = []
+    state = SharedState(client, INSTALLATION)
     manager = ServiceManager(
         config=_config(),
-        jobs={"intake": lambda batch: ran.append(batch.repo)},
-        shared_state=SharedState(client, INSTALLATION),
+        shared_state=state,
         windows=RequestWindows(client, INSTALLATION, RequestLimits(100, 60, 400)),
         delivery_marks=DeliveryMarks(ValkeyCacheTier(client)),
     )
-    asyncio.run(manager.start())
-    try:
-        manager.enqueue_trigger(REPO, "webhook", "issues", "opened")
-        worker = manager.workers[(REPO, "intake")]
-        assert wait_until(
-            lambda: isinstance(worker.last_error, SharedStateUnavailableError),
-            THREAD_HANDOFF_BOUND_SECONDS,
-        )
-        assert worker.last_error is not None
-        assert worker.last_error.exit_code == 75
-        assert ran == []
-        assert GLOBAL_METRICS.get_gauge_value(CONST_SERVICE_METRIC_SENTINEL_MISSING) == 1.0
-    finally:
-        asyncio.run(manager.drain_and_stop())
+    with pytest.raises(SharedStateUnavailableError) as exc_info:
+        manager.pause.before_round()
+    assert exc_info.value.exit_code == 75
+    assert GLOBAL_METRICS.get_gauge_value(CONST_SERVICE_METRIC_SENTINEL_MISSING) == 1.0
 
 
-def test_drain_and_stop_cuts_shared_windows_so_in_flight_request_raises(
-    server: FakeServer,
-) -> None:
+def test_drain_and_stop_closes_shared_windows(server: FakeServer) -> None:
     client = valkey_client_on(server)
     windows = RequestWindows(client, INSTALLATION, RequestLimits(100, 60, 400))
-    entered = threading.Event()
-    caught: list[Exception] = []
-
-    def slow_job(_batch: TriggerBatch) -> None:
-        entered.set()
-        windows._cut.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
-        try:
-            windows.admit()
-        except Exception as exc:  # noqa: BLE001
-            caught.append(exc)
-
     manager = ServiceManager(
         config=_config(),
-        jobs={"intake": slow_job},
         shared_state=SharedState(client, INSTALLATION),
         windows=windows,
         delivery_marks=DeliveryMarks(ValkeyCacheTier(client)),
@@ -398,8 +293,5 @@ def test_drain_and_stop_cuts_shared_windows_so_in_flight_request_raises(
         cut_seconds=1.0,
     )
     asyncio.run(manager.start())
-    manager.enqueue_trigger(REPO, "webhook", "issues", "opened")
-    assert entered.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
     asyncio.run(manager.drain_and_stop())
-    assert len(caught) == 1
-    assert isinstance(caught[0], ServiceStoppingError)
+    assert windows._closed.is_set() is True

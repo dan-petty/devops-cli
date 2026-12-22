@@ -2080,6 +2080,14 @@ class RoadmapCommandHelp:
     run_dry_run: str = (
         "Make no request: print the due list of jobs and the reason each is due, and run nothing."
     )
+    sweep: str = (
+        "Run one locked reconcile sweep pass over the due deterministic roadmap rows and unit "
+        "submissions for one repository or all service.repos (#4574)."
+    )
+    metrics: str = (
+        "Read the GitHub and Cloudflare status pages once and collect project metrics across "
+        "service.repos (#4574)."
+    )
     refine: str = (
         "Refine roadmap items to Ready: investigate open questions with tools that read the code and "
         "the documentation, then write the design, tasks and acceptance criteria to GitHub. "

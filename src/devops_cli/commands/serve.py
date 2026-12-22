@@ -131,28 +131,14 @@ def serve(
 
     starter = get_server_starter()
     if service:
-        from devops_cli.config.constants import CONST_SERVICE_FAILURES_FILENAME
         from devops_cli.config.settings import load_settings
         from devops_cli.github.app_installation import check_installation_grant
         from devops_cli.roadmap.job_probe import run_job_probe
-        from devops_cli.roadmap.run import (
-            FailureLedger,
-            identity_refused,
-            lane_specs,
-            retire_lane_state,
-            service_jobs,
-            service_state_dir,
-        )
+        from devops_cli.roadmap.run import identity_refused, service_state_dir
         from devops_cli.server.json_logs import service_log_config
-        from devops_cli.server.service import (
-            IdleRepos,
-            LaneWaker,
-            create_service_app,
-            rows_lease_of_pod,
-        )
+        from devops_cli.server.service import create_service_app, validate_service_mode
 
         settings = load_settings()
-        from devops_cli.server.service import validate_service_mode
 
         try:
             parsed_secret = validate_service_mode(settings, reload=reload, workers=workers)
@@ -161,40 +147,14 @@ def serve(
             print_error(msg, prefix=False, safe=True)
             code = 2 if ("auto-reload" in msg or "worker processes" in msg) else 1
             raise typer.Exit(code=code) from None
-        # The halt, the budget window and the ledger of failed rounds stay beside the schedules,
-        # on the Service's volume, so a restart keeps them (#2474).
+        # The Service keeps only the webhook router, /metrics and the read-only API (#4574).
         state_dir = service_state_dir()
-        idle = IdleRepos()
-        failures = FailureLedger()
-        waker = LaneWaker()
-        jobs = service_jobs(
-            state_dir, settings.service.lanes, idle.update, failures=failures, waker=waker
-        )
-
-        def read_row_state() -> None:
-            """Read the ledger of failed rounds, and remove the lane state of the lanes that the
-            Service does not run. Each row runs in a lane of its own, with its own clone and
-            snapshot (#5553), and the clones and the snapshots of other lanes are caches. In a
-            pod, the Service calls this only when it holds the Lease of the rows, so a new pod
-            does not read a ledger that the old pod still writes or remove a clone that the old
-            pod still uses (#6058)."""
-            failures.keep_in(state_dir / CONST_SERVICE_FAILURES_FILENAME)
-            retire_lane_state(state_dir, settings.service.repos, settings.service.lanes)
-
-        # The server calls this factory after it applies log_config, so any startup warnings log
-        # as JSON too.
         service_app = partial(
             create_service_app,
-            jobs=jobs,
             settings=settings,
             webhook_secret=parsed_secret,
             identity_refused=identity_refused,
             state_dir=state_dir,
-            idle=idle,
-            waker=waker,
-            rows_lease=rows_lease_of_pod(),
-            read_row_state=read_row_state,
-            lanes=lane_specs(settings.service.lanes),
             metrics_host=host,
             metrics_port=CONST_SERVICE_METRICS_PORT,
             check_grant=None if settings.service.preview else check_installation_grant,

@@ -48,7 +48,7 @@ tests:
       - expr: repo_lane_row:devops_cli_service_jobs_total:increase1h
         eval_time: 60m
         exp_samples:
-          - labels: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example-repo", lane="plan", row="refine", result="error"}'
+          - labels: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example-repo", row="refine", result="error"}'
             value: 60
       # The row waits, so the recorded gauge is 1.
       - expr: repo_row_class:devops_cli_service_job_suspended:max
@@ -73,7 +73,7 @@ tests:
       - expr: repo_lane_row:devops_cli_service_jobs_total:increase1h
         eval_time: 60m
         exp_samples:
-          - labels: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", lane="model", row="refine", result="error"}'
+          - labels: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", row="refine", result="error"}'
             value: 60
 
   # Each of the four Jobs that report the shared window of the installation (job roadmap-stage,
