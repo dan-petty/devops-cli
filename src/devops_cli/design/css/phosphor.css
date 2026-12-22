@@ -46,6 +46,19 @@
   height: var(--space-1);
   background-color: var(--color-phosphor);
 }
+/* The logo mark of the brand: an inline SVG of 28 px (space.6 and space.1). The site draws it. */
+.phosphor-menu__logo {
+  flex: none;
+  width: calc(var(--space-6) + var(--space-1));
+  height: calc(var(--space-6) + var(--space-1));
+  overflow: visible;
+  fill: none;
+  filter: drop-shadow(0 0 var(--glow-blur-art) var(--color-glow-art));
+}
+/* The part of the brand name in the accent color, such as the last part of a domain name. */
+.phosphor-menu__accent {
+  color: var(--color-accent);
+}
 .phosphor-menu__list {
   display: flex;
   flex-wrap: wrap;
@@ -124,6 +137,14 @@
   font-weight: var(--font-weight-regular);
   line-height: var(--font-line-height-tight);
   text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
+}
+/* The centered variant: the heading and the kicker in the middle of the rule. */
+.phosphor-rule--center {
+  text-align: center;
+}
+.phosphor-rule--center .phosphor-rule__kicker {
+  left: 50%;
+  transform: translate(-50%, -50%);
 }
 
 /* ---------- Man-page header: NAME(7), the title, NAME(7) across the rule ---------- */
@@ -225,6 +246,28 @@
   margin: 0 0 var(--space-4);
   color: var(--color-fg-muted);
 }
+/* The head of a card: an icon at the side of the title. The icon is an inline SVG of 28 px. */
+.phosphor-card__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+/* Two classes, so that the title of a link card with a head has no margin also. */
+.phosphor-card .phosphor-card__head h3 {
+  margin: 0;
+}
+.phosphor-card__icon {
+  flex: none;
+  width: calc(var(--space-6) + var(--space-1));
+  height: calc(var(--space-6) + var(--space-1));
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: var(--chart-stroke-data);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 var(--glow-blur-art) var(--color-glow-art));
+}
 /* The number of the card, on its top border. */
 .phosphor-card .phosphor-card__id {
   position: absolute;
@@ -306,6 +349,14 @@
   text-shadow: 0 0 var(--glow-blur-text) var(--color-glow-text);
   content: "[" counter(phosphor-step, decimal-leading-zero) "]";
   content: "[" counter(phosphor-step, decimal-leading-zero) "]" / "";
+}
+/*
+ * The variant with the number of steps, such as [01/03]. The page sets --phosphor-steps-total to
+ * a string, such as "03". A list with no variant keeps its counter when the page sets no total.
+ */
+.phosphor-steps--total > li::before {
+  content: "[" counter(phosphor-step, decimal-leading-zero) "/" var(--phosphor-steps-total) "]";
+  content: "[" counter(phosphor-step, decimal-leading-zero) "/" var(--phosphor-steps-total) "]" / "";
 }
 .phosphor-steps h3 {
   margin: 0 0 var(--space-4);
@@ -396,13 +447,18 @@
 
 /* ---------- 88x31 button of the early web, with live text ---------- */
 
-/* 88 px is space.16 and space.6. 31 px is space.8 less one hairline. */
+/*
+ * 88 px is space.16 and space.6. 31 px is space.8 less one hairline. The mark is 28 px (space.6
+ * and space.1) and the text is 68 px at most (space.16 and space.1), on one line or on two.
+ * A word that is longer than a line breaks, and the button cuts the text that goes past its box.
+ */
 .phosphor-button-88x31 {
   display: inline-flex;
   align-items: stretch;
   box-sizing: border-box;
   min-width: calc(var(--space-16) + var(--space-6));
   height: calc(var(--space-8) - var(--border-width-hairline));
+  overflow: hidden;
   border: var(--border-width-hairline) solid;
   border-color:
     var(--color-border) var(--color-border-strong) var(--color-border-strong)
@@ -418,7 +474,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: var(--space-6);
+  box-sizing: border-box;
+  min-width: calc(var(--space-6) + var(--space-1));
   padding-inline: var(--space-1);
   background-color: var(--color-fg);
   color: var(--color-bg);
@@ -427,6 +484,9 @@
   display: flex;
   align-items: center;
   padding-inline: var(--space-1);
+  box-sizing: border-box;
+  max-width: calc(var(--space-16) + var(--space-1));
+  overflow-wrap: anywhere;
 }
 a.phosphor-button-88x31:hover {
   border-color: var(--color-accent);
@@ -441,6 +501,9 @@ a.phosphor-button-88x31:hover .phosphor-button-88x31__mark {
   max-width: var(--size-wide);
   margin-inline: auto;
   padding-block: var(--space-16);
+}
+.phosphor-not-found .phosphor-screen {
+  padding-block: var(--space-12);
 }
 .phosphor-not-found h1 {
   margin-block: var(--space-6);
@@ -462,8 +525,12 @@ a.phosphor-button-88x31:hover .phosphor-button-88x31__mark {
 .phosphor-hero {
   padding-block: var(--space-12) 0;
 }
+/*
+ * The heading is 18 characters wide at most. A zero of Source Sans 3 is 0.497 of the font size
+ * wide, so 18 characters are 9 times the font size.
+ */
 .phosphor-hero h1 {
-  max-width: var(--size-measure);
+  max-width: calc(var(--font-size-3xl) * 9);
   margin: 0 0 var(--space-6);
   font-family: var(--font-family-sans);
   font-size: var(--font-size-3xl);
@@ -474,6 +541,7 @@ a.phosphor-button-88x31:hover .phosphor-button-88x31__mark {
 }
 @media (min-width: 75rem) { /* breakpoint.lg */
   .phosphor-hero h1 {
+    max-width: calc(var(--font-size-3xl) * 1.6 * 9);
     font-size: calc(var(--font-size-3xl) * 1.6);
   }
 }
@@ -522,6 +590,34 @@ a.phosphor-button-88x31:hover .phosphor-button-88x31__mark {
   stroke-linecap: round;
   stroke-linejoin: round;
   filter: drop-shadow(0 0 var(--glow-blur-art) var(--color-glow-art));
+}
+/*
+ * Parts of the line art. A stroke with no part has the phosphor color. The parts give the other
+ * colors, and the shapes that have a fill and no stroke.
+ */
+.phosphor-hero__grid {
+  stroke: var(--color-border);
+  stroke-width: var(--chart-stroke-grid);
+}
+.phosphor-hero__muted {
+  stroke: var(--color-fg-muted);
+}
+.phosphor-hero__accent {
+  stroke: var(--color-accent);
+}
+.phosphor-hero__face,
+.phosphor-hero__dot,
+.phosphor-hero__led {
+  stroke: none;
+}
+.phosphor-hero__face {
+  fill: var(--color-screen);
+}
+.phosphor-hero__dot {
+  fill: var(--color-phosphor);
+}
+.phosphor-hero__led {
+  fill: var(--color-amber);
 }
 
 /* ---------- Focus ---------- */

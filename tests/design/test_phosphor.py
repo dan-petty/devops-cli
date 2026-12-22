@@ -35,8 +35,12 @@ _BREAKPOINT_MD: Final[str] = "@media (min-width: 40rem)"
 _BREAKPOINT_LG: Final[str] = "@media (min-width: 75rem)"
 _GLOW_NAMES: Final[tuple[str, ...]] = ("text", "art", "screen")
 _BLUR_NAMES: Final[tuple[str, ...]] = ("text", "art")
-# A custom property that a page sets on an element: the place of the element in the intro.
-_PAGE_VARIABLES: Final[frozenset[str]] = frozenset({"phosphor-step"})
+# A custom property that a page sets on an element: the place of the element in the intro, and
+# the number of steps that the counter of a steps list shows.
+_PAGE_VARIABLES: Final[frozenset[str]] = frozenset({"phosphor-step", "phosphor-steps-total"})
+# 28 px: the icon of a card head, the logo mark of the brand and the mark of an 88x31 button.
+_ICON_SIZE: Final[str] = "calc(var(--space-6) + var(--space-1))"
+_PART = re.compile(r"\.(phosphor-[a-z0-9-]+?)((?:__|--)[a-z0-9_-]+)")
 # A menu item with a hot key, the hero with a typed command, and a screen panel with steps.
 _SAMPLE: Final[str] = (
     '<nav class="phosphor-menu"><a class="phosphor-menu__item" href="#services">'
@@ -239,6 +243,143 @@ def test_the_stylesheet_holds_one_class_for_each_of_the_11_components() -> None:
         set(),
     )
     assert outside == []
+
+
+def test_the_spec_names_each_part_and_each_variant_of_the_stylesheet() -> None:
+    """The row of a component in the table "Components" names each part (`__part`) and each
+    variant (`--variant`) that the stylesheet holds for the component. The paragraph of the hero
+    frame names each part of the hero."""
+    rows = next(rows for header, *rows in tables(DESIGN_SPEC) if header == _COMPONENT_HEADER)
+    use = {row[1].strip("`"): row[2] for row in rows}
+    use[_HERO] = next(
+        line
+        for line in DESIGN_SPEC.read_text(encoding="utf-8").splitlines()
+        if line.startswith("The hero frame `phosphor-hero`")
+    )
+    parts = {
+        (block, name)
+        for rule in _rules()
+        for block, suffix in _PART.findall(rule.selector)
+        for name in re.findall(r"(?:__|--)[a-z0-9]+(?:-[a-z0-9]+)*", suffix)
+    }
+
+    assert sorted((block, name) for block, name in parts if f"{name}`" not in use[block]) == []
+
+
+def test_a_card_has_a_head_with_an_icon_and_a_section_rule_has_a_centered_variant() -> None:
+    """The head of a card puts an icon of 28 px in the accent color at the side of the title, and
+    the title has no margin there. The centered variant of a section rule centers its kicker."""
+    assert (
+        _declaration(".phosphor-card__head", "display"),
+        _declaration(".phosphor-card__head", "gap"),
+        _declaration(".phosphor-card__head", "margin-bottom"),
+        _declaration(".phosphor-card .phosphor-card__head h3", "margin"),
+        _declaration(".phosphor-card__icon", "width"),
+        _declaration(".phosphor-card__icon", "height"),
+        _declaration(".phosphor-card__icon", "stroke"),
+        _declaration(".phosphor-card__icon", "filter"),
+        _declaration(".phosphor-rule--center", "text-align"),
+        _declaration(".phosphor-rule--center .phosphor-rule__kicker", "left"),
+        _declaration(".phosphor-rule--center .phosphor-rule__kicker", "transform"),
+    ) == (
+        "flex",
+        "var(--space-3)",
+        "var(--space-3)",
+        "0",
+        _ICON_SIZE,
+        _ICON_SIZE,
+        "var(--color-accent)",
+        "drop-shadow(0 0 var(--glow-blur-art) var(--color-glow-art))",
+        "center",
+        "50%",
+        "translate(-50%, -50%)",
+    )
+
+
+def test_the_brand_has_a_logo_slot_and_an_accent_part() -> None:
+    assert (
+        _declaration(".phosphor-menu__logo", "width"),
+        _declaration(".phosphor-menu__logo", "height"),
+        _declaration(".phosphor-menu__logo", "filter"),
+        _declaration(".phosphor-menu__accent", "color"),
+    ) == (
+        _ICON_SIZE,
+        _ICON_SIZE,
+        "drop-shadow(0 0 var(--glow-blur-art) var(--color-glow-art))",
+        "var(--color-accent)",
+    )
+
+
+def test_the_total_variant_of_the_steps_shows_the_number_of_steps() -> None:
+    """The variant `--total` reads the number of steps from `--phosphor-steps-total`, which the
+    page sets. A steps list with no variant keeps the counter `[01]`, so a page that sets no
+    total does not lose its counter. The second `content` gives the empty text alternative."""
+    counter = '"[" counter(phosphor-step, decimal-leading-zero) '
+    total = counter + '"/" var(--phosphor-steps-total) "]"'
+    contents = {
+        selector: [
+            value
+            for rule in _rules()
+            if rule.selector == selector
+            for name, value in rule.declarations
+            if name == "content"
+        ]
+        for selector in (".phosphor-steps > li::before", ".phosphor-steps--total > li::before")
+    }
+
+    assert contents == {
+        ".phosphor-steps > li::before": [counter + '"]"', counter + '"]" / ""'],
+        ".phosphor-steps--total > li::before": [total, total + ' / ""'],
+    }
+
+
+def test_the_88x31_button_the_hero_heading_and_the_404_panel_have_the_concept_sizes() -> None:
+    """The mark of an 88x31 button is 28 px wide and its text is 68 px wide at most. A long word
+    breaks, and the button cuts the text that goes past its box. The heading of a hero is 18
+    characters wide at most: 9 times its font size at each width. The panel of the 404 page has
+    `space.12` above and below its text."""
+    assert (
+        _declaration(".phosphor-button-88x31__mark", "min-width"),
+        _declaration(".phosphor-button-88x31__text", "max-width"),
+        _declaration(".phosphor-button-88x31__text", "overflow-wrap"),
+        _declaration(".phosphor-button-88x31", "overflow"),
+        _declaration(".phosphor-hero h1", "max-width"),
+        _declaration(".phosphor-hero h1", "max-width", _BREAKPOINT_LG),
+        _declaration(".phosphor-not-found .phosphor-screen", "padding-block"),
+    ) == (
+        _ICON_SIZE,
+        "calc(var(--space-16) + var(--space-1))",
+        "anywhere",
+        "hidden",
+        "calc(var(--font-size-3xl) * 9)",
+        "calc(var(--font-size-3xl) * 1.6 * 9)",
+        "var(--space-12)",
+    )
+
+
+def test_the_line_art_has_parts_for_its_colors_and_its_filled_shapes() -> None:
+    """The line art draws in the phosphor color. Its parts give the other colors of the concept:
+    the grid in the border color, a line in the accent color or the muted color, a face with the
+    screen color, a dot in the phosphor color and a LED in the amber color."""
+    assert (
+        _declaration(".phosphor-hero__grid", "stroke"),
+        _declaration(".phosphor-hero__grid", "stroke-width"),
+        _declaration(".phosphor-hero__accent", "stroke"),
+        _declaration(".phosphor-hero__muted", "stroke"),
+        _declaration(".phosphor-hero__face", "fill"),
+        _declaration(".phosphor-hero__dot", "fill"),
+        _declaration(".phosphor-hero__led", "fill"),
+        _declaration(".phosphor-hero__face, .phosphor-hero__dot, .phosphor-hero__led", "stroke"),
+    ) == (
+        "var(--color-border)",
+        "var(--chart-stroke-grid)",
+        "var(--color-accent)",
+        "var(--color-fg-muted)",
+        "var(--color-screen)",
+        "var(--color-phosphor)",
+        "var(--color-amber)",
+        "none",
+    )
 
 
 def test_the_stylesheet_reads_only_token_variables() -> None:
@@ -486,3 +627,100 @@ def test_a_long_path_of_a_link_card_stays_on_one_line(chrome_page: Page) -> None
     )
 
     assert page.evaluate(_PATH_LINES) == {"lines": 1, "gap": "4px", "title": "16px"}
+
+
+_CONCEPT_PARTS: Final[str] = (
+    '<a class="phosphor-menu__brand" href="#">'
+    '<svg class="phosphor-menu__logo" viewBox="0 0 28 28"><rect width="28" height="28"/></svg>'
+    '<span>example<span class="phosphor-menu__accent">.com</span></span></a>'
+    '<div class="phosphor-rule phosphor-rule--center" style="width: 600px">'
+    '<p class="phosphor-rule__kicker">services</p><h2>Services</h2></div>'
+    '<div class="phosphor-card" style="width: 300px"><div class="phosphor-card__head">'
+    '<svg class="phosphor-card__icon" viewBox="0 0 28 28"><path d="M4 4h20v20H4z"/></svg>'
+    "<h3>A title of a card that goes to a second line</h3></div><p>Text.</p></div>"
+    '<ol class="phosphor-steps phosphor-steps--total" style="--phosphor-steps-total: &quot;03&quot;">'
+    "<li><h3>Assess</h3></li></ol>"
+    '<ol class="phosphor-steps" id="plain"><li><h3>Assess</h3></li></ol>'
+    '<a class="phosphor-button-88x31" href="#"><span class="phosphor-button-88x31__mark">K8</span>'
+    '<span class="phosphor-button-88x31__text">platform team</span></a>'
+    '<a class="phosphor-button-88x31" id="long" href="#">'
+    '<span class="phosphor-button-88x31__mark">ok</span>'
+    '<span class="phosphor-button-88x31__text">observability</span></a>'
+    '<div class="phosphor-hero"><h1>Platforms that stay up</h1>'
+    '<p class="phosphor-hero__modem">CONNECT</p>'
+    '<svg class="phosphor-hero__art" viewBox="0 0 10 10"><path class="phosphor-hero__grid" d="M0 0h9"/>'
+    '<path class="phosphor-hero__face" d="M0 0h9v9z"/><circle class="phosphor-hero__led" r="1"/>'
+    "</svg></div>"
+    '<div class="phosphor-not-found"><div class="phosphor-screen"><h1>404</h1></div></div>'
+)
+_CONCEPT_MEASURES: Final[str] = """() => {
+  const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+  const style = (selector, pseudo) => getComputedStyle(document.querySelector(selector), pseudo);
+  const middle = (selector) => Math.round(box(selector).left + box(selector).width / 2);
+  const text = box('.phosphor-button-88x31__text');
+  const ink = (selector) => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector(selector));
+    return [...range.getClientRects()];
+  };
+  const name = ink('.phosphor-menu__brand > span')[0];
+  return {
+    logo: [box('.phosphor-menu__logo').width, box('.phosphor-menu__logo').height],
+    accent: style('.phosphor-menu__accent').color === style('.phosphor-card__icon').stroke,
+    name: Math.round(box('.phosphor-menu__accent').left - name.right),
+    kicker: middle('.phosphor-rule__kicker') - middle('.phosphor-rule'),
+    icon: [box('.phosphor-card__icon').width, box('.phosphor-card__icon').height],
+    title: [
+      box('.phosphor-card__head h3').top - box('.phosphor-card__icon').top,
+      box('.phosphor-card__head h3').left - box('.phosphor-card__icon').right,
+      style('.phosphor-card__head h3').marginBottom,
+    ],
+    total: style('.phosphor-steps--total > li', '::before').content.includes('"/03]"'),
+    plain: style('#plain > li', '::before').content.includes('decimal-leading-zero) "]"'),
+    button: [box('.phosphor-button-88x31').height, box('.phosphor-button-88x31__mark').width],
+    text: [text.width, Math.round(text.height) <= 31],
+    long: [Math.max(...ink('#long .phosphor-button-88x31__text').map((line) => line.right))
+             <= box('#long').right, style('#long').overflow],
+    heading: style('.phosphor-hero h1').maxWidth,
+    panel: [style('.phosphor-not-found .phosphor-screen').paddingTop,
+            style('.phosphor-not-found .phosphor-screen').paddingBottom],
+    art: [style('.phosphor-hero__grid').strokeWidth, style('.phosphor-hero__face').stroke,
+          style('.phosphor-hero__led').fill === style('.phosphor-hero__modem').color],
+  };
+}"""
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_the_concept_parts_have_the_sizes_and_the_places_of_the_concept(chrome_page: Page) -> None:
+    """Google Chrome draws the logo mark and the card icon at 28 px, the kicker of a centered rule
+    in the middle of the rule, and the title of a card head at the side of its icon with no margin.
+    The accent part of the brand name has no gap before it. The steps show `/03` only in the
+    variant `--total`. An 88x31 button with two lines of text is 31 px high, with a mark of 28 px
+    and a text of 68 px, and a word that is longer than a line stays in the button. The hero
+    heading is 518.4 px wide at most from 75rem, and the panel of the 404 page has 48 px above and
+    below its text."""
+    page = chrome_page
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.emulate_media(reduced_motion="reduce")
+    page.set_content(
+        f"<!doctype html><html><head><style>{phosphor_css()}</style></head>"
+        f"<body>{_CONCEPT_PARTS}</body></html>"
+    )
+
+    assert page.evaluate(_CONCEPT_MEASURES) == {
+        "logo": [28, 28],
+        "accent": True,
+        "name": 0,
+        "kicker": 0,
+        "icon": [28, 28],
+        "title": [0, 12, "0px"],
+        "total": True,
+        "plain": True,
+        "button": [31, 28],
+        "text": [68, True],
+        "long": [True, "hidden"],
+        "heading": "518.4px",
+        "panel": ["48px", "48px"],
+        "art": ["1px", "none", True],
+    }

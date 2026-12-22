@@ -4,7 +4,8 @@ The site publishes `docs/` and the root documents of the repository at their rep
 each relative link that works on github.com also works on the site. Zensical runs no MkDocs hooks,
 so the stage changes each relative link to a repository file outside the site into a link to that
 file on GitHub at the commit of the build. The stage also writes the build data (version, commit,
-commit date and build time) into the staged config, where the footer template reads it.
+commit date and build time) into the staged config, where the footer template reads it. A site
+that names the phosphor stylesheet in `extra_css` gets it from the design package.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from devops_cli.config.constants import CONST_DOCS_SITE_CONFIG_FILE
 from devops_cli.core.binaries import require_binary
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import resolve_store_path
+from devops_cli.design.export import PHOSPHOR_CSS_FILE, export_text
 from devops_cli.exceptions.tools import SubprocessError
 from devops_cli.exceptions.validation import DocsSiteError
 from devops_cli.lang import MESSAGES
@@ -42,6 +44,10 @@ _STAGED_SITE: Final = "site"
 _NAV_FILE: Final = ".nav.yml"
 _OVERRIDES_DIR: Final = "overrides"
 _DOCS_DIR: Final = "docs"
+# The components of the phosphor layer, beside the token CSS of the site. The repository holds no
+# copy: the stage writes the stylesheet of the design package when `extra_css` names this path.
+_PHOSPHOR_CSS: Final = f"docs/assets/css/{PHOSPHOR_CSS_FILE}"
+_EXTRA_CSS: Final = "extra_css"
 # The root documents that the site publishes besides `docs/`.
 SITE_ROOT_DOCUMENTS: Final = (
     "README.md",
@@ -222,6 +228,7 @@ def stage_site(
         if folder.exists():
             shutil.rmtree(folder)
     _copy_pages(repo_root, pages_dir, documents)
+    _write_phosphor_css(config, pages_dir)
     _add_project_review_nav(pages_dir / _NAV_FILE, project_review_url)
     published = _published_paths(pages_dir)
     links = _GitHubLinks(str(config["repo_url"]).rstrip("/"), build.commit, repo_root, published)
@@ -340,6 +347,15 @@ def _copy_pages(repo_root: Path, pages_dir: Path, documents: tuple[str, ...]) ->
     shutil.copytree(docs, pages_dir / _DOCS_DIR, ignore=unpublished)
     for name in (*documents, _NAV_FILE):
         shutil.copy2(repo_root / name, pages_dir / name)
+
+
+def _write_phosphor_css(config: dict[str, Any], pages_dir: Path) -> None:
+    """Write `phosphor.css` of the design package into the pages of a site that loads it."""
+    if _PHOSPHOR_CSS not in (config.get(_EXTRA_CSS) or ()):
+        return
+    target = pages_dir / _PHOSPHOR_CSS
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(export_text(PHOSPHOR_CSS_FILE), encoding="utf-8")
 
 
 def _published_paths(pages_dir: Path) -> frozenset[str]:

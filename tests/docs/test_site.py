@@ -310,3 +310,26 @@ def test_stage_site_adds_project_review_nav_link_when_url_is_set(tmp_path: Path)
         "nav"
     ]
     assert not any(isinstance(entry, dict) and "Project review" in entry for entry in nav_empty)
+
+
+def test_the_stage_writes_the_phosphor_stylesheet_that_the_site_settings_name(
+    tmp_path: Path,
+) -> None:
+    """A site that names `docs/assets/css/phosphor.css` in `extra_css` gets the stylesheet of the
+    design package in its stage, so the repository holds no copy of it (#10918)."""
+    from devops_cli.design.export import PHOSPHOR_CSS_FILE, export_text
+
+    repo = write_site_repository(tmp_path / "repo")
+    config = repo / "zensical.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8").replace(
+            "[project]\n", '[project]\nextra_css = ["docs/assets/css/phosphor.css"]\n', 1
+        ),
+        encoding="utf-8",
+    )
+
+    staged = stage_site(repo, tmp_path / "stage", BUILD)
+
+    assert (staged.pages_dir / "docs/assets/css/phosphor.css").read_text(
+        encoding="utf-8"
+    ) == export_text(PHOSPHOR_CSS_FILE)

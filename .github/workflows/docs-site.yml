@@ -26,6 +26,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "src/devops_cli/docs/site.py"
+      - "src/devops_cli/design/css/phosphor.css"
       - ".github/workflows/docs-site.yml"
       - ".github/scripts/docs_theme_check.py"
 
@@ -85,10 +86,10 @@ jobs:
             exit 1
           fi
 
-      # A headless Google Chrome opens 3 built pages at 2 widths in both color schemes: no
+      # A headless Google Chrome opens 4 built pages at 2 widths in both color schemes: no
       # sideways scroll, every text pair at 4.5:1 or more, the scheme that the system theme
-      # gives, and the reading text size (#4745). The runner image holds Chrome, so the step
-      # installs no browser.
+      # gives, the reading text size (#4745) and each part of the phosphor page frame (#10918).
+      # The runner image holds Chrome, so the step installs no browser.
       - name: Check the Theme Layout of the Built Site
         timeout-minutes: 3
         run: uv run python .github/scripts/docs_theme_check.py "$GITHUB_WORKSPACE/.data/site-src/site"

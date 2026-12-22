@@ -1,5 +1,6 @@
 {#- The footer line of each page of the docs site (#5152): the version, the commit and its date,
-    and the build time in UTC. `devops docs site build` writes `config.extra.build`. -#}
+    and the build time in UTC. `devops docs site build` writes `config.extra.build`. The link to
+    the repository is the 88x31 button of the phosphor layer (#10918). -#}
 {% set build = config.extra.build %}
 <div class="md-copyright">
   <div class="md-copyright__highlight">
@@ -11,3 +12,4 @@
   Made with
   <a href="https://zensical.org/" target="_blank" rel="noopener">Zensical</a>
 </div>
+<a class="phosphor-button-88x31" href="{{ config.repo_url }}" target="_blank" rel="noopener noreferrer"><span class="phosphor-button-88x31__mark" aria-hidden="true">&lt;/&gt;</span><span class="phosphor-button-88x31__text">view source</span></a>
