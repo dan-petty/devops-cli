@@ -66,3 +66,4 @@ Chosen option: "One router with a route for each provider, which creates the uni
 2026-12-16: Supersedes ADR 0009 and ADR 0017 (#4567).
 
 2026-12-16: Living detail moved to openspec/changes/archive/2026-12-16-4567-roadmap-intake-pods/ (#4567).
+2026-12-22: Fact out of date: the reconcile sweep runs on a cluster schedule instead of the Service poll (#4574).

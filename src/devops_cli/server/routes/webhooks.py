@@ -23,10 +23,8 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
     CONST_ISSUE_STATE_CLOSED,
     CONST_MAX_ERROR_DETAIL_LENGTH,
-    CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS,
     CONST_ROADMAP_PRIORITY_LABEL_PREFIX,
     CONST_ROADMAP_TRUSTED_AUTHORS,
-    CONST_ROADMAP_URGENT_PLACED_KEY,
     CONST_ROADMAP_WEBHOOK_EVENTS,
     CONST_SERVICE_EVENT_OTHER,
     CONST_SERVICE_MAX_BODY_BYTES,
@@ -58,7 +56,6 @@ from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.repo_context import repo_scope
 
 if TYPE_CHECKING:
-    from devops_cli.roadmap.run import JobOutcome
     from devops_cli.server.service import ServiceManager
 
 logger = logging.getLogger(__name__)
@@ -422,52 +419,6 @@ def _own_write_refusal(bot: str | None, payload: GitHubWebhookPayload) -> str | 
     return CONST_SERVICE_STATUS_OWN_WRITE
 
 
-def _fallback_lanes(
-    key: tuple[str, str, str],
-    lanes_pool: tuple[str, ...],
-    groups: Any,
-    table_of: Any,
-    payload: GitHubWebhookPayload | None,
-    scoped: Any,
-) -> tuple[str, ...]:
-    """Lanes to wake when a delivery did not run a scoped update (#5555)."""
-    from devops_cli.roadmap.run import lane_of_row, routed_lanes
-
-    if payload is not None and payload.says_issue_left:
-        return lanes_pool
-    unmapped = tuple(lane for lane in lanes_pool if lane not in table_of)
-    targets = routed_lanes(key, lanes_pool, groups) + unmapped
-    if not targets and scoped is not None:
-        scoped_lane = lane_of_row(scoped.job, groups)
-        return (scoped_lane,) if scoped_lane in lanes_pool else ()
-    return targets
-
-
-def _wake_for_placement(
-    service_manager: ServiceManager,
-    repo: str,
-    outcome: JobOutcome | None,
-    lanes_pool: tuple[str, ...],
-    groups: Any,
-    subject: int | None,
-) -> None:
-    """After a scoped update that placed a P0 or a P1 item, enqueue the internal key of a
-    placement on the lanes whose rows declare it, once the settle time ended. The wait keeps the
-    item out of the fast lane of the alternatives check while its Priority still moves (#9817)."""
-    from devops_cli.roadmap.run import routed_lanes
-
-    if outcome is None or not outcome.placed_urgent:
-        return
-    for lane in routed_lanes(CONST_ROADMAP_URGENT_PLACED_KEY, lanes_pool, groups):
-        service_manager.enqueue_trigger_after(
-            CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS,
-            repo,
-            *CONST_ROADMAP_URGENT_PLACED_KEY,
-            lane=lane,
-            subject=subject,
-        )
-
-
 class _DeliveryHeld(Exception):
     """Raised internally when a consumer skips unit creation during a hold so the router records
     no delivery id (#4567)."""
@@ -486,52 +437,6 @@ def _try_submit_scoped_intake(repo: str, event: str, action: str, subject: int |
     if submit_scoped_intake(repo, subject).paused:
         raise _DeliveryHeld()
     return True
-
-
-def _enqueue_scoped_delivery(
-    service_manager: ServiceManager,
-    repo: str,
-    event: str,
-    action: str,
-    delivery: Any,
-    scoped: Any,
-    subject: int | None,
-    key: tuple[str, str, str],
-    lanes_pool: tuple[str, ...],
-    groups: Any,
-) -> bool:
-    """Enqueue one ADR 0077 scoped update on its lane worker if applicable."""
-    from devops_cli.roadmap.run import (
-        lane_of_row,
-        lanes_to_wake,
-        run_scoped_update,
-        scoped_update_wakes_lanes,
-    )
-    from devops_cli.roadmap.stores.listing_snapshot import intake_listing
-    from devops_cli.roadmap.stores.store import get_roadmap_store
-
-    if scoped is None or (subject is None and delivery.release is None):
-        return False
-    lane = lane_of_row(scoped.job, groups)
-
-    def run_scoped() -> None:
-        state_dir = service_manager.state_dir
-        store = get_roadmap_store(repo, listing=intake_listing(state_dir))
-        data_dir = state_dir.parent if state_dir else None
-        outcome = run_scoped_update(delivery, store, data_dir=data_dir, lane=lane)
-        _wake_for_placement(service_manager, repo, outcome, lanes_pool, groups, subject)
-        if scoped_update_wakes_lanes(delivery):
-            for woken in lanes_to_wake(scoped.job, lanes_pool, groups, key=key):
-                service_manager.enqueue_trigger(
-                    repo,
-                    CONST_SERVICE_SOURCE_WEBHOOK,
-                    event,
-                    action,
-                    lane=woken,
-                    subject=subject,
-                )
-
-    return service_manager.enqueue_scoped(repo, lane, run_scoped)
 
 
 def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
@@ -563,27 +468,13 @@ def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
         )
         if _handle_and_filter_infra(repo, event, action, payload, service_manager):
             return
-        from devops_cli.roadmap.run import scoped_update_of, service_lanes
-
         _keep_delivery_issue(repo, event, action, payload)
-        delivery, subject = _build_delivery_and_subject(repo, event, action, payload)
+        _delivery, subject = _build_delivery_and_subject(repo, event, action, payload)
         if _try_submit_scoped_intake(repo, event, action, subject):
             return
-        scoped = scoped_update_of(delivery)
-        key = (CONST_SERVICE_SOURCE_WEBHOOK, event, action)
-        groups = service_manager.config.lanes
-        table_of = service_lanes(groups)
-        configured = getattr(service_manager, "jobs", None)
-        lanes_pool = tuple(configured) if configured is not None else tuple(table_of)
-        if _enqueue_scoped_delivery(
-            service_manager, repo, event, action, delivery, scoped, subject, key, lanes_pool, groups
-        ):
-            return
+        from devops_cli.roadmap.sweep import submit_sweep_workflow
 
-        for woken in _fallback_lanes(key, lanes_pool, groups, table_of, payload, scoped):
-            service_manager.enqueue_trigger(
-                repo, CONST_SERVICE_SOURCE_WEBHOOK, event, action, lane=woken, subject=subject
-            )
+        submit_sweep_workflow(repo)
 
     def refuse_comment(payload: GitHubWebhookPayload) -> str | None:
         """The status of a delivery that the roadmap consumer ignores, before any GitHub request:

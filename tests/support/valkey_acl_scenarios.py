@@ -409,6 +409,22 @@ def brainmcp_measures_each_brain_hash(client: valkey.Valkey) -> tuple[Any, ...]:
     return wrote, sorted(sizes) == sorted(keys), all(size > 0 for size in sizes.values()), cleaned
 
 
+def sweep_acquires_the_sweep_lock(client: valkey.Valkey) -> tuple[Any, ...]:
+    """`sweep` acquires, reads, and releases `roadmap:v1:lock:sweep:<owner>/<name>` (#4574)."""
+    from devops_cli.roadmap.sweep import sweep_lock_key
+
+    key = sweep_lock_key("dan-petty/devops-cli")
+    lock = client.lock(key, timeout=60, thread_local=False)
+    acquired = bool(lock.acquire(blocking=False, token="sweep-lock-test-token"))
+    contended = bool(
+        client.lock(key, timeout=60, thread_local=False).acquire(
+            blocking=False, token="sweep-lock-other-token"
+        )
+    )
+    lock.release()
+    return (acquired, contended, client.exists(key))
+
+
 @dataclass(frozen=True)
 class AclScenario:
     """A scenario: its name, the user that it connects as, and its calls."""
@@ -462,4 +478,5 @@ ACL_SCENARIOS: tuple[AclScenario, ...] = (
         the_brain_roles_keep_to_their_pending_hash,
     ),
     AclScenario("brainmcp_measures_each_brain_hash", "brain", brainmcp_measures_each_brain_hash),
+    AclScenario("sweep_acquires_the_sweep_lock", "sweep", sweep_acquires_the_sweep_lock),
 )

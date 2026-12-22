@@ -44,6 +44,7 @@ from devops_cli.commands.roadmap_jobs import (
     finding_issues_cmd,
     implement_cmd,
     intake_cmd,
+    metrics_cmd,
     pause_cmd,
     refine_cmd,
     renovate_artifacts_cmd,
@@ -54,6 +55,7 @@ from devops_cli.commands.roadmap_jobs import (
     run_roadmap_command,
     split_cmd,
     stage_cmd,
+    sweep_cmd,
 )
 from devops_cli.commands.roadmap_review import review_app
 from devops_cli.commands.roadmap_service import service_app
@@ -77,6 +79,8 @@ app.command("split", help=HELP.roadmap.split)(split_cmd)
 app.command("consolidate", help=HELP.roadmap.consolidate)(consolidate_cmd)
 app.command("stage", help=HELP.roadmap.stage)(stage_cmd)
 app.command("run", help=HELP.roadmap.run)(run_cmd)
+app.command("sweep", help=HELP.roadmap.sweep)(sweep_cmd)
+app.command("metrics", help=HELP.roadmap.metrics)(metrics_cmd)
 app.command("implement", help=HELP.roadmap.implement)(implement_cmd)
 app.command("explain", help=HELP.roadmap.explain)(explain_cmd)
 app.command("follow", help=HELP.roadmap.follow)(follow_cmd)

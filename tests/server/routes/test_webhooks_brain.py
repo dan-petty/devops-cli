@@ -102,11 +102,16 @@ def _sign(body: bytes, secret: str) -> str:
 
 
 def test_a_labeled_issue_event_writes_the_entry_before_the_wake(
-    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer
+    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A labeled issue event writes the entry and wakes the row."""
+    """A labeled issue event writes the entry and submits a roadmap-sweep Workflow (#4574)."""
     service = _Service()
     app = _app(service)
+    sweeps: list[tuple[str, Any]] = []
+    monkeypatch.setattr(
+        "devops_cli.roadmap.sweep.submit_sweep_workflow",
+        lambda repo: sweeps.append((repo, cached_issue(repo, 42, private=False))),
+    )
 
     updated_at_str = "2026-11-23T22:18:00Z"
     expected_updated_at = datetime(2026, 11, 23, 22, 18, 0, tzinfo=UTC)
@@ -139,11 +144,12 @@ def test_a_labeled_issue_event_writes_the_entry_before_the_wake(
         )
 
     assert response.status_code == 202
-    assert (REPO, "issues", "labeled", 42) in service.triggers
+    assert len(sweeps) == 1
+    assert sweeps[0][0] == REPO
 
-    # The entry must have been written before the wake was enqueued
-    cached_at_wake = service.cache_at_wake.get(42)
-    assert cached_at_wake is not None, "cache was not written before enqueue_trigger"
+    # The entry must have been written before the sweep wake was submitted
+    cached_at_wake = sweeps[0][1]
+    assert cached_at_wake is not None, "cache was not written before submit_sweep_workflow"
     assert cached_at_wake.record.number == 42
     assert "status/ready" in cached_at_wake.record.labels
     assert "type/feature" in cached_at_wake.record.labels
@@ -433,11 +439,18 @@ def _deliver(
 
 
 def test_a_delivery_of_a_private_repository_writes_no_key(
-    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, otlp: FakeCollector
+    shared_valkey: ValkeyCacheTier,
+    valkey_server: FakeServer,
+    otlp: FakeCollector,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A delivery of a private repository, and an own-write delivery of it, wake the row as
-    before and write no key to the shared tier, while the process sends no ACL user. Each counts
-    one write with the result `private` (#7292)."""
+    """A delivery of a private repository submits a sweep wake and writes no key to the shared
+    tier while the process sends no ACL user (#7292, #4574)."""
+    sweeps: list[str] = []
+    monkeypatch.setattr(
+        "devops_cli.roadmap.sweep.submit_sweep_workflow",
+        lambda repo: sweeps.append(repo),
+    )
     service = _Service(reads_at_wake=False)
 
     statuses = (
@@ -445,9 +458,9 @@ def test_a_delivery_of_a_private_repository_writes_no_key(
         _deliver(service, {"full_name": REPO, "private": True}, sender="service-bot[bot]"),
     )
 
-    assert (statuses, service.triggers, _keys(valkey_server), _issue_writes(otlp)) == (
+    assert (statuses, sweeps, _keys(valkey_server), _issue_writes(otlp)) == (
         (202, 200),
-        [(REPO, "issues", "labeled", 42)],
+        [REPO],
         [],
         {"private": 2.0},
     )
@@ -493,12 +506,15 @@ def test_a_delivery_with_no_visibility_uses_the_answer_that_the_process_holds(
 
 @pytest.mark.parametrize("action", ["transferred", "deleted"])
 def test_a_delivery_of_an_issue_that_left_removes_its_entry_and_wakes_each_lane(
-    shared_valkey: ValkeyCacheTier, action: str
+    shared_valkey: ValkeyCacheTier, action: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """GitHub sends an `issues` delivery with the action `transferred` or `deleted` for an issue
-    that is no issue of the repository now (#7337). The route writes no entry from that payload:
-    it removes the entry of the number before it wakes the lanes, and the trigger names the
-    number, so each lane drops its record."""
+    """An `issues` delivery with `transferred` or `deleted` removes the cached entry before
+    submitting the sweep Workflow (#7337, #4574)."""
+    sweeps: list[tuple[str, Any]] = []
+    monkeypatch.setattr(
+        "devops_cli.roadmap.sweep.submit_sweep_workflow",
+        lambda repo: sweeps.append((repo, cached_issue(repo, 42, private=False))),
+    )
     service = _Service()
     public = {"full_name": REPO, "private": False}
     written = _deliver(service, public)
@@ -508,10 +524,8 @@ def test_a_delivery_of_an_issue_that_left_removes_its_entry_and_wakes_each_lane(
 
     assert held is not None
     assert (written, removed, cached_issue(REPO, 42, private=False)) == (202, 202, None)
-    assert (service.triggers, service.cache_at_wake[42]) == (
-        [(REPO, "issues", "labeled", 42), (REPO, "issues", action, 42)],
-        None,
-    )
+    assert [repo for repo, _ in sweeps] == [REPO, REPO]
+    assert sweeps[1][1] is None
 
 
 @pytest.mark.parametrize("action", ["transferred", "deleted"])

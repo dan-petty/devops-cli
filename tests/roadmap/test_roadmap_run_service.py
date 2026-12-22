@@ -13,12 +13,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from devops_cli.ai.mcp.server import roadmap_run
-from devops_cli.config.constants import CONST_SERVICE_FAILURES_FILENAME
 from devops_cli.github.app_installation import required_installation_permissions
-from devops_cli.roadmap.run import (
-    DEFAULT_DUE_TABLE,
-    service_state_dir,
-)
 from devops_cli.server.service import no_round_pause
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
@@ -59,14 +54,7 @@ def service_settings(monkeypatch: pytest.MonkeyPatch, github_api: GitHubApiFake)
 
 @pytest.mark.usefixtures("service_settings")
 def test_service_wiring(cli: Callable[..., Any], server_starter: Any) -> None:
-    """`devops serve --service` passes one job for each lane to create_service_app, with no
-    reader of a round pause: no roadmap read has a budget refusal that names one (ADR 0042).
-    The app holds one `LaneSpec` for each job: the rows of the lane and its own clone
-    `lanes/<lane>` (#1532, #5553, #3885). The row `intake` rides in the lane of `retitle` (#4567).
-    The start removes the clone of an earlier lane."""
-    intake = next(row for row in DEFAULT_DUE_TABLE if row.name == "intake")
-    retired = service_state_dir() / REPO / "model-clone"
-    retired.mkdir(parents=True)
+    """`devops serve --service` starts the stateless webhook router with no lane jobs or Lease (#4574)."""
     res = cli(["serve", "--service"])
     fastapi_app = server_starter.apps[0]
 
@@ -74,71 +62,11 @@ def test_service_wiring(cli: Callable[..., Any], server_starter: Any) -> None:
         res.exit_code,
         list(fastapi_app.state.jobs),
         fastapi_app.state.pause_until is no_round_pause,
-        list(fastapi_app.state.lanes),
-        [(spec.name, spec.table, spec.clone_dirname) for spec in fastapi_app.state.lanes.values()],
-        retired.exists(),
+        fastapi_app.state.service_manager.rows_lease is None,
     ) == (
         0,
-        [
-            "recover",
-            "metrics",
-            "implement",
-            "watch",
-            "retitle",
-            "stage",
-            "cleanup",
-            "open",
-            "release_comments",
-            "redeliver",
-            "onboard",
-            "incident",
-            "inherit",
-            "github_status",
-            "cloudflare_status",
-            "refine",
-            "alternatives",
-            "task",
-        ],
+        ["default"],
         True,
-        [row.name for row in DEFAULT_DUE_TABLE if row.name != "intake"],
-        [
-            (
-                row.name,
-                (row, intake) if row.name == "retitle" else (row,),
-                f"lanes/{row.name}",
-            )
-            for row in DEFAULT_DUE_TABLE
-            if row.name != "intake"
-        ],
-        False,
-    )
-
-
-@pytest.mark.usefixtures("service_settings")
-def test_in_a_pod_the_service_reads_its_volume_only_when_it_holds_the_lease_of_the_rows(
-    cli: Callable[..., Any], monkeypatch: pytest.MonkeyPatch, server_starter: Any
-) -> None:
-    """In a pod, the downward API gives `POD_NAME` and `POD_NAMESPACE`. `devops serve --service`
-    then gives the Service the Lease roadmap-service-rows, with the pod name as the holder
-    identity. The start removes no clone of a lane until the pod holds the Lease (#6058)."""
-    monkeypatch.setenv("POD_NAME", "roadmap-service-7fcb98569d-2szh4")
-    monkeypatch.setenv("POD_NAMESPACE", "devops")
-    volume = service_state_dir()
-    retired = volume / REPO / "model-clone"
-    retired.mkdir(parents=True)
-    (volume / CONST_SERVICE_FAILURES_FILENAME).write_text("{not json", encoding="utf-8")
-
-    res = cli(["serve", "--service"])
-    manager = server_starter.apps[0].state.service_manager
-
-    lease = manager.rows_lease
-    assert (
-        res.exit_code,
-        (lease.name, lease.namespace, lease.identity, lease.held),
-        retired.exists(),
-    ) == (
-        0,
-        ("roadmap-service-rows", "devops", "roadmap-service-7fcb98569d-2szh4", False),
         True,
     )
 

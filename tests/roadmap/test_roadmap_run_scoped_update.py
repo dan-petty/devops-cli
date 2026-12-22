@@ -30,7 +30,6 @@ from devops_cli.roadmap.run import (
     JobOutcome,
     WebhookDelivery,
     lane_clone_dirname,
-    lane_of_row,
     run_scoped_update,
     service_state_dir,
 )
@@ -229,7 +228,7 @@ def test_a_comment_delivery_runs_the_row_that_its_text_wakes(
         if call[0] == "create_namespaced_custom_object" and call[1]["plural"] == "workflows"
     ]
     assert (
-        {text: (update.job, lane_of_row(update.job)) for text, update in rows.items()},
+        {text: update.job for text, update in rows.items()},
         created,
         reply,
         reply_writes,
@@ -241,7 +240,7 @@ def test_a_comment_delivery_runs_the_row_that_its_text_wakes(
             for lane in ("refine", "implement")
         },
     ) == (
-        {"implement: retry": ("implement", "implement"), "reply": ("refine", "refine")},
+        {"implement: retry": "implement", "reply": "refine"},
         [str(target)],
         JobOutcome(),
         0,
@@ -253,23 +252,14 @@ def test_a_comment_delivery_runs_the_row_that_its_text_wakes(
 
 
 def test_the_issues_actions_run_a_scoped_intake_on_the_lane_of_intake() -> None:
-    """`issues` opened, edited and reopened each run intake of one issue, on the lane of intake,
-    each pull request, review and check suite action runs the watch row, on the lane of
-    watch, and a published `release` delivery runs the `release_comments` row, on the lane of that
-    row (#1534, #4413, #4416, #5553)."""
-    assert {
-        key: (update.job, lane_of_row(update.job)) for key, update in SCOPED_UPDATES.items()
-    } == {
-        **{("pull_request", action): ("watch", "watch") for action in _PULL_ACTIONS},
-        ("pull_request_review", "submitted"): ("watch", "watch"),
-        ("check_suite", "completed"): ("watch", "watch"),
-        ("release", "published"): ("release_comments", "release_comments"),
+    """Each pull request, review and check suite action runs the watch row, and a published
+    `release` delivery runs the `release_comments` row (#1534, #4413, #4416, #5553)."""
+    assert {key: update.job for key, update in SCOPED_UPDATES.items()} == {
+        **{("pull_request", action): "watch" for action in _PULL_ACTIONS},
+        ("pull_request_review", "submitted"): "watch",
+        ("check_suite", "completed"): "watch",
+        ("release", "published"): "release_comments",
     }
-    assert {
-        lane_of_row(update.job, {"status": ["watch"]})
-        for key, update in SCOPED_UPDATES.items()
-        if key[0] != "issues" and key[0] != "release"
-    } == {"status"}
 
 
 def test_a_release_delivery_comments_its_closed_issue_once(
@@ -326,14 +316,14 @@ def test_a_release_delivery_comments_its_closed_issue_once(
         (posted, again),
         [line for line in again if " live " in line],
         ledger["releases"]["v1.2.3"],
-        (update.job, lane_of_row(update.job)),
+        update.job,
     ) == (
         JobOutcome(),
         JobOutcome(),
         (["<!-- devops roadmap release v1.2.3 released -->"],) * 2,
         [],
         {"released": True, "live": False},
-        ("release_comments", "release_comments"),
+        "release_comments",
     )
 
 

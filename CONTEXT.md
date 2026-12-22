@@ -166,7 +166,7 @@ One pod that runs one roadmap job for one item, one issue or one batch of intake
 _Avoid_: task, worker, job (a job is what the unit runs)
 
 **Sweep**:
-The reconcile round that a cluster schedule starts every 5 minutes, and that the router starts sooner (ADR 0049). It runs the short rows of each repository, creates a unit of work for each job that `due_jobs` names and that has no unit, and writes the last success of each job. Until #4574 merges, the poll of the Service does this work.
+The reconcile round that a cluster schedule starts every 5 minutes, and that the router starts sooner (ADR 0049). It runs the short rows of each repository, creates a unit of work for each job that `due_jobs` names and that has no unit, and writes the last success of each job.
 _Avoid_: poll, tick, cron
 
 **Due jobs**:

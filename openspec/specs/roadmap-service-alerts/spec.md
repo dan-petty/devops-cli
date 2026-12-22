@@ -7,7 +7,7 @@ Defines the Prometheus alerts that watch the roadmap Service: a refused identity
 
 ### Requirement: The roadmap Service has its own alert group
 
-The rule group `roadmap-service` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the critical alert `RoadmapServiceIdentityRefused` and the warning alerts `RoadmapServiceGitHubThrottled`, `RoadmapServiceJobsFailing`, `RoadmapServiceLaneStalled`, `RoadmapServiceRestarted`, `RoadmapServiceUnavailable`, `RoadmapServiceGitHubRequestsHigh` and `RoadmapServiceModelRequestsHigh`, and promtool SHALL accept them.
+The rule group `roadmap-service` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the critical alert `RoadmapServiceIdentityRefused` and the warning alerts `RoadmapServiceGitHubThrottled`, `RoadmapServiceJobsFailing`, `RoadmapSweepStalled`, `RoadmapServiceRestarted`, `RoadmapServiceUnavailable`, `RoadmapServiceGitHubRequestsHigh` and `RoadmapServiceModelRequestsHigh`, and promtool SHALL accept them.
 
 #### Scenario: promtool reads the rules
 
@@ -66,32 +66,16 @@ Each description in the group SHALL end with `(docs/CLUSTER.md, Roadmap service)
 - **WHEN** the promtool case holds a `core` budget of 250 of 5,000 for the Service with one sample each 15 minutes
 - **THEN** `RoadmapServiceGitHubThrottled` is quiet at the 9th minute, fires at the 10th minute and still fires at the 40th minute with the severity `warning`
 
-### Requirement: Failed jobs and a stalled lane warn
-`RoadmapServiceJobsFailing` SHALL fire with warning severity after 30 minutes when `repo_lane_row:devops_cli_service_jobs_total:increase1h` of the group `roadmap-service-recording` is above 0 for `result="error"` with no `result="success"` series of the same `repo`, `lane` and `row`. Its summary SHALL name the repository, the lane and the row. `RoadmapServiceLaneStalled` SHALL fire after 10 minutes when no job started for 2 hours while a replica is available.
+### Requirement: Failed jobs and a stalled sweep warn
+`RoadmapServiceJobsFailing` SHALL fire with warning severity after 30 minutes when `repo_lane_row:devops_cli_service_jobs_total:increase1h` is above 0 for `result="error"` with no `result="success"` for the same `repo` and `row` (#4574). `RoadmapSweepStalled` SHALL fire with warning severity when no successful reconcile sweep of a repository finished in 15 minutes.
 
-#### Scenario: A lane whose new error series reaches 3
-- **WHEN** `promtool test rules` evaluates a recorded error series of one repository, lane and row that reaches 3 in the hour with no recorded success
-- **THEN** `RoadmapServiceJobsFailing` fires with that repository, lane and row after 30 minutes
+#### Scenario: A row whose new error series reaches 3
+- **WHEN** `promtool test rules` evaluates a recorded error series of one repository and row that reaches 3 in the hour with no recorded success
+- **THEN** `RoadmapServiceJobsFailing` fires with that repository and row after 30 minutes
 
-#### Scenario: A new error series with one sample
-- **WHEN** `promtool test rules` evaluates a recorded error series with one sample of 3 and no recorded success
-- **THEN** `RoadmapServiceJobsFailing` fires after 30 minutes
-
-#### Scenario: A sparse error series from before the hour
-- **WHEN** `promtool test rules` evaluates a recorded error series with samples 5, 6 and 7 at 50, 70 and 110 minutes, at 120 minutes with no recorded success
-- **THEN** `RoadmapServiceJobsFailing` fires after 30 minutes
-
-#### Scenario: No available replica
-- **WHEN** no job of a lane started for over 2 hours and the deployment has no available replica
-- **THEN** `RoadmapServiceLaneStalled` stays quiet
-
-#### Scenario: A worker starts
-- **WHEN** a worker of a lane starts and has started no job
-- **THEN** the job start gauge of its repository and lane holds the time that the worker started
-
-#### Scenario: A lane of a new pod that starts no job
-- **WHEN** `promtool test rules` evaluates the job start of the old pod, which stops, and the job start of the new pod at the start of its worker, with an available replica
-- **THEN** `RoadmapServiceLaneStalled` fires with the repository and lane once more than 2 hours and 10 minutes passed since the worker started
+#### Scenario: A sweep with no success for over 15 minutes
+- **WHEN** `promtool test rules` evaluates `devops_cli_roadmap_sweep_last_success_timestamp_seconds` for `job="roadmap-sweep"` that has not advanced for over 15 minutes
+- **THEN** `RoadmapSweepStalled` fires with the repository and severity `warning`
 
 ### Requirement: Restarts and an unavailable replica warn
 
