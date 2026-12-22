@@ -495,6 +495,21 @@ def test_agent_environment_sets_uv_index_url_from_setting_across_repositories(
 
     assert env_one["UV_INDEX_URL"] == proxy_url
     assert env_two["UV_INDEX_URL"] == proxy_url
+    assert "UV_INSECURE_HOST" not in env_one
+
+
+def test_agent_environment_sets_uv_insecure_host_for_plain_http_index_url(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Plain-HTTP `python_index_url` sets `UV_INSECURE_HOST` to its host (#9090)."""
+    devpi_url = "http://devpi.devpi.svc.cluster.local:3141/root/pypi/+simple/"
+    monkeypatch.delenv("UV_INSECURE_HOST", raising=False)
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_PYTHON_INDEX_URL", devpi_url)
+
+    env = environment(tmp_path / "repo", tmp_path / "home")
+
+    assert env["UV_INDEX_URL"] == devpi_url
+    assert env["UV_INSECURE_HOST"] == "devpi.devpi.svc.cluster.local"
 
 
 def test_implement_python_index_url_rejects_non_http_scheme() -> None:
