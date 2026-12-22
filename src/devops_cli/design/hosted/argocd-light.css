@@ -112,7 +112,7 @@
   --color-syntax-keyword: var(--color-fg); /** Keywords (semibold). */
   --color-data-neutral: var(--color-fg-muted); /** Other, baseline, context series. */
 }
-/* Argo CD custom styles map (#5186, ui.cssurl). Uses design token CSS variables only. */
+/* Argo CD custom styles map (#5186, #10920, ui.cssurl). Uses design token CSS variables only. */
 
 :root {
   color-scheme: light dark;
@@ -150,10 +150,14 @@ body,
   color: var(--color-fg);
 }
 
-.sidebar__nav-item--active {
+/* The open page of the sidebar has the phosphor color (#10920). The selector is stronger than
+   `.sidebar a` of this file and than the hover and focus rules of the Argo CD stylesheet. */
+.sidebar .sidebar__nav-item--active,
+.sidebar .sidebar__nav-item--active:hover,
+.sidebar .sidebar__nav-item--active:focus {
   background-color: var(--color-bg);
-  color: var(--color-accent);
-  border-left: var(--border-width-focus) solid var(--color-accent);
+  color: var(--color-phosphor);
+  border-left: var(--border-width-focus) solid var(--color-phosphor);
 }
 
 a,
