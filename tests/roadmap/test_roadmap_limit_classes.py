@@ -1057,6 +1057,30 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "daily spend ceiling for brain upkeep tasks (#4687)",
     ),
+    "DEFAULT_ROADMAP_BRAIN_WEEKLY_AGGREGATE_SECONDS": (
+        "kept",
+        "duration bound for the weekly brain aggregate task (#4693)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_WEEKLY_AREA_CHECKS": (
+        "setting",
+        "hard weekly cap on area tool checks in brain-weekly (#4693)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_WEEKLY_CAP_USD": (
+        "setting",
+        "hard weekly USD spend ceiling in brain-weekly (#4693)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_WEEKLY_ENRICH": (
+        "setting",
+        "hard weekly cap on enriched entries in brain-weekly (#4693)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_WEEKLY_IMPROVE_SECONDS": (
+        "kept",
+        "duration bound for the weekly brain improve task (#4693)",
+    ),
+    "DEFAULT_ROADMAP_BRAIN_WEEKLY_PROPOSALS": (
+        "setting",
+        "hard weekly cap on intake proposals filed by brain-weekly (#4693)",
+    ),
     "DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_ENTRIES": (
         "kept",
         "per-run cap on entries scored by evaluate (#4687)",

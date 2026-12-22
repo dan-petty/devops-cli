@@ -22,16 +22,16 @@ def _memory_mi(value: str) -> int:
     return number * 1024 if value.endswith("Gi") else number
 
 
-def _container() -> dict[str, Any]:
+def _containers() -> list[dict[str, Any]]:
     template = _load("workflowtemplate-roadmap-refine.yaml")
-    container: dict[str, Any] = template["spec"]["templates"][0]["container"]
-    return container
+    tmpl = template["spec"]["templates"][0]
+    return [*tmpl["initContainers"], tmpl["container"]]
 
 
-def test_the_refine_template_has_one_container_with_the_lane_and_the_limits() -> None:
+def test_the_refine_template_has_five_ordered_phases_with_the_lane_and_the_limits() -> None:
     template = _load("workflowtemplate-roadmap-refine.yaml")
     spec = template["spec"]
-    container = _container()
+    containers = _containers()
     assert (
         template["metadata"]["name"],
         spec["entrypoint"],
@@ -40,8 +40,7 @@ def test_the_refine_template_has_one_container_with_the_lane_and_the_limits() ->
         spec["automountServiceAccountToken"],
         spec["synchronization"]["mutexes"],
         spec["synchronization"]["semaphores"],
-        container["args"],
-        container["resources"],
+        [c["name"] for c in containers],
         len(spec["templates"]),
     ) == (
         "roadmap-refine",
@@ -56,42 +55,50 @@ def test_the_refine_template_has_one_container_with_the_lane_and_the_limits() ->
             }
         ],
         [{"configMapKeyRef": {"name": "roadmap-limits", "key": "refine"}}],
-        [
-            "roadmap",
-            "refine",
-            "--repo",
-            "{{workflow.parameters.repo}}",
-            "--job-item",
-            "{{workflow.parameters.item}}",
-            "--confirm",
-        ],
-        {
-            "requests": {"cpu": "250m", "memory": "512Mi"},
-            "limits": {"cpu": "2", "memory": "2Gi"},
-        },
+        ["prepare", "agent", "read", "judge", "publish"],
         1,
     )
+    for model_c in (containers[1], containers[3]):
+        assert model_c["resources"] == {
+            "requests": {"cpu": "250m", "memory": "512Mi"},
+            "limits": {"cpu": "2", "memory": "2Gi"},
+        }
 
 
 def test_the_refine_pod_carries_the_labels_and_the_secret_references() -> None:
     template = _load("workflowtemplate-roadmap-refine.yaml")
     labels = template["spec"]["podMetadata"]["labels"]
-    refs = {
+    by_name = {c["name"]: c for c in _containers()}
+    prepare_refs = {
         env["name"]: env["valueFrom"]["secretKeyRef"]
-        for env in _container()["env"]
+        for env in by_name["prepare"]["env"]
+        if "valueFrom" in env
+    }
+    agent_refs = {
+        env["name"]: env["valueFrom"]["secretKeyRef"]
+        for env in by_name["agent"]["env"]
+        if "valueFrom" in env
+    }
+    judge_refs = {
+        env["name"]: env["valueFrom"]["secretKeyRef"]
+        for env in by_name["judge"]["env"]
         if "valueFrom" in env
     }
     assert (
         labels["app.kubernetes.io/component"],
         labels["valkey-client"],
         labels["browser-client"],
-        refs["DEVOPS_CLI_AI_API_KEY"]["name"],
-        refs["DEVOPS_CLI_ROADMAP_STATE_PASSWORD"],
-        refs["DEVOPS_CLI_QDRANT_API_KEY"],
+        list(agent_refs),
+        list(judge_refs),
+        agent_refs["DEVOPS_CLI_AI_API_KEY"]["name"],
+        prepare_refs["DEVOPS_CLI_ROADMAP_STATE_PASSWORD"],
+        prepare_refs["DEVOPS_CLI_QDRANT_API_KEY"],
     ) == (
         "roadmap-refine",
         "true",
         "true",
+        ["DEVOPS_CLI_AI_API_KEY"],
+        ["DEVOPS_CLI_AI_API_KEY"],
         "devops-jobs-llm-key",
         {"name": "valkey-roadmap-auth", "key": "sweep"},
         {"name": "qdrant-research-token", "key": "api-key", "optional": True},
@@ -99,9 +106,10 @@ def test_the_refine_pod_carries_the_labels_and_the_secret_references() -> None:
 
 
 def test_the_refine_template_memory_fits_a_node() -> None:
-    resources = _container()["resources"]
-    assert _memory_mi(resources["requests"]["memory"]) <= LARGEST_NODE_ALLOCATABLE_MI
-    assert _memory_mi(resources["limits"]["memory"]) <= LARGEST_NODE_ALLOCATABLE_MI
+    for container in _containers():
+        resources = container["resources"]
+        assert _memory_mi(resources["requests"]["memory"]) <= LARGEST_NODE_ALLOCATABLE_MI
+        assert _memory_mi(resources["limits"]["memory"]) <= LARGEST_NODE_ALLOCATABLE_MI
 
 
 def test_the_refine_policy_the_lane_and_the_kustomization() -> None:

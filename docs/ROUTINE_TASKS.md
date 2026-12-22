@@ -364,7 +364,7 @@ An agent runs this routine each week. It puts the owner decisions of agent memor
 
 #### 4. curate planned Items
 - **Frequency**: Weekly.
-- **Methodology**: The weekly brain run `brain-weekly` (#4693) runs in mode `plan`. Its task curate writes its planned items to the run log. Read them from that log. File each with `devops roadmap intake`, under the hard caps and the intake judge. Until #4693 runs, this step has no work.
+- **Methodology**: The weekly brain run `brain-weekly` (#4693) runs in mode `plan`. Its task curate writes its planned items to the run log. Read them from that log. File each with `devops roadmap intake`, under the hard caps and the intake judge.
 
 #### 5. conditional Items of tracker #4624
 - **Frequency**: Weekly.

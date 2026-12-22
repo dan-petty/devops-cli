@@ -1174,6 +1174,22 @@ DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_LINKS: int = 100
 DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_ITEM_WRITES: int = 10
 DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_CHANGES: int = 200
 DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_PAIR_CASES: int = 5
+# Brain weekly upkeep settings and hard ceilings (#4693, ADR 0072 item 6, ADR 0048).
+DEFAULT_ROADMAP_BRAIN_WEEKLY_MODE: RowMode = "plan"
+DEFAULT_ROADMAP_BRAIN_WEEKLY_CAP_USD: float = 0.50
+DEFAULT_ROADMAP_BRAIN_WEEKLY_ENRICH: int = 50
+DEFAULT_ROADMAP_BRAIN_WEEKLY_AREA_CHECKS: int = 5
+DEFAULT_ROADMAP_BRAIN_WEEKLY_PROPOSALS: int = 2
+DEFAULT_ROADMAP_BRAIN_WEEKLY_AGGREGATE_SECONDS: int = 1_200
+DEFAULT_ROADMAP_BRAIN_WEEKLY_IMPROVE_SECONDS: int = 1_800
+DEFAULT_ROADMAP_BRAIN_SIGNALS: tuple[tuple[str, float | None, str, str], ...] = (
+    ("prometheus.implement_failures", 5.0, "7d", "Weekly implement failure count"),
+    ("prometheus.runner_jobs_slo2", 0.95, "7d", "Weekly runner job SLO"),
+    ("prometheus.stage_errors", 3.0, "7d", "Weekly stage error count"),
+    ("prometheus.gateway_availability", 0.99, "7d", "Weekly gateway availability"),
+    ("prometheus.restarts", 3.0, "7d", "Weekly container restart count"),
+    ("listing.issues_opened", None, "7d", "Weekly opened issues count"),
+)
 DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_ENTRIES: int = 300
 # The caps of the brain writes and the sizes of an entry (#9691, ADR 0048, decision 4 of #9643). A
 # cap is hard: a setting lowers it and never raises it. The sum of the budgets of the kinds is

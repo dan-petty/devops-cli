@@ -726,3 +726,10 @@ The Service Job builder SHALL keep the projected volume `config` with its existi
 
 - **WHEN** `uv run pytest tests/k8s/test_k8s_cluster_job.py -k brain_private_rules` builds a runner Job with `roadmap.brain.private_rules_path` unset
 - **THEN** volume `config` has exactly `devops-cli-config` and `devops-cli-config-overrides` and no `brain-private-rules` source
+
+### Requirement: Non-stage Service Job refuses component roadmap-brain
+The pod label rule of `k8s/devops/roadmap-service/admissionpolicy.yaml` SHALL refuse `app.kubernetes.io/component: roadmap-brain` on a non-stage Service Job, and its message SHALL name `roadmap-brain`.
+
+#### Scenario: A non-stage Job with component roadmap-brain
+- **WHEN** A non-stage Job created by `system:serviceaccount:devops:roadmap-service` sets `app.kubernetes.io/name: devops-cli-job` and `app.kubernetes.io/component: roadmap-brain`.
+- **THEN** The admission policy refuses the Job and the message names `roadmap-brain`.

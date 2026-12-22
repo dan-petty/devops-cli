@@ -273,6 +273,91 @@ def _run_refine_job_item(target: str, job_item: int, source: Path | None, *, con
         raise_for_failed_items(plan)
 
 
+def _run_refine_phase(
+    target: str,
+    job_item: int,
+    phase: str,
+    work: Path,
+    source: Path | None,
+    *,
+    confirm: bool,
+) -> None:
+    """Dispatch one phase of the five-phase refine unit (`prepare`, `agent`, `read`, `judge`, `publish`)."""
+    from devops_cli.roadmap.phases.files import RunFolders
+    from devops_cli.roadmap.phases.guard import require_agent_no_github_credentials
+    from devops_cli.roadmap.refine.refine_phases import (
+        RefineAgentOutput,
+        RefineJudgeOutput,
+        RefinePhase,
+        RefinePrepareInput,
+        RefineReadOutput,
+        run_agent_phase,
+        run_judge_phase,
+        run_prepare_phase,
+        run_publish_phase,
+        run_read_phase,
+    )
+
+    try:
+        selected = RefinePhase(phase)
+    except ValueError:
+        _refuse(
+            f"Unknown refine phase {phase!r}; expected one of: prepare, agent, read, judge, publish."
+        )
+    folders = RunFolders(work)
+    if selected is RefinePhase.AGENT:
+        with _exit_on_failure("Refine agent phase failed"):
+            require_agent_no_github_credentials()
+            run_agent_phase(
+                folders,
+                propose_fn=lambda inp: RefineAgentOutput(item=inp.item, status="proposed"),
+            )
+        return
+    if selected is RefinePhase.JUDGE:
+        with _exit_on_failure("Refine judge phase failed"):
+            require_agent_no_github_credentials()
+            run_judge_phase(
+                folders,
+                judge_fn=lambda inp, _prop, read_out: RefineJudgeOutput(
+                    item=inp.item,
+                    approved=read_out.ready_for_judge,
+                    verdict="approved" if read_out.ready_for_judge else "pending",
+                ),
+            )
+        return
+    if selected is RefinePhase.PREPARE:
+        del source
+        with _exit_on_failure("Refine prepare phase failed"):
+            _, store = _open_store(target)
+            body = store.read_issue_body(job_item)
+            run_prepare_phase(
+                folders,
+                repo=target,
+                item=job_item,
+                read_context=lambda: (
+                    RefinePrepareInput(
+                        repo=target,
+                        item=job_item,
+                        title=f"#{job_item}",
+                        body=body,
+                    ),
+                    "",
+                ),
+            )
+        return
+    if selected is RefinePhase.READ:
+        with _exit_on_failure("Refine read phase failed"):
+            run_read_phase(
+                folders,
+                read_deps_fn=lambda state, _prop: RefineReadOutput(
+                    item=state.item, ready_for_judge=False
+                ),
+            )
+        return
+    with _exit_on_failure("Refine publish phase failed"):
+        run_publish_phase(folders, item=job_item, dry_run=not confirm)
+
+
 @dry_run_class("request-plan")
 def refine_cmd(
     repo: RepoOption = None,
@@ -281,6 +366,8 @@ def refine_cmd(
     job_item: Annotated[
         int | None, typer.Option("--job-item", min=1, help=HELP.roadmap.refine_job_item)
     ] = None,
+    phase: Annotated[str | None, typer.Option("--phase", help=HELP.roadmap.refine_phase)] = None,
+    work: Annotated[Path | None, typer.Option("--work", help=HELP.roadmap.refine_work)] = None,
     limit: Annotated[
         int, typer.Option("--limit", help=HELP.roadmap.refine_limit)
     ] = DEFAULT_ROADMAP_REFINE_LIMIT,
@@ -291,6 +378,10 @@ def refine_cmd(
     _one_mode(dry_run=dry_run, confirm=confirm)
     if item is not None and job_item is not None:
         _refuse(MESSAGES.roadmap.refine_item_and_job_item)
+    if (phase is None) != (work is None):
+        _refuse("Pass --phase and --work together.")
+    if phase is not None and job_item is None:
+        _refuse("Pass --job-item with --phase and --work.")
     folder = source
     target_repo = repo or get_repo_origin_name(folder)
     if not target_repo or "/" not in target_repo:
@@ -302,6 +393,16 @@ def refine_cmd(
 
         plan = dry_run_refine(target_repo, item=item or job_item, limit=limit)
         render_dry_run("refine", target_repo, plan.requests, plan.write_requests)
+        return
+    if job_item is not None and phase is not None and work is not None:
+        _run_refine_phase(
+            target_repo,
+            job_item,
+            phase,
+            work,
+            None if source == Path(".") else source,
+            confirm=confirm,
+        )
         return
     if job_item is not None:
         # A pod passes no `--source`, so the default `.` means "clone the repository".
