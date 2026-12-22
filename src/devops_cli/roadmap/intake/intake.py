@@ -1971,6 +1971,19 @@ def _write_placement_updates(
                 body=decision.comment,
             ),
         )
+    if (
+        decision.possible_duplicate is None
+        and decision.parent is None
+        and decision.subject.number is not None
+    ):
+        from devops_cli.roadmap.alert_links import link_matching_alert_cause
+
+        link_matching_alert_cause(
+            store,
+            number=number,
+            body=decision.subject.body,
+            created_at=getattr(decision.subject, "created_at", None),
+        )
 
 
 def _apply_placement(

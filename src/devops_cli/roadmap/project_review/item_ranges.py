@@ -238,7 +238,7 @@ def _collect_range_flags(
     commits: Sequence[ClosingCommitRecord],
     series_code_globs: Sequence[str],
     linked_items: frozenset[int],
-    config_changes: int,
+    config_changes: int | None,
     before_denominators: Sequence[float],
     after_denominators: Sequence[float],
     old_build_share: float | None,
@@ -258,7 +258,8 @@ def _collect_range_flags(
         ("config changed", config_changes),
         ("briefs changed", brief_changes),
     ):
-        if count > 0:
+        # A failed ConfigMap read gives `None`: no count and no flag (#10908).
+        if count is not None and count > 0:
             flags.append(f"{label} ({count})")
     if has_workload_shift(before_denominators, after_denominators):
         flags.append("workload shift")
@@ -328,7 +329,7 @@ def compute_item_range(
     since: datetime | None = None,
     retention_start: datetime | None = None,
     probe_before: float | None = None,
-    config_changes: int = 0,
+    config_changes: int | None = 0,
     before_denominators: Sequence[float] = (),
     after_denominators: Sequence[float] = (),
     old_build_share: float | None = None,

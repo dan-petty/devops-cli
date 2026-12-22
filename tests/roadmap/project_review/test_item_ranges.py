@@ -158,3 +158,22 @@ def test_measure_changed_confounder_flags_and_associated_prefix() -> None:
     assert "briefs changed (1)" in plan_flags.flags
     assert "workload shift" in plan_flags.flags
     assert apply_associated_prefix("better", plan_flags.flags) == "associated better"
+
+
+def test_a_failed_configmap_count_adds_no_config_flag() -> None:
+    """A ConfigMap read that failed gives `None`, which is no count and adds no flag (#10908)."""
+    m = datetime(2026, 11, 15, 0, 0, tzinfo=UTC)
+    r = datetime(2026, 11, 16, 0, 0, tzinfo=UTC)
+    now = datetime(2026, 11, 25, 0, 0, tzinfo=UTC)
+
+    plan = compute_item_range(
+        item=5000,
+        series_key="job_grade:refine",
+        release=_rel(5000, m, r),
+        merged_at=m,
+        now=now,
+        after_first_record_at=r,
+        config_changes=None,
+    )
+
+    assert not any(flag.startswith("config changed") for flag in plan.flags)

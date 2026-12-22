@@ -550,6 +550,10 @@ class SelfImprovementReview(BaseModel):
         default_factory=dict,
         description="Stored before-side bin counts keyed by `<item>:<kind>:<label>`.",
     )
+    probe_errors: list[dict[str, JsonValue]] = Field(
+        default_factory=list,
+        description="Error entry of each failed self-improvement probe read (#10908).",
+    )
 
 
 class CiWorkflowStat(BaseModel):
