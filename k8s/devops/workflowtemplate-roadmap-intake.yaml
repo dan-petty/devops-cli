@@ -87,6 +87,12 @@ spec:
             template: intake-batch
             when: "'{{workflow.parameters.item}}' == ''"
     - name: intake-scoped
+      outputs:
+        parameters:
+          - name: counts
+            valueFrom:
+              path: /tmp/counts.json
+              default: ""
       metadata:
         labels:
           app.kubernetes.io/name: devops-cli-job
@@ -188,6 +194,12 @@ spec:
               - configMap:
                   name: devops-cli-config-overrides
     - name: intake-batch
+      outputs:
+        parameters:
+          - name: counts
+            valueFrom:
+              path: /tmp/counts.json
+              default: ""
       metadata:
         labels:
           app.kubernetes.io/name: devops-cli-job

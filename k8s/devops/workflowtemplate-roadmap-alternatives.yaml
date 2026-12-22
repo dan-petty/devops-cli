@@ -76,6 +76,12 @@ spec:
       type: RuntimeDefault
   templates:
     - name: alternatives
+      outputs:
+        parameters:
+          - name: counts
+            valueFrom:
+              path: /tmp/counts.json
+              default: ""
       metadata:
         labels:
           app.kubernetes.io/name: devops-cli-job

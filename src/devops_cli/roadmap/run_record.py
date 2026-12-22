@@ -214,14 +214,15 @@ def _end_fields(
     if job.state is JobState.RUNNING:
         return None
     fields = {"ended_at": (job.ended or moment).isoformat(), "state": job.state.value}
-    if job.workflow:
-        return fields
-    if message := jobs.termination_message(job.name):
+    message = job.counts_json if job.workflow else jobs.termination_message(job.name)
+    if message:
         try:
             counts = RunCounts.model_validate_json(message)
         except ValidationError:
+            label = "Workflow" if job.workflow else "Job"
             logger.warning(
-                "The record of Job %s has no counts: its termination message holds no run counts",
+                "The record of %s %s has no counts: its output holds no run counts",
+                label,
                 job.name,
             )
         else:
