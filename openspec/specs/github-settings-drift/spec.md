@@ -55,8 +55,8 @@ Template `plan-stack` SHALL define the projected volume `kube-api-access`, with 
 - **AND** `wait` mounts `exec-sa-token` at `/var/run/secrets/kubernetes.io/serviceaccount` and `kube-api-access` only at `/mainctrfs/var/run/secrets/kubernetes.io/serviceaccount`
 - **AND** `init` mounts `exec-sa-token` at `/var/run/secrets/kubernetes.io/serviceaccount` and no `kube-api-access`
 - **AND** the log of `main` names no missing token file
-- **AND** each node `plan-stack(...)` ends `Succeeded`, or ends `Failed` with the message `main: Error (exit code 2)`
-- **AND** the log of `main` of a `Failed` node holds the line `tofu plan stopped with exit code 2` or the drift report of `devops tf drift`, and no line `stopped with exit code 1`
+- **AND** each node `plan-stack(...)` ends `Succeeded`
+- **AND** the log of `main` of a node whose stack holds drift holds the drift report of `devops tf drift` or the line `tofu plan stopped with exit code 2`, and no node log holds the line `stopped with exit code 1`
 
 ### Requirement: github-settings-drift accepts an optional ref input
 WorkflowTemplate `github-settings-drift` and `clone_argv` / `clone_repository` SHALL accept an optional `ref` input and pass `--branch <ref>` to `git clone` when `ref` is non-empty.
@@ -64,3 +64,18 @@ WorkflowTemplate `github-settings-drift` and `clone_argv` / `clone_repository` S
 #### Scenario: Running with a ref clones that branch
 - **WHEN** `clone_argv` or WorkflowTemplate `github-settings-drift` receives a non-empty `ref`
 - **THEN** the `git clone` command includes `--branch <ref>`, and when `ref` is omitted or empty no `--branch` flag is passed.
+
+### Requirement: A drift finding ends the Workflow in phase Succeeded
+WorkflowTemplate `github-settings-drift` SHALL map exit code 2 of `devops tf drift` and of `devops tf plan` with `-detailed-exitcode` in the `plan-stack` container to exit 0, so that a drift finding ends the Workflow in phase `Succeeded`. Exit code 1 and any other non-zero exit code SHALL remain the exit code of the container, so that a check error ends the Workflow in phase `Failed`.
+
+#### Scenario: The manifest validators accept the template
+- **WHEN** `uv run pre-commit run argo-lint --hook-stage manual --all-files` and `uv run pre-commit run kubeconform --hook-stage manual --all-files` run
+- **THEN** each command exits 0 for `k8s/devops/workflowtemplate-github-settings-drift.yaml`
+
+#### Scenario: A live drift finding ends the Workflow Succeeded
+- **WHEN** a run of CronWorkflow `devops/github-settings-drift` plans a stack whose live GitHub settings differ from the OpenTofu root, and `argo -n devops get <workflow> -o json` runs after the run ends
+- **THEN** the Workflow phase is `Succeeded`, each `plan-stack(...)` node ends `Succeeded`, and the log of `main` holds the drift report of `devops tf drift` or the line `tofu plan stopped with exit code 2`
+
+#### Scenario: A live check error ends the Workflow Failed
+- **WHEN** a run of CronWorkflow `devops/github-settings-drift` has a `plan-stack(...)` container whose `devops tf drift` or `devops tf plan` with `-detailed-exitcode` ends with exit code 1
+- **THEN** the `plan-stack(...)` node ends `Failed`, the Workflow phase is `Failed`, and `GitHubSettingsDriftFailed` fires
