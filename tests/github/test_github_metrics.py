@@ -2133,7 +2133,7 @@ def test_a_failed_label_read_keeps_the_item_counts_and_sends_no_age(
         report.claim_age_seconds,
         report.claims,
         any(REPO in record.getMessage() for record in caplog.records),
-    ) == ([ItemCountMetric(state="open", priority="P2-Medium", count=1)], [], [], None, {}, True)
+    ) == ([ItemCountMetric(state="open", priority="P2-Medium", count=1)], [], None, None, {}, True)
 
 
 def test_the_age_gauges_are_sent_with_the_item_number_and_the_labels(
@@ -2191,7 +2191,7 @@ def test_a_report_without_the_item_ages_sends_no_age_and_reads_no_events(
         [call for call in github.calls if "/events" in " ".join(call)],
         otlp.points(ROADMAP_ITEM_AGE.name),
         otlp.points(ROADMAP_CLAIM_AGE.name),
-    ) == ([], [], None, [], [], [])
+    ) == ([], None, None, [], [], [])
 
 
 def test_the_phase_count_and_stalled_gauges_are_sent(
@@ -2243,6 +2243,60 @@ def test_a_tracker_is_no_stalled_item(
 
     stalled = {attrs["phase"]: value for attrs, value in otlp.points(ROADMAP_STALLED_ITEMS.name)}
     assert stalled.get("ready") == 0.0
+
+
+def test_failed_label_read_holds_last_stalled_sample(
+    otlp: FakeCollector,
+    tmp_path: Path,
+    git_fake: GitFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When `label_changes` fails in a round, the emitter sends no stalled 0 sample and keeps
+    the previous phase series until the next successful read (#10259)."""
+    from devops_cli.telemetry.instruments import ROADMAP_STALLED_ITEMS
+
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    number = _seeded_item(store)
+    _write_field(store, number, ItemField.STATUS, "Ready")
+    clock.at(48 * 3600)
+
+    report1 = _collect(
+        tmp_path, git_fake, monkeypatch, GitHubFake(REPO), store, clock, item_ages=True
+    )
+    emit_project_metrics_telemetry(report1)
+
+    original = store.label_changes
+
+    def unreadable(issue: int) -> list[Any]:
+        raise GitHubOperationError("read failed", operation="label_changes")
+
+    monkeypatch.setattr(store, "label_changes", unreadable)
+    report2 = _collect(
+        tmp_path, git_fake, monkeypatch, GitHubFake(REPO), store, clock, item_ages=True
+    )
+    assert report2.item_phases is None
+    emit_project_metrics_telemetry(report2)
+
+    points_after_failure = [
+        value
+        for attrs, value in otlp.points(ROADMAP_STALLED_ITEMS.name)
+        if attrs.get("phase") == "ready"
+    ]
+    assert points_after_failure == [1.0]
+
+    monkeypatch.setattr(store, "label_changes", original)
+    report3 = _collect(
+        tmp_path, git_fake, monkeypatch, GitHubFake(REPO), store, clock, item_ages=True
+    )
+    emit_project_metrics_telemetry(report3)
+
+    points_after_recovery = [
+        value
+        for attrs, value in otlp.points(ROADMAP_STALLED_ITEMS.name)
+        if attrs.get("phase") == "ready"
+    ]
+    assert points_after_recovery == [1.0, 1.0]
 
 
 def test_a_phase_that_empties_sends_zero_once(

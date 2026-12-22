@@ -235,6 +235,32 @@ def open_dependency(
     return MESSAGES.roadmap.dependency_cycle.format(cycle=cycle_text(cycle))
 
 
+def items_with_open_dependency(
+    store: RoadmapStore,
+    items: Sequence[Item],
+    *,
+    reads: BlockerReads | None = None,
+) -> set[int]:
+    """Return numbers of open items that currently have an open dependency (#10259).
+
+    Reuses `open_dependency` with one lazy `DependencyGraph` built at most once per call.
+    """
+    open_items = [item for item in items if item.state is GitHubState.OPEN]
+    cached_graph: DependencyGraph | None = None
+
+    def _graph() -> DependencyGraph:
+        nonlocal cached_graph
+        if cached_graph is None:
+            cached_graph = DependencyGraph.of(open_items)
+        return cached_graph
+
+    blocked: set[int] = set()
+    for item in open_items:
+        if open_dependency(item, store, open_items, graph=_graph, reads=reads) is not None:
+            blocked.add(item.number)
+    return blocked
+
+
 def _tracker_entry(
     candidate: Item,
     open_items: Sequence[Item],
