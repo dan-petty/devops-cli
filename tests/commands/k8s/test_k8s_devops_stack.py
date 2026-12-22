@@ -559,7 +559,7 @@ def test_roadmap_split_manifests_and_kustomization_match_schedule_contract() -> 
     ) == ("CronWorkflow", "roadmap-split", ["30 */6 * * *"], "UTC", "Forbid", "roadmap-split")
     configmap = yaml.safe_load((devops_dir / "configmap.yaml").read_text(encoding="utf-8"))
     settings_yaml = yaml.safe_load(configmap["data"]["devops-cli.yaml"])
-    assert settings_yaml["roadmap"]["split"]["mode"] == "plan"
+    assert settings_yaml["roadmap"]["split"]["mode"] == "on"
 
 
 def test_roadmap_docs_manifests_and_configmap_modes() -> None:

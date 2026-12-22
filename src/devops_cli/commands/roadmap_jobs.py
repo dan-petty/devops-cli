@@ -1519,23 +1519,32 @@ def renovate_artifacts_cmd(
     write_stdout(render_renovate_artifacts_report(report))
 
 
+@dry_run_class("request-plan")
 def sweep_cmd(
     repo: Annotated[
         str, typer.Option("--repo", help="Repository owner/name, or empty for all.")
     ] = "",
     skip_if_paused: SkipIfPausedOption = False,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Print planned sweep repositories without running.")
+    ] = False,
 ) -> None:
     """Run one locked reconcile sweep pass over due deterministic rows and unit submissions (#4574)."""
     _skip_scheduled_run_if_paused(skip_if_paused)
     from devops_cli.config.settings import load_settings
+
+    settings = load_settings()
+    targets = [repo.strip()] if repo.strip() else list(settings.service.repos)
+    if dry_run or is_dry_run():
+        write_stdout(f"Dry run: would sweep {len(targets)} repos: {', '.join(targets)}\n")
+        return
+
     from devops_cli.roadmap.run import run_due_jobs
     from devops_cli.roadmap.shared_state import install_shared_windows
     from devops_cli.roadmap.stage.stage_pending import orphan_mark
     from devops_cli.roadmap.stores.store import get_roadmap_store
     from devops_cli.roadmap.sweep import SWEEP_ROWS, run_sweep_for_repo
 
-    settings = load_settings()
-    targets = [repo.strip()] if repo.strip() else list(settings.service.repos)
     if not targets:
         write_stdout("No repositories configured for sweep.\n")
         return
@@ -1582,12 +1591,25 @@ def sweep_cmd(
             )
 
 
+@dry_run_class("request-plan")
 def metrics_cmd(
     skip_if_paused: SkipIfPausedOption = False,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Print planned metrics repositories without running.")
+    ] = False,
 ) -> None:
     """Read GitHub and Cloudflare status pages once and collect project metrics across service.repos (#4574)."""
     _skip_scheduled_run_if_paused(skip_if_paused)
     from devops_cli.config.settings import load_settings
+
+    settings = load_settings()
+    targets = list(settings.service.repos)
+    if dry_run or is_dry_run():
+        write_stdout(
+            f"Dry run: would collect status and metrics for {len(targets)} repos: {', '.join(targets)}\n"
+        )
+        return
+
     from devops_cli.roadmap.run import _resolve_data_dir, _run_metrics_adapter
     from devops_cli.roadmap.shared_state import install_shared_windows
     from devops_cli.roadmap.stores.store import get_roadmap_store
@@ -1598,8 +1620,6 @@ def metrics_cmd(
         fetch_github_status,
     )
 
-    settings = load_settings()
-    targets = list(settings.service.repos)
     if not targets:
         write_stdout("No repositories configured for metrics.\n")
         return

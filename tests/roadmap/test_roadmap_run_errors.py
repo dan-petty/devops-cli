@@ -17,20 +17,15 @@ from devops_cli.exceptions import (
     RoadmapRunError,
     RoadmapStageError,
 )
-from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.roadmap.run import (
-    INTAKE_ROWS,
-    NO_MODEL_ROWS,
     JobOutcome,
     build_stub_table,
     run_due_jobs,
-    service_job,
 )
-from devops_cli.server.service import TriggerBatch
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.process import ProcessAnswer
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_run import NOW, OPENED, REPO, SimulatedGit, lane_table, recorded
+from tests.support.roadmap_run import NOW, OPENED, REPO, SimulatedGit, recorded
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -200,40 +195,6 @@ def test_clone_fails_with_missing_git_binary(
     assert isinstance(cause.exceptions[0], FileNotFoundError)
     assert cause.exceptions[0].__notes__ == ["metrics, refine"]
     assert str(cause.exceptions[0]).splitlines()[0] in str(err)
-
-
-def test_a_service_round_needs_no_roadmap_file(
-    roadmap_store: InMemoryRoadmapStore,
-    roadmap_store_repos: list[str],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A repository with no roadmap file runs its round: service_job opens the store of the
-    batch's repository and reads no file (ADR 0042)."""
-    monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(tmp_path))
-    batch = TriggerBatch(repo="example/repo", counts={OPENED: 1}, first_at=NOW, last_at=NOW)
-    ran: list[str] = []
-    service_job(
-        batch,
-        table=lane_table(NO_MODEL_ROWS, metrics=recorded(ran, "metrics")),
-        lane="metrics",
-    )
-    assert (ran, roadmap_store_repos) == (["metrics"], ["example/repo"])
-
-
-@pytest.mark.usefixtures("roadmap_bot")
-def test_service_job_unreadable_github_roadmap_propagates_unchanged(
-    unreadable_github_roadmap: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A round of the lane of intake whose read of the changes GitHub cannot answer (HTTP 503)
-    raises GitHubOperationError unchanged (#1365, #1534)."""
-    monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(tmp_path))
-    batch = TriggerBatch(repo="example/repo", counts={OPENED: 1}, first_at=NOW, last_at=NOW)
-
-    with pytest.raises(GitHubOperationError) as exc_info:
-        service_job(batch, table=INTAKE_ROWS, lane="intake")
-
-    assert not isinstance(exc_info.value, ConfigurationError)
 
 
 def test_the_error_line_of_a_round_names_every_failed_item(

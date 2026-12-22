@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import logging
-import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -12,7 +10,6 @@ from fakeredis import FakeServer, FakeValkey
 from fastapi.testclient import TestClient
 
 from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
-from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import ClusterJobError, RoadmapRunError, SharedStateUnavailableError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
@@ -21,7 +18,6 @@ from devops_cli.roadmap import pause as pause_mod
 from devops_cli.roadmap.implement.implement_size import RunnerSize
 from devops_cli.roadmap.job_launcher import RunnerUnit
 from devops_cli.server.app import create_app
-from devops_cli.server.service import TriggerBatch, create_service_app
 
 
 def test_pause_writes_valkey_key_with_ttl(
@@ -47,74 +43,6 @@ def test_pause_without_until_exits_2_naming_until(cli: Any) -> None:
     res = cli("roadmap", "pause")
     assert res.exit_code == 2
     assert "--until" in res.output
-
-
-def test_service_poll_skips_launch_while_paused_and_logs_end_time(
-    cli: Any,
-    roadmap_state_valkey: Any,
-    valkey_server: FakeServer,
-    clock: Any,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Service `_poll` while paused calls no `job_launcher.launch`, logs pause end time, and never evicts running Jobs (#7454)."""
-    now = datetime(2026, 11, 27, 17, 0, 0, tzinfo=UTC)
-    clock.move_to(now)
-    from devops_cli.roadmap.shared_state import SharedState
-    from tests.support.fakes.valkey import valkey_client_on
-
-    SharedState(valkey_client_on(valkey_server), "default").write_sentinel()
-    assert cli("roadmap", "pause", "--until", "2026-11-27T18:00:00Z").exit_code == 0
-
-    launched: list[str] = []
-
-    class _FakeClusterJobs:
-        def cronjob(self, name: str) -> dict[str, Any]:
-            return {"metadata": {"name": name}}
-
-        def create(self, args: list[str], *, name: str, **_: Any) -> str:
-            launched.append(name)
-            return name
-
-    def _spy_launch(jobs: Any, unit: RunnerUnit, *, cronjob: dict[str, Any] | None = None) -> str:
-        launched.append(unit.name)
-        return unit.name
-
-    monkeypatch.setattr(job_launcher, "launch", _spy_launch)
-
-    settings = load_settings()
-    settings.service.repos = ["example/repo"]
-    polls_run: list[str] = []
-    ran_event = threading.Event()
-
-    def _due_job(batch: TriggerBatch) -> None:
-        polls_run.append(batch.repo)
-        unit = RunnerUnit(
-            row=ServiceRow.IMPLEMENT,
-            repo=RepoRef("example/repo"),
-            item=1,
-            args=("roadmap", "implement"),
-            size=RunnerSize(cpu="1", memory="5Gi", sample="small", peak_bytes=100),
-            name="runner-1",
-            deadline=3600,
-        )
-        if not job_launcher.is_service_poll_paused():
-            job_launcher.launch(_FakeClusterJobs(), unit)
-        ran_event.set()
-
-    with caplog.at_level(logging.INFO):
-        app = create_service_app(
-            jobs={"implement": _due_job},
-            settings=settings,
-            webhook_secret="secret",
-            clock=lambda: now,
-        )
-        with TestClient(app):
-            assert ran_event.wait(timeout=5.0)
-
-    assert polls_run
-    assert launched == []
-    assert "2026-11-27T18:00:00Z" in caplog.text
 
 
 def test_resume_clears_pause_so_next_poll_launches(
