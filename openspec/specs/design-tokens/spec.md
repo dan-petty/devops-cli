@@ -264,12 +264,17 @@ The variant `phosphor-steps--total` SHALL show the counter and the total, such a
 
 ### Requirement: The 88x31 button, the hero heading and the 404 panel have the sizes of the concept
 
-`phosphor.css` SHALL give the mark of an 88x31 button a smallest width of 28 px and its text a largest width of 68 px, each with `box-sizing: border-box`. The `h1` of a hero SHALL have a largest width of 9 times its font size. The screen panel of the 404 page SHALL have `padding-block: var(--space-12)`.
+`phosphor.css` SHALL give the mark of an 88x31 button a smallest width of 28 px and its text a largest width of 68 px, each with `box-sizing: border-box`. The text SHALL have `overflow-wrap: anywhere` and the button SHALL have `overflow: hidden`. The `h1` of a hero SHALL have a largest width of 9 times its font size. The screen panel of the 404 page SHALL have `padding-block: var(--space-12)`.
 
 #### Scenario: Google Chrome draws an 88x31 button with two lines of text
 
-- **WHEN** the text of the button is `Kubernetes platform` and the page is 1280 px wide
+- **WHEN** the text of the button is `platform team` and the page is 1280 px wide
 - **THEN** the button is 31 px high, the mark is 28 px wide, the text is 68 px wide, the largest width of the hero `h1` is 518.4 px and the panel of the 404 page has 48 px above and below its text
+
+#### Scenario: A word that is longer than a line of an 88x31 button stays in the button
+
+- **WHEN** the text of the button is `observability`
+- **THEN** the word breaks, no part of the text is to the right of the button, and the button cuts the text that goes past its box
 
 ### Requirement: The line art of a hero has parts for its colors and its filled shapes
 

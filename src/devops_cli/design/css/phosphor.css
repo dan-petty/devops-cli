@@ -450,6 +450,7 @@
 /*
  * 88 px is space.16 and space.6. 31 px is space.8 less one hairline. The mark is 28 px (space.6
  * and space.1) and the text is 68 px at most (space.16 and space.1), on one line or on two.
+ * A word that is longer than a line breaks, and the button cuts the text that goes past its box.
  */
 .phosphor-button-88x31 {
   display: inline-flex;
@@ -457,6 +458,7 @@
   box-sizing: border-box;
   min-width: calc(var(--space-16) + var(--space-6));
   height: calc(var(--space-8) - var(--border-width-hairline));
+  overflow: hidden;
   border: var(--border-width-hairline) solid;
   border-color:
     var(--color-border) var(--color-border-strong) var(--color-border-strong)
@@ -484,6 +486,7 @@
   padding-inline: var(--space-1);
   box-sizing: border-box;
   max-width: calc(var(--space-16) + var(--space-1));
+  overflow-wrap: anywhere;
 }
 a.phosphor-button-88x31:hover {
   border-color: var(--color-accent);

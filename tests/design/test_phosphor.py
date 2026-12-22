@@ -334,18 +334,23 @@ def test_the_total_variant_of_the_steps_shows_the_number_of_steps() -> None:
 
 
 def test_the_88x31_button_the_hero_heading_and_the_404_panel_have_the_concept_sizes() -> None:
-    """The mark of an 88x31 button is 28 px wide and its text is 68 px wide at most. The heading of
-    a hero is 18 characters wide at most: 9 times its font size at each width. The panel of the 404 page has `space.12` above and below
-    its text."""
+    """The mark of an 88x31 button is 28 px wide and its text is 68 px wide at most. A long word
+    breaks, and the button cuts the text that goes past its box. The heading of a hero is 18
+    characters wide at most: 9 times its font size at each width. The panel of the 404 page has
+    `space.12` above and below its text."""
     assert (
         _declaration(".phosphor-button-88x31__mark", "min-width"),
         _declaration(".phosphor-button-88x31__text", "max-width"),
+        _declaration(".phosphor-button-88x31__text", "overflow-wrap"),
+        _declaration(".phosphor-button-88x31", "overflow"),
         _declaration(".phosphor-hero h1", "max-width"),
         _declaration(".phosphor-hero h1", "max-width", _BREAKPOINT_LG),
         _declaration(".phosphor-not-found .phosphor-screen", "padding-block"),
     ) == (
         _ICON_SIZE,
         "calc(var(--space-16) + var(--space-1))",
+        "anywhere",
+        "hidden",
         "calc(var(--font-size-3xl) * 9)",
         "calc(var(--font-size-3xl) * 1.6 * 9)",
         "var(--space-12)",
@@ -627,7 +632,7 @@ def test_a_long_path_of_a_link_card_stays_on_one_line(chrome_page: Page) -> None
 _CONCEPT_PARTS: Final[str] = (
     '<a class="phosphor-menu__brand" href="#">'
     '<svg class="phosphor-menu__logo" viewBox="0 0 28 28"><rect width="28" height="28"/></svg>'
-    'example<span class="phosphor-menu__accent">.com</span></a>'
+    '<span>example<span class="phosphor-menu__accent">.com</span></span></a>'
     '<div class="phosphor-rule phosphor-rule--center" style="width: 600px">'
     '<p class="phosphor-rule__kicker">services</p><h2>Services</h2></div>'
     '<div class="phosphor-card" style="width: 300px"><div class="phosphor-card__head">'
@@ -637,7 +642,10 @@ _CONCEPT_PARTS: Final[str] = (
     "<li><h3>Assess</h3></li></ol>"
     '<ol class="phosphor-steps" id="plain"><li><h3>Assess</h3></li></ol>'
     '<a class="phosphor-button-88x31" href="#"><span class="phosphor-button-88x31__mark">K8</span>'
-    '<span class="phosphor-button-88x31__text">Kubernetes platform</span></a>'
+    '<span class="phosphor-button-88x31__text">platform team</span></a>'
+    '<a class="phosphor-button-88x31" id="long" href="#">'
+    '<span class="phosphor-button-88x31__mark">ok</span>'
+    '<span class="phosphor-button-88x31__text">observability</span></a>'
     '<div class="phosphor-hero"><h1>Platforms that stay up</h1>'
     '<p class="phosphor-hero__modem">CONNECT</p>'
     '<svg class="phosphor-hero__art" viewBox="0 0 10 10"><path class="phosphor-hero__grid" d="M0 0h9"/>'
@@ -650,9 +658,16 @@ _CONCEPT_MEASURES: Final[str] = """() => {
   const style = (selector, pseudo) => getComputedStyle(document.querySelector(selector), pseudo);
   const middle = (selector) => Math.round(box(selector).left + box(selector).width / 2);
   const text = box('.phosphor-button-88x31__text');
+  const ink = (selector) => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector(selector));
+    return [...range.getClientRects()];
+  };
+  const name = ink('.phosphor-menu__brand > span')[0];
   return {
     logo: [box('.phosphor-menu__logo').width, box('.phosphor-menu__logo').height],
     accent: style('.phosphor-menu__accent').color === style('.phosphor-card__icon').stroke,
+    name: Math.round(box('.phosphor-menu__accent').left - name.right),
     kicker: middle('.phosphor-rule__kicker') - middle('.phosphor-rule'),
     icon: [box('.phosphor-card__icon').width, box('.phosphor-card__icon').height],
     title: [
@@ -664,6 +679,8 @@ _CONCEPT_MEASURES: Final[str] = """() => {
     plain: style('#plain > li', '::before').content.includes('decimal-leading-zero) "]"'),
     button: [box('.phosphor-button-88x31').height, box('.phosphor-button-88x31__mark').width],
     text: [text.width, Math.round(text.height) <= 31],
+    long: [Math.max(...ink('#long .phosphor-button-88x31__text').map((line) => line.right))
+             <= box('#long').right, style('#long').overflow],
     heading: style('.phosphor-hero h1').maxWidth,
     panel: [style('.phosphor-not-found .phosphor-screen').paddingTop,
             style('.phosphor-not-found .phosphor-screen').paddingBottom],
@@ -678,9 +695,11 @@ _CONCEPT_MEASURES: Final[str] = """() => {
 def test_the_concept_parts_have_the_sizes_and_the_places_of_the_concept(chrome_page: Page) -> None:
     """Google Chrome draws the logo mark and the card icon at 28 px, the kicker of a centered rule
     in the middle of the rule, and the title of a card head at the side of its icon with no margin.
-    The steps show `/03` only in the variant `--total`. An 88x31 button with two lines of text
-    is 31 px high, with a mark of 28 px and a text of 68 px. The hero heading is 518.4 px wide at
-    most from 75rem, and the panel of the 404 page has 48 px above and below its text."""
+    The accent part of the brand name has no gap before it. The steps show `/03` only in the
+    variant `--total`. An 88x31 button with two lines of text is 31 px high, with a mark of 28 px
+    and a text of 68 px, and a word that is longer than a line stays in the button. The hero
+    heading is 518.4 px wide at most from 75rem, and the panel of the 404 page has 48 px above and
+    below its text."""
     page = chrome_page
     page.set_viewport_size({"width": 1280, "height": 900})
     page.emulate_media(reduced_motion="reduce")
@@ -692,6 +711,7 @@ def test_the_concept_parts_have_the_sizes_and_the_places_of_the_concept(chrome_p
     assert page.evaluate(_CONCEPT_MEASURES) == {
         "logo": [28, 28],
         "accent": True,
+        "name": 0,
         "kicker": 0,
         "icon": [28, 28],
         "title": [0, 12, "0px"],
@@ -699,6 +719,7 @@ def test_the_concept_parts_have_the_sizes_and_the_places_of_the_concept(chrome_p
         "plain": True,
         "button": [31, 28],
         "text": [68, True],
+        "long": [True, "hidden"],
         "heading": "518.4px",
         "panel": ["48px", "48px"],
         "art": ["1px", "none", True],
