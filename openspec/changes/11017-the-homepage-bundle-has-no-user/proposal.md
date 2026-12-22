@@ -29,7 +29,7 @@ None.
 
 - `Makefile`, `src/devops_cli/design/hosted.py`, `src/devops_cli/design/hosted/`, `src/devops_cli/design/css/hosted/` and `design/sd/hosted/`.
 - `tests/design/test_hosted.py`, `tests/design/test_design_spec.py`, `tests/design/test_contrast.py` and `tests/design/test_tokens.py`.
-- `docs/DESIGN.md`, `docs/adr/0039-homepage-is-the-cluster-start-page.md`, `docs/adr/0080-vue-start-page-is-the-cluster-start-page.md` and `docs/adr/README.md`.
+- `docs/DESIGN.md`, `docs/adr/0039-homepage-is-the-cluster-start-page.md`, `docs/adr/0080-vue-start-page-is-the-cluster-start-page.md`, `docs/adr/README.md`, and `src/devops_cli/config/constants.py` (ADR budget comment).
 - The `design-tokens` specification, through the spec delta of this change.
 
 ## Feasibility

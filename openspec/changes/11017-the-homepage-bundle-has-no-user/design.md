@@ -46,7 +46,7 @@ Keep `tests/design/test_contrast.py` and `tests/design/test_tokens.py` unchanged
 
 ### D3. Supersede ADR 0039 with ADR 0080
 
-Write the new record at `docs/adr/0080-vue-start-page-is-the-cluster-start-page.md`, titled `The Vue start page is the cluster start page` (9 words). The slug `vue-start-page-is-the-cluster-start-page` has 37 characters. `docs/adr/README.md:81-83` gives the limits of 1,000 body words, 10 title words and 60 slug characters, and `origin/main` holds ADR 0079 as the highest record.
+Write the new record at `docs/adr/0080-vue-start-page-is-the-cluster-start-page.md`, titled `The Vue start page is the cluster start page` (9 words). The slug `vue-start-page-is-the-cluster-start-page` has 40 characters. `docs/adr/README.md:81-83` gives the limits of 1,000 body words, 10 title words and 60 slug characters, and `origin/main` holds ADR 0079 as the highest record.
 
 Front matter of ADR 0080:
 
@@ -84,7 +84,7 @@ The delta `specs/design-tokens/spec.md` modifies `Contrast and token-only maps f
 
 - **Pull request #11015 changes many of the same files.** The snapshot shows #11015 is open, not merged on `origin/main`; its files include `docs/DESIGN.md`, `tests/design/test_hosted.py`, `tests/design/test_contrast.py`, `openspec/specs/design-tokens/spec.md` and the Homepage maps. Whichever pull request merges second must rebase. This change uses no change of #11015 and keeps the Argo CD and Gitea interiors unchanged. → Mitigation: rebase on `origin/main`, keep the Argo CD/Gitea changes of the first merge, and remove only the Homepage map and its tests.
 - **The removal gives the Vue start page no styles on its own.** The homelab item `dan-petty/homelab#1979` holds the hand-written styles of the Vue page. → Mitigation: the design spec row names `devops design export` as the route for the design base; this change does not edit dan-petty/homelab.
-- **The new ADR can change the alternatives-check token count.** `docs/adr/README.md` "Length" gives the token cap and headroom rule. → Mitigation: keep the new ADR short (well under 1,000 words) and run `tests/invariants/test_adr_records.py` plus the roadmap ADR budget tests in `make lint`.
+- **The new ADR can change the alternatives-check token count.** `docs/adr/README.md` "Length" gives the token cap and headroom rule. → Mitigation: keep the new ADR short (well under 1,000 words), update the comment at `src/devops_cli/config/constants.py:4251` to match the in-force count and newest ADR option tokens, and run `tests/invariants/test_adr_records.py` plus `tests/roadmap/test_roadmap_adr.py`.
 
 ## Migration Plan
 
