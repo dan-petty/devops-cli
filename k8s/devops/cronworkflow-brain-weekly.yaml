@@ -1,0 +1,21 @@
+# Weekly UTC schedule for WorkflowTemplate roadmap-brain-weekly (#4693, ADR 0072 item 6).
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: brain-weekly
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli-job
+    app.kubernetes.io/component: roadmap-brain
+    app.kubernetes.io/part-of: devops-cli-stack
+    app.kubernetes.io/managed-by: roadmap-service
+    row: brain
+spec:
+  schedules:
+    - "30 22 * * 0"
+  timezone: UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  workflowSpec:
+    workflowTemplateRef:
+      name: roadmap-brain-weekly
