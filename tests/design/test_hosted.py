@@ -107,7 +107,8 @@ _LOGIN_PAGE: Final[str] = """
   </div>
 </div></div></div>
 """
-# The parts of the login page that must share one ground, and the parts that show text.
+# The parts of the login page that must share one ground, the parts that show text, and the parts
+# that take the keyboard focus. The link to the single sign-on holds a button, so each is a stop.
 _LOGIN_GROUNDS: Final[tuple[str, ...]] = (
     ".login__box",
     ".login__saml-separator > span",
@@ -126,10 +127,19 @@ _LOGIN_TEXTS: Final[tuple[str, ...]] = (
     "#in-progress",
     ".login__footer a",
 )
+_LOGIN_STOPS: Final[tuple[str, ...]] = (
+    ".login__box_saml a",
+    "#sso",
+    "#sign-in",
+    ".login__footer a",
+)
 # A page inside `Layout` of Argo CD v3.6.6 (`ui/src/app/shared/components/layout/layout.tsx`).
 _LAYOUT_PAGE: Final[str] = """
 <div id="app">{theme_element}<div class="theme-{theme}"><div class="cd-layout">
-  <div class="sidebar"><a class="sidebar__nav-item" href="#">Settings</a></div>
+  <div class="sidebar">
+    <a class="sidebar__nav-item" href="#"><i>S</i>Settings</a>
+    <a class="sidebar__nav-item sidebar__nav-item--active" href="#"><i>A</i>Applications</a>
+  </div>
   <div class="cd-layout__content custom-styles"><div class="page__content-wrapper">
     <p id="text">Text with a <a href="#">link</a></p>
     <div class="white-box">
@@ -140,8 +150,10 @@ _LAYOUT_PAGE: Final[str] = """
   </div></div>
 </div></div></div>
 """
+# Each item of the sidebar, without and with the mark of the open page. Its icon is `<item> > i`.
+_SIDEBAR_ITEMS: Final[tuple[str, ...]] = (".sidebar__nav-item", ".sidebar__nav-item--active")
 _LAYOUT_TEXTS: Final[tuple[str, ...]] = (
-    ".sidebar__nav-item",
+    *_SIDEBAR_ITEMS,
     "#text",
     "#text a",
     ".white-box__details p",
@@ -149,13 +161,16 @@ _LAYOUT_TEXTS: Final[tuple[str, ...]] = (
     ".argo-button--base",
 )
 # For each selector: the computed text color, and the first background with a color of the element
-# and its parents. The transitions of argo-ui end first.
+# and its parents. The short transitions of argo-ui end first. The transition of 5000 s that argo-ui
+# gives to the ground of a filled field does not end, because the reader sees its start.
 _READ_COLORS: Final[str] = """(selectors) => {
-  document.getAnimations().forEach((animation) => animation.finish());
+  document.getAnimations()
+    .filter((animation) => animation.effect.getComputedTiming().endTime < 1000)
+    .forEach((animation) => animation.finish());
   const ground = (element) => {
     for (let node = element; node; node = node.parentElement) {
       const fill = getComputedStyle(node).backgroundColor;
-      if (fill !== "rgba(0, 0, 0, 0)") return fill;
+      if (!fill.endsWith(", 0)")) return fill;
     }
     return "white";
   };
@@ -179,8 +194,10 @@ def _read_colors(page: Page, selectors: tuple[str, ...]) -> dict[str, tuple[str,
     }
 
 
-def _low_contrast(colors: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str, float]]:
-    """The parts whose text has less than 4.5:1 on its ground, with the ratio to two places."""
+def _low_contrast(
+    colors: dict[str, tuple[str, str]], least: float = 4.5
+) -> dict[str, tuple[str, str, float]]:
+    """The parts with less than `least`:1 on their ground, with the ratio to two places."""
     ratios = {
         part: (color, ground, Color(color).contrast(ground, method="wcag21"))
         for part, (color, ground) in colors.items()
@@ -188,8 +205,36 @@ def _low_contrast(colors: dict[str, tuple[str, str]]) -> dict[str, tuple[str, st
     return {
         part: (color, ground, round(ratio, 2))
         for part, (color, ground, ratio) in ratios.items()
-        if ratio < 4.5
+        if ratio < least
     }
+
+
+def _button_state_faults(page: Page, theme: ThemeMode) -> dict[str, object]:
+    """The states of the login page that a reader cannot see. A button under the pointer has the
+    text and the ground of the page in inverse video. A stop with the keyboard focus has an outline
+    of 2 px or more in a color of 3:1 or more. The outline has an offset, so the panel is on each
+    side of it."""
+    values = tokens(theme)
+    faults: dict[str, object] = {}
+    for button in ("#sso", "#sign-in"):
+        page.hover(button)
+        hovered = _read_colors(page, (button,))[button]
+        if hovered != (values["color-bg"], values["color-fg"]):
+            faults[f"hover {button}"] = hovered
+        page.mouse.move(0, 0)
+    for stop in _LOGIN_STOPS:
+        page.focus(stop)
+        focused = _low_contrast(_read_colors(page, (stop,)))
+        style, width, offset, color = page.evaluate(
+            "(selector) => { const style = getComputedStyle(document.querySelector(selector));"
+            " return [style.outlineStyle, parseFloat(style.outlineWidth),"
+            " parseFloat(style.outlineOffset), style.outlineColor]; }",
+            stop,
+        )
+        ratio = Color(color).contrast(values["color-bg"], method="wcag21")
+        if focused or style != "solid" or width < 2 or offset < 1 or ratio < 3:
+            faults[f"focus {stop}"] = (focused, style, width, offset, color, round(ratio, 2))
+    return faults
 
 
 def _open_argocd_page(
@@ -488,7 +533,8 @@ def test_argocd_login_page_has_one_ground_and_readable_text_for_each_theme_pair(
 ) -> None:
     """The login page takes the theme from the class of Argo CD for each system theme, and it is
     light with no such class. The panel, the word between the two login ways and the fields have
-    `color.bg`. Each text has 4.5:1 or more, also under the pointer and with the focus. The color
+    `color.bg`. Each text has 4.5:1 or more, also under the pointer and with the focus, and a
+    reader sees each of these states. The labels and the lines have the token colors. The color
     scheme of the native controls is the same theme. This holds with the bundle before, between
     and after the styles of Argo CD."""
     page = chrome_page
@@ -498,36 +544,35 @@ def test_argocd_login_page_has_one_ground_and_readable_text_for_each_theme_pair(
             for place in range(len(_ARGOCD_STYLES) + 1):
                 _open_argocd_page(page, _LOGIN_PAGE, theme, system=system, bundle_place=place)
                 expected = theme or "light"
-                ground = tokens(expected)["color-bg"]
+                values = tokens(expected)
                 fault: dict[str, object] = {
                     f"ground {part}": found
                     for part, (_, found) in _read_colors(page, _LOGIN_GROUNDS).items()
-                    if found != ground
+                    if found != values["color-bg"]
                 }
-                fault |= _low_contrast(_read_colors(page, _LOGIN_TEXTS))
+                texts = _read_colors(page, _LOGIN_TEXTS)
+                fault |= _low_contrast(texts)
+                fault |= {
+                    f"muted {part}": texts[part]
+                    for part in ('label[for="password"]', ".login__saml-separator > span")
+                    if texts[part][0] != values["color-fg-muted"]
+                }
                 scheme = page.evaluate(
                     "() => getComputedStyle(document.querySelector('#username')).colorScheme"
                 )
                 if scheme != expected:
                     fault["color-scheme"] = scheme
-                for button in ("#sso", "#sign-in"):
-                    page.hover(button)
-                    hovered = _low_contrast(_read_colors(page, (button,)))
-                    fault |= {f"hover {part}": found for part, found in hovered.items()}
-                    page.mouse.move(0, 0)
-                    page.focus(button)
-                    focused = _low_contrast(_read_colors(page, (button,)))
-                    fault |= {f"focus {part}": found for part, found in focused.items()}
+                fault |= _button_state_faults(page, expected)
                 page.focus("#username")
                 label = _low_contrast(_read_colors(page, ('label[for="username"]',)))
                 fault |= {f"focus {part}": found for part, found in label.items()}
                 edges = page.evaluate(
-                    "() => ['#username', '#password'].map((field) =>"
-                    " getComputedStyle(document.querySelector(field)).borderBottomColor)"
+                    "() => ['#username', '#password', '.login__saml-separator'].map((part) =>"
+                    " getComputedStyle(document.querySelector(part)).borderBottomColor)"
                 )
-                lines = [tokens(expected)[name] for name in ("color-focus", "color-border-strong")]
-                if [_as_hex(edge) for edge in edges] != lines:
-                    fault["field lines"] = edges
+                lines = ("color-focus", "color-border-strong", "color-border")
+                if [_as_hex(edge) for edge in edges] != [values[name] for name in lines]:
+                    fault["lines"] = edges
                 if fault:
                     faults[system, str(theme), place] = fault
 
@@ -536,9 +581,57 @@ def test_argocd_login_page_has_one_ground_and_readable_text_for_each_theme_pair(
 
 @pytest.mark.browser
 @pytest.mark.live("google-chrome", "node")
+def test_argocd_login_field_that_the_browser_filled_follows_a_change_of_the_theme(
+    chrome_page: Page,
+) -> None:
+    """Argo CD holds the ground of a filled field for 5000 s. When the theme class changes with the
+    login page open, the field is on the ground of the new theme and its text has 4.5:1 or more."""
+    page = chrome_page
+    fields = ("#username", "#password")
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("DOM.enable")
+    cdp.send("CSS.enable")
+    faults: dict[tuple[str, str, int], dict[str, object]] = {}
+    for start in THEME_MODES:
+        end: ThemeMode = "light" if start == "dark" else "dark"
+        for place in range(len(_ARGOCD_STYLES) + 1):
+            _open_argocd_page(page, _LOGIN_PAGE, start, system=start, bundle_place=place)
+            root = cdp.send("DOM.getDocument")["root"]["nodeId"]
+            for field in fields:
+                node = cdp.send("DOM.querySelector", {"nodeId": root, "selector": field})
+                cdp.send(
+                    "CSS.forcePseudoState",
+                    {"nodeId": node["nodeId"], "forcedPseudoClasses": ["autofill"]},
+                )
+            held = page.evaluate(
+                "() => getComputedStyle(document.querySelector('#username')).transitionDuration"
+            )
+            assert held == "5000s"
+            for theme in (start, end):
+                page.evaluate(
+                    "(theme) => { document.querySelector('#app > :first-child').className ="
+                    " `theme-${theme}`; }",
+                    theme,
+                )
+                colors = _read_colors(page, fields)
+                fault: dict[str, object] = dict(_low_contrast(colors))
+                fault |= {
+                    f"ground {field}": ground
+                    for field, (_, ground) in colors.items()
+                    if ground != tokens(theme)["color-bg"]
+                }
+                if fault:
+                    faults[start, theme, place] = fault
+
+    assert faults == {}
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
 def test_argocd_page_follows_the_theme_class_and_not_the_system_theme(chrome_page: Page) -> None:
     """A page inside the layout of Argo CD has the colors of its theme class for each system theme,
-    so its text has 4.5:1 or more on the grounds of the bundle and of Argo CD."""
+    so its text has 4.5:1 or more on the grounds of the bundle and of Argo CD. The icon of each
+    item of the sidebar has the color of the item and 3:1 or more."""
     page = chrome_page
     faults: dict[tuple[str, str], dict[str, object]] = {}
     for system in THEME_MODES:
@@ -546,6 +639,10 @@ def test_argocd_page_follows_the_theme_class_and_not_the_system_theme(chrome_pag
             _open_argocd_page(page, _LAYOUT_PAGE, theme, system=system)
             colors = _read_colors(page, _LAYOUT_TEXTS)
             fault: dict[str, object] = dict(_low_contrast(colors))
+            icons = _read_colors(page, tuple(f"{item} > i" for item in _SIDEBAR_ITEMS))
+            fault |= _low_contrast(icons, 3)
+            if list(icons.values()) != [colors[item] for item in _SIDEBAR_ITEMS]:
+                fault["icons"] = icons
             if colors["#text"] != (tokens(theme)["color-fg"], tokens(theme)["color-bg"]):
                 fault["page"] = colors["#text"]
             scheme = page.evaluate("() => getComputedStyle(document.body).colorScheme")

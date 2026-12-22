@@ -159,6 +159,11 @@ body,
   color: var(--color-fg);
 }
 
+/* Upstream gives the icons one color for its dark sidebar. */
+.sidebar .sidebar__nav-item i {
+  color: inherit;
+}
+
 /* The open page of the sidebar has the phosphor color (#10920). The selector is stronger than
    `.sidebar a` of this file and than the hover and focus rules of the Argo CD stylesheet. */
 .sidebar .sidebar__nav-item--active,
@@ -233,8 +238,7 @@ pre,
    not inside the element of the theme class. So each selector is stronger than the upstream rule,
    and the panel, the separator and the fields have one ground. */
 .login .login__box,
-.login .login__saml-separator > span,
-.login .argo-field {
+.login .login__saml-separator > span {
   background-color: var(--color-bg);
   color: var(--color-fg);
 }
@@ -248,7 +252,10 @@ pre,
   border-color: var(--color-border);
 }
 
+/* Upstream holds the ground of a field that the browser filled for 5000 s. A transparent field shows
+   the panel, also after a change of the theme. */
 .login .argo-field {
+  background-color: transparent;
   border-bottom: var(--border-width-focus) solid var(--color-border-strong);
 }
 
@@ -271,8 +278,19 @@ pre,
 }
 
 .login .login__box .argo-button--base,
-.login .argo-button:not(.disabled):not([disabled]):hover,
 .login .argo-button:not(.disabled):not([disabled]):focus {
   background-color: var(--color-accent);
   color: var(--color-bg);
+}
+
+/* Inverse video under the pointer, as in the menu of the phosphor layer. */
+.login .argo-button:not(.disabled):not([disabled]):hover {
+  background-color: var(--color-fg);
+  color: var(--color-bg);
+}
+
+/* Upstream removes the outline of each link and button with `!important`. */
+.login a:focus-visible,
+.login button:focus-visible {
+  outline: var(--border-width-focus) solid var(--color-focus) !important;
 }

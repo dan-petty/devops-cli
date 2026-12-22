@@ -389,8 +389,11 @@ The start page of dan-petty/homelab is a Vue page (`dan-petty/homelab#1491`), so
 The theme of Argo CD is a setting of the reader: light, dark or auto. Argo CD v3.6.6 writes the result as the class `theme-light` or `theme-dark` on an element in the page, also when the setting is auto (#11045).
 
 - **Signal.** `argocd.css` has the light tokens on `:root` and the dark tokens on `:root:has(.theme-dark)`. It does not read the system theme. A page with no theme class is light. `argocd-light.css` and `argocd-dark.css` read no signal and keep one theme.
-- **Native controls.** `color-scheme` is a token of the same rule as the colors. So the native controls, the fields that the browser fills and the scroll bars have the theme of the page.
-- **Login page.** The login page is not inside the element of the theme class, and upstream gives it a white panel in each theme. The map puts `color.bg` behind the panel, the word between the two login ways and the fields. The labels are `color.fg-muted`, the buttons and links are `color.accent` and an error is `color.status.error`. Each text has 4.5:1 or more in each theme.
+- **Native controls.** `color-scheme` is a token of the same rule as the colors. So the native controls and the scroll bars have the theme of the page.
+- **Login page.** The login page is not inside the element of the theme class, and upstream gives it a white panel in each theme. The map puts `color.bg` behind the panel and the word between the two login ways. The labels are `color.fg-muted`, the buttons and links are `color.accent` and an error is `color.status.error`. Each text has 4.5:1 or more in each theme.
+- **Fields of the login page.** A field is transparent, so the panel is its ground. Upstream holds the ground of a field that the browser filled for 5000 s. A field with its own ground keeps the old theme when the theme changes with the page open.
+- **States of the login page.** A button under the pointer is in inverse video: `color.bg` on `color.fg`. A link or a button with the keyboard focus has the focus outline. The map sets that outline with `!important`, because upstream removes it with `!important`.
+- **Sidebar.** The icon of an item has the color of the item. Upstream has a white icon for its dark sidebar, and the light sidebar of the map is almost white.
 - **Order of the styles.** Argo CD loads the styles of the login page after the bundle. So each selector of the login page is stronger than the upstream rule.
 - **Error page.** The error page has no theme class, but the background of the last page stays in the style attribute of the body. The map sets the background of the body with `!important`, because no selector wins against that attribute.
 

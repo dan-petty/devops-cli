@@ -213,6 +213,10 @@ a, a:hover {
   border-color: #00A2B3;
 }
 
+.argo-field:-webkit-autofill, .argo-field:-webkit-autofill:hover, .argo-field:-webkit-autofill:focus, .argo-field:-webkit-autofill:active {
+  transition: background-color 5000s ease-in-out 0s;
+}
+
 .argo-field-container {
   position: relative;
   display: grid;
@@ -306,10 +310,26 @@ a, a:hover {
   font-family: inherit;
 }
 
+.sidebar__nav-item:focus-visible {
+  outline: 2px solid #fe733f;
+  outline-offset: -2px;
+}
+
+.sidebar__nav-item i {
+  font-size: 26px;
+  color: white;
+  width: 40px;
+  padding-right: 45px;
+}
+
 .sidebar__nav-item--active {
   color: white;
 }
 
 .sidebar__nav-item--active:hover, .sidebar__nav-item--active:focus {
   color: white;
+}
+
+.sidebar__nav-item--active i {
+  color: #fe733f;
 }
