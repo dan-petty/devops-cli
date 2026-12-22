@@ -71,7 +71,7 @@ See proposal.md — Why. The constraints that shape the approach:
 sorted, one entry per tool). `read_branch_rules(session, repository, branch)` reads the pages of
 `/repos/{repository}/rules/branches/{branch}` once and fills the three fields: the `context` of each
 `required_status_checks` rule as today, `max` of the `required_approving_review_count` of the
-`pull_request` rules (0 when the rules hold none), and the `tool` of each entry of
+`pull_request` rules (0 when the rules hold none or omit the field), and the `tool` of each entry of
 `code_scanning_tools` of each `code_scanning` rule. `read_required_check_names` keeps its signature
 and returns `read_branch_rules(...).required_checks`; its callers
 (`src/devops_cli/github/merge_readiness.py:305`, `src/devops_cli/github/branch_update.py:109`,
@@ -94,11 +94,13 @@ which takes them in place of its own call of `_requires_no_check`.
 
 ### D2. A tool's result is a check run of the app `github-advanced-security` named after the tool
 
-`read_code_scanning_result_tools(owner, repo_name, head_sha, *, session=None)` reads the pages of
+`read_code_scanning_result_tools(owner, repo_name, head_sha, *, session=None)` returns an empty set
+with an unread reason when `head_sha` is empty (as `read_check_runs` does at
+`src/devops_cli/github/check_verdict.py:350-351`). Otherwise it reads the pages of
 `/repos/{owner}/{repo}/commits/{head_sha}/check-runs` through the same paginating read as
 `_fetch_check_runs_from_rest` (`src/devops_cli/github/check_verdict.py:309-332`, one helper shared
-by both) and keeps the `name` of each check run whose `app.slug` is `github-advanced-security`,
-with the reason of a page that fails. `missing_code_scanning_tools(required, results)` returns the
+by both) and keeps the `name` of each check run whose `(run.get("app") or {}).get("slug")` is
+`github-advanced-security`, with the reason of a page that fails. `missing_code_scanning_tools(required, results)` returns the
 sorted required tools that are not in the result names.
 
 Sample source: https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch and the capture `gh api repos/dan-petty/devops-cli/commits/6522c909175327aeaab5dd6ae34917d35afa4d10/check-runs`.
@@ -181,7 +183,8 @@ review that requests changes stay as they are.
 ### D6. `pr ready` names an absent result on a pull request that is already ready
 
 `merge_readiness.py` gains `code_scanning_blockers(pr_data, owner, repo_name, pr_num, *,
-session=None)`, which runs `_judge_code_scanning` alone on a fresh `_Verdict` and returns its
+session=None)`, which returns `()` immediately when `pr_data.get("merged") is True`, and otherwise
+runs `_judge_code_scanning` alone on a fresh `_Verdict` and returns its
 blockers. `ready_pr` calls it where it now returns after "already marked ready for review"
 (`src/devops_cli/commands/pr.py:1656-1659`), prints each blocker as an error and exits 1.
 

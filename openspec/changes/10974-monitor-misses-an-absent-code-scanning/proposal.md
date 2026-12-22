@@ -59,18 +59,21 @@ Modified: `pr-merge-readiness`, `pr-monitor`.
 ## Impact
 
 - `src/devops_cli/github/check_verdict.py`, `src/devops_cli/github/merge_readiness.py`,
-  `src/devops_cli/github/pr_monitor.py`, `src/devops_cli/commands/pr.py`,
-  `src/devops_cli/lang/en/messages.py`, `docs/commands/pr.md`.
+  `src/devops_cli/github/pr_monitor.py`, `src/devops_cli/github/pr_plans.py`,
+  `src/devops_cli/commands/pr.py`, `src/devops_cli/lang/en/messages.py`, `docs/commands/pr.md`.
 - `devops pr check-readiness` and `devops pr merge-check` name the absent result too, because the
   blocker is in the verdict (`src/devops_cli/commands/pr.py:1981-1983`). `merge-check` prints it
   under the criterion that reads the blockers of no other criterion
-  (`src/devops_cli/github/merge_check.py:170-190`).
+  (`src/devops_cli/github/merge_check.py:149-155`).
 - Each verdict reads the rules of the base branch once, and reads the check runs of the head once
   when the rules hold a `code_scanning` rule.
 - `tests/github/test_merge_readiness.py:456-467` asserts that the verdict reads no rule. It changes
-  to one read of the rules and still no read of the check runs. `tests/commands/test_pr.py:152-156`
-  (`_GitHub.rules`) gains the approval count, and the review-gate tests
-  (`tests/commands/test_pr.py:1213-1252`, `tests/commands/test_pr.py:1276-1305`) ask for 1.
+  to one read of the rules and still no read of the check runs. `tests/commands/test_pr_dry_run.py:225-249`
+  asserts `condition="the head reports no check"` on `_branch_rules_request`; it updates with
+  `src/devops_cli/github/pr_plans.py:491-501` to match the unconditional read of the rules.
+  `tests/commands/test_pr.py:152-156` (`_GitHub.rules`) gains the approval count, and the
+  review-gate tests (`tests/commands/test_pr.py:1213-1252`, `tests/commands/test_pr.py:1276-1305`)
+  ask for 1.
 
 ## Feasibility
 
