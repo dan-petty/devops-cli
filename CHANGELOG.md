@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.418.0](https://github.com/dan-petty/devops-cli/compare/v0.417.1...v0.418.0) (2026-12-22)
+
+
+### Features
+
+* **rag:** use TurboQuant 8-bit and Qdrant memory tiers ([#11078](https://github.com/dan-petty/devops-cli/issues/11078)) ([678c7ea](https://github.com/dan-petty/devops-cli/commit/678c7ea4f688fbaf8e3a1165bfac85ec1b2071f9)), closes [#11074](https://github.com/dan-petty/devops-cli/issues/11074)
+
+
+### Bug Fixes
+
+* **rag:** retry a Qdrant 408 in rag-ingest ([#11080](https://github.com/dan-petty/devops-cli/issues/11080)) ([65310d4](https://github.com/dan-petty/devops-cli/commit/65310d47f36eb75e11183924d589b7705c5c9257)), closes [#11073](https://github.com/dan-petty/devops-cli/issues/11073)
+* **roadmap:** reuse brain_store.entries_key in brain_weekly ([#11077](https://github.com/dan-petty/devops-cli/issues/11077)) ([9e8c38a](https://github.com/dan-petty/devops-cli/commit/9e8c38a17833bc608af45837e8d86321313d4aec)), closes [#11069](https://github.com/dan-petty/devops-cli/issues/11069)
+
 ## [0.417.1](https://github.com/dan-petty/devops-cli/compare/v0.417.0...v0.417.1) (2026-12-22)
 
 
