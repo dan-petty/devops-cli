@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any, Final
 
 import pytest
+from coloraide import Color
 from playwright.sync_api import Page
 
-from devops_cli.design import THEME_MODES, phosphor_css, tokens
+from devops_cli.design import THEME_MODES, ThemeMode, phosphor_css, tokens
 from devops_cli.design.export import EXPORT_FILES, export_text
 from tests.support.design_tokens import (
     CSS_FILES,
@@ -25,12 +27,14 @@ from tests.support.design_tokens import (
     style_rules,
 )
 from tests.support.markdown_tables import tables
+from tests.support.paths import REPO_ROOT
 
 _COMPONENT_HEADER: Final[list[str]] = ["Component", "Class", "Use"]
 # The frame of the first screen of a home page. It holds the display heading and the one-time
-# intro, and it is not one of the 11 components.
+# intro, and it is not one of the 15 components.
 _HERO: Final[str] = "phosphor-hero"
 _REDUCED_MOTION: Final[str] = "@media (prefers-reduced-motion: no-preference)"
+_FORCED_COLORS: Final[str] = "@media (forced-colors: active)"
 _BREAKPOINT_MD: Final[str] = "@media (min-width: 40rem)"
 _BREAKPOINT_LG: Final[str] = "@media (min-width: 75rem)"
 _GLOW_NAMES: Final[tuple[str, ...]] = ("text", "art", "screen")
@@ -224,7 +228,7 @@ def test_each_glow_color_holds_its_alpha_and_the_light_glow_has_no_effect() -> N
     ) == ([0, 0, 0], [0, 0], [0.35, 0.45, 0.07], ["0.5rem", "2px"], set())
 
 
-def test_the_stylesheet_holds_one_class_for_each_of_the_11_components() -> None:
+def test_the_stylesheet_holds_one_class_for_each_of_the_15_components() -> None:
     """The table "Components" of the spec names the class of each component. The stylesheet
     holds those classes and the hero frame, and each selector starts at a class of the layer."""
     rows = next(rows for header, *rows in tables(DESIGN_SPEC) if header == _COMPONENT_HEADER)
@@ -237,8 +241,8 @@ def test_the_stylesheet_holds_one_class_for_each_of_the_11_components() -> None:
     ]
 
     assert (len(rows), len(components), _blocks() - components, components - _blocks()) == (
-        11,
-        11,
+        15,
+        15,
         {_HERO},
         set(),
     )
@@ -401,9 +405,11 @@ def test_the_stylesheet_reads_only_token_variables() -> None:
     )
 
 
-def test_each_media_rule_is_a_breakpoint_or_the_reduced_motion_query() -> None:
+def test_each_media_rule_is_a_breakpoint_or_a_query_of_the_reader() -> None:
+    """The two queries of the reader are reduced motion and forced colors."""
     assert {rule.media for rule in _rules()} == {
         "",
+        _FORCED_COLORS,
         _BREAKPOINT_MD,
         _BREAKPOINT_LG,
         _REDUCED_MOTION,
@@ -724,3 +730,419 @@ def test_the_concept_parts_have_the_sizes_and_the_places_of_the_concept(chrome_p
         "panel": ["48px", "48px"],
         "art": ["1px", "none", True],
     }
+
+
+# ---------- The parts of a page with service status and metrics (#11040) ----------
+
+# The four states of a status mark: the variant of the layer, the variant of a report, the word.
+_STATES: Final[tuple[tuple[str, str], ...]] = (
+    ("ok", "OK"),
+    ("warn", "Warn"),
+    ("fail", "Fail"),
+    ("info", "Info"),
+)
+_REPORT_TEMPLATE: Final[Path] = REPO_ROOT / "src/devops_cli/templates/report.html.j2"
+
+
+def _merged(css: str, selector: str) -> dict[str, str]:
+    """The declarations of each rule outside `@media` whose selector list names `selector`."""
+    return {
+        name: value
+        for rule in style_rules(package_css(css))
+        if not rule.media and selector in rule.selector.split(", ")
+        for name, value in rule.declarations
+    }
+
+
+def test_the_status_mark_has_the_form_and_the_shapes_of_a_report() -> None:
+    """A status mark of the layer and a status mark of a report have the same box, the same text
+    and the same four colors. `docs/DESIGN.md` gives the four shapes of the report template (T6)."""
+    form = ("display", "align-items", "gap", "font-family", "font-size", "line-height")
+    layer, report = _merged("phosphor", ".phosphor-status"), _merged("report", ".status-mark")
+    shapes = re.findall(
+        r'class="status-mark status-([a-z]+)">(<svg.*?</svg>)',
+        _REPORT_TEMPLATE.read_text(encoding="utf-8"),
+    )
+    spec = DESIGN_SPEC.read_text(encoding="utf-8")
+
+    assert {name: layer.get(name) for name in form} == {name: report[name] for name in form}
+    assert {
+        state: _merged("phosphor", f".phosphor-status--{state}").get("color")
+        for state, _word in _STATES
+    } == {
+        state: _merged("report", f".status-mark.status-{state}")["color"]
+        for state, _word in _STATES
+    }
+    assert [state for state, _svg in shapes] == [state for state, _word in _STATES]
+    assert [state for state, svg in shapes if svg not in spec] == []
+
+
+def test_a_meter_has_the_status_colors_in_each_browser_engine() -> None:
+    """Chromium and Safari draw the value of a `<meter>` with one pseudo-element for each region.
+    Firefox draws one pseudo-element and gives the region as a pseudo-class. A selector list with
+    an unknown pseudo-element is not valid, so each engine has rules of its own. With forced colors,
+    each value has the text color of the system."""
+    fills: dict[str, dict[str, str]] = {"": {}, _FORCED_COLORS: {}}
+    for rule in _rules():
+        if re.search(r"-value$|moz-meter-bar$", rule.selector):
+            fills[rule.media][rule.selector] = dict(rule.declarations)["background"]
+
+    assert fills[_FORCED_COLORS] == dict.fromkeys(fills[""], "CanvasText")
+    assert fills[""] == {
+        ".phosphor-meter::-webkit-meter-optimum-value": "var(--color-status-ok)",
+        ".phosphor-meter::-webkit-meter-suboptimum-value": "var(--color-status-warn)",
+        ".phosphor-meter::-webkit-meter-even-less-good-value": "var(--color-status-error)",
+        ".phosphor-meter::-moz-meter-bar": "var(--color-status-ok)",
+        ".phosphor-meter:-moz-meter-sub-optimum::-moz-meter-bar": "var(--color-status-warn)",
+        ".phosphor-meter:-moz-meter-sub-sub-optimum::-moz-meter-bar": "var(--color-status-error)",
+    }
+
+
+def _status(state: str, text: str) -> str:
+    return (
+        f'<span class="phosphor-status phosphor-status--{state}" data-state="{state}">'
+        '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">'
+        '<circle cx="8" cy="8" r="7" fill="none" stroke="currentColor"/></svg>'
+        f"<span>{text}</span></span>"
+    )
+
+
+def _meter(value: int) -> str:
+    return (
+        f'<meter class="phosphor-meter" id="meter-{value}" min="0" low="70" high="85" max="100" '
+        f'optimum="0" value="{value}" aria-label="Memory used, percent"></meter>'
+    )
+
+
+_LONG: Final[str] = "AWordThatIsLongerThanTheCardOfTheServiceAndHasNoPlaceToBreakAtAll"
+_SERVICE_PARTS: Final[str] = (
+    '<header class="phosphor-menu"><div class="phosphor-menu__list">'
+    '<input class="phosphor-field" id="field" type="search" placeholder="Filter services" '
+    'aria-label="Filter services">'
+    '<input class="phosphor-field" id="field-off" disabled value="Not ready" aria-label="Off">'
+    '<button type="button" class="phosphor-menu__item" id="plain">'
+    '<span class="phosphor-menu__bracket">[</span><span class="phosphor-menu__key">R</span>'
+    '<span class="phosphor-menu__bracket">]</span>efresh</button>'
+    '<button type="button" class="phosphor-menu__item" id="off" disabled>Refresh</button>'
+    '<button type="button" class="phosphor-menu__item" id="not" aria-pressed="false">Light</button>'
+    '<button type="button" class="phosphor-menu__item" id="pressed" aria-pressed="true">'
+    '<span class="phosphor-menu__key">D</span>ark</button>'
+    '<a class="phosphor-menu__item" id="link" href="#a" aria-current="false">Docs</a>'
+    '<a class="phosphor-menu__item" id="current" href="#b" aria-current="page">'
+    '<span class="phosphor-menu__key">H</span>ome</a></div></header>'
+    '<a class="phosphor-card phosphor-link-card" id="card" href="#c">'
+    f'<p class="phosphor-card__status">{_status("ok", "OK (1/1)")}</p>'
+    "<h3>Argo CD</h3><p>Applies the manifests.</p>"
+    '<dl class="phosphor-card__metrics"><div><dt>Apps</dt><dd>67</dd></div>'
+    f"<div><dt>Out of sync</dt><dd>-</dd></div><div><dt>{_LONG}</dt><dd>{_LONG}</dd></div></dl></a>"
+    '<div class="phosphor-card" id="long" style="width: 280px"><p class="phosphor-card__status">'
+    f"{_status('warn', f'Warn (0/3): {_LONG}')}</p><h3>Files</h3></div>"
+    + "".join(_status(state, word) for state, word in _STATES)
+    + '<div class="phosphor-table__box" tabindex="0" role="region" aria-label="Nodes">'
+    '<table class="phosphor-table"><thead><tr><th scope="col">Node</th><th scope="col">Status</th>'
+    '<th scope="col" class="phosphor-table__number">CPU, cores</th>'
+    '<th scope="col" class="phosphor-table__number">Memory, GiB</th></tr></thead><tbody>'
+    '<tr><th scope="row" class="phosphor-table__name">worker-1.cluster.example.com</th>'
+    f"<td>{_status('ok', 'OK')}</td>"
+    '<td class="phosphor-table__number">1.25 / 16.00</td>'
+    '<td class="phosphor-table__number">12.5 / 64.0</td></tr>'
+    '<tr><td class="phosphor-table__number">-</td>'
+    f"<td id='state' style='white-space: nowrap'>{_status('warn', 'Warn')}<span id='beside'>x</span></td></tr></tbody></table></div>"
+    + "".join(_meter(value) for value in (38, 75, 93))
+)
+_SERVICE_MEASURES: Final[str] = """() => {
+  const find = (selector) => document.querySelector(selector);
+  const box = (selector) => find(selector).getBoundingClientRect();
+  const style = (selector, pseudo) => getComputedStyle(find(selector), pseudo);
+  const ink = (selector) => {
+    const range = document.createRange();
+    range.selectNodeContents(find(selector));
+    return [...range.getClientRects()];
+  };
+  const inside = (selector, outer) => ink(selector).every((line) =>
+    line.right <= box(outer).right && line.left >= box(outer).left);
+  const line = (selector, side) => [
+    style(selector)[`border${side}Width`], style(selector)[`border${side}Style`],
+  ];
+  const item = (selector) => ({
+    text: style(selector).color, ground: style(selector).backgroundColor,
+    border: style(selector).borderTopWidth, size: style(selector).fontSize,
+    family: style(selector).fontFamily === style('.phosphor-menu').fontFamily,
+    height: box(selector).height >= 24,
+  });
+  const middle = (box('.phosphor-card__status').top + box('.phosphor-card__status').bottom) / 2;
+  const root = document.documentElement;
+  return {
+    page: style('body').backgroundColor,
+    sideways: root.scrollWidth > root.clientWidth,
+    slot: {
+      onBorder: Math.abs(middle - box('#card').top) <= 1,
+      left: box('.phosphor-card__status').left - box('#card').left,
+      ground: style('.phosphor-card__status').backgroundColor,
+      long: [inside('#long .phosphor-card__status', '#long'),
+             box('#long .phosphor-card__status').bottom <= box('#long h3').top],
+    },
+    status: Object.fromEntries([...document.querySelectorAll('body > .phosphor-status')].map(
+      (mark) => [mark.dataset.state, [getComputedStyle(mark).color,
+                                      getComputedStyle(mark.querySelector('circle')).stroke]])),
+    metrics: {
+      label: [style('.phosphor-card__metrics dt').color, style('.phosphor-card__metrics dt').fontSize],
+      value: style('.phosphor-card__metrics dd').color,
+      figures: style('.phosphor-card__metrics dd').fontVariantNumeric,
+      margin: style('.phosphor-card__metrics dd').marginLeft,
+      inside: inside('.phosphor-card__metrics', '#card'),
+      columns: style('.phosphor-card__metrics').gridTemplateColumns.split(' ').length,
+    },
+    table: {
+      head: [...line('.phosphor-table thead th', 'Bottom'), style('.phosphor-table thead th').borderBottomColor],
+      row: [...line('.phosphor-table tbody td', 'Bottom'), style('.phosphor-table tbody td').borderBottomColor],
+      sides: [style('.phosphor-table td').borderLeftWidth, style('.phosphor-table').borderCollapse],
+      align: ['thead th', 'thead th.phosphor-table__number', 'tbody th', 'tbody td.phosphor-table__number']
+        .map((cell) => style(`.phosphor-table ${cell}`).textAlign),
+      weight: [style('.phosphor-table thead th').fontWeight, style('.phosphor-table tbody th').fontWeight],
+      figures: style('.phosphor-table tbody td.phosphor-table__number').fontVariantNumeric,
+      wrap: style('.phosphor-table tbody td.phosphor-table__number').whiteSpace,
+      size: style('.phosphor-table').fontSize,
+      scroll: [style('.phosphor-table__box').overflowX,
+               find('.phosphor-table__box').scrollWidth > find('.phosphor-table__box').clientWidth],
+    },
+    mark: {
+      lines: ink('#state .phosphor-status > span').length,
+      drop: Math.round(ink('#state .phosphor-status > span')[0].bottom - ink('#beside')[0].bottom),
+    },
+    field: {
+      ...item('#field'), edge: style('#field').borderTopColor,
+      hint: style('#field', '::placeholder').color, fits: box('#field').right <= root.clientWidth,
+    },
+    off: { ...item('#field-off') },
+    items: Object.fromEntries(['plain', 'off', 'not', 'pressed', 'link', 'current'].map(
+      (id) => [id, item(`#${id}`)])),
+    keys: ['pressed', 'current'].map((id) => style(`#${id} .phosphor-menu__key`).color),
+  };
+}"""
+
+
+def _hex(value: str) -> str:
+    return Color(value).to_string(hex=True)
+
+
+def _ratio(front: str, back: str) -> float:
+    return Color(front).contrast(back, method="wcag21")
+
+
+def _service_page(page: Page, width: int, **media: Any) -> None:
+    page.set_viewport_size({"width": width, "height": 900})
+    page.emulate_media(reduced_motion="reduce", **media)
+    page.set_content(
+        "<!doctype html><html><head><style>"
+        f"{phosphor_css()}body {{ background-color: var(--color-bg); color: var(--color-fg) }}"
+        f"</style></head><body>{_SERVICE_PARTS}</body></html>"
+    )
+
+
+def _meter_paint(page: Page, value: int) -> dict[str, tuple[str, float, float]]:
+    """The background, the top and the width of the track and of the value of a meter. The two are
+    in the shadow tree of the browser, which only the DevTools protocol reads."""
+    session = page.context.new_cdp_session(page)
+    session.send("DOM.enable")
+    session.send("CSS.enable")
+    document = session.send("DOM.getDocument", {"depth": -1, "pierce": True})
+    nodes = [document["root"]]
+    found: dict[str, tuple[str, float, float]] = {}
+    inside: set[int] = set()
+    while nodes:
+        node = nodes.pop()
+        children = [*node.get("shadowRoots", []), *node.get("children", [])]
+        attributes = node.get("attributes", [])
+        pairs = dict(zip(attributes[::2], attributes[1::2], strict=True))
+        if pairs.get("id") == f"meter-{value}" or node["nodeId"] in inside:
+            inside |= {child["nodeId"] for child in children}
+            name = str(pairs.get("pseudo", pairs.get("id", "")))
+            if name.endswith(("-meter-bar", "-value", f"meter-{value}")):
+                computed = session.send("CSS.getComputedStyleForNode", {"nodeId": node["nodeId"]})[
+                    "computedStyle"
+                ]
+                quad = session.send("DOM.getBoxModel", {"nodeId": node["nodeId"]})["model"]
+                ground = next(e["value"] for e in computed if e["name"] == "background-color")
+                found[name] = (ground, quad["border"][1], quad["width"])
+        nodes.extend(children)
+    session.detach()
+    return found
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("theme", THEME_MODES)
+def test_the_parts_of_a_service_page_have_their_form_in_each_theme(
+    chrome_page: Page, theme: ThemeMode
+) -> None:
+    """Google Chrome draws the parts at 1280 px and at 400 px. The status is on the top border of its
+    card and a long status stays in the card, above the title. Each text has 4.5:1 or more and the
+    border of a field has 3:1 or more. The table has the rules T2 to T4 and T7. The page does not
+    scroll to the side."""
+    page, values = chrome_page, {name: str(value) for name, value in tokens(theme).items()}
+    seen: dict[int, dict[str, Any]] = {}
+    for width in (1280, 400):
+        _service_page(page, width, color_scheme=theme)
+        seen[width] = page.evaluate(_SERVICE_MEASURES)
+
+    for width, found in seen.items():
+        ground = found["page"]
+        assert (_hex(ground), found["sideways"]) == (values["color-bg"], False)
+        assert found["slot"] == {"onBorder": True, "left": 17, "ground": ground, "long": [True] * 2}
+        assert {
+            state: [_hex(value) for value in pair] for state, pair in found["status"].items()
+        } == {
+            state: [values[f"color-status-{'error' if state == 'fail' else state}"]] * 2
+            for state, _word in _STATES
+        }
+        assert min(_ratio(pair[0], ground) for pair in found["status"].values()) >= 4.5
+        metrics = found["metrics"]
+        assert (_hex(metrics["label"][0]), metrics["label"][1]) == (
+            values["color-fg-muted"],
+            "14px",
+        )
+        assert (_hex(metrics["value"]), metrics["figures"]) == (
+            values["color-fg"],
+            "lining-nums tabular-nums",
+        )
+        assert (metrics["margin"], metrics["inside"], metrics["columns"]) == ("0px", True, 2)
+        table = found["table"]
+        assert (*table["head"][:2], _hex(table["head"][2])) == ("2px", "solid", values["color-fg"])
+        assert (*table["row"][:2], _hex(table["row"][2])) == (
+            "1px",
+            "solid",
+            values["color-border"],
+        )
+        assert table["sides"] == ["0px", "collapse"]
+        assert (table["align"], table["weight"]) == (["left", "right"] * 2, ["600", "400"])
+        assert (table["figures"], table["wrap"], table["size"]) == (
+            "lining-nums tabular-nums",
+            "nowrap",
+            "14px",
+        )
+        assert table["scroll"] == ["auto", width == 400]
+        assert found["mark"] == {"lines": 1, "drop": 0}
+        field = found["field"]
+        assert (field["border"], field["height"], field["family"], field["fits"]) == (
+            "1px",
+            True,
+            True,
+            True,
+        )
+        assert _ratio(field["edge"], ground) >= 3
+        assert min(_ratio(field["hint"], ground), _ratio(field["text"], ground)) >= 4.5
+        assert _ratio(found["off"]["text"], found["off"]["ground"]) >= 4.5
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("theme", THEME_MODES)
+def test_a_menu_item_reads_its_state_from_the_aria_attribute(
+    chrome_page: Page, theme: ThemeMode
+) -> None:
+    """A menu item that is a button shows no style of a browser button. `aria-pressed="true"` and
+    `aria-current="page"` show inverse video, and the value `false` does not. The keyboard focus
+    shows an outline. An item that is off does not change under the pointer."""
+    page, values = chrome_page, {name: str(value) for name, value in tokens(theme).items()}
+    _service_page(page, 1280, color_scheme=theme)
+    found = page.evaluate(_SERVICE_MEASURES)
+    clear, inverse = "rgba(0, 0, 0, 0)", (values["color-bg"], values["color-fg"])
+    items = found["items"]
+
+    assert {
+        name: (_hex(item["text"]), item["ground"])
+        for name, item in items.items()
+        if name in ("plain", "off", "not", "link")
+    } == {
+        "plain": (values["color-fg"], clear),
+        "off": (values["color-fg-muted"], clear),
+        "not": (values["color-fg"], clear),
+        "link": (values["color-fg"], clear),
+    }
+    assert [
+        (_hex(items[name]["text"]), _hex(items[name]["ground"])) for name in ("pressed", "current")
+    ] == [inverse] * 2
+    assert [_hex(color) for color in found["keys"]] == [values["color-bg"]] * 2
+    assert {
+        (item["border"], item["size"], item["family"], item["height"]) for item in items.values()
+    } == {("0px", "14px", True, True)}
+
+    under_the_pointer = {}
+    for name in ("plain", "off", "field", "field-off"):
+        page.locator(f"#{name}").hover(force=True)
+        under_the_pointer[name] = page.evaluate(
+            "(id) => { const s = getComputedStyle(document.getElementById(id));"
+            " return [s.color, s.backgroundColor, s.borderTopColor]; }",
+            name,
+        )
+    assert [_hex(value) for value in under_the_pointer["plain"][:2]] == list(inverse)
+    assert under_the_pointer["off"][:2] == [items["off"]["text"], clear]
+    assert _hex(under_the_pointer["field"][2]) == values["color-accent"]
+    assert _hex(under_the_pointer["field-off"][2]) == values["color-border"]
+
+    outlines = set()
+    for selector in ("#plain", "#pressed", "#current", "#field", ".phosphor-table__box"):
+        page.locator(selector).focus()
+        outlines.add(
+            page.evaluate(
+                "() => { const s = getComputedStyle(document.activeElement);"
+                " return `${s.outlineWidth} ${s.outlineStyle} ${s.outlineColor}`; }"
+            )
+        )
+    assert [(line[:9], _hex(line[10:])) for line in outlines] == [
+        ("2px solid", values["color-focus"])
+    ]
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("theme", THEME_MODES)
+def test_a_meter_shows_its_value_and_its_region(chrome_page: Page, theme: ThemeMode) -> None:
+    """The browser takes the length and the region of a `<meter>` from its attributes, so the page
+    needs no style attribute. The value has the color of its region and 3:1 or more on the page and
+    on the track, and it is on the track."""
+    page, values = chrome_page, {name: str(value) for name, value in tokens(theme).items()}
+    _service_page(page, 400, color_scheme=theme)
+    regions = {
+        38: ("optimum", "ok"),
+        75: ("suboptimum", "warn"),
+        93: ("even-less-good", "error"),
+    }
+
+    for value, (region, status) in regions.items():
+        paint = _meter_paint(page, value)
+        track, bar = paint["-webkit-meter-bar"], paint[f"-webkit-meter-{region}-value"]
+        assert (_hex(track[0]), _hex(bar[0])) == (
+            values["color-border"],
+            values[f"color-status-{status}"],
+        )
+        assert (track[1], bar[1]) == (paint[f"meter-{value}"][1],) * 2
+        assert bar[2] / track[2] == pytest.approx(value / 100, abs=0.01)
+        assert min(_ratio(bar[0], values["color-bg"]), _ratio(bar[0], track[0])) >= 3
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("theme", THEME_MODES)
+def test_the_parts_stay_readable_in_forced_colors(chrome_page: Page, theme: ThemeMode) -> None:
+    """With forced colors, the browser removes each background. A selected menu item keeps a ground
+    and a text of the system, a meter keeps its value and gets a line around its track, and a status
+    keeps its shape and its word."""
+    page = chrome_page
+    _service_page(page, 1280, color_scheme=theme, forced_colors="active")
+    found = page.evaluate(_SERVICE_MEASURES)
+    ground, items = found["page"], found["items"]
+    paint = _meter_paint(page, 75)
+    outline = page.evaluate(
+        "() => { const s = getComputedStyle(document.querySelector('.phosphor-meter'));"
+        " return [s.outlineStyle, s.outlineColor]; }"
+    )
+
+    for name in ("pressed", "current"):
+        assert _ratio(items[name]["text"], items[name]["ground"]) >= 4.5
+        assert _ratio(items[name]["ground"], ground) >= 3
+    assert _ratio(items["not"]["text"], ground) >= 4.5
+    assert _ratio(paint["-webkit-meter-suboptimum-value"][0], ground) >= 3
+    assert (outline[0], _ratio(outline[1], ground) >= 3) == ("solid", True)
+    assert min(_ratio(color, ground) for pair in found["status"].values() for color in pair) >= 4.5
