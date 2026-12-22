@@ -54,6 +54,18 @@ _GIT_ORIGIN: Final = ("git", "remote", "get-url", "origin")
 # (docs/DESIGN.md, "Rules for each target", #10937). A page links it after the stylesheet of the
 # bundle, so its rules win.
 DESIGN_CSS_REL_PATH: Final = "design/site.css"
+ICON_SVG_REL_PATH: Final = "icon.svg"
+_ICON_SVG: Final = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="Site icon">\n'
+    "  <style>\n"
+    "    .cursor { fill: #1d6a3a; }\n"
+    "    @media (prefers-color-scheme: dark) {\n"
+    "      .cursor { fill: #7ed99b; }\n"
+    "    }\n"
+    "  </style>\n"
+    '  <rect class="cursor" x="3" y="2" width="10" height="12" rx="1"/>\n'
+    "</svg>\n"
+)
 # The font link of docs/DESIGN.md, "Delivery": the three Source families with `display=swap`.
 _FONTS_HREF: Final = (
     "https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;600"
@@ -470,6 +482,7 @@ def _render_page_html(
     root_prefix = "../" * depth
     css_href = html.escape(f"{root_prefix}assets/{UI_CSS_REL_PATH}")
     design_href = html.escape(f"{root_prefix}assets/{DESIGN_CSS_REL_PATH}")
+    icon_href = html.escape(f"{root_prefix}assets/{ICON_SVG_REL_PATH}")
     js_src = html.escape(f"{root_prefix}assets/{UI_JS_REL_PATH}")
     search_url = html.escape(f"{root_prefix}search-index.json")
     home_href = html.escape(root_prefix or "./")
@@ -502,6 +515,7 @@ def _render_page_html(
         '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
         '  <meta name="color-scheme" content="light dark">\n'
         f'  <meta name="{BUILD_COMMIT_META}" content="{html.escape(build.commit)}">\n'
+        f'  <link rel="icon" type="image/svg+xml" href="{icon_href}">\n'
         f"  <title>{page_title}</title>\n"
         f'  <link rel="stylesheet" href="{html.escape(_FONTS_HREF)}">\n'
         f'  <link rel="stylesheet" href="{css_href}">\n'
@@ -550,6 +564,10 @@ def _write_site_outputs(
     design_css = site_dir / "assets" / DESIGN_CSS_REL_PATH
     design_css.parent.mkdir(parents=True, exist_ok=True)
     design_css.write_text(docs_site_css(), encoding="utf-8")
+
+    icon_svg = site_dir / "assets" / ICON_SVG_REL_PATH
+    icon_svg.parent.mkdir(parents=True, exist_ok=True)
+    icon_svg.write_text(_ICON_SVG, encoding="utf-8")
 
     search_entries: list[dict[str, str]] = []
     ordered_pages = sorted(pages_by_md.values(), key=lambda p: p.url_key)
