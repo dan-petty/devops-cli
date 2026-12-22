@@ -117,16 +117,18 @@ def test_each_label_color_is_a_light_token_color() -> None:
 
 
 def test_hosted_service_token_layers_hold_matching_names() -> None:
-    """Style Dictionary hosted outputs match the package light and dark color tokens."""
+    """Style Dictionary hosted outputs match the package light and dark color tokens. The Argo CD
+    outputs hold one more token, the color scheme of the native controls."""
     hosted_dir = PACKAGE_DESIGN_DIR / "hosted"
     light_colors = css_variables(PACKAGE_DESIGN_DIR, "light")
     dark_colors = css_variables(PACKAGE_DESIGN_DIR, "dark")
 
     for service in HOSTED_UIS:
+        own = ["color-scheme"] if service == "argocd" else []
         light_vars = css_variables(hosted_dir, f"{service}-light")
-        dark_media_vars = css_variables(hosted_dir, f"{service}-dark")
-        assert light_vars == light_colors
-        assert dark_media_vars == dark_colors
+        dark_vars = css_variables(hosted_dir, f"{service}-dark")
+        assert light_vars == own + light_colors
+        assert dark_vars == own + dark_colors
         if service in {"argocd", "gitea"}:
             dark_explicit_vars = css_variables(hosted_dir, f"{service}-dark-explicit")
-            assert dark_explicit_vars == dark_colors
+            assert dark_explicit_vars == own + dark_colors

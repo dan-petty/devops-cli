@@ -60,6 +60,7 @@
  */
 
 :root {
+  --color-scheme: light; /** The color scheme of the native controls. The Argo CD map reads it, so it changes with the color tokens. */
   --color-bg: #ffffff; /** Page and chart background. */
   --color-surface: #f6f6f3; /** Code blocks, callouts, table header band. */
   --color-border: #dcdcd6; /** Decorative rules and gridlines only (no 3:1 need). */
@@ -116,65 +117,72 @@
  * Do not edit directly, this file was auto-generated.
  */
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #151514; /** Page and chart background. */
-    --color-surface: #1f1f1d; /** Code blocks, callouts, table header band. */
-    --color-border: #3b3b37; /** Decorative rules and gridlines only (no 3:1 need). */
-    --color-border-strong: #7a7a73; /** Control borders and chart axes. */
-    --color-fg: #e8e8e3; /** Body text; a single chart series. */
-    --color-fg-muted: #a9a9a1; /** Secondary text, captions, ticks. */
-    --color-accent: #78c5da; /** Links, focus ring, the one highlighted series. */
-    --color-status-ok: #3dc9a0; /** Status ok. Never a chart series. */
-    --color-status-warn: #f0c04e; /** Status warn; warn threshold lines. */
-    --color-status-error: #ff7a66; /** Status error; page threshold lines. */
-    --color-status-ok-bg: #132e27; /** Tint behind an ok callout. */
-    --color-status-warn-bg: #33290f; /** Tint behind a warn callout. */
-    --color-status-error-bg: #3a1c18; /** Tint behind an error callout. */
-    --color-data-cat-3: #82cfff; /** Series 3, blue. Carbon cyan.30 (@carbon/colors 11.61.0, Apache-2.0). Theme-aware targets only. */
-    --color-data-seq-1: #00224e;
-    --color-data-seq-2: #1a386f;
-    --color-data-seq-3: #434e6c;
-    --color-data-seq-4: #61656f;
-    --color-data-seq-5: #7d7c78;
-    --color-data-seq-6: #9b9476;
-    --color-data-seq-7: #bcae6c;
-    --color-data-seq-8: #dec958;
-    --color-data-seq-9: #fee838;
-    --color-data-div-1: #ffadad;
-    --color-data-div-2: #be6f63;
-    --color-data-div-3: #7d341e;
-    --color-data-div-4: #411201;
-    --color-data-div-5: #190c09;
-    --color-data-div-6: #14303e;
-    --color-data-div-7: #286886;
-    --color-data-div-8: #519fd3;
-    --color-data-div-9: #9eb0ff;
-    --color-phosphor: #7ed99b; /** P1 phosphor green of the phosphor layer: prompts, hot keys and tags. */
-    --color-amber: #eeb057; /** P3 phosphor amber of the phosphor layer: modem lines and LEDs. */
-    --color-screen: #0f1310; /** CRT glass of a screen panel. */
-    --color-band: #090b0a; /** Scan line of a screen panel (decoration only). */
-    --color-strip: rgba(15, 19, 16, 0); /** Feed strip of a screen panel: no strip on CRT glass. */
-    --color-hole: rgba(59, 59, 55, 0); /** Feed holes and perforation line of a screen panel: none on CRT glass. */
-    --color-glow-text: rgba(126, 217, 155, 0.35); /** Glow of headings and hot keys: the phosphor color. */
-    --color-glow-art: rgba(126, 217, 155, 0.45); /** Glow of line art: the phosphor color. */
-    --color-glow-screen: rgba(126, 217, 155, 0.07); /** Bloom of a screen panel: the phosphor color. */
-    --size-band: 1px; /** Height of a scan line. */
-    --size-band-period: 3px; /** Height of a scan line and its gap. */
-    --glow-blur-text: 0.5rem; /** Blur radius of the glow of headings and hot keys. */
-    --glow-blur-art: 2px; /** Blur radius of the glow of line art. */
-    --color-focus: var(--color-accent); /** Focus outline, 2 px. */
-    --color-status-info: var(--color-fg-muted); /** Status info: neutral, not blue. */
-    --color-syntax-comment: var(--color-fg-muted); /** Code comments (italic). */
-    --color-syntax-string: var(--color-accent); /** Strings and literals. */
-    --color-syntax-keyword: var(--color-fg); /** Keywords (semibold). */
-    --color-data-neutral: var(--color-fg-muted); /** Other, baseline, context series. */
-  }
+:root:has(.theme-dark) {
+  --color-scheme: dark; /** The color scheme of the native controls. The Argo CD map reads it, so it changes with the color tokens. */
+  --color-bg: #151514; /** Page and chart background. */
+  --color-surface: #1f1f1d; /** Code blocks, callouts, table header band. */
+  --color-border: #3b3b37; /** Decorative rules and gridlines only (no 3:1 need). */
+  --color-border-strong: #7a7a73; /** Control borders and chart axes. */
+  --color-fg: #e8e8e3; /** Body text; a single chart series. */
+  --color-fg-muted: #a9a9a1; /** Secondary text, captions, ticks. */
+  --color-accent: #78c5da; /** Links, focus ring, the one highlighted series. */
+  --color-status-ok: #3dc9a0; /** Status ok. Never a chart series. */
+  --color-status-warn: #f0c04e; /** Status warn; warn threshold lines. */
+  --color-status-error: #ff7a66; /** Status error; page threshold lines. */
+  --color-status-ok-bg: #132e27; /** Tint behind an ok callout. */
+  --color-status-warn-bg: #33290f; /** Tint behind a warn callout. */
+  --color-status-error-bg: #3a1c18; /** Tint behind an error callout. */
+  --color-data-cat-3: #82cfff; /** Series 3, blue. Carbon cyan.30 (@carbon/colors 11.61.0, Apache-2.0). Theme-aware targets only. */
+  --color-data-seq-1: #00224e;
+  --color-data-seq-2: #1a386f;
+  --color-data-seq-3: #434e6c;
+  --color-data-seq-4: #61656f;
+  --color-data-seq-5: #7d7c78;
+  --color-data-seq-6: #9b9476;
+  --color-data-seq-7: #bcae6c;
+  --color-data-seq-8: #dec958;
+  --color-data-seq-9: #fee838;
+  --color-data-div-1: #ffadad;
+  --color-data-div-2: #be6f63;
+  --color-data-div-3: #7d341e;
+  --color-data-div-4: #411201;
+  --color-data-div-5: #190c09;
+  --color-data-div-6: #14303e;
+  --color-data-div-7: #286886;
+  --color-data-div-8: #519fd3;
+  --color-data-div-9: #9eb0ff;
+  --color-phosphor: #7ed99b; /** P1 phosphor green of the phosphor layer: prompts, hot keys and tags. */
+  --color-amber: #eeb057; /** P3 phosphor amber of the phosphor layer: modem lines and LEDs. */
+  --color-screen: #0f1310; /** CRT glass of a screen panel. */
+  --color-band: #090b0a; /** Scan line of a screen panel (decoration only). */
+  --color-strip: rgba(15, 19, 16, 0); /** Feed strip of a screen panel: no strip on CRT glass. */
+  --color-hole: rgba(59, 59, 55, 0); /** Feed holes and perforation line of a screen panel: none on CRT glass. */
+  --color-glow-text: rgba(126, 217, 155, 0.35); /** Glow of headings and hot keys: the phosphor color. */
+  --color-glow-art: rgba(126, 217, 155, 0.45); /** Glow of line art: the phosphor color. */
+  --color-glow-screen: rgba(126, 217, 155, 0.07); /** Bloom of a screen panel: the phosphor color. */
+  --size-band: 1px; /** Height of a scan line. */
+  --size-band-period: 3px; /** Height of a scan line and its gap. */
+  --glow-blur-text: 0.5rem; /** Blur radius of the glow of headings and hot keys. */
+  --glow-blur-art: 2px; /** Blur radius of the glow of line art. */
+  --color-focus: var(--color-accent); /** Focus outline, 2 px. */
+  --color-status-info: var(--color-fg-muted); /** Status info: neutral, not blue. */
+  --color-syntax-comment: var(--color-fg-muted); /** Code comments (italic). */
+  --color-syntax-string: var(--color-accent); /** Strings and literals. */
+  --color-syntax-keyword: var(--color-fg); /** Keywords (semibold). */
+  --color-data-neutral: var(--color-fg-muted); /** Other, baseline, context series. */
 }
-/* Argo CD custom styles map (#5186, #10920, ui.cssurl). Uses design token CSS variables only. */
+/* Argo CD custom styles map (#5186, #10920, #11045, ui.cssurl). Uses design token CSS variables
+   only. Argo CD puts the theme of the reader on an element in the page as the class `theme-light`
+   or `theme-dark`. The dark tokens of `argocd.css` read that class, not the system theme. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: var(--color-scheme);
+}
+
+/* The layout of Argo CD writes a background in the style attribute of the body, and leaves it
+   there on the error page, which has no theme class. No selector wins against that attribute. */
+body {
+  background-color: var(--color-bg) !important;
 }
 
 body,
@@ -207,6 +215,11 @@ body,
 .sidebar__nav-item,
 .sidebar a {
   color: var(--color-fg);
+}
+
+/* Upstream gives the icons one color for its dark sidebar. */
+.sidebar .sidebar__nav-item i {
+  color: inherit;
 }
 
 /* The open page of the sidebar has the phosphor color (#10920). The selector is stronger than
@@ -277,4 +290,65 @@ pre,
 .sync-status--unknown {
   color: var(--color-status-error);
   background-color: var(--color-status-error-bg);
+}
+
+/* The login page (#11045). Argo CD loads the styles of this page after the bundle, and the page is
+   not inside the element of the theme class. So each selector is stronger than the upstream rule,
+   and the panel, the separator and the fields have one ground. */
+.login .login__box,
+.login .login__saml-separator > span {
+  background-color: var(--color-bg);
+  color: var(--color-fg);
+}
+
+.login .argo-form-row label,
+.login .login__saml-separator > span {
+  color: var(--color-fg-muted);
+}
+
+.login .login__saml-separator {
+  border-color: var(--color-border);
+}
+
+/* Upstream moves the ground of a field that the browser filled to the autofill color in 5000 s. A
+   transparent field shows the panel at the start of that time, also after a change of the theme. */
+.login .argo-field {
+  background-color: transparent;
+  border-bottom: var(--border-width-focus) solid var(--color-border-strong);
+}
+
+.login .argo-field:focus {
+  border-color: var(--color-focus);
+}
+
+.login .login__box a,
+.login .argo-button,
+.login .argo-field-container > .argo-field:focus + label.argo-label-placeholder {
+  color: var(--color-accent);
+}
+
+.login .argo-form-row__error-msg {
+  color: var(--color-status-error);
+}
+
+.login .login__box .argo-button[disabled] {
+  color: var(--color-fg-muted);
+}
+
+.login .login__box .argo-button--base,
+.login .argo-button:not(.disabled):not([disabled]):focus {
+  background-color: var(--color-accent);
+  color: var(--color-bg);
+}
+
+/* Inverse video under the pointer, as in the menu of the phosphor layer. */
+.login .argo-button:not(.disabled):not([disabled]):hover {
+  background-color: var(--color-fg);
+  color: var(--color-bg);
+}
+
+/* Upstream removes the outline of each link and button with `!important`. */
+.login a:focus-visible,
+.login button:focus-visible {
+  outline: var(--border-width-focus) solid var(--color-focus) !important;
 }
