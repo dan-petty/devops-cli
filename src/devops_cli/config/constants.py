@@ -2097,23 +2097,16 @@ CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES: Final[str] = (
 )
 # The Service's window for its GitHub request budget (#2161).
 CONST_SERVICE_BUDGET_WINDOW_SECONDS: Final[int] = 3600
-# The stop of the Service in two bounded phases (#4485). On SIGTERM no round, row or item
-# starts, and the rounds in flight get the drain wait to end. In 14 days to 2026-11-11, 91% of
-# the 403 stage plan steps ended within 600 s (mean 299 s, 98% within 900 s), and the time left
-# of the item that a stop falls in is longer than 600 s for about 7% of stops. Then the request
-# budget refuses each GitHub request, and a round still in flight ends at its next request
-# through the stop path within the cut wait. uvicorn closes its socket on SIGTERM, before the
-# drain, so the Service serves its counters from a prometheus-client server on a port of its own,
-# which stays up until the process exits. After the drain, the stop waits one scrape interval, so
-# the scrape reads the counts of the drain (#4876). The grace period of the pod covers the preStop
-# sleep of k8s/devops/roadmap-service/deployment.yaml (10 s), both waits, the call that gives back
-# the Lease of the rows (5 s), the exit (15 s) and the scrape wait: its
-# `terminationGracePeriodSeconds` (#6058).
+# The stateless webhook router waits for no lane round and holds no Lease (#4575).
+# `uvicorn.Server.shutdown` waits for open HTTP requests before the lifespan shutdown runs.
+# After the shutdown, the stop waits one scrape interval, so the scrape reads the final counts
+# (#4876). The grace period of the pod covers the preStop sleep of
+# k8s/devops/roadmap-service/deployment.yaml (10 s), the exit (15 s) and the scrape wait (60 s).
 CONST_SERVICE_STOP_DRAIN_SECONDS: Final[int] = 600
 CONST_SERVICE_STOP_CUT_SECONDS: Final[int] = 30
 CONST_SERVICE_METRICS_PORT: Final[int] = 8001
 CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS: Final[int] = 60
-CONST_SERVICE_STOP_GRACE_SECONDS: Final[int] = 720
+CONST_SERVICE_STOP_GRACE_SECONDS: Final[int] = 85
 # The Kubernetes Lease (`coordination.k8s.io/v1`) that a Service pod holds while it runs the rows,
 # so that the old and the new pod of a surge release never run a row at the same time (#6058).
 # The values are the defaults of the leader election of client-go. Each value is inside the one

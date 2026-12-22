@@ -23,8 +23,6 @@ from fastapi.testclient import TestClient
 from prometheus_client import CollectorRegistry, ProcessCollector
 
 from devops_cli.config.constants import (
-    CONST_SERVICE_STOP_CUT_SECONDS,
-    CONST_SERVICE_STOP_DRAIN_SECONDS,
     CONST_SERVICE_STOP_GRACE_SECONDS,
     CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS,
 )
@@ -173,16 +171,10 @@ def test_the_stop_waits_one_scrape_interval_after_the_drain_with_the_metrics_ser
     )
 
 
-def test_the_grace_period_covers_the_drain_the_cut_and_the_scrape_wait() -> None:
-    """The grace period of the Service pod is longer than the two waits of the drain and the wait
-    for the last scrape together."""
-    waits = (
-        CONST_SERVICE_STOP_DRAIN_SECONDS
-        + CONST_SERVICE_STOP_CUT_SECONDS
-        + CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS
-    )
-
-    assert CONST_SERVICE_STOP_GRACE_SECONDS > waits
+def test_the_stop_grace_holds_only_the_http_shutdown() -> None:
+    """The stateless router drops the 600 s drain wait, 30 s cut wait and 5 s Lease call (#4575)."""
+    assert CONST_SERVICE_STOP_GRACE_SECONDS == 85
+    assert CONST_SERVICE_STOP_GRACE_SECONDS > CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS
 
 
 def test_the_real_start_serves_the_registry_on_a_loopback_port() -> None:

@@ -311,7 +311,6 @@ SLO 2 counts the runner Jobs of each row of CronJob `devops-cli-runner` and the 
 
 - Git holds ConfigMap `devops-cli-config` as `k8s/devops/configmap.yaml`, and Argo CD syncs it. On a native cluster without Argo CD, `deploy-stack` renders `devops-cli-config`. Git keeps no Secrets ([Cluster Secrets](#cluster-secrets)) and no cluster override values ([Homelab Values at Deploy Time](#homelab-values-at-deploy-time)).
 - The sweep and its Valkey keep state on `local-path` volumes, which stop with their node ([ADR 0047](../docs/adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md)). The off-node backup of owned state limits the loss.
-- The roadmap Service runs one replica with no PodDisruptionBudget. A release rolls with a surge (`maxSurge: 1`, `maxUnavailable: 0`) and has no gap, but a drain of its node still stops the webhooks for a time ([Roadmap service](../docs/CLUSTER.md#roadmap-service), #4575).
 
 **Runbooks for the whole system:** the [stop switch](../docs/CLUSTER.md#stop-switch), the planned maintenance (`k8s/README.md` of dan-petty/homelab), the [recovery of Argo CD](#recovery) and the [failure recovery matrix](../docs/ROUTINE_TASKS.md#4-failure-recovery-and-troubleshooting-matrix).
 
