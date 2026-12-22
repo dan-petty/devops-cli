@@ -7,7 +7,7 @@ import logging
 from collections.abc import Collection, Iterator
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Final, Protocol
+from typing import Any, Final, NamedTuple, Protocol
 
 from pydantic import BaseModel, Field
 
@@ -306,6 +306,27 @@ class PaginatingSession(Protocol):
     def paginate(self, path: str, *, iterable_key: str | None = None) -> Iterator[Any]: ...
 
 
+def _check_run_pages(
+    owner: str,
+    repo_name: str,
+    head_sha: str,
+    session: PaginatingSession | None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Read every page of a commit's check runs through the GitHub session, the process's own
+    unless `session` is given, returning (runs, unread_reason). A page that can't be read, or
+    holds no list of runs, leaves no run and the reason, never a shorter list."""
+    check_runs = (
+        f"/repos/{owner}/{repo_name}/commits/{head_sha}/check-runs?per_page="
+        f"{DEFAULT_GH_REST_PER_PAGE}"
+    )
+    try:
+        listing = session or get_github_session()
+        runs = list(listing.paginate(check_runs, iterable_key="check_runs"))
+    except GitHubOperationError as err:
+        return [], f"GitHub check-runs API error: {str(err)[:CONST_MAX_ERROR_DETAIL_LENGTH]}"
+    return [run for run in runs if isinstance(run, dict)], ""
+
+
 def _fetch_check_runs_from_rest(
     owner: str,
     repo_name: str,
@@ -318,18 +339,53 @@ def _fetch_check_runs_from_rest(
     unless `session` is given, returning (items, unread_reason). A page that can't be read, or
     holds no list of runs, leaves no items and the reason, never a shorter list. `keep_passed`
     names the checks whose passed run a newer skipped run must not replace (#7887)."""
-    check_runs = (
-        f"/repos/{owner}/{repo_name}/commits/{head_sha}/check-runs?per_page="
-        f"{DEFAULT_GH_REST_PER_PAGE}"
-    )
-    try:
-        listing = session or get_github_session()
-        runs = list(listing.paginate(check_runs, iterable_key="check_runs"))
-    except GitHubOperationError as err:
-        return [], f"GitHub check-runs API error: {str(err)[:CONST_MAX_ERROR_DETAIL_LENGTH]}"
-    readable = [run for run in runs if isinstance(run, dict)]
-    kept = latest_run_of_each_check(readable, keep_passed=keep_passed)
+    runs, err = _check_run_pages(owner, repo_name, head_sha, session)
+    if err:
+        return [], err
+    kept = latest_run_of_each_check(runs, keep_passed=keep_passed)
     return [_check_run_dict_to_item(cr) for cr in kept], ""
+
+
+_CODE_SCANNING_RESULT_APP: Final[str] = "github-advanced-security"
+
+
+class CodeScanningResults(NamedTuple):
+    """What the check runs of a head commit say of code scanning: the names of the check runs of
+    the app `github-advanced-security`, and the reason the read failed when it did."""
+
+    tools: frozenset[str] = frozenset()
+    unread_reason: str = ""
+
+
+def read_code_scanning_result_tools(
+    owner: str, repo_name: str, head_sha: str, *, session: PaginatingSession | None = None
+) -> CodeScanningResults:
+    """The names of the check runs of the head commit that the app `github-advanced-security`
+    owns, failing closed with the reason and no name when the read fails.
+
+    The rules of a base branch name a code scanning tool, such as CodeQL, and GitHub gives the
+    check run that holds the results of a tool the name of the tool (#10974).
+    """
+    if not head_sha:
+        return CodeScanningResults(
+            frozenset(), "PR head commit SHA is missing for code scanning check"
+        )
+    runs, reason = _check_run_pages(owner, repo_name, head_sha, session)
+    if reason:
+        return CodeScanningResults(frozenset(), reason)
+    names = {
+        str(run["name"])
+        for run in runs
+        if run.get("name") and (run.get("app") or {}).get("slug") == _CODE_SCANNING_RESULT_APP
+    }
+    return CodeScanningResults(frozenset(names), "")
+
+
+def missing_code_scanning_tools(
+    required: Collection[str], results: Collection[str]
+) -> tuple[str, ...]:
+    """The required code scanning tools that hold no result check run on the head."""
+    return tuple(sorted(set(required) - set(results)))
 
 
 def read_check_runs(
@@ -357,6 +413,47 @@ def read_check_runs(
     return CheckVerdictSummary(items=check_items or [no_checks_reported()])
 
 
+class BranchRules(NamedTuple):
+    """What the rules of a base branch require of a pull request: the names of the status checks,
+    the count of approvals of the `pull_request` rule and the code scanning tools."""
+
+    required_checks: frozenset[str] = frozenset()
+    required_approvals: int = 0
+    code_scanning_tools: tuple[str, ...] = ()
+
+
+def read_branch_rules(session: PaginatingSession, repository: str, branch: str) -> BranchRules:
+    """The rules of `branch` of `repository`: the checks they require, the approvals that their
+    `pull_request` rule asks for (0 when the rules hold none or omit the count) and the tool of
+    each entry of the `code_scanning_tools` of their `code_scanning` rules.
+
+    A page that cannot be read raises the `GitHubOperationError` of the session.
+    """
+    names: set[str] = set()
+    approvals = 0
+    tools: set[str] = set()
+    for rule in session.paginate(
+        f"/repos/{repository}/rules/branches/{branch}?per_page={DEFAULT_GH_REST_PER_PAGE}"
+    ):
+        if not isinstance(rule, dict):
+            continue
+        params = rule.get("parameters") or {}
+        match rule.get("type"):
+            case "required_status_checks":
+                names.update(
+                    str(check["context"]) for check in params.get("required_status_checks") or ()
+                )
+            case "pull_request":
+                approvals = max(approvals, int(params.get("required_approving_review_count") or 0))
+            case "code_scanning":
+                tools.update(
+                    str(entry["tool"])
+                    for entry in params.get("code_scanning_tools") or ()
+                    if entry.get("tool")
+                )
+    return BranchRules(frozenset(names), approvals, tuple(sorted(tools)))
+
+
 def read_required_check_names(
     session: PaginatingSession, repository: str, branch: str
 ) -> frozenset[str]:
@@ -364,14 +461,7 @@ def read_required_check_names(
 
     A page that cannot be read raises the `GitHubOperationError` of the session.
     """
-    names: set[str] = set()
-    for rule in session.paginate(
-        f"/repos/{repository}/rules/branches/{branch}?per_page={DEFAULT_GH_REST_PER_PAGE}"
-    ):
-        if isinstance(rule, dict) and rule.get("type") == "required_status_checks":
-            for check in rule.get("parameters", {}).get("required_status_checks", []):
-                names.add(str(check["context"]))
-    return frozenset(names)
+    return read_branch_rules(session, repository, branch).required_checks
 
 
 def pr_checks_args(

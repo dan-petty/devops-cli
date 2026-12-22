@@ -8,14 +8,19 @@ from typing import Any
 import pytest
 
 from devops_cli.github.check_verdict import (
+    BranchRules,
     CheckBucket,
     CheckVerdictSummary,
     PRCheckItem,
     classify_check_item,
+    missing_code_scanning_tools,
     no_checks_reported,
+    read_branch_rules,
     read_check_runs,
+    read_code_scanning_result_tools,
     read_pr_checks,
 )
+from devops_cli.github.session import get_github_session
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.recorded_check_runs import PR_5357_HEAD, REPLACED_CHECK, pr_5357_head_runs
@@ -25,11 +30,102 @@ _ONE_PASSING_BUILD = {
     "total_count": 1,
     "check_runs": [{"name": "build", "status": "completed", "conclusion": "success"}],
 }
+_RULES = "/repos/owner/repo/rules/branches/main?per_page=100"
 
 
 def _check_runs(sha: str) -> str:
     """The check-runs listing of `sha` in owner/repo, as the session reads it."""
     return f"/repos/owner/repo/commits/{sha}/check-runs?per_page=100"
+
+
+def _rule_run(name: str, app_slug: str, conclusion: str = "success") -> dict[str, Any]:
+    """One check run of the head, as GitHub lists it: a name, a conclusion and its app."""
+    return {
+        "name": name,
+        "status": "completed",
+        "conclusion": conclusion,
+        "app": {"slug": app_slug},
+    }
+
+
+def _required_checks_rule(*contexts: str) -> dict[str, Any]:
+    """A rule of the base branch that requires the status checks `contexts`."""
+    checks = [{"context": context} for context in contexts]
+    return {"type": "required_status_checks", "parameters": {"required_status_checks": checks}}
+
+
+def test_read_branch_rules_answers_the_checks_the_approvals_and_the_code_scanning_tools(
+    github_api: GitHubApiFake, pin_github_session: str
+) -> None:
+    """The rules of `main` require the check CI and no approval, and they require a code scanning
+    result of the tool CodeQL (#10974)."""
+    rules = [
+        _required_checks_rule("CI"),
+        {
+            "type": "code_scanning",
+            "parameters": {
+                "code_scanning_tools": [
+                    {
+                        "tool": "CodeQL",
+                        "security_alerts_threshold": "medium_or_higher",
+                        "alerts_threshold": "errors_and_warnings",
+                    }
+                ]
+            },
+        },
+        {"type": "pull_request", "parameters": {"required_approving_review_count": 0}},
+    ]
+    github_api.route("GET", _RULES, github_json(rules))
+
+    assert read_branch_rules(get_github_session(), "owner/repo", "main") == BranchRules(
+        frozenset({"CI"}), 0, ("CodeQL",)
+    )
+
+
+def test_read_branch_rules_requires_no_approval_when_the_rules_hold_no_pull_request_rule(
+    github_api: GitHubApiFake, pin_github_session: str
+) -> None:
+    """Rules with no `pull_request` rule require no approval and name no code scanning tool."""
+    github_api.route("GET", _RULES, github_json([_required_checks_rule("CI")]))
+
+    rules = read_branch_rules(get_github_session(), "owner/repo", "main")
+
+    assert (rules.required_approvals, rules.code_scanning_tools) == (0, ())
+
+
+def test_read_code_scanning_result_tools_keeps_the_names_of_the_advanced_security_app(
+    github_api: GitHubApiFake, pin_github_session: str
+) -> None:
+    """The head of a pull request holds the result of a tool as a check run of the app
+    `github-advanced-security` named after the tool (#10974)."""
+    runs = [
+        _rule_run("CodeQL", "github-advanced-security"),
+        _rule_run("Analyze (python)", "github-actions"),
+        _rule_run("Trivy", "github-advanced-security"),
+    ]
+    github_api.route(
+        "GET", _check_runs("headsha"), github_json({"total_count": len(runs), "check_runs": runs})
+    )
+
+    results = read_code_scanning_result_tools("owner", "repo", "headsha")
+
+    assert (results.tools, results.unread_reason) == (frozenset({"CodeQL", "Trivy"}), "")
+
+
+def test_read_code_scanning_result_tools_fails_closed_on_a_failed_page(
+    github_api: GitHubApiFake, pin_github_session: str
+) -> None:
+    """A page of the check runs that cannot be read names no tool, so no tool reads as a result."""
+    github_api.route("GET", _check_runs("headsha"), github_json({"message": "Server"}, status=500))
+
+    results = read_code_scanning_result_tools("owner", "repo", "headsha")
+
+    assert (results.tools, "check-runs" in results.unread_reason) == (frozenset(), True)
+
+
+def test_missing_code_scanning_tools_names_each_required_tool_with_no_result() -> None:
+    """A required tool with a result check run is no blocker, and each other tool is one."""
+    assert missing_code_scanning_tools(("CodeQL", "Trivy"), {"Trivy"}) == ("CodeQL",)
 
 
 def test_classify_check_item_from_bucket_field() -> None:

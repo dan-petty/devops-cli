@@ -60,6 +60,7 @@ _ISSUE_704 = {
 _THREADS = "GetReviewThreads"
 _PR_CHECKS = f"gh pr checks 335 --json name,state,bucket,workflow,link --repo {_REPO}"
 _RULES = f"/repos/{_REPO}/rules/branches/main?per_page=100"
+_CHECK_RUNS = f"/repos/{_REPO}/commits/{_HEAD}/check-runs?per_page=100"
 
 
 def _check(name: str, state: str = "SUCCESS", bucket: str = "pass") -> dict[str, str]:
@@ -149,11 +150,37 @@ class _GitHub:
         """Answer `gh pr checks` with `listed`, or as gh answers a head with no check."""
         self.answer(_PR_CHECKS, _listed(*listed))
 
-    def rules(self, *required: str) -> None:
-        """Answer the rules of `main`, with a rule that requires `required` when it names any."""
-        checks = [{"context": name} for name in required]
-        rule = {"type": "required_status_checks", "parameters": {"required_status_checks": checks}}
-        self.api.route("GET", _RULES, github_json([rule] if required else []))
+    def rules(self, *required: str, approvals: int = 0) -> None:
+        """Answer the rules of `main`: a pull request rule that requires `approvals` approvals,
+        and a rule that requires the checks `required` when it names any."""
+        self._rules: list[dict[str, Any]] = [
+            {"type": "pull_request", "parameters": {"required_approving_review_count": approvals}}
+        ]
+        if required:
+            checks = [{"context": name} for name in required]
+            self._rules.append(
+                {"type": "required_status_checks", "parameters": {"required_status_checks": checks}}
+            )
+        self.api.route("GET", _RULES, github_json(self._rules))
+
+    def code_scanning(self, *tools: str, results: tuple[str, ...] = ()) -> None:
+        """Answer the rules of `main` with a code scanning rule that requires `tools`, and the
+        check runs of the head with one result check run for each name of `results`."""
+        entries = [{"tool": tool} for tool in tools]
+        rule = {"type": "code_scanning", "parameters": {"code_scanning_tools": entries}}
+        self.api.route("GET", _RULES, github_json([*self._rules, rule]))
+        runs = [
+            {
+                "name": name,
+                "status": "completed",
+                "conclusion": "success",
+                "app": {"slug": "github-advanced-security"},
+            }
+            for name in results
+        ]
+        self.api.route(
+            "GET", _CHECK_RUNS, github_json({"total_count": len(runs), "check_runs": runs})
+        )
 
     def files(self, *files: dict[str, str]) -> None:
         route_compare_files(self.api, _REPO, "main", _HEAD, *files, merge_base=_MERGE_BASE)
@@ -1003,6 +1030,59 @@ def test_pr_ready_stops_when_the_pull_request_cannot_be_read(
     assert (exit_code, _readied(github), "HTTP 404" in output) == (1, False, True), output
 
 
+def test_pr_ready_keeps_a_draft_that_holds_no_code_scanning_result(
+    cli: Callable[..., Any], draft: _GitHub
+) -> None:
+    """A required code scanning tool with no result on the head keeps the draft, and the blocker
+    gives the fix (#10974)."""
+    draft.code_scanning("CodeQL")
+
+    exit_code, output = _ready(cli)
+
+    assert (
+        exit_code,
+        _readied(draft),
+        "no code scanning result from the required tool CodeQL" in output,
+        "Push a new head, with an empty commit or an amended commit, to start the run of CodeQL."
+        in output,
+    ) == (1, False, True, True), output
+
+
+def test_pr_ready_waits_when_checks_are_pending_with_a_code_scanning_rule(
+    cli: Callable[..., Any], draft: _GitHub
+) -> None:
+    """While checks are still running on a draft, `pr ready` exits 8 to wait instead of refusing
+    with a false missing-tool message (#10974)."""
+    draft.checks(_check("Analyze (python)", state="IN_PROGRESS", bucket="pending"))
+    draft.code_scanning("CodeQL")
+
+    exit_code, output = _ready(cli)
+
+    assert (
+        exit_code,
+        _readied(draft),
+        "no code scanning result from the required tool CodeQL" in output,
+    ) == (8, False, False), output
+
+
+def test_pr_ready_names_an_absent_code_scanning_result_of_a_pull_request_already_ready(
+    cli: Callable[..., Any], github: _GitHub
+) -> None:
+    """A pull request that is already ready blocks too, so `pr ready` names the absent result and
+    exits 1 (#10974)."""
+    github.code_scanning("CodeQL")
+
+    exit_code, output = _ready(cli)
+
+    assert (
+        exit_code,
+        _readied(github),
+        "already marked ready for review" in output,
+        "no code scanning result from the required tool CodeQL" in output,
+        "to start the run of CodeQL." in output,
+    ) == (1, False, True, True, True), output
+
+
 def test_pr_ready_reports_a_draft_that_is_already_ready(
     cli: Callable[..., Any], github: _GitHub
 ) -> None:
@@ -1246,7 +1326,9 @@ def test_the_monitor_holds_the_pull_request_to_its_review_gate(
     says: str,
 ) -> None:
     """`check-readiness` reads no review, so the monitor's review gate adds its blockers: an
-    approval of the head commit, unless `--no-require-reviews`, and no requested change."""
+    approval of the head commit, unless `--no-require-reviews`, and no requested change. The
+    rules of `main` ask for one approval (#10974)."""
+    monitored.rules("CI", approvals=1)
     monitored.api.route("GET", _REVIEWS, github_json(reviews))
     exit_code, output = _monitor(cli, "--timeout", "120", *flags)
     assert (exit_code, says in output) == (code, True), output
@@ -1298,11 +1380,125 @@ def test_the_monitor_holds_a_draft_to_the_review_gate_with_allow_draft(
     says: str,
 ) -> None:
     """`--allow-draft` excuses the draft alone: the review gate still blocks an unreviewed draft,
-    unless the run also passes `--no-require-reviews` (#9220)."""
+    unless the run also passes `--no-require-reviews` (#9220). The rules of `main` ask for one
+    approval (#10974)."""
+    monitored.rules("CI", approvals=1)
     monitored.api.route("GET", _REVIEWS, github_json([]))
     _draft(monitored)
     exit_code, output = _monitor(cli, "--timeout", "120", *flags)
     assert (exit_code, says in output) == (code, True), output
+
+
+def test_the_monitor_names_a_required_code_scanning_tool_with_no_result(
+    cli: Callable[..., Any], monitored: _GitHub
+) -> None:
+    """A head whose required code scanning tool holds no result blocks the merge, though every
+    visible check passed, and the blocker gives the fix (#10974)."""
+    monitored.code_scanning("CodeQL", results=("Analyze (python)",))
+
+    exit_code, output = _monitor(cli, "--timeout", "120")
+
+    assert (
+        exit_code,
+        "no code scanning result from the required tool CodeQL" in output,
+        "Push a new head, with an empty commit or an amended commit, to start the run of CodeQL."
+        in output,
+    ) == (2, True, True), output
+
+
+def test_the_monitor_names_no_review_approval_when_the_rules_require_none(
+    cli: Callable[..., Any], monitored: _GitHub
+) -> None:
+    """The rules of `main` require no approval, so an unreviewed head passes the review gate
+    (#10974)."""
+    monitored.rules("CI", approvals=0)
+    monitored.api.route("GET", _REVIEWS, github_json([]))
+
+    exit_code, output = _monitor(cli, "--timeout", "120")
+
+    assert (
+        exit_code,
+        "READY FOR MERGING" in output,
+        "requires review approval" in output,
+    ) == (0, True, False), output
+
+
+def test_the_monitor_names_the_review_approval_when_the_rules_require_one(
+    cli: Callable[..., Any], monitored: _GitHub
+) -> None:
+    """A `pull_request` rule that asks for one approval keeps the review gate (#10974)."""
+    monitored.rules("CI", approvals=1)
+    monitored.api.route("GET", _REVIEWS, github_json([]))
+
+    exit_code, output = _monitor(cli, "--timeout", "120")
+
+    assert (
+        exit_code,
+        "requires review approval before merging" in output,
+    ) == (2, True), output
+
+
+def test_the_monitor_names_the_review_approval_when_the_rules_cannot_be_read(
+    cli: Callable[..., Any], monitored: _GitHub
+) -> None:
+    """Unread rules are no proof that the base branch requires no approval (#10974)."""
+    monitored.api.route("GET", _RULES, github_json({"message": "Forbidden"}, status=403))
+    monitored.api.route("GET", _REVIEWS, github_json([]))
+
+    exit_code, output = _monitor(cli, "--timeout", "120")
+
+    assert (
+        exit_code,
+        "requires review approval before merging" in output,
+    ) == (2, True), output
+
+
+def test_the_monitor_exits_one_when_the_code_scanning_check_runs_cannot_be_read(
+    cli: Callable[..., Any], monitored: _GitHub
+) -> None:
+    """A read of the head check runs that fails is no proof that the tool holds a result, and it
+    names no tool (#10974)."""
+    monitored.code_scanning("CodeQL")
+    monitored.api.route("GET", _CHECK_RUNS, github_json({"message": "Server Error"}, status=500))
+
+    exit_code, output = _monitor(cli, "--timeout", "120")
+
+    assert (
+        exit_code,
+        "code scanning verification failed closed" in output,
+        "CodeQL" in output,
+    ) == (1, True, False), output
+
+
+def test_the_monitor_names_requested_changes_when_approvals_is_zero(
+    cli: Callable[..., Any], monitored: _GitHub
+) -> None:
+    """An approval count of 0 excuses no requested change (#10974)."""
+    monitored.rules("CI", approvals=0)
+    monitored.api.route("GET", _REVIEWS, github_json([{**_APPROVAL, "state": "CHANGES_REQUESTED"}]))
+
+    exit_code, output = _monitor(cli, "--timeout", "120")
+
+    assert (
+        exit_code,
+        "PR #335 has review changes requested." in output,
+    ) == (2, True), output
+
+
+def test_check_readiness_names_the_absent_code_scanning_result(
+    cli: Callable[..., Any], github: _GitHub
+) -> None:
+    """The blocker lives in the verdict, so `check-readiness` names the absent result too
+    (#10974)."""
+    github.code_scanning("CodeQL")
+
+    exit_code, output = _readiness(cli)
+
+    assert (
+        exit_code,
+        "no code scanning result from the required tool CodeQL" in output,
+        "to start the run of CodeQL." in output,
+    ) == (1, True, True), output
 
 
 def test_the_monitor_records_the_status_verdict_for_a_blocker(

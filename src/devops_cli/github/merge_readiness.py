@@ -41,10 +41,13 @@ from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.git.operations import list_changed_files
 from devops_cli.github.check_verdict import (
+    BranchRules,
     CheckBucket,
     CheckVerdictSummary,
+    missing_code_scanning_tools,
+    read_branch_rules,
+    read_code_scanning_result_tools,
     read_pr_checks,
-    read_required_check_names,
 )
 from devops_cli.github.client import CompareFiles, PullRequestFile
 from devops_cli.github.error_classifier import gh_http_status
@@ -105,6 +108,8 @@ class BlockerKind(StrEnum):
     DRAFT = "draft"
     CHECKS_FAILING = "checks_failing"
     CHECKS_UNREAD = "checks_unread"
+    CODE_SCANNING = "code_scanning"
+    CODE_SCANNING_UNREAD = "code_scanning_unread"
     CHECKS_PENDING = "checks_pending"
     THREADS = "threads"
     THREADS_UNREAD = "threads_unread"
@@ -116,12 +121,15 @@ class BlockerKind(StrEnum):
     DEFECT_UNREAD = "defect_unread"
 
 
-CHECK_FAILURE_KINDS = frozenset({BlockerKind.CHECKS_FAILING, BlockerKind.CHECKS_UNREAD})
+CHECK_FAILURE_KINDS = frozenset(
+    {BlockerKind.CHECKS_FAILING, BlockerKind.CHECKS_UNREAD, BlockerKind.CODE_SCANNING_UNREAD}
+)
 WAIT_KINDS = frozenset({BlockerKind.CHECKS_PENDING, BlockerKind.MERGEABILITY})
 """The blockers that time alone can clear, so `pr ready` asks its caller to run it again."""
 READ_FAILURE_KINDS = frozenset(
     {
         BlockerKind.CHECKS_UNREAD,
+        BlockerKind.CODE_SCANNING_UNREAD,
         BlockerKind.THREADS_UNREAD,
         BlockerKind.READINESS_UNREAD,
         BlockerKind.DEFECT_UNREAD,
@@ -158,6 +166,7 @@ class MergeReadiness:
     the head reports no check and the rules of the base branch require none, so the missing
     checks block nothing. `review_records` is the summary of the review records that the defect
     verdict read once, None when that read failed or the payload names no head commit (#9906).
+    `branch_rules` are the rules of the base branch, None when their read failed.
     """
 
     blocking: tuple[Blocker, ...] = ()
@@ -169,6 +178,7 @@ class MergeReadiness:
     no_ci: bool = False
     defect_state: DefectState | None = None
     review_records: ReviewRecordsSummary | None = None
+    branch_rules: BranchRules | None = None
 
     @property
     def blockers(self) -> tuple[str, ...]:
@@ -199,6 +209,7 @@ class _Verdict:
     no_ci: bool = False
     defect_state: DefectState | None = None
     review_records: ReviewRecordsSummary | None = None
+    branch_rules: BranchRules | None = None
 
     def block(self, kind: BlockerKind, text: str) -> None:
         self.blocking.append(Blocker(kind, text))
@@ -220,6 +231,7 @@ class _Verdict:
             no_ci=self.no_ci,
             defect_state=self.defect_state,
             review_records=self.review_records,
+            branch_rules=self.branch_rules,
         )
 
 
@@ -296,15 +308,15 @@ def _judge_draft(verdict: _Verdict, pr_data: dict[str, Any], pr_num: int, allow:
         )
 
 
-def _requires_no_check(owner: str, repo_name: str, base: str, reads: _Reads) -> bool:
-    """Whether the rules of branch `base` require no check, so GitHub merges a pull request into
-    it with no check (#7508). A read of the rules that fails returns False, so the pending check
-    stays: unread rules are no proof that no check is required."""
+def _read_rules(owner: str, repo_name: str, base: str, reads: _Reads) -> BranchRules | None:
+    """The rules of branch `base`, or None when their read fails. A read of the rules that fails
+    names no required check and no code scanning tool: the pending check stays, since unread rules
+    are no proof that no check is required (#7508)."""
     try:
         session = reads.session or get_github_session()
-        return not read_required_check_names(session, f"{owner}/{repo_name}", base)
+        return read_branch_rules(session, f"{owner}/{repo_name}", base)
     except GitHubOperationError:
-        return False
+        return None
 
 
 def _judge_checks(
@@ -314,6 +326,7 @@ def _judge_checks(
     owner: str,
     repo_name: str,
     base: str,
+    rules: BranchRules | None,
     reads: _Reads,
 ) -> None:
     """Failing or unread checks block; running ones block unless excused.
@@ -348,7 +361,7 @@ def _judge_checks(
             BlockerKind.CHECKS_FAILING,
             f"PR #{pr_num} has {len(failing)} failing check(s): {', '.join(failing)}.",
         )
-    if checks.reports_nothing and _requires_no_check(owner, repo_name, base, reads):
+    if checks.reports_nothing and rules is not None and not rules.required_checks:
         verdict.no_ci = True
         verdict.inform(
             MESSAGES.pr.readiness_no_ci.format(
@@ -364,6 +377,37 @@ def _judge_checks(
         verdict.warn(message)
     else:
         verdict.block(BlockerKind.CHECKS_PENDING, message)
+
+
+def _judge_code_scanning(
+    verdict: _Verdict,
+    head_sha: str,
+    pr_num: int,
+    owner: str,
+    repo_name: str,
+    rules: BranchRules | None,
+    reads: _Reads,
+) -> None:
+    """A required code scanning tool with no result on the head blocks, with the fix.
+
+    The rules of the base branch name the tools (#10974). While checks are still pending, the
+    result check run may not exist yet, so the check waits before reporting a missing tool. A read
+    of the head check runs that fails is no proof that a tool holds a result, so it blocks and names
+    no tool. Rules that cannot be read name no tool, so they block nothing here."""
+    if rules is None or not rules.code_scanning_tools or verdict.pending:
+        return
+    results = read_code_scanning_result_tools(owner, repo_name, head_sha, session=reads.session)
+    if results.unread_reason:
+        verdict.block(
+            BlockerKind.CODE_SCANNING_UNREAD,
+            MESSAGES.pr.code_scanning_unread.format(number=pr_num, reason=results.unread_reason),
+        )
+        return
+    for tool in missing_code_scanning_tools(rules.code_scanning_tools, results.tools):
+        verdict.block(
+            BlockerKind.CODE_SCANNING,
+            MESSAGES.pr.code_scanning_absent.format(number=pr_num, tool=tool),
+        )
 
 
 def _judge_threads(
@@ -785,12 +829,13 @@ def assess_merge_readiness(
 ) -> MergeReadiness:
     """Judge pull request `pr_num`, whose REST payload is `pr_data`, for merge readiness.
 
-    It reads the checks with `gh pr checks`, the unresolved review threads, the review records on
-    the head commit, the changed files and, where the item rules apply, the base's change directory
-    and the issues the PR closes. `review_root` is the checkout whose review.toml suppressions the
-    perimeter advisory reads; without it, the repository of the working directory, found only when
-    the PR changes a file. The advisory does not judge a file list that holds GitHub's limit of
-    files (#2530). A merged PR is ready and nothing is read.
+    It reads the rules of the base branch, the checks with `gh pr checks`, the check runs of the
+    head where those rules name a code scanning tool, the unresolved review threads, the review
+    records on the head commit, the changed files and, where the item rules apply, the base's
+    change directory and the issues the PR closes. `review_root` is the checkout whose review.toml
+    suppressions the perimeter advisory reads; without it, the repository of the working directory,
+    found only when the PR changes a file. The advisory does not judge a file list that holds
+    GitHub's limit of files (#2530). A merged PR is ready and nothing is read.
     """
     if pr_data.get("merged") is True:
         return MergeReadiness()
@@ -802,7 +847,9 @@ def assess_merge_readiness(
     base = _branch_ref(pr_data, "base")
     root = review_root or find_repo_root()
     changed = read_changed_files(owner, repo_name, base, head_sha, session=session, repo_root=root)
-    _judge_checks(verdict, head_sha, pr_num, owner, repo_name, base, reads)
+    verdict.branch_rules = _read_rules(owner, repo_name, base, reads)
+    _judge_checks(verdict, head_sha, pr_num, owner, repo_name, base, verdict.branch_rules, reads)
+    _judge_code_scanning(verdict, head_sha, pr_num, owner, repo_name, verdict.branch_rules, reads)
     _judge_threads(verdict, pr_num, owner, repo_name, reads)
     _judge_defects(verdict, head_sha, pr_num, owner, repo_name, reads)
     applies = _judge_grounding(verdict, pr_data, pr_num, owner, repo_name, changed, runner)
@@ -812,3 +859,28 @@ def assess_merge_readiness(
         if advisory is not None:
             verdict.advisories.append(advisory)
     return verdict.frozen()
+
+
+def code_scanning_blockers(
+    pr_data: dict[str, Any],
+    owner: str,
+    repo_name: str,
+    pr_num: int,
+    *,
+    session: GitHubSession | None = None,
+) -> tuple[Blocker, ...]:
+    """The code scanning blockers of pull request `pr_num`, whose REST payload is `pr_data`: the
+    blocker of each required code scanning tool that holds no result on the head, and the blocker
+    of a failed read of the head check runs.
+
+    `devops pr ready` reads them for a pull request that is already ready, which no draft verdict
+    judges (#10974). A merged pull request blocks nothing.
+    """
+    if pr_data.get("merged") is True:
+        return ()
+    reads = _Reads(ReadinessOptions(), run_gh, session)
+    verdict = _Verdict()
+    head_sha = str(pr_data.get("head", {}).get("sha") or "")
+    rules = _read_rules(owner, repo_name, _branch_ref(pr_data, "base"), reads)
+    _judge_code_scanning(verdict, head_sha, pr_num, owner, repo_name, rules, reads)
+    return tuple(verdict.blocking)

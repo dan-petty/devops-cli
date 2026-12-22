@@ -489,14 +489,14 @@ def plan_pr_close(
 
 
 def _branch_rules_request(target_repo: str, *, repeat: str = "") -> PlannedRequest:
-    """The read of the rules of the base branch, which the merge-readiness verdict sends only
-    when the head reports no check (#7508)."""
+    """The read of the rules of the base branch, which every merge-readiness verdict sends once:
+    the rules name the required checks, the approval count and the code scanning tools (#7508,
+    #10974)."""
     target = f"repos/{target_repo}/rules/branches/<base-ref>"
     return PlannedRequest(
         method="GET",
         target=target,
         argv=(CONST_GH_CLI, "api", f"{target}?per_page={DEFAULT_GH_REST_PER_PAGE}"),
-        condition="the head reports no check",
         repeat=repeat,
     )
 

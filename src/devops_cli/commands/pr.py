@@ -60,6 +60,7 @@ from devops_cli.github.merge_readiness import (
     MergeReadiness,
     ReadinessOptions,
     assess_merge_readiness,
+    code_scanning_blockers,
     merge_conflict,
 )
 from devops_cli.github.pr_monitor import (
@@ -982,9 +983,11 @@ def monitor_pr_command(
 
     While a check runs or a Copilot review is active, it waits. Then it reports the blockers of
     the merge-readiness verdict and of its review gate (requested changes, Copilot's review, an
-    approval of the head with --require-reviews). A merged or closed PR stops the wait at once.
-    Exit 0: ready, or merged; 1: a check failed or could not be read; 2: another blocker, or
-    closed without a merge; 3: the timeout passed first.
+    approval of the head with --require-reviews). It names a required code scanning tool that
+    holds no result on the head, with the fix, and it names the review approval only when the
+    rules of the base branch require one. A merged or closed PR stops the wait at once. Exit 0:
+    ready, or merged; 1: a check failed or could not be read; 2: another blocker, or closed
+    without a merge; 3: the timeout passed first.
     """
     if dry_run or is_dry_run():
         _handle_monitor_dry_run(number, interval, timeout, require_reviews, repo, output_format)
@@ -1582,6 +1585,20 @@ def _read_pr_to_ready(number: int, owner: str, repo_name: str) -> dict[str, Any]
     return fetch_pr_details(owner, repo_name, number, runner=run_gh)
 
 
+def _refuse_code_scanning_blockers(
+    pr_data: dict[str, Any], owner: str, repo_name: str, number: int
+) -> None:
+    """Print each code scanning blocker of pull request `number` and exit 1 when it holds one.
+
+    A pull request that is already ready runs no draft verdict, so `pr ready` asks for the code
+    scanning blockers alone (#10974)."""
+    blockers = code_scanning_blockers(pr_data, owner, repo_name, number)
+    for blocker in blockers:
+        print_error(blocker.text, safe=True)
+    if blockers:
+        raise typer.Exit(1)
+
+
 _REMOVED_READY_FLAGS = frozenset({"-m", "--monitor", "-f", "--force"})
 
 
@@ -1620,12 +1637,14 @@ def ready_pr(
 
     It marks the pull request ready only when the merge-readiness verdict of `devops pr
     check-readiness` names no blocker, the draft state apart. It exits 1 and names each blocker,
-    or exits 8 while a check runs or GitHub computes the mergeability. GitHub's `blocked` state
-    prints as a warning, since a required review comes after ready. `gh pr checks` reads the
-    checks. A head commit with no check waits for one, unless the rules of the base branch
-    require no check. Then the command says so and marks the pull request ready. For an implement
-    pull request, it names each unticked task group. Extra `gh pr ready` arguments (such as
-    `--undo`) pass through to `gh pr ready`; `--undo` converts a pull request back to draft
+    or exits 8 while a check runs or GitHub computes the mergeability. A required code scanning
+    tool that holds no result on the head blocks, and the blocker gives the fix. GitHub's
+    `blocked` state prints as a warning, since a required review comes after ready. `gh pr checks`
+    reads the checks. A head commit with no check waits for one, unless the rules of the base
+    branch require no check. Then the command says so and marks the pull request ready. On a pull
+    request that is already ready, it names each code scanning blocker and exits 1. For an
+    implement pull request, it names each unticked task group. Extra `gh pr ready` arguments (such
+    as `--undo`) pass through to `gh pr ready`; `--undo` converts a pull request back to draft
     without running readiness checks. It sets the Status of the roadmap item the pull request
     closes to In Review.
     """
@@ -1656,6 +1675,7 @@ def ready_pr(
     pr_data = _read_pr_to_ready(number, owner, repo_name)
     if pr_data and not pr_data.get("draft", True):
         print_info(MESSAGES.pr.pr_already_ready.format(number=number))
+        _refuse_code_scanning_blockers(pr_data, owner, repo_name, number)
         return
 
     draft = _validate_pr_ready(number, owner, repo_name, pr_data)

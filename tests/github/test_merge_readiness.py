@@ -20,11 +20,13 @@ from devops_cli.github.client import PullRequestFile
 from devops_cli.github.merge_readiness import (
     Advisory,
     AdvisoryLevel,
+    Blocker,
     BlockerKind,
     MergeReadiness,
     ReadinessOptions,
     assess_merge_readiness,
     closing_issues_args,
+    code_scanning_blockers,
     read_changed_files,
 )
 from tests.support.fakes.github import (
@@ -43,6 +45,7 @@ _HEAD, _BASE, _MERGE_BASE = "a" * 40, "b" * 40, "c" * 40
 _COMPARE = f"/repos/{_REPO}/compare/main...{_HEAD}?per_page=1"
 _PR_CHECKS = f"gh pr checks {_PR} --json name,state,bucket,workflow,link --repo {_REPO}"
 _RULES = f"/repos/{_REPO}/rules/branches/main?per_page=100"
+_CHECK_RUNS = f"/repos/{_REPO}/commits/{_HEAD}/check-runs?per_page=100"
 _CHANGES_DIR = f"repos/{_REPO}/contents/openspec/changes?ref={_BASE}"
 # The `pull_request` event of dan-petty/homelab's `k8s.yml`, cut to one `paths` pattern (#5408).
 _THREADS = "GetReviewThreads"
@@ -139,13 +142,32 @@ class _GitHub:
     def rules(self, *required: str) -> None:
         """Answer the rules of `main`: a pull request rule, and a rule that requires the checks
         `required` when it names any."""
-        rules: list[dict[str, Any]] = [{"type": "pull_request", "parameters": {}}]
+        self._rules: list[dict[str, Any]] = [{"type": "pull_request", "parameters": {}}]
         if required:
             checks = [{"context": name} for name in required]
-            rules.append(
+            self._rules.append(
                 {"type": "required_status_checks", "parameters": {"required_status_checks": checks}}
             )
-        self.api.route("GET", _RULES, github_json(rules))
+        self.api.route("GET", _RULES, github_json(self._rules))
+
+    def code_scanning(
+        self,
+        *tools: str,
+        results: tuple[tuple[str, str], ...] = (),
+        conclusion: str = "success",
+    ) -> None:
+        """Answer the rules of `main` with a code scanning rule that requires `tools`, and the
+        check runs of the head with one run for each (name, app slug) of `results`."""
+        entries = [{"tool": tool} for tool in tools]
+        rule = {"type": "code_scanning", "parameters": {"code_scanning_tools": entries}}
+        self.api.route("GET", _RULES, github_json([*self._rules, rule]))
+        runs = [
+            {"name": name, "status": "completed", "conclusion": conclusion, "app": {"slug": app}}
+            for name, app in results
+        ]
+        self.api.route(
+            "GET", _CHECK_RUNS, github_json({"total_count": len(runs), "check_runs": runs})
+        )
 
     def files(self, *files: object) -> None:
         route_compare_files(self.api, _REPO, "main", _HEAD, *files, merge_base=_MERGE_BASE)
@@ -455,16 +477,14 @@ def test_the_verdict_keeps_the_checks_it_read(github: _GitHub, tmp_path: Path) -
 
 def test_the_verdict_reads_the_checks_with_gh_pr_checks(github: _GitHub, tmp_path: Path) -> None:
     """gh reads the check runs and the commit statuses of the head and keeps the newest run of
-    each check, so the verdict sends one `gh pr checks` and no REST read of checks (#7508)."""
+    each check, so the verdict sends one `gh pr checks`, one read of the rules of the base branch
+    and no REST read of the check runs (#7508, #10974)."""
     _assess(tmp_path)
     assert (
         [command for command in github.gh_sent() if "checks" in command],
-        [
-            request
-            for request in github.api.requested
-            if "check-runs" in request or "rules" in request
-        ],
-    ) == ([_PR_CHECKS], [])
+        [request for request in github.api.requested if "rules" in request],
+        [request for request in github.api.requested if "check-runs" in request],
+    ) == ([_PR_CHECKS], [f"GET https://api.github.com{_RULES}"], [])
 
 
 def test_a_failed_read_of_the_checks_is_one_unread_blocker(github: _GitHub, tmp_path: Path) -> None:
@@ -517,6 +537,143 @@ def test_rules_that_cannot_be_read_keep_the_pending_check(github: _GitHub, tmp_p
     github.api.route("GET", _RULES, github_json({"message": "Forbidden"}, status=403))
     verdict = _assess(tmp_path)
     assert (BlockerKind.CHECKS_PENDING in verdict.kinds, verdict.no_ci) == (True, False)
+
+
+def test_a_required_code_scanning_tool_with_no_result_blocks_the_verdict(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """GitHub blocks a pull request whose rules require a code scanning result that the head
+    holds not one of. All its visible checks pass, so no other blocker names it (#10974)."""
+    github.code_scanning("CodeQL", results=(("Analyze (python)", "github-actions"),))
+
+    verdict = _assess(tmp_path)
+
+    assert (
+        [blocker for blocker in verdict.blocking if blocker.kind is BlockerKind.CODE_SCANNING],
+        "CodeQL" in verdict.blockers[0],
+        "Push a new head, with an empty commit or an amended commit, to start the run of CodeQL."
+        in verdict.blockers[0],
+    ) == (
+        [
+            Blocker(
+                BlockerKind.CODE_SCANNING,
+                "PR #335 has no code scanning result from the required tool CodeQL for its head. "
+                "Push a new head, with an empty commit or an amended commit, to start the run of "
+                "CodeQL.",
+            )
+        ],
+        True,
+        True,
+    )
+
+
+def test_a_code_scanning_result_check_of_the_advanced_security_app_satisfies_the_rule(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """The check run that holds the result of a tool has the name of the tool and the app
+    `github-advanced-security` (#10974)."""
+    github.code_scanning("CodeQL", results=(("CodeQL", "github-advanced-security"),))
+
+    assert BlockerKind.CODE_SCANNING not in _assess(tmp_path).kinds
+
+
+def test_a_failed_code_scanning_result_check_is_no_absent_result(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """The head holds a result of the tool, so the tool is present: the failed check blocks it
+    through the check verdict alone (#10974)."""
+    github.code_scanning(
+        "CodeQL",
+        results=(("CodeQL", "github-advanced-security"),),
+        conclusion="failure",
+    )
+
+    assert BlockerKind.CODE_SCANNING not in _assess(tmp_path).kinds
+
+
+def test_pending_checks_defer_the_code_scanning_result_check(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """While a check is still running, GitHub may not have posted the result check run yet, so
+    the verdict waits instead of blaming a missing tool (#10974)."""
+    github.checks(_check("Analyze (python)", bucket="pending", state="IN_PROGRESS"))
+    github.code_scanning("CodeQL", results=(("Analyze (python)", "github-actions"),))
+
+    verdict = _assess(tmp_path)
+
+    assert (
+        BlockerKind.CHECKS_PENDING in verdict.kinds,
+        BlockerKind.CODE_SCANNING in verdict.kinds,
+        [request for request in github.api.requested if "check-runs" in request],
+    ) == (True, False, [])
+
+
+def test_a_head_with_no_code_scanning_rule_reads_no_check_run(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """A repository whose rules require no code scanning result reads no check run (#10974)."""
+    github.rules("CI")
+
+    verdict = _assess(tmp_path)
+
+    assert (
+        [request for request in github.api.requested if "check-runs" in request],
+        verdict.kinds,
+    ) == ([], frozenset())
+
+
+def test_a_failed_read_of_the_head_check_runs_blocks_the_verdict(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """A failed read is no proof that a required tool holds a result, and it names no tool."""
+    github.code_scanning("CodeQL")
+    github.api.route("GET", _CHECK_RUNS, github_json({"message": "Server Error"}, status=500))
+
+    verdict = _assess(tmp_path)
+    unread = [
+        blocker for blocker in verdict.blocking if blocker.kind is BlockerKind.CODE_SCANNING_UNREAD
+    ]
+
+    assert (
+        len(unread),
+        "code scanning verification failed closed" in unread[0].text,
+        "CodeQL" in unread[0].text,
+        BlockerKind.CODE_SCANNING in verdict.kinds,
+    ) == (1, True, False, False)
+
+
+def test_rules_that_cannot_be_read_name_no_code_scanning_tool(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """A read of the rules that fails names no tool, so the code scanning judge blocks nothing."""
+    github.api.route("GET", _RULES, github_json({"message": "Forbidden"}, status=403))
+
+    verdict = _assess(tmp_path)
+
+    assert verdict.kinds & {BlockerKind.CODE_SCANNING, BlockerKind.CODE_SCANNING_UNREAD} == set()
+
+
+def test_code_scanning_blockers_answers_the_blockers_of_the_verdict(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """`devops pr ready` reads the same blocker of a pull request that is already ready, and a
+    merged pull request blocks nothing (#10974)."""
+    github.code_scanning("CodeQL")
+
+    assert (
+        code_scanning_blockers(_pr(), _OWNER, _NAME, _PR),
+        code_scanning_blockers(_pr(merged=True), _OWNER, _NAME, _PR),
+    ) == (
+        (
+            Blocker(
+                BlockerKind.CODE_SCANNING,
+                "PR #335 has no code scanning result from the required tool CodeQL for its head. "
+                "Push a new head, with an empty commit or an amended commit, to start the run of "
+                "CodeQL.",
+            ),
+        ),
+        (),
+    )
 
 
 def test_a_payload_with_no_head_commit_fails_closed(github: _GitHub, tmp_path: Path) -> None:
