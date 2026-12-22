@@ -17,17 +17,23 @@ Replaces the in-process Service poll and lane workers:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
+import shutil
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
-from devops_cli.config.constants import CONST_ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP
+from devops_cli.config.constants import (
+    CONST_ROADMAP_ABSENT_REPOSITORIES,
+    CONST_ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP,
+)
 from devops_cli.exceptions.k8s import ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.k8s.cluster_job import sweep_job_name, sweep_workflow
@@ -46,6 +52,8 @@ from devops_cli.valkey.client import ValkeyClient
 logger = logging.getLogger(__name__)
 
 SWEEP_LOCK_KIND: Final[str] = "lock:sweep"
+ABSENT_REPO_PREFIX: Final[str] = "roadmap:v1:absent:"
+ABSENT_REPO_WAIT_DAYS: Final[int] = 7
 SWEEP_TICK_MINUTES: Final[int] = 5
 SWEEP_LOCK_TIMEOUT_SECONDS: Final[int] = 300
 SWEEP_LOCK_RENEW_INTERVAL_SECONDS: Final[float] = 60.0
@@ -247,6 +255,167 @@ def submit_sweep_workflow(
     return SweepSubmitResult(created=name)
 
 
+@dataclass(frozen=True)
+class AbsentRepoCleanupResult:
+    """Outcome of absent repository tracking and 7-day cleanup (#4603)."""
+
+    waiting: tuple[str, ...] = ()
+    cleared: tuple[str, ...] = ()
+    cleaned: tuple[str, ...] = ()
+    deleted_keys: int = 0
+    removed_clones: tuple[str, ...] = ()
+
+
+def absent_repo_waiting_key(repo: str | RepoRef) -> str:
+    """Return `roadmap:v1:absent:<sha256>` with no `/` so `RepoRef.valkey_patterns` skips it."""
+    ref = repo if isinstance(repo, RepoRef) else RepoRef(repo)
+    digest = hashlib.sha256(ref.key.encode("utf-8")).hexdigest()
+    return f"{ABSENT_REPO_PREFIX}{digest}"
+
+
+def _decode_str(raw: bytes | str) -> str:
+    return raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+
+
+def _scan_unique_keys(client: ValkeyClient, pattern: str) -> set[str]:
+    """Scan all keys matching `pattern` and de-duplicate repeated `SCAN` entries."""
+    found: set[str] = set()
+    cursor: int = 0
+    while True:
+        raw_cursor, batch = client.scan(cursor=cursor, match=pattern)
+        for item in batch:
+            found.add(_decode_str(item))
+        next_cursor = int(raw_cursor) if isinstance(raw_cursor, (int, bytes, str)) else 0
+        if next_cursor == 0:
+            return found
+        cursor = next_cursor
+
+
+def _extract_repo_key(valkey_key: str) -> str | None:
+    """Return the casefolded `owner/name` segment of a `roadmap:v1:<kind>:<owner>/<name>...` key."""
+    if valkey_key.startswith(ABSENT_REPO_PREFIX):
+        return None
+    parts = valkey_key.split(":")
+    if len(parts) < 4 or parts[0] != "roadmap" or parts[1] != "v1":
+        return None
+    candidate = parts[3]
+    if "/" not in candidate:
+        return None
+    return candidate.casefold()
+
+
+def _load_waiting_records(client: ValkeyClient) -> dict[str, tuple[str, datetime]]:
+    """Read existing `roadmap:v1:absent:*` waiting records keyed by casefolded `owner/name`."""
+    records: dict[str, tuple[str, datetime]] = {}
+    for wkey in sorted(_scan_unique_keys(client, f"{ABSENT_REPO_PREFIX}*")):
+        raw = client.get(wkey)
+        if raw is None:
+            continue
+        parsed = json.loads(_decode_str(raw))
+        repo_key = str(parsed["repo"]).casefold()
+        first_absent = datetime.fromisoformat(str(parsed["first_absent_at"]))
+        if first_absent.tzinfo is None:
+            first_absent = first_absent.replace(tzinfo=UTC)
+        records[repo_key] = (wkey, first_absent)
+    return records
+
+
+def _unlink_absent_repo(
+    client: ValkeyClient, ref: RepoRef, wkey: str, *, data_dir: Path | None
+) -> tuple[int, str | None]:
+    """Unlink unique keys matching both `RepoRef.valkey_patterns`, delete clone, and drop waiting key."""
+    to_delete: set[str] = set()
+    for pattern in ref.valkey_patterns:
+        to_delete.update(_scan_unique_keys(client, pattern))
+    repo_deleted = sum(int(client.unlink(key) or 0) for key in sorted(to_delete))
+    removed_clone: str | None = None
+    if data_dir is not None:
+        clone_dir = sweep_clone_path(data_dir, ref)
+        if clone_dir.exists():
+            shutil.rmtree(clone_dir)
+            removed_clone = str(clone_dir)
+    client.unlink(wkey)
+    logger.info(
+        "Cleaned up absent repository %s: deleted %d keys, removed clone=%s",
+        ref.key,
+        repo_deleted,
+        removed_clone is not None,
+    )
+    return repo_deleted, removed_clone
+
+
+def cleanup_absent_repositories(
+    configured_repos: Sequence[str],
+    *,
+    client: ValkeyClient | None = None,
+    data_dir: Path | None = None,
+    now: datetime | None = None,
+    wait_days: int = ABSENT_REPO_WAIT_DAYS,
+) -> AbsentRepoCleanupResult:
+    """Track absent repositories in `valkey-roadmap` and delete their data after `wait_days`.
+
+    - Named repositories in `configured_repos` keep all keys/clones and clear any waiting key.
+    - First observation of an absent repository writes `roadmap:v1:absent:<sha256>` with the
+      casefolded `owner/name` and timestamp, deleting nothing.
+    - After `wait_days`, collects unique keys matching both `RepoRef.valkey_patterns`, unlinks
+      each once, removes `<data_dir>/roadmap/repos/<owner>/<name>/clone/`, deletes the waiting
+      key, and logs exactly one INFO line naming the repository.
+    - Sets gauge `roadmap_absent_repositories` to the remaining count of waiting keys.
+    - Leaves `valkey-devops` untouched.
+    """
+    active_client = _resolve_state_client(client)
+    if active_client is None:
+        return AbsentRepoCleanupResult()
+
+    moment = now or datetime.now(UTC)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    configured = {RepoRef(r).key: RepoRef(r) for r in configured_repos}
+    waiting_records = _load_waiting_records(active_client)
+    discovered = {
+        extracted
+        for key in _scan_unique_keys(active_client, "roadmap:v1:*")
+        if (extracted := _extract_repo_key(key)) is not None
+    }
+    cleared: list[str] = []
+    for repo_key in sorted(set(configured) & set(waiting_records)):
+        active_client.unlink(waiting_records[repo_key][0])
+        cleared.append(repo_key)
+
+    waiting: list[str] = []
+    cleaned: list[str] = []
+    removed_clones: list[str] = []
+    deleted_keys = 0
+    threshold = timedelta(days=wait_days)
+    for repo_key in sorted((discovered | set(waiting_records)) - set(configured)):
+        ref = RepoRef(repo_key)
+        wkey = absent_repo_waiting_key(ref)
+        record = waiting_records.get(repo_key)
+        if record is None:
+            payload = json.dumps({"repo": ref.key, "first_absent_at": moment.isoformat()})
+            active_client.set(wkey, payload)
+            waiting.append(ref.key)
+        elif moment - record[1] < threshold:
+            waiting.append(ref.key)
+        else:
+            repo_deleted, removed_clone = _unlink_absent_repo(
+                active_client, ref, wkey, data_dir=data_dir
+            )
+            deleted_keys += repo_deleted
+            cleaned.append(ref.key)
+            if removed_clone is not None:
+                removed_clones.append(removed_clone)
+
+    GLOBAL_METRICS.set_gauge(CONST_ROADMAP_ABSENT_REPOSITORIES, float(len(waiting)))
+    return AbsentRepoCleanupResult(
+        waiting=tuple(waiting),
+        cleared=tuple(cleared),
+        cleaned=tuple(cleaned),
+        deleted_keys=deleted_keys,
+        removed_clones=tuple(removed_clones),
+    )
+
+
 def run_metrics_sweep(
     repos: Sequence[str],
     *,
@@ -273,15 +442,20 @@ def run_metrics_sweep(
 
 
 __all__ = [
+    "ABSENT_REPO_PREFIX",
+    "ABSENT_REPO_WAIT_DAYS",
     "SWEEP_EXCLUDED_ROWS",
     "SWEEP_LOCK_KIND",
     "SWEEP_NEAR_CAP_RATIO",
     "SWEEP_ROWS",
     "SWEEP_TICK_MINUTES",
+    "AbsentRepoCleanupResult",
     "MetricsSweepResult",
     "SweepResult",
     "SweepSubmitResult",
+    "absent_repo_waiting_key",
     "acquire_sweep_lock",
+    "cleanup_absent_repositories",
     "repo_tick_due",
     "round_interval_minutes",
     "run_metrics_sweep",

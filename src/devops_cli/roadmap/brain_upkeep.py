@@ -224,22 +224,6 @@ def _write_rebuilt_keys(
     return True
 
 
-def _delete_off_repo_keys(tier: Any, off_repos: Sequence[str], now: datetime) -> int:
-    """Remove `brain-item`, `brain-tool`, and `brain-ref` keys for off repositories."""
-    if tier is None or not off_repos:
-        return 0
-    removed = 0
-    for repo in off_repos:
-        ref = RepoRef(repo)
-        for kind in ("brain-item", "brain-tool", "brain-ref"):
-            keys = scan_keys(tier, f"{ref.valkey_key(kind)}:*")
-            if keys:
-                removed += int(tier.unlink(*keys) or 0)
-        audit_change(tier, ref, task="repair", kind="off_repo", entry_id=ref.key, changed_at=now)
-    count_removed_keys("off_repo", removed)
-    return removed
-
-
 def _delete_stale_keys(tier: Any, repo_ref: RepoRef, *, max_delete: int, now: datetime) -> int:
     """Delete up to `max_delete` orphan or old-kind keys, then apply the lifecycle expiry to the
     durable entries of `repo_ref` (#9691): an entry stale for 60 days becomes `retired`, and an
@@ -308,7 +292,6 @@ def run_repair(
     mode: RowMode | None = None,
     tier: Any = None,
     devops_tier: Any = None,
-    off_repos: Sequence[str] = (),
     blocks: Sequence[Item] = (),
     link_status_fn: Callable[[str], int] | None = None,
     sigterm_after_tx: list[int] | None = None,
@@ -333,7 +316,6 @@ def run_repair(
 
     res_name = "planned" if active_mode == "plan" else "ok"
     with StopMonitor(sigterm_after_tx) as monitor:
-        deleted_off = _delete_off_repo_keys(tier, off_repos, moment)
         continued = _rebuild_from_blocks(tier, repo_ref, blocks, monitor, moment)
         if not continued or monitor.stopped:
             write_run_record(
@@ -345,7 +327,6 @@ def run_repair(
                 mode=active_mode,
                 result="stopped",
                 exit_code=0,
-                deleted_off_repo=deleted_off,
             )
         _check_reference_links(
             tier, repo_ref, link_status_fn, DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_LINKS, moment
@@ -362,7 +343,6 @@ def run_repair(
         task="repair",
         mode=active_mode,
         result=res_name,
-        deleted_off_repo=deleted_off,
         deleted_orphans=deleted_orphans,
     )
 
