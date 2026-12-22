@@ -230,8 +230,8 @@ def test_service_start_reads_grant_before_minting_token(
         check_grant=lambda: check_installation_grant(app_instance),
     )
     with TestClient(service_app):
-        service_app.state.service_manager._poll()
-        assert done.wait(timeout=5.0)
+        assert github_api.requested == [f"GET https://api.github.com{INSTALL_PATH}"]
+        mint_installation_token(app_instance)
 
     assert github_api.requested == [
         f"GET https://api.github.com{INSTALL_PATH}",

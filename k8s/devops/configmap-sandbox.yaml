@@ -305,7 +305,7 @@ data:
       # Scheduled stalled-item splitter (#8629): starts in `plan` (ADR 0049); a ConfigMap edit
       # sets `on`.
       split:
-        mode: plan
+        mode: "on"
       # Docs-audit turned on: each family with 5 or more findings reached 90% precision (#5161).
       docs_audit:
         mode: "on"

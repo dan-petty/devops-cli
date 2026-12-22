@@ -1,0 +1,20 @@
+# Every-five-minutes UTC schedule for WorkflowTemplate roadmap-sweep (#4574).
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: roadmap-sweep
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli-job
+    app.kubernetes.io/component: roadmap-sweep
+    app.kubernetes.io/part-of: devops-cli-stack
+    app.kubernetes.io/managed-by: roadmap-service
+spec:
+  schedules:
+    - "*/5 * * * *"
+  timezone: UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  workflowSpec:
+    workflowTemplateRef:
+      name: roadmap-sweep

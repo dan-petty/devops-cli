@@ -107,12 +107,16 @@ def prime_service_counters(
     counter (#3666), the identity refusal counter for the App `identity` (#9153), and the one
     series of the budget holds, which has no label. The lanes are those that `lanes`, the setting
     `service.lanes`, gives (`service_lanes`, #5553)."""
-    # The roadmap run imports the Service, so the lane table is read when the counters are
-    # primed, not when this module is imported.
-    from devops_cli.roadmap.run import service_lanes
+    # The roadmap run imports the Service, so the row table is read when the counters are
+    # primed, not when this module is imported (#4574).
+    from devops_cli.roadmap.run import DEFAULT_DUE_TABLE
     from devops_cli.roadmap.stores.store import FixChecksResult
 
-    lane_rows = tuple(service_lanes(lanes).items())
+    lane_rows: tuple[tuple[str, tuple[str, ...]], ...] = (
+        tuple((lane, tuple(rows)) for lane, rows in lanes.items())
+        if lanes
+        else tuple((row.name, (row.name,)) for row in DEFAULT_DUE_TABLE)
+    )
     repo_names = list(repos)
     GLOBAL_METRICS.prime_counter(
         CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
@@ -172,7 +176,7 @@ def prime_service_counters(
             {
                 "repo": repo,
                 "lane": lane,
-                "row": row.name,
+                "row": row,
                 "result": result,
                 SEVERITY_LABEL: severity.value,
                 "class": klass,

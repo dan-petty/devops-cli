@@ -5,10 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import threading
 import time
-from collections import deque
 from collections.abc import (
     AsyncIterator,
     Callable,
@@ -44,8 +42,6 @@ from pydantic import ValidationError as MalformedRecordError
 from devops_cli import __version__
 from devops_cli.ai.client import network
 from devops_cli.config.constants import (
-    CONST_POD_NAME_ENV,
-    CONST_POD_NAMESPACE_ENV,
     CONST_ROADMAP_API_OPENAPI_PATH,
     CONST_SERVICE_JOB_PROBE_SECONDS,
     CONST_SERVICE_LANE_DEFAULT,
@@ -53,15 +49,9 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS,
     CONST_SERVICE_METRIC_HALTED,
     CONST_SERVICE_METRIC_IDENTITY_REFUSED,
-    CONST_SERVICE_METRIC_JOB_SECONDS,
-    CONST_SERVICE_METRIC_JOB_START_TIMESTAMP,
-    CONST_SERVICE_METRIC_QUEUE_DEPTH,
-    CONST_SERVICE_METRIC_ROUND_FAILURES,
     CONST_SERVICE_METRIC_SENTINEL_MISSING,
     CONST_SERVICE_METRIC_STATE_UNKEPT,
-    CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_PROBE_PATHS,
-    CONST_SERVICE_ROWS_LEASE_NAME,
     CONST_SERVICE_SHARED_STATE_WAIT_SECONDS,
     CONST_SERVICE_SHARED_STATE_WAIT_SLICE_SECONDS,
     CONST_SERVICE_SOURCE_POLL,
@@ -80,25 +70,15 @@ from devops_cli.config.settings import (
 )
 from devops_cli.core import clock
 from devops_cli.exceptions import (
-    ConfigurationError,
     DevOpsCLIError,
-    GitNetworkError,
     RoadmapRunError,
     SharedStateUnavailableError,
-    ended_by_stop,
 )
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.rate_limiter import set_request_gate
-from devops_cli.github.repo_ref import RepoRef, metric_repo_value, repo_ref_or_none
-from devops_cli.github.request_scope import request_scope
+from devops_cli.github.repo_ref import RepoRef, repo_ref_or_none
 from devops_cli.k8s.lease import LeaseHolder
 from devops_cli.lang import MESSAGES
-from devops_cli.models.webhooks import issue_left
-from devops_cli.roadmap.pause import (
-    format_utc_iso,
-    read_maintenance_pause,
-    service_poll_context,
-)
 from devops_cli.roadmap.service_stop import begin_service_stop
 from devops_cli.roadmap.shared_state import (
     SENTINEL_KEY,
@@ -115,14 +95,12 @@ from devops_cli.server.routes.webhooks import (
 from devops_cli.telemetry.library_spans import install_library_spans
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.propagation import TraceContext, inject_headers
-from devops_cli.telemetry.repo_context import repo_scope
 from devops_cli.telemetry.tracer import get_tracer
 from devops_cli.valkey.cache import roadmap_state_tier
 
 if TYPE_CHECKING:
     from wsgiref.simple_server import WSGIServer
 
-    from devops_cli.roadmap.run import LaneSpec
 
 logger = logging.getLogger(__name__)
 
@@ -452,407 +430,6 @@ def _repo_span_attributes(repo: str) -> dict[str, str]:
     return {} if ref is None else ref.span_attributes
 
 
-class RepoWorker:
-    """Dedicated daemon worker thread running one lane of one repository: a single-concurrency
-    queue whose triggers coalesce into the lane's next round (#1532)."""
-
-    def __init__(
-        self,
-        repo: str,
-        lane: str,
-        job_func: LaneJob,
-        clock: Callable[[], datetime],
-        pause: RoundPause | None = None,
-        configured: Collection[RepoRef] | None = None,
-        *,
-        bypass_shared_state: bool = False,
-    ) -> None:
-        self.repo = repo
-        self.lane = lane
-        # The `repo` label is the key of `repo` when `configured` holds it, else `other` (#4576).
-        self._labels = {"repo": metric_repo_value(repo, configured), "lane": lane}
-        self.job_func = job_func
-        self.clock = clock
-        self.pause = pause or RoundPause(clock)
-        self._bypass_shared_state = bypass_shared_state
-        self._cond = threading.Condition()
-        self._stop_event = threading.Event()
-        self._is_active = False
-        self._pending_counts: dict[tuple[str, str, str], int] = {}
-        self._pending_subjects: set[int] = set()
-        self._pending_left: set[int] = set()
-        self._pending_scoped: deque[Callable[[], None]] = deque()
-        self._first_at: datetime | None = None
-        self._last_at: datetime | None = None
-        self._thread: threading.Thread | None = None
-        self._error: Exception | None = None
-        self.last_error: Exception | None = None
-        self._last_round: WorkerRound | None = None
-
-    @property
-    def pending_triggers(self) -> int:
-        """The total number of triggers currently pending in this worker's queue (#1395)."""
-        with self._cond:
-            return sum(self._pending_counts.values()) + len(self._pending_scoped)
-
-    @property
-    def last_round(self) -> WorkerRound | None:
-        """The last completed round's start, end, and result, or None if no round has run (#1395)."""
-        with self._cond:
-            return self._last_round
-
-    def start(self) -> None:
-        """Start the daemon worker thread. The job start of the lane is the time the worker
-        starts until its first job starts, so a lane of a new pod that starts no job has a series
-        (#2505)."""
-        GLOBAL_METRICS.set_gauge(
-            CONST_SERVICE_METRIC_JOB_START_TIMESTAMP, self.clock().timestamp(), labels=self._labels
-        )
-        self._thread = threading.Thread(
-            target=self._run,
-            name=f"service-worker-{self.repo}-{self.lane}",
-            daemon=True,
-        )
-        self._thread.start()
-
-    def enqueue(self, source: str, event: str, action: str, subject: int | None = None) -> None:
-        """Enqueue an incoming trigger event, coalescing into the pending batch. A `subject`, the
-        number of the issue that the event is about, joins the subjects of the batch (#5553). The
-        subject of an event that says that its issue left the repository also joins the numbers
-        that the batch names as left (#7337)."""
-        key = (source, event, action)
-        now = self.clock()
-        with self._cond:
-            if not self._pending_counts:
-                self._first_at = now
-            self._last_at = now
-            self._pending_counts[key] = self._pending_counts.get(key, 0) + 1
-            if subject is not None:
-                self._pending_subjects.add(subject)
-                if issue_left(event, action):
-                    self._pending_left.add(subject)
-            GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_QUEUE_DEPTH, 1.0, labels=self._labels)
-            self._cond.notify()
-
-    def enqueue_scoped(self, scoped_func: Callable[[], None]) -> None:
-        """Enqueue a scoped update task, running sequentially with the lane's rounds."""
-        with self._cond:
-            self._pending_scoped.append(scoped_func)
-            GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_QUEUE_DEPTH, 1.0, labels=self._labels)
-            self._cond.notify()
-
-    def is_alive(self) -> bool:
-        """Return True if the underlying worker thread is alive and healthy."""
-        return self._thread is not None and self._thread.is_alive() and self._error is None
-
-    def is_active(self) -> bool:
-        """Return True if a job is currently executing."""
-        with self._cond:
-            return self._is_active
-
-    def stop(self) -> None:
-        """Signal worker thread to stop."""
-        self._stop_event.set()
-        with self._cond:
-            self._cond.notify_all()
-
-    def join(self, timeout: float) -> bool:
-        """Wait up to `timeout` seconds for the worker thread to end; whether it has."""
-        if self._thread is not None:
-            self._thread.join(timeout)
-        return self._thread is None or not self._thread.is_alive()
-
-    def wait_active(self, timeout: float) -> bool:
-        """Wait until the active job completes and the pending queue drains, or timeout expires;
-        a batch the pause holds is not waited for."""
-        deadline = time.perf_counter() + timeout
-        with self._cond:
-            while self._is_active or self._has_runnable_batch():
-                remaining = deadline - time.perf_counter()
-                if remaining <= 0:
-                    break
-                self._cond.wait(timeout=min(remaining, 0.05))
-            return not self._is_active and not self._has_runnable_batch()
-
-    def _has_runnable_batch(self) -> bool:
-        """Whether events or scoped tasks are pending and the pause lets a round start; the caller
-        holds the condition."""
-        has_work = bool(self._pending_scoped) or bool(self._pending_counts)
-        if not has_work:
-            return False
-        if self._bypass_shared_state:
-            return True
-        return not self.pause.holds()
-
-    def _wait_for_next_batch(
-        self,
-    ) -> (
-        tuple[dict[tuple[str, str, str], int], datetime, datetime, frozenset[int], frozenset[int]]
-        | Callable[[], None]
-        | None
-    ):
-        """Wait for pending events or scoped tasks the pause lets run and pop them. Once the
-        worker is told to stop, it pops nothing, so no new round starts: the next pod's first
-        poll reads the changes that the pending triggers were for (#4485)."""
-        with self._cond:
-            while not self._has_runnable_batch() and not self._stop_event.is_set():
-                self._cond.wait(timeout=0.2)
-            if self._stop_event.is_set() or not self._has_runnable_batch():
-                return None
-            if self._pending_scoped:
-                scoped = self._pending_scoped.popleft()
-                self._is_active = True
-                remaining = len(self._pending_scoped) + len(self._pending_counts)
-                GLOBAL_METRICS.set_gauge(
-                    CONST_SERVICE_METRIC_QUEUE_DEPTH, 1.0 if remaining else 0.0, labels=self._labels
-                )
-                return scoped
-            counts = dict(self._pending_counts)
-            subjects = frozenset(self._pending_subjects)
-            left = frozenset(self._pending_left)
-            first_at = self._first_at or self.clock()
-            last_at = self._last_at or self.clock()
-            self._pending_counts.clear()
-            self._pending_subjects.clear()
-            self._pending_left.clear()
-            self._first_at = None
-            self._last_at = None
-            self._is_active = True
-            remaining = len(self._pending_scoped)
-            GLOBAL_METRICS.set_gauge(
-                CONST_SERVICE_METRIC_QUEUE_DEPTH, 1.0 if remaining else 0.0, labels=self._labels
-            )
-            return counts, first_at, last_at, subjects, left
-
-    def _count_round_failure(self) -> None:
-        """Count a round whose job raised an error before its rows ran, with its repository and
-        lane (#3666). The stop of the Service never reaches it: it ends the round in `_end_in_stop`."""
-        GLOBAL_METRICS.increment_counter(CONST_SERVICE_METRIC_ROUND_FAILURES, labels=self._labels)
-
-    def _end_in_stop(self) -> str:
-        """Log the end of a round that the stop of the Service ends, and give its result. Such a
-        round is no error: it logs one info line and holds no round (#3493)."""
-        logger.info(
-            MESSAGES.serve.round_stopped.format(repo=self.repo),
-            extra={**self._labels, "result": "stopped"},
-        )
-        return "stopped"
-
-    def _execute_scoped(self, scoped_func: Callable[[], None]) -> None:
-        """Execute a scoped update task in the scope of its repository, so each record it writes
-        names the repository (#4576)."""
-        with repo_scope(self.repo):
-            self._execute_scoped_round(scoped_func)
-
-    def _execute_scoped_round(self, scoped_func: Callable[[], None]) -> None:
-        """Execute a scoped update task and record Prometheus metrics and execution duration."""
-        start_time = time.perf_counter()
-        start_dt = self.clock()
-        start_epoch = start_dt.timestamp()
-        GLOBAL_METRICS.set_gauge(
-            CONST_SERVICE_METRIC_JOB_START_TIMESTAMP, start_epoch, labels=self._labels
-        )
-        result = "success"
-        tracer = get_tracer()
-        with tracer.span(
-            f"service.scoped {self.repo}",
-            kind="internal",
-            attributes={
-                **_repo_span_attributes(self.repo),
-                "service.lane": self.lane,
-            },
-        ) as span:
-            try:
-                if not self._bypass_shared_state and (
-                    self.pause.before_round(self._stop_event) is not None
-                ):
-                    result = "held"
-                else:
-                    # A scoped update runs only for a webhook delivery (#6012).
-                    with request_scope(repo=self.repo, row=CONST_SERVICE_SOURCE_WEBHOOK):
-                        scoped_func()
-                    self.last_error = None
-            except Exception as exc:
-                self.last_error = exc
-                if ended_by_stop(exc):
-                    result = self._end_in_stop()
-                else:
-                    # A shared-state outage holds the round: it is no failed round of its job
-                    # (#10638).
-                    is_held = isinstance(exc, SharedStateUnavailableError)
-                    result = "held" if is_held else "error"
-                    if not is_held:
-                        self._count_round_failure()
-                    span.set_status("ERROR", str(exc)[:256])
-                    span.set_attribute("error", True)
-                    span.set_attribute("error.message", str(exc)[:256])
-                    is_config_only = isinstance(exc, ConfigurationError) or (
-                        isinstance(exc, RoadmapRunError) and exc.is_configuration_only
-                    )
-                    # A configuration fault has no traceback: the message names the setting (TRY400).
-                    logger.error(  # noqa: TRY400
-                        "Service scoped update failed for %s: %s",
-                        self.repo,
-                        exc,
-                        extra={**self._labels, "result": "error"},
-                        exc_info=True if not is_config_only else None,
-                    )
-                    if not isinstance(exc, SharedStateUnavailableError):
-                        self.pause.after(exc, self.repo)
-            finally:
-                span.set_attribute("service.result", result)
-                duration = time.perf_counter() - start_time
-                GLOBAL_METRICS.increment_counter(
-                    CONST_SERVICE_METRIC_JOB_SECONDS, value=duration, labels=self._labels
-                )
-                self.pause.round_ended()
-                end_dt = self.clock()
-                try:
-                    tracer.flush()
-                finally:
-                    with self._cond:
-                        self._last_round = WorkerRound(start=start_dt, end=end_dt, result=result)
-                        self._is_active = False
-                        self._cond.notify_all()
-
-    def _execute_batch(self, batch: TriggerBatch) -> None:
-        """Execute a batch of triggers in the scope of its repository, so each record it writes
-        names the repository (#4576)."""
-        with repo_scope(self.repo):
-            self._execute_batch_round(batch)
-
-    def _execute_batch_round(self, batch: TriggerBatch) -> None:
-        """Execute the job function and record Prometheus metrics and execution duration."""
-        start_time = time.perf_counter()
-        start_dt = self.clock()
-        start_epoch = start_dt.timestamp()
-        GLOBAL_METRICS.set_gauge(
-            CONST_SERVICE_METRIC_JOB_START_TIMESTAMP, start_epoch, labels=self._labels
-        )
-        result = "success"
-        tracer = get_tracer()
-        with tracer.span(
-            f"service.job {self.repo}",
-            kind="internal",
-            attributes={
-                **_repo_span_attributes(self.repo),
-                "service.lane": self.lane,
-                "service.triggers": sum(batch.counts.values()),
-                "service.trigger_types": len(batch.counts),
-            },
-        ) as span:
-            try:
-                if not self._bypass_shared_state and (
-                    self.pause.before_round(self._stop_event) is not None
-                ):
-                    result = "held"
-                else:
-                    is_poll = CONST_SERVICE_SOURCE_POLL in {key[0] for key in batch.counts}
-                    with (
-                        request_scope(repo=self.repo, row=round_loop(batch.counts)),
-                        service_poll_context(active=is_poll, now_fn=self.clock),
-                    ):
-                        self.job_func(batch)
-                    self.last_error = None
-            except Exception as exc:
-                self.last_error = exc
-                if ended_by_stop(exc):
-                    result = self._end_in_stop()
-                else:
-                    # A shared-state outage holds the round: it is no failed round of its job
-                    # (#10638).
-                    is_held = isinstance(exc, SharedStateUnavailableError)
-                    result = "held" if is_held else "error"
-                    if not is_held:
-                        self._count_round_failure()
-                    span.set_status("ERROR", str(exc)[:256])
-                    span.set_attribute("error", True)
-                    span.set_attribute("error.message", str(exc)[:256])
-                    is_config_only = isinstance(exc, ConfigurationError) or (
-                        isinstance(exc, RoadmapRunError) and exc.is_configuration_only
-                    )
-                    is_network = isinstance(exc, GitNetworkError) or (
-                        isinstance(exc, RoadmapRunError) and exc.is_network_only
-                    )
-                    if is_network:
-                        span.set_attribute("error.class", "network")
-                        # A network failure that stayed after the retries is handled: a warning
-                        # with no traceback, and the next round tries again (#10637).
-                        logger.warning(
-                            "Service job execution failed for %s: %s",
-                            self.repo,
-                            exc,
-                            extra={
-                                **self._labels,
-                                "result": "error",
-                                "error_class": "network",
-                                "severity": "handled",
-                            },
-                        )
-                    else:
-                        # A configuration fault has no traceback: the message names the setting
-                        # (TRY400).
-                        logger.error(  # noqa: TRY400
-                            "Service job execution failed for %s: %s",
-                            self.repo,
-                            exc,
-                            extra={**self._labels, "result": "error"},
-                            exc_info=True if not is_config_only else None,
-                        )
-                    if not isinstance(exc, SharedStateUnavailableError):
-                        self.pause.after(exc, self.repo)
-            finally:
-                span.set_attribute("service.result", result)
-                duration = time.perf_counter() - start_time
-                GLOBAL_METRICS.increment_counter(
-                    CONST_SERVICE_METRIC_JOB_SECONDS, value=duration, labels=self._labels
-                )
-                self.pause.round_ended()
-                end_dt = self.clock()
-                try:
-                    # The Service is one long process, and the exit hook sends the OTLP counters
-                    # only when the pod stops. So each batch sends what it recorded, such as its
-                    # AI requests, before its worker is idle (#1629).
-                    tracer.flush()
-                finally:
-                    with self._cond:
-                        self._last_round = WorkerRound(start=start_dt, end=end_dt, result=result)
-                        self._is_active = False
-                        self._cond.notify_all()
-
-    def _run(self) -> None:
-        """Main loop of daemon worker thread."""
-        try:
-            while True:
-                work = self._wait_for_next_batch()
-                if work is None:
-                    if self._stop_event.is_set():
-                        break
-                    continue
-                if callable(work):
-                    self._execute_scoped(work)
-                    continue
-                counts, first_at, last_at, subjects, left = work
-                batch = TriggerBatch(
-                    repo=self.repo,
-                    counts=counts,
-                    first_at=first_at,
-                    last_at=last_at,
-                    subjects=subjects,
-                    left=left,
-                )
-                self._execute_batch(batch)
-        except Exception as exc:
-            self._error = exc
-            logger.error(
-                "Service worker thread crashed for %s: %s",
-                self.repo,
-                exc,
-                extra=self._labels,
-                exc_info=True,
-            )
-
-
 class LaneWaker:
     """The way for a round of one lane to wake other lanes of its repository: the Service binds
     the enqueue of its manager, and a round gives the lanes and the internal key to wake. A waker
@@ -987,22 +564,10 @@ class ServiceManager:
         self.configured_repos: frozenset[RepoRef] = frozenset(
             ref for ref in map(repo_ref_or_none, config.repos) if ref is not None
         )
-        free_lanes = frozenset(valkey_free_lanes)
         self._timers: set[threading.Timer] = set()
         self._timers_lock = threading.Lock()
-        self.workers: dict[tuple[str, str], RepoWorker] = {
-            (repo, lane): RepoWorker(
-                repo,
-                lane,
-                job,
-                self.clock,
-                self.pause,
-                configured=self.configured_repos,
-                bypass_shared_state=lane in free_lanes,
-            )
-            for repo in config.repos
-            for lane, job in self.jobs.items()
-        }
+        self.workers: dict[tuple[str, str], Any] = {}
+        _ = valkey_free_lanes
         prime_service_counters(
             sorted(ref.key for ref in self.configured_repos),
             config.lanes,
@@ -1123,9 +688,6 @@ class ServiceManager:
             self.job_probe_task = asyncio.create_task(
                 self._probe_loop(self._job_probe), name="service-job-probe"
             )
-        for worker in self.workers.values():
-            worker.start()
-        self._tick_task = asyncio.create_task(self._tick_loop(), name="service-poll-tick")
         self._rows_started = True
 
     async def _probe_loop(self, probe: Callable[[], object]) -> None:
@@ -1223,64 +785,6 @@ class ServiceManager:
             self._tick_task.cancel()
         if self.job_probe_task is not None:
             self.job_probe_task.cancel()
-
-    def _poll_or_log(self) -> None:
-        """Run one poll tick and log any unexpected error with traceback instead of ending the loop (#9602)."""
-        try:
-            self._poll()
-        except Exception as error:
-            logger.error(
-                MESSAGES.serve.poll_failed.format(
-                    seconds=f"{self.poll_interval():g}",
-                    kind=type(error).__name__,
-                    error=error,
-                ),
-                exc_info=True,
-            )
-
-    async def _tick_loop(self) -> None:
-        """Polling tick loop advancing time and scheduling periodic repository syncs.
-        Reads the stop event first and catches unexpected poll errors so the loop keeps running (#9602)."""
-        while not self._stop_event.is_set():
-            self._poll_or_log()
-            await self.sleep_func(self.poll_interval())
-
-    def poll_interval(self) -> float:
-        """Seconds to the next poll: the configured interval."""
-        return float(self.config.poll_interval_seconds)
-
-    def poll_interval_for(self, repo: str) -> float:
-        """Seconds between the polls of `repo`: the idle interval when its last round found no
-        open work, else the configured one (#3672)."""
-        if self.idle.is_idle(repo):
-            return float(self.config.poll_interval_idle_seconds)
-        return float(self.config.poll_interval_seconds)
-
-    def _poll(self) -> None:
-        """Enqueue a poll trigger on every lane of every repository that its interval is due,
-        counted once per repository. A repository with no open work waits for its longer idle
-        interval (#3672)."""
-        now = self.clock()
-        paused_until = read_maintenance_pause(now=now)
-        if paused_until is not None:
-            logger.info(
-                "Service maintenance pause active until %s; holding new runner Jobs.",
-                format_utc_iso(paused_until),
-            )
-        for repo in self.managed_repos:
-            interval = self.poll_interval_for(repo)
-            last = self._last_poll.get(repo)
-            if last is not None and (now - last).total_seconds() < interval:
-                continue
-            self._last_poll[repo] = now
-            self.enqueue_trigger(repo, CONST_SERVICE_SOURCE_POLL, "", "")
-            GLOBAL_METRICS.increment_counter(
-                CONST_SERVICE_METRIC_TRIGGERS,
-                labels={
-                    "repo": metric_repo_value(repo, self.configured_repos),
-                    "source": CONST_SERVICE_SOURCE_POLL,
-                },
-            )
 
     def enqueue_trigger(
         self,
@@ -1541,22 +1045,6 @@ def _service_telemetry_config(tracer_provider: TracerProvider | None = None) -> 
     return config
 
 
-def rows_lease_of_pod(environ: Mapping[str, str] | None = None) -> LeaseHolder | None:
-    """The Lease of the rows for this pod, or None outside a pod (#6058). The Deployment gives
-    the pod name and the namespace through the downward API, in `POD_NAME` and `POD_NAMESPACE`:
-    the pod name is the holder identity. With no pod name, the Service is the one process."""
-    env = os.environ if environ is None else environ
-    name, namespace = env.get(CONST_POD_NAME_ENV), env.get(CONST_POD_NAMESPACE_ENV)
-    if not name or not namespace:
-        logger.info(
-            MESSAGES.serve.rows_without_lease.format(
-                env=f"{CONST_POD_NAME_ENV} and {CONST_POD_NAMESPACE_ENV}"
-            )
-        )
-        return None
-    return LeaseHolder(CONST_SERVICE_ROWS_LEASE_NAME, namespace, name)
-
-
 def start_metrics_server(host: str, port: int, registry: CollectorRegistry) -> WSGIServer:
     """Serve `registry` on `host` and `port` from a daemon thread of prometheus-client, and give
     back the server. The thread serves until the process exits, also after uvicorn closes its own
@@ -1605,7 +1093,7 @@ def create_service_app(
     idle: IdleRepos | None = None,
     rows_lease: LeaseHolder | None = None,
     read_row_state: Callable[[], None] | None = None,
-    lanes: Mapping[str, LaneSpec] | None = None,
+    lanes: Mapping[str, Any] | None = None,
     tracer_provider: TracerProvider | None = None,
     metrics_host: str = DEFAULT_REST_HOST,
     metrics_port: int | None = None,

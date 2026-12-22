@@ -287,11 +287,21 @@ def test_pull_request_key_is_separate_from_issue_key(
     )
 
 
-def test_signed_pull_request_delivery_writes_brain_before_lane_wake(
-    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer
+def test_signed_pull_request_delivery_writes_brain_before_sweep_submit(
+    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A signed `pull_request` delivery writes the entry before waking the lanes."""
+    """A signed `pull_request` delivery writes the entry before submitting the sweep Workflow."""
     service = _Service()
+    submitted: list[str] = []
+
+    def _fake_submit(repo: str) -> bool:
+        submitted.append(repo)
+        cached = cached_pull_request(WEBHOOK_REPO, 42, private=False)
+        if cached is not None:
+            service.pr_cache_at_wake[42] = cached
+        return True
+
+    monkeypatch.setattr("devops_cli.roadmap.sweep.submit_sweep_workflow", _fake_submit)
     app = FastAPI()
     app.include_router(create_webhook_router(service, consumers=(roadmap_consumer(service),)))
 
@@ -299,7 +309,7 @@ def test_signed_pull_request_delivery_writes_brain_before_lane_wake(
         resp = _post_pr_webhook(client, delivery_id="pr-del-1")
 
     assert resp.status_code == 202
-    assert len(service.triggers) >= 1
+    assert submitted == [WEBHOOK_REPO]
     at_wake = service.pr_cache_at_wake.get(42)
     assert at_wake is not None
     assert (

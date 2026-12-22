@@ -67,6 +67,7 @@ resources:
 - networkpolicy-roadmap-brain.yaml
 - networkpolicy-roadmap-incident.yaml
 - networkpolicy-branch-gate.yaml
+- networkpolicy-runner-devpi.yaml
 - workflowtemplate-rag-ingest.yaml
 - cronworkflow-rag-ingest.yaml
 - workflowtemplate-review-data.yaml
@@ -82,6 +83,10 @@ resources:
 - cronworkflow-roadmap-resolve.yaml
 - workflowtemplate-roadmap-split.yaml
 - workflowtemplate-roadmap-task.yaml
+- workflowtemplate-roadmap-sweep.yaml
+- cronworkflow-roadmap-sweep.yaml
+- workflowtemplate-roadmap-metrics.yaml
+- cronworkflow-roadmap-metrics.yaml
 - cronworkflow-roadmap-split.yaml
 - workflowtemplate-roadmap-docs.yaml
 - cronworkflow-roadmap-pages-health.yaml
