@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.415.1](https://github.com/dan-petty/devops-cli/compare/v0.415.0...v0.415.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **ci:** hold a stale UI bundle in a required check ([#11043](https://github.com/dan-petty/devops-cli/issues/11043)) ([7907070](https://github.com/dan-petty/devops-cli/commit/7907070bb9c40f0f68baa6d3846f5533a3fe7547)), closes [#11039](https://github.com/dan-petty/devops-cli/issues/11039)
+* **design:** the Homepage bundle has no user in homelab ([#11049](https://github.com/dan-petty/devops-cli/issues/11049)) ([4177ff1](https://github.com/dan-petty/devops-cli/commit/4177ff17a3706aa09048728a8bfa2d8fa5016f89))
+
 ## [0.415.0](https://github.com/dan-petty/devops-cli/compare/v0.414.0...v0.415.0) (2026-12-22)
 
 
