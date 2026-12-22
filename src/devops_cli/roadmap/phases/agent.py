@@ -37,6 +37,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, cast
+from urllib.parse import urlsplit
 
 from platformdirs import user_cache_dir
 from pydantic import BaseModel, ConfigDict
@@ -298,7 +299,11 @@ def environment(checkout: Path, home: Path) -> dict[str, str]:
     }
     env.update({name: os.environ[name] for name in _PASSED_VARIABLES if os.environ.get(name)})
     if settings.roadmap.implement.python_index_url:
-        env["UV_INDEX_URL"] = settings.roadmap.implement.python_index_url
+        index_url = settings.roadmap.implement.python_index_url
+        env["UV_INDEX_URL"] = index_url
+        parsed = urlsplit(index_url)
+        if parsed.scheme == "http" and parsed.hostname:
+            env["UV_INSECURE_HOST"] = parsed.hostname
     return env
 
 
