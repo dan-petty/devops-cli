@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.419.1](https://github.com/dan-petty/devops-cli/compare/v0.419.0...v0.419.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **design:** show focus outline and label contrast on Argo CD pages ([#11089](https://github.com/dan-petty/devops-cli/issues/11089)) ([d310551](https://github.com/dan-petty/devops-cli/commit/d310551b4a198ee7bcb3b3733466ed8124120058)), closes [#11062](https://github.com/dan-petty/devops-cli/issues/11062)
+
 ## [0.419.0](https://github.com/dan-petty/devops-cli/compare/v0.418.0...v0.419.0) (2026-12-22)
 
 
