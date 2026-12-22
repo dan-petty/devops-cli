@@ -59,6 +59,7 @@ from devops_cli.github.item_label_times import (
 )
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import GitHubSession, get_github_session
+from devops_cli.roadmap.dependencies import items_with_open_dependency
 from devops_cli.roadmap.explain import waits_behind_throttle
 from devops_cli.roadmap.implement.implement import effort_filter
 from devops_cli.roadmap.phase import (
@@ -295,8 +296,9 @@ class ProjectMetricsReport(BaseModel):
     traffic: TrafficSummaryMetric = Field(default_factory=TrafficSummaryMetric)
     # The age of the oldest Item of each phase. Empty when the report did not read the label events.
     item_ages: list[ItemAgeMetric] = Field(default_factory=list)
-    # The item count, stalled count and parked count of each phase (#5495, #9202).
-    item_phases: list[ItemPhaseMetric] = Field(default_factory=list)
+    # The item count, stalled count and parked count of each phase, or None when label events
+    # were not read or failed (#5495, #9202, #10259).
+    item_phases: list[ItemPhaseMetric] | None = None
     # The age of the oldest claim, or None when the report did not read the label events.
     claim_age_seconds: float | None = None
     # The open items of each claimant kind, or empty when the report did not read the items
@@ -869,6 +871,7 @@ def _stall_state(
     stage_filter: StageFilter,
     implement_filter: StageFilter,
     throttled: Collection[int],
+    open_dependencies: Collection[int],
     running_units: Collection[int] | None,
     stall_hours: int,
     times: Mapping[int, _LabelTimes],
@@ -876,8 +879,9 @@ def _stall_state(
     now: datetime.datetime,
 ) -> str:
     """Whether `item` is `parked`, `stalled` or neither (""). The metric and the list of
-    `stalled_items` both call this one check, so their counts agree (#10590, #10771). An item that
-    waits behind the stage or implement throttle is neither parked nor stalled."""
+    `stalled_items` both call this one check, so their counts agree (#10590, #10771, #10259). An
+    item that waits behind the stage or implement throttle or on an open dependency is neither
+    parked nor stalled."""
     if _is_parked(item, item_phase, stage_filter, implement_filter):
         return _PARKED
     if is_stalled(
@@ -888,6 +892,7 @@ def _stall_state(
         pulls=pulls,
         now=now,
         waits_for_throttle=item.number in throttled,
+        has_open_dependency=item.number in open_dependencies,
     ):
         return _STALLED
     return ""
@@ -938,6 +943,7 @@ def stalled_items(
         implement_filter=implement_filter,
         now=now,
     )
+    open_dependencies = items_with_open_dependency(store, items)
     found: list[StalledItem] = []
     for item in items:
         phase = derive_phase(item, pulls=pulls).value
@@ -948,6 +954,7 @@ def stalled_items(
                 stage_filter=stage_filter,
                 implement_filter=implement_filter,
                 throttled=throttled,
+                open_dependencies=open_dependencies,
                 running_units=units,
                 stall_hours=hours,
                 times=times,
@@ -1023,6 +1030,7 @@ def get_item_age_metrics(
         implement_filter=implement_filter,
         now=now,
     )
+    open_dependencies = items_with_open_dependency(store, items)
 
     oldest: dict[str, tuple[float, int]] = {}
     counts: dict[str, int] = {p.value: 0 for p in ACTIVE_PHASES}
@@ -1044,6 +1052,7 @@ def get_item_age_metrics(
             stage_filter=stage_filter,
             implement_filter=implement_filter,
             throttled=throttled,
+            open_dependencies=open_dependencies,
             running_units=units,
             stall_hours=hours,
             times=times,
@@ -1109,7 +1118,7 @@ def _read_item_ages(
     label_times_record: Path | None = None,
     *,
     source: Path | None = None,
-) -> tuple[list[ItemAgeMetric], float | None, list[ItemPhaseMetric], dict[str, int]]:
+) -> tuple[list[ItemAgeMetric], float | None, list[ItemPhaseMetric] | None, dict[str, int]]:
     """The item ages of one round. A failed read of the label events, or of the selection of the
     clone `source`, logs a warning and sends no age and no claim count this round, and the other
     sections of the report stay (#2919, #4579, #5495, #10771). `label_times_record` is the record
@@ -1125,7 +1134,7 @@ def _read_item_ages(
             repo,
             exc,
         )
-        return [], None, [], {}
+        return [], None, None, {}
 
 
 def get_label_taxonomy_metrics(store: RoadmapStore) -> list[LabelTaxonomyMetric]:
@@ -1431,7 +1440,7 @@ def collect_project_metrics_report(
     ages, claim_age, phases, claims = (
         _read_item_ages(roadmap, target_repo, clock, label_times_record, source=source)
         if item_ages
-        else ([], None, [], {})
+        else ([], None, None, {})
     )
 
     interval_sum = sum(r.days_since_prev for r in releases if r.days_since_prev > 0)
@@ -1572,7 +1581,8 @@ def _emit_item_ages(repo: dict[str, str], report: ProjectMetricsReport) -> None:
         emit(ROADMAP_OLDEST_ITEM, float(age.number), labels)
     if report.claim_age_seconds is not None:
         emit(ROADMAP_CLAIM_AGE, report.claim_age_seconds, repo)
-    _emit_item_phases(repo, report.item_phases)
+    if report.item_phases is not None:
+        _emit_item_phases(repo, report.item_phases)
     for claimant, count in report.claims.items():
         emit(ROADMAP_CLAIMS, float(count), {**repo, "claimant": claimant})
 

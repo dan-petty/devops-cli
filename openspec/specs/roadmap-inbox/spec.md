@@ -375,3 +375,10 @@ The `agent` inbox class (`InboxKind.AGENT`) SHALL list each open item holding `r
 #### Scenario: Throttled item is omitted from the list
 - **WHEN** the repository holds one old Ready item behind the stage run limit and one old Ready item that a stage rule leaves out
 - **THEN** `devops roadmap inbox --kind stalled` prints one line for the rule-failed item, and its count equals the stalled count of `devops_cli_roadmap_stalled_items`
+
+### Requirement: The stalled list omits an item with an open dependency
+`devops roadmap inbox --kind stalled` SHALL use the same open-dependency check as `devops_cli_roadmap_stalled_items` and SHALL list no item whose Dependencies section or quoted dependency title names an open issue.
+
+#### Scenario: One stalled item and one item with an open dependency
+- **WHEN** the repository holds one old Ready item with no open dependency and one old Ready item whose Dependencies section names an open issue
+- **THEN** `devops roadmap inbox --kind stalled` prints one line, for the first item, and its count equals the stalled count of `devops_cli_roadmap_stalled_items`

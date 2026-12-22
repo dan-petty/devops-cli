@@ -454,3 +454,10 @@ The description of `devops_cli_roadmap_stalled_items` SHALL say that an item tha
 #### Scenario: A cap refusal adds to its primed series
 - **WHEN** a test primes the brain task series and then counts one outcome `refused_cap`
 - **THEN** the series of the outcome `refused_cap` holds the value 0 first and the value 1 after, with the same labels
+
+### Requirement: The stalled items description names an open dependency
+The description of `devops_cli_roadmap_stalled_items` SHALL say that an item with an open dependency is not stalled. `docs/TELEMETRY.md` SHALL hold the same text.
+
+#### Scenario: The stalled description names an open dependency
+- **WHEN** `uv run pytest -n 4 tests/telemetry/test_telemetry_instruments.py` runs
+- **THEN** both the instrument description and `docs/TELEMETRY.md` say that an open dependency is not stalled
