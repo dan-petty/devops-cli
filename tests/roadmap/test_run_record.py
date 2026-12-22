@@ -16,7 +16,7 @@ import pytest
 from fakeredis import FakeServer, FakeValkey
 
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
-from devops_cli.k8s.cluster_job_api import ClusterJobs
+from devops_cli.k8s.cluster_job_api import ClusterJobs, _workflow_counts_output
 from devops_cli.roadmap.implement.implement_size import runner_size
 from devops_cli.roadmap.job_launcher import RunnerUnit, launch
 from devops_cli.roadmap.run import NO_MODEL_ROWS
@@ -425,3 +425,19 @@ def test_reconcile_warns_and_keeps_end_when_workflow_counts_output_is_invalid(
     assert record["ended_at"] == ENDED
     assert "requests" not in record
     assert any("no counts" in rec.getMessage() for rec in caplog.records)
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        {},
+        {"outputs": "bad"},
+        {"outputs": {"parameters": "bad"}},
+        {"outputs": {"parameters": [{"name": "other", "value": "x"}]}},
+    ],
+)
+def test_workflow_counts_output_returns_empty_when_counts_parameter_missing(
+    status: dict[str, Any],
+) -> None:
+    """Missing or malformed `status.outputs.parameters` returns an empty string (#10602)."""
+    assert _workflow_counts_output(status) == ""
