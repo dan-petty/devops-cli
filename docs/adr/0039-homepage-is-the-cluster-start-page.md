@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-25
 decision-makers: [owner]
 issue: 4598
+superseded-by: ["0080"]
 body-hash: c6862258d5eb38a2de4d944352247ed2864517dc2ccaceaee498b5f1c3f24392
 ---
 
@@ -52,3 +53,4 @@ Chosen option: "Homepage", because it discovers links from Ingress and IngressRo
 ## Status History
 
 2026-12-04: Fact out of date: a patch of Application `startpage` in dan-petty/homelab gives the domain at each sync, and the check is `devops argo cd applications get startpage` (#7258, #7719).
+2026-12-22: Superseded by ADR 0080.

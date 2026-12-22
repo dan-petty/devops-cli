@@ -56,6 +56,15 @@ _PHOSPHOR_RULES: Final[tuple[str, ...]] = (
     "`radius.sm`",
 )
 _COLOR_SCHEMES: Final[str] = '[data-md-color-scheme="default"], [data-md-color-scheme="slate"]'
+_TARGET_HEADER: Final[list[str]] = ["Target", "Rules", "Item"]
+# The words of the row "Start page" that name the start page of dan-petty/homelab and its route
+# for the design base (#11017).
+_VUE_START_PAGE: Final[tuple[str, ...]] = (
+    "Vue start page",
+    "dan-petty/homelab#1491",
+    "Homelab does not use Homepage",
+    "`devops design export`",
+)
 
 
 def _dash(cell: str) -> tuple[int, ...]:
@@ -133,6 +142,23 @@ def test_each_media_width_is_a_breakpoint_token() -> None:
     breakpoints = {tokens("light")["breakpoint-md"], tokens("light")["breakpoint-lg"]}
 
     assert (sorted(widths), sorted(widths - breakpoints)) == (["40rem", "75rem"], [])
+
+
+def test_the_design_spec_names_the_vue_start_page_and_no_homepage_stylesheet() -> None:
+    """Homelab runs a Vue start page and no Homepage workload, so the design spec names the start
+    page and no stylesheet that has no user (#11017)."""
+    text = DESIGN_SPEC.read_text(encoding="utf-8")
+    target_rows = next(rows for header, *rows in tables(DESIGN_SPEC) if header == _TARGET_HEADER)
+    rows = {row[0]: row for row in target_rows}
+    start_page, hosted_uis = rows["Start page"][1], rows["Hosted service UIs"][1]
+
+    assert (
+        sorted(word for word in _VUE_START_PAGE if word not in start_page),
+        "argocd.css" in hosted_uis,
+        "gitea.css" in hosted_uis,
+        "homepage" in hosted_uis.lower(),
+        "homepage.css" in text.lower(),
+    ) == ([], True, True, False, False)
 
 
 def test_design_spec_lists_hosted_service_uis_and_their_upstream_options() -> None:
