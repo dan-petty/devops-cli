@@ -188,6 +188,10 @@ class ConfigErrorMessages:
         "The project file {file} of the repository is not valid: {reason}. Fix the file, or "
         "remove it to use the type template and detection."
     )
+    ansible_config_invalid: str = (
+        "The Ansible config {file} of the repository is not valid: {reason}. Fix the file, or "
+        "remove it to use the project file and detection."
+    )
     infra_repo_repeated: str = (
         "The setting infra.repos names the repository {key} twice, as '{first}' and "
         "'{second}'. GitHub names ignore case. Give each repository once."
