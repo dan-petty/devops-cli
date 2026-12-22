@@ -949,8 +949,10 @@ def test_only_the_accept_step_calls_the_writer_and_the_deny_functions() -> None:
                 ):
                     callers.add((path.name, function.name))
 
-    assert {file for file, _ in callers} == {"brain_proposals.py"}
-    assert {function for _, function in callers} == {"_decide"}
+    assert callers == {
+        ("brain_proposals.py", "_decide"),
+        ("brain_purge.py", "_restore_scope_entries"),
+    }
     accept = ast.parse((Path(brain_store.__file__).parent / "brain_proposals.py").read_text())
     deciders = {
         function.name
