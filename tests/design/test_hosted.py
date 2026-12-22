@@ -10,15 +10,17 @@ from coloraide import Color
 from playwright.sync_api import Page
 
 from devops_cli.design import HOSTED_UIS, THEME_MODES, HostedService, hosted_css, tokens
+from devops_cli.design.hosted import _HOSTED_SERVICE_MODES
 from devops_cli.exceptions.validation import ValidationError
 from tests.support.design_tokens import DESIGN_SPEC, PACKAGE_DESIGN_DIR, css_name
 from tests.support.markdown_tables import tables
+from tests.support.paths import REPO_ROOT
 
 _VAR_NAME = re.compile(r"var\(--([a-z0-9-]+)\)")
 _LAYER_HEADER: Final[list[str]] = ["Token", "Light", "Dark", "Use"]
-_HOSTED_PHOSPHOR_HEADER: Final[list[str]] = ["Token", "Argo CD", "Gitea", "Homepage"]
+_HOSTED_PHOSPHOR_HEADER: Final[list[str]] = ["Token", "Argo CD", "Gitea"]
 # The option of each UI that takes the bundle, as the section "Hosted service UIs" names it.
-_UPSTREAM_OPTIONS: Final[tuple[str, ...]] = ("`ui.cssurl`", "`header.tmpl`", "`custom.css`")
+_UPSTREAM_OPTIONS: Final[tuple[str, ...]] = ("`ui.cssurl`", "`header.tmpl`")
 # The code view variable and the nine console variables of Gitea 1.25 to 28
 # (`web_src/css/themes/theme-gitea-light.css`), each with the token that the map gives it.
 _GITEA_SCREEN: Final[dict[str, str]] = {
@@ -36,8 +38,8 @@ _GITEA_SCREEN: Final[dict[str, str]] = {
 # For each UI: the attribute of the root element that selects the theme (`{theme}` is `light` or
 # `dark`), the element that shows the selected state, the rule of the upstream stylesheet that
 # sets its color, the token of the background that the map gives the element, and the token of
-# its left border. The sources are Argo CD v3.6.7 (`ui/src/app/sidebar/sidebar.scss`), Gitea
-# v28.5.0 (`web_src/css/modules/menu.css`) and Homepage v2.9.1 (`src/components/tab.jsx`). The
+# its left border. The sources are Argo CD v3.6.7 (`ui/src/app/sidebar/sidebar.scss`) and Gitea
+# v28.5.0 (`web_src/css/modules/menu.css`). The
 # upstream rule comes after the bundle, so the rule of the map wins by its selector and not by
 # its place.
 _SELECTED_STATES: Final[dict[HostedService, tuple[str, str, str, str, str]]] = {
@@ -56,15 +58,6 @@ _SELECTED_STATES: Final[dict[HostedService, tuple[str, str, str, str, str]]] = {
         ".ui.secondary.pointing.menu .active.item, .ui.secondary.pointing.menu .active.item:hover"
         " { color: var(--color-text-dark); }",
         "",
-        "",
-    ),
-    "homepage": (
-        'class="{theme}"',
-        '<ul><li role="presentation" class="text-theme-700"><button id="one-tab" type="button"'
-        ' role="tab" aria-selected="true" class="bg-theme-300/20">One</button></li></ul>',
-        ".text-theme-700 { color: rgb(68 64 60); }"
-        " .bg-theme-300\\/20 { background-color: rgb(214 211 209 / 0.2); }",
-        "color-surface",
         "",
     ),
 }
@@ -92,8 +85,8 @@ def _map_text(service: HostedService) -> str:
 
 
 def test_hosted_css_bundles_tokens_and_service_maps() -> None:
-    """`hosted_css()` returns light/dark/auto for Argo CD and auto-only bundles for Gitea and Homepage."""
-    assert HOSTED_UIS == ("argocd", "gitea", "homepage")
+    """`hosted_css()` returns light/dark/auto for Argo CD and an auto-only bundle for Gitea."""
+    assert HOSTED_UIS == ("argocd", "gitea")
 
     argocd_auto = hosted_css("argocd", "auto")
     argocd_light = hosted_css("argocd", "light")
@@ -125,17 +118,6 @@ def test_hosted_css_bundles_tokens_and_service_maps() -> None:
     assert not (PACKAGE_DESIGN_DIR / "hosted" / "gitea-light.css").exists()
     assert not (PACKAGE_DESIGN_DIR / "hosted" / "gitea-dark.css").exists()
 
-    homepage_auto = hosted_css("homepage")
-    assert homepage_auto == hosted_css("homepage", "auto")
-    assert "--color-bg:" in homepage_auto
-    assert "--color-fg:" in homepage_auto
-    assert "--color-accent:" in homepage_auto
-    assert "--font-family-sans:" in homepage_auto
-    assert "html.dark {" in homepage_auto
-    assert "#ffffff" in homepage_auto
-    assert "#151514" in homepage_auto
-    assert ".service-card" in homepage_auto
-
 
 def test_each_hosted_bundle_holds_each_phosphor_color_of_each_theme() -> None:
     """Each bundle declares the nine color variables of the phosphor layer with the built value
@@ -146,7 +128,6 @@ def test_each_hosted_bundle_holds_each_phosphor_color_of_each_theme() -> None:
         hosted_css("argocd", "light"): ("light",),
         hosted_css("argocd", "dark"): ("dark",),
         hosted_css("gitea"): THEME_MODES,
-        hosted_css("homepage"): THEME_MODES,
     }
     absent = [
         (theme, name)
@@ -156,7 +137,7 @@ def test_each_hosted_bundle_holds_each_phosphor_color_of_each_theme() -> None:
         if f"--{name}: {tokens(theme)[name]};" not in css
     ]
 
-    assert (len(colors), len(bundles), absent) == (9, 5, [])
+    assert (len(colors), len(bundles), absent) == (9, 4, [])
 
 
 def test_each_hosted_map_reads_the_phosphor_colors_that_the_spec_lists() -> None:
@@ -182,7 +163,6 @@ def test_each_hosted_map_reads_the_phosphor_colors_that_the_spec_lists() -> None
         {
             "argocd": {"color-phosphor"},
             "gitea": {"color-phosphor", "color-screen"},
-            "homepage": {"color-phosphor"},
         },
         listed,
     )
@@ -207,13 +187,16 @@ def test_the_gitea_map_puts_the_screen_behind_the_console_and_the_code_view_only
 def test_hosted_css_rejects_unknown_service_or_mode() -> None:
     """Unsupported hosted UI service names or modes raise `ValidationError`."""
     assert set(THEME_MODES) == {"light", "dark"}
+    assert "homepage" not in _HOSTED_SERVICE_MODES
     bad_service: Any = "prometheus"
     bad_mode: Any = "sepia"
-    with pytest.raises(ValidationError, match="Unsupported hosted UI service"):
-        hosted_css(bad_service, "auto")
+    bad_homepage: Any = "homepage"
+    for service in (bad_service, bad_homepage):
+        with pytest.raises(ValidationError, match="Unsupported hosted UI service"):
+            hosted_css(service, "auto")
     with pytest.raises(ValidationError, match="Unsupported hosted UI theme mode"):
         hosted_css("argocd", bad_mode)
-    for service in ("gitea", "homepage"):
+    for service in ("gitea",):
         for mode in ("light", "dark"):
             with pytest.raises(ValidationError, match="Unsupported hosted UI theme mode"):
                 hosted_css(service, mode)  # type: ignore[arg-type]
@@ -268,11 +251,10 @@ def test_gitea_stylesheet_computes_properties_per_theme_and_preserves_tritanopia
 def test_selected_state_of_each_hosted_ui_shows_the_phosphor_color_in_both_themes(
     chrome_page: Page,
 ) -> None:
-    """The open page of the Argo CD sidebar, the open tab of Gitea and the selected tab of
-    Homepage have `color.phosphor`, also under the pointer and with the focus, and also when the
-    rule of the upstream stylesheet comes after the bundle. The left border of the Argo CD item
-    has the same color. The background that the map gives the element keeps the text at 4.5:1 or
-    more."""
+    """The open page of the Argo CD sidebar and the open tab of Gitea have `color.phosphor`, also
+    under the pointer and with the focus, and also when the rule of the upstream stylesheet comes
+    after the bundle. The left border of the Argo CD item has the same color. The background that
+    the map gives the element keeps the text at 4.5:1 or more."""
     page = chrome_page
     read = (
         "(selector) => { const style = getComputedStyle(document.querySelector(selector));"
@@ -286,7 +268,7 @@ def test_selected_state_of_each_hosted_ui_shows_the_phosphor_color_in_both_theme
     expected: dict[tuple[str, str], dict[str, str]] = {}
     ratios: dict[tuple[str, str], float] = {}
     for service, (root, markup, upstream, background, border) in _SELECTED_STATES.items():
-        selector = "a" if service != "homepage" else "button"
+        selector = "a"
         for theme in THEME_MODES:
             page.emulate_media(color_scheme=theme)
             page.mouse.move(0, 0)
@@ -321,4 +303,24 @@ def test_selected_state_of_each_hosted_ui_shows_the_phosphor_color_in_both_theme
                 ratios[service, theme] = Color(color).contrast(fill, method="wcag21")
 
     assert (found, {key: ratio for key, ratio in ratios.items() if ratio < 4.5}) == (expected, {})
-    assert len(ratios) == 4
+    assert len(ratios) == 2
+
+
+def test_homepage_files_and_configs_are_absent() -> None:
+    """Homelab runs a Vue start page and loads no Homepage bundle, so the repository holds no
+    Homepage stylesheet, token layer, token-only map or Style Dictionary config (#11017)."""
+    assert (
+        sorted(
+            path.relative_to(REPO_ROOT).as_posix()
+            for path in (
+                PACKAGE_DESIGN_DIR / "hosted" / "homepage.css",
+                PACKAGE_DESIGN_DIR / "hosted" / "tokens-homepage-light.css",
+                PACKAGE_DESIGN_DIR / "hosted" / "tokens-homepage-dark.css",
+                PACKAGE_DESIGN_DIR / "css" / "hosted" / "homepage.css",
+                REPO_ROOT / "design" / "sd" / "hosted" / "homepage-light.json",
+                REPO_ROOT / "design" / "sd" / "hosted" / "homepage-dark.json",
+            )
+            if path.exists()
+        )
+        == []
+    )

@@ -7,14 +7,13 @@ from typing import Final, Literal
 
 from devops_cli.exceptions.validation import ValidationError
 
-type HostedService = Literal["argocd", "gitea", "homepage"]
+type HostedService = Literal["argocd", "gitea"]
 type HostedThemeMode = Literal["light", "dark", "auto"]
 
-HOSTED_UIS: Final[tuple[HostedService, ...]] = ("argocd", "gitea", "homepage")
+HOSTED_UIS: Final[tuple[HostedService, ...]] = ("argocd", "gitea")
 _HOSTED_SERVICE_MODES: Final[dict[HostedService, tuple[HostedThemeMode, ...]]] = {
     "argocd": ("light", "dark", "auto"),
     "gitea": ("auto",),
-    "homepage": ("auto",),
 }
 
 

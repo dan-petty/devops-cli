@@ -215,7 +215,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0036](0036-the-stage-agent-runs-stock-coder-and-publish-checks.md) | The stage agent runs stock Coder, and publish checks | superseded | 2026-11-23 | superseded by 0061; amends 0030 |
 | [0037](0037-tool-commands-mirror-and-pass-through-options.md) | Tool commands mirror and pass through options | superseded | 2026-11-12 | superseded by 0074 |
 | [0038](0038-owner-decisions-on-what-agents-may-do.md) | Owner decisions on what agents may do | accepted | 2026-11-05 | - |
-| [0039](0039-homepage-is-the-cluster-start-page.md) | Homepage is the cluster start page | accepted | 2026-11-25 | - |
+| [0039](0039-homepage-is-the-cluster-start-page.md) | Homepage is the cluster start page | superseded | 2026-11-25 | superseded by 0080 |
 | [0040](0040-renovate-pins-product-refs-to-release-tags.md) | Renovate pins product refs to release tags after cutover | superseded | 2026-11-25 | superseded by 0060; amends 0013 |
 | [0041](0041-opentofu-holds-the-repository-settings.md) | OpenTofu holds the repository settings that the provider can hold | proposed | 2026-11-28 | amends 0026, 0032; amended by 0046, 0063 |
 | [0042](0042-issues-labels-and-body-records-hold-roadmap-state.md) | Issues, labels, and body records hold roadmap state | accepted | 2026-11-29 | supersedes 0001, 0016 |
@@ -256,5 +256,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0077](0077-the-router-creates-roadmap-units-from-github-deliveries.md) | The router creates roadmap units from GitHub deliveries | accepted | 2026-12-16 | supersedes 0009, 0017 |
 | [0078](0078-agentgateway-serves-http-routes-through-gateway-api.md) | agentgateway serves HTTP routes through the Gateway API | accepted | 2026-12-19 | amends 0064; amended by 0079 |
 | [0079](0079-public-routes-bound-a-client-by-time-and-rate.md) | Public routes bound a client by time and rate | accepted | 2026-12-20 | amends 0078, 0064 |
+| [0080](0080-vue-start-page-is-the-cluster-start-page.md) | The Vue start page is the cluster start page | accepted | 2026-12-22 | supersedes 0039 |
 
 <!-- ADR_INDEX_END -->

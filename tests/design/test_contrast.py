@@ -20,6 +20,9 @@ from tests.support.design_tokens import (
 
 _VAR_REF_RE = re.compile(r"var\(--([a-z0-9-]+)\)")
 _CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+# The hosted UI maps that put `color.phosphor` on the selected item of a navigation. The Gitea map
+# sets it on a tab, and its pairs come from the variables of the map below.
+_PHOSPHOR_TEXT_SERVICES: tuple[str, ...] = ("argocd",)
 
 
 def _failures(
@@ -96,7 +99,7 @@ def test_each_phosphor_pair_of_a_hosted_map_passes_wcag_aa_in_both_themes() -> N
     other in the Actions view, in the code view and in a tab row. Each pair has 4.5:1 or more."""
     hosted_dir = PACKAGE_DESIGN_DIR / "css" / "hosted"
     pairs: set[tuple[str, str, str]] = set()
-    for service in ("argocd", "homepage"):
+    for service in _PHOSPHOR_TEXT_SERVICES:
         text = _CSS_COMMENT_RE.sub("", (hosted_dir / f"{service}.css").read_text(encoding="utf-8"))
         for rule in style_rules(text):
             declared = dict(rule.declarations)
@@ -170,7 +173,6 @@ def test_each_phosphor_pair_of_a_hosted_map_passes_wcag_aa_in_both_themes() -> N
             ("gitea", "color-fg-muted", "color-surface"),
             ("gitea", "color-phosphor", "color-bg"),
             ("gitea", "color-phosphor", "color-surface"),
-            ("homepage", "color-phosphor", "color-surface"),
         ],
         {},
     )
