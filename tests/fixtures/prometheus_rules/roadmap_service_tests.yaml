@@ -312,7 +312,7 @@ tests:
       - eval_time: 30m
         alertname: RoadmapServiceRestarted
         exp_alerts: []
-      - eval_time: 90m
+      - eval_time: 61m
         alertname: RoadmapServiceRestarted
         exp_alerts:
           - exp_labels:
@@ -323,7 +323,7 @@ tests:
               reason: OOMKilled
             exp_annotations:
               summary: "The roadmap Service container in roadmap-service-7d9f8b6c5-x2x4z restarted"
-              description: "The restart count of container service of pod devops/roadmap-service-7d9f8b6c5-x2x4z increased by 1 in the last hour (docs/CLUSTER.md, Roadmap service)."
+              description: "The restart count of container service of pod devops/roadmap-service-7d9f8b6c5-x2x4z increased by 1 in the last 10 minutes (docs/CLUSTER.md, Roadmap service)."
               reason: OOMKilled
           - exp_labels:
               severity: warning
@@ -333,7 +333,7 @@ tests:
               reason: Error
             exp_annotations:
               summary: "The roadmap Service container in roadmap-service-7d9f8b6c5-e1e1e restarted"
-              description: "The restart count of container service of pod devops/roadmap-service-7d9f8b6c5-e1e1e increased by 1 in the last hour (docs/CLUSTER.md, Roadmap service)."
+              description: "The restart count of container service of pod devops/roadmap-service-7d9f8b6c5-e1e1e increased by 1 in the last 10 minutes (docs/CLUSTER.md, Roadmap service)."
               reason: Error
           - exp_labels:
               severity: warning
@@ -343,7 +343,7 @@ tests:
               reason: Completed
             exp_annotations:
               summary: "The roadmap Service container in roadmap-service-7d9f8b6c5-c3c3c restarted"
-              description: "The restart count of container service of pod devops/roadmap-service-7d9f8b6c5-c3c3c increased by 1 in the last hour (docs/CLUSTER.md, Roadmap service)."
+              description: "The restart count of container service of pod devops/roadmap-service-7d9f8b6c5-c3c3c increased by 1 in the last 10 minutes (docs/CLUSTER.md, Roadmap service)."
               reason: Completed
           - exp_labels:
               severity: warning
@@ -353,8 +353,11 @@ tests:
               reason: Unknown
             exp_annotations:
               summary: "The roadmap Service container in roadmap-service-7d9f8b6c5-u5u5u restarted"
-              description: "The restart count of container service of pod devops/roadmap-service-7d9f8b6c5-u5u5u increased by 1 in the last hour (docs/CLUSTER.md, Roadmap service)."
+              description: "The restart count of container service of pod devops/roadmap-service-7d9f8b6c5-u5u5u increased by 1 in the last 10 minutes (docs/CLUSTER.md, Roadmap service)."
               reason: Unknown
+      - eval_time: 71m
+        alertname: RoadmapServiceRestarted
+        exp_alerts: []
 
   - name: The memory near the limit fires after 10 minutes; another namespace or container does not count
     interval: 1m

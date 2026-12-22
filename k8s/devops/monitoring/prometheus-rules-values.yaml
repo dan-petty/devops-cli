@@ -176,14 +176,14 @@ serverFiles:
           - alert: RoadmapServiceRestarted
             expr: >-
               (
-                (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="devops", pod=~"roadmap-service-.+", container="service"}[1h])) > 0)
+                (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="devops", pod=~"roadmap-service-.+", container="service"}[10m])) > 0)
                 * on (namespace, pod, container) group_left (reason)
                 max by (namespace, pod, container, reason) (kube_pod_container_status_last_terminated_reason{namespace="devops", pod=~"roadmap-service-.+", container="service"})
               )
               or
               label_replace(
                 (
-                  (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="devops", pod=~"roadmap-service-.+", container="service"}[1h])) > 0)
+                  (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="devops", pod=~"roadmap-service-.+", container="service"}[10m])) > 0)
                   unless on (namespace, pod, container)
                   max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace="devops", pod=~"roadmap-service-.+", container="service"})
                 ),
@@ -195,7 +195,7 @@ serverFiles:
             annotations:
               summary: "The roadmap Service container in {{ $labels.pod }} restarted"
               reason: '{{ $labels.reason }}'
-              description: 'The restart count of container {{ $labels.container }} of pod {{ $labels.namespace }}/{{ $labels.pod }} increased by {{ printf "%.0f" $value }} in the last hour (docs/CLUSTER.md, Roadmap service).'
+              description: 'The restart count of container {{ $labels.container }} of pod {{ $labels.namespace }}/{{ $labels.pod }} increased by {{ printf "%.0f" $value }} in the last 10 minutes (docs/CLUSTER.md, Roadmap service).'
           # A surge release of the roadmap Service holds its new pod unready until valkey-roadmap
           # answers with roadmap:v1:sentinel (ADR 0068). The old available replica proves a rollout
           # is in progress, and 5 minutes fires before progressDeadlineSeconds (600 s) (#9509).
