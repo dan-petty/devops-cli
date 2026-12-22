@@ -520,6 +520,8 @@ class QdrantProtocol(Protocol):
 
     def get_collection_info(self, name: str) -> dict[str, Any]: ...
 
+    def update_collection_metadata(self, name: str, metadata: dict[str, Any]) -> None: ...
+
     def count_points(self, name: str, filter_payload: dict[str, Any] | None = None) -> int: ...
 
     def facet(
@@ -831,12 +833,36 @@ class QdrantClient:
                 "vectors_count": vectors_count,
                 "vector_size": vector_size,
                 "payload_schema": getattr(info, "payload_schema", {}) or {},
+                "metadata": getattr(info.config, "metadata", None) or {},
             }
         except Exception as exc:
             if _is_missing_collection(exc):
                 return {}
             logger.debug("Failed to get Qdrant collection %s info: %s", name, _error_text(exc))
             raise QdrantClientError(f"Error fetching collection info: {_error_text(exc)}") from exc
+
+    def update_collection_metadata(self, name: str, metadata: dict[str, Any]) -> None:
+        """Merge `metadata` into the metadata of a collection, by top-level key.
+
+        Qdrant replaces the value of each given key whole, removes the key of a None value, and
+        keeps each other key. The write touches no point.
+
+        Raises:
+            QdrantCollectionNotFoundError: Qdrant answered HTTP 404 for the collection.
+            QdrantClientError: Each other failure.
+        """
+        try:
+            self._execute_with_retry(
+                lambda c: c.update_collection(collection_name=name, metadata=metadata),
+                "update_collection_metadata",
+                name,
+            )
+        except Exception as exc:
+            if _is_not_found(exc):
+                raise QdrantCollectionNotFoundError(name) from exc
+            raise QdrantClientError(
+                f"Metadata update failed in '{name}': {_error_text(exc)}"
+            ) from exc
 
     def _is_local_client(self) -> bool:
         """Whether the wrapped SDK client runs against in-memory `QdrantLocal`."""
@@ -1479,19 +1505,24 @@ class QdrantClient:
         Raises:
             QdrantCollectionNotFoundError: Qdrant answered HTTP 404 for the collection.
             QdrantClientError: Each other failure. The status decides, not the words of the
-                answer, and a failed write never reads as a write that is done.
+                answer, and a failed write never reads as a write that is done. A write that
+                Qdrant has not finished at its time limit is sent again, and waits behind the
+                first one. It raises when the last attempt is not finished either.
         """
         query_filter = build_payload_filter(filter_payload)
         if query_filter is None:
             return
 
         def _set_op(client: NativeQdrantClient) -> Any:
-            return client.set_payload(
+            result = client.set_payload(
                 collection_name=name,
                 payload=payload,
                 points=query_filter,
                 wait=wait,
             )
+            # Qdrant answers HTTP 200 for a write that it accepted and has not finished.
+            if result.status == qmodels.UpdateStatus.WAIT_TIMEOUT:
+                raise TimeoutError("Qdrant timed out before it finished the write")
 
         try:
             self._execute_with_retry(_set_op, "set_payload", name)

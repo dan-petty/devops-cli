@@ -304,15 +304,15 @@ class RAGDriftDetector:
             # visibility: a public point is visible to every task. A read that fails leaves the
             # visibility unknown, so it gives the same outcome and a warning.
             try:
-                stored = self.indexer.read_project_state(self.project)
+                stored = self.indexer.read_points_visibility(self.project)
             except QdrantClientError as exc:
                 logger.warning(
                     "Stored visibility of %s is unknown, so the sync indexes it as private: %s",
                     self.project,
                     exc,
                 )
-                stored = {}
-            vis = stored.get("visibility") or "private"
+                stored = None
+            vis = stored or "private"
             index_res = self.indexer.index_workspace(
                 self.root_dir,
                 project=self.project,

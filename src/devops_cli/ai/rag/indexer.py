@@ -1019,61 +1019,49 @@ class WorkspaceIndexer:
     def points_intact(self, project: str) -> bool:
         """Check whether the points for a project remain intact in the Qdrant collection.
 
-        A project is not intact when a run recorded its points, in the counts file or in the
-        cache, and the collection holds none of them now.
+        A project is not intact when a run recorded its points, in the counts file, in the cache
+        or as the recorded head of an ingest pass, and the collection holds none of them now. A
+        pass in a new data folder has only the recorded head.
         """
         counts = self._load_counts()
         if project in counts:
             recorded = counts[project].get(self.collection, 0) > 0
         else:
-            recorded = any(k.partition(":")[0] == project for k in self._load_cache())
+            recorded = "head" in self.read_project_state(project) or any(
+                k.partition(":")[0] == project for k in self._load_cache()
+            )
         return (
             not recorded or self.qdrant.count_points(self.collection, {"project_name": project}) > 0
         )
 
     def read_project_state(self, project: str) -> dict[str, Any]:
-        """Read stored ingest state (`head`, `branch`, `visibility`) for `project` from Qdrant.
+        """Read the recorded ingest state (`head`, `branch`) of `project`.
 
-        A collection that Qdrant does not hold, and a project with no point, give `{}`.
+        The metadata of the collection holds one object for each project. A collection that Qdrant
+        does not hold, and a project with no record, give `{}`.
 
         Raises:
             QdrantClientError: The read failed. A read that fails says nothing about the stored
-                state, so a caller that took it for an empty state would skip the rewrite of the
-                visibility of the points of a repository that turned private.
+                state, so a caller must not take it for an empty state.
         """
-        points = self.qdrant.scroll_points(
-            self.collection,
-            {"project_name": project},
-            limit=1,
-            with_payload=True,
-            with_vectors=False,
-        )
-        if not points:
-            return {}
-        payload = points[0].get("payload") or {}
-        return {key: payload[key] for key in ("head", "branch", "visibility") if key in payload}
+        info = self.qdrant.get_collection_info(self.collection)
+        return dict(info.get("metadata", {}).get(project, {}))
 
-    def write_project_state(
-        self,
-        project: str,
-        *,
-        head: str,
-        branch: str,
-        visibility: str,
-    ) -> None:
-        """Write `head`, `branch`, and `visibility` onto every stored point of `project`.
+    def write_project_state(self, project: str, state: Mapping[str, str]) -> None:
+        """Replace the recorded state of `project`. An empty `state` removes the record.
 
-        A failed write raises `QdrantClientError`. The write sets the visibility of the points
-        that the pass did not change, and a point that keeps the label `public` stays visible
-        to every task, so the pass of the repository fails and the next pass tries again.
+        A failed write raises `QdrantClientError`.
         """
-        payload = {"head": head, "branch": branch, "visibility": visibility}
-        self.qdrant.set_payload(
-            self.collection,
-            payload,
-            filter_payload={"project_name": project},
-            wait=True,
-        )
+        self.qdrant.update_collection_metadata(self.collection, {project: dict(state) or None})
+
+    def read_points_visibility(self, project: str) -> str | None:
+        """The `visibility` of the first point of `project`, or None when it has no point.
+
+        A project that only `devops ai rag index` indexes has no recorded state, so this reads the
+        payload that the search filter reads. A failed read raises `QdrantClientError`.
+        """
+        points = self.qdrant.scroll_points(self.collection, {"project_name": project}, limit=1)
+        return points[0]["payload"].get("visibility") if points else None
 
     def list_project_names(self) -> set[str]:
         """Return the distinct `project_name` values held in the collection.
@@ -1246,6 +1234,9 @@ class WorkspaceIndexer:
             generated_map = _load_generated_from_map()
             scanned_projects = self._resolve_scanned_projects(files, root_dir, project)
             force_projects = self._prepare_force_projects(scanned_projects, force=force)
+            # A run that stops midway must leave no recorded head: a pass at that head would skip
+            # the files that this run did not store.
+            self.qdrant.update_collection_metadata(self.collection, dict.fromkeys(scanned_projects))
 
             cache = self._load_cache()
             if force_projects:
