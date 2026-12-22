@@ -3,8 +3,8 @@
 
 A row gives a `RunnerUnit`: the row, the repository and the item, the args of the command, the
 size of the pod, the name, the deadline, and its own labels and annotations. The seam builds the
-Job with `build_job`: the runner image of the template, the args only, the row of `RUNNER_SIZES` of
-the unit (`runner_size`) with a memory limit equal to its memory request (#7422), a GitHub token
+Job with `build_job`: the runner image and resources of the row's CronJob template, the args only,
+the worker count read from that template (#7422, #10536), a GitHub token
 for the one repository, and the labels of ADR 0022 with the component `roadmap-<row>`. The
 admission policy `roadmap-service-jobs` admits that Job. Only the implement Job carries the label
 `implement-repo`, so the implement lock counts no Job of another row. The Job of another row sends
@@ -51,8 +51,8 @@ from devops_cli.k8s.cluster_job import (
     OWNER_LABEL,
     PLANNER_TEMPLATE,
     REPO_LABEL,
-    RUNNER_TEMPLATE,
     UNIT_KEY_ANNOTATION,
+    JobTemplate,
     build_job,
     build_scan_job,
     otel_instance_env,
@@ -60,7 +60,11 @@ from devops_cli.k8s.cluster_job import (
 )
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.implement.implement_size import RunnerSize
+from devops_cli.roadmap.implement.implement_size import (
+    WORKERS_VARIABLE,
+    runner_template,
+    template_cpu,
+)
 from devops_cli.roadmap.pause import is_service_poll_paused
 from devops_cli.roadmap.run_record import record_run_start
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
@@ -76,7 +80,7 @@ CREATED_AT_ANNOTATION: Final[str] = "roadmap.devops-cli/created-at"
 
 @dataclass(frozen=True)
 class RunnerUnit:
-    """One Job of the row `row` from the runner template: the args of its command, its size, its
+    """One Job of the row `row` from its runner CronJob template: the args of its command, its
     name, its `activeDeadlineSeconds`, the labels and the annotations of the row, and whether it
     starts suspended."""
 
@@ -84,7 +88,6 @@ class RunnerUnit:
     repo: RepoRef
     item: int | None
     args: tuple[str, ...]
-    size: RunnerSize
     name: str
     deadline: int
     labels: Mapping[str, str] = field(default_factory=dict[str, str])
@@ -92,13 +95,18 @@ class RunnerUnit:
     suspend: bool = False
 
     @property
+    def template(self) -> JobTemplate:
+        """The suspended CronJob template for this row (#10536)."""
+        return runner_template(self.row)
+
+    @property
     def env(self) -> dict[str, str]:
-        """The plain environment values: a GitHub token for the one repository, the worker count of
-        the size, the unique `service.instance.id` equal to the Job name (#8463), and for a row
-        other than implement the telemetry name `roadmap-<row>`."""
+        """The plain environment values: a GitHub token for the one repository, the unique
+        `service.instance.id` equal to the Job name (#8463), and for a row other than implement
+        the telemetry name `roadmap-<row>`. `PYTEST_XDIST_AUTO_NUM_WORKERS` is read from the
+        chosen CronJob template."""
         env = {
             setting_variables()[CONST_GITHUB_APP_TOKEN_REPOSITORY_SETTING]: self.repo.display,
-            **self.size.env,
             **otel_instance_env(self.name),
         }
         if self.row is not ServiceRow.IMPLEMENT:
@@ -106,15 +114,15 @@ class RunnerUnit:
         return env
 
 
-def _options(unit: RunnerUnit) -> dict[str, Any]:
+def _options(unit: RunnerUnit, cronjob: Mapping[str, Any]) -> dict[str, Any]:
     """The arguments of `build_job` for `unit`, but the CronJob, the args and the name."""
+    cpu = template_cpu(cronjob, unit.template)
     return {
-        "template": RUNNER_TEMPLATE,
-        "env": unit.env,
+        "template": unit.template,
+        "env": {**unit.env, WORKERS_VARIABLE: cpu},
         "labels": unit.labels,
         "deadline": unit.deadline,
         "annotations": unit.annotations,
-        "resources": unit.size.resources(),
         "repo": unit.repo,
         "item": unit.item,
         "row": unit.row,
@@ -126,7 +134,7 @@ def _options(unit: RunnerUnit) -> dict[str, Any]:
 def runner_job(cronjob: dict[str, Any], unit: RunnerUnit) -> dict[str, Any]:
     """The Job that `launch` creates for `unit` from `cronjob`, and that `dry_run` sends as a dry
     run. Pure: it makes no request."""
-    return build_job(cronjob, list(unit.args), unit.name, **_options(unit))
+    return build_job(cronjob, list(unit.args), unit.name, **_options(unit, cronjob))
 
 
 @contextmanager
@@ -170,8 +178,13 @@ def launch(jobs: ClusterJobs, unit: RunnerUnit, *, cronjob: dict[str, Any] | Non
         deadline=unit.deadline,
     )
     with refusal_noted(unit.row, unit.repo):
+        template_obj = cronjob if cronjob is not None else jobs.cronjob(unit.template)
         return jobs.create(
-            list(unit.args), name=unit.name, cronjob=cronjob, created=record, **_options(unit)
+            list(unit.args),
+            name=unit.name,
+            cronjob=template_obj,
+            created=record,
+            **_options(unit, template_obj),
         )
 
 
@@ -182,7 +195,11 @@ def dry_run(jobs: ClusterJobs, unit: RunnerUnit, *, cronjob: dict[str, Any]) -> 
     (#9493)."""
     with refusal_noted(unit.row, unit.repo):
         return jobs.create(
-            list(unit.args), name=unit.name, cronjob=cronjob, dry_run=True, **_options(unit)
+            list(unit.args),
+            name=unit.name,
+            cronjob=cronjob,
+            dry_run=True,
+            **_options(unit, cronjob),
         )
 
 

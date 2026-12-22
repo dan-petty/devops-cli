@@ -23,7 +23,6 @@ from devops_cli.exceptions.k8s import ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import UNIT_KEY_ANNOTATION
 from devops_cli.k8s.cluster_job_api import ClusterJobs
-from devops_cli.roadmap.implement.implement_size import runner_size
 from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION, RunnerUnit, launch
 
 logger = logging.getLogger(__name__)
@@ -106,7 +105,6 @@ def review_unit(
         repo=ref,
         item=due.item,
         args=review_args(repo, due, confirm=confirm),
-        size=runner_size(ServiceRow.REVIEW),
         name=name or review_job_name(due.pull, due.head),
         deadline=REVIEW_JOB_DEADLINE_SECONDS,
         annotations={

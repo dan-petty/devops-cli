@@ -45,7 +45,10 @@ resources:
 - configmap-infra-kubeconfig.yaml
 - configmap-gateway-proxy.yaml
 - cronjob.yaml
-- cronjob-runner.yaml
+- runner-sizes/base
+- runner-sizes/docs-audit
+- runner-sizes/fix-conflict
+- runner-sizes/infra-plan
 - cronjob-valkey-roadmap-check.yaml
 - cronjob-browser-release-check.yaml
 - cronjob-repos-drift.yaml

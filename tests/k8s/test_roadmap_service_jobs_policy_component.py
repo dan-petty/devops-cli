@@ -16,12 +16,11 @@ import yaml
 from celpy.adapter import json_to_cel
 
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
-from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.job_launcher import RunnerUnit, runner_job
 from tests.support.paths import REPO_ROOT
 
 REPO = "example-org/homelab"
-CRONJOB_RUNNER_PATH = REPO_ROOT / "k8s" / "devops" / "cronjob-runner.yaml"
+CRONJOB_RUNNER_PATH = REPO_ROOT / "k8s" / "devops" / "runner-sizes" / "base" / "cronjob-runner.yaml"
 POLICY_PATH = REPO_ROOT / "k8s" / "devops" / "roadmap-service" / "admissionpolicy.yaml"
 # Only the component-label rule of the policy holds this comparison.
 COMPONENT_RULE_MARKER = 'labels["app.kubernetes.io/component"] != "roadmap-stage"'
@@ -49,7 +48,6 @@ def _runner_job(component: str | None) -> dict[str, Any]:
         repo=RepoRef(REPO),
         item=1,
         args=("roadmap", "step", "implement", "--repo", REPO),
-        size=RUNNER_SIZES[0],
         name="devops-cli-implement-job-1",
         deadline=7200,
     )

@@ -58,7 +58,9 @@ def store() -> InMemoryRoadmapStore:
 
 @pytest.fixture
 def kube(cluster: FakeCluster) -> FakeCluster:
-    document = yaml.safe_load((REPO_ROOT / "k8s/devops/cronjob-runner.yaml").read_text("utf-8"))
+    document = yaml.safe_load(
+        (REPO_ROOT / "k8s/devops/runner-sizes/base/cronjob-runner.yaml").read_text("utf-8")
+    )
     cluster.custom_objects.objects[CRONJOBS] = [copy.deepcopy(document)]
     return cluster
 

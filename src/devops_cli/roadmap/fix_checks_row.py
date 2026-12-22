@@ -96,12 +96,10 @@ from devops_cli.k8s.cluster_job import (
     OUTCOME_ANNOTATION,
     OWNER_LABEL,
     REPO_LABEL,
-    RUNNER_TEMPLATE,
     UNIT_KEY_ANNOTATION,
 )
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState, PodEnd
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
-from devops_cli.roadmap.implement.implement_size import runner_size
 from devops_cli.roadmap.job_launcher import (
     CREATED_AT_ANNOTATION,
     ModelSlots,
@@ -336,7 +334,6 @@ def fix_unit(
         repo=ref,
         item=due.item,
         args=fix_args(repo, due, confirm=confirm),
-        size=runner_size(ServiceRow.FIX_CHECKS),
         name=ref.unit_name(ServiceRow.FIX_CHECKS, _attempt_key(due, attempt), due.item),
         deadline=fix_checks_deadline(load_settings().roadmap.implement),
         annotations={
@@ -351,14 +348,13 @@ def fix_unit(
 def fix_conflict_unit(
     repo: str, due: FixConflictDue, *, attempt: int, confirm: bool, suspend: bool, now: datetime
 ) -> RunnerUnit:
-    """The runner unit of attempt `attempt` of a fix-conflict unit (`runner_size`, #5028, #9813)."""
+    """The runner unit of attempt `attempt` of a fix-conflict unit (#5028, #9813, #10536)."""
     ref = RepoRef(repo)
     return RunnerUnit(
         row=ServiceRow.FIX_CONFLICT,
         repo=ref,
         item=due.item,
         args=fix_conflict_args(repo, due, confirm=confirm),
-        size=runner_size(ServiceRow.FIX_CONFLICT),
         name=ref.unit_name(ServiceRow.FIX_CONFLICT, _attempt_key(due, attempt), due.item),
         deadline=fix_checks_deadline(load_settings().roadmap.implement),
         annotations={
@@ -944,7 +940,7 @@ class _Queue:
         self.created: list[str] = []
         self.queued: list[str] = []
         self.existed: list[str] = []
-        self._cronjob: dict[str, Any] | None = None
+        self._cronjobs: dict[str, dict[str, Any]] = {}
 
     @property
     def full(self) -> bool:
@@ -969,9 +965,13 @@ class _Queue:
         """Create the Job of `unit`. A 409 finds the Job of the same unit name."""
         if is_service_poll_paused():
             return
-        self._cronjob = self._cronjob or self.api.cronjob(RUNNER_TEMPLATE)
+        template = unit.template
+        cronjob = self._cronjobs.get(template.cronjob)
+        if cronjob is None:
+            cronjob = self.api.cronjob(template)
+            self._cronjobs[template.cronjob] = cronjob
         try:
-            name = launch(self.api, unit, cronjob=self._cronjob)
+            name = launch(self.api, unit, cronjob=cronjob)
         except ClusterJobExistsError:
             _count(self.repo, "existed", metric=self.metric)
             self.existed.append(unit.name)

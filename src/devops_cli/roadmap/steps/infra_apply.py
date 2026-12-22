@@ -54,7 +54,6 @@ from devops_cli.models.infra import (
     PlanStatus,
     ReadCommit,
 )
-from devops_cli.roadmap.implement.implement_size import runner_size
 from devops_cli.roadmap.job_launcher import RunnerUnit, launch
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.phases.infra import (
@@ -109,7 +108,6 @@ def infra_apply_unit(
             "--playbook",
             playbook,
         ),
-        size=runner_size(ServiceRow.INFRA_APPLY),
         name=ref.unit_name(ServiceRow.INFRA_APPLY, commit, pull),
         deadline=7200,
         annotations={

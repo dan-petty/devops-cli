@@ -1,85 +1,112 @@
-"""The size of a runner Job is one row (#8213): the CPU and the memory of the table, the worker count
-that equals the CPU limit, and the memory limit that equals the memory request of the row (#7422)."""
+"""Runner Job sizes come from CronJob templates, not a table in code (#10536)."""
 
 from __future__ import annotations
+
+import copy
+from typing import Any
 
 import pytest
 
 from devops_cli.config import settings
-from devops_cli.github.repo_ref import ServiceRow
-from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES, WORKERS_VARIABLE, runner_size
+from devops_cli.exceptions.k8s import ClusterJobError
+from devops_cli.github.repo_ref import RepoRef, ServiceRow
+from devops_cli.k8s.cluster_job import (
+    RUNNER_DOCS_AUDIT_TEMPLATE,
+    RUNNER_FIX_CONFLICT_TEMPLATE,
+    RUNNER_INFRA_PLAN_TEMPLATE,
+    RUNNER_TEMPLATE,
+)
+from devops_cli.roadmap.implement import implement_size
+from devops_cli.roadmap.implement.implement_size import (
+    WORKERS_VARIABLE,
+    runner_template,
+    template_cpu,
+)
+from devops_cli.roadmap.job_launcher import RunnerUnit, runner_job
+from tests.support.job_templates import phase_cronjob_template
 
-MIB = 1024**2
-GIB = 1024**3
-# The ladder, the largest row first: the row of the implement Job, then the row of each job type
-# that a 7-day measurement sizes (#9813, #9828).
-LADDER = [("4", "23Gi"), ("3", "6Gi"), ("1", "1Gi"), ("1", "512Mi")]
-# The row of each job type that has its own row. A job type that is not here gets the first row.
-OWN_ROWS = {
-    ServiceRow.DOCS_AUDIT: ("3", "6Gi"),
-    ServiceRow.FIX_CONFLICT: ("1", "512Mi"),
-    ServiceRow.REVIEW: ("1", "512Mi"),
-    ServiceRow.INFRA_PLAN: ("1", "1Gi"),
+REPO = RepoRef("example-org/project")
+
+OWN_TEMPLATES = {
+    ServiceRow.DOCS_AUDIT: RUNNER_DOCS_AUDIT_TEMPLATE,
+    ServiceRow.FIX_CONFLICT: RUNNER_FIX_CONFLICT_TEMPLATE,
+    ServiceRow.REVIEW: RUNNER_FIX_CONFLICT_TEMPLATE,
+    ServiceRow.INFRA_PLAN: RUNNER_INFRA_PLAN_TEMPLATE,
 }
 
 
-def _bytes(quantity: str) -> int:
-    for suffix, unit in (("Gi", GIB), ("Mi", MIB)):
-        if quantity.endswith(suffix):
-            return int(quantity.removesuffix(suffix)) * unit
-    raise AssertionError(quantity)
+def _template_with_resources(
+    template: Any, cpu: str, memory: str, *, ephemeral: str = "4Gi"
+) -> dict[str, Any]:
+    cronjob = phase_cronjob_template(template)
+    inits = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"]
+    agent = next(c for c in inits if c["name"] == "agent")
+    agent["resources"] = {
+        "requests": {"cpu": cpu, "memory": memory, "ephemeral-storage": ephemeral},
+        "limits": {"cpu": cpu, "memory": memory, "ephemeral-storage": "17Gi"},
+    }
+    return cronjob
 
 
-def test_the_table_is_the_ladder_of_four_rows_largest_first() -> None:
-    """The row of the implement Job is 4 CPUs and 23Gi from its 7-day peak of 15,438 MiB plus 50 %
-    (#9828). The fix-checks Job runs the same checks and keeps it. The docs-audit and fix-conflict
-    Jobs have smaller rows from their 7-day measurements (#9813), and so have the infra-plan and
-    review Jobs (#10535)."""
-    assert [(row.cpu, row.memory) for row in RUNNER_SIZES] == LADDER
+def _unit(row: ServiceRow) -> RunnerUnit:
+    return RunnerUnit(
+        row=row,
+        repo=REPO,
+        item=1,
+        args=("roadmap", "step", str(row)),
+        name=f"devops-cli-{row}-job-1",
+        deadline=3600,
+    )
 
 
-def test_each_job_type_gets_its_row_and_a_job_type_with_no_measurement_gets_the_first() -> None:
-    """The implement and fix-checks Jobs need the first row, and infra-apply had no pod in 7 days.
-    The review Job needs 293 MiB and the infra-plan Job 414 MiB at most (#10535)."""
-    assert {row: (runner_size(row).cpu, runner_size(row).memory) for row in ServiceRow} == {
-        row: OWN_ROWS.get(row, LADDER[0]) for row in ServiceRow
+def _agent(job: dict[str, Any]) -> dict[str, Any]:
+    return next(
+        c for c in job["spec"]["template"]["spec"]["initContainers"] if c["name"] == "agent"
+    )
+
+
+def test_the_size_module_has_no_table_or_runner_size_class() -> None:
+    assert not hasattr(implement_size, "RUNNER_SIZES")
+    assert not hasattr(implement_size, "RunnerSize")
+
+
+def test_each_job_type_selects_its_cronjob_template() -> None:
+    assert {row: runner_template(row) for row in ServiceRow} == {
+        row: OWN_TEMPLATES.get(row, RUNNER_TEMPLATE) for row in ServiceRow
     }
 
 
-def test_the_worker_count_of_each_row_is_its_cpu_limit() -> None:
-    for row in RUNNER_SIZES:
-        resources = row.resources()
-        assert (
-            row.env,
-            resources["requests"]["cpu"],
-            resources["limits"]["cpu"],
-        ) == ({WORKERS_VARIABLE: row.cpu}, row.cpu, row.cpu)
+@pytest.mark.parametrize(
+    ("row", "template", "cpu", "memory"),
+    [
+        (ServiceRow.DOCS_AUDIT, RUNNER_DOCS_AUDIT_TEMPLATE, "3", "6Gi"),
+        (ServiceRow.FIX_CONFLICT, RUNNER_FIX_CONFLICT_TEMPLATE, "1", "512Mi"),
+        (ServiceRow.REVIEW, RUNNER_FIX_CONFLICT_TEMPLATE, "1", "512Mi"),
+        (ServiceRow.INFRA_PLAN, RUNNER_INFRA_PLAN_TEMPLATE, "1", "1Gi"),
+        (ServiceRow.FIX_CHECKS, RUNNER_TEMPLATE, "4", "23Gi"),
+    ],
+)
+def test_runner_job_keeps_template_resources_and_sets_workers_from_cpu(
+    row: ServiceRow, template: Any, cpu: str, memory: str
+) -> None:
+    cronjob = _template_with_resources(template, cpu, memory)
+    job = runner_job(cronjob, _unit(row))
+    agent = _agent(job)
+    assert agent["resources"] == {
+        "requests": {"cpu": cpu, "memory": memory, "ephemeral-storage": "4Gi"},
+        "limits": {"cpu": cpu, "memory": memory, "ephemeral-storage": "17Gi"},
+    }
+    workers = [e["value"] for e in agent["env"] if e["name"] == WORKERS_VARIABLE]
+    assert workers == [cpu]
 
 
-def test_the_memory_limit_of_each_row_equals_its_memory_request() -> None:
-    """The scheduler places a Job by its request, so a Job that may grow past the request takes
-    memory from the other pods of the node (#7422)."""
-    assert [row.resources() for row in RUNNER_SIZES] == [
-        {"requests": {"cpu": cpu, "memory": memory}, "limits": {"cpu": cpu, "memory": memory}}
-        for cpu, memory in LADDER
-    ]
-
-
-def test_each_row_cites_its_measured_sample_and_its_peak_is_at_most_80_percent_of_the_memory() -> (
-    None
-):
-    """The highest peak is at most 80 % of the limit: the room of T1 in the Kubernetes guideline."""
-    for row in RUNNER_SIZES:
-        assert (bool(row.sample), row.peak_bytes <= 0.8 * _bytes(row.memory)) == (True, True)
-
-
-def test_the_memory_of_a_row_that_a_measurement_sizes_is_the_peak_plus_half_rounded_up() -> None:
-    """The owner sets the request of each measured job type to its peak plus 50 % (#9813, #9828).
-    Each row rounds that up to a whole GiB, or to 512 MiB under 1 GiB, so no row holds more than
-    1 GiB over it."""
-    for row in RUNNER_SIZES:
-        wanted = 1.5 * row.peak_bytes
-        assert wanted <= _bytes(row.memory) < wanted + GIB
+def test_template_cpu_raises_when_cpu_request_is_missing() -> None:
+    cronjob = copy.deepcopy(_template_with_resources(RUNNER_TEMPLATE, "4", "23Gi"))
+    inits = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"]
+    agent = next(c for c in inits if c["name"] == "agent")
+    del agent["resources"]["requests"]["cpu"]
+    with pytest.raises(ClusterJobError, match="no CPU request"):
+        template_cpu(cronjob, RUNNER_TEMPLATE)
 
 
 PARALLEL_VARIABLE = "DEVOPS_CLI_ROADMAP_IMPLEMENT_MAX_PARALLEL_JOBS"

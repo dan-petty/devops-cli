@@ -18,10 +18,9 @@
 # the App key, only `agent` reads the model key, `agent` mounts neither the state folder nor a
 # home of the other two, and `publish` mounts the run folder read only. No container restarts in
 # the pod, and the pod shares no process namespace.
-# The CPU and the memory of `agent` are the row of the size table of the Service
-# (a row of `RUNNER_SIZES` in src/devops_cli/roadmap/implement/implement_size.py, #3193, #8213,
-# #9813), each limit equal to its request (#7422); keep the two equal. `prepare` and `publish`
-# have one small fixed row.
+# The CPU and the memory of `agent` match one of the four runner CronJob templates under
+# `k8s/devops/runner-sizes/` (#3193, #8213, #9813, #10536), each limit equal to its request
+# (#7422); keep the two equal. `prepare` and `publish` have one small fixed row.
 # Not pinned: the tag or digest of the image, the args of a runner Job but the phase and the run
 # folder of the three containers, and the plain `env` values but the values that the rules pin.
 # On the three containers, the runner rule pins the config, overrides and data paths, and the
@@ -554,7 +553,7 @@ spec:
         has(m.readOnly) && m.readOnly))
       message: A scan Job must mount tmp at /tmp, home at /home/devops, config at /config read only and repo at /repo read only.
       reason: Forbidden
-    # A runner Job that changed GitHub never runs twice (cronjob-runner.yaml).
+    # A runner Job that changed GitHub never runs twice (runner-sizes/base/cronjob-runner.yaml).
     - expression: >-
         object.kind != "Job" ||
         (has(object.spec.backoffLimit) && object.spec.backoffLimit == 0 &&
@@ -571,10 +570,11 @@ spec:
         (object.spec.activeDeadlineSeconds > 0 && object.spec.activeDeadlineSeconds <= 14400)))
       message: The Job must set a deadline (activeDeadlineSeconds) of 14400 seconds at most, and a scan Job the deadline of 120 seconds of its template.
       reason: Forbidden
-    # A row of `RUNNER_SIZES`, the ladder of the size table: CPU 4 with 23Gi, 3 with 6Gi, 1 with
-    # 1Gi and 1 with 512Mi (#8213, #8488, #9813, #10535). The expression lists the same rows as the table, and a
-    # test evaluates it for each row and for sizes that are not on the ladder. Each limit equals
-    # its request, so the scheduler places the Job on a node that holds its limit (#7422).
+    # The four runner CronJob templates under `k8s/devops/runner-sizes/`: CPU 4 with 23Gi, 3 with
+    # 6Gi, 1 with 1Gi and 1 with 512Mi (#8213, #8488, #9813, #10535, #10536). The expression lists
+    # the same sizes as those manifests, and a test renders all four templates and evaluates the
+    # rule for each size and for sizes that are not listed. Each limit equals its request, so the
+    # scheduler places the Job on a node that holds its limit (#7422).
     # The worker count of the test runner equals the CPU limit, because `pytest-xdist` counts the
     # CPUs of the node and not of the pod (#2806). On the three
     # containers the row is of `agent`, and `prepare` and `publish` have the small fixed row of

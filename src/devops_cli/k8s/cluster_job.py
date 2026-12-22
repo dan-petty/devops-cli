@@ -96,6 +96,19 @@ _PHASE_INITS = (CONST_RUNNER_PHASE_PREPARE, CONST_RUNNER_PHASE_AGENT)
 
 DEFAULT_TEMPLATE = JobTemplate(cronjob="devops-cli", container="devops-cli")
 RUNNER_TEMPLATE = JobTemplate(cronjob="devops-cli-runner", container="runner")
+RUNNER_DOCS_AUDIT_TEMPLATE = JobTemplate(cronjob="devops-cli-runner-docs-audit", container="runner")
+RUNNER_FIX_CONFLICT_TEMPLATE = JobTemplate(
+    cronjob="devops-cli-runner-fix-conflict", container="runner"
+)
+RUNNER_INFRA_PLAN_TEMPLATE = JobTemplate(cronjob="devops-cli-runner-infra-plan", container="runner")
+RUNNER_TEMPLATES: frozenset[JobTemplate] = frozenset(
+    {
+        RUNNER_TEMPLATE,
+        RUNNER_DOCS_AUDIT_TEMPLATE,
+        RUNNER_FIX_CONFLICT_TEMPLATE,
+        RUNNER_INFRA_PLAN_TEMPLATE,
+    }
+)
 PLANNER_TEMPLATE = JobTemplate(cronjob="devops-cli-scan-run", container="runner")
 SCAN_TEMPLATE = PLANNER_TEMPLATE
 # The Job of `devops k8s valkey-roadmap-check`, which runs the store rows in namespace devops as
@@ -755,7 +768,7 @@ def _row_labels(determined_row: str | None, template: JobTemplate) -> dict[str, 
         PART_OF_LABEL: PART_OF_LABEL_VALUE,
         MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE,
     }
-    if template == RUNNER_TEMPLATE and determined_row in INFRA_SSH_ROWS:
+    if template in RUNNER_TEMPLATES and determined_row in INFRA_SSH_ROWS:
         row_labels[EGRESS_LABEL] = INFRA_SSH_EGRESS
     return row_labels
 
@@ -849,7 +862,7 @@ def _with_infra_access(
 ) -> None:
     """Attach infra-row SSH access (`infra-plan`, `infra-apply`) and cluster API access
     (`infra-apply` only) when `template` is the runner template (#9286, #9618)."""
-    if template != RUNNER_TEMPLATE or determined_row not in INFRA_SSH_ROWS:
+    if template not in RUNNER_TEMPLATES or determined_row not in INFRA_SSH_ROWS:
         return
     _with_infra_key(pod_spec, template)
     if determined_row == ServiceRow.INFRA_APPLY:
@@ -865,7 +878,7 @@ def _with_brain_private_rules(
     Job keeps the two sources of its template. Raises ClusterJobError when `template` is the
     runner template and volume `config` is absent or not projected, so a template change cannot
     drop the private rules in silence."""
-    if template != RUNNER_TEMPLATE or private_rules_path is None:
+    if template not in RUNNER_TEMPLATES or private_rules_path is None:
         return
     volume = next((v for v in pod_spec.get("volumes", []) if v.get("name") == "config"), None)
     projected = (volume or {}).get("projected")
@@ -920,14 +933,14 @@ def build_job(
     extra_labels: dict[str, str] = {}
     extra_annotations: dict[str, str] = {}
 
-    determined_row = row or (ServiceRow.IMPLEMENT.value if template == RUNNER_TEMPLATE else None)
+    determined_row = row or (ServiceRow.IMPLEMENT.value if template in RUNNER_TEMPLATES else None)
     if repo is not None:
         repo_ref = repo if isinstance(repo, RepoRef) else RepoRef(repo)
         extra_labels[OWNER_LABEL] = repo_ref.owner_label
         extra_labels[REPO_LABEL] = repo_ref.repo_label
         if item is not None:
             extra_labels[ITEM_LABEL] = str(item)
-        if template == RUNNER_TEMPLATE and determined_row == ServiceRow.IMPLEMENT.value:
+        if template in RUNNER_TEMPLATES and determined_row == ServiceRow.IMPLEMENT.value:
             extra_labels[CONST_ROADMAP_IMPLEMENT_JOB_LABEL] = repo_ref.id
         extra_annotations[REPOSITORY_ANNOTATION] = repo_ref.key
 

@@ -17,7 +17,6 @@ from fakeredis import FakeServer, FakeValkey
 
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job_api import ClusterJobs, _workflow_counts_output
-from devops_cli.roadmap.implement.implement_size import runner_size
 from devops_cli.roadmap.job_launcher import RunnerUnit, launch
 from devops_cli.roadmap.run import NO_MODEL_ROWS
 from devops_cli.roadmap.run_record import reconcile_runs
@@ -69,7 +68,6 @@ def _launch(name: str = JOB, item: int | None = 42, repo: str = REPO) -> str:
         repo=RepoRef(repo),
         item=item,
         args=("roadmap", "fix-checks"),
-        size=runner_size(ServiceRow.FIX_CHECKS),
         name=name,
         deadline=3600,
     )

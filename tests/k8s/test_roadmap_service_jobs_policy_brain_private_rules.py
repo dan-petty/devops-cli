@@ -17,12 +17,11 @@ import yaml
 from celpy.adapter import json_to_cel
 
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
-from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.job_launcher import RunnerUnit, runner_job
 from tests.support.paths import REPO_ROOT
 
 REPO = "example-org/homelab"
-CRONJOB_RUNNER_PATH = REPO_ROOT / "k8s" / "devops" / "cronjob-runner.yaml"
+CRONJOB_RUNNER_PATH = REPO_ROOT / "k8s" / "devops" / "runner-sizes" / "base" / "cronjob-runner.yaml"
 POLICY_PATH = REPO_ROOT / "k8s" / "devops" / "roadmap-service" / "admissionpolicy.yaml"
 # The only ConfigMap that the policy admits as a third source of volume `config`.
 BRAIN_PRIVATE_RULES_CONFIGMAP = "brain-private-rules"
@@ -51,7 +50,6 @@ def runner_job_from_manifest() -> dict[str, Any]:
         repo=RepoRef(REPO),
         item=1,
         args=("roadmap", "step", "implement", "--repo", REPO),
-        size=RUNNER_SIZES[0],
         name="devops-cli-implement-job-1",
         deadline=7200,
     )
