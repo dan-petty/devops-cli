@@ -9,11 +9,13 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
+from devops_cli.config.constants import CONST_ROADMAP_ALERT_CAUSE_COMMENT_MARKER
+
 if TYPE_CHECKING:
     from devops_cli.roadmap.stores.store import RoadmapStore
 
 ALERT_CAUSE_WINDOW = timedelta(hours=24)
-ALERT_CAUSE_COMMENT_MARKER = "<!-- devops roadmap alert-cause -->"
+ALERT_CAUSE_COMMENT_MARKER = CONST_ROADMAP_ALERT_CAUSE_COMMENT_MARKER
 
 _LABELS_LINE = re.compile(r"^Labels:\s*(.+?)\s*$", re.MULTILINE)
 _KV_PAIR = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^,\s]+)")
