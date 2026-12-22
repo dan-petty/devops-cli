@@ -22,7 +22,7 @@ The layout check gets the parts of the frame from one script in the page: each s
 
 - The header, the tabs and the navigation keep the markup of the theme. They have the fonts and the colors of the menu bar from `theme.css`, and they do not have the class `phosphor-menu`. The menu bar has two rows: the brand with the tools of the theme, and the tabs.
 - A tab has no hot key in brackets, and the menu has no call-to-action item.
-- The search is the button and the dialog of the theme, the theme switch is the one icon of the theme, and the header shows the repository facts of the theme.
+- The search is the button and the dialog of the theme. The dialog is in a shadow root with its own colors, sizes and corner radius, so a stylesheet of the site cannot set its look. The theme switch is the one icon of the theme, and the header shows the repository facts of the theme.
 - A page has the navigation column and the column "On this page" of the theme. The concept has one column.
 - A page has one section rule with a kicker, above its `h1`. An `h2` has a rule with no kicker, as in the sites of the Vue renderer.
 - A page has no hero, no terminal lines and no line art: each page is a document.

@@ -571,6 +571,12 @@ body > * {
   outline-offset: var(--border-width-focus);
 }
 
+/* The theme gives a link of the text a larger offset. */
+.md-typeset a:focus-visible,
+.md-typeset summary:focus-visible {
+  outline-offset: var(--border-width-focus);
+}
+
 /* ---------- Captions ---------- */
 
 .doc-caption,
