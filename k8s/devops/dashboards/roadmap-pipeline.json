@@ -129,7 +129,7 @@
         }
       ],
       "title": "Rounds SLI: runs that end well",
-      "description": "The share of the row runs of the last 28 days that did not fail. A run with the result success is a good event, and a run with the result success or error is a valid event, for each repository and row. The panel shows the worst row of the repositories that the Repository variable selects. Red: under the SLO. Orange: less than 25 % of the error budget is left. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour for the worst row. An hour with no run adds no sample.",
+      "description": "The share of the row runs of the last 28 days that did not fail. A run with the result success is a good event, and a run with the result success or error is a valid event, for each repository and row. The panel shows the worst row of the repositories that the Repository variable selects. Red: under the SLO. Orange: less than 25\u00a0% of the error budget is left. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour for the worst row. An hour with no run adds no sample.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -201,7 +201,7 @@
         }
       ],
       "title": "Rounds error budget: left over 28 days",
-      "description": "The share of the error budget of the last 28 days that the failed row runs did not spend. The budget is 1 % of the row runs. Orange: less than 25 % is left. Red: the budget is spent. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour for the worst row. An hour with no run adds no sample.",
+      "description": "The share of the error budget of the last 28 days that the failed row runs did not spend. The budget is 1\u00a0% of the row runs. Orange: less than 25\u00a0% is left. Red: the budget is spent. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour for the worst row. An hour with no run adds no sample.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -273,7 +273,7 @@
         }
       ],
       "title": "Rounds burn rate: last hour",
-      "description": "How fast the row runs of the last hour spend the error budget. At 1x the budget lasts 28 days. Orange: faster than 1x. Red: at the page line 13.44×, which spends 2 % of the budget in one hour. The worst row of the selected repositories sets the value.",
+      "description": "How fast the row runs of the last hour spend the error budget. At 1x the budget lasts 28 days. Orange: faster than 1x. Red: at the page line 13.44\u00d7, which spends 2 % of the budget in one hour. The worst row of the selected repositories sets the value.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -349,17 +349,17 @@
         },
         {
           "expr": "vector(13.44)",
-          "legendFormat": "Page line of the 1 h burn: 13.44×",
+          "legendFormat": "Page line of the 1 h burn: 13.44\u00d7",
           "refId": "C"
         },
         {
           "expr": "vector(5.6)",
-          "legendFormat": "Page line of the 6 h burn: 5.6×",
+          "legendFormat": "Page line of the 6 h burn: 5.6\u00d7",
           "refId": "D"
         },
         {
           "expr": "vector(1)",
-          "legendFormat": "Budget pace: 1×",
+          "legendFormat": "Budget pace: 1\u00d7",
           "refId": "E"
         }
       ],
@@ -402,7 +402,7 @@
             "lineWidth": 1.5,
             "fillOpacity": 0,
             "showPoints": "never",
-            "axisLabel": "Burn rate (×)"
+            "axisLabel": "Burn rate (\u00d7)"
           },
           "noValue": "No data in the selected range."
         },
@@ -464,7 +464,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Page line of the 1 h burn: 13.44×"
+              "options": "Page line of the 1 h burn: 13.44\u00d7"
             },
             "properties": [
               {
@@ -493,7 +493,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Page line of the 6 h burn: 5.6×"
+              "options": "Page line of the 6 h burn: 5.6\u00d7"
             },
             "properties": [
               {
@@ -522,7 +522,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Budget pace: 1×"
+              "options": "Budget pace: 1\u00d7"
             },
             "properties": [
               {
@@ -562,7 +562,7 @@
         },
         {
           "expr": "vector(0.25)",
-          "legendFormat": "Warn: 25 % left",
+          "legendFormat": "Warn: 25\u00a0% left",
           "refId": "B"
         },
         {
@@ -645,7 +645,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Warn: 25 % left"
+              "options": "Warn: 25\u00a0% left"
             },
             "properties": [
               {
@@ -792,7 +792,7 @@
         }
       ],
       "title": "Runner Jobs SLI: Jobs that end in time",
-      "description": "The share of the runner Jobs of the last 28 days that did not fail. A runner Job that ends in 3,600 s or more is a failed event. Only a runner Job that ends counts. Red: under the SLO. Orange: less than 25 % of the error budget is left. The query reads the error ratio of the 28-day period: the slow Jobs that ended, divided by the Jobs that ended. An hour with no run does not change it.",
+      "description": "The share of the runner Jobs of the last 28 days that did not fail. A runner Job that ends in 3,600 s or more is a failed event. Only a runner Job that ends counts. Red: under the SLO. Orange: less than 25\u00a0% of the error budget is left. The query reads the error ratio of the 28-day period: the slow Jobs that ended, divided by the Jobs that ended. An hour with no run does not change it.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -864,7 +864,7 @@
         }
       ],
       "title": "Runner Jobs error budget: left over 28 days",
-      "description": "The share of the error budget of the last 28 days that the failed runner Jobs did not spend. The budget is 10 % of the runner Jobs. Orange: less than 25 % is left. Red: the budget is spent. The query reads the error ratio of the 28-day period: the slow Jobs that ended, divided by the Jobs that ended. An hour with no run does not change it.",
+      "description": "The share of the error budget of the last 28 days that the failed runner Jobs did not spend. The budget is 10\u00a0% of the runner Jobs. Orange: less than 25\u00a0% is left. Red: the budget is spent. The query reads the error ratio of the 28-day period: the slow Jobs that ended, divided by the Jobs that ended. An hour with no run does not change it.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -936,7 +936,7 @@
         }
       ],
       "title": "Runner Jobs burn rate: last hour",
-      "description": "How fast the runner Jobs of the last hour spend the error budget. At 1x the budget lasts 28 days. Orange: faster than 1x. Red: at the page line 13.44×, which spends 2 % of the budget in one hour.",
+      "description": "How fast the runner Jobs of the last hour spend the error budget. At 1x the budget lasts 28 days. Orange: faster than 1x. Red: at the page line 13.44\u00d7, which spends 2 % of the budget in one hour.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -1012,17 +1012,17 @@
         },
         {
           "expr": "vector(13.44)",
-          "legendFormat": "Page line of the 1 h burn: 13.44×",
+          "legendFormat": "Page line of the 1 h burn: 13.44\u00d7",
           "refId": "C"
         },
         {
           "expr": "vector(5.6)",
-          "legendFormat": "Page line of the 6 h burn: 5.6×",
+          "legendFormat": "Page line of the 6 h burn: 5.6\u00d7",
           "refId": "D"
         },
         {
           "expr": "vector(1)",
-          "legendFormat": "Budget pace: 1×",
+          "legendFormat": "Budget pace: 1\u00d7",
           "refId": "E"
         }
       ],
@@ -1065,7 +1065,7 @@
             "lineWidth": 1.5,
             "fillOpacity": 0,
             "showPoints": "never",
-            "axisLabel": "Burn rate (×)"
+            "axisLabel": "Burn rate (\u00d7)"
           },
           "noValue": "No data in the selected range."
         },
@@ -1127,7 +1127,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Page line of the 1 h burn: 13.44×"
+              "options": "Page line of the 1 h burn: 13.44\u00d7"
             },
             "properties": [
               {
@@ -1156,7 +1156,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Page line of the 6 h burn: 5.6×"
+              "options": "Page line of the 6 h burn: 5.6\u00d7"
             },
             "properties": [
               {
@@ -1185,7 +1185,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Budget pace: 1×"
+              "options": "Budget pace: 1\u00d7"
             },
             "properties": [
               {
@@ -1225,7 +1225,7 @@
         },
         {
           "expr": "vector(0.25)",
-          "legendFormat": "Warn: 25 % left",
+          "legendFormat": "Warn: 25\u00a0% left",
           "refId": "B"
         },
         {
@@ -1308,7 +1308,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Warn: 25 % left"
+              "options": "Warn: 25\u00a0% left"
             },
             "properties": [
               {
@@ -2094,6 +2094,255 @@
       ],
       "title": "Steward useful share",
       "type": "stat"
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 68
+      },
+      "id": 115,
+      "panels": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Project brain upkeep task runs by result over the selected range (#6599).",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text",
+                    "value": null
+                  }
+                ]
+              },
+              "unit": "short",
+              "noValue": "No data in the selected range."
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 12,
+            "x": 0,
+            "y": 69
+          },
+          "id": 116,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (result) (increase(devops_cli_brain_task_runs_total{job=~\"$job\"}[$__range]))",
+              "instant": true,
+              "legendFormat": "{{result}}",
+              "range": false,
+              "refId": "A"
+            }
+          ],
+          "title": "Brain task runs by result",
+          "type": "stat"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Elapsed seconds since the last successful run of each project brain upkeep task (#6599).",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text",
+                    "value": null
+                  }
+                ]
+              },
+              "unit": "s",
+              "noValue": "No data in the selected range."
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 5,
+            "w": 12,
+            "x": 12,
+            "y": 69
+          },
+          "id": 117,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "time() - max by (task) (last_over_time(devops_cli_brain_task_last_success_timestamp_seconds{job=~\"$job\"}[$__range]))",
+              "instant": true,
+              "legendFormat": "{{task}}",
+              "range": false,
+              "refId": "A"
+            }
+          ],
+          "title": "Time since last brain task success",
+          "type": "stat"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki_datasource}"
+          },
+          "description": "Ids-only JSON audit log lines emitted by brain upkeep tasks (audit_change, #6599).",
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "No data in the selected range."
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 24,
+            "x": 0,
+            "y": 74
+          },
+          "id": 118,
+          "options": {
+            "dedupStrategy": "none",
+            "enableLogDetails": true,
+            "showLabels": false,
+            "showTime": true,
+            "sortOrder": "Descending",
+            "wrapLogMessage": true
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "${loki_datasource}"
+              },
+              "expr": "{namespace=\"devops\"} |= \"devops_cli.roadmap.brain\" | json | logger=\"devops_cli.roadmap.brain\"",
+              "refId": "A"
+            }
+          ],
+          "title": "Brain audit logs",
+          "type": "logs"
+        },
+        {
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "infinity"
+          },
+          "description": "Public-only project insights from GET /api/v1/roadmap/repos/{owner}/{name}/insights (no body text). Host and token are configured in the infinity datasource (#6599).",
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "No public insights available."
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 24,
+            "x": 0,
+            "y": 82
+          },
+          "id": 119,
+          "options": {
+            "showHeader": true
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "yesoreyeram-infinity-datasource",
+                "uid": "infinity"
+              },
+              "refId": "A",
+              "type": "json",
+              "source": "url",
+              "format": "table",
+              "url": "/api/v1/roadmap/repos/${insight_repo}/insights?limit=20",
+              "url_options": {
+                "method": "GET"
+              },
+              "root_selector": "insights",
+              "columns": [
+                {
+                  "selector": "id",
+                  "text": "id",
+                  "type": "string"
+                },
+                {
+                  "selector": "title",
+                  "text": "title",
+                  "type": "string"
+                },
+                {
+                  "selector": "kind",
+                  "text": "kind",
+                  "type": "string"
+                },
+                {
+                  "selector": "score",
+                  "text": "score",
+                  "type": "number"
+                },
+                {
+                  "selector": "state",
+                  "text": "state",
+                  "type": "string"
+                },
+                {
+                  "selector": "member_count",
+                  "text": "member_count",
+                  "type": "number"
+                },
+                {
+                  "selector": "issue_link",
+                  "text": "issue_link",
+                  "type": "string"
+                }
+              ]
+            }
+          ],
+          "title": "Project insights",
+          "type": "table"
+        }
+      ],
+      "title": "Project brain",
+      "type": "row"
     }
   ],
   "refresh": "1m",
@@ -2167,6 +2416,48 @@
           "qryType": 1,
           "query": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total\"}, repo)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "current": {
+          "selected": false,
+          "text": "Loki",
+          "value": "loki"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "label": "Loki",
+        "multi": false,
+        "name": "loki_datasource",
+        "options": [],
+        "query": "loki",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "type": "datasource"
+      },
+      {
+        "current": {},
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "definition": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total\"}, repo)",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Insight repository",
+        "multi": false,
+        "name": "insight_repo",
+        "options": [],
+        "query": {
+          "qryType": 1,
+          "query": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total\"}, repo)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery-InsightRepo"
         },
         "refresh": 2,
         "regex": "",
