@@ -1207,7 +1207,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Proposals (count)"
           },
           "unit": "short",
           "noValue": "No data in the selected range."
@@ -1238,7 +1239,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (outcome) (increase(devops_cli_brain_proposals_total[30d]))",
+          "expr": "sum by (outcome) (increase(devops_cli_brain_proposals_total[$__rate_interval]))",
           "legendFormat": "{{outcome}}",
           "refId": "A"
         }
@@ -1261,7 +1262,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Spend (USD)"
           },
           "unit": "currencyUSD",
           "noValue": "No data in the selected range."
@@ -1292,7 +1294,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (row) (increase(devops_cli_ai_spend_usd_total{row=~\"brain_.*\"}[7d]))",
+          "expr": "sum by (row) (increase(devops_cli_ai_spend_usd_total{row=~\"brain_.*\"}[$__rate_interval]))",
           "legendFormat": "{{row}}",
           "refId": "A"
         }

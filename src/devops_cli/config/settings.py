@@ -2126,7 +2126,7 @@ class RoadmapBrainConfig(BaseModel):
         le=DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
     )
     weekly_mode: Annotated[RowMode, Variable()] = Field(
-        description="Mode of the scheduled `brain-weekly` workflow (`off`, `plan`, or `on`); starts in `plan` until a restore drill and 30 or more plan runs pass (#4693, ADR 0048)",
+        description="Mode of the scheduled `brain-weekly` workflow (`off`, `plan`, or `on`); starts in `plan`, and mode `on` requires a restore drill and 30 or more plan runs (#4693, ADR 0048)",
         default=DEFAULT_ROADMAP_BRAIN_WEEKLY_MODE,
     )
     weekly_cap_usd: Annotated[float, Variable()] = Field(
