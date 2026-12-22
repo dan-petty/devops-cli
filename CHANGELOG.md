@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.411.1](https://github.com/dan-petty/devops-cli/compare/v0.411.0...v0.411.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **docs:** fix Vue page frame faults and tests ([#11000](https://github.com/dan-petty/devops-cli/issues/11000)) ([b233fd2](https://github.com/dan-petty/devops-cli/commit/b233fd2ae978a70cf5e81add80eab5fd2c45bb3b))
+* **roadmap:** a failed self-improvement probe reads as 0 ([#10963](https://github.com/dan-petty/devops-cli/issues/10963)) ([86b64b9](https://github.com/dan-petty/devops-cli/commit/86b64b9fde216e57a86c6c6854eb7474cd9f3bfc))
+
 ## [0.411.0](https://github.com/dan-petty/devops-cli/compare/v0.410.0...v0.411.0) (2026-12-22)
 
 
