@@ -17,6 +17,7 @@ from devops_cli.commands.roadmap_eval_grades import grades_cmd
 from devops_cli.commands.roadmap_eval_intake import intake_cmd
 from devops_cli.commands.roadmap_eval_jev import jev_cmd
 from devops_cli.commands.roadmap_eval_resolve import resolve_cmd
+from devops_cli.commands.roadmap_eval_review import review_cmd
 from devops_cli.core.cli import new_typer
 from devops_cli.lang import HELP
 
@@ -28,3 +29,4 @@ eval_app.command("funnel", help=HELP.roadmap.eval_funnel)(funnel_cmd)
 eval_app.command("resolve", help=HELP.roadmap.eval_resolve)(resolve_cmd)
 eval_app.command("alternatives", help=HELP.roadmap.eval_alternatives)(alternatives_cmd)
 eval_app.command("calibrate", help=HELP.roadmap.eval_calibrate)(calibrate_cmd)
+eval_app.command("review", help=HELP.roadmap.eval_review)(review_cmd)

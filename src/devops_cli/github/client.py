@@ -678,6 +678,11 @@ class GitHubClient:
         path = _repo_path(repo, f"pulls/{number}")
         return _read_as(PullRequest, self._session.rest("GET", path), path=path)
 
+    def list_closed_pulls(self, repo: str) -> list[dict[str, Any]]:
+        """Return closed pull requests of `repo` (read-only REST pagination)."""
+        path = _repo_path(repo, f"pulls?state=closed&per_page={DEFAULT_GH_REST_PER_PAGE}")
+        return [dict(item) for item in self._session.paginate(path) if isinstance(item, Mapping)]
+
     def get_pull_files(self, repo: str, number: int) -> list[PullRequestFilePatch]:
         """The changed files and diff patches of pull request `number` (#6831)."""
         path = _repo_path(repo, f"pulls/{number}/files?per_page={DEFAULT_GH_REST_PER_PAGE}")

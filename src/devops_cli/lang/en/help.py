@@ -1742,6 +1742,10 @@ class RoadmapCommandHelp:
     eval_calibrate_cases: str = (
         "Folder holding bar.json and one JSON case file per labelled failed attempt."
     )
+    eval_review: str = (
+        "Evaluate the review model verdict against human-verdict/* labels on closed pull "
+        "requests and print the agreement ratio and count. Writes nothing to GitHub."
+    )
     eval_jev: str = (
         "Compare Jev (typesafe/jev-1.14) with the triage model on the proposal fields of "
         "intake. Both models run the duplicate cases of the intake evaluation set and the label "
