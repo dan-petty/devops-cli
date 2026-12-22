@@ -26,7 +26,7 @@ Do not run bare `gh` commands. The `pre-commit` hooks and the `devops pr` comman
 1. Run `uv run devops repos worktrees add <issue> --type <type> --slug <slug>` in the background. Write its output to a file in `.data/agent/scratch/`. It can take 3 minutes. Do not start a second copy.
 2. In the worktree, run `export PATH=$(echo "$PATH" | tr ":" "\n" | grep -v "/\.venv/bin$" | paste -sd:)` to remove the `.venv/bin` of the main checkout from `PATH`.
 3. Run `uv sync --frozen` once, before the first commit. The `pre-commit` hook needs `devops_cli` in the virtual environment of the worktree.
-4. Run any command that can take more than 100 s (`git commit`, `git push`, `pytest` on many files) in the background. Write its output to a file and end with `echo "exit $?"`. Wait for the notice that the command ended, then read the file for the exit line. Do not poll it.
+4. Run any command that can take more than 100 s (`git commit`, `git push`, `pytest` on many files) in the background. Write its output to a file and end with `echo "exit $?"`. Read the exit line when the command ends. If your harness sends a notice at the end, wait for it and do not poll the file.
 
 ## Run the branch gate before you push to GitHub
 

@@ -25,4 +25,4 @@ Use `devops roadmap` to file candidates, inspect item readiness, claim work, or 
 
 1. Run `uv run devops gh issue edit <item> --add-label <label>` or `--remove-label <label>` to update issue labels, or `--milestone <milestone>` to set a milestone.
 2. Run `uv run devops gh label sync` to synchronize repository labels with `.github/labels.yml`.
-3. Run `uv run devops gh issue close <item> -r duplicate --duplicate-of <original> -c "<comment>" --confirm` to close a duplicate, within the limits of [SECURITY.md](../../../SECURITY.md#agent-steps). Run `uv run devops gh issue close <item> -r 'not planned' -c "<comment>"` to close a superseded issue.
+3. Run `uv run devops gh issue close <item> -r duplicate --duplicate-of <original> -c "Duplicate of #<original>. <evidence>" --confirm` to close a duplicate, within the limits of [SECURITY.md](../../../SECURITY.md#agent-steps). Run `uv run devops gh issue close <item> -r 'not planned' -c "<comment>"` to close a superseded issue.

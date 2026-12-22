@@ -6,7 +6,7 @@
 ## What Changes
 - `AGENTS.md` line 3 says that `CLAUDE.md`, `GEMINI.md` and `.github/copilot-instructions.md` link to it. Before, the line named the three stubs as the canonical source.
 - `AGENTS.md` rule 9 covers docs. It keeps its number, because `CONTRIBUTING.md` and the `docs-ste-style` specification name it.
-- The skill `devops-pr-ci` finishes the rebase and then generates the documents one time, as `CONTRIBUTING.md` says. It also tells an agent to wait for the end notice of a background command and not to poll its output file.
+- The skill `devops-pr-ci` finishes the rebase and then generates the documents one time, as `CONTRIBUTING.md` says. It also tells an agent to wait for the end notice of a background command, when its harness sends one, and not to poll the output file.
 - The skill `devops-roadmap` closes a duplicate with `--reason duplicate --duplicate-of`, as `SECURITY.md` says. It closes a superseded issue as `not planned`.
 
 The change edits only instruction text. No command, option, message or service changes, so the change has no spec delta and sets `skip_specs: true`. It fits one pull request.
