@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.412.0](https://github.com/dan-petty/devops-cli/compare/v0.411.2...v0.412.0) (2026-12-22)
+
+
+### Features
+
+* **design:** add the phosphor colors to the hosted service styles ([#11015](https://github.com/dan-petty/devops-cli/issues/11015)) ([a4ad0d3](https://github.com/dan-petty/devops-cli/commit/a4ad0d3d5bc07b95c072d59562f54243e6dedbbb)), closes [#10920](https://github.com/dan-petty/devops-cli/issues/10920)
+* **design:** map the report and web UI theme to the design variables ([#11009](https://github.com/dan-petty/devops-cli/issues/11009)) ([10d371b](https://github.com/dan-petty/devops-cli/commit/10d371b4cac49b9abe4eb703bc41a1845f28af75)), closes [#10919](https://github.com/dan-petty/devops-cli/issues/10919)
+
+
+### Bug Fixes
+
+* **deps:** update @fission-ai/openspec to v2.4.2 ([#11014](https://github.com/dan-petty/devops-cli/issues/11014)) ([03ed860](https://github.com/dan-petty/devops-cli/commit/03ed860926be829091974c0631255afe5acbacd9))
+
 ## [0.411.2](https://github.com/dan-petty/devops-cli/compare/v0.411.1...v0.411.2) (2026-12-22)
 
 
