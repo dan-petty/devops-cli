@@ -1,12 +1,12 @@
 """Rows 9 and 11: the template pull request, its checks, its ready mark and its merge (D3).
 
 Row 9 writes each template file that the repository lacks to `TEMPLATE_BRANCH` with the Git data
-API, in one tree and one commit, opens the draft pull request (AGENTS.md rule 6), and waits for
-and reads the checks of its head with `gh pr checks`. A file that the repository holds keeps its
-text, also when it differs from the render: the repository owns it, and the render at the version
-of `.copier-answers.yml` cannot tell a local change from a stale file. Renovate brings each new tag
-of the template with `copier update`, a 3-way merge that keeps local text and leaves conflict
-markers where the template changes the lines of a local change (#8334). The branch is
+API, in one tree and one commit, opens the draft pull request (AGENTS.md rule 6), and polls the
+checks of its head with `gh pr checks` for at most 15 minutes. A file that the repository holds
+keeps its text, also when it differs from the render: the repository owns it, and the render at
+the version of `.copier-answers.yml` cannot tell a local change from a stale file. Renovate brings
+each new tag of the template with `copier update`, a 3-way merge that keeps local text and leaves
+conflict markers where the template changes the lines of a local change (#8334). The branch is
 always the default head plus one commit: the commit takes the default head as its parent, and a
 run sends no write while the files of the pull request are the files that the repository lacks. A
 repository that needs no write gives row 10 the checks of the head of its open
@@ -31,6 +31,7 @@ from urllib.parse import urlencode
 import yaml
 
 from devops_cli.config.constants import CONST_GITHUB_WORKFLOWS_DIR
+from devops_cli.core.polling import poll
 from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, read_pr_checks
 from devops_cli.github.client import missing_pull_reviewers
 from devops_cli.github.onboard.baseline import SETTINGS_FILE
@@ -61,20 +62,31 @@ _ADDS_NOTHING_REASON: Final[str] = (
     "row 9 closes it"
 )
 # The check runs of a new pull request start within a minute and end within a few on GitHub's
-# runners; a watch timeout past this bound leaves the row waiting, and the next run goes on.
+# runners; a wait past this bound leaves the row waiting, and the next run goes on.
 _CHECKS_WAIT_SECONDS: Final[float] = 900.0
 _CHECKS_WATCH_INTERVAL_SECONDS: Final[int] = 15
-_EXIT_TIMEOUT: Final[int] = 124
+# The exit code of a check verdict while a check is pending, so the wait reads the checks again.
+_PENDING_EXIT_CODE: Final[int] = 8
 _READY_MUTATION: Final[str] = (
     "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) "
     "{ pullRequest { isDraft } } }"
 )
 
 
-def _blob_sha(text: str) -> str:
-    """The object ID that git gives a file that holds `text`."""
+def _object_format(sha: str) -> str:
+    """The object format of a repository, from the object ID of one of its tree entries: SHA-256
+    gives 64 hexadecimal characters, and SHA-1 gives 40."""
+    return "sha256" if len(sha) == 64 else "sha1"
+
+
+def _blob_sha(text: str, object_format: str = "sha1") -> str:
+    """The object ID that git gives a file that holds `text`, in the object format of the
+    repository: SHA-1 gives 40 hexadecimal characters, and SHA-256 gives 64 (#10921)."""
     data = text.encode()
-    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+    content = b"blob %d\0" % len(data) + data
+    if object_format == "sha256":
+        return hashlib.sha256(content).hexdigest()
+    return hashlib.sha1(content, usedforsecurity=False).hexdigest()
 
 
 def _file_states(
@@ -84,8 +96,9 @@ def _file_states(
     commit (`ref` is None) lacks each file.
 
     One tree read answers for each file: a read of each file waits for its turn on the request
-    ledger (#10497). A link, a folder or a submodule at a path has another object ID than the
-    file, so it counts as other text.
+    ledger (#10497). The comparison hashes each rendered file with the object format of the
+    repository, which the object ID of its tree entry gives (#10921). A link, a folder or a
+    submodule at a path has another object ID than the file, so it counts as other text.
     """
     if ref is None:
         return list(files), []
@@ -95,7 +108,7 @@ def _file_states(
     kept: list[str] = []
     for path, text in files.items():
         if path in held:
-            if held[path] != _blob_sha(text):
+            if held[path] != _blob_sha(text, _object_format(held[path])):
                 kept.append(path)
         # A cut tree does not say that `ref` lacks a path, so ask for that path.
         elif not tree.truncated or (
@@ -266,30 +279,20 @@ def _successful_and_skipped(
     return successful, skipped
 
 
-def _watch_and_read_checks(repo: str, number: int, *, wait: bool) -> CheckVerdictSummary | None:
-    """Optionally watch checks with `gh pr checks --watch` then read all checks with `read_pr_checks`.
-
-    Returns ``None`` if `gh pr checks --watch` reaches the `_CHECKS_WAIT_SECONDS` timeout (124).
+def _watch_and_read_checks(repo: str, number: int, *, wait: bool) -> CheckVerdictSummary:
+    """Read the checks of pull request `number` with `gh pr checks`. With `wait`, read them again
+    each `_CHECKS_WATCH_INTERVAL_SECONDS` while a check is pending, for at most
+    `_CHECKS_WAIT_SECONDS` (15 minutes), and give back the last read (#10921).
     """
-    if wait:
-        watch = run_gh(
-            [
-                "pr",
-                "checks",
-                str(number),
-                "--repo",
-                repo,
-                "--watch",
-                "--interval",
-                str(_CHECKS_WATCH_INTERVAL_SECONDS),
-            ],
-            timeout=_CHECKS_WAIT_SECONDS,
-            check=False,
-            quiet=True,
-        )
-        if watch.returncode == _EXIT_TIMEOUT:
-            return None
-    return read_pr_checks(number, repo)
+    if not wait:
+        return read_pr_checks(number, repo)
+    return poll(
+        lambda: read_pr_checks(number, repo),
+        lambda summary: summary.exit_code != _PENDING_EXIT_CODE,
+        interval=_CHECKS_WATCH_INTERVAL_SECONDS,
+        timeout=_CHECKS_WAIT_SECONDS,
+        on_timeout=lambda last: last,
+    )
 
 
 def _pull_files(
@@ -393,18 +396,11 @@ def _push_files(
 
 
 def _checks_row(
-    ctx: RowContext, number: int, summary: CheckVerdictSummary | None, changes: tuple[str, ...]
+    ctx: RowContext, number: int, summary: CheckVerdictSummary, changes: tuple[str, ...]
 ) -> Row:
-    """Row 9 from `gh pr checks` output on the template pull request."""
+    """Row 9 from the checks of the head of the template pull request: `waiting` while a check
+    does not end, `failed` on a failed check, and otherwise the passed check runs to row 10."""
     name = "Template pull request"
-    if summary is None:
-        return Row(
-            9,
-            name,
-            RowState.WAITING,
-            changes=changes,
-            reason=f"#{number}: timed out waiting for checks",
-        )
     if summary.unread_reason:
         return Row(
             9,

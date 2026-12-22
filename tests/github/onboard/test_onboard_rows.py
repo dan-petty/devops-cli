@@ -852,6 +852,7 @@ def test_checks_that_do_not_end_leave_the_template_row_waiting(
     assert not any(
         "rulesets" in write or write == "POST /graphql" for write in onboard_github.writes()
     )
+    assert len(_check_calls(onboard_github)) >= 2
 
 
 def test_a_pull_request_with_nothing_to_wait_for_merges(
@@ -1042,6 +1043,117 @@ def test_a_commit_on_the_default_branch_alone_sends_no_template_write(
     assert onboard_github.writes() == []
     assert state.refs[TEMPLATE_BRANCH] == first_head
     assert _row(report, 9).state is not RowState.FAILED, render_report(report)
+
+
+def _template_writes(harness: OnboardHarness) -> list[str]:
+    """Each write of the run to a Git object, a branch or a pull request, which rows 9 and 11 of
+    the template pull request make."""
+    return [write for write in harness.writes() if "/git/" in write or "/pulls" in write]
+
+
+def _check_calls(harness: OnboardHarness) -> list[tuple[str, ...]]:
+    """The argv of each `gh pr checks` child that the run starts, in order."""
+    return [
+        tuple(call.argv)
+        for call in harness.processes.calls
+        if call.argv[:3] == ("gh", "pr", "checks")
+    ]
+
+
+def test_a_sha256_open_template_pull_request_that_holds_the_render_sends_no_write(
+    onboard_github: OnboardHarness,
+) -> None:
+    """A SHA-256 repository whose open template pull request holds the rendered files gets no new
+    commit, and rows 10 and 11 go on with the passed checks (#10921)."""
+    state = onboard_github.state
+    state.object_format = "sha256"
+    _run(onboard_github, confirm=True, only=frozenset({9}))
+    head = state.refs[TEMPLATE_BRANCH]
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9, 10, 11}))
+
+    assert _template_writes(onboard_github) == [], render_report(report)
+    assert state.refs[TEMPLATE_BRANCH] == head
+    assert _row(report, 9).changes == (), render_report(report)
+    assert "checks passed" in str(_row(report, 9).reason)
+    assert _row(report, 10).state is RowState.APPLIED, render_report(report)
+    assert CHECK_NAME in _required_checks(onboard_github)
+    assert _row(report, 11).state is RowState.APPLIED, render_report(report)
+    assert state.graphql == ["markPullRequestReadyForReview"]
+    assert len(onboard_github.calls("merge")) == 1
+
+
+def test_a_sha256_default_branch_file_that_equals_the_render_is_no_kept_file(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A SHA-256 repository whose default branch holds the rendered files counts each as held
+    (#10921)."""
+    _onboarded(onboard_github, config)
+    onboard_github.state.object_format = "sha256"
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert _row(report, 9).state is P, render_report(report)
+    assert report.kept == ()
+    assert onboard_github.writes() == []
+
+
+def test_a_sha256_open_template_pull_request_that_lacks_one_file_gets_one_commit(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A SHA-256 repository whose open template pull request lacks one rendered file gets one
+    commit with that file, and a second run sends no write (#10921)."""
+    _onboarded(onboard_github, config)
+    state = onboard_github.state
+    state.object_format = "sha256"
+    main = state.refs["main"]
+    held = {
+        path: text for path, text in state.commits[main].items() if path != ".github/labels.yml"
+    }
+    # A root commit that never held the file: no commit of the history removed it.
+    state.commits["c_root"] = held
+    state.refs["main"] = "c_root"
+    state.commits["pr_head"] = dict(held)
+    state.parents["pr_head"] = ["c_root"]
+    state.refs[TEMPLATE_BRANCH] = "pr_head"
+    state.pulls[:] = [_open_template_pull("pr_head")]
+    onboard_github.api.sent.clear()
+
+    report = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert _row(report, 9).changes == ("add .github/labels.yml",), render_report(report)
+    assert _tree_paths(onboard_github) == {".github/labels.yml"}
+    head = state.refs[TEMPLATE_BRANCH]
+    assert head != "pr_head"
+    onboard_github.api.sent.clear()
+
+    again = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert _row(again, 9).changes == (), render_report(again)
+    assert _template_writes(onboard_github) == []
+    assert state.refs[TEMPLATE_BRANCH] == head
+
+
+@pytest.mark.parametrize("object_format", ["sha1", "sha256"])
+def test_an_answer_source_change_sends_no_write(
+    onboard_github: OnboardHarness, object_format: str
+) -> None:
+    """An answer whose source changes from `default` to `repository` renders the same file bytes,
+    so the second run sends no write (#10921)."""
+    onboard_github.state.object_format = object_format
+    first = _run(onboard_github, confirm=True, only=frozenset({9}))
+    head = onboard_github.state.refs[TEMPLATE_BRANCH]
+    onboard_github.api.sent.clear()
+
+    second = _run(onboard_github, confirm=True, only=frozenset({9}))
+
+    assert {item.name: item.source for item in first.answers}["scopes"] == "default"
+    assert {item.name: item.source for item in second.answers}["scopes"] == "repository"
+    assert _row(second, 9).changes == (), render_report(second)
+    assert _template_writes(onboard_github) == [], render_report(second)
+    assert onboard_github.state.refs[TEMPLATE_BRANCH] == head
 
 
 def test_files_that_the_repository_owns_get_no_template_write(
@@ -2481,25 +2593,54 @@ def test_row_10_reports_duplicate_live_check_entries_without_dumping_rules(
     assert not any(line.startswith("ruleset main: rules:") for line in row.changes), row.changes
 
 
-def test_row_9_watches_then_reads_every_check_without_required_flag(
-    onboard_github: OnboardHarness,
+def test_row_9_polls_the_checks_without_watch_or_required_flag(
+    onboard_github: OnboardHarness, clock: Any
 ) -> None:
-    """Row 9 waits with `gh pr checks --watch --interval 15` then reads JSON without `--required` (#7512)."""
+    """Row 9 reads `gh pr checks --json` again while a check is pending, with no watch child and
+    no `--required` flag (#7512)."""
+    from devops_cli.github.check_verdict import pr_checks_args
+
+    state = onboard_github.state
+    state.check_runs = [{"name": CHECK_NAME, "status": "in_progress", "conclusion": None}]
+    clock.after_each_sleep(
+        lambda: setattr(
+            state,
+            "check_runs",
+            [{"name": CHECK_NAME, "status": "completed", "conclusion": "success"}],
+        )
+    )
+
     _run(onboard_github, confirm=True)
 
-    check_calls = [
-        call.argv
-        for call in onboard_github.processes.calls
-        if call.argv[:3] == ("gh", "pr", "checks")
-    ]
+    check_calls = _check_calls(onboard_github)
     assert len(check_calls) >= 2
-    watch_idx = next(i for i, argv in enumerate(check_calls) if "--watch" in argv)
-    json_idx = next(i for i, argv in enumerate(check_calls) if "--json" in argv)
-    assert watch_idx < json_idx
-    assert "--interval" in check_calls[watch_idx]
-    assert "15" in check_calls[watch_idx]
-    assert "--required" not in check_calls[watch_idx]
-    assert "--required" not in check_calls[json_idx]
+    # Each read is the one `gh pr checks` call of `read_pr_checks`: a JSON read of the checks of
+    # the head, with no watch child and no required-only flag.
+    assert set(check_calls) == {tuple(pr_checks_args(1, REPO))}
+
+
+def test_row_9_polls_the_checks_of_the_current_head_until_they_pass(
+    onboard_github: OnboardHarness, clock: Any
+) -> None:
+    """Row 9 waits for the checks of the head that the pull request holds, gives the passed check
+    runs to row 10, and lets row 11 go on (#10921)."""
+    state = onboard_github.state
+    state.check_runs = [{"name": CHECK_NAME, "status": "in_progress", "conclusion": None}]
+    clock.after_each_sleep(
+        lambda: setattr(
+            state,
+            "check_runs",
+            [{"name": CHECK_NAME, "status": "completed", "conclusion": "success"}],
+        )
+    )
+
+    report = _run(onboard_github, confirm=True)
+
+    assert _row(report, 9).state is RowState.APPLIED, render_report(report)
+    assert _row(report, 10).state is RowState.APPLIED, render_report(report)
+    assert CHECK_NAME in _required_checks(onboard_github)
+    assert _row(report, 11).state is not RowState.SKIPPED, render_report(report)
+    assert state.graphql == ["markPullRequestReadyForReview"]
 
 
 def test_row_9_fails_on_non_required_check_bucket_fail(
@@ -2517,27 +2658,18 @@ def test_row_9_fails_on_non_required_check_bucket_fail(
     assert onboard_github.calls("merge") == []
 
 
-@pytest.mark.parametrize("mode", ["no-checks-reported", "watch-timeout-124"])
-def test_row_9_waits_on_no_checks_or_watch_timeout(
-    onboard_github: OnboardHarness,
-    mode: str,
+def test_row_9_waits_on_no_checks_for_the_whole_wait(
+    onboard_github: OnboardHarness, clock: Any
 ) -> None:
-    """`no checks reported` and watch exit 124 leave row 9 waiting without calling `gh pr merge` (#7512)."""
-    if mode == "no-checks-reported":
-        onboard_github.state.check_runs = []
-    else:
-        onboard_github.processes.answer(
-            lambda call: call.argv[:3] == ("gh", "pr", "checks") and "--watch" in call.argv,
-            ProcessAnswer(
-                returncode=124,
-                stderr="GitHub API command timed out after 900.0 seconds",
-            ),
-        )
+    """A head that reports no check keeps row 9 waiting for the 15 minutes of the wait, with no
+    `gh pr merge` (#7512)."""
+    onboard_github.state.check_runs = []
 
     report = _run(onboard_github, confirm=True)
 
     assert _row(report, 9).state is RowState.WAITING
     assert onboard_github.calls("merge") == []
+    assert clock.monotonic() >= 900
 
 
 def test_plan_records_pull_merge_without_running_gh_pr_merge(
