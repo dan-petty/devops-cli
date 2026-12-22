@@ -149,3 +149,43 @@ def test_intake_skips_alert_cause_matching_when_existing_duplicate_found(monkeyp
     _write_placement_updates(store, decision, 200, item)  # type: ignore[arg-type]
 
     assert called is False
+
+
+def test_alert_links_edge_cases_and_link_matching_alert_cause() -> None:
+    """Cover invalid labels, k8s object pods, candidate filtering, and link helper (#10582)."""
+    from types import SimpleNamespace
+
+    from devops_cli.roadmap.alert_links import (
+        link_matching_alert_cause,
+        parse_alert_labels,
+    )
+
+    assert parse_alert_labels("Labels: {not valid") is None
+    assert parse_alert_labels("Labels: [1, 2, 3]") is None
+    assert cause_key(
+        "Labels: namespace=prod, pod=p1",
+        pod_reader=lambda _ns, _pod: None,
+    ) == AlertCauseKey(namespace="prod", kind="pod", name="p1")
+    obj_pod = SimpleNamespace(
+        metadata=SimpleNamespace(owner_references=[SimpleNamespace(kind="Job", name="obj-job")])
+    )
+    assert cause_key("Labels: namespace=prod, pod=p1", pod_reader=lambda _ns, _pod: obj_pod) == (
+        AlertCauseKey(namespace="prod", kind="job", name="obj-job")
+    )
+
+    now = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
+    body = "Labels: namespace=prod, job_name=backup-job"
+    assert find_alert_cause_match("no labels", now, []) is None
+    self_issue = _FakeIssue(200, body, now - timedelta(hours=1))
+    closed_issue = _FakeIssue(105, body, now - timedelta(hours=1), state="closed")
+    bad_date = SimpleNamespace(number=106, body=body, created_at=None, state="open")
+    assert (
+        find_alert_cause_match(body, now, [self_issue, closed_issue, bad_date], target_number=200)
+        is None
+    )
+
+    match = _FakeIssue(101, body, now - timedelta(hours=1))
+    store = _FakeStore(issues=[match])
+    assert link_matching_alert_cause(store, number=200, body=body, created_at=None) is None  # type: ignore[arg-type]
+    assert link_matching_alert_cause(store, number=200, body=body, created_at=now) == 101  # type: ignore[arg-type]
+    assert store.sub_issues == [(101, 200)]
