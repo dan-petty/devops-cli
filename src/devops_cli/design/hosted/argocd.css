@@ -310,8 +310,8 @@ pre,
   border-color: var(--color-border);
 }
 
-/* Upstream holds the ground of a field that the browser filled for 5000 s. A transparent field shows
-   the panel, also after a change of the theme. */
+/* Upstream moves the ground of a field that the browser filled to the autofill color in 5000 s. A
+   transparent field shows the panel at the start of that time, also after a change of the theme. */
 .login .argo-field {
   background-color: transparent;
   border-bottom: var(--border-width-focus) solid var(--color-border-strong);

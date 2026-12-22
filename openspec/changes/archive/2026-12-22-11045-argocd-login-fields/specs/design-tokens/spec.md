@@ -42,7 +42,7 @@ The Argo CD map SHALL give `color.bg` to the panel of the login page and to the 
 - **AND** the labels and the separator word have `color.fg-muted`, and the line of the separator has `color.border`
 
 #### Scenario: Theme changes after the browser filled the fields
-- **WHEN** a browser test forces the state `:autofill` on the fields and then changes the theme class, in each direction
+- **WHEN** a browser test forces the state `:autofill` on the fields and then changes the theme class immediately, in each direction
 - **THEN** each field is on `color.bg` of the new theme, and its text has 4.5:1 or more
 
 ### Requirement: Argo CD login page shows the pointer and the keyboard focus
