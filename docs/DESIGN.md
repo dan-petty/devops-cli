@@ -76,7 +76,7 @@ Renovate's npm manager proposes each new release of Style Dictionary, and the CI
   6. Each width in an `@media` rule of this spec, of the CSS of the package and of the docs theme CSS is `breakpoint.md` or `breakpoint.lg`.
   7. The dash patterns of the package are the patterns of [Line patterns](#line-patterns).
   8. The token counts of this spec are the counts of the sources, and the table of [Tokens of the layer](#tokens-of-the-layer) holds the built values.
-  9. `css/phosphor.css` holds the class of each component of [Components](#components) and the hero frame. It reads only token variables, holds no length and no time as a literal, and holds each animation inside `prefers-reduced-motion: no-preference`.
+  9. `css/phosphor.css` holds the class of each component of [Components](#components) and the hero frame, and [Components](#components) names each part and each variant of the file. It reads only token variables, holds no length and no time as a literal, and holds each animation inside `prefers-reduced-motion: no-preference`.
 - **The ast-grep rule `css-color-literal`** rejects a hex color, a call of a CSS color function and a CSS named color in the hand-written CSS of `src/devops_cli/design/css/` and of `docs/assets/css/site/`. The hook `ast-grep-scan` scans both trees, including the start page map `src/devops_cli/design/css/hosted/homepage.css` (#8882).
 
 ## Palette
@@ -249,28 +249,28 @@ The phosphor layer is the frame of each page of the project and of its sites (#1
 - **Glow.** Only the dark theme has a glow, and only headings, hot keys, prompts and line art have it. A text glow is `text-shadow` with `var(--glow-blur-text)` and `var(--color-glow-text)`. A line-art glow is a `drop-shadow` filter with `var(--glow-blur-art)` and `var(--color-glow-art)`. A screen panel has a bloom in `color.glow.screen`. The light theme uses the same declarations, and they draw nothing. No element has a shadow of another kind.
 - **Intro.** A page can show a one-time intro. The cursor of the brand blinks three times, the command of the hero types in, its output line shows, and the strokes of the line art draw. A part that shows in one step jumps at the start of its step (`step-start`): Chromium can end an animation a fraction before 1, and a jump at the end then does not occur. Each time is a multiple of `motion.duration.fast`, and the intro ends in less than 3 s. The intro is CSS only, with no script, and each of its rules is inside `prefers-reduced-motion: no-preference`. No animation repeats without end. A reader who asks for reduced motion sees the final state at once.
 - **Terminal text.** Terminal text, such as `CONNECT 14400/ARQ/V42BIS`, a shell prompt, the brackets of a hot key or `NAME(7)`, is decoration. Its element has `aria-hidden="true"`, and it holds no information that the page does not give in other text. It can use capitals.
-- **Display heading.** The `h1` of a hero has `font.size.3xl`, and from 75rem it has the display size `calc(var(--font-size-3xl) * 1.6)` (57.6 px). A page has one hero at most. The `h1` of the 404 page has the display size from 40rem. Each other `h1` keeps `font.size.3xl`.
+- **Display heading.** The `h1` of a hero has `font.size.3xl`, and from 75rem it has the display size `calc(var(--font-size-3xl) * 1.6)` (57.6 px). A page has one hero at most. The `h1` of the 404 page has the display size from 40rem. Each other `h1` keeps `font.size.3xl`. The `h1` of a hero is 18 characters wide at most. A zero of Source Sans 3 is 0.497 of the font size wide, so the largest width is 9 times the font size: `calc(var(--font-size-3xl) * 9)`, and from 75rem `calc(var(--font-size-3xl) * 1.6 * 9)`. A dimension token of the DTCG format has the unit `px` or `rem` only, so `18ch` cannot be a token.
 - **Radius.** A card, a link card, a screen panel and the box of a fact use `radius.sm`.
-- **Sizes.** The stylesheet holds no length and no time as a literal: each one is a token variable or a `calc()` of token variables. For example, the 88 px of an 88x31 button is `space.16` and `space.6`. Only the widths of the `@media` rules are literals.
+- **Sizes.** The stylesheet holds no length and no time as a literal: each one is a token variable or a `calc()` of token variables. For example, the 88 px of an 88x31 button is `space.16` and `space.6`. The 28 px of a card icon, of the logo mark and of the mark of an 88x31 button is `space.6` and `space.1`, and the 68 px of the text of an 88x31 button is `space.16` and `space.1`. Only the widths of the `@media` rules are literals.
 - **Classes.** Each class starts with `phosphor-`. A part of a component is `phosphor-<component>__<part>`, and a variant is `phosphor-<component>--<variant>`. The stylesheet sets no style on a bare element, so it does not change a page that uses no class of the layer.
 
 ### Components
 
 | Component | Class | Use |
 | :--- | :--- | :--- |
-| Menu bar with hot keys | `phosphor-menu` | The primary navigation, sticky from 40rem. Parts: `__brand`, `__cursor`, `__list`, `__item`, `__bracket` and `__key`. The variant `__item--cta` marks the main action. An item shows inverse video on hover. |
-| Section rule with a kicker | `phosphor-rule` | The header of a section: a 1 px rule, the `h2` below it and a line of terminal text on the rule. Parts: `__kicker`, with `__prompt` for the prompt sign. |
+| Menu bar with hot keys | `phosphor-menu` | The primary navigation, sticky from 40rem. Parts: `__brand`, `__cursor`, `__list`, `__item`, `__bracket` and `__key`. In the brand, `__logo` is the slot of a logo mark of 28 px, and `__accent` gives the accent color to a part of the name. The variant `__item--cta` marks the main action. An item shows inverse video on hover. |
+| Section rule with a kicker | `phosphor-rule` | The header of a section: a 1 px rule, the `h2` below it and a line of terminal text on the rule. Parts: `__kicker`, with `__prompt` for the prompt sign. The variant `--center` centers the heading and the kicker. |
 | Man-page header | `phosphor-man` | Terminal text on a section rule in place of the kicker: a name at each end (`__name`) and a title in the middle (`__title`, shown from 40rem). |
 | Screen panel | `phosphor-screen` | A panel of paper or glass for line art, steps or the text of a 404 page. It draws the feed strips, the bands or scan lines and the bloom from the tokens. |
-| Card | `phosphor-card` | One item of a grid: an `h3`, text, a number on the top border (`__id`) and a line of tags (`__tags`). |
+| Card | `phosphor-card` | One item of a grid: an `h3`, text, a number on the top border (`__id`) and a line of tags (`__tags`). A head (`__head`) puts an icon of 28 px in the accent color (`__icon`) at the side of the `h3`. |
 | Link card | `phosphor-link-card` | A card that is one link: an `a` element with `phosphor-card` also. Parts: a line of a directory list (`__path`, with `__mode`). |
-| Steps | `phosphor-steps` | An `ol` of an order of work. Each item gets a counter such as `[01]`. |
+| Steps | `phosphor-steps` | An `ol` of an order of work. Each item gets a counter such as `[01]`. The variant `--total` shows the number of steps also, such as `[01/03]`: the page sets `--phosphor-steps-total` on the list to a string, such as `"03"`. |
 | Facts | `phosphor-facts` | A `dl` of short values, with one `div` for each pair of `dt` and `dd`. |
 | Button | `phosphor-button` | A link that starts an action. Variants: `--ghost` and `--large`. Part: `__prompt`. |
-| 88x31 button | `phosphor-button-88x31` | A badge of the early web with live text, 88 px by 31 px. Parts: `__mark` and `__text`. |
-| 404 page | `phosphor-not-found` | The frame of the 404 page. It holds a screen panel with the `h1` and a button to the home page. |
+| 88x31 button | `phosphor-button-88x31` | A badge of the early web with live text, 88 px by 31 px. Parts: a mark of 28 px (`__mark`) and a text of 68 px at most, on one line or on two (`__text`). |
+| 404 page | `phosphor-not-found` | The frame of the 404 page. It holds a screen panel with the `h1` and a button to the home page. The panel has `space.12` above and below its text. |
 
-The hero frame `phosphor-hero` is not a component. It holds the display heading and the parts of the intro. The terminal lines are `__tty`, with `__modem`, `__prompt`, `__typed`, `__cursor` and `__output`. The line art is `__art`, with `__draw` on each stroke that has `pathLength="1"`. A page sets `--phosphor-step` on a stroke to give its place in the intro.
+The hero frame `phosphor-hero` is not a component. It holds the display heading and the parts of the intro. The terminal lines are `__tty`, with `__modem`, `__prompt`, `__typed`, `__cursor` and `__output`. The line art is `__art`, with `__draw` on each stroke that has `pathLength="1"`. A page sets `--phosphor-step` on a stroke to give its place in the intro. A stroke of the line art has the phosphor color. Its parts give the other colors: `__grid` (the border color, 1 px), `__muted` and `__accent`. A shape with a fill and no stroke is `__face` (the screen color), `__dot` (the phosphor color) or `__led` (the amber color). The drawing is the work of the site.
 
 ### Use the CSS in another repository
 
