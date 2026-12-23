@@ -256,3 +256,10 @@ Container `service` of `deployment/roadmap-service` SHALL define a `startupProbe
 #### Scenario: Two router instances share one Valkey store
 - **WHEN** two router instances sharing one Valkey store receive the same signed GitHub webhook delivery
 - **THEN** both answer with a 2xx status code and the consumer executes exactly once
+
+### Requirement: The sweep has a writable home folder
+WorkflowTemplate `roadmap-sweep` SHALL mount an `emptyDir` volume at `/home/devops`, and SHALL keep volume claim `roadmap-service-home` at `/home/devops/.data`.
+
+#### Scenario: The onboarding row renders the template
+- **WHEN** after the release, a sweep checks a repository of `service.repos`
+- **THEN** the onboarding issue of that repository holds no text `Read-only file system`, or is closed
