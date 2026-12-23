@@ -1196,11 +1196,16 @@ def cited_identifiers(body: str) -> list[str]:
     return list(dict.fromkeys(m.group(1) for m in _BACKTICK_IDENT_RE.finditer(body)))
 
 
-def _collect_cited_files(source: Path, sha: str, body: str) -> dict[str, str]:
+def _collect_cited_files(
+    source: Path, sha: str, body: str, *, files: BlobReader | None = None
+) -> dict[str, str]:
+    """Read each file cited in `body` once through `files` (or a new `BlobReader`)."""
     found: dict[str, str] = {}
-    files = BlobReader(source, sha)
-    for path, start_s, end_s in _cited_matches(body):
-        content = files.read(path)
+    reader = BlobReader(source, sha) if files is None else files
+    matches = list(_cited_matches(body))
+    reader.prefetch(path for path, _, _ in matches)
+    for path, start_s, end_s in matches:
+        content = reader.read(path)
         if content is not None:
             start = int(start_s) if start_s else None
             end = int(end_s) if end_s else None
@@ -1378,12 +1383,18 @@ def _requirements_section(capability: str, text: str) -> str | None:
     return "\n".join(lines)
 
 
-def _collect_spec_requirements(source: Path, sha: str, cited: Sequence[str]) -> list[str]:
-    """For each spec that covers a cited file, the names of its requirements."""
+def _collect_spec_requirements(
+    source: Path, sha: str, cited: Sequence[str], *, files: BlobReader | None = None
+) -> list[str]:
+    """For each spec that covers a cited file, the names of its requirements, read once through
+    `files` (or a new `BlobReader`)."""
     capabilities = _capabilities_of_files(source, sha, cited)[:CONST_ROADMAP_REFINE_MAX_SPECS]
+    reader = BlobReader(source, sha) if files is None else files
+    spec_paths = [f"{_SPECS_DIR}/{c}/spec.md" for c in capabilities]
+    reader.prefetch(spec_paths)
     sections = (
-        _requirements_section(c, read_blob(source, sha, f"{_SPECS_DIR}/{c}/spec.md") or "")
-        for c in capabilities
+        _requirements_section(c, reader.read(path) or "")
+        for c, path in zip(capabilities, spec_paths, strict=True)
     )
     return [section for section in sections if section]
 
@@ -1419,17 +1430,21 @@ _ADR_INDEX_HEADING: Final[str] = (
 )
 
 
-def _collect_adr_index(source: Path, sha: str) -> str | None:
-    """One-line index (`ADR NNNN: <title>`) of ADRs in force at `sha`, sorted by number (#5465)."""
+def _collect_adr_index(source: Path, sha: str, *, files: BlobReader | None = None) -> str | None:
+    """One-line index (`ADR NNNN: <title>`) of ADRs in force at `sha`, sorted by number, read in
+    one batch through `files` (or a new `BlobReader`) (#5465, #10947)."""
     code_adr, adr_list = git_result(
         source, "ls-tree", "-r", "-z", "--name-only", sha, CONST_ROADMAP_ADR_DIRECTORY
     )
     if code_adr != 0 or not adr_list:
         return None
     adr_items = adr_list.split("\0") if "\0" in adr_list else adr_list.splitlines()
+    adr_paths = [path for path in adr_items if path]
+    reader = BlobReader(source, sha) if files is None else files
+    reader.prefetch(adr_paths)
     adrs: list[Adr] = []
-    for adr_path in (path for path in adr_items if path):
-        adr_content = read_blob(source, sha, adr_path)
+    for adr_path in adr_paths:
+        adr_content = reader.read(adr_path)
         if not adr_content:
             continue
         parsed = adr_of(adr_path, adr_content)
@@ -1447,34 +1462,39 @@ def collect_context(
     sha: str,
     body: str,
     max_tokens: int,
+    *,
+    files: BlobReader | None = None,
 ) -> RefineContext:
-    """Collects docs, cited code, grep results, and repo map, capped to token budget."""
+    """Collects docs, cited code, grep results, and repo map, capped to token budget. Each file is
+    read at most once through `files` (or a new `BlobReader`) (#10947)."""
     sections: list[str] = []
+    reader = BlobReader(source, sha) if files is None else files
+    reader.prefetch([CONST_AGENTS_MD_FILENAME, "CONTEXT.md"])
 
     # The rules of the repository at the item's commit: its AGENTS.md, or the generic rules of the
     # kit when that commit holds none. They come first, because the cut of the budget takes the
     # end of the text first (#4650).
-    agents = read_blob(source, sha, CONST_AGENTS_MD_FILENAME)
+    agents = reader.read(CONST_AGENTS_MD_FILENAME)
     if agents:
         sections.append(rules_section(RULES_HEADING, agents.strip()))
     else:
         sections.append(rules_section(GENERIC_RULES_HEADING, generic_rules(source)))
 
     # CONTEXT.md
-    ctx = read_blob(source, sha, "CONTEXT.md")
+    ctx = reader.read("CONTEXT.md")
     if ctx:
         sections.append(f"### CONTEXT.md\n{ctx}")
 
-    adr_index = _collect_adr_index(source, sha)
+    adr_index = _collect_adr_index(source, sha, files=reader)
     if adr_index:
         sections.append(adr_index)
 
     # Tests and callers of each cited symbol, and the requirements of the specs of the cited
     # files. They are short and bounded, so they come before the cited code, which the cut of the
     # budget takes from the end first (#3012).
-    cited = _collect_cited_files(source, sha, body)
+    cited = _collect_cited_files(source, sha, body, files=reader)
     sections.extend(_collect_symbol_sections(source, sha, body))
-    sections.extend(_collect_spec_requirements(source, sha, list(cited.keys())))
+    sections.extend(_collect_spec_requirements(source, sha, list(cited.keys()), files=reader))
 
     # Cited files
     for p, text in cited.items():
@@ -2578,10 +2598,14 @@ def _unrunnable_command_errors(
     return errors
 
 
-def _hook_stages(source: Path, sha: str) -> HookStages | None:
+def _hook_stages(source: Path, sha: str, *, files: BlobReader | None = None) -> HookStages | None:
     """The stages of the hooks of the `.pre-commit-config.yaml` at `sha`, or None when the commit
-    holds no config or the config does not parse (#8932)."""
-    config = read_blob(source, sha, ".pre-commit-config.yaml")
+    holds no config or the config does not parse, read through `files` (#8932, #10947)."""
+    config = (
+        read_blob(source, sha, ".pre-commit-config.yaml")
+        if files is None
+        else files.read(".pre-commit-config.yaml")
+    )
     if config is None:
         return None
     try:
@@ -5437,8 +5461,9 @@ def _handle_cannot_build(
     replies: Sequence[IssueComment],
     begin_work: Callable[[int], str | None] | None,
     stop_reason: str | None = None,
+    files: BlobReader | None = None,
 ) -> RefinedItem:
-    """Validate `cannot_build` evidence paths and run the review before writing (#8934)."""
+    """Validate `cannot_build` evidence paths and run the review before writing (#8934, #10947)."""
     path_failure = _cannot_build_path_failure(cannot_build, tracked_paths)
     if path_failure is not None:
         empty = RefinementProposal(problem_statement="", existing_tool="")
@@ -5459,6 +5484,7 @@ def _handle_cannot_build(
         alert=alert,
         replies=replies,
         begin_work=begin_work,
+        files=files,
     )
     if findings:
         raw_refusal = _refusal(findings)
@@ -5685,8 +5711,10 @@ def _review_proposal(
     alert: CodeScanningAlert | None,
     replies: Sequence[IssueComment],
     begin_work: Callable[[int], str | None] | None,
+    files: BlobReader | None = None,
 ) -> tuple[JudgeVerdict, tuple[str, ...]]:
-    """Run `refine_judge` under refine check-out for a Ready proposal or `cannot_build` (#8934)."""
+    """Run `refine_judge` under refine check-out for a Ready proposal or `cannot_build`, sharing
+    `files` for ADR reads (#8934, #10947)."""
     from devops_cli.roadmap.refine.refine_judge import judge as review
     from devops_cli.roadmap.stage.stage_pull_files import session_pull_reads
 
@@ -5701,11 +5729,12 @@ def _review_proposal(
         unchanged=is_unchanged(item, current_body),
         repo=repo,
         sha=sha,
-        adr_index=_collect_adr_index(source, sha),
+        adr_index=_collect_adr_index(source, sha, files=files),
         cannot_build=cannot_build,
         alert=alert,
         replies=replies,
         pull_reads=None if not repo else session_pull_reads,
+        files=files,
     )
 
 
@@ -5961,7 +5990,7 @@ def refine_one_item(
     repository_dependencies = _repository_dependencies(current_body, reads.service_repos)
 
     # Step 1: Context minimization
-    ctx = collect_context(source, sha, current_body, max_tokens=max_context_tokens)
+    ctx = collect_context(source, sha, current_body, max_tokens=max_context_tokens, files=files)
     alert = _item_alert(item, current_body, repo)
 
     # Step 2: Proposal generation. Only the comments of trusted authors reach the model (#3502).
@@ -6045,6 +6074,7 @@ def refine_one_item(
                 alert=alert,
                 replies=comments,
                 begin_work=begin_work,
+                files=files,
             )
         raw_proposal = _ensure_alert_key_question(outcome, alert, repo)
 
@@ -6095,6 +6125,7 @@ def refine_one_item(
                 replies=comments,
                 begin_work=begin_work,
                 stop_reason=stop_reason,
+                files=files,
             )
         unmatched = title_dependencies(current_body, store.items()).unmatched
         failure = _job_failure(
@@ -6105,7 +6136,7 @@ def refine_one_item(
             unmatched,
             tracked_paths=effective_paths,
             raw_block_paths=raw_block_paths,
-            hook_stages=_hook_stages(source, sha),
+            hook_stages=_hook_stages(source, sha, files=files),
         )
         if failure is not None:
             return replace(
@@ -6170,6 +6201,7 @@ def refine_one_item(
                 alert=alert,
                 replies=comments,
                 begin_work=begin_work,
+                files=files,
             )
             is_ready = judge is JudgeVerdict.APPROVED
         needs_split = not proposal.fits_one_pr
