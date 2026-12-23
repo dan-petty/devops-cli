@@ -105,9 +105,8 @@ def _kustomize(call: ProcessCall) -> ProcessAnswer:
 
 
 def _order_first(*kinds: str) -> tuple[str, ...]:
-    """The kind order of `k8s/devops/kustomization.yaml`: the first kinds of Kustomize, then the
-    kinds that the two order rules of the product base add. A custom `orderFirst` replaces the
-    default kinds of Kustomize, so the block repeats them."""
+    """The kind order of a kustomization: the first kinds of Kustomize, then `kinds`. A custom
+    `orderFirst` replaces the default kinds of Kustomize, so the block repeats them."""
     return ("ServiceAccount", "ConfigMap", "Service", *kinds, "Deployment", "CronJob")
 
 

@@ -1,6 +1,6 @@
 # Cases of the SLO charts of the SRE template for a spec with `variables` (#7977), which
 # tests/prometheus/test_dashboard_queries.py builds and evaluates with promtool. The rules of the
-# spec record the requests by service, and each chart filters the records by the selected
+# spec record the requests by backend, and each chart filters the records by the selected
 # namespace and workload. The test module tells the format.
 #
 # The spec has an SLO of 99 %, so the error budget is 1 % of the requests.
@@ -18,16 +18,16 @@ tests:
   - name: 1,000 requests with 2 failed requests of the selected service
     interval: 1m
     input_series:
-      - series: 'traefik_service_requests_total{service="shop-cart-8080@kubernetes", code="200"}'
+      - series: 'agentgateway_requests_total{backend="cart.shop.svc.cluster.local:8080", status="200"}'
         values: '0 998'
-      - series: 'traefik_service_requests_total{service="shop-cart-8080@kubernetes", code="500"}'
+      - series: 'agentgateway_requests_total{backend="cart.shop.svc.cluster.local:8080", status="500"}'
         values: '0 2'
-      - series: 'traefik_service_requests_total{service="shop-search-8080@kubernetes", code="500"}'
+      - series: 'agentgateway_requests_total{backend="search.shop.svc.cluster.local:8080", status="500"}'
         values: '0 50'
     promql_expr_test:
       - panel: 'Burn rate: 1 h and 6 h windows'
         ref_id: A
-        expr: '(sum(slo:service_template_variables_failed_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '(sum(slo:service_template_variables_failed_requests:1h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) or sum(slo:service_template_variables_requests:1h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) * 0) / sum(slo:service_template_variables_requests:1h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) / 0.01'
         variables:
           namespace: shop
           workload: cart
@@ -37,7 +37,7 @@ tests:
             value: 0.2
       - panel: 'Burn rate: 1 h and 6 h windows'
         ref_id: B
-        expr: '(sum(slo:service_template_variables_failed_requests:6h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:6h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:6h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '(sum(slo:service_template_variables_failed_requests:6h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) or sum(slo:service_template_variables_requests:6h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) * 0) / sum(slo:service_template_variables_requests:6h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) / 0.01'
         variables:
           namespace: shop
           workload: cart
@@ -47,7 +47,7 @@ tests:
             value: 0.2
       - panel: 'Error budget: left over the rolling 28 days'
         ref_id: A
-        expr: '1 - (sum(slo:service_template_variables_failed_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '1 - (sum(slo:service_template_variables_failed_requests:28d{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) or sum(slo:service_template_variables_requests:28d{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) * 0) / sum(slo:service_template_variables_requests:28d{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) / 0.01'
         variables:
           namespace: shop
           workload: cart
@@ -59,14 +59,14 @@ tests:
   - name: requests and no failed request of the selected service
     interval: 1m
     input_series:
-      - series: 'traefik_service_requests_total{service="shop-cart-8080@kubernetes", code="200"}'
+      - series: 'agentgateway_requests_total{backend="cart.shop.svc.cluster.local:8080", status="200"}'
         values: '0 1000'
-      - series: 'traefik_service_requests_total{service="shop-search-8080@kubernetes", code="500"}'
+      - series: 'agentgateway_requests_total{backend="search.shop.svc.cluster.local:8080", status="500"}'
         values: '0 50'
     promql_expr_test:
       - panel: 'Burn rate: 1 h and 6 h windows'
         ref_id: A
-        expr: '(sum(slo:service_template_variables_failed_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '(sum(slo:service_template_variables_failed_requests:1h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) or sum(slo:service_template_variables_requests:1h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) * 0) / sum(slo:service_template_variables_requests:1h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) / 0.01'
         variables:
           namespace: shop
           workload: cart
@@ -76,7 +76,7 @@ tests:
             value: 0
       - panel: 'Burn rate: 1 h and 6 h windows'
         ref_id: B
-        expr: '(sum(slo:service_template_variables_failed_requests:6h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:6h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:6h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '(sum(slo:service_template_variables_failed_requests:6h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) or sum(slo:service_template_variables_requests:6h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) * 0) / sum(slo:service_template_variables_requests:6h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) / 0.01'
         variables:
           namespace: shop
           workload: cart
@@ -86,7 +86,7 @@ tests:
             value: 0
       - panel: 'Error budget: left over the rolling 28 days'
         ref_id: A
-        expr: '1 - (sum(slo:service_template_variables_failed_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '1 - (sum(slo:service_template_variables_failed_requests:28d{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) or sum(slo:service_template_variables_requests:28d{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) * 0) / sum(slo:service_template_variables_requests:28d{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) / 0.01'
         variables:
           namespace: shop
           workload: cart
@@ -98,12 +98,12 @@ tests:
   - name: no request to the selected service
     interval: 1m
     input_series:
-      - series: 'traefik_service_requests_total{service="shop-search-8080@kubernetes", code="500"}'
+      - series: 'agentgateway_requests_total{backend="search.shop.svc.cluster.local:8080", status="500"}'
         values: '0 50'
     promql_expr_test:
       - panel: 'Burn rate: 1 h and 6 h windows'
         ref_id: A
-        expr: '(sum(slo:service_template_variables_failed_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '(sum(slo:service_template_variables_failed_requests:1h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) or sum(slo:service_template_variables_requests:1h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) * 0) / sum(slo:service_template_variables_requests:1h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) / 0.01'
         variables:
           namespace: shop
           workload: cart
@@ -111,7 +111,7 @@ tests:
         exp_samples: []
       - panel: 'Burn rate: 1 h and 6 h windows'
         ref_id: B
-        expr: '(sum(slo:service_template_variables_failed_requests:6h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:6h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:6h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '(sum(slo:service_template_variables_failed_requests:6h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) or sum(slo:service_template_variables_requests:6h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) * 0) / sum(slo:service_template_variables_requests:6h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) / 0.01'
         variables:
           namespace: shop
           workload: cart
@@ -119,7 +119,7 @@ tests:
         exp_samples: []
       - panel: 'Error budget: left over the rolling 28 days'
         ref_id: A
-        expr: '1 - (sum(slo:service_template_variables_failed_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '1 - (sum(slo:service_template_variables_failed_requests:28d{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) or sum(slo:service_template_variables_requests:28d{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) * 0) / sum(slo:service_template_variables_requests:28d{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) / 0.01'
         variables:
           namespace: shop
           workload: cart
@@ -133,14 +133,14 @@ tests:
     shape: sparse_counter
     interval: 1m
     input_series:
-      - series: 'traefik_service_requests_total{service="shop-cart-8080@kubernetes", code="200"}'
+      - series: 'agentgateway_requests_total{backend="cart.shop.svc.cluster.local:8080", status="200"}'
         values: '_ 999'
-      - series: 'traefik_service_requests_total{service="shop-cart-8080@kubernetes", code="500"}'
+      - series: 'agentgateway_requests_total{backend="cart.shop.svc.cluster.local:8080", status="500"}'
         values: '_ 1'
     promql_expr_test:
       - panel: 'Burn rate: 1 h and 6 h windows'
         ref_id: A
-        expr: '(sum(slo:service_template_variables_failed_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:1h{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '(sum(slo:service_template_variables_failed_requests:1h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) or sum(slo:service_template_variables_requests:1h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) * 0) / sum(slo:service_template_variables_requests:1h{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) / 0.01'
         variables:
           namespace: shop
           workload: cart
@@ -150,7 +150,7 @@ tests:
             value: 0.1
       - panel: 'Error budget: left over the rolling 28 days'
         ref_id: A
-        expr: '1 - (sum(slo:service_template_variables_failed_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) or sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) * 0) / sum(slo:service_template_variables_requests:28d{service=~"$namespace-$workload-[0-9]+@kubernetes"}) / 0.01'
+        expr: '1 - (sum(slo:service_template_variables_failed_requests:28d{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) or sum(slo:service_template_variables_requests:28d{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) * 0) / sum(slo:service_template_variables_requests:28d{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}) / 0.01'
         variables:
           namespace: shop
           workload: cart

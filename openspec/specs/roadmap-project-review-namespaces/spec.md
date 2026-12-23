@@ -29,7 +29,7 @@ The setting `roadmap.project_review.namespaces` SHALL be empty by default. The s
 A shipped fact whose query names a fixed namespace SHALL also hold `{namespaces}`, unless its query scopes the repository with `{repo}`, or its definition says that it counts all repositories or the cluster ingress. A test SHALL name each such exception with its reason.
 
 #### Scenario: The shipped catalog passes with its named exceptions
-- **WHEN** a test reads each shipped fact whose query or base holds `namespace="…"`, a selector of the Traefik service of the roadmap Service or a selector of a Gateway
+- **WHEN** a test reads each shipped fact whose query or base holds `namespace="…"`, a selector of a route or a selector of a Gateway
 - **THEN** each fact holds `{namespaces}` in its query and in its base, except `loki.alternatives_checks`, `prometheus.ingress_codes`, `prometheus.private_ingress_latency_p95` and `prometheus.private_ingress_5xx_share`
 
 #### Scenario: The memory of Argo Workflows reads only in the review that owns the namespace

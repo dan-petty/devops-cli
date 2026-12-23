@@ -55,12 +55,14 @@ UNIT_PANELS = frozenset({"timeseries", "stat"})
 SERIES_CONTRAST = 3.0
 # The selectors of the requests of the cart of `_spec`, as the spec holds them, and as the
 # dashboard and the rules put them with the namespace and the workload filled in.
-RAW_REQUESTS = 'traefik_service_requests_total{service=~"$namespace-$workload-[0-9]+@kubernetes"}'
-RAW_FAILED = (
-    'traefik_service_requests_total{service=~"$namespace-$workload-[0-9]+@kubernetes", code=~"5.."}'
+RAW_REQUESTS = (
+    'agentgateway_requests_total{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}'
 )
-CART_REQUESTS = 'traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}'
-CART_FAILED = 'traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes", code=~"5.."}'
+RAW_FAILED = 'agentgateway_requests_total{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+", status=~"5.."}'
+CART_REQUESTS = 'agentgateway_requests_total{backend=~"cart.shop.svc.cluster.local:[0-9]+"}'
+CART_FAILED = (
+    'agentgateway_requests_total{backend=~"cart.shop.svc.cluster.local:[0-9]+", status=~"5.."}'
+)
 
 
 def _spec(**changes: Any) -> ServiceSpec:
@@ -394,10 +396,10 @@ def test_a_spec_with_variables_selects_the_namespace_and_the_workload() -> None:
         "$namespace" in json.dumps(fixed) or "$workload" in json.dumps(fixed),
     ) == (
         [("namespace", False, False, "shop"), ("workload", False, False, "cart")],
-        'sum(rate(traefik_service_requests_total{service=~"$namespace-$workload-[0-9]+@kubernetes"}'
+        'sum(rate(agentgateway_requests_total{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}'
         "[$__rate_interval]))",
         [],
-        'sum(rate(traefik_service_requests_total{service=~"shop-cart-[0-9]+@kubernetes"}'
+        'sum(rate(agentgateway_requests_total{backend=~"cart.shop.svc.cluster.local:[0-9]+"}'
         "[$__rate_interval]))",
         False,
     )
@@ -635,7 +637,7 @@ def test_a_spec_whose_requests_end_with_no_matchers_is_refused() -> None:
     """The failed requests add a matcher to the matchers of `requests`, so a selector with no
     matchers at its end is refused."""
     with pytest.raises(ValidationError, match="requests"):
-        _spec(requests="traefik_service_requests_total")
+        _spec(requests="agentgateway_requests_total")
 
 
 def test_each_color_is_a_passing_token_hex_or_a_grafana_color_name() -> None:
@@ -825,7 +827,7 @@ def test_the_slo_charts_of_a_spec_with_variables_filter_the_records_by_the_varia
     dashboard = service_dashboard(_spec(variables=True))
 
     def ratio(window: str) -> str:
-        selected = '{service=~"$namespace-$workload-[0-9]+@kubernetes"}'
+        selected = '{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}'
         total = f"sum(slo:shop_cart_requests:{window}{selected})"
         failed = f"sum(slo:shop_cart_failed_requests:{window}{selected})"
         return f"({failed} or {total} * 0) / {total}"
@@ -858,9 +860,9 @@ def test_a_spec_with_variables_that_the_rules_cannot_sum_is_refused(
         _spec(variables=True, **changes)
 
 
-def test_good_and_valid_events_replace_traefik_requests_in_slo_and_burn_rate() -> None:
+def test_good_and_valid_events_replace_gateway_requests_in_slo_and_burn_rate() -> None:
     """When `good_events` and `valid_events` are set, the SLI, budget, burn-rate rules, errors,
-    and traffic queries use them and hold no Traefik request metric (#5475)."""
+    and traffic queries use them and hold no agentgateway request metric (#5475)."""
     good = (
         "sum(increase(litellm_proxy_total_requests_metric_total[{{.window}}]))"
         " - sum(increase(litellm_proxy_failed_requests_metric_total[{{.window}}]))"
@@ -884,7 +886,7 @@ def test_good_and_valid_events_replace_traefik_requests_in_slo_and_burn_rate() -
         traffic_expr,
         *rules.values(),
     ):
-        assert "traefik_service_requests_total" not in expr
+        assert "agentgateway_requests_total" not in expr
         assert "litellm_proxy_total_requests_metric_total" in expr
 
     assert "1 - (" in sli_expr

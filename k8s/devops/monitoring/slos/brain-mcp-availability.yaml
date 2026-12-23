@@ -6,6 +6,9 @@
 # Only the read tools count: a write tool makes a proposal and waits on the review, so its time
 # says nothing of the availability of the endpoint. Each SLO has the ticket alerts only. A page
 # alert is off, because the endpoint serves a helper store and a stop of it blocks no merge.
+#
+# agentgateway writes the reason "Upstream" for an answer of brain-mcp, which the outcome of the call
+# counts. Each other reason is an answer of the Gateway for a request that got no answer.
 version: "prometheus/v1"
 service: brain-mcp
 slos:
@@ -13,13 +16,13 @@ slos:
     objective: 99
     description: >-
       A read call of the brain endpoint that gets an answer, over the 28-day window. A call with
-      outcome unavailable or error, and a 502 or 504 answer of Traefik for the Service brain-mcp,
+      outcome unavailable or error, and a 5xx answer that the Gateway makes for the Service brain-mcp,
       is an error event. Each read call is a valid event.
     sli:
       events:
         error_query: >-
           (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[{{.window}}])) or vector(0))
-          + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[{{.window}}])) or vector(0))
+          + (sum(increase(agentgateway_requests_total{backend="brain-mcp.devops.svc.cluster.local:8001", reason!="Upstream", status=~"5.."}[{{.window}}])) or vector(0))
         total_query: >-
           sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[{{.window}}]))
     alerting:
