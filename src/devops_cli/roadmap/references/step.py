@@ -129,11 +129,13 @@ _READ_ERRORS = (httpx2.HTTPError, ValidationError)
 
 @dataclass(frozen=True)
 class Reference:
-    """One verified link: its URL, the provider that found it and its kind."""
+    """One verified link: its URL, the provider that found it, its kind and, for a permalink of a
+    code search, the query that found it."""
 
     url: str
     provider: str
     kind: HitKind
+    query: str = ""
 
 
 @dataclass(frozen=True)
@@ -591,7 +593,8 @@ def _verified(
         verified = _permalink(store, candidate, number, budget)
         if verified is not None:
             url, snippet = verified
-            kept.append((candidate, Reference(url, candidate.hit.provider, HitKind.CODE), snippet))
+            hit = candidate.hit
+            kept.append((candidate, Reference(url, hit.provider, HitKind.CODE, hit.query), snippet))
     return kept
 
 
@@ -772,10 +775,11 @@ class ReferenceStep:
     def _log_plan(number: int, found: References) -> None:
         for link in found.links:
             links_logger.info(
-                "The reference step of #%d verified %s (%s, mode plan: not written).",
+                "The reference step of #%d verified %s (%s, mode plan: not written)%s.",
                 number,
                 link.url,
                 link.provider,
+                f" for the query: {link.query}" if link.query else "",
             )
             count(link.provider, Result.VERIFIED)
 
