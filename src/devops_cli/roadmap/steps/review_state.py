@@ -30,7 +30,8 @@ NEEDS_FIX_LABEL: Final[str] = "verdict/fix-implementation"
 # The review Jobs of one head that may end with no verdict before the item stops.
 MAX_REVIEW_TRIES: Final[int] = 3
 # The time after which a review Job with no verdict has ended: its `activeDeadlineSeconds`.
-REVIEW_JOB_DEADLINE_SECONDS: Final[int] = 3600
+# Stays below the 3600-second `KubeContainerWaiting` window (#10935).
+REVIEW_JOB_DEADLINE_SECONDS: Final[int] = 3300
 
 
 class ReviewNext(StrEnum):

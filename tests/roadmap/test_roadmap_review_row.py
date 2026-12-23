@@ -378,3 +378,31 @@ def test_review_launcher_direct_deduplicates_closed_discard_pr_in_on_mode(
     assert second.created == ()
     assert second.existed == (review_job_name(513, HEAD_A),)
     assert len(runner_cluster.custom_objects.objects[JOBS]) == 1
+
+
+def test_review_job_deadline_stays_below_kube_container_waiting_window() -> None:
+    """The review Job `activeDeadlineSeconds` stays strictly below the 3600-second
+    `KubeContainerWaiting` window (#10935)."""
+    from devops_cli.roadmap.steps.review_state import REVIEW_JOB_DEADLINE_SECONDS
+
+    template = yaml.safe_load(RUNNER_CRONJOB_MANIFEST.read_text(encoding="utf-8"))
+    job = runner_job(
+        template,
+        review_unit(REPO, ReviewDue(pull=42, head=HEAD_A, item=1), confirm=True, now=NOW),
+    )
+
+    assert job["spec"]["activeDeadlineSeconds"] == REVIEW_JOB_DEADLINE_SECONDS
+    assert 0 < REVIEW_JOB_DEADLINE_SECONDS <= 3300
+
+
+def test_review_job_keeps_completion_ttl_from_runner_template() -> None:
+    """The review Job preserves `ttlSecondsAfterFinished: 86400` from the runner CronJob
+    template (#10935)."""
+    template = yaml.safe_load(RUNNER_CRONJOB_MANIFEST.read_text(encoding="utf-8"))
+    job = runner_job(
+        template,
+        review_unit(REPO, ReviewDue(pull=42, head=HEAD_A, item=1), confirm=True, now=NOW),
+    )
+
+    assert template["spec"]["jobTemplate"]["spec"]["ttlSecondsAfterFinished"] == 86400
+    assert job["spec"]["ttlSecondsAfterFinished"] == 86400
