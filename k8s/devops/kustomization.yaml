@@ -33,6 +33,7 @@ sortOptions:
     - MutatingWebhookConfiguration
     - ValidatingWebhookConfiguration
 resources:
+- limitrange.yaml
 - priorityclasses.yaml
 - serviceaccount.yaml
 - rbac-branch-gate.yaml

@@ -1,0 +1,13 @@
+# Default ephemeral-storage request and limit for containers that set none (#11145).
+# Do not set max: the runner Job requests 17 GiB for one container.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: scratch-disk
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        ephemeral-storage: 256Mi
+      default:
+        ephemeral-storage: 10Gi
