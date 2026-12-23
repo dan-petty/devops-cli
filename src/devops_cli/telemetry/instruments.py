@@ -839,7 +839,7 @@ ROADMAP_RUN_LAST_PAUSED_TIMESTAMP = Instrument(
     InstrumentKind.GAUGE,
     "s",
     "Unix timestamp of the last scheduled roadmap run that the maintenance pause stopped (#11120). "
-    "It has no label of its own: the job label names the schedule",
+    "It has no label of its own: the job label names the workload",
 )
 WEBHOOK_UNRESOLVED_DELIVERIES = Instrument(
     "devops_cli_service_webhook_unresolved_deliveries",

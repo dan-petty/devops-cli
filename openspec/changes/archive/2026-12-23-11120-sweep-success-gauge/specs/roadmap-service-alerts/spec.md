@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: The stalled sweep alert reads the configured repositories
-`RoadmapSweepStalled` SHALL read each repository that has a series of `devops_cli_service_triggers_total` for `job="roadmap-service"`. It SHALL fire when such a repository has no success time that is less than 15 minutes old, and this state lasts for 25 minutes. The length of a stall SHALL NOT end the alert. It SHALL NOT count the time in which the last value of `devops_cli_roadmap_run_last_paused_timestamp_seconds` for `job="roadmap-sweep"` is less than 15 minutes old.
+`RoadmapSweepStalled` SHALL read each repository that has a series of `devops_cli_service_triggers_total` for `job="roadmap-service"`, but not the name `other`. It SHALL fire when such a repository has no success time that is less than 15 minutes old, and this state lasts for 25 minutes. The length of a stall SHALL NOT end the alert. It SHALL NOT count the time in which the last value of `devops_cli_roadmap_run_last_paused_timestamp_seconds` for `job="roadmap-sweep"` is less than 15 minutes old.
 
 #### Scenario: A stall of more than 1 day
 - **WHEN** `promtool test rules` evaluates a sweep that completes at minute 0 and again at minute 1565, with no sample between
@@ -18,6 +18,10 @@
 #### Scenario: A maintenance pause of more than 1 day
 - **WHEN** `promtool test rules` evaluates a success time of minute 0 and a pause that stops the sweeps until minute 1500
 - **THEN** `RoadmapSweepStalled` is quiet at minute 1535 and fires at minute 1540
+
+#### Scenario: Healthy sweeps and a delivery of an unlisted repository
+- **WHEN** `promtool test rules` evaluates complete sweeps of a repository from three pods, and a trigger series with the name `other`
+- **THEN** `RoadmapSweepStalled` is quiet at minutes 30, 60 and 90
 
 ## MODIFIED Requirements
 
