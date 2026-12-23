@@ -93,4 +93,4 @@ The roadmap consumer SHALL create the `roadmap-intake` Workflow of an `issues` `
 
 ### Requirement: A reported urgent placement wakes the alternatives lane after the settle time
 **Reason**: No scoped update exists that can report a placement, and nothing called the timer after #10978. This change deletes the timer.
-**Migration**: The row `alternatives` takes a new urgent item at its own interval. #11132 stays open for the wake.
+**Migration**: The row `alternatives` takes a new urgent item at its own interval. #11199 holds the wake.

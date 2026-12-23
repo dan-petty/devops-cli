@@ -4550,14 +4550,14 @@ CONST_ROADMAP_INTAKE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
 CONST_SERVICE_SOURCE_INTERNAL: Final[str] = "internal"
 # The internal key that makes the alternatives row due: intake placed a P0 or a P1 item.
 # It is no GitHub action, so a plain `opened` never makes the row due (#9817). No code sends the key
-# (#11132).
+# (#11199).
 CONST_ROADMAP_URGENT_PLACED_KEY: Final[tuple[str, str, str]] = (
     CONST_SERVICE_SOURCE_INTERNAL,
     "roadmap",
     "urgent_placed",
 )
 # The internal key that makes the refine row due: the alternatives check of a P0 or a P1 item is
-# written, and the bot write sends no webhook (#9817). No code sends the key (#11132).
+# written, and the bot write sends no webhook (#9817). No code sends the key (#11199).
 CONST_ROADMAP_URGENT_CHECKED_KEY: Final[tuple[str, str, str]] = (
     CONST_SERVICE_SOURCE_INTERNAL,
     "roadmap",

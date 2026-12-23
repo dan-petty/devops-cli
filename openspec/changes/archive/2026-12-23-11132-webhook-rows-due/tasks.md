@@ -27,6 +27,6 @@
 
 ## Workflow follow-up
 
-- #11132 stays open for the wakes after an urgent placement: `refine` after `intake`, and the internal keys `urgent_placed` and `urgent_checked`.
+- #11199 holds the wakes after an urgent placement: `refine` after `intake`, and the internal keys `urgent_placed` and `urgent_checked`.
 - Pending an agent: after the release, read 10 trusted comments. Each one has its unit or a reason line in the log of its sweep within 10 minutes.
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

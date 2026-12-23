@@ -13,7 +13,7 @@ A webhook delivery creates a sweep, but the sweep does not know the event (#1113
 - A webhook alone is no new input for a suspended row. A trusted comment is, so it starts a suspended row. Each other event leaves the row suspended until its retry time.
 - **Removed:** `run_scoped_update`, `SCOPED_UPDATES`, their helpers, `submit_refine_unit` and `comment_one_release`. Also `ServiceManager.enqueue_scoped`, `enqueue_trigger_after` and its timers, the argument `pull_numbers` of `watch_round`, and four fields of the webhook models that nothing reads.
 
-One part of the issue is not in this change, so #11132 stays open for it: no urgent placement wakes a row. `refine` does not see the outcome of `intake` in the same sweep, and no code sends the internal keys `urgent_placed` and `urgent_checked`. The Feasibility section gives the evidence.
+One part of the issue is not in this change, and #11199 holds it: no urgent placement wakes a row. `refine` does not see the outcome of `intake` in the same sweep, and no code sends the internal keys `urgent_placed` and `urgent_checked`. The Feasibility section gives the evidence.
 
 The change fits one pull request.
 
