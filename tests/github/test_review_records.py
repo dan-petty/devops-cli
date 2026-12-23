@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import itertools
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
 from devops_cli.ai.personas import Persona
 from devops_cli.exceptions import ValidationError
 from devops_cli.github.review_records import (
+    ReviewRecord,
     ReviewVerdict,
     format_review_record_body,
-    parse_review_record,
+    parse_review_records,
     read_pr_review_records,
     record_pr_review,
 )
@@ -23,6 +26,7 @@ from devops_cli.roadmap.stores.comment_registry import (
     classify_comment_job,
 )
 from devops_cli.roadmap.stores.job_comments import format_job_comment
+from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 from tests.support.fakes.github import (
     GitHubApiFake,
     github_json,
@@ -43,12 +47,17 @@ def test_format_and_parse_review_record_round_trips_and_classifies_job() -> None
         JobComment(
             job=CommentJob.PR_REVIEW_RECORD,
             kind=CommentKind.STATE,
-            key=f"{_SHA1}:devsecops",
+            key=_SHA1,
             body=format_review_record_body(
                 _SHA1,
-                ReviewVerdict.CLEAN,
-                Persona.DEVSECOPS,
-                ("uv run pytest", "uv run ruff check"),
+                [
+                    ReviewRecord(
+                        head=_SHA1,
+                        verdict=ReviewVerdict.CLEAN,
+                        lens=Persona.DEVSECOPS,
+                        commands=("uv run pytest", "uv run ruff check"),
+                    )
+                ],
             ),
         )
     )
@@ -57,8 +66,7 @@ def test_format_and_parse_review_record_round_trips_and_classifies_job() -> None
     assert spec is not None
     assert spec.job is CommentJob.PR_REVIEW_RECORD
 
-    parsed = parse_review_record(rendered, author="reviewer-a", comment_id=7)
-    assert parsed is not None
+    (parsed,) = parse_review_records(rendered, author="reviewer-a", comment_id=7)
     assert (
         parsed.head,
         parsed.verdict,
@@ -74,7 +82,7 @@ def test_format_and_parse_review_record_round_trips_and_classifies_job() -> None
         "reviewer-a",
         7,
     )
-    assert parse_review_record("not a review record") is None
+    assert parse_review_records("not a review record") == ()
 
 
 def test_record_pr_review_posts_once_and_updates_in_place_for_same_head_and_lens(
@@ -292,4 +300,170 @@ def test_record_pr_review_posts_new_head_with_identical_verdict_lens_and_command
     assert len(posts) == 2
     assert _SHA1 in str(stored[0]["body"])
     assert _SHA2 in str(stored[1]["body"])
-    assert f"{_SHA2}:architect" in str(stored[1]["body"])
+    assert f"key={_SHA2} -->" in str(stored[1]["body"])
+
+
+_NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+
+
+def _serve_comments(github_api: GitHubApiFake, *stored: dict[str, Any]) -> list[dict[str, Any]]:
+    """Serve pull request 42 at `_SHA1` with a comment list that takes a `POST` and a `PATCH`.
+
+    Each write sets the `updated_at` of the whole comment, as GitHub does. The first write is at
+    `_NOW`, and each later write is one minute after the write before it.
+    """
+    comments = list(stored)
+    minutes = itertools.count()
+    github_api.route("GET", "/user", github_json({"login": "devops-bot"}))
+
+    def handle(request: Any) -> object | None:
+        path = request.url.path
+        if request.method == "GET" and path == f"/repos/{_REPO}/pulls/42":
+            return github_json(pull_request_payload(title="feat: example", head_sha=_SHA1))
+        if request.method == "GET" and path == f"/repos/{_REPO}/issues/42/comments":
+            return github_json(comments)
+        if request.method not in {"POST", "PATCH"}:
+            return None
+        written = {"updated_at": (_NOW + timedelta(minutes=next(minutes))).isoformat()}
+        if path == f"/repos/{_REPO}/issues/42/comments":
+            written |= {"body": json.loads(request.content)["body"]}
+            comments.append({"id": 300 + len(comments), "user": {"login": "devops-bot"}, **written})
+            return github_json(comments[-1], status=201)
+        edited = next(c for c in comments if path.endswith(f"/issues/comments/{c['id']}"))
+        edited.update(written, body=json.loads(request.content)["body"])
+        return github_json(edited)
+
+    github_api.serve(handle)
+    return comments
+
+
+def _record(lens: Persona, verdict: ReviewVerdict) -> bool:
+    return record_pr_review(
+        _REPO,
+        42,
+        head=_SHA1,
+        verdict=verdict,
+        lens=lens,
+        commands=("git show --stat",),
+    )
+
+
+def test_two_lenses_on_one_head_share_one_comment(github_api: GitHubApiFake) -> None:
+    """The record of a second lens edits the comment of the head and keeps the first record, and a
+    repeat of each record writes nothing (#11191)."""
+    comments = _serve_comments(github_api)
+
+    written = [
+        _record(Persona.QA, ReviewVerdict.CLEAN),
+        _record(Persona.AUDITOR, ReviewVerdict.CLEAN),
+        _record(Persona.QA, ReviewVerdict.CLEAN),
+        _record(Persona.AUDITOR, ReviewVerdict.CLEAN),
+    ]
+
+    assert written == [True, True, False, False]
+    assert [r.method for r in github_api.sent if r.method in {"POST", "PATCH"}] == ["POST", "PATCH"]
+    assert len(comments) == 1
+    summary = read_pr_review_records(_REPO, 42)
+    assert summary.clean_lenses == ("auditor", "qa")
+    assert {(r.lens, r.updated_at) for r in summary.records} == {
+        (Persona.QA, _NOW),
+        (Persona.AUDITOR, _NOW + timedelta(minutes=1)),
+    }
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (ReviewVerdict.CLEAN, ReviewVerdict.DEFECTS),
+        (ReviewVerdict.DEFECTS, ReviewVerdict.CLEAN),
+    ],
+)
+def test_the_newest_record_of_a_shared_comment_comes_first_with_its_own_time(
+    github_api: GitHubApiFake, first: ReviewVerdict, second: ReviewVerdict
+) -> None:
+    """Records of one comment keep separate times, so the merge check still finds the last verdict,
+    although GitHub gives the comment one `updated_at` (#11191)."""
+    _serve_comments(github_api)
+    _record(Persona.QA, first)
+    _record(Persona.AUDITOR, second)
+
+    records = read_pr_review_records(_REPO, 42).records
+
+    assert [(r.verdict, r.updated_at) for r in records] == [
+        (second, _NOW + timedelta(minutes=1)),
+        (first, _NOW),
+    ]
+
+
+def test_a_changed_verdict_replaces_only_the_record_of_its_lens(github_api: GitHubApiFake) -> None:
+    """A later verdict of one lens replaces the record of that lens and no other (#11191)."""
+    _serve_comments(github_api)
+    _record(Persona.QA, ReviewVerdict.DEFECTS)
+    _record(Persona.AUDITOR, ReviewVerdict.CLEAN)
+    _record(Persona.QA, ReviewVerdict.CLEAN)
+
+    records = read_pr_review_records(_REPO, 42).records
+
+    assert [(r.lens, r.verdict) for r in records] == [
+        (Persona.QA, ReviewVerdict.CLEAN),
+        (Persona.AUDITOR, ReviewVerdict.CLEAN),
+    ]
+
+
+def test_a_comment_of_another_login_is_not_edited(github_api: GitHubApiFake) -> None:
+    """Each login writes its own comment, and the reader counts the lenses of both (#11191)."""
+    comments = _serve_comments(
+        github_api,
+        review_record_comment(
+            7, head=_SHA1, verdict=ReviewVerdict.CLEAN, lens=Persona.QA, author="reviewer-b"
+        ),
+    )
+
+    _record(Persona.AUDITOR, ReviewVerdict.CLEAN)
+
+    assert [c["user"]["login"] for c in comments] == ["reviewer-b", "devops-bot"]
+    assert read_pr_review_records(_REPO, 42).clean_lenses == ("auditor", "qa")
+
+
+def test_a_defect_replaces_the_clean_record_of_an_older_one_lens_comment(
+    github_api: GitHubApiFake,
+) -> None:
+    """A `defects` record in the shared comment ends the clean record that the same login and lens
+    has in a comment of its own, so that lens no longer counts as clean (#11191)."""
+    older = review_record_comment(
+        7, head=_SHA1, verdict=ReviewVerdict.CLEAN, lens=Persona.QA, author="devops-bot"
+    )
+    older["body"] = str(older["body"]).replace(f"key={_SHA1} -->", f"key={_SHA1}:qa -->")
+    comments = _serve_comments(github_api, older)
+
+    _record(Persona.QA, ReviewVerdict.DEFECTS)
+    _record(Persona.AUDITOR, ReviewVerdict.CLEAN)
+
+    assert len(comments) == 2
+    assert read_pr_review_records(_REPO, 42).clean_lenses == ("auditor",)
+
+
+def test_a_record_time_with_no_zone_is_read_as_utc(github_api: GitHubApiFake) -> None:
+    """A hand-edited time with no zone does not stop the reader (#11191)."""
+    comments = _serve_comments(github_api)
+    _record(Persona.QA, ReviewVerdict.DEFECTS)
+    _record(Persona.AUDITOR, ReviewVerdict.CLEAN)
+    body = str(comments[0]["body"])
+    comments[0]["body"] = body.replace(_NOW.isoformat(), _NOW.replace(tzinfo=None).isoformat())
+    assert comments[0]["body"] != body
+
+    records = read_pr_review_records(_REPO, 42).records
+
+    assert [r.updated_at for r in records] == [_NOW + timedelta(minutes=1), _NOW]
+
+
+@pytest.mark.real_sleep
+def test_writers_at_the_same_time_lose_no_record(github_api: GitHubApiFake) -> None:
+    """Reviewers that record at the same time take turns, so the comment holds each lens (#11191)."""
+    comments = _serve_comments(github_api)
+
+    with ContextPropagatingThreadPoolExecutor(max_workers=len(Persona)) as pool:
+        list(pool.map(lambda lens: _record(lens, ReviewVerdict.CLEAN), Persona))
+
+    assert len(comments) == 1
+    assert read_pr_review_records(_REPO, 42).clean_lens_count == len(Persona)

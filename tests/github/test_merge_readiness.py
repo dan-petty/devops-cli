@@ -14,7 +14,10 @@ from typing import Any
 
 import pytest
 
-from devops_cli.config.constants import CONST_GITHUB_COMPARE_FILES_LIMIT
+from devops_cli.config.constants import (
+    CONST_GITHUB_COMPARE_FILES_LIMIT,
+    CONST_PR_REVIEW_RECORD_MARKER,
+)
 from devops_cli.github.check_verdict import CheckBucket
 from devops_cli.github.client import PullRequestFile
 from devops_cli.github.merge_readiness import (
@@ -1439,6 +1442,46 @@ def test_later_clean_record_on_same_head_clears_defect(github: _GitHub, tmp_path
     assert verdict.is_ready is True
     assert verdict.defect_state == "clear"
     assert _kinds(verdict, BlockerKind.DEFECT) == []
+
+
+@pytest.mark.parametrize(
+    ("newest", "older", "state"),
+    [("defects", "clean", "open"), ("clean", "defects", "clear")],
+)
+def test_the_newest_record_of_a_shared_comment_decides(
+    github: _GitHub, tmp_path: Path, newest: str, older: str, state: str
+) -> None:
+    """Two lenses share one comment, and only the newest record takes the time of the comment. That
+    record gives the defect state (#11191)."""
+    from datetime import UTC, datetime
+
+    from devops_cli.ai.personas import Persona
+    from devops_cli.github.review_records import (
+        ReviewRecord,
+        ReviewVerdict,
+        format_review_record_body,
+    )
+
+    records = [
+        ReviewRecord(head=_HEAD, verdict=ReviewVerdict(newest), lens=Persona.AUDITOR),
+        ReviewRecord(
+            head=_HEAD,
+            verdict=ReviewVerdict(older),
+            lens=Persona.QA,
+            updated_at=datetime(2026, 12, 23, 12, 0, tzinfo=UTC),
+        ),
+    ]
+    github.comments(
+        {
+            "id": 1,
+            "user": {"login": "reviewer-a"},
+            "body": f"{CONST_PR_REVIEW_RECORD_MARKER}\n{format_review_record_body(_HEAD, records)}",
+            "created_at": "2026-12-23T12:00:00Z",
+            "updated_at": "2026-12-23T12:01:00Z",
+        }
+    )
+
+    assert _assess(tmp_path).defect_state == state
 
 
 def test_clean_record_on_older_head_does_not_clear_defect(github: _GitHub, tmp_path: Path) -> None:

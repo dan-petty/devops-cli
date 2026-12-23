@@ -3,20 +3,26 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
-from datetime import datetime
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from enum import StrEnum
+from functools import partial
+from pathlib import Path
 
+from filelock import FileLock
+from platformdirs import user_cache_dir
 from pydantic import BaseModel, ConfigDict
 
 from devops_cli.ai.personas import Persona
 from devops_cli.config.constants import (
+    CONST_APP_NAME,
     CONST_PR_REVIEW_RECORD_DATA_PREFIX,
     CONST_PR_REVIEW_RECORD_MARKER,
 )
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions import ValidationError
-from devops_cli.github.client import GitHubClient
+from devops_cli.github.client import GitHubClient, IssueComment
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.stores.comment_registry import (
     CommentJob,
@@ -25,6 +31,9 @@ from devops_cli.roadmap.stores.comment_registry import (
     classify_comment_job,
 )
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
+
+_RECORD_LOCK_FILENAME = "pr-review-record.lock"
+_NO_TIME = datetime.min.replace(tzinfo=UTC)
 
 
 class ReviewVerdict(StrEnum):
@@ -35,7 +44,7 @@ class ReviewVerdict(StrEnum):
 
 
 class ReviewRecord(BaseModel):
-    """One parsed review record comment from a pull request (#9735)."""
+    """The review record of one lens, read from a pull request comment (#9735)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -64,92 +73,134 @@ class ReviewRecordsSummary(BaseModel):
     clean_lens_count: int = 0
 
 
-def format_review_record_body(
-    head: str,
-    verdict: ReviewVerdict,
-    lens: Persona,
-    commands: Sequence[str] = (),
-) -> str:
-    """Render the Markdown body and hidden structured payload of one review record (#9735)."""
-    cleaned_commands = [cmd.strip() for cmd in commands if cmd.strip()]
-    payload = json.dumps(
-        {
-            "head": head,
-            "verdict": verdict.value,
-            "lens": lens.value,
-            "commands": cleaned_commands,
-        },
-        sort_keys=True,
-        ensure_ascii=True,
-        separators=(",", ":"),
-    ).replace("--", "\\u002d\\u002d")
+def _record_payload(record: ReviewRecord) -> str:
+    """Render the hidden structured line of one record."""
+    data: dict[str, object] = {
+        "head": record.head,
+        "verdict": record.verdict.value,
+        "lens": record.lens.value,
+        "commands": list(record.commands),
+    }
+    if record.updated_at is not None:
+        data["recorded_at"] = record.updated_at.isoformat()
+    payload = json.dumps(data, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    return f"{CONST_PR_REVIEW_RECORD_DATA_PREFIX}{payload.replace('--', '\\u002d\\u002d')} -->"
 
-    lines = [
-        f"### Review record (`{lens.value}`)",
-        "",
-        f"- **Head:** `{head}`",
-        f"- **Verdict:** `{verdict.value}`",
-        f"- **Lens:** `{lens.value}`",
-    ]
-    if cleaned_commands:
-        lines.append("- **Commands:**")
-        for command in cleaned_commands:
-            lines.append(f"  - `{command}`")
-    else:
-        lines.append("- **Commands:** none")
+
+def format_review_record_body(head: str, records: Sequence[ReviewRecord]) -> str:
+    """Render the Markdown body of the one comment that holds the `records` of `head`, with one
+    hidden structured line for each record (#9735, #11191)."""
+    lines = ["### Review record", "", f"- **Head:** `{head}`"]
+    for record in records:
+        lines.append(f"- **Lens `{record.lens.value}`:** `{record.verdict.value}`")
+        lines.extend(f"  - `{command}`" for command in record.commands)
     lines.append("")
-    lines.append(f"{CONST_PR_REVIEW_RECORD_DATA_PREFIX}{payload} -->")
+    lines.extend(_record_payload(record) for record in records)
     return "\n".join(lines)
 
 
-def parse_review_record(
+def _parse_payload(line: str) -> ReviewRecord | None:
+    """Parse one hidden structured line, or return None."""
+    if not (line.startswith(CONST_PR_REVIEW_RECORD_DATA_PREFIX) and line.endswith("-->")):
+        return None
+    try:
+        data = json.loads(line[len(CONST_PR_REVIEW_RECORD_DATA_PREFIX) : -len("-->")])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    try:
+        head = str(data["head"]).strip()
+        verdict = ReviewVerdict(str(data["verdict"]))
+        lens = Persona(str(data["lens"]))
+        recorded_at = data.get("recorded_at")
+        updated_at = datetime.fromisoformat(str(recorded_at)) if recorded_at else None
+        if updated_at is not None and updated_at.tzinfo is None:
+            updated_at = updated_at.replace(tzinfo=UTC)
+    except KeyError, ValueError:
+        return None
+    if not head:
+        return None
+    commands = tuple(c for c in data.get("commands") or [] if isinstance(c, str) and c.strip())
+    return ReviewRecord(
+        head=head, verdict=verdict, lens=lens, commands=commands, updated_at=updated_at
+    )
+
+
+def parse_review_records(
     body: str,
     *,
     author: str = "",
     comment_id: int | None = None,
     created_at: datetime | None = None,
     updated_at: datetime | None = None,
-    stale: bool = False,
-) -> ReviewRecord | None:
-    """Parse one `CommentJob.PR_REVIEW_RECORD` comment body, or return None."""
+) -> tuple[ReviewRecord, ...]:
+    """Parse each record of one `CommentJob.PR_REVIEW_RECORD` comment body.
+
+    A record that a later one moved down holds the time of its own last write. The newest record
+    holds none and takes `updated_at` of the comment.
+    """
     spec = classify_comment_job(body)
     if spec is None or spec.job is not CommentJob.PR_REVIEW_RECORD:
-        return None
-    for raw in body.splitlines():
-        stripped = raw.strip()
-        if not (
-            stripped.startswith(CONST_PR_REVIEW_RECORD_DATA_PREFIX) and stripped.endswith("-->")
-        ):
-            continue
-        raw_json = stripped[len(CONST_PR_REVIEW_RECORD_DATA_PREFIX) : -len("-->")].strip()
-        try:
-            data = json.loads(raw_json)
-        except json.JSONDecodeError:
-            return None
-        if not isinstance(data, dict):
-            return None
-        try:
-            head = str(data["head"]).strip()
-            verdict = ReviewVerdict(str(data["verdict"]))
-            lens = Persona(str(data["lens"]))
-            raw_commands = data.get("commands") or []
-            commands = tuple(str(c) for c in raw_commands if isinstance(c, str) and c.strip())
-        except KeyError, ValueError:
-            return None
-        if not head:
-            return None
-        return ReviewRecord(
-            head=head,
-            verdict=verdict,
-            lens=lens,
-            commands=commands,
-            author=author,
-            comment_id=comment_id,
-            created_at=created_at,
-            updated_at=updated_at,
-            stale=stale,
+        return ()
+    parsed = (_parse_payload(raw.strip()) for raw in body.splitlines())
+    return tuple(
+        record.model_copy(
+            update={
+                "author": author,
+                "comment_id": comment_id,
+                "created_at": created_at,
+                "updated_at": record.updated_at or updated_at,
+            }
         )
-    return None
+        for record in parsed
+        if record is not None
+    )
+
+
+def _merge_record(existing: IssueComment, record: ReviewRecord) -> str:
+    """Return the body of `existing` with `record` in place of the record of the same lens.
+
+    The newest record comes first and holds no time: the edit gives the comment its `updated_at`.
+    The record that was first until now keeps the `updated_at` that the comment had. Thus GitHub
+    sets each time, and no clock of a host does. An unchanged record changes no text.
+    """
+    held = parse_review_records(existing.body)
+    if any(
+        (old.lens, old.verdict, old.commands) == (record.lens, record.verdict, record.commands)
+        for old in held
+    ):
+        return format_review_record_body(record.head, held)
+    timed = parse_review_records(existing.body, updated_at=existing.updated_at)
+    others = [old for old in timed if old.lens is not record.lens]
+    return format_review_record_body(record.head, [record, *others])
+
+
+def _latest_of_each_lens(records: Sequence[ReviewRecord]) -> list[ReviewRecord]:
+    """Drop each record that a later record of the same login, lens and head replaces.
+
+    One login can hold two comments for a head, for example when one of them has the older form
+    with one comment for each lens. Records of equal time all stay, so a defect is not hidden.
+    """
+    latest: dict[tuple[str, Persona, str], datetime] = {}
+    for record in records:
+        key = (record.author, record.lens, record.head)
+        latest[key] = max(latest.get(key, _NO_TIME), record.updated_at or _NO_TIME)
+    return [
+        record
+        for record in records
+        if (record.updated_at or _NO_TIME) == latest[record.author, record.lens, record.head]
+    ]
+
+
+@contextmanager
+def _hold_record_lock() -> Iterator[None]:
+    """Let the review record writers of this host take turns, so that no writer edits a comment
+    from a text that another writer has changed since (#11191)."""
+    cache_dir = Path(user_cache_dir(CONST_APP_NAME))
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    with FileLock(cache_dir / _RECORD_LOCK_FILENAME, is_singleton=True):
+        yield
 
 
 def record_pr_review(
@@ -163,7 +214,10 @@ def record_pr_review(
     client: GitHubClient | None = None,
     actor: str | None = None,
 ) -> bool:
-    """Write or update one head-bound review record comment on pull request `number` (#9735)."""
+    """Write the review of `lens` into the one record comment of `head` on pull request `number`.
+
+    The comment keeps the records of the other lenses of the same head and login (#9735, #11191).
+    """
     normalized_head = head.strip()
     if not normalized_head:
         raise ValidationError("Review record requires a non-empty --head SHA.")
@@ -175,20 +229,22 @@ def record_pr_review(
             f"Pull request #{number} head is {pull.head.sha}, not {normalized_head}."
         )
 
-    comment = JobComment(
-        job=CommentJob.PR_REVIEW_RECORD,
-        kind=CommentKind.STATE,
-        key=f"{normalized_head}:{lens.value}",
-        body=format_review_record_body(normalized_head, verdict, lens, commands),
-        allow_repeat=True,
-    )
-    return post_client_job_comment(
-        repo,
-        number,
-        comment,
-        client=gh_client,
-        actor=actor,
-    )
+    with _hold_record_lock():
+        record = ReviewRecord(
+            head=normalized_head,
+            verdict=verdict,
+            lens=lens,
+            commands=tuple(cmd.strip() for cmd in commands if cmd.strip()),
+        )
+        comment = JobComment(
+            job=CommentJob.PR_REVIEW_RECORD,
+            kind=CommentKind.STATE,
+            key=normalized_head,
+            body=format_review_record_body(normalized_head, [record]),
+            allow_repeat=True,
+            merge=partial(_merge_record, record=record),
+        )
+        return post_client_job_comment(repo, number, comment, client=gh_client, actor=actor)
 
 
 def read_pr_review_records(
@@ -206,20 +262,19 @@ def read_pr_review_records(
     current: list[ReviewRecord] = []
     stale: list[ReviewRecord] = []
     for comment in comments:
-        parsed = parse_review_record(
+        for parsed in parse_review_records(
             comment.body,
             author=comment.author,
             comment_id=comment.id,
             created_at=comment.created_at,
             updated_at=comment.updated_at,
-        )
-        if parsed is None:
-            continue
-        if parsed.head == current_head:
-            current.append(parsed)
-        else:
-            stale.append(parsed.model_copy(update={"stale": True}))
+        ):
+            if parsed.head == current_head:
+                current.append(parsed)
+            else:
+                stale.append(parsed.model_copy(update={"stale": True}))
 
+    current = _latest_of_each_lens(current)
     clean_lenses = tuple(
         sorted({rec.lens.value for rec in current if rec.verdict is ReviewVerdict.CLEAN})
     )
@@ -248,13 +303,13 @@ def plan_pr_review_record(number: int, *, repo: str | None = None) -> list[Plann
             method="PATCH",
             target=f"repos/{target}/issues/comments/<comment-id>",
             stdin='{"body": "<review record comment>"}',
-            condition=f"a comment of this identity holds {CONST_PR_REVIEW_RECORD_MARKER} for the same head and lens",
+            condition=f"a comment of this identity holds {CONST_PR_REVIEW_RECORD_MARKER} for the same head, and its record of the lens changes",
         ),
         PlannedRequest(
             method="POST",
             target=f"repos/{target}/issues/{number}/comments",
             stdin='{"body": "<review record comment>"}',
-            condition="no comment of this identity holds that head and lens yet",
+            condition="no comment of this identity holds that head yet",
         ),
     ]
 
@@ -277,7 +332,7 @@ __all__ = [
     "ReviewRecordsSummary",
     "ReviewVerdict",
     "format_review_record_body",
-    "parse_review_record",
+    "parse_review_records",
     "plan_pr_review_record",
     "plan_pr_review_records",
     "read_pr_review_records",
