@@ -15,15 +15,19 @@ import typer
 from pydantic import TypeAdapter
 from pydantic_core import to_jsonable_python
 
-from devops_cli.config.constants import (
+from devops_cli.core.cli import new_typer
+from devops_cli.dry_run.decorator import dry_run_class
+from devops_cli.lang import HELP
+from devops_cli.output.serialization import SerializationFormat
+lazy from devops_cli.config.constants import (
     CONST_CONFIG_UNSET_COMMAND,
     CONST_GH_CLI,
     CONST_OUTPUT_FORMAT_TABLE,
 )
-from devops_cli.config.defaults import (
+lazy from devops_cli.config.defaults import (
     DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
 )
-from devops_cli.config.env import (
+lazy from devops_cli.config.env import (
     EnvVarSpec,
     credential,
     env_var_for_option,
@@ -32,7 +36,7 @@ from devops_cli.config.env import (
     secret_keys,
     setting_variables,
 )
-from devops_cli.config.os_keyring import (
+lazy from devops_cli.config.os_keyring import (
     SecretStorageError,
     backend_info,
     has_keyring_secret,
@@ -41,8 +45,8 @@ from devops_cli.config.os_keyring import (
     remember_secret,
     require_persistent_keyring,
 )
-from devops_cli.config.secret_input import read_secret_input
-from devops_cli.config.settings import (
+lazy from devops_cli.config.secret_input import read_secret_input
+lazy from devops_cli.config.settings import (
     _SECRET_FIELDS,
     Settings,
     config_layer_paths,
@@ -56,20 +60,18 @@ from devops_cli.config.settings import (
     save_settings,
     similar_config_keys,
 )
-from devops_cli.config.yaml_errors import (
+lazy from devops_cli.config.yaml_errors import (
     parse_config_yaml,
     yaml_error_location,
     yaml_load_errors,
 )
-from devops_cli.core.binaries import check_binary
-from devops_cli.core.cli import new_typer
-from devops_cli.dry_run import is_dry_run, render_dry_run_result
-from devops_cli.dry_run.decorator import dry_run_class
-from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
-from devops_cli.exceptions.config import ConfigurationError
-from devops_cli.http.egress import EgressLevel, vet_addresses
-from devops_cli.lang import HELP, MESSAGES
-from devops_cli.output import (
+lazy from devops_cli.core.binaries import check_binary
+lazy from devops_cli.dry_run import is_dry_run, render_dry_run_result
+lazy from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
+lazy from devops_cli.exceptions.config import ConfigurationError
+lazy from devops_cli.http.egress import EgressLevel, vet_addresses
+lazy from devops_cli.lang import MESSAGES
+lazy from devops_cli.output import (
     print_error,
     print_info,
     print_success,
@@ -77,7 +79,7 @@ from devops_cli.output import (
     print_warning,
     write_stdout,
 )
-from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
+lazy from devops_cli.output.serialization import emit_serialized, resolve_format
 
 logger = logging.getLogger(__name__)
 

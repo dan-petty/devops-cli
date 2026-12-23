@@ -8,8 +8,8 @@ and re-exported here for convenient single-import access:
 
 from __future__ import annotations
 
-from devops_cli.dry_run import CommandDryRunResult
-from devops_cli.models.ai import (
+lazy from devops_cli.dry_run import CommandDryRunResult
+lazy from devops_cli.models.ai import (
     AnalysisMetadata,
     ChatMessage,
     ExportFeedbackRequest,
@@ -37,13 +37,13 @@ from devops_cli.models.ai import (
     VerifyFindingRequest,
     VerifyFindingResult,
 )
-from devops_cli.models.argo import (
+lazy from devops_cli.models.argo import (
     ArgoCDApp,
     ArgoResourceState,
     ArgoRolloutState,
     ArgoWorkflowState,
 )
-from devops_cli.models.benchmark import (
+lazy from devops_cli.models.benchmark import (
     BenchmarkCategory,
     BenchmarkReport,
     BenchmarkTask,
@@ -51,14 +51,14 @@ from devops_cli.models.benchmark import (
     PeerGrade,
     TaskResponse,
 )
-from devops_cli.models.cloudflare import (
+lazy from devops_cli.models.cloudflare import (
     CloudflareDNSRecord,
     CloudflareTokenStatus,
     CloudflareTunnelConfig,
     CloudflareTunnelIngressRule,
     CloudflareZone,
 )
-from devops_cli.models.config import (
+lazy from devops_cli.models.config import (
     ConfigKeyRemoval,
     ConfigOptionSpec,
     ConfigOutputRequest,
@@ -66,7 +66,7 @@ from devops_cli.models.config import (
     ConfigShowRequest,
     ConfigShowResult,
 )
-from devops_cli.models.docker import (
+lazy from devops_cli.models.docker import (
     BuildCacheRecord,
     BuildCacheReport,
     ContainerState,
@@ -81,7 +81,7 @@ from devops_cli.models.docker import (
     DockerVerifyRequest,
     DockerVerifyResult,
 )
-from devops_cli.models.git import (
+lazy from devops_cli.models.git import (
     BranchesListRequest,
     BranchListing,
     RepoEntry,
@@ -93,8 +93,8 @@ from devops_cli.models.git import (
     ReposSyncResult,
     RepoStatusEntry,
 )
-from devops_cli.models.grafana import GrafanaAlertRule, GrafanaDashboard, GrafanaDatasource
-from devops_cli.models.k8s import (
+lazy from devops_cli.models.grafana import GrafanaAlertRule, GrafanaDashboard, GrafanaDatasource
+lazy from devops_cli.models.k8s import (
     K8sBootstrapRequest,
     K8sBootstrapResult,
     K8sClusterStatusRequest,
@@ -112,8 +112,8 @@ from devops_cli.models.k8s import (
     PodInfo,
     PolicyRuleViolation,
 )
-from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
-from devops_cli.models.security import (
+lazy from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
+lazy from devops_cli.models.security import (
     NetworkIntelRequest,
     PackageIntelRequest,
     SecurityScanRequest,
@@ -124,15 +124,15 @@ from devops_cli.models.security import (
     UvAuditRequest,
     UvAuditResult,
 )
-from devops_cli.models.ssh import ManagedSSHKey
-from devops_cli.models.statuspage import (
+lazy from devops_cli.models.ssh import ManagedSSHKey
+lazy from devops_cli.models.statuspage import (
     StatuspageComponent,
     StatuspageIncident,
     StatuspagePage,
     StatuspageStatus,
     StatuspageSummary,
 )
-from devops_cli.models.tf import (
+lazy from devops_cli.models.tf import (
     TFApplyRequest,
     TFApplyResult,
     TFLintIssue,
@@ -143,21 +143,21 @@ from devops_cli.models.tf import (
     TFPlanRequest,
     TFPlanResult,
 )
-from devops_cli.models.tls import (
+lazy from devops_cli.models.tls import (
     CAGenerationRequest,
     CertGenerationRequest,
     CertificateInfo,
     KubernetesTLSSecretResult,
     TLSEnablementSummary,
 )
-from devops_cli.models.vulnerability import (
+lazy from devops_cli.models.vulnerability import (
     DependencySpec,
     NetworkReference,
     NetworkReputationRecord,
     PackageLookupResult,
     VulnerabilityRecord,
 )
-from devops_cli.models.workspace import (
+lazy from devops_cli.models.workspace import (
     WorkspaceCleanRequest,
     WorkspaceCleanResult,
     WorkspaceEntry,
