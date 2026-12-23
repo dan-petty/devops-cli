@@ -5,5 +5,5 @@ The browser lives as long as the test process, and the context lives as long as 
 ## Rejected alternatives
 
 - **Increase the limit of the job.** Rejected: the job stays slow and grows to the new limit.
-- **Split the job into shards.** Rejected: each shard repeats the checkout and the setup.
-- **Run the tests in xdist workers.** Rejected: each worker loads the test modules again, and that takes most of the time that it saves. Chrome also does not start there, because its socket path below the `tmp_path` of a worker is too long.
+- **Split the job into shards.** Rejected: each shard repeats the checkout, the setup and the start of pytest, and these take about half of the job.
+- **Run the tests in xdist workers.** Rejected: each worker loads the test modules again, and that takes most of the time that it saves.

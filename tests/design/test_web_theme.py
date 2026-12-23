@@ -11,8 +11,8 @@ The tests with the mark `browser` write a project review and a content-store ind
 with the packaged bundle, and open them at 400 px and 1280 px in the light and the dark scheme.
 The contrast check is the check of the docs site: `contrast_pairs` and `contrast_failures` of
 `.github/scripts/docs_theme_check.py`, which run the axe rule `color-contrast`. `chrome_page`
-(`tests/support/chrome.py`) starts the Google Chrome of the runner image; the test skips where
-Chrome is absent.
+(`tests/support/chrome.py`) opens a page in the Google Chrome of the runner image; the test skips
+where Chrome is absent.
 """
 
 from __future__ import annotations

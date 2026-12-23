@@ -4,8 +4,8 @@
 The first tests read `src/devops_cli/design/css/docs-site.css`. The tests with the mark `browser`
 build a site with four pages and a site with one page, serve them on the loopback interface, and
 open them at 400 px and 1280 px in the light and the dark scheme. `chrome_page`
-(`tests/support/chrome.py`) starts the Google Chrome of the runner image; the test skips where
-Chrome is absent.
+(`tests/support/chrome.py`) opens a page in the Google Chrome of the runner image; the test skips
+where Chrome is absent.
 """
 
 from __future__ import annotations
