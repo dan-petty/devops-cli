@@ -190,7 +190,7 @@ Before its one model call, the check of an item of no skip class reads the brain
 - **One digest entry for each near item.** `item` gives the number of the item, and `checked` the date of its check. `verdict` gives its verdict, and `tool` the canonical id of its tool. `tool_name` gives the name of the tool entry. The date of the check is the date of the verdict and of the tool.
 - **The ADR status of a tool.** `rejected_by` names each ADR of `decisions` that rejects the tool under a rejected option, with the test of [How the job confirms a proposal](#how-the-job-confirms-a-proposal).
 - **The bound.** The digest holds at most 2,000 tokens (`CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS`) as the request holds it: the value of `brain`, one level down in the JSON of the request. The cut takes whole entries, in the order of the near items.
-- **No ring and no area verdict.** The brain index holds no ring of a tool and no area check, so the digest holds neither. #4693 adds them to the brain, and #7389 adds the ring to the digest.
+- **No ring and no area verdict.** The brain index holds no ring of a tool and no area check, so the digest holds neither.
 - **The request.** The request holds the digest as `brain` only when the digest has an entry. The check makes no other model call.
 - **The record.** `alternatives.brain_used` of a written check holds the id of each brain entry that the digest used, at most 10. The first id is the entry of the item (`item:<n>`). Then each near item follows with its tool (`tool:<id>`, the 16 hex characters of the key of the tool). A check whose digest used no entry clears the key.
 - **The setting.** `roadmap.brain.digest` is `on` or `off`, `on` by default. `off` makes no read of the brain index.
