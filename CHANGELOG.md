@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.422.1](https://github.com/dan-petty/devops-cli/compare/v0.422.0...v0.422.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **monitoring:** alert when DeepSeek answers for Claude ([#11198](https://github.com/dan-petty/devops-cli/issues/11198)) ([104dcdf](https://github.com/dan-petty/devops-cli/commit/104dcdf2becd621fd7bf0305cf9cbc9ef6a5b1cf))
+
 ## [0.422.0](https://github.com/dan-petty/devops-cli/compare/v0.421.0...v0.422.0) (2026-12-23)
 
 
