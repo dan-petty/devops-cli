@@ -9,9 +9,7 @@ and a skipped test never counts as a pass: the log of the job `Browser` shows th
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Final
 
 import pytest
@@ -24,31 +22,35 @@ CHROME_CHANNEL: Final[str] = "chrome"
 _CHROME_ABSENT: Final[str] = "is not found"
 
 
-def launch_chrome(playwright: Playwright, temp_dir: Path) -> Browser:
+def launch_chrome(playwright: Playwright) -> Browser:
     """Start Google Chrome with the Playwright channel `chrome`, and skip the test when Playwright
-    reports that Chrome is not found. A launch error of another kind goes up to the test.
-
-    Chrome puts a Unix socket below `temp_dir`, so the path of that folder must be short (#11122)."""
+    reports that Chrome is not found. A launch error of another kind goes up to the test."""
     try:
-        return playwright.chromium.launch(
-            channel=CHROME_CHANNEL, env={**os.environ, "TMPDIR": str(temp_dir)}
-        )
+        return playwright.chromium.launch(channel=CHROME_CHANNEL)
     except PlaywrightError as error:
         if _CHROME_ABSENT not in str(error):
             raise
         pytest.skip(f"Google Chrome (Playwright channel {CHROME_CHANNEL!r}) is not installed.")
 
 
-@pytest.fixture
-def chrome_page(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Page]:
-    """A new page of a new context of Google Chrome, closed when the test ends."""
+@pytest.fixture(scope="session")
+def chrome() -> Iterator[Browser]:
+    """One Google Chrome for all browser tests of the process. The start of Playwright and Chrome
+    takes most of the time of a short test (#11122)."""
     with sync_playwright() as playwright:
-        browser = launch_chrome(playwright, tmp_path_factory.getbasetemp())
+        browser = launch_chrome(playwright)
         try:
-            context = browser.new_context()
-            try:
-                yield context.new_page()
-            finally:
-                context.close()
+            yield browser
         finally:
             browser.close()
+
+
+@pytest.fixture
+def chrome_page(chrome: Browser) -> Iterator[Page]:
+    """A new page of a new context of Google Chrome, closed when the test ends. A context shares no
+    cookie, no storage and no cache with a different context."""
+    context = chrome.new_context()
+    try:
+        yield context.new_page()
+    finally:
+        context.close()
