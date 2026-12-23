@@ -1983,10 +1983,10 @@ class StageWriter:
     the round does not select (#3503): these need no model. `settle` writes the rejection of a
     selected item between its plan and its publish, then the result of the item, and reads the
     moved paths of the item just before its publish. A write that fails stops its item, and the
-    others go on; rejected GitHub credentials stop the run. Each item that failed, in the plan or
-    in a write, gets the time and the error class in its job record, and the job leaves it for
-    the wait of its failure class (#3493, #4060). The stop of the Service stops the run too, but it is
-    no failed item: the failures before it are recorded, and the run ends with the stop (#2753).
+    others go on. Each error of `STOP_THE_RUN` stops the run, and it is no failed item. Each item
+    that failed, in the plan or in a write, gets the time and the error class in its job record, and
+    the job leaves it for the wait of its failure class (#3493, #4060). When the stop of the Service
+    ends the run, the failures before it are recorded first (#2753).
     """
 
     def __init__(

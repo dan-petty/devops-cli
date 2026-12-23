@@ -160,7 +160,7 @@ from devops_cli.roadmap.service_stop import service_stopping, stop_before
 
 # `stage` imports the model client, which imports pydantic_ai too: import it here for the same
 # reason (#2659).
-from devops_cli.roadmap.stage.stage import raise_for_failed
+from devops_cli.roadmap.stage.stage import STOP_THE_RUN, raise_for_failed
 from devops_cli.roadmap.stage.stage_submit import run_stage_round
 from devops_cli.roadmap.step_metrics import ROUND_ROW, observe_step, step_scope
 from devops_cli.roadmap.steps.cleanup import run_cleanup
@@ -1145,7 +1145,7 @@ def _run_metrics_adapter(
 def _emit_inbox_gauges(store: RoadmapStore, repo: str, now: datetime) -> None:
     """Send the count of each counted kind of the inbox of `repo` (#2968). A read that fails logs
     a warning and sends no count this round, and the other gauges of the row stay, as a failed
-    read of the item ages does (#2919)."""
+    read of the item ages does (#2919). An error of `STOP_THE_RUN` goes on to the caller (#11128)."""
     settings = load_settings()
     try:
         inbox = read_inbox(
@@ -1156,6 +1156,8 @@ def _emit_inbox_gauges(store: RoadmapStore, repo: str, now: datetime) -> None:
             draft_days=settings.roadmap.inbox.draft_days,
             wait_days=settings.roadmap.inbox.wait_days,
         )
+    except STOP_THE_RUN:
+        raise
     except DevOpsCLIError as exc:
         logger.warning(
             "No inbox count is sent for %s this round, because its inbox could not be read: %s",

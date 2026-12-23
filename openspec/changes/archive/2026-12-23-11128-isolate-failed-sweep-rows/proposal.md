@@ -9,7 +9,8 @@ One failed row ends the whole sweep, so the rows and repositories after it get n
 - A sweep with a failed row sends no success time for its repository.
 - `repo_clone_path` in `src/devops_cli/roadmap/run.py` gives the one clone folder to `ensure_checkout`, the metrics job and the cleanup of an absent repository. The change deletes `sweep_clone_path`.
 - The metrics job runs no `git fetch` in that clone, because a sweep can fetch in it at the same time.
-- `write_each` and the row `open` raise a refused identity and `SharedStateUnavailableError`, and do not record them as the failure of one item.
+- The log names the part that ended the run, and its repository.
+- `write_each` and the row `open` raise a refused identity and `SharedStateUnavailableError`, and do not record them as the failure of one item. The inbox read and the traffic read of the metrics job raise them too.
 - The metrics of a repository with no clone fail, and the error names the folder and the repository.
 - `cleanup_absent_repositories` changes nothing when `service.repos` names no repository, because its path now names a real clone.
 - The process seam names a missing working directory, and not the program, when a child cannot start in it.
@@ -18,7 +19,7 @@ The change fits one pull request. Both issues change the same files.
 
 ## Capabilities
 - New: `roadmap-sweep`.
-- Modified: `metric-instruments`, `process-seam`, `roadmap-service-lanes`.
+- Modified: `metric-instruments`, `process-seam`, `roadmap-service-deployment`, `roadmap-service-lanes`.
 
 ## Impact
 A sweep or metrics run with a failed part takes more time than before, because it does the rest of its work. The output line of each repository in `devops roadmap sweep` also shows the number of failed parts. The path of a clone has the owner and the name in lower case. No manifest, time limit or setting changes.

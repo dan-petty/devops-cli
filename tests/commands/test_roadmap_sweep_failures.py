@@ -113,6 +113,15 @@ def _unanswered() -> SharedStateUnavailableError:
         return error
 
 
+def _ended(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """The part that ended the run early, of each warning of the sweep module, in order."""
+    return [
+        record.getMessage().partition(" ended the run early: ")[0]
+        for record in caplog.records
+        if record.name == sweep.__name__ and record.levelname == "WARNING"
+    ]
+
+
 def _swept(otlp: FakeCollector) -> list[str]:
     """The repositories that sent a sweep success time."""
     points = otlp.points(ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP.name)
@@ -159,15 +168,18 @@ def test_a_row_that_gets_no_answer_from_valkey_ends_the_run_with_status_75(
     started: list[tuple[str, str]],
     faults: RowFaults,
     otlp: FakeCollector,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The error arrives inside the `RoadmapRunError` of the round. No other row starts, and the
-    engine runs the sweep again for the status 75."""
+    engine runs the sweep again for the status 75. The log names the row and its repository, and
+    then the sweep that the row ended."""
     faults[FIRST, "implement"] = _unanswered()
 
     result = cli("roadmap", "sweep")
 
     assert (result.exit_code, started) == (75, [(FIRST, "watch"), (FIRST, "implement")])
     assert _swept(otlp) == []
+    assert _ended(caplog) == [f"The row implement of {FIRST}", f"The sweep of {FIRST}"]
 
 
 def test_an_item_write_that_gets_no_answer_from_valkey_ends_the_run_with_status_75(
@@ -209,15 +221,21 @@ def test_an_item_write_that_gets_no_answer_from_valkey_ends_the_run_with_status_
 
 
 def test_a_refused_identity_ends_the_run_at_the_row_that_found_it(
-    cli: Callable[..., Any], started: list[tuple[str, str]], faults: RowFaults, otlp: FakeCollector
+    cli: Callable[..., Any],
+    started: list[tuple[str, str]],
+    faults: RowFaults,
+    otlp: FakeCollector,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """GitHub refuses each later request too, so no other row starts."""
+    """GitHub refuses each later request too, so no other row starts. The log names the row and
+    its repository, and then the sweep that the row ended."""
     faults[FIRST, "implement"] = GitHubUnauthenticatedError("HTTP 401")
 
     result = cli("roadmap", "sweep")
 
     assert (result.exit_code, started) == (1, [(FIRST, "watch"), (FIRST, "implement")])
     assert _swept(otlp) == []
+    assert _ended(caplog) == [f"The row implement of {FIRST}", f"The sweep of {FIRST}"]
 
 
 def test_a_repository_that_the_sweep_cannot_open_leaves_the_others_their_work(
@@ -282,10 +300,15 @@ def test_a_repository_whose_metrics_fail_leaves_the_next_one_its_metrics(
 
 
 def test_metrics_that_get_no_answer_from_valkey_end_the_run_with_status_75(
-    cli: Callable[..., Any], emitted: list[str], collected: list[str], faults: RowFaults
+    cli: Callable[..., Any],
+    emitted: list[str],
+    collected: list[str],
+    faults: RowFaults,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     faults[FIRST, "metrics"] = _unanswered()
 
     result = cli("roadmap", "metrics")
 
     assert (result.exit_code, collected) == (75, [FIRST])
+    assert _ended(caplog) == [f"The metrics of {FIRST}"]

@@ -28,6 +28,20 @@ This requirement applies to `devops roadmap sweep` and `devops roadmap metrics`.
 - **WHEN** a row raises `GitHubUnauthenticatedError`
 - **THEN** no other row of the sweep starts, and the command ends with status 1
 
+### Requirement: The log names the part that ended a run
+When one of these two errors ends a run, the log SHALL name the part that ended it and the repository of that part.
+
+#### Scenario: A row ends the sweep
+- **WHEN** the row `implement` of a repository raises `GitHubUnauthenticatedError`
+- **THEN** one log line names the row `implement` and that repository, before the command ends
+
+### Requirement: The metrics job does not record these two errors as a failed read
+The read of the inbox and the read of the traffic of a repository SHALL raise a refused identity and `SharedStateUnavailableError`. They SHALL NOT log one of these errors as a failed read and go on.
+
+#### Scenario: Valkey does not answer in the metrics of a repository
+- **WHEN** the read of the inbox or of the traffic of the first repository raises `SharedStateUnavailableError`
+- **THEN** the metrics of no other repository start, and `devops roadmap metrics` ends with status 75
+
 ### Requirement: A row does not record these two errors as a failed item
 A row that writes its items through `write_each`, and the row `open`, SHALL end at once when GitHub refuses the identity. They SHALL also end at once with `SharedStateUnavailableError`. Such a row SHALL NOT record the error as the failure of one item.
 

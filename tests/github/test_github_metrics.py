@@ -15,8 +15,9 @@ import pytest
 
 from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
 from devops_cli.config.defaults import DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES
+from devops_cli.exceptions import SharedStateUnavailableError
 from devops_cli.exceptions.base import DevOpsCLIError
-from devops_cli.exceptions.git import GitHubOperationError
+from devops_cli.exceptions.git import GitHubOperationError, GitHubUnauthenticatedError
 from devops_cli.github.item_label_times import (
     ItemLabelTimesRecord,
     KeptItemLabelTimes,
@@ -57,6 +58,7 @@ from devops_cli.github.metrics import (
     reset_traffic_reads,
     stalled_items,
 )
+from devops_cli.github.rate_limiter import set_request_gate
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.store import (
     Change,
@@ -1312,6 +1314,29 @@ def test_get_repository_traffic_metrics_falls_back_when_not_permitted(
         [],
         [],
     )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [SharedStateUnavailableError("no answer"), GitHubUnauthenticatedError("HTTP 401")],
+    ids=["outage", "refused-identity"],
+)
+def test_an_error_that_stops_the_run_leaves_the_traffic_read(
+    process_fake: ProcessFake, error: DevOpsCLIError
+) -> None:
+    """The request window of `valkey-roadmap` admits each `gh api` request. Its error is no failed
+    traffic read, so the metrics job gets it and can end the run (#11128)."""
+    process_fake.answer(["gh", "api"], ProcessAnswer(stdout="{}"))
+
+    def refuse(*, content: bool) -> None:
+        raise error
+
+    set_request_gate(refuse)
+
+    with pytest.raises(type(error)) as raised:
+        get_repository_traffic_metrics("example/repo")
+
+    assert raised.value is error
 
 
 def test_get_git_tag_entries_when_git_runs_out_of_time(

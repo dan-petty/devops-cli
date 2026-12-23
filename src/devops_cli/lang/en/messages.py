@@ -5836,11 +5836,9 @@ class RoadmapMessages:
         "with a due row that needs files makes it."
     )
     run_part_failed: str = "The {part} failed, and the run goes on: {error}"
+    run_part_ended_run: str = "The {part} ended the run early: {error}"
     run_parts_failed: str = "Failed in this run: {parts}"
     cleanup_no_repositories: str = "The cleanup of absent repositories does nothing, because service.repos names no repository."
-    run_lane_state_unremoved: str = (
-        "The Service could not remove {path}, the state of a lane that it does not run: {error}"
-    )
     run_intake_record_unreadable: str = (
         "The intake record {path} can't be read ({reason}), so intake does not run. Repair it, "
         "or remove it: the next intake then starts a new record and takes every candidate as "

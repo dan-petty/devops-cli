@@ -715,9 +715,8 @@ class ServiceManager:
         """Read row state while renewing `lease`, retrying unexpected errors at `lease.timing.retry` (#9602)."""
         while not keeper.done() and not self._stop_event.is_set():
             try:
-                # The read removes the clone of each retired lane. On the volume of a cluster, which
-                # is NFS, that is one call for each file, and it takes tens of seconds: on the loop it
-                # would fail the probes and the kubelet would restart the pod (#9422).
+                # The read runs in a thread. A slow read on the loop would fail the probes, and the
+                # kubelet would restart the pod (#9422).
                 await asyncio.to_thread(self._read_state)
                 return not keeper.done()
             except DevOpsCLIError as error:

@@ -138,22 +138,28 @@ def keep_going(failed: list[str], part: str, repo: str | None = None) -> Iterato
 
     Two errors still end the run at once. When GitHub refuses the identity, it refuses each later
     request too. When `valkey-roadmap` does not answer, no cap or lock holds. That error leaves
-    its `RoadmapRunError`, so the exit status is 75 and the engine starts the run again.
+    its `RoadmapRunError`, so the exit status is 75 and the engine starts the run again. The log
+    names the part that ended the run. A row ends its repository too, so each of the two has a line.
     """
     try:
         yield
     except Exception as exc:
-        outage = _shared_state_outage(exc)
-        if outage is not None and outage is not exc:
-            raise outage from outage.__cause__
-        if outage is not None or identity_refused(exc):
-            raise
         name = part if repo is None else f"{part} of {repo}"
+        extra = {} if repo is None else {"repo": repo}
+        outage = _shared_state_outage(exc)
+        if outage is not None or identity_refused(exc):
+            logger.warning(
+                MESSAGES.roadmap.run_part_ended_run.format(part=name, error=outage or exc),
+                extra=extra,
+            )
+            if outage is not None and outage is not exc:
+                raise outage from outage.__cause__
+            raise
         failed.append(name)
         logger.error(
             MESSAGES.roadmap.run_part_failed.format(part=name, error=exc),
             exc_info=True,
-            extra={} if repo is None else {"repo": repo},
+            extra=extra,
         )
 
 

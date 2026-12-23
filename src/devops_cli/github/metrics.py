@@ -74,7 +74,7 @@ from devops_cli.roadmap.phase import (
 from devops_cli.roadmap.phase import (
     phase_age as derive_phase_age,
 )
-from devops_cli.roadmap.stage.stage import StageFilter, parse_filters
+from devops_cli.roadmap.stage.stage import STOP_THE_RUN, StageFilter, parse_filters
 from devops_cli.roadmap.stores import store as roadmap_store
 from devops_cli.roadmap.stores.store import (
     Change,
@@ -1186,11 +1186,14 @@ def _is_integration_refusal(err: Exception) -> bool:
 def _read_json(client: GhCliClient, path: str, what: str) -> Any | None:
     """The JSON that GitHub answers for `path`, or None when the path was refused before, or
     when the read fails: the failure is logged as a warning naming `what`. A refusal by the
-    token is kept, so the path is asked once."""
+    token is kept, so the path is asked once. An error of `STOP_THE_RUN`, such as a request window
+    that `valkey-roadmap` does not answer for, goes on to the caller (#11128)."""
     if path in _refused_paths:
         return None
     try:
         return json.loads(client.api(path))
+    except STOP_THE_RUN:
+        raise
     except Exception as err:  # noqa: BLE001
         if _is_integration_refusal(err):
             _refused_paths.add(path)

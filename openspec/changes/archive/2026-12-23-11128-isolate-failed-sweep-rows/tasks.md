@@ -10,6 +10,8 @@
   - Verification: `$ uv run pytest tests/telemetry/test_roadmap_sweep_gauges.py -q`
 - [x] 1.4 Let the two errors that end a run also end the loop over the items of a row
   - Verification: `$ uv run pytest tests/commands/test_roadmap_sweep_failures.py tests/roadmap/test_roadmap_open_row.py -q`
+- [x] 1.5 Log the part that ends the run, and let the two errors leave the inbox read and the traffic read of the metrics job
+  - Verification: `$ uv run pytest tests/commands/test_roadmap_sweep_failures.py tests/roadmap/test_roadmap_run_metrics.py tests/github/test_github_metrics.py -q`
 
 ## 2. Behavior: one clone folder
 
@@ -28,8 +30,8 @@
 
 - [x] 3.1 Record the clone path in the status history of ADR 0022, and correct the complete sweep in `docs/TELEMETRY.md` and `docs/CLUSTER.md`
   - Verification: `$ uv run devops docs check`
-- [x] 3.2 Remove the requirement and the constant of the retired lane clones
-  - Verification: `$ ! git grep -n RETIRED_CLONE_DIRNAMES -- src tests`
+- [x] 3.2 Remove the requirement, the constant, the message and the document text of the retired lane clones
+  - Verification: `$ ! git grep -nE 'RETIRED_CLONE_DIRNAMES|run_lane_state_unremoved|triage-clone' -- src docs`
 
 ## Workflow follow-up
 

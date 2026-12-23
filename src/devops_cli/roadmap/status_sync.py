@@ -282,8 +282,8 @@ def _sync_one(
 def sync_statuses(store: RoadmapStore, *, repo: str, planned: PlannedChanges) -> StatusSynced:
     """Set the Status of each item of `repo` that the sync owns, from the plans on the default
     branch, open pull requests, and the record. An item that fails does not stop the others; a
-    rate limit, rejected credentials and the stop of the Service stop the sweep. A sweep reads and
-    writes only for an item whose Status it changes."""
+    rate limit and each error of `STOP_THE_RUN` stop the sweep. A sweep reads and writes only for
+    an item whose Status it changes."""
     # `stage.py` imports this module for its Status writes, so the loop of its writes is imported
     # only when a sweep runs: an import at the top would make a cycle.
     from devops_cli.roadmap.stage.stage import write_each
@@ -350,7 +350,7 @@ def clear_closed_issues(store: RoadmapStore, *, repo: str) -> ClosedCleared:
     """Remove the `status/*` and `owner/*` labels of each closed issue of `repo` that holds one,
     an Item or not (#4660). The listing of the store gives the issues, so a clear sends no read
     for an issue that holds no such label. An issue that fails does not stop the others; a rate
-    limit, rejected credentials and the stop of the Service stop the clear."""
+    limit and each error of `STOP_THE_RUN` stop the clear."""
     from devops_cli.roadmap.stage.stage import write_each
 
     cleared: list[int] = []
