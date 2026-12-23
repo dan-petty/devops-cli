@@ -67,14 +67,14 @@ Each description in the group SHALL end with `(docs/CLUSTER.md, Roadmap service)
 - **THEN** `RoadmapServiceGitHubThrottled` is quiet at the 9th minute, fires at the 10th minute and still fires at the 40th minute with the severity `warning`
 
 ### Requirement: Failed jobs and a stalled sweep warn
-`RoadmapServiceJobsFailing` SHALL fire with warning severity after 30 minutes when `repo_lane_row:devops_cli_service_jobs_total:increase1h` is above 0 for `result="error"` with no `result="success"` for the same `repo` and `row` (#4574). `RoadmapSweepStalled` SHALL fire with warning severity when no successful reconcile sweep of a repository finished in 15 minutes.
+`RoadmapServiceJobsFailing` SHALL fire with warning severity after 30 minutes when `repo_lane_row:devops_cli_service_jobs_total:increase1h` is above 0 for `result="error"` with no `result="success"` for the same `repo` and `row` (#4574). `RoadmapSweepStalled` SHALL fire with warning severity when no reconcile sweep of a repository completed in 15 minutes and this state lasts for 25 minutes.
 
 #### Scenario: A row whose new error series reaches 3
 - **WHEN** `promtool test rules` evaluates a recorded error series of one repository and row that reaches 3 in the hour with no recorded success
 - **THEN** `RoadmapServiceJobsFailing` fires with that repository and row after 30 minutes
 
-#### Scenario: A sweep with no success for over 15 minutes
-- **WHEN** `promtool test rules` evaluates `devops_cli_roadmap_sweep_last_success_timestamp_seconds` for `job="roadmap-sweep"` that has not advanced for over 15 minutes
+#### Scenario: A sweep with no success for 40 minutes
+- **WHEN** `promtool test rules` evaluates `devops_cli_roadmap_sweep_last_success_timestamp_seconds` for `job="roadmap-sweep"` that has not advanced for 40 minutes
 - **THEN** `RoadmapSweepStalled` fires with the repository and severity `warning`
 
 ### Requirement: Restarts and an unavailable replica warn
@@ -608,17 +608,21 @@ The description of `RoadmapServiceWebhookDeliveriesFailed` in `k8s/devops/monito
 - **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool firing case of `RoadmapServiceWebhookDeliveriesFailed`
 - **THEN** the command exits 0 and the `description` annotation of the firing series holds `the route` and does not hold `RoadmapServiceWebhooksRejected`
 
-### Requirement: The stalled sweep alert ignores a pause and a removed repository
-`RoadmapSweepStalled` SHALL fire only for a repository that has a series of `devops_cli_service_triggers_total` for `job="roadmap-service"`. It SHALL NOT fire while the last value of `devops_cli_roadmap_run_last_paused_timestamp_seconds` for `job="roadmap-sweep"` is less than 15 minutes old. It SHALL read the last success time of the past day, so a stall of more than 1 hour keeps the alert until the next complete sweep.
+### Requirement: The stalled sweep alert reads the configured repositories
+`RoadmapSweepStalled` SHALL read each repository that has a series of `devops_cli_service_triggers_total` for `job="roadmap-service"`. It SHALL fire when such a repository has no success time that is less than 15 minutes old, and this state lasts for 25 minutes. The length of a stall SHALL NOT end the alert. It SHALL NOT count the time in which the last value of `devops_cli_roadmap_run_last_paused_timestamp_seconds` for `job="roadmap-sweep"` is less than 15 minutes old.
 
-#### Scenario: A repository that left the configuration
-- **WHEN** `promtool test rules` evaluates a success time that is 16 minutes old for a repository with no trigger series
-- **THEN** `RoadmapSweepStalled` does not fire for that repository
+#### Scenario: A stall of more than 1 day
+- **WHEN** `promtool test rules` evaluates a sweep that completes at minute 0 and again at minute 1565, with no sample between
+- **THEN** `RoadmapSweepStalled` is quiet at minute 35, fires at minutes 40 and 1560, and is quiet at minute 1570
 
-#### Scenario: A maintenance pause
-- **WHEN** `promtool test rules` evaluates a success time that does not advance while a pause stops the sweeps until minute 25
-- **THEN** `RoadmapSweepStalled` is quiet at minute 39 and fires at minute 41
+#### Scenario: A repository with no sweep and a removed repository
+- **WHEN** `promtool test rules` evaluates a repository with a trigger series and no success time, and a repository with an old success time and no trigger series
+- **THEN** `RoadmapSweepStalled` fires at minute 25 for the first repository only
 
-#### Scenario: A stall of more than 1 hour
-- **WHEN** `promtool test rules` evaluates a sweep that completes at minute 0 and again at minute 140, with no sample between
-- **THEN** `RoadmapSweepStalled` fires at minute 130 and is quiet at minute 142
+#### Scenario: The first minutes after a deployment
+- **WHEN** `promtool test rules` evaluates a trigger series from minute 0 and a first success time at minute 25
+- **THEN** `RoadmapSweepStalled` is quiet at minutes 20, 25 and 35
+
+#### Scenario: A maintenance pause of more than 1 day
+- **WHEN** `promtool test rules` evaluates a success time of minute 0 and a pause that stops the sweeps until minute 1500
+- **THEN** `RoadmapSweepStalled` is quiet at minute 1535 and fires at minute 1540

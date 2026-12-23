@@ -160,26 +160,28 @@ serverFiles:
             annotations:
               summary: "The implement job of {{ $labels.repo }} stopped {{ $value }} times in a row with the failure class {{ $labels.class }}"
               description: "The implement job of {{ $labels.repo }} left a stop of the class {{ $labels.class }} 3 times or more in a row. The gauge devops_cli_service_implement_consecutive_failures holds the count, and a stop of another class or a delivered item sets it to 0. Read the failed implement Jobs of the repository for that class, find the cause and fix it (docs/CLUSTER.md, Roadmap service)."
-          # Dead-man alert for the reconcile sweep CronWorkflow (#4574): fires when no sweep
-          # completed successfully for 15 minutes (3 consecutive 5-minute ticks). The trigger counter
-          # of the Service holds a series for each repository of service.repos, so a repository that
-          # left the setting gives no alert. A scheduled sweep that the maintenance pause stops sends
-          # its time, so the alert waits until 15 minutes after the last such stop (#11120). The
-          # lookback of 1 day keeps the alert during a stall, because no pod sends a new success.
+          # Dead-man alert for the reconcile sweep CronWorkflow (#4574, #11120). It starts from the
+          # repositories of the setting `service.repos`, which the trigger counter of the Service
+          # names, and removes those with a complete sweep in the last 15 minutes. Thus the length of
+          # a stall has no limit, and a repository that never had a sweep counts. A scheduled sweep
+          # that the maintenance pause stops sends its time, and the rule gives nothing for 15 minutes.
+          # The first sweep after a deployment can need 25 minutes: 10 for the sweep that runs, 5 to
+          # the next tick and 10 for the new sweep.
           - alert: RoadmapSweepStalled
             expr: >-
               (
-                time() - max by (repo) (last_over_time(devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep"}[1d])) > 900
-                and on (repo) devops_cli_service_triggers_total{job="roadmap-service"}
+                group by (repo) (devops_cli_service_triggers_total{job="roadmap-service"})
+                unless on (repo)
+                time() - max by (repo) (last_over_time(devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep"}[1h])) < 900
               )
               unless on ()
               time() - max(last_over_time(devops_cli_roadmap_run_last_paused_timestamp_seconds{job="roadmap-sweep"}[1h])) < 900
-            for: 0m
+            for: 25m
             labels:
               severity: warning
             annotations:
-              summary: "No reconcile sweep of {{ $labels.repo }} succeeded for {{ $value | humanizeDuration }}"
-              description: "CronWorkflow roadmap-sweep has not recorded a successful sweep of {{ $labels.repo }} for over 15 minutes (docs/CLUSTER.md, Roadmap service)."
+              summary: "No reconcile sweep of {{ $labels.repo }} completed for at least 40 minutes"
+              description: "CronWorkflow roadmap-sweep recorded no complete sweep of {{ $labels.repo }} for at least 40 minutes, or it never recorded one (docs/CLUSTER.md, Roadmap service)."
           # The join adds the last termination reason of the container as the reason label and
           # falls back to Unknown when kube-state-metrics has no last terminated reason series (#10481).
           - alert: RoadmapServiceRestarted

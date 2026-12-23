@@ -9,7 +9,7 @@
 
 ## 2. Correct the alert
 
-- [x] 2.1 Add the promtool cases of a removed repository, of a pause and of a stall of more than 1 hour, which fail on the old rule, and change the expression
+- [x] 2.1 Add the promtool cases of a stall, a pause, a deployment, a removed repository and a repository with no sweep, and change the expression
   - Verification: `$ uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py::test_promtool_accepts_every_alert_rule -q`
 
 ## 3. Documents
