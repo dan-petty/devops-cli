@@ -44,6 +44,7 @@ from devops_cli.exceptions.git import (
     GitHubUnreadError,
     GitHubWorkflowNotFoundError,
 )
+from devops_cli.github.error_classifier import classify_gh_failure
 from devops_cli.github.issue_answer import (
     CurrentName,
     answered_repository,
@@ -1458,6 +1459,13 @@ class GhCliClient:
         )
         res = run_gh(cmd, check=False, quiet=True, timeout=timeout)
         if res.returncode != 0:
+            classified = classify_gh_failure(
+                res.stderr, exit_code=res.returncode, operation="gh_api"
+            )
+            if classified is not None:
+                classified.details.setdefault("stderr", res.stderr)
+                classified.details.setdefault("endpoint", endpoint)
+                raise classified
             raise GitHubOperationError(
                 f"gh api call failed with exit code {res.returncode}: {res.stderr.strip()}",
                 operation="gh_api",
