@@ -94,3 +94,10 @@ With `--confirm`, the pass SHALL write the body of an Item stalled by a stub ref
 #### Scenario: Dry run
 - **WHEN** `devops roadmap repair --repo example/roadmap --dry-run` runs
 - **THEN** the output states that no request was made, lists the issue listing and the comment listing, and the store was not opened
+
+### Requirement: Repair re-reads stalled items live
+Before calling `write_issue_body`, `_repair_one` in `src/devops_cli/roadmap/repair.py` SHALL read the stalled item with `store.item(stalled.item.number, fresh=True)` so a cached brain copy cannot overwrite a recent GitHub edit.
+
+#### Scenario: Repair reads live before rewriting body
+- **WHEN** `apply_repair` processes a stalled item
+- **THEN** `_repair_one` calls `store.item` with `fresh=True`
