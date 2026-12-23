@@ -91,10 +91,11 @@ ROADMAP_STATE_VALKEY_SWEEP_KEY = "valkey_roadmap_sweep"
 # that redis_exporter sends at a scrape (#6600). `router`, the user of the Service pod (#4563),
 # writes the old kinds, the request windows, the GraphQL hold, the halt, the delivery marks, the
 # sentinel, the pause and the run records of the Service Jobs (#4589). `sweep`, the user of a
-# Job that sends GitHub requests, writes the request windows, the hold and the halt, reads the
-# sentinel, the old kinds, the job digest and the denies, and writes the pending hash and the
-# rate windows of a Job. Neither `router` nor `sweep` holds `roadmap:v1:brain-*`. `sweep` also
-# holds the per-repository sweep lock `~roadmap:v1:lock:sweep:*` (#4574).
+# Job that sends GitHub requests and of the sweep and metrics Workflows, writes the request
+# windows, the hold, the halt, the schedule, intake, release, failures, record and sweep locks,
+# item read models (with `+rename`), run records, pending hash and job rate windows, and reads
+# the sentinel, the old kinds, the job digest, the denies and the pause (#4563, #4574, #11133).
+# Neither `router` nor `sweep` holds `roadmap:v1:brain-*`.
 ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
     "user default off\n"
     "user brain on >{brain} ~roadmap:v1:brain-* %R~roadmap:pause +@all -@dangerous "
@@ -119,14 +120,15 @@ ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
     "~roadmap:v1:lock:record:* ~roadmap:v1:item:* ~roadmap:v1:items:* "
     "~roadmap:v1:run:* ~roadmap:v1:runs:* +@all -@dangerous +rename\n"
     "user sweep on >{sweep} ~roadmap:v1:limits:* ~roadmap:v1:hold:* ~roadmap:v1:halt:* "
-    "~roadmap:v1:intake:* ~roadmap:v1:failures:* ~roadmap:v1:lock:record:* "
-    "~roadmap:v1:lock:sweep:* "
+    "~roadmap:v1:sched:* ~roadmap:v1:intake:* ~roadmap:v1:release:* ~roadmap:v1:failures:* "
+    "~roadmap:v1:lock:record:* ~roadmap:v1:lock:sweep:* "
+    "~roadmap:v1:item:* ~roadmap:v1:items:* ~roadmap:v1:run:* ~roadmap:v1:runs:* "
     "%R~roadmap:v1:sentinel %R~roadmap:v1:brain-item* %R~roadmap:v1:brain-tool* "
     "%R~roadmap:v1:brain-ref* %R~roadmap:v1:brain-sync* %R~roadmap:v1:brain-events* "
     "%R~roadmap:v1:brain-proposal* %R~roadmap:v1:brain-insight* %R~roadmap:v1:brain-judged* "
     "%R~roadmap:v1:brain-run* %R~roadmap:v1:brain-jobdigest* %R~roadmap:v1:brain-deny* "
     "~roadmap:v1:brain-pending-job* ~roadmap:v1:brain-limits:job:* %R~roadmap:pause "
-    "+@all -@dangerous +info\n"
+    "+@all -@dangerous +info +rename\n"
 )
 # LiteLLM refuses a master key without this prefix.
 LITELLM_KEY_PREFIX = "sk-"

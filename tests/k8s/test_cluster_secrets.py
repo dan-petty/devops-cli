@@ -191,3 +191,38 @@ def test_brainmcp_may_measure_each_hash_that_the_brain_state_cycle_measures() ->
     selectors = _brainmcp_selectors()
     assert {command[:2] for command in client.commands} == {("MEMORY", "USAGE")}
     assert [key for key in keys if not any(fnmatchcase(key, s) for s in selectors)] == []
+
+
+def test_sweep_acl_grants_every_roadmap_state_key_and_rename() -> None:
+    """The `sweep` user writes every roadmap state key kind that sweep rows and metrics write,
+    plus `+rename` after `-@dangerous` for atomic read-model swaps (#11133)."""
+    from devops_cli.github.repo_ref import RepoRef, service_key
+    from devops_cli.roadmap.sweep import SWEEP_ROWS
+
+    (line,) = (
+        entry
+        for entry in ROADMAP_STATE_VALKEY_ACL_TEMPLATE.splitlines()
+        if entry.startswith("user sweep ")
+    )
+    tokens = line.split()
+    write_patterns = [tok[1:] for tok in tokens if tok.startswith("~")]
+
+    assert SWEEP_ROWS
+    assert "~roadmap:v1:*" not in tokens
+    assert "+rename" in tokens
+    assert tokens.index("+rename") > tokens.index("-@dangerous")
+
+    ref = RepoRef("example/app")
+    keys = (
+        ref.valkey_key("sched"),
+        ref.valkey_key("release"),
+        ref.valkey_key("item", "1"),
+        ref.valkey_key("items"),
+        ref.valkey_key("items", "tmp-swap"),
+        ref.valkey_key("run", "probe"),
+        ref.valkey_key("runs"),
+        ref.valkey_key("runs", "item-1"),
+        service_key("runs", "all"),
+    )
+    missing = [key for key in keys if not any(fnmatchcase(key, pat) for pat in write_patterns)]
+    assert missing == []
