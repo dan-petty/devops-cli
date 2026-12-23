@@ -85,7 +85,7 @@ def test_an_issues_delivery_intakes_only_its_issue_and_writes_no_last_success(
 
 
 @pytest.mark.parametrize("lost", ["opened", "reopened"])
-def test_a_poll_after_a_scoped_update_decides_the_lost_delivery_and_not_the_handled_one(
+def test_a_poll_after_a_scoped_intake_decides_the_lost_delivery_and_not_the_handled_one(
     lost: str, tmp_path: Path
 ) -> None:
     """Test first for #2009: scoped intake of issue 2 runs, and the delivery of issue 1 is lost.
@@ -154,10 +154,10 @@ def test_a_new_issue_whose_delivery_was_lost_makes_intake_due_at_the_next_poll(
     )
 
 
-def test_a_new_issue_that_its_scoped_update_decided_costs_the_next_intake_no_model_request(
+def test_a_new_issue_that_its_scoped_intake_decided_costs_the_next_intake_no_model_request(
     tmp_path: Path,
 ) -> None:
-    """Test first for #4540: the scoped update of new candidate 2 decides it. The scoped update
+    """Test first for #4540: the scoped intake of new candidate 2 decides it. The scoped intake
     does not mark the issue as seen, so the next poll runs intake. That intake finds nothing to
     decide and sends no model request, and the poll after it runs no intake."""
     from devops_cli.roadmap.steps.intake import run_intake_step
@@ -189,10 +189,10 @@ def test_a_new_issue_that_its_scoped_update_decided_costs_the_next_intake_no_mod
     )
 
 
-def test_a_scoped_update_keeps_the_entries_and_the_pending_flag_a_capped_round_left(
+def test_a_scoped_intake_keeps_the_entries_and_the_pending_flag_a_capped_round_left(
     tmp_path: Path,
 ) -> None:
-    """A capped round decides five of seven candidates and leaves a fresh one. A scoped update of
+    """A capped round decides five of seven candidates and leaves a fresh one. A scoped intake of
     candidate 6 adds its entry, keeps the five others and keeps intake due. The next poll decides
     candidate 7 alone."""
     from devops_cli.roadmap.steps.intake import run_intake_step
@@ -232,8 +232,7 @@ def test_the_model_requests_of_a_scoped_intake_carry_the_intake_row(
     tmp_path: Path, web: WebFake, embedder: FakeEmbedder, otlp: FakeCollector
 ) -> None:
     """Test first for #4522: the model request of the scoped intake of an `issues.opened`
-    delivery names the row `intake` on its request, token and spend series, as the job counter
-    of the same update does, and not `other`."""
+    delivery names the row `intake` on its request, token and spend series, and not `other`."""
     store, _, _ = make_candidates(1)
     proposal = ModelProposal(
         type="type/feature",

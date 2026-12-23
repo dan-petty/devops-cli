@@ -24,6 +24,8 @@
 
 - [x] 3.1 Correct the documents, the generated command pages and the status history of ADR 0077
   - Verification: `$ uv run devops docs check`
+- [x] 3.2 Correct each text that describes the scoped update, the wake of a lane or the time in the digest, and test the row `intake` with its due rule and the line of the pause
+  - Verification: `$ uv run pytest tests/roadmap/test_roadmap_sweep_webhook_events.py tests/commands/test_roadmap_pause_skip.py -q`
 
 ## Workflow follow-up
 

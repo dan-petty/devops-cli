@@ -26,9 +26,9 @@ reopened, or a fresh candidate its last round left (`IntakeRecord`, kept beside 
 A batch `roadmap-intake` unit decides at most `DEFAULT_ROADMAP_INTAKE_LIMIT` candidates. The
 intake row of a round only submits that unit, when its due rule says so, and takes no model slot
 (#4567). Refine is due every 7 minutes by default, on a first run (#1515), and by the internal key
-that the lane of `alternatives` sends after it wrote the check of a P0 or a P1 item (#9817). With
-the check on, a refine round waits for the check of the item with no model call (#9646). Stage is due every 37 minutes by default
-and on a first run; no due mark is written between rows (#4565, ADR 0049).
+of the check of a P0 or a P1 item (#9817), which no code sends now (#11199). With the check on, a
+refine round waits for the check of the item with no model call (#9646). Stage is due every 37
+minutes by default and on a first run; no due mark is written between rows (#4565, ADR 0049).
 The rows intake, stage, refine and alternatives read their interval at each round from
 `roadmap.<row>.interval_minutes`, and use `roadmap.<row>.backlog_interval_minutes` while the queue
 that their last round counted holds `roadmap.<row>.backlog_threshold` or more items (#5470). Each
@@ -40,8 +40,8 @@ The alternatives row is due every 239 minutes by default, or every
 `roadmap.alternatives.backlog_interval_minutes` while an item has no check, and on a first run.
 It checks at most `roadmap.alternatives.first_pass_limit` items while an item has no check, the
 highest priority first and with no recheck, else `roadmap.alternatives.limit` items after (#2652,
-#9817). An internal key makes the row due for the fast lane: at most 4 unchecked P0 or P1 items
-whose Priority settled. Every clone tracks origin's default branch.
+#9817). An internal key, which no code sends now (#11199), makes the row due for the fast lane: at
+most 4 unchecked P0 or P1 items whose Priority settled. Every clone tracks origin's default branch.
 
 A webhook delivery makes due the rows whose `batch_keys` hold its event (#11132). The Service
 gives the event to the sweep Workflow that it creates (`sweep.submit_sweep_workflow`). An `issues`

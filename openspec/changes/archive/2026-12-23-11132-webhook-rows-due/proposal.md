@@ -10,7 +10,8 @@ A webhook delivery creates a sweep, but the sweep does not know the event (#1113
 - A mutex in the WorkflowTemplate lets one webhook sweep of a repository have a pod. The others wait with no pod.
 - The name of the Workflow holds the event and the delivery, so two events in one tick make two sweeps. A delivery joins a sweep that has no pod yet and does the same work.
 - Only a repository of `service.repos` gets a webhook sweep.
-- A webhook alone is no new input for a suspended row. A trusted comment is, so it starts a suspended row. Each other event leaves the row suspended until its retry time.
+- A webhook alone is no new input for a suspended row. A trusted comment is, so it starts a suspended row. Each other event leaves the row suspended until its retry time. The row `intake` is the exception, as before: its due rule reads the issue changes since its last success, so a close, a reopen or a label change by an account other than the Service is new input for it.
+- The log line of a sweep that the maintenance pause stops names its event.
 - **Removed:** `run_scoped_update`, `SCOPED_UPDATES`, their helpers, `submit_refine_unit` and `comment_one_release`. Also `ServiceManager.enqueue_scoped`, `enqueue_trigger_after` and its timers, the argument `pull_numbers` of `watch_round`, and four fields of the webhook models that nothing reads.
 
 One part of the issue is not in this change, and #11199 holds it: no urgent placement wakes a row. `refine` does not see the outcome of `intake` in the same sweep, and no code sends the internal keys `urgent_placed` and `urgent_checked`. The Feasibility section gives the evidence.
@@ -18,7 +19,7 @@ One part of the issue is not in this change, and #11199 holds it: no urgent plac
 The change fits one pull request.
 
 ## Capabilities
-- Modified: `roadmap-sweep`, `roadmap-scoped-updates`, `roadmap-release-comments`, `roadmap-intake-pods`, `roadmap-refine-pods`, `roadmap-service-counters`, `roadmap-service-limits`, `roadmap-watch-row`.
+- Modified: `roadmap-sweep`, `roadmap-scoped-updates`, `roadmap-release-comments`, `roadmap-intake-pods`, `roadmap-refine-pods`, `roadmap-service-counters`, `roadmap-service-limits`, `roadmap-watch-row`, `roadmap-service-webhooks`, `roadmap-service-lanes`, `roadmap-intake-failures`, `roadmap-implement-job/runner-job`, `github-api-metrics`, `project-brain/shared-cache`.
 
 ## Impact
 The router sends one list request to the Kubernetes API before each create, and its role permits that. More sweeps run: one for each event, less the deliveries that join a waiting sweep. The WorkflowTemplate gets two parameters, a variable and a mutex. No setting changes.

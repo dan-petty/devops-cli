@@ -44,3 +44,45 @@ A new input SHALL run a suspended job at once, before its `retry_after`, and a f
 #### Scenario: A record that cannot be read
 - **WHEN** the ledger file holds text that is not a record, or an entry whose `retry_after` is no time
 - **THEN** the start fails with an error that names the file
+
+### Requirement: A job that fails each round is suspended
+A roadmap job that failed `service.max_failed_rounds` rounds (default 6) in a row on the same input SHALL NOT run again until its input changes or its retry time comes, and a success SHALL clear its count. The ledger SHALL hold, as the cause of each failed round, the failure class of its error (`failure_class_of`); an error that is not an error of the project SHALL have the class `ci_infra`. The log line that suspends a job SHALL name the cause of each of those rounds.
+
+#### Scenario: Polls after the limit
+- **WHEN** a job has failed its limit of rounds and only polls follow, before its retry time
+- **THEN** the job does not run and the round succeeds
+
+#### Scenario: A webhook after the limit
+- **WHEN** a job has failed its limit of rounds, and a webhook trigger with no new input follows, before its retry time
+- **THEN** the job does not run and the round succeeds
+
+#### Scenario: The cause of the suspension
+- **WHEN** a job with a limit of three rounds fails three rounds in a row, with the errors `GitHubOperationError`, `RoadmapRefineError` and `GitHubOperationError`
+- **THEN** the log line that suspends the job names the cause `ci_infra` three times
+
+#### Scenario: The limit follows the setting
+- **WHEN** `service.max_failed_rounds` is 4 and a job fails three rounds in a row on the same input
+- **THEN** the job is not suspended, and a fourth failed round suspends it
+
+#### Scenario: A plain error
+- **WHEN** a job fails with a `ValueError`
+- **THEN** the cause of that round is `ci_infra`
+
+### Requirement: A round that the stop of the Service ends is not a failed round
+A round that ends with the error that the request budget raises when the Service is stopping, or with an error that has it as its cause, SHALL leave the count of failed rounds of its job as it was. A group of errors SHALL be a stop only when each member is. The stage job SHALL end with that error and SHALL make no failed item of it. Such a round SHALL count as `result="stopped"` and log no error line.
+
+#### Scenario: Rounds that a stop ends
+- **WHEN** three rounds of a job end with the stop error of the budget, and a normal round follows
+- **THEN** the count of the job did not change, the job is not suspended, and the normal round runs the job
+
+#### Scenario: A stop in the cause chain
+- **WHEN** a round of a job ends with an error whose cause is the stop error of the budget
+- **THEN** the round does not count as a failed round
+
+#### Scenario: A stop does not clear a count
+- **WHEN** a job has failed one round for a real reason, a stop ends the next round, and a real failure follows, with the same input each time
+- **THEN** the count of the job is 2 after the last round
+
+#### Scenario: A stop in the stage job
+- **WHEN** a write of the stage job meets the stop error of the budget
+- **THEN** the stage job ends with that error, and it makes no failed item of it

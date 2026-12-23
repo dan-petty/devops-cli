@@ -331,7 +331,8 @@ def _keep_delivery_issue(
     repo: str, event: str, action: str, payload: GitHubWebhookPayload | None
 ) -> None:
     """Bring the brain entry and Valkey read model of the issue or pull request of a delivery up
-    to date before the lanes wake: remove an issue that left the repository, else write it."""
+    to date before the consumer creates a Workflow: remove an issue that left the repository, else
+    write it."""
     from devops_cli.roadmap.stores.item_read_model import update_item_from_webhook
 
     update_item_from_webhook(repo, event, action, payload)

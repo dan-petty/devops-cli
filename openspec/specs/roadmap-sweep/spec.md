@@ -93,7 +93,7 @@ The roadmap consumer SHALL create a `roadmap-sweep` Workflow with the parameters
 - **THEN** the parameter `event` of the Workflow is empty
 
 ### Requirement: A sweep runs the rows of its event first
-A sweep with an event SHALL give the key of the event to each row that declares it, also when the interval of the row did not end. It SHALL run these rows before the other rows. It SHALL give each other row the poll key, so another suspended row does not start. A sweep with no event SHALL give each row the poll key.
+A sweep with an event SHALL give the key of the event to each row that declares it, also when the interval of the row did not end. It SHALL run these rows before the other rows. It SHALL give each other row the poll key, so the event makes no other row due. A sweep with no event SHALL give each row the poll key.
 
 #### Scenario: Each row is fresh
 - **WHEN** each row is fresh by its interval, and the sweep of a signed `issues` `labeled` delivery runs
@@ -154,8 +154,8 @@ A Workflow with no parameter `event` SHALL run a sweep with no event. A sweep th
 - **WHEN** the variable `ROADMAP_SWEEP_EVENT` holds a name that `SWEEP_EVENTS` does not hold
 - **THEN** the sweep runs the rows that are due by their interval, and a warning names the event
 
-### Requirement: Only a trusted comment starts a suspended row
-A webhook event SHALL be no new input for a row. The sweep of a trusted comment SHALL start a suspended row that declares its key, because a comment of a person is new input (`roadmap-service-limits`). The sweep of each other event SHALL leave a suspended row suspended until its retry time, because an account with no write access can cause a close or a label.
+### Requirement: A webhook alone starts no suspended row
+A webhook event SHALL be no new input for a row. The sweep of a trusted comment SHALL start a suspended row that declares its key, because a comment of a person is new input (`roadmap-service-limits`). The sweep of each other event SHALL leave a suspended row suspended until its retry time, because an account with no write access can cause a close or a label. The next requirement gives the exception of the row `intake`.
 
 #### Scenario: A trusted comment
 - **WHEN** the row `implement` is suspended, a scheduled sweep runs, and then a person comments `implement: retry` and the sweep of that comment runs
@@ -166,5 +166,19 @@ A webhook event SHALL be no new input for a row. The sweep of a trusted comment 
 - **THEN** the row runs for its limit of failed rounds and then does not run
 
 #### Scenario: A close, a label or a release
-- **WHEN** a row is suspended, and a signed `pull_request` `closed`, `issues` `closed`, `issues` `labeled` or `release` `published` delivery makes it due
+- **WHEN** a row other than `intake` is suspended, and a signed `pull_request` `closed`, `issues` `closed`, `issues` `labeled` or `release` `published` delivery makes it due
 - **THEN** the sweep of the event does not start that row, and runs the other rows of the event
+
+### Requirement: A changed issue is new input for the intake row
+The due rule of the row `intake` reads the issue changes since the last success of the row. A close, a reopen or a label change by an account other than the Service SHALL be new input for `intake`, in the sweep of an event as in a scheduled sweep. No other row SHALL have a due rule.
+
+#### Scenario: A close and a suspended intake row
+- **WHEN** the row `intake` is suspended, an account with no write access closes its own issue, and the sweep of that `issues` `closed` delivery runs
+- **THEN** the sweep runs `intake`, `implement`, `stage` and `cleanup`
+
+### Requirement: The maintenance pause names the event that it stops
+During the maintenance pause, the router SHALL still create the sweep of an event. That sweep SHALL run no row, SHALL print one line that names the event, and SHALL end with status 0. The rows of the event SHALL then run at their interval.
+
+#### Scenario: A retry comment during the pause
+- **WHEN** the maintenance pause is in force, and the sweep of a trusted `implement: retry` comment runs
+- **THEN** no row runs, the output names the event `issue_comment.retry`, and the command ends with status 0

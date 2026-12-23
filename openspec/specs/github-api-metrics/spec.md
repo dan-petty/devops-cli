@@ -58,7 +58,7 @@ Each count of `devops_cli_github_requests_total` SHALL carry the label `method`,
 - **THEN** the first counts with `method` `POST` and the second with `method` `GET`
 
 ### Requirement: Each paced GitHub request names its repository and job row
-Each count of `devops_cli_github_requests_total` SHALL carry the labels `repo`, the repository of the roadmap Service worker whose round sent the request, and `row`, the job row that sent it. A round's own request SHALL name its loop: `poll`, or `webhook` when a trigger of the round or a scoped update is a webhook delivery. Each SHALL be `other` outside a worker. A request of the GitHub session SHALL count under the repository and the row of the thread that sent it.
+Each count of `devops_cli_github_requests_total` SHALL carry the labels `repo`, the repository of the roadmap Service worker whose round sent the request, and `row`, the job row that sent it. A round's own request SHALL name its loop: `poll`, or `webhook` when a trigger of the round is a webhook delivery. Each SHALL be `other` outside a worker. A request of the GitHub session SHALL count under the repository and the row of the thread that sent it.
 
 #### Scenario: A comment of a job row
 - **WHEN** `run_gh` sends `gh api -X POST repos/octo/repo/issues/7/comments` in the scope of the repository `octo/repo` and the row `refine`
@@ -83,10 +83,6 @@ Each count of `devops_cli_github_requests_total` SHALL carry the labels `repo`, 
 #### Scenario: A webhook joins a pending poll
 - **WHEN** a webhook delivery arrives while a poll waits in the queue of the lane
 - **THEN** the round of both triggers names the row `webhook`
-
-#### Scenario: A scoped update
-- **WHEN** a worker runs the scoped update of a webhook delivery
-- **THEN** its requests outside the row of its job name the row `webhook`
 
 ### Requirement: Each paced GitHub request names the HTTP status of its answer
 

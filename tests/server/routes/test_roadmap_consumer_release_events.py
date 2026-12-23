@@ -218,7 +218,7 @@ def test_a_published_release_delivery_creates_a_sweep(
     assert sweeps == [REPO]
 
 
-def test_a_release_delivery_with_no_release_keeps_a_whole_round_hint(
+def test_a_release_delivery_with_no_release_creates_a_sweep(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A signed `release` `published` delivery without a release object submits a sweep (#4416, #4574)."""

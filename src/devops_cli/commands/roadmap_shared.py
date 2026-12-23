@@ -25,7 +25,7 @@ SkipIfPausedOption = Annotated[
 ]
 
 
-def _skip_scheduled_run_if_paused(enabled: bool) -> None:
+def _skip_scheduled_run_if_paused(enabled: bool, event: str = "") -> None:
     """Stop a run that a schedule starts while the maintenance pause is in force (#8979).
 
     The command reads `roadmap:pause` before it sends a GitHub request or calls a model. A pause
@@ -34,6 +34,7 @@ def _skip_scheduled_run_if_paused(enabled: bool) -> None:
     the wrapper reports with exit 75, so the engine runs the step again (ADR 0047). A command with
     no `--skip-if-paused` reads no pause, so a manual run stays unblocked. A run that the pause
     stops sends the time of the stop, so an alert can tell a pause from a stalled run (#11120).
+    The line of a sweep that has the event of a webhook also names that `event` (#11132).
     """
     if not enabled:
         return
@@ -45,7 +46,10 @@ def _skip_scheduled_run_if_paused(enabled: bool) -> None:
     from devops_cli.telemetry.instruments import ROADMAP_RUN_LAST_PAUSED_TIMESTAMP, emit
 
     emit(ROADMAP_RUN_LAST_PAUSED_TIMESTAMP, datetime.now(UTC).timestamp())
-    print_info(MESSAGES.roadmap.scheduled_run_paused.format(until=format_utc_iso(until)))
+    message = MESSAGES.roadmap.scheduled_run_paused.format(until=format_utc_iso(until))
+    if event:
+        message += MESSAGES.roadmap.scheduled_run_paused_event.format(event=event)
+    print_info(message)
     raise typer.Exit(0)
 
 

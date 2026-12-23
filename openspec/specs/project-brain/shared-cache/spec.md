@@ -406,15 +406,15 @@ The store SHALL use a brain entry only when its record names the requested numbe
 - **THEN** `issue(7)` returns the record of the entry
 
 ### Requirement: A delivery that says that an issue left removes its entry
-For a delivery `issues` with the action `transferred` or `deleted`, the roadmap consumer of the webhook route SHALL remove the brain entry of the issue of the delivery before it wakes the lanes, and SHALL write no entry from the payload of the delivery. The trigger of the delivery SHALL name the number of the issue as its subject. For such a delivery whose sender is the bot of the App, the route SHALL remove the entry, SHALL write none and SHALL wake no lane.
+For a delivery `issues` with the action `transferred` or `deleted`, the roadmap consumer of the webhook route SHALL remove the brain entry of the issue of the delivery before it creates the sweep of the delivery, and SHALL write no entry from the payload of the delivery. For such a delivery whose sender is the bot of the App, the route SHALL remove the entry, SHALL write none and SHALL create no Workflow.
 
 #### Scenario: A transferred issue and a deleted issue
 - **WHEN** a signed delivery `issues` with the action `labeled` wrote the entry of issue 42 of a public repository, and a signed delivery `issues` with the action `transferred`, or with the action `deleted`, comes for issue 42
-- **THEN** the route answers 202, the shared tier holds no entry of issue 42 when the lanes wake and after, and the trigger of the delivery names the event `issues`, the action and the subject 42
+- **THEN** the route answers 202, the shared tier holds no entry of issue 42 when the Service creates the sweep and after
 
 #### Scenario: A delivery of the App itself
 - **WHEN** a signed delivery `issues` with the action `transferred`, or with the action `deleted`, whose sender is the bot of the App comes for issue 42, one time while the shared tier holds no entry of issue 42 and one time while it holds one
-- **THEN** the route answers 200 each time, the shared tier holds no entry of issue 42 after each delivery, and no trigger is queued
+- **THEN** the route answers 200 each time, the shared tier holds no entry of issue 42 after each delivery, and no Workflow exists
 
 ### Requirement: A private answer removes the issue keys of the repository
 When the visibility check gives private for a process that sends no `sweep` ACL user, the issue cache SHALL remove each key `valkey:roadmap:v1:issue:<owner>/<name>:<number>` of that repository using `SCAN` with `COUNT 500` within a budget of 5 s and 10,000 keys followed by `UNLINK`, so the shared tier holds no issue record of a repository later than 1 hour after it becomes private unless the process sends `sweep`.
@@ -453,11 +453,11 @@ A removal whose `SCAN` or `UNLINK` command fails SHALL raise no error to the cal
 - **THEN** `FileSnapshotStore.load` returns the snapshot with `stage.restage` omitted from `job_record`
 
 ### Requirement: Signed pull request deliveries cache state under a separate key namespace
-The webhook route MUST write the pull request state (`number`, `title`, `state`, `draft`, `head_ref`, `head_sha`, `labels`, `updated_at`) of a signed `pull_request` delivery under `valkey:roadmap:v1:pull_request:<owner>/<name>:<number>` before waking lanes, MUST NOT replace an entry when the delivery's `updated_at` is not newer, and MUST write nothing for a private or unknown repository.
+The webhook route MUST write the pull request state (`number`, `title`, `state`, `draft`, `head_ref`, `head_sha`, `labels`, `updated_at`) of a signed `pull_request` delivery under `valkey:roadmap:v1:pull_request:<owner>/<name>:<number>` before it creates the sweep, MUST NOT replace an entry when the delivery's `updated_at` is not newer, and MUST write nothing for a private or unknown repository.
 
-#### Scenario: Signed pull request delivery writes before wake and respects newest-wins
+#### Scenario: Signed pull request delivery writes before the sweep and respects newest-wins
 - **WHEN** a signed `pull_request` delivery arrives for a public repository, followed by a delivery with an older `updated_at`
-- **THEN** the brain holds the pull request entry before the lane wakes, under `valkey:roadmap:v1:pull_request:<owner>/<name>:<number>`, and the older delivery leaves the stored entry unchanged
+- **THEN** the brain holds the pull request entry before the Service creates the sweep, under `valkey:roadmap:v1:pull_request:<owner>/<name>:<number>`, and the older delivery leaves the stored entry unchanged
 
 ### Requirement: Pull title reads use fresh cached pull request entries
 `GitHubRoadmapStore.pull_title` SHALL return the cached title with zero GitHub requests when a fresh pull request entry exists, SHALL read GitHub and populate the entry on a miss or stale entry for public repositories, SHALL count hits and misses on `devops_cli_brain_cache_total`, SHALL fall back to GitHub when Valkey is offline, and SHALL leave `GitHubRoadmapStore.issue` returning `None` for pull requests.

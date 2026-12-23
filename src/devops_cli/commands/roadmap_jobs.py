@@ -1643,7 +1643,7 @@ def sweep_cmd(
     ] = False,
 ) -> None:
     """Run one locked reconcile sweep pass over due deterministic rows and unit submissions (#4574)."""
-    _skip_scheduled_run_if_paused(skip_if_paused)
+    _skip_scheduled_run_if_paused(skip_if_paused, event)
     from devops_cli.config.settings import load_settings
 
     settings = load_settings()

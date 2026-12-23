@@ -6,8 +6,9 @@ The roadmap Service sends the requests of every repository and every job row fro
 so the request counter names who sent each one: an alert on the Service's writes then finds the
 repository and the row that spent them. A worker of the Service names its repository for the
 rounds it runs, and a round names each job row while the row runs. The scoped intake of a webhook
-delivery names the row intake (#4522). A value that no scope names is `other`. The Service makes a worker only for each repository of `service.repos`, and a round
-runs only the rows of its due table, so each label has a bounded set of values.
+delivery names the row intake (#4522). A value that no scope names is `other`. The Service makes a
+worker only for each repository of `service.repos`, and a round runs only the rows of its due
+table, so each label has a bounded set of values.
 
 The scope is a context variable. The GitHub session paces a request in a thread of its portal,
 and anyio copies the context of the sending thread into that thread, so a request of the session

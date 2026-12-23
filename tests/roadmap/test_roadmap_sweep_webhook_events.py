@@ -14,7 +14,7 @@ import json
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -33,10 +33,11 @@ from devops_cli.config.constants import (
 )
 from devops_cli.exceptions import GitOperationError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
-from devops_cli.roadmap import sweep
-from devops_cli.roadmap.run import FailureLedger, JobOutcome
+from devops_cli.roadmap import pause, sweep
+from devops_cli.roadmap.run import INTAKE_ROWS, FailureLedger, JobOutcome
 from devops_cli.roadmap.shared_state import SENTINEL_KEY, DeliveryMarks
 from devops_cli.roadmap.state_stores import ScheduleStore
+from devops_cli.roadmap.stores.store import CloseReason
 from devops_cli.server.routes.webhooks import create_webhook_router, roadmap_consumer
 from devops_cli.valkey.cache import ValkeyCacheTier, install_roadmap_state_tier
 from tests.support.fakes.kubernetes import FakeCluster
@@ -49,7 +50,8 @@ pytestmark = pytest.mark.usefixtures("keyring_store", "roadmap_store", "shared_v
 
 SECRET = "secret-1"
 OTHER = "example/not-in-the-service"
-ROWS = tuple(row.name for row in sweep.SWEEP_ROWS)
+ROWS_OF_THE_TABLE = sweep.SWEEP_ROWS
+ROWS = tuple(row.name for row in ROWS_OF_THE_TABLE)
 WORKFLOWS = ("argoproj.io", "v1alpha1", "workflows")
 KUBERNETES_NAME = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?")
 TEXT = "text-of-the-comment"
@@ -323,7 +325,8 @@ def test_an_event_that_is_no_trusted_comment_starts_no_suspended_row(
 ) -> None:
     """An account with no write access can close its own issue or pull request, and the labels of an
     issue form are labels that the author adds. The suspended row waits for its retry time, and
-    the other rows of the event run."""
+    the other rows of the event run. The row `intake` is different: its due rule reads the changes
+    of the issues."""
     _suspend(cli, ran, faults, row)
     _deliver(webhooks, event, payload)
     (workflow,) = _workflows(cluster)
@@ -337,6 +340,39 @@ def test_an_event_that_is_no_trusted_comment_starts_no_suspended_row(
     result = _run_sweep(cli, workflow)
 
     assert (result.exit_code, set(ran)) == (0, others), result.output
+
+
+def test_a_changed_issue_is_new_input_for_a_suspended_intake_row(
+    webhooks: TestClient,
+    cluster: FakeCluster,
+    cli: Callable[..., Any],
+    ran: list[str],
+    faults: set[str],
+    roadmap_store: InMemoryRoadmapStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The row `intake` has its due rule here, and no other row has one. So `intake` reads the
+    changes of the issues since its last success, and a close by an account with no write access
+    starts it. The row only submits its unit."""
+    (intake,) = INTAKE_ROWS
+    assert [row.name for row in ROWS_OF_THE_TABLE if row.due_rule] == [intake.name]
+    rows = tuple(
+        replace(row, due_rule=intake.due_rule) if row.name == intake.name else row
+        for row in sweep.SWEEP_ROWS
+    )
+    monkeypatch.setattr(sweep, "SWEEP_ROWS", rows)
+    issue = roadmap_store.seed_issue("An item")
+    a_day_ago = datetime.now(UTC) - timedelta(days=1)
+    ScheduleStore().record_success(REPO, intake.name, a_day_ago, Path("unused"))
+    _suspend(cli, ran, faults, intake.name)
+    _run_sweep(cli)
+    assert ran == []
+
+    roadmap_store.as_actor("stranger").close_by_hand(issue, CloseReason.COMPLETED)
+    _deliver(webhooks, "issues", _payload("closed", issue={"number": issue}))
+    _run_sweep(cli, _workflows(cluster)[0])
+
+    assert set(ran) == {"implement", "stage", "cleanup", intake.name}
 
 
 # ── The Workflow of an event ──────────────────────────────────────────────────
@@ -506,6 +542,21 @@ def test_a_sweep_that_waited_its_full_time_names_the_event_in_a_warning(
     assert len(warnings) == 1
     assert "issue_comment.retry" in warnings[0]
     assert REPO in warnings[0]
+
+
+def test_a_sweep_that_the_maintenance_pause_stops_names_the_event(
+    webhooks: TestClient, cluster: FakeCluster, cli: Callable[..., Any], ran: list[str]
+) -> None:
+    """The Service creates the sweep of an event during the pause too, and no later sweep knows the
+    event. So the line of the stopped sweep names it."""
+    now = datetime.now(UTC)
+    pause.pause_service((now + timedelta(hours=1)).isoformat(), now=now)
+    assert _deliver(webhooks, "issue_comment", _comment("implement: retry")) == 202
+
+    result = _run_sweep(cli, _workflows(cluster)[0])
+
+    assert (result.exit_code, ran) == (0, [])
+    assert "issue_comment.retry" in result.output
 
 
 # ── The deadline of the template, and a version that differs from the Service ──

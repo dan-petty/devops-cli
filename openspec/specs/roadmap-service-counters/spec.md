@@ -150,7 +150,7 @@ The Service SHALL create each bounded label set of its implement pipeline counte
 - **THEN** Each new counter exposes a zero series for each known label set before any runner Job is reported.
 
 ### Requirement: The round failure counter counts a round that fails before its rows
-The Service SHALL add 1 to `devops_cli_service_round_failures_total` with the labels `repo` and `lane` each time a round of a lane or a scoped update ends with an error that is not the stop of the Service. The Service SHALL create each `repo` and `lane` label set of the counter at zero when it starts. The Service SHALL NOT count a round that the stop of the Service ends.
+The Service SHALL add 1 to `devops_cli_service_round_failures_total` with the labels `repo` and `lane` each time a round of a lane ends with an error that is not the stop of the Service. The Service SHALL create each `repo` and `lane` label set of the counter at zero when it starts. The Service SHALL NOT count a round that the stop of the Service ends.
 
 #### Scenario: A round that fails before its first row
 - **WHEN** `NO_MODEL_ROWS` runs a round for `example/app` and the job of the round raises an error before any row runs

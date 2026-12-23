@@ -268,7 +268,7 @@ def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch)
     fake_settings = SimpleNamespace(service=SimpleNamespace(repos=["example/app"]))
     monkeypatch.setattr("devops_cli.config.settings.load_settings", lambda: fake_settings)
     monkeypatch.setattr(
-        "devops_cli.commands.roadmap_jobs._skip_scheduled_run_if_paused", lambda _s: None
+        "devops_cli.commands.roadmap_jobs._skip_scheduled_run_if_paused", lambda *_: None
     )
 
     dry = runner.invoke(roadmap_app, ["sweep", "--dry-run"])
@@ -344,7 +344,7 @@ def test_metrics_cmd_dry_run_empty_and_collect(
     fake_settings = SimpleNamespace(service=SimpleNamespace(repos=["example/a", "example/b"]))
     monkeypatch.setattr("devops_cli.config.settings.load_settings", lambda: fake_settings)
     monkeypatch.setattr(
-        "devops_cli.commands.roadmap_jobs._skip_scheduled_run_if_paused", lambda _s: None
+        "devops_cli.commands.roadmap_jobs._skip_scheduled_run_if_paused", lambda *_: None
     )
 
     dry = runner.invoke(roadmap_app, ["metrics", "--dry-run"])

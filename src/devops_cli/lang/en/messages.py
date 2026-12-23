@@ -4759,6 +4759,8 @@ class RoadmapMessages:
         "The roadmap maintenance pause is in force until {until}. This scheduled run does no work "
         "and exits 0."
     )
+    # Follows the line above in a sweep that has the event of a webhook (#11132).
+    scheduled_run_paused_event: str = " The rows of the event {event} run at their interval."
     docs_audit_phase_needs_work: str = "A phase of docs-audit runs only with --work <folder>."
     infra_plan_phase_needs_work: str = "A phase of infra-plan runs only with --work <folder>."
     infra_apply_phase_needs_work: str = "A phase of infra-apply runs only with --work <folder>."

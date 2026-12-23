@@ -1,6 +1,5 @@
 """The row `release_comments`: the Service comments the version on each closed issue that a release
-carries, and the time the images of the release run in the cluster (#2917). The update scoped to a
-published release delivery runs the `Released in` pass of that one release at once (#4416).
+carries, and the time the images of the release run in the cluster (#2917).
 
 GitHub is faked at the `gh` process edge (`GitHubFake`), the registry at the HTTP edge
 (`RegistryFake`). The cluster is read by a function that each test gives the digests it holds.

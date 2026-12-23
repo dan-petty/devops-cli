@@ -39,8 +39,8 @@ A roadmap job that failed `service.max_failed_rounds` rounds (default 6) in a ro
 - **THEN** the job does not run and the round succeeds
 
 #### Scenario: A webhook after the limit
-- **WHEN** a webhook trigger follows
-- **THEN** the job runs again
+- **WHEN** a job has failed its limit of rounds, and a webhook trigger with no new input follows, before its retry time
+- **THEN** the job does not run and the round succeeds
 
 #### Scenario: The cause of the suspension
 - **WHEN** a job with a limit of three rounds fails three rounds in a row, with the errors `GitHubOperationError`, `RoadmapRefineError` and `GitHubOperationError`
@@ -87,10 +87,6 @@ A round that ends with the error that the request budget raises when the Service
 #### Scenario: A stop in the stage job
 - **WHEN** a write of the stage job meets the stop error of the budget
 - **THEN** the stage job ends with that error, and it makes no failed item of it
-
-#### Scenario: A scoped update that a stop ends
-- **WHEN** a scoped update ends with the stop error of the budget
-- **THEN** its result is `stopped`, the count of `result="error"` does not change, and the Service logs no error line
 
 ### Requirement: A stop of the Service does not hide a failed item
 When an item failed for a real reason before the stop, in the plan or in an earlier write, the stage job SHALL record the failure in the job record of the item and then end with the stop. The refine job SHALL end with the failure of those items, so the round counts.

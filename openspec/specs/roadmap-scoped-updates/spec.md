@@ -5,7 +5,7 @@ The rows and the units that a subscribed webhook event of the roadmap starts, th
 
 ## Requirements
 
-### Requirement: A scoped update writes no last success
+### Requirement: A scoped intake pass writes no last success
 A scoped intake pass of a `roadmap-intake` unit SHALL write no job's last success to `schedule.json`.
 
 #### Scenario: Scoped intake after an earlier intake round
@@ -19,14 +19,14 @@ After a scoped intake pass, the next poll SHALL run intake when another fresh ca
 - **WHEN** the scoped intake pass of candidate 2 ran, the delivery of candidate 1 (`opened` or `reopened`) is lost, and a poll comes five minutes later, before intake's interval
 - **THEN** the poll runs intake, the model judges candidate 1, and the model judged candidate 2 only once, in the scoped pass
 
-### Requirement: A scoped update keeps the record that a capped round left
+### Requirement: A scoped intake pass keeps the record that a capped round left
 A scoped intake pass SHALL add the issue that it decided to the intake record, SHALL keep every other entry, and SHALL keep intake due when the record was due.
 
-#### Scenario: A scoped update after a capped round
+#### Scenario: A scoped intake pass after a capped round
 - **WHEN** a round decides five of seven candidates and leaves a fresh one, and a scoped intake pass runs for candidate 6
 - **THEN** the record holds the entries of candidates 1 to 6 and stays due, and the next poll decides candidate 7 alone
 
-### Requirement: The requests of a scoped update name its job row
+### Requirement: The requests of a scoped intake pass name its job row
 `run_intake_step` SHALL run in the request scope of the row `intake`. Each model request and GitHub request of the pass SHALL carry that job as its `row` label.
 
 #### Scenario: A scoped intake sends a model request
@@ -44,7 +44,7 @@ The poll SHALL run intake when the repository has an issue newer than the newest
 - **WHEN** a pull request opens after the last intake round, and no issue opens
 - **THEN** the next poll runs no intake
 
-#### Scenario: The scoped update decided the new issue
+#### Scenario: The scoped intake pass decided the new issue
 - **WHEN** the scoped pass of new candidate 2 decided it, and a poll comes four minutes later
 - **THEN** the poll runs intake, the model judges nothing in that round, and the poll after it runs no intake
 

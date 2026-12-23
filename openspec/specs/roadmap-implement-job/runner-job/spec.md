@@ -124,7 +124,7 @@ The row `implement` SHALL run in a lane that holds no row that calls a model. A 
 
 #### Scenario: A suspended row runs again in a later hour
 - **WHEN** the row `implement` failed its limit of rounds in a row, its fault is fixed, and a poll round after its retry time runs on the lane of the row
-- **THEN** the row runs, with no webhook
+- **THEN** the row runs, with no new input
 
 ### Requirement: A workstation starts the runner Job for one Item
 `devops roadmap implement --item <n> --confirm` with `roadmap.implement.in_runner` false SHALL start the runner Job through the code of `devops k8s run-job --template runner --repo <repo> -- roadmap implement --repo <repo> --item <n> --confirm`. The repository SHALL be `--repo` or the origin of the checkout. The command SHALL follow the log and exit with the exit code of the container, or with `--no-wait` print the name of the Job.

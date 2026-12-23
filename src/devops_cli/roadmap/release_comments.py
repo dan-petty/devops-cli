@@ -9,8 +9,7 @@ it holds two flags for each release of the window, set after every issue holds i
 missing ledger reads as empty. A failed read of the cluster or the registry stops no comment of
 the `Released in` pass, and fails the row after both passes, naming the releases. A release whose
 image tag is not in the registry (HTTP 404) is no fault and is not live (#10831).
-The update scoped to a published release delivery runs the `Released in` pass at once on that one
-release (#4416).
+A published release delivery makes the row due in the sweep that it creates (#4416, #11132).
 """
 
 from __future__ import annotations

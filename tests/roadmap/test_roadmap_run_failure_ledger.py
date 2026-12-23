@@ -115,7 +115,7 @@ def test_a_suspended_implement_row_runs_again_on_a_later_poll_round_when_the_fau
     seeded_store: InMemoryRoadmapStore, tmp_path: Path
 ) -> None:
     """The status lane reads no issue change, so a poll round brings no new input by itself. A row
-    suspended by a fault that is fixed runs again at its retry time, with no webhook (#2757, #9203)."""
+    suspended by a fault that is fixed runs again at its retry time, with no new input (#2757, #9203)."""
     calls: list[str] = []
     fixed = {"yes": False}
 
