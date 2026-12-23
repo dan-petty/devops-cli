@@ -95,20 +95,6 @@ The service dashboard generator SHALL write a Prometheus recording rule for each
 - **WHEN** `uv run pytest tests/grafana/test_grafana_dashboards.py -k service_dashboard_burn_rate` runs on a fixture `ServiceSpec`
 - **THEN** the test passes, the generated dashboard target uses the recording rule metric, and the generated rules file holds the 1 h and 6 h recording rules
 
-### Requirement: Good and valid event fields
-`ServiceSpec` SHALL accept optional `good_events` and `valid_events` PromQL expressions and use `1 - good_events / valid_events` for the error ratio and SLI queries without emitting Traefik request queries.
-
-#### Scenario: Good and valid events replace Traefik requests
-- **WHEN** a `ServiceSpec` sets `good_events` and `valid_events` and `uv run pytest tests/grafana/test_service_dashboard.py` runs
-- **THEN** the built dashboard uses `good_events` and `valid_events` in the SLI, budget, and burn-rate queries and uses no Traefik request query
-
-### Requirement: Traefik default
-A `ServiceSpec` that sets neither `good_events` nor `valid_events` MUST keep the existing Traefik request, error, and latency queries.
-
-#### Scenario: Existing table keeps its queries
-- **WHEN** a default `ServiceSpec` is built and `uv run pytest tests/grafana/test_service_dashboard.py` runs
-- **THEN** the built dashboard retains the existing Traefik request, error, and latency queries
-
 ### Requirement: Sloth SLO source
 `ServiceSpec` SHALL accept an optional `sloth_spec` path and load `slo_target` and `slo_window_days` from that Sloth spec.
 
@@ -426,3 +412,24 @@ The help text of `devops grafana dashboards generate` SHALL state that a dashboa
 
 - **WHEN** a test runs `devops grafana dashboards generate --help`
 - **THEN** the output states that a dashboard file is generated when its `tags` include `generated` and a rule file is generated when its name ends with `-rules.yaml`
+
+### Requirement: Good and valid events in place of requests
+`ServiceSpec` SHALL accept optional `good_events` and `valid_events` PromQL expressions and use `1 - good_events / valid_events` for the error ratio and SLI queries without emitting agentgateway request queries.
+
+#### Scenario: Good and valid events replace the requests of the Gateway
+- **WHEN** a `ServiceSpec` sets `good_events` and `valid_events` and `uv run pytest tests/grafana/test_service_dashboard.py` runs
+- **THEN** the built dashboard uses `good_events` and `valid_events` in the SLI, budget, and burn-rate queries and uses no agentgateway request query
+
+### Requirement: Gateway default
+A `ServiceSpec` that sets none of `requests`, `errors`, `latency`, `good_events` and `valid_events` SHALL read `agentgateway_requests_total` and `agentgateway_request_duration_seconds_bucket` of the backend `<workload>.<namespace>.svc.cluster.local`, and a request with a 5xx `status` SHALL be a failure.
+
+#### Scenario: A table with no series
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py` builds the spec of workload `cart` in namespace `shop` with no series, and promtool evaluates 998 requests with status 200 and 2 with status 500
+- **THEN** the SLI is 0.998, and the requests of the backend `search.shop.svc.cluster.local:8080` do not count
+
+### Requirement: The roadmap Service cases read the route of the webhooks
+The cases of `src/devops_cli/k8s/dashboard_queries/devops-roadmap-service.yaml` SHALL hold the queries that the template builds for `agentgateway_requests_total{route="devops/roadmap-service"}`.
+
+#### Scenario: Two failed webhook requests
+- **WHEN** promtool evaluates 9,998 requests with status 202 and 2 with status 502 on the route `devops/roadmap-service`
+- **THEN** the SLI is 0.9998, and 80 % of the error budget is left
