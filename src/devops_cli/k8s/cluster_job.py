@@ -147,7 +147,7 @@ MODEL_COMPONENTS = frozenset(
 INFRA_SSH_ROWS = frozenset({ServiceRow.INFRA_PLAN, ServiceRow.INFRA_APPLY})
 # The Secret, the writable `.ssh` emptyDir, and the key subPath of the infra SSH key: the same
 # layout the infra-drift Workflow uses (#9286, #9624).
-INFRA_SSH_SECRET = "infra-ssh-key"  # nosec B105 # the name of the Secret, not a value; nothing here is a credential
+INFRA_SSH_SECRET = "infra-ssh-key"  # noqa: S105  # nosec B105 # the name of the Secret, not a value; nothing here is a credential
 INFRA_SSH_VOLUME = "infra-ssh-key"
 INFRA_SSH_DIR_VOLUME = "ssh-dir"
 INFRA_SSH_MOUNT_PATH = "/home/devops/.ssh"
@@ -163,8 +163,8 @@ INFRA_SSH_EGRESS = "infra-ssh"
 # mounted read-only with `KUBECONFIG` on `agent` only. `prepare` and `publish` hold the GitHub
 # App key and never receive Kubernetes credentials.
 INFRA_APPLY_SERVICE_ACCOUNT = "devops-cli-infra-apply"
-INFRA_TOKEN_VOLUME = "infra-token"  # nosec B105 # Kubernetes volume name, not a credential value
-INFRA_TOKEN_MOUNT_PATH = "/var/run/secrets/kubernetes.io/infra-token"  # nosec B105 # mount path, not a credential
+INFRA_TOKEN_VOLUME = "infra-token"  # noqa: S105  # nosec B105 # Kubernetes volume name, not a credential value
+INFRA_TOKEN_MOUNT_PATH = "/var/run/secrets/kubernetes.io/infra-token"  # noqa: S105  # nosec B105 # mount path, not a credential
 INFRA_TOKEN_EXPIRATION_SECONDS = 3600
 INFRA_CA_CONFIGMAP = "kube-root-ca.crt"
 INFRA_KUBECONFIG_CONFIGMAP = "devops-cli-infra-kubeconfig"

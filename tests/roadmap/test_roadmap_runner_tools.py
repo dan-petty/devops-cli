@@ -288,7 +288,7 @@ def test_a_tool_with_no_command_fails_when_it_is_not_on_path(
 ) -> None:
     monkeypatch.setattr("shutil.which", lambda _name, path=None: None)
 
-    assert tool_failure(RunnerTool("nice", ToolSource.BASE, ("hook:bandit-src",))) == (
+    assert tool_failure(RunnerTool("nice", ToolSource.BASE, ("hook:ruff-check",))) == (
         "Runner tool 'nice' is not on PATH."
     )
 

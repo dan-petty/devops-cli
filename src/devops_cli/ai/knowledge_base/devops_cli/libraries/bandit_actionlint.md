@@ -49,7 +49,7 @@ In `devops-cli`:
 
 1. **AST Node Inspection**: Bandit builds Python AST trees and evaluates nodes against security test plugins (e.g. `B602` for `shell=True`, `B506` for unsafe YAML load).
 2. **Actionlint Expression Verification**: Verifies that GitHub Actions expressions (`${{ ... }}`) reference valid context properties and are properly enclosed in quotes.
-3. **Automated CI Integration**: Executed automatically by the hooks `bandit-src`, `bandit-tests` and `actionlint`.
+3. **Automated CI Integration**: Executed automatically by the `actionlint` hook. Ruff's `S` rules replaced the `bandit-src` and `bandit-tests` hooks (#11113); Bandit still runs under `devops scan report`.
 
 ---
 
@@ -57,9 +57,11 @@ In `devops-cli`:
 
 ### Running Security Audits via CLI
 ```bash
-# Execute Bandit as the hooks bandit-src and bandit-tests do: src/ at low severity, tests/ at medium
-uv run bandit -r src --ini .bandit --severity-level low
-uv run bandit -r tests --ini .bandit --severity-level medium
+# Execute Ruff S security rules over src/ and tests/
+uv run ruff check --config pyproject.toml .
+
+# Execute Bandit via devops scan report (reads .bandit and honors # nosec)
+uv run devops scan report --scanner bandit .
 
 # Execute Actionlint against all GitHub Actions workflow definitions
 actionlint

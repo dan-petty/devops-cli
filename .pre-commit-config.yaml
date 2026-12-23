@@ -286,22 +286,6 @@ repos:
         require_serial: true
         stages: [pre-push, manual]
 
-      - id: bandit-src
-        name: bandit (security of src)
-        entry: env UV_MALWARE_CHECK=0 uv run --no-sync nice -n 10 bandit -r src --ini .bandit --severity-level low
-        language: unsupported
-        pass_filenames: false
-        require_serial: true
-        stages: [manual]
-
-      - id: bandit-tests
-        name: bandit (security of tests, medium and above)
-        entry: env UV_MALWARE_CHECK=0 uv run --no-sync nice -n 10 bandit -r tests --ini .bandit --severity-level medium
-        language: unsupported
-        pass_filenames: false
-        require_serial: true
-        stages: [manual]
-
       - id: uv-audit
         name: uv audit (Python dependencies)
         entry: env UV_MALWARE_CHECK=0 uv audit

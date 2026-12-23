@@ -53,7 +53,6 @@ make test
 uv run pytest -n 4 tests/test_x.py
 uv run pre-commit run ruff-check --all-files
 uv run pre-commit run mypy --hook-stage manual --all-files
-uv run pre-commit run bandit-src --hook-stage manual --all-files
 uv run pre-commit run docs-check --hook-stage manual --all-files
 ```
 

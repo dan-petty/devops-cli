@@ -124,7 +124,7 @@ data:
 
     NAMED = {
         "types": ("mypy",),
-        "security": ("bandit-src", "bandit-tests", "docs-check"),
+        "security": ("docs-check",),
     }
     # The hooks that the OpenSpec job of ci.yml runs as commands, so `make lint` of the gate skips
     # them and the group rest runs the same commands.

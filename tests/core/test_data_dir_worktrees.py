@@ -599,7 +599,7 @@ def test_workspace_clean_from_a_worktree_in_another_workspace_prunes_the_shared_
     [
         "/",
         "/opt",
-        "/tmp",  # nosec B108  # a data directory set to /tmp is a value cleanup must refuse
+        "/tmp",  # noqa: S108  # nosec B108  # a data directory set to /tmp is a value cleanup must refuse
         "/run",
         "/srv",
         "/mnt",

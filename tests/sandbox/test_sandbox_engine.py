@@ -85,7 +85,7 @@ def test_engine_deploy_docker_sdk(tmp_path: Path, docker_daemon: DockerEngineFak
     assert created.kwargs["security_opt"] == ["no-new-privileges:true"]
     assert created.kwargs["pids_limit"] == 256
     assert created.kwargs["read_only"] is True
-    assert "/tmp" in created.kwargs["tmpfs"]  # nosec B108  # the in-container mount, under test
+    assert "/tmp" in created.kwargs["tmpfs"]  # noqa: S108  # nosec B108  # the in-container mount, under test
     # Explicit loopback binding
     assert created.kwargs["ports"]["80/tcp"][0] == "127.0.0.1"
     # Check registry persistence

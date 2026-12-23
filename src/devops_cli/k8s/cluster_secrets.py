@@ -134,7 +134,7 @@ ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
 LITELLM_KEY_PREFIX = "sk-"
 # The database password of Mattermost on CloudNativePG (#1391).
 MATTERMOST_DB_AUTH_KEY = "mattermost_db_password"
-_BASIC_AUTH_SECRET_TYPE: SecretType = "kubernetes.io/basic-auth"
+_BASIC_AUTH_SECRET_TYPE: SecretType = "kubernetes.io/basic-auth"  # noqa: S105  # Kubernetes Secret type, not a credential
 # The server secret of SearXNG (#3924). No Settings option reads it: only the pod does.
 SEARXNG_SERVER_KEY = "searxng_secret_key"
 # The password of the OpenMetrics endpoint of SearXNG (#4201). No Settings option reads it: the
@@ -343,7 +343,7 @@ class ClusterSecret:
     restarts: tuple[Workload, ...] = ()
     labels: dict[str, str] = field(default_factory=dict)
     change_note: str = ""
-    secret_type: SecretType = "Opaque"
+    secret_type: SecretType = "Opaque"  # noqa: S105  # Kubernetes Secret type, not a credential
     gate_namespace: str | None = None
 
     @property
@@ -492,7 +492,7 @@ class SecretTableModel(BaseModel):
     restarts: list[WorkloadModel] = Field(default_factory=list)
     labels: dict[str, str] = Field(default_factory=dict)
     change_note: str = ""
-    secret_type: SecretType = "Opaque"
+    secret_type: SecretType = "Opaque"  # noqa: S105  # Kubernetes Secret type, not a credential
     gate_namespace: str | None = None
     entry: list[SecretEntryModel] = Field(
         default_factory=list, validation_alias=AliasChoices("entry", "entries")

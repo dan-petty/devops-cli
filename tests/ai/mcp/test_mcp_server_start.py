@@ -37,7 +37,7 @@ def test_run_stdio() -> None:
 
 def test_run_sse() -> None:
     """run_mcp_server sse must call mcp.run with host and port when allowed."""
-    bind_all = "0.0.0.0"  # nosec B104  # the remote bind allow_remote permits, under test
+    bind_all = "0.0.0.0"  # noqa: S104  # nosec B104  # the remote bind allow_remote permits, under test
     with patch("devops_cli.ai.mcp.server.mcp") as mock_mcp:
         run_mcp_server(transport="sse", host=bind_all, port=9000, allow_remote=True)
         mock_mcp.run.assert_called_once_with(transport="sse", host=bind_all, port=9000)
@@ -45,7 +45,7 @@ def test_run_sse() -> None:
 
 def test_run_sse_rejects_non_loopback_by_default() -> None:
     """run_mcp_server sse must reject non-loopback host unless allow_remote=True."""
-    bind_all = "0.0.0.0"  # nosec B104  # the remote bind refused by default, under test
+    bind_all = "0.0.0.0"  # noqa: S104  # nosec B104  # the remote bind refused by default, under test
     with pytest.raises(ValueError, match="Refusing to bind SSE transport"):
         run_mcp_server(transport="sse", host=bind_all, port=9000)
 

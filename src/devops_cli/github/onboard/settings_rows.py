@@ -98,7 +98,7 @@ _VARIABLE_SETTINGS: Final[dict[str, str]] = {
     "RELEASE_APP_CLIENT_ID": "github.release_app_client_id"
 }
 # The secret of the release key, whose value `--release-key-file` or its credential gives.
-_RELEASE_KEY_SECRET: Final[str] = "RELEASE_APP_PRIVATE_KEY"
+_RELEASE_KEY_SECRET: Final[str] = "RELEASE_APP_PRIVATE_KEY"  # noqa: S105  # secret name, not a credential
 _RELEASE_KEY_CREDENTIAL: Final[str] = "github.release_app_private_key"
 # The environment of the release flow and its secret. The OpenTofu module `github-repository` of
 # dan-petty/infra creates the environment and no secret, so a baseline with no `environments`

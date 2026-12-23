@@ -26,7 +26,7 @@ flowchart TD
     A --> F[ruff format]
     A --> G[mypy]
     A --> H[uv-audit and osv-scanner]
-    A --> I[bandit-src and bandit-tests]
+    A --> I[actionlint and zizmor]
     A --> J[actionlint and zizmor]
     A --> K[docs-check]
     A --> L[openspec-validate]

@@ -605,7 +605,7 @@ def _no_adopt_hint(refs: Sequence[str], context: str | None) -> str:
     only = " ".join(f"--only {ref}" for ref in refs)
     on_context = f" --context {context}" if context else ""
     return (
-        f"When the keyring values work, first run `devops k8s push-secrets {only}{on_context} "
+        f"When the keyring values work, first run `devops k8s push-secrets {only}{on_context} "  # noqa: S608  # CLI help prose containing 'replace' and 'delete', not SQL
         "--rotate --plan`. The plan shows each key that a replace changes, and other keys of "
         "these Secrets can rotate too. If the plan is correct, run the command again without "
         "`--plan`. Otherwise, delete their keyring entries: the push then keeps the live values "

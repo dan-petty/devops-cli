@@ -504,7 +504,7 @@ def _bootstrap_openwebui_account(
     admin_name = name or creds["name"]
     admin_password = password or creds["password"]
     py_script = (
-        "import sqlite3, uuid, time, json, bcrypt, os\n"
+        "import sqlite3, uuid, time, json, bcrypt, os\n"  # noqa: S608  # parameterized sqlite3 queries in inline pod bootstrap script
         "db_path = '/app/backend/data/webui.db'\n"
         "if not os.path.exists(db_path):\n"
         "    exit(0)\n"

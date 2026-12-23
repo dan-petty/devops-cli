@@ -542,7 +542,7 @@ class SandboxPolicy(BaseModel):
     pids_limit: int = DEFAULT_SANDBOX_PIDS_LIMIT
     read_only: bool = True
     tmpfs: dict[str, str] = Field(
-        default_factory=lambda: {"/tmp": "size=64m,noexec"}  # nosec B108 # a private tmpfs inside the container, not the host's /tmp
+        default_factory=lambda: {"/tmp": "size=64m,noexec"}  # noqa: S108  # nosec B108 # a private tmpfs inside the container, not the host's /tmp
     )
     system_dirs: tuple[str, ...] = CONST_HOST_SANDBOX_SYSTEM_DIRS
     system_symlinks: tuple[str, ...] = CONST_HOST_SANDBOX_SYSTEM_SYMLINKS

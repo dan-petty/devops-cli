@@ -47,7 +47,7 @@ def test_sandbox_policy_frozen_immutability_and_kwargs() -> None:
         ("no-new-privileges:true",),
         256,
         True,
-        {"/tmp": "size=64m,noexec"},  # nosec B108  # the in-container mount, under test
+        {"/tmp": "size=64m,noexec"},  # noqa: S108  # nosec B108  # the in-container mount, under test
     )
 
     with pytest.raises(ValidationError) as raised:
@@ -70,7 +70,7 @@ def test_sandbox_policy_frozen_immutability_and_kwargs() -> None:
             "security_opt": ["no-new-privileges:true"],
             "pids_limit": 256,
             "read_only": True,
-            "tmpfs": {"/tmp": "size=64m,noexec"},  # nosec B108  # in-container, under test
+            "tmpfs": {"/tmp": "size=64m,noexec"},  # noqa: S108  # nosec B108  # in-container, under test
         },
         False,
     )
@@ -160,7 +160,7 @@ def test_the_declared_controls_of_the_default_policy_are_the_hardening_the_engin
         "security_opt": ["no-new-privileges:true"],
         "pids_limit": 256,
         "read_only": True,
-        "tmpfs": {"/tmp": "size=64m,noexec"},  # nosec B108  # the in-container mount, under test
+        "tmpfs": {"/tmp": "size=64m,noexec"},  # noqa: S108  # nosec B108  # the in-container mount, under test
         "network_mode": "none",
         "workspace_mount_mode": "ro",
     }

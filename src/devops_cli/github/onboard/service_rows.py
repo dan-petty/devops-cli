@@ -53,9 +53,9 @@ if TYPE_CHECKING:
     from devops_cli.k8s.app_sources import SourceTrees
     from devops_cli.k8s.environment import EnvironmentTree
 
-_WEBHOOK_SECRET: Final[str] = "service.github_app.webhook_secret"
+_WEBHOOK_SECRET: Final[str] = "service.github_app.webhook_secret"  # noqa: S105  # setting key path, not a credential
 _WEBHOOK_URL: Final[str] = "service.webhook_url"
-_SERVICE_SECRET: Final[str] = "devops/devops-cli"
+_SERVICE_SECRET: Final[str] = "devops/devops-cli"  # noqa: S105  # Kubernetes Secret ref, not a credential
 _SERVICE_STACK: Final[str] = "devops"
 _DEPLOY_TIMEOUT_SECONDS: Final[float] = 1800.0
 _GIT_TIMEOUT_SECONDS: Final[float] = 120.0

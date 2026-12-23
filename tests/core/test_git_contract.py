@@ -173,7 +173,7 @@ def test_a_test_with_the_git_fake_cannot_start_a_real_git_by_a_shell_string_or_b
         if command == "bytes":
             subprocess.run([b"git", b"--version"], check=False)
         else:
-            subprocess.run("git --version", shell=True, check=False)
+            subprocess.run("git --version", shell=True, check=False)  # noqa: S602  # proves git_fake refuses shell=True strings
 
 
 def _commit_tree_call(tmp_path: Path) -> dict[str, Any]:

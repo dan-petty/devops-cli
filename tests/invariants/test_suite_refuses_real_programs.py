@@ -46,7 +46,7 @@ def test_a_refused_shell_command_fails_the_test(
     """A command line given as one string is refused by its first word."""
     try:
         with pytest.raises(pytest.fail.Exception, match="real kubeconform"):
-            subprocess.run("kubeconform -v", shell=True, check=False)
+            subprocess.run("kubeconform -v", shell=True, check=False)  # noqa: S602  # proves process guard refuses shell=True strings
     finally:
         unexpected_loopback_connects.clear()
 

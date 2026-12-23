@@ -315,8 +315,8 @@ def test_host_sandbox_default_policy_mounts_tmp_as_declared(tmp_path: Path) -> N
     options = _sandbox_options(sandbox.build_bwrap_args(["true"], cwd=tmp_path))
     at = options.index("--tmpfs")
     assert (sandbox.policy.tmpfs, options[at - 2 : at + 2]) == (
-        {"/tmp": "size=64m"},  # nosec B108  # the sandbox's own /tmp mount, under test
-        ["--size", "67108864", "--tmpfs", "/tmp"],  # nosec B108  # its bubblewrap mount, under test
+        {"/tmp": "size=64m"},  # noqa: S108  # nosec B108  # the sandbox's own /tmp mount, under test
+        ["--size", "67108864", "--tmpfs", "/tmp"],  # noqa: S108  # nosec B108  # its bubblewrap mount, under test
     )
 
 
