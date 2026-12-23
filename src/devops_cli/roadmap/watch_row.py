@@ -619,7 +619,14 @@ def _evaluate_pull(
 
     v = verdict(state)
     steps = due_steps(state)
-    if review_due(state) and not (is_plan and _delivers_on_plan(ctx.repo, item, state)):
+    # The Job refuses an author that is not the App. In the mode `on` its name changes with each try,
+    # so a Job for such a pull request would start in each round (#5521).
+    reviewed = settings.review.mode != "on" or state.review is not None
+    if (
+        reviewed
+        and review_due(state)
+        and not (is_plan and _delivers_on_plan(ctx.repo, item, state))
+    ):
         ctx.review_due.append(pr_number)
         ctx.review_due_details[pr_number] = ReviewDue(
             pull=pr_number,

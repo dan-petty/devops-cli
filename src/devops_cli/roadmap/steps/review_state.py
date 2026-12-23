@@ -140,7 +140,8 @@ def _resumed(record: JobRecord, pull: int) -> bool:
 
 
 def _owned(record: JobRecord, pull: int) -> bool:
-    """Whether the item still has `pull` as its plan or its delivery. A return clears it."""
+    """Whether the item still has `pull` as its plan or its delivery. A return clears the delivery
+    and keeps the plan."""
     return str(pull) in (record.get(ImplementRecordKey.PR), record.get(StageRecordKey.PR))
 
 

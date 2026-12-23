@@ -475,6 +475,10 @@ In mode `on` of `roadmap.review.mode`, the watch row SHALL mark an unclaimed pul
 - **WHEN** a green delivery draft of the App has no `review.key`
 - **THEN** `WatchRoundResult.review_due` holds it, and the row does not mark it ready
 
+#### Scenario: A plan of another author
+- **WHEN** a green plan pull request in the mode `on` has an author that is not the App
+- **THEN** the row starts no review Job for it in any round
+
 ### Requirement: A head whose reviews ask for a fix gets a fix unit or stops
 For a green head whose reviews ask for a fix, the watch row SHALL start a fix-checks Job with the check `roadmap review`. The row SHALL stop the item of a draft instead when no unit can repair it: that unit ended with no repair, `roadmap.fix_checks.mode` is not `on`, `roadmap.review.rounds` failed rounds are spent, or the verdict is a discard or issue changed. The stop SHALL clear `review.rounds`, so a retry of a person starts the rounds again.
 
@@ -494,8 +498,12 @@ For a green head whose reviews ask for a fix, the watch row SHALL start a fix-ch
 The row SHALL stop an item once for a head (`review.stopped`), and only while the item holds the pull request as its plan or its delivery. After the stop is cleared, the head SHALL get new reviews when the implement Job ended at the draft again, or at once for a plan.
 
 #### Scenario: A person answers the stop
-- **WHEN** a person returns the item, or asks for a retry whose implement Job did not start
+- **WHEN** a person returns the item of a delivery, or asks for a retry whose implement Job did not start
 - **THEN** the row does not stop the item again and starts no review of that head
+
+#### Scenario: A person clears the stop of a plan
+- **WHEN** a person returns the item of a plan or clears its stop, and the plan pull request stays open
+- **THEN** the head gets new reviews, and they can stop the item once more
 
 ### Requirement: A head is judged when the record and a label say so
 In the mode `on`, a head SHALL count as judged only when `review.key` names it and a verdict label is on the pull request. In the mode `plan`, a verdict label with no review SHALL also hold the review.

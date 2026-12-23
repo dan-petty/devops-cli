@@ -765,7 +765,10 @@ def _round_text(call: ReviewCall, judgement: Judgement) -> str:
     """The count of failed rounds that `judgement` makes, or empty for mergeable."""
     if judgement.verdict is Verdict.MERGEABLE:
         return ""
-    return f", failed round {call.rounds + 1} of {load_settings().roadmap.review.rounds}"
+    count, limit = call.rounds + 1, load_settings().roadmap.review.rounds
+    return f", failed round {count} " + (
+        f"of {limit}" if count <= limit else f"(the limit is {limit})"
+    )
 
 
 def _verdict_text(call: ReviewCall, judgement: Judgement, label: str) -> str:
@@ -786,9 +789,9 @@ def _verdict_text(call: ReviewCall, judgement: Judgement, label: str) -> str:
 def _review_bodies(call: ReviewCall, judgement: Judgement, label: str) -> dict[str, str]:
     """The text of each review to post, by its key: one for a verdict of a rule, and one for each
     reviewer of a verdict of the models (#5521)."""
-    # New reviews of a head whose stop was cleared need keys of their own, or they are not posted.
+    # The reviews of a second Job on a head need keys of their own, or they are not posted.
     tries = ReviewTries.read(call.item.job_record, call.pull, call.status.head_sha)
-    again = f":{tries.last}" if _judges_again(call) else ""
+    again = f":{tries.last}" if tries.last > 1 or _judges_again(call) else ""
     if not judgement.reviews:
         return {f"{call.key}{again and ':' + again}": _verdict_text(call, judgement, label)}
     result = (

@@ -486,6 +486,26 @@ def test_a_review_fix_gets_the_newest_review_of_each_reviewer(
     assert found == [False, True, True]
 
 
+def test_a_review_fix_leaves_out_a_verdict_of_a_rule_that_newer_reviews_replace(
+    world: PullWorld, tmp_path: Path
+) -> None:
+    pull = _reviewed(world)
+    marker = f"<!-- devops roadmap review: {pull}:{HEAD_SHA}:abc"
+    texts = {"": "Old rule.", ":defects:2": "New defect.", ":issue:2": "New issue."}
+    reviews = [
+        {"id": number, "body": f"{marker}{key} -->\n{text}", "user": {"login": BOT_USER}}
+        for number, (key, text) in enumerate(texts.items())
+    ]
+    world.api.route("GET", f"/repos/{REPO}/pulls/{pull}/reviews?per_page=100", github_json(reviews))
+    repair = FakeRepair(tmp_path)
+
+    world.run(pull, check=REVIEW_FIX_CHECK, confirm=True, repair=repair.build())
+
+    [request] = repair.requests
+    found = [text in request.task for text in ("Old rule.", "New defect.", "New issue.")]
+    assert found == [False, True, True]
+
+
 def test_a_review_fix_that_changes_nothing_ends_its_unit(world: PullWorld, tmp_path: Path) -> None:
     pull = _reviewed(world)
     repair = FakeRepair(tmp_path, report=AgentReport(added=False))

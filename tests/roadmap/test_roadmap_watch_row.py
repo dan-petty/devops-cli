@@ -1078,12 +1078,59 @@ def test_a_plan_that_was_ready_once_gets_reviews_on_its_new_head(
     pr_num = store.seed_pull(f"docs(spec): plan #{issue} x", head_ref=branch, draft=draft)
     item = store.item(issue)
     assert item is not None
-    store.set_marks(item, {key: str(pr_num) for key in (StageRecordKey.PR, StageRecordKey.READY)})
+    marks = {key: str(pr_num) for key in (StageRecordKey.PR, StageRecordKey.READY)}
+    store.set_marks(item, marks | {StageRecordKey.BRANCH: branch})
     node = _green_node(pr_num, issue) | {"isDraft": draft, "headRefName": branch}
 
     [result] = _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node])
 
     assert result.review_due == (pr_num,)
+
+
+def test_a_plan_of_another_author_gets_no_review_job(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Any,
+) -> None:
+    """The step `review` refuses an author that is not the App, so the row starts no Job for it, in
+    no round (#5521)."""
+    from devops_cli.roadmap import watch_row
+    from devops_cli.roadmap.review_row import ReviewRound
+
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    started: list[str] = []
+
+    def start(repo: str, due: Sequence[Any], **kwargs: Any) -> ReviewRound:
+        names = tuple(unit.job_name for unit in due)
+        started.extend(names)
+        return ReviewRound(created=names)
+
+    monkeypatch.setattr(watch_row, "run_review_round", start)
+    monkeypatch.setattr(watch_row, "plan_workflows", lambda *args, **kwargs: ())
+    issue = store.seed_issue("Issue 1", fields={ItemField.PRIORITY: "P1-High"})
+    branch = f"docs/{issue}-plan"
+    pr_num = store.seed_pull(f"docs(spec): plan #{issue} x", head_ref=branch)
+    item = store.item(issue)
+    assert item is not None
+    marks = {key: str(pr_num) for key in (StageRecordKey.PR, StageRecordKey.READY)}
+    store.set_marks(item, marks | {StageRecordKey.BRANCH: branch})
+    node = _green_node(pr_num, issue) | {
+        "headRefName": branch,
+        "author": {"login": "someone"},
+        "isDraft": False,
+    }
+
+    results = _rounds(
+        store,
+        github_api,
+        tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME,
+        [node] * 3,
+        (0, 31, 62),
+    )
+
+    assert (started, [result.review_due for result in results]) == ([], [(), (), ()])
 
 
 @pytest.mark.parametrize("staged", [False, True], ids=["delivery", "staged"])

@@ -1275,6 +1275,47 @@ def test_a_head_whose_stop_was_cleared_gets_new_reviews(world: World) -> None:
     assert record["review.tries"] == ReviewTries(2, 2).text(pull, HEAD)
 
 
+def test_a_second_judgement_of_a_head_is_posted(world: World) -> None:
+    """A person took the verdict label off, or the write of the record failed, so a second Job
+    judges the head. Its reviews have keys of their own (#5521)."""
+    item = world.item()
+    pull = world.pull(item)
+    world.run(pull, FakeJudge(_reply(ReplyVerdict.NEEDS_FIX, CODE)), mode="on", confirm=True)
+    login = get_github_session().login
+    posted = [
+        {"id": number, "body": review["body"], "user": {"login": login}}
+        for number, review in enumerate(world.reviews())
+    ]
+    world.api.route("GET", f"/repos/{REPO}/pulls/{pull}/reviews?per_page=100", github_json(posted))
+    held = world.store.item(item)
+    assert held is not None
+    world.store.set_marks(
+        held,
+        {
+            ReviewRecordKey.KEY: None,
+            ReviewRecordKey.TRIES: ReviewTries(2, 1).text(pull, HEAD),
+        },
+    )
+
+    report = world.run(pull, mode="on", confirm=True)
+
+    assert (report.verdict, len(world.reviews())) == (Verdict.MERGEABLE, 4)
+
+
+def test_a_failed_round_past_the_limit_names_the_limit_and_not_a_share(world: World) -> None:
+    item = world.item()
+    pull = world.pull(item)
+    held = world.store.item(item)
+    assert held is not None
+    world.store.set_marks(held, {ReviewRecordKey.PULL: str(pull), ReviewRecordKey.ROUNDS: "3"})
+
+    world.run(pull, FakeJudge(_reply(ReplyVerdict.NEEDS_FIX, CODE)), mode="on", confirm=True)
+
+    text = "\n".join(str(review) for review in world.reviews())
+    assert "failed round 4 (the limit is 3)" in text
+    assert "4 of 3" not in text
+
+
 def test_rounds_of_another_pull_request_do_not_count(world: World) -> None:
     item = world.item(record={ReviewRecordKey.PULL: "999", ReviewRecordKey.ROUNDS: "3"})
     pull = world.pull(item)

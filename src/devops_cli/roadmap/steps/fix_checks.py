@@ -476,8 +476,8 @@ def shown_check(check: str) -> str:
 
 def review_findings(client: Any, repo: str, pull: int, head: str) -> str:
     """The text of the reviews that this login posted on `head`, with no marker line, or empty
-    (#5521): the newest one of each reviewer. The step `review` made each text safe, and a review of
-    another login is left out."""
+    (#5521): the newest one of each reviewer, or a newer verdict of a rule in their place. The step
+    `review` made each text safe, and a review of another login is left out."""
     prefix = CONST_ROADMAP_REVIEW_KEY_MARKER.partition("{key}")[0]
     login = get_github_session().login
     newest: dict[str, str] = {}
@@ -486,9 +486,11 @@ def review_findings(client: Any, repo: str, pull: int, head: str) -> str:
         key = next((line for line in lines if line.startswith(f"{prefix}{pull}:{head}:")), None)
         if review.author == login and key is not None:
             # `<pull>:<head>:<text hash>:<reviewer>`, with no reviewer for a verdict of a rule.
-            reviewer = key.removeprefix(prefix).split(" ")[0].split(":")[3:4]
-            text = "\n".join(line for line in lines if not line.startswith("<!--"))
-            newest["".join(reviewer)] = text
+            reviewer = "".join(key.removeprefix(prefix).split(" ")[0].split(":")[3:4])
+            replaced = [name for name in newest if not (name and reviewer)]
+            for name in replaced:
+                del newest[name]
+            newest[reviewer] = "\n".join(line for line in lines if not line.startswith("<!--"))
     return "\n\n".join(newest.values())
 
 
