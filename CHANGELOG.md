@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.421.0](https://github.com/dan-petty/devops-cli/compare/v0.420.3...v0.421.0) (2026-12-23)
+
+
+### Features
+
+* **roadmap:** plan and implement bug items only ([#11165](https://github.com/dan-petty/devops-cli/issues/11165)) ([3a57df8](https://github.com/dan-petty/devops-cli/commit/3a57df899b88ed029605a953056c6042e3746535)), closes [#11153](https://github.com/dan-petty/devops-cli/issues/11153)
+
+
+### Bug Fixes
+
+* **k8s:** let the Service start its runner Jobs again ([#11190](https://github.com/dan-petty/devops-cli/issues/11190)) ([bf486b3](https://github.com/dan-petty/devops-cli/commit/bf486b3b1e00e5e463ca854c18859eb531c5db60))
+* **roadmap:** ask the ADR conflict point in the agent phase ([#11163](https://github.com/dan-petty/devops-cli/issues/11163)) ([bdd9b53](https://github.com/dan-petty/devops-cli/commit/bdd9b5303c49f37fcd133a881c2400eebe871626)), closes [#11159](https://github.com/dan-petty/devops-cli/issues/11159)
+* **roadmap:** chunk outcome-fit Loki decision reads by day ([#11188](https://github.com/dan-petty/devops-cli/issues/11188)) ([af547e5](https://github.com/dan-petty/devops-cli/commit/af547e5c47d1f36851d70d57fec7c3fcd263bcb0)), closes [#11186](https://github.com/dan-petty/devops-cli/issues/11186)
+
+
+### Code Refactoring
+
+* **roadmap:** record missing area verdict and drop check_area ([#11184](https://github.com/dan-petty/devops-cli/issues/11184)) ([77d8b46](https://github.com/dan-petty/devops-cli/commit/77d8b4632c998cf18a8c0fb41a908fe784ff76ce)), closes [#11169](https://github.com/dan-petty/devops-cli/issues/11169)
+
 ## [0.420.3](https://github.com/dan-petty/devops-cli/compare/v0.420.2...v0.420.3) (2026-12-23)
 
 
