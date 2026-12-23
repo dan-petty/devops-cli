@@ -284,9 +284,9 @@ class ToolSet(Protocol):
 @dataclass(frozen=True)
 class InvestigationStopped:
     """An investigation that ended with no proposal: it spent its budget (`UsageLimitExceeded`),
-    or the model broke the run's rules past its retries (`UnexpectedModelBehavior`). `reason` is
-    the class of pydantic-ai's error, and `message` the first line of its message, masked and cut
-    (#2562). Refine keeps the first proposal (#2398).
+    or the model broke the run's rules past its retries (`UnexpectedModelBehavior` or a subclass).
+    `reason` is the class of pydantic-ai's error, and `message` the first line of its message,
+    masked and cut (#2562). Refine keeps the first proposal (#2398).
 
     `schema_broken` is true when the model broke the run's rules with the output tool: its last
     reply held no call to a function tool, so it never gave a valid reply (#3037).

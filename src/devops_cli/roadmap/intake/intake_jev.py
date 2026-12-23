@@ -5,7 +5,7 @@ yes/no questions with a probability and a confidence, and writes no text. `JevIn
 typed Agent output model through `build_agent`:
 
 - `type`: a pick-one field over the `type/*` labels, asked only when the title gives none;
-- `value` and `effort`: `IntEnum` rubrics (`ValueLevel`, `EffortLevel`) using `UseEnumMemberDocstrings`;
+- `value` and `effort`: `IntEnum` rubrics (`ValueLevel`, `EffortLevel`) using `UseAsRubric`;
 - `duplicates`: a `list` field over the shortlist options (one `NoulQuestion` per nearest item).
 
 The answers become the same `ModelProposal` that the triage model returns, so the checks of intake
@@ -29,7 +29,7 @@ from enum import IntEnum, StrEnum
 from typing import Any, cast
 
 from pydantic import Field, JsonValue, create_model
-from pydantic_ai import UseEnumMemberDocstrings
+from pydantic_ai import UseAsRubric
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UserError
 from pydantic_ai.models.decision import (
     ChoiceAnswer,
@@ -69,7 +69,7 @@ _DUPLICATES_FIELD = "duplicates"
 _Levels = tuple[tuple[str, str], ...]
 
 
-class ValueLevel(UseEnumMemberDocstrings, IntEnum):
+class ValueLevel(UseAsRubric, IntEnum):
     """0-2 Value rubric for intake (`CONST_ROADMAP_JEV_VALUE_LEVELS`)."""
 
     LOW = 0
@@ -80,7 +80,7 @@ class ValueLevel(UseEnumMemberDocstrings, IntEnum):
     """The change helps most users."""
 
 
-class EffortLevel(UseEnumMemberDocstrings, IntEnum):
+class EffortLevel(UseAsRubric, IntEnum):
     """0-2 Effort rubric for intake (`CONST_ROADMAP_JEV_EFFORT_LEVELS`)."""
 
     LOW = 0

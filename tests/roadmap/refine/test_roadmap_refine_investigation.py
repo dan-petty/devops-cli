@@ -536,31 +536,30 @@ def test_the_error_of_a_failed_transport_hides_a_secret_in_its_text(git_repo: Pa
 
 
 @pytest.mark.parametrize(
-    ("answer", "message"),
+    ("answer", "reason", "message"),
     [
         (
             ModelResponse(parts=[TextPart(content="not json")]),
+            "OutputRetriesExceeded",
             "Exceeded maximum output retries (2)",
         ),
         (
             call("read_file", path=["not", "a", "path"]),
+            "ToolRetriesExceeded",
             "Tool <text> exceeded max retries count of 2.",
         ),
     ],
     ids=["never-an-answer", "tool-arguments-never-valid"],
 )
 def test_a_model_that_breaks_the_rules_past_its_retries_stops_the_run(
-    git_repo: Path, answer: ModelResponse, message: str
+    git_repo: Path, answer: ModelResponse, reason: str, message: str
 ) -> None:
     """A model that never answers through the output tool, or never sends valid tool arguments,
     stops the run with no proposal; refine then keeps its first proposal. The stop holds the class
     of the error and its message."""
     stopped = _investigate(git_repo, Script(answer))
 
-    assert (stopped.reason, stopped.message.startswith(message)) == (
-        "UnexpectedModelBehavior",
-        True,
-    )
+    assert (stopped.reason, stopped.message.startswith(message)) == (reason, True)
 
 
 def test_a_stop_gives_the_first_line_of_the_message_and_none_of_the_body(git_repo: Path) -> None:
@@ -1218,7 +1217,7 @@ def test_a_second_reply_that_breaks_the_schema_stops_the_run_with_one_output_ret
     stopped = _run(git_repo, Script(_BROKEN), output_retries=1)
 
     assert (stopped.reason, stopped.message, stopped.schema_broken) == (
-        "UnexpectedModelBehavior",
+        "OutputRetriesExceeded",
         "Exceeded maximum output retries (1)",
         True,
     )
@@ -1260,9 +1259,12 @@ def test_a_stop_that_is_not_the_output_token_limit_does_not_set_the_flag(
 _JOINED_ARGS = '{"query": "alpha"}{"query": "beta"}'
 
 
-@pytest.mark.parametrize("tool", ["final_result", "read_file"])
+@pytest.mark.parametrize(
+    ("tool", "reason"),
+    [("final_result", "OutputRetriesExceeded"), ("read_file", "ToolRetriesExceeded")],
+)
 def test_a_tool_call_with_arguments_that_are_not_json_stops_the_run_and_sets_the_flag(
-    git_repo: Path, tool: str
+    git_repo: Path, tool: str, reason: str
 ) -> None:
     """A last reply whose tool call holds arguments that do not parse is a stop by invalid
     arguments, for the output tool and for a function tool. It is no reply that broke the
@@ -1272,7 +1274,7 @@ def test_a_tool_call_with_arguments_that_are_not_json_stops_the_run_and_sets_the
     stopped = _run(git_repo, Script(joined), output_retries=1)
 
     assert (stopped.reason, stopped.invalid_arguments, stopped.schema_broken) == (
-        "UnexpectedModelBehavior",
+        reason,
         True,
         False,
     )
@@ -1339,7 +1341,7 @@ def test_a_third_call_to_a_tool_that_is_gone_stops_the_run_and_it_is_no_budget_l
         stopped.reason,
         stopped.message.startswith("Tool <text> exceeded max retries count of 2."),
         stopped.schema_broken,
-    ) == ("UnexpectedModelBehavior", True, False)
+    ) == ("ToolRetriesExceeded", True, False)
 
 
 def test_a_stopped_investigation_names_its_cause(git_repo: Path) -> None:

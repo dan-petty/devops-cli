@@ -23,10 +23,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, cast
+from typing import Any, Final
 
 from pydantic_ai import Agent, RunContext
-from pydantic_ai.capabilities import AbstractCapability, Hooks, LocalWorkspace
+from pydantic_ai.capabilities import Hooks, LocalWorkspace
 from pydantic_ai_harness.coder import Coder
 from pydantic_ai_harness.require_verification import (
     CompletionUnverifiedEvent,
@@ -34,10 +34,10 @@ from pydantic_ai_harness.require_verification import (
 )
 
 from devops_cli.ai.client.factory import spend_capability
+from devops_cli.ai.models.task_window import TaskWindowModel
 from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
 from devops_cli.roadmap.agent_run import ToolErrorClass, ToolOutcome
-from devops_cli.roadmap.phases.agent import windowed
 from devops_cli.roadmap.tool_metrics import observe_tool_calls
 from devops_cli.security.sanitizer import mask_secrets
 
@@ -87,14 +87,13 @@ def build_stage_agent(
     its commands, `instructions` the prompt of the task, `window` the context window of the task,
     and `log` what the hooks record."""
     coder = Coder[None](instructions=instructions, repo_context=False, sub_agents=False)
-    tuned = cast("AbstractCapability[None]", coder.visit_and_replace(windowed(window)))
     return Agent(
-        model,
+        TaskWindowModel(model, window),
         name="stage_plan",
         output_type=str,
         capabilities=[
             LocalWorkspace(clone, env=env),
-            tuned,
+            coder,
             RequireVerification[None](
                 instructions=MESSAGES.roadmap.stage_agent_verify,
                 verification_commands=STAGE_CHECKS,

@@ -694,10 +694,12 @@ def test_agent_phase_offers_stock_tools_only_without_read_issue_or_find_issues(
     fail_the_github_lookup(monkeypatch)
 
     stock = ModelScript(say("done"))
+    checkout = tmp_path / "stock"
+    checkout.mkdir()
     Agent(
         stock.model(),
         capabilities=[
-            LocalWorkspace(folders.work / "model"),
+            LocalWorkspace(checkout),
             Coder(repo_context=False, sub_agents=False),
         ],
     ).run_sync("go")

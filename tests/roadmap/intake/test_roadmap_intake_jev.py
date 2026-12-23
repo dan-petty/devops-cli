@@ -320,11 +320,11 @@ def test_partial_reply_of_intake_falls_back_to_triage_not_key_error(
 
 
 def test_intake_exposes_typed_int_enum_rubrics(jev: JevFake) -> None:
-    """Intake Value and Effort rubrics are `IntEnum` classes with `UseEnumMemberDocstrings`
+    """Intake Value and Effort rubrics are `IntEnum` classes with `UseAsRubric`
     whose docstrings match `CONST_ROADMAP_JEV_*_LEVELS` on the wire (#5282)."""
     from enum import IntEnum
 
-    from pydantic_ai import UseEnumMemberDocstrings
+    from pydantic_ai import UseAsRubric
 
     from devops_cli.config.constants import (
         CONST_ROADMAP_JEV_EFFORT_LEVELS,
@@ -337,7 +337,7 @@ def test_intake_exposes_typed_int_enum_rubrics(jev: JevFake) -> None:
         (EffortLevel, CONST_ROADMAP_JEV_EFFORT_LEVELS),
     ):
         assert issubclass(enum_cls, IntEnum)
-        assert issubclass(enum_cls, UseEnumMemberDocstrings)
+        assert issubclass(enum_cls, UseAsRubric)
         assert [m.value for m in enum_cls] == list(range(len(levels)))
 
     _model(jev).answers(
