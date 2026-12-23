@@ -58,7 +58,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up uv toolchain
-        uses: ./.github/actions/setup-toolchain
+        uses: $/.github/actions/setup-toolchain
         with:
           cache-suffix: static
 
@@ -72,7 +72,7 @@ jobs:
       # the steps after it.
       - name: Copy the tools of the devtools image
         id: devtools
-        uses: ./.github/actions/devtools-commands
+        uses: $/.github/actions/devtools-commands
         with:
           commands: tofu osv-scanner trivy kube-linter kubeconform argo gitleaks actionlint pint sloth
 
@@ -155,7 +155,7 @@ jobs:
           fetch-depth: 2
 
       - name: Set up uv toolchain
-        uses: ./.github/actions/setup-toolchain
+        uses: $/.github/actions/setup-toolchain
         with:
           cache-suffix: openspec
           save-uv-cache: "false"
@@ -204,7 +204,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv toolchain
-        uses: ./.github/actions/setup-toolchain
+        uses: $/.github/actions/setup-toolchain
         with:
           cache-suffix: browser
           save-uv-cache: "false"
@@ -286,7 +286,7 @@ jobs:
 
       # One tooling cache for each shard: four jobs that save one key at the same time race.
       - name: Set up uv toolchain
-        uses: ./.github/actions/setup-toolchain
+        uses: $/.github/actions/setup-toolchain
         with:
           cache-suffix: test-${{ matrix.shard }}
           save-uv-cache: "false"
@@ -299,7 +299,7 @@ jobs:
       # stay on the runner host so coverage paths match for the join job (#6416).
       - name: Copy promtool and kubectl from the devtools image
         id: devtools
-        uses: ./.github/actions/devtools-commands
+        uses: $/.github/actions/devtools-commands
         with:
           commands: promtool kubectl
 
@@ -393,7 +393,7 @@ jobs:
       # no bytecode compile and no tooling cache (#7544).
       - name: Set up uv toolchain
         if: needs.test-shard.result == 'success' && steps.changes.outputs.outside_plan != 'false'
-        uses: ./.github/actions/setup-toolchain
+        uses: $/.github/actions/setup-toolchain
         with:
           cache-suffix: test
           save-uv-cache: "false"
@@ -481,7 +481,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv toolchain
-        uses: ./.github/actions/setup-toolchain
+        uses: $/.github/actions/setup-toolchain
         with:
           cache-suffix: main-tests
           save-uv-cache: "false"

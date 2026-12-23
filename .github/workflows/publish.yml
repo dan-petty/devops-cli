@@ -189,7 +189,7 @@ jobs:
       # gets only from a helper that exports it to every later step of its job.
       - name: Build and Push DevContainer Image by Digest
         id: image
-        uses: ./.github/actions/devcontainer-image
+        uses: $/.github/actions/devcontainer-image
         with:
           image: ${{ env.DEVCONTAINER_IMAGE }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -226,13 +226,13 @@ jobs:
 
       - name: Start the DevContainer Image as Its Remote User
         timeout-minutes: 10
-        uses: ./.github/actions/devcontainer-smoke
+        uses: $/.github/actions/devcontainer-smoke
         with:
           image-ref: ghcr.io/${{ github.repository }}/devcontainer@${{ needs.devcontainer-image.outputs.digest }}
 
       - name: Scan the DevContainer Image for Vulnerabilities
         timeout-minutes: 4
-        uses: ./.github/actions/image-scan
+        uses: $/.github/actions/image-scan
         with:
           image-ref: ghcr.io/${{ github.repository }}/devcontainer@${{ needs.devcontainer-image.outputs.digest }}
           category: trivy-image-devcontainer
@@ -397,7 +397,7 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-    uses: ./.github/workflows/release-image.yml
+    uses: $/.github/workflows/release-image.yml
     with:
       image: ${{ matrix.image }}
       description: ${{ matrix.description }}

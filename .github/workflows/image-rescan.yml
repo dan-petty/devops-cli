@@ -48,7 +48,7 @@ jobs:
 
       - name: Scan the Image for Vulnerabilities
         timeout-minutes: 8
-        uses: ./.github/actions/image-scan
+        uses: $/.github/actions/image-scan
         with:
           image-ref: ghcr.io/${{ github.repository }}/${{ matrix.name }}:latest
           category: trivy-image-${{ matrix.name }}

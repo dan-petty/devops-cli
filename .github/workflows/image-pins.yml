@@ -64,7 +64,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv toolchain
-        uses: ./.github/actions/setup-toolchain
+        uses: $/.github/actions/setup-toolchain
         with:
           cache-suffix: image-pins
           save-uv-cache: "false"
@@ -74,7 +74,7 @@ jobs:
       # directory on PATH before /usr/local/bin, which holds the kubectl of the runner image.
       - name: Copy kubectl from the devtools image
         id: devtools
-        uses: ./.github/actions/devtools-commands
+        uses: $/.github/actions/devtools-commands
         with:
           commands: kubectl
 

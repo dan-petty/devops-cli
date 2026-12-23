@@ -67,7 +67,7 @@ jobs:
 
       - name: Scan the DevContainer Image
         timeout-minutes: 4
-        uses: ./.github/actions/image-scan
+        uses: $/.github/actions/image-scan
         with:
           image-ref: ghcr.io/${{ github.repository }}/devcontainer:latest
           category: trivy-image-devcontainer

@@ -100,7 +100,7 @@ def _gate_job_tools() -> dict[str, set[str]]:
         for step in jobs[job]["steps"]:
             if "actionlint" in step.get("uses", ""):
                 tools.add("actionlint")
-            if step.get("uses") == "./.github/actions/devtools-commands":
+            if step.get("uses") == "$/.github/actions/devtools-commands":
                 tools.update(str(step["with"]["commands"]).split())
             words = shlex.split(step.get("run", "").replace("\n", " "))
             tools.update(words[index + 1] for index, word in enumerate(words) if word == "--tool")
