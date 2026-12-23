@@ -4,7 +4,7 @@ The `git ls-files` call of `list_repo_files` gets `CONST_GIT_LOCAL_ONLY_ENV`. Th
 
 ## Known limit
 
-The limit needs a sparse partial clone in which an excluded folder holds an untracked file, and git never fetched the `.gitignore` blob of that folder. `git ls-files` must then fetch the blob. The two keys refuse the fetch, so git exits 128. `list_repo_files` logs a warning and walks the folder. The walk can list a file there that git ignores.
+The limit needs a sparse partial clone that leaves out the `.gitignore` file of a folder that git reads, for example the root file. Git also never fetched the blob of that file. No untracked file is necessary. `git ls-files` must then fetch the blob. The two keys refuse the fetch, so git exits 128. `list_repo_files` logs a warning and walks the folder. The walk can list files that git ignores, also in the folders that the clone includes.
 
 The change accepts this limit and adds no code for it:
 
