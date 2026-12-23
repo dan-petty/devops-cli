@@ -5,27 +5,39 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from pydantic_ai.messages import ModelMessage, UserPromptPart
+from typer.testing import CliRunner
 
+from devops_cli.commands.roadmap import app as roadmap_app
 from devops_cli.config.defaults import DEFAULT_FIRECRAWL_SEARCH_URL
 from devops_cli.config.settings import load_settings
+from devops_cli.roadmap import alternatives, alternatives_phases
+from devops_cli.roadmap.adr_conflict_asked import conflict_asked_of
 from devops_cli.roadmap.alternatives import (
     AlternativesReply,
     Verdict,
     plan_alternatives,
 )
+from devops_cli.roadmap.alternatives_phases import prepare_alternatives, publish_alternatives
+from devops_cli.roadmap.decision_point import DecisionRecord, parse_record
+from devops_cli.roadmap.references.relevance import relevance_of
 from devops_cli.roadmap.refine.refine import NextStep
 from devops_cli.roadmap.stage.stage_verify import Verification
 from devops_cli.roadmap.stores.store import (
     AlternativesRecordKey,
+    CodeSearchHit,
     ItemField,
+    ReferenceFacts,
     decode_job_record,
 )
 from tests.support.fakes.http import WebFake
+from tests.support.fakes.jev import JevFake
 from tests.support.fakes.model import ModelFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.paths import REPO_ROOT
@@ -400,50 +412,156 @@ def test_alternatives_and_refine_docs_name_adr_conflict_setting_and_gate() -> No
         assert "30" in text
 
 
-def test_a_confirmed_conflict_is_asked_of_the_shadow_point_and_stays_recorded(
+CONFLICT_REPLY = AlternativesReply.model_validate(
+    {
+        "verdict": "none",
+        "reason": "No external library replaces the internal worker loop.",
+        "adr_conflict": {
+            "adr": 9007,
+            "option": "Polling loop in memory",
+            "quote": "Add a polling loop in memory",
+        },
+        "reference_queries": ["asyncio polling loop"],
+    }
+)
+
+
+@pytest.fixture
+def conflict_item(
+    config: Callable[..., Any], monkeypatch: pytest.MonkeyPatch, web: WebFake, jev: JevFake
+) -> tuple[InMemoryRoadmapStore, int]:
+    """A store with an ADR, an item that asks for its rejected option, and one reference link of
+    the item. Each point of the check runs in its default mode on the fake decision model."""
+    _setup_web(config, web)
+    monkeypatch.setenv("DEVOPS_CLI_AI_DECISION_MODEL", "typesafe/jev-1.14")
+    for name in ("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY", "GH_TOKEN", "GITHUB_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(
+        alternatives, "conflict_asked_of", partial(conflict_asked_of, model=jev.model)
+    )
+    monkeypatch.setattr(alternatives_phases, "relevance_of", partial(relevance_of, model=jev.model))
+    store = InMemoryRoadmapStore(repo=REPO, is_private=False)
+    _seed_adr(store)
+    store.seed_reference_facts(
+        ReferenceFacts(
+            full_name="example/loop",
+            url="https://github.com/example/loop",
+            private=False,
+            license="MIT",
+            pushed_at=NOW - timedelta(days=5),
+            stars=100,
+            head_sha=REFINE_SHA,
+        )
+    )
+    store.seed_other_file("example/loop", "src/loop.py", "def polling(): ...\n", ref=REFINE_SHA)
+    store.seed_code_search(
+        "asyncio polling loop", CodeSearchHit(repository="example/loop", path="src/loop.py")
+    )
+    number = store.seed_issue(
+        "feat(roadmap): add state loop",
+        body="Add a polling loop in memory to keep state across ticks.",
+        fields={**PLACED, ItemField.STATUS: "New"},
+        author_association="COLLABORATOR",
+    )
+    return store, number
+
+
+def _script() -> Any:
+    return Script(call("search_web", query="state loop"), CONFLICT_REPLY).model()
+
+
+def _template_containers_with(variable: str) -> set[str]:
+    """The containers of WorkflowTemplate `roadmap-alternatives` whose environment has `variable`."""
+    path = REPO_ROOT / "k8s/devops/workflowtemplate-roadmap-alternatives.yaml"
+    (template,) = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["templates"]
+    return {
+        container["name"]
+        for container in (*template["initContainers"], template["container"])
+        if any(entry["name"] == variable for entry in container["env"])
+    }
+
+
+def test_the_phase_that_asks_about_a_conflict_is_the_container_with_the_model_key(
+    conflict_item: tuple[InMemoryRoadmapStore, int],
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    jev: JevFake,
 ) -> None:
-    """The point `alternatives.adr_conflict_asked` gets the confirmed conflict, and a no answer
-    changes no record while it runs in shadow (#10605)."""
-    from devops_cli.roadmap import alternatives
-    from devops_cli.roadmap.adr import Adr
-    from devops_cli.roadmap.decision_step import Band
+    """`publish` holds the GitHub write token and no model key (ADR 0061), so a request from it
+    gets HTTP 401. The `agent` phase asks, its pod log holds the decision record with the
+    probability, and `publish` records the conflict whatever the band (#10605). `publish` verifies
+    a reference link, and a default mode of `brain.reference_relevance` asks nothing there (#11159).
+    """
+    store, number = conflict_item
+    jev.picks["asks_rejected_option"] = 0.02
+    monkeypatch.setattr(alternatives_phases, "get_task_model", lambda _task: _script())
+    work = tmp_path / "run"
+    asked: dict[str, int] = {}
 
-    asked: list[tuple[Any, Any]] = []
-
-    class _Chain:
-        def decide(self, given: Any, *, subject: Any) -> Any:
-            asked.append((given, subject))
-            return type("Record", (), {"band": Band.FLAG})()
-
-    monkeypatch.setattr(alternatives, "conflict_asked_of", lambda settings: _Chain())
-    store = InMemoryRoadmapStore(repo=REPO)
-    number = store.seed_issue("Add a polling loop in memory", body="Add a polling loop in memory")
-    item = store.item(number) or store.issue(number)
-    adr = Adr(
-        number=9007,
-        title="Keep queue state in Valkey",
-        options="- **Valkey queue**: chosen.\n- **Polling loop in memory**: rejected.\n",
+    prepare_alternatives(
+        store, repo=REPO, item_number=number, work_dir=work, source=tmp_path, now=NOW
     )
-    reply = AlternativesReply.model_validate(
-        {
-            "verdict": "none",
-            "reason": "r",
-            "adr_conflict": {
-                "adr": 9007,
-                "option": "Polling loop in memory",
-                "quote": "Add a polling loop in memory",
-            },
-        }
+    asked["prepare"] = len(jev.requests)
+    agent = CliRunner().invoke(
+        roadmap_app,
+        ["alternatives", "--repo", REPO, "--job-item", str(number), "--confirm"]
+        + ["--phase", "agent", "--work", str(work)],
     )
+    asked["agent"] = len(jev.requests) - sum(asked.values())
+    (check,) = publish_alternatives(store, repo=REPO, work_dir=work).checks
+    asked["publish"] = len(jev.requests) - sum(asked.values())
 
-    conflict = alternatives._confirmed_adr_conflict(item, reply, [adr], mode="on")
-
-    assert conflict is not None
-    assert conflict.option == "Polling loop in memory"
-    ((case, subject),) = asked
-    assert (case.option, case.adr_title, subject) == (
-        "Polling loop in memory",
-        "Keep queue state in Valkey",
+    assert (agent.exit_code, check.references_found) == (0, 1)
+    assert asked == {"prepare": 0, "agent": 1, "publish": 0}
+    assert {phase for phase, count in asked.items() if count} == _template_containers_with(
+        "DEVOPS_CLI_AI_API_KEY"
+    )
+    lines = [json.loads(line) for line in agent.stderr.splitlines() if line.startswith("{")]
+    (record,) = [
+        found
+        for line in lines
+        if isinstance(found := parse_record(line["message"]), DecisionRecord)
+    ]
+    assert (record.point, record.subject, record.resolver, record.answers) == (
+        "alternatives.adr_conflict_asked",
         f"#{number}",
+        "model",
+        {"asks_rejected_option": 0.02},
     )
+    item = store.item(number)
+    assert item is not None
+    assert "9007" in (
+        decode_job_record(item.job_record).get(AlternativesRecordKey.ADR_CONFLICT) or ""
+    )
+
+
+def test_a_check_in_one_process_asks_about_a_confirmed_conflict_once(
+    conflict_item: tuple[InMemoryRoadmapStore, int], tmp_path: Path, jev: JevFake
+) -> None:
+    """A check with no phases has the key in its process, and it asks one question about the
+    conflict that it records."""
+    store, _ = conflict_item
+
+    plan = plan_alternatives(store, repo=REPO, source=tmp_path, investigator=_script(), now=NOW)
+
+    assert [check.adr_conflict is not None for check in plan.checks] == [True]
+    (request,) = jev.requests
+    assert request["state"] == {
+        "adr": "Keep queue state in Valkey",
+        "rejected_option": "Polling loop in memory",
+        "adr_options": request["state"]["adr_options"],
+        "item_quote": "Add a polling loop in memory",
+        "item_title": "feat(roadmap): add state loop",
+    }
+
+
+def test_an_unconfirmed_conflict_is_not_asked(
+    conflict_item: tuple[InMemoryRoadmapStore, int], tmp_path: Path, jev: JevFake
+) -> None:
+    """A quote that is not in the item gives no conflict, so the point has no question."""
+    store, number = conflict_item
+    store.write_issue_body(number, "Keep state across ticks.")
+
+    plan = plan_alternatives(store, repo=REPO, source=tmp_path, investigator=_script(), now=NOW)
+
+    assert ([check.adr_conflict for check in plan.checks], jev.requests) == ([None], [])
