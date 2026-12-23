@@ -32,7 +32,11 @@ from devops_cli.config.constants import CONST_ROADMAP_REFINE_COMMENT_MARKER
 from devops_cli.exceptions.git import GitHubNotFoundError, GitHubOperationError
 from devops_cli.roadmap.stores.brain_issues import CachedIssue, cached_issue, remember_issue
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
-from devops_cli.roadmap.stores.listing_snapshot import FileSnapshotStore, IncrementalListing
+from devops_cli.roadmap.stores.listing_snapshot import (
+    FileSnapshotStore,
+    IncrementalListing,
+    reset_held_listings,
+)
 from devops_cli.roadmap.stores.store import (
     CloseReason,
     Evidence,
@@ -652,6 +656,22 @@ def test_a_round_drops_the_record_of_an_issue_whose_read_answers_with_another_is
         [8],
     )
     assert [issue.number for issue in kept.issues] == [8]
+
+
+def test_a_dropped_record_stays_out_of_the_listing_of_the_next_process(tmp_path: Path) -> None:
+    """A sweep pod reads its listing one time, at its start, and drops #7 after that read. The
+    snapshot file loses the record at the drop, so the next pod does not list #7 (#11118)."""
+    github = _repository()
+    _numbers(_round(github, IncrementalListing(FileSnapshotStore(tmp_path))))
+    github.move_issue(7, to=OTHER, as_number=12)
+    listed: list[list[int]] = []
+    for _ in range(2):
+        reset_held_listings()
+        store = _round(github, IncrementalListing(FileSnapshotStore(tmp_path)))
+        listed.append(_numbers(store))
+        store.item(7)
+
+    assert listed == [[7, 8], [8]]
 
 
 def test_a_dropped_record_stays_out_when_another_copy_of_the_snapshot_holds_it(

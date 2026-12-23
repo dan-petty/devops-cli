@@ -17,8 +17,9 @@ keeps the schema keeps the snapshot.
 An issue that left the repository, such as one that was transferred, is in no read of the changes.
 When GitHub answers a read of its number with no issue of the repository, the store tells the
 listing (`IncrementalListing.drop`), and the later reads of that listing leave the record out
-(#7331). Each lane has a listing of its own, so each lane drops the record at its own first read
-of the number, and the full read removes it for all of them.
+(#7331). The drop also takes the record out of the snapshot that the process holds and saves it, so
+the next pod of a job does not list the issue (#11118). Each job has a file of its own, so each job
+drops the record at its own first read of the number, and the full read removes it from each file.
 
 The lanes of one process share one parsed snapshot of each repository (#8211). The process holds
 the last snapshot that a listing loaded or kept, by the name of the repository, with one lock for
@@ -31,13 +32,14 @@ for itself, and the memory that each lane thread freed stayed in its malloc aren
 killed the Service at its limit.
 
 `SnapshotStore` is the seam of the place that keeps the snapshots. `FileSnapshotStore` keeps them
-in the state directory of the roadmap: under the data directory for `devops roadmap intake`, and on
-the Service's volume for the rounds of the lane that holds `intake`.
-Each other lane of the Service has its own file beside them (`lane_listing`, #4854, #5553), so
-each file has one writer. `intake_listing` and `lane_listing` put the local file under a
-`TieredSnapshotStore` (`listing_shared`, #4668), which shares one copy of each public repository
-through the cache Valkey: a cold process starts from the newest copy, and the newest watermark
-wins. While Valkey fails, the local file is the only tier.
+in the state directory of the roadmap, under the data directory: `listing` for `devops roadmap
+intake`, and on the volume that their pods mount `listing-sweep` for `devops roadmap sweep` and
+`listing-metrics` for `devops roadmap metrics` (`lane_listing`, #4854, #11118). So each file has one
+writer: a sweep reads and writes the file of a repository only under the sweep lock of that
+repository, and the schedule of the metrics job forbids two runs at one time. `intake_listing` and
+`lane_listing` put the local file under a `TieredSnapshotStore` (`listing_shared`, #4668), which
+shares one copy of each public repository through the cache Valkey: a cold process starts from the
+newest copy, and the newest watermark wins. While Valkey fails, the local file is the only tier.
 
 The project review reads a snapshot of the listing too, and keeps its own one under
 `review-listing` (`review_listing`, #6603): the review reads the gap after its watermark and writes
@@ -336,10 +338,19 @@ class IncrementalListing:
             return listed
 
     def drop(self, repo: str, number: int) -> None:
-        """Keep the record of number `number` out of the later reads of `repo`, and so out of
-        the snapshots that they keep: GitHub answered a read of that number with no issue of the
-        repository."""
+        """Keep the record of number `number` out of the later reads of `repo`: GitHub answered a
+        read of that number with no issue of the repository. The snapshot that the process holds
+        loses the record now and is saved, because a sweep pod reads its listing one time and
+        ends: the next pod starts from that file (#11118)."""
         self._left.setdefault(repo.casefold(), set()).add(number)
+        holder = _holder(repo)
+        with holder.lock:
+            held = holder.snapshot
+            if held is None or all(issue.number != number for issue in held.issues):
+                return
+            kept = tuple(issue for issue in held.issues if issue.number != number)
+            holder.snapshot = held.model_copy(update={"issues": kept})
+            self.snapshots.save(holder.snapshot)
 
     def _fit(self, held: ListingSnapshot | None, now: datetime) -> ListingSnapshot | None:
         """`held` when a run can read the changes from it: its records have this schema, and its
@@ -403,10 +414,10 @@ def intake_listing(state_dir: Path | None = None, *, full: bool = False) -> Incr
 
 
 def lane_listing(state_dir: Path, lane: str) -> IncrementalListing:
-    """How the rounds of the Service lane `lane` read every issue: the snapshot that `state_dir`
-    keeps for the lane in `listing-<lane>`, apart from the one of intake, and the issues changed
-    since its watermark. The lane's worker is the one writer of each file of the lane (#4854). The
-    lanes of a repository share one copy in the shared tier, where the newest watermark wins (#4668)."""
+    """How the runs of the job `lane`, `sweep` or `metrics`, read every issue: the snapshot that
+    `state_dir` keeps for the job in `listing-<lane>`, apart from the one of intake, and the issues
+    changed since its watermark. One run at a time writes each file of the job (#4854, #11118). The
+    jobs of a repository share one copy in the shared tier, where the newest watermark wins (#4668)."""
     return IncrementalListing(_tiered(FileSnapshotStore(state_dir / f"{_SNAPSHOT_DIRNAME}-{lane}")))
 
 

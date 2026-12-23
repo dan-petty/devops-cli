@@ -60,7 +60,7 @@ from devops_cli.roadmap.intake.timing import IntakeTiming, append_timing_record
 from devops_cli.roadmap.phases.names import RunPhase, StagePhase
 from devops_cli.roadmap.request_plan import render_dry_run
 from devops_cli.roadmap.stores import store as roadmap_store
-from devops_cli.roadmap.stores.listing_snapshot import intake_listing
+from devops_cli.roadmap.stores.listing_snapshot import intake_listing, lane_listing
 from devops_cli.roadmap.stores.store import RoadmapStore
 
 if TYPE_CHECKING:
@@ -1640,7 +1640,7 @@ def sweep_cmd(
         write_stdout(f"Dry run: would sweep {len(targets)} repos: {', '.join(targets)}\n")
         return
 
-    from devops_cli.roadmap.run import run_due_jobs
+    from devops_cli.roadmap.run import run_due_jobs, service_state_dir
     from devops_cli.roadmap.shared_state import install_shared_windows
     from devops_cli.roadmap.stage.stage_pending import orphan_mark
     from devops_cli.roadmap.stores.store import get_roadmap_store
@@ -1650,12 +1650,15 @@ def sweep_cmd(
         write_stdout("No repositories configured for sweep.\n")
         return
 
+    listing = lane_listing(service_state_dir(), "sweep")
     for target in targets:
         windows = install_shared_windows(target, optional=True)
         remaining_ratio: float | None = None
         if windows is not None and windows.limit > 0:
             remaining_ratio = max(0.0, (windows.limit - windows.spent()) / windows.limit)
-        store = get_roadmap_store(target)
+        # The store sends no request here: it reads and keeps the listing at the first read of a
+        # step, which runs under the sweep lock, so one sweep at a time writes the snapshot.
+        store = get_roadmap_store(target, listing=listing)
 
         def _check_orphans(_store: object = store) -> None:
             now = datetime.now(UTC)
@@ -1711,7 +1714,13 @@ def metrics_cmd(
         )
         return
 
-    from devops_cli.roadmap.run import _resolve_data_dir, _run_metrics_adapter
+    from devops_cli.github.item_label_times import ITEM_LABEL_TIMES_FILE
+    from devops_cli.roadmap.run import (
+        _resolve_data_dir,
+        _resolve_roadmap_repo_path,
+        _run_metrics_adapter,
+        service_state_dir,
+    )
     from devops_cli.roadmap.shared_state import install_shared_windows
     from devops_cli.roadmap.stores.store import get_roadmap_store
     from devops_cli.roadmap.sweep import run_metrics_sweep, sweep_clone_path
@@ -1726,6 +1735,7 @@ def metrics_cmd(
         return
 
     data_dir = _resolve_data_dir()
+    listing = lane_listing(service_state_dir(data_dir), "metrics")
     emitted_sources: set[str] = set()
 
     def _emit_once(status: object, source: str, _repo: str) -> None:
@@ -1735,11 +1745,12 @@ def metrics_cmd(
 
     def _collect(repo_name: str) -> None:
         install_shared_windows(repo_name, optional=True)
-        store = get_roadmap_store(repo_name)
+        store = get_roadmap_store(repo_name, listing=listing)
         _run_metrics_adapter(
             store,
             repo=repo_name,
             clone_path=sweep_clone_path(data_dir, repo_name),
+            repo_dir=_resolve_roadmap_repo_path(data_dir, repo_name, ITEM_LABEL_TIMES_FILE).parent,
         )
 
     result = run_metrics_sweep(

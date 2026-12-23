@@ -292,7 +292,7 @@ def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch)
         shared_state, "install_shared_windows", lambda _r, optional=True: fake_windows
     )
     fake_store = SimpleNamespace(open_items=lambda: [SimpleNamespace(number=1)])
-    monkeypatch.setattr(store_mod, "get_roadmap_store", lambda _r: fake_store)
+    monkeypatch.setattr(store_mod, "get_roadmap_store", lambda _r, listing: fake_store)
     monkeypatch.setattr(stage_pending, "orphan_mark", lambda _item, _now: None)
     ran_steps: list[tuple[str, str]] = []
     monkeypatch.setattr(
@@ -362,9 +362,9 @@ def test_metrics_cmd_dry_run_empty_and_collect(
     assert "No repositories configured for metrics." in empty.output
 
     fake_settings.service.repos = ["example/a", "example/b"]
-    monkeypatch.setattr(run_mod, "_resolve_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(run_mod, "_resolve_data_dir", lambda _d=None: tmp_path)
     monkeypatch.setattr(shared_state, "install_shared_windows", lambda _r, optional=True: None)
-    monkeypatch.setattr(store_mod, "get_roadmap_store", lambda _r: SimpleNamespace())
+    monkeypatch.setattr(store_mod, "get_roadmap_store", lambda _r, listing: SimpleNamespace())
     emitted: list[str] = []
     collected: list[str] = []
     monkeypatch.setattr(service_status, "fetch_github_status", lambda: SimpleNamespace(ok=True))
@@ -377,7 +377,7 @@ def test_metrics_cmd_dry_run_empty_and_collect(
     monkeypatch.setattr(
         run_mod,
         "_run_metrics_adapter",
-        lambda _store, *, repo, clone_path: collected.append(repo),
+        lambda _store, *, repo, clone_path, repo_dir: collected.append(repo),
     )
     res = runner.invoke(roadmap_app, ["metrics"])
     assert res.exit_code == 0
