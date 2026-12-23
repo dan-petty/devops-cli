@@ -30,7 +30,7 @@ Do not run bare `gh` commands. The `pre-commit` hooks and the `devops pr` comman
 
 ## Run the branch gate before you push to GitHub
 
-The gate is in trial. Run it only when the owner asks, until 30 runs show a mean of 300 s or less ([CONTRIBUTING.md](../../../CONTRIBUTING.md#the-branch-gate)).
+The gate is an optional tool. Run it only when the owner asks, because its mean time is over the limit of 300 s ([CONTRIBUTING.md](../../../CONTRIBUTING.md#the-branch-gate)).
 
 1. Run `git push gitea <branch>`. The hooks run on this push, as on each git action.
 2. Run `argo submit -n devops --from workflowtemplate/branch-gate -p sha=<sha> --wait`. Exit 0 means that every group passed. The summary at the end of the log gives the end of the log of each failed step.

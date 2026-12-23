@@ -109,6 +109,9 @@ spec:
         volumeMounts:
           - name: tmp
             mountPath: /tmp
+          # `copier` writes its cache in the home folder. The claim below holds only the state.
+          - name: user-home
+            mountPath: /home/devops
           - name: home
             mountPath: /home/devops/.data
           - name: config
@@ -126,6 +129,8 @@ spec:
             memory: 2Gi
       volumes:
         - name: tmp
+          emptyDir: {}
+        - name: user-home
           emptyDir: {}
         - name: home
           persistentVolumeClaim:

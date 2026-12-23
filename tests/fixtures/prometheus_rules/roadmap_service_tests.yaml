@@ -336,6 +336,34 @@ tests:
         alertname: RoadmapServiceRestarted
         exp_alerts: []
 
+  - name: A restart on a node holding the kured lock is suppressed while another node still fires
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_restarts_total{namespace="devops", pod="roadmap-service-7d9f8b6c5-k1k1k", container="service"}'
+        values: '0x60 1x60'
+      - series: 'kube_pod_info{namespace="devops", pod="roadmap-service-7d9f8b6c5-k1k1k", node="node-a"}'
+        values: '1x120'
+      - series: 'kube_pod_container_status_restarts_total{namespace="devops", pod="roadmap-service-7d9f8b6c5-k2k2k", container="service"}'
+        values: '0x60 1x60'
+      - series: 'kube_pod_info{namespace="devops", pod="roadmap-service-7d9f8b6c5-k2k2k", node="node-b"}'
+        values: '1x120'
+      - series: 'kube_daemonset_annotations{daemonset="kured", namespace="kube-system", annotation_weave_works_kured_node_lock="{\"nodeID\":\"node-a\"}"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 61m
+        alertname: RoadmapServiceRestarted
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: devops
+              pod: roadmap-service-7d9f8b6c5-k2k2k
+              container: service
+              reason: Unknown
+            exp_annotations:
+              summary: "The roadmap Service container in roadmap-service-7d9f8b6c5-k2k2k restarted"
+              description: "The restart count of container service of pod devops/roadmap-service-7d9f8b6c5-k2k2k increased by 1 in the last 10 minutes (docs/CLUSTER.md, Roadmap service)."
+              reason: Unknown
+
   - name: The memory near the limit fires after 10 minutes; another namespace or container does not count
     interval: 1m
     input_series:

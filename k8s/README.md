@@ -125,7 +125,7 @@ If two Workflows of one item ever run at the same time, the mutex with a paramet
 
 ## Branch gate
 
-WorkflowTemplate `branch-gate` (`k8s/devops/workflowtemplate-branch-gate.yaml`, #9756) runs the checks of CI for one commit on the cluster, before the commit reaches GitHub. An agent pushes the branch to Gitea, runs the gate for its commit, and pushes to GitHub only when the gate passed ([CONTRIBUTING.md](../CONTRIBUTING.md#the-branch-gate)).
+WorkflowTemplate `branch-gate` (`k8s/devops/workflowtemplate-branch-gate.yaml`, #9756) runs the checks of CI for one commit on the cluster, before the commit reaches GitHub. The gate is an optional tool: an agent runs it only when the owner asks ([CONTRIBUTING.md](../CONTRIBUTING.md#the-branch-gate)).
 
 ### What the gate runs
 
@@ -186,21 +186,11 @@ The parameters are `sha` (required), `base-ref` (default `main`), `shards` (defa
 5. A failed `prep` stops every other group. The usual causes are a missing branch in Gitea, a wrong `sha`, and a missing or wrong token in Secret `branch-gate-gitea`.
 6. A late pod fails the exit handler pod `late-pod-check`. Its log (`argo logs -n devops <workflow> late-pod-check`) names each late pod with its main container start and finish times, the pytest summary time, the delay and the pod events. A failed Workflow keeps its pods for 1 hour, so `devops k8s argo-late-pod-check --namespace devops --workflow <workflow>` prints the same finding until then.
 
-### Acceptance of the gate
+### Time of the gate
 
-The gate is in trial. It becomes a step of every branch only when 30 runs over 3 days show a mean wall time of 300 s or less ([AGENTS.md](../AGENTS.md) rule 5). If the mean is higher, return the item with the numbers.
+The gate is an optional tool. It is not a step of every branch, because a check must average under 300 s, and a mean over 360 s is a P0 bug ([AGENTS.md](../AGENTS.md) rule 5). Four runs of the gate in December 2026 took 431, 496, 565 and 737 s, with a mean of 557 s. The runs with no queue took 378, 421 and 736 s (#9756).
 
-1. Wait for the pull request that right-sizes the memory requests of the small runner Jobs (the 12 to 16 GiB requests that these Jobs use at 0.4 to 3.7 GiB). Before it, a shard waits for node memory, and the numbers hold that queue.
-2. Run the gate on 30 real commits, 10 each day on 3 days, at different hours. Count a green and a red run alike. Take no commit for its result.
-3. A run takes `finishedAt` minus `startedAt` of its Workflow. The mutex wait is before `startedAt`, so it is not in the number. After each run, keep one line, because `ttlStrategy` removes the Workflow after 1 hour:
-
-   ```bash
-   kubectl -n devops get workflow <name> -o json | jq -r '[.metadata.name, .spec.arguments.parameters[0].value, .status.phase, ((.status.finishedAt | fromdateiso8601) - (.status.startedAt | fromdateiso8601))] | @tsv' >> .data/agent/gate-runs.tsv
-   ```
-
-4. After 30 lines over 3 days, `awk -F'\t' '{ n++; t += $4 } END { printf "%d runs, mean %.0f s\n", n, t / n }' .data/agent/gate-runs.tsv` gives the number. The criterion is met when it prints 30 runs or more and a mean of 300 s or less.
-5. During the series, stop a run with `argo stop` when a node uses more than 85 percent of its memory (`kubectl top nodes`) or reports `MemoryPressure`, and count the run. Never cause an out-of-memory kill or an eviction of a pod that is not a gate pod.
-6. For each run, keep the time of each pod: `kubectl -n devops get pods -l workflows.argoproj.io/workflow=<name> -o json` gives `creationTimestamp`, the `PodScheduled` time and the container times (the pods of a green run go with `podGC`, so read them before). `Pending` is the time from creation to `PodScheduled`, and the `FailedScheduling` event names its cause.
+Two costs add to the time. Each shard and lint pod runs `uv sync` first (median 19 s). Each test shard needs 6 GiB, so the free memory of the nodes limits the shards that run at once. Measure the gate again only when a change makes the shards much faster. File a new item for that measurement.
 
 ### Trial a change of the template
 

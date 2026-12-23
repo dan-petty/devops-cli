@@ -185,21 +185,33 @@ serverFiles:
               description: "CronWorkflow roadmap-sweep recorded no complete sweep of {{ $labels.repo }} for at least 40 minutes, or it never recorded one (docs/CLUSTER.md, Roadmap service)."
           # The join adds the last termination reason of the container as the reason label and
           # falls back to Unknown when kube-state-metrics has no last terminated reason series (#10481).
+          # Exclude Service pods running on a node holding the kured reboot lock (#10886).
           - alert: RoadmapServiceRestarted
             expr: >-
               (
-                (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="devops", pod=~"roadmap-service-.+", container="service"}[10m])) > 0)
-                * on (namespace, pod, container) group_left (reason)
-                max by (namespace, pod, container, reason) (kube_pod_container_status_last_terminated_reason{namespace="devops", pod=~"roadmap-service-.+", container="service"})
-              )
-              or
-              label_replace(
                 (
                   (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="devops", pod=~"roadmap-service-.+", container="service"}[10m])) > 0)
-                  unless on (namespace, pod, container)
-                  max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace="devops", pod=~"roadmap-service-.+", container="service"})
-                ),
-                "reason", "Unknown", "namespace", ".*"
+                  * on (namespace, pod, container) group_left (reason)
+                  max by (namespace, pod, container, reason) (kube_pod_container_status_last_terminated_reason{namespace="devops", pod=~"roadmap-service-.+", container="service"})
+                )
+                or
+                label_replace(
+                  (
+                    (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="devops", pod=~"roadmap-service-.+", container="service"}[10m])) > 0)
+                    unless on (namespace, pod, container)
+                    max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace="devops", pod=~"roadmap-service-.+", container="service"})
+                  ),
+                  "reason", "Unknown", "namespace", ".*"
+                )
+              )
+              unless on (namespace, pod)
+              (
+                kube_pod_info{namespace="devops", pod=~"roadmap-service-.+"}
+                * on (node) group_left ()
+                label_replace(
+                  kube_daemonset_annotations{daemonset="kured", namespace="kube-system"},
+                  "node", "$1", "annotation_weave_works_kured_node_lock", ".*\"nodeID\":\"([^\"]+)\".*"
+                )
               )
             for: 0m
             labels:
@@ -394,7 +406,12 @@ serverFiles:
           # answer of the delivery or of a later attempt of its guid) since its last read, and at least in the last 15 minutes, each time it runs
           # (#6012), and keeps the value of its last read between reads.
           - alert: RoadmapServiceWebhookDeliveriesFailed
-            expr: sum by (repo) (devops_cli_service_webhook_delivery_failures{job="roadmap-service"}) > 5
+            expr: >-
+              (sum by (repo) (devops_cli_service_webhook_delivery_failures{job="roadmap-service"}) > 5)
+              unless on ()
+              max_over_time(
+                kube_daemonset_annotations{daemonset="kured", namespace="kube-system", annotation_weave_works_kured_node_lock=~".*\"nodeID\":\".+\".*"}[15m]
+              )
             for: 0m
             labels:
               severity: warning
