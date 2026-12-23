@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.420.2](https://github.com/dan-petty/devops-cli/compare/v0.420.1...v0.420.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **roadmap:** isolate failed sweep rows and share one clone path ([#11146](https://github.com/dan-petty/devops-cli/issues/11146)) ([861dda8](https://github.com/dan-petty/devops-cli/commit/861dda8e224670c150167c4862ea3315fa930558)), closes [#11128](https://github.com/dan-petty/devops-cli/issues/11128) [#11129](https://github.com/dan-petty/devops-cli/issues/11129)
+* **roadmap:** name each claim and resource in storage warnings ([#11175](https://github.com/dan-petty/devops-cli/issues/11175)) ([2cec423](https://github.com/dan-petty/devops-cli/commit/2cec423c96ba4f3bd3b2b1b51baa0642ea4e6ffd)), closes [#11171](https://github.com/dan-petty/devops-cli/issues/11171)
+
 ## [0.420.1](https://github.com/dan-petty/devops-cli/compare/v0.420.0...v0.420.1) (2026-12-23)
 
 
