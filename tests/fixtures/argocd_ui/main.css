@@ -341,8 +341,8 @@ a, a:hover {
   color: #fe733f;
 }
 
-/* The parts of a page that hold links and buttons, also compiled with Sass: page, top-bar and table-list of argo-ui, and application-status-panel, applications-list, applications-table,
-   resources-table, flex-top-bar, page and paginate of ui/src/app. */
+/* The parts of a page that hold links and buttons, also compiled with Sass. From argo-ui: page, top-bar and table-list.
+   From ui/src/app: application-status-panel, applications-list, applications-table, resources-table, flex-top-bar, page and paginate. */
 
 html {
   box-sizing: border-box;
