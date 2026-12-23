@@ -466,6 +466,32 @@ def sweep_writes_roadmap_state_keys(client: valkey.Valkey) -> tuple[Any, ...]:
     )
 
 
+def sweep_writes_absent_waiting_key(client: valkey.Valkey) -> tuple[Any, ...]:
+    """`sweep` writes, reads, and unlinks `roadmap:v1:absent:*`, and unlinks each state key kind
+    (#11134)."""
+    absent_key = "roadmap:v1:absent:0123456789abcdef"
+    sched_key = RUN_REPO.valkey_key("sched")
+    release_key = RUN_REPO.valkey_key("release")
+    wrote_absent = client.set(absent_key, '{"repo":"acme/old"}')
+    read_absent = client.get(absent_key)
+    unlinked_absent = client.unlink(absent_key)
+    client.set(sched_key, "{}")
+    client.set(release_key, "{}")
+    client.hset(READ_MODEL_ITEM_KEY, mapping={"number": "4582", "state": "open"})
+    client.sadd(READ_MODEL_ITEMS_KEY, "4582")
+    client.hset(RUN_KEY, mapping={"run_id": "acl-probe", "repo": RUN_REPO.key})
+    client.zadd(RUN_INDEX_KEY, {"acl-probe": FIXED_CLOCK})
+    unlinked_state = (
+        int(client.unlink(sched_key) or 0)
+        + int(client.unlink(release_key) or 0)
+        + int(client.unlink(READ_MODEL_ITEM_KEY) or 0)
+        + int(client.unlink(READ_MODEL_ITEMS_KEY) or 0)
+        + int(client.unlink(RUN_KEY) or 0)
+        + int(client.unlink(RUN_INDEX_KEY) or 0)
+    )
+    return (wrote_absent, read_absent, unlinked_absent, unlinked_state)
+
+
 @dataclass(frozen=True)
 class AclScenario:
     """A scenario: its name, the user that it connects as, and its calls."""
@@ -521,4 +547,5 @@ ACL_SCENARIOS: tuple[AclScenario, ...] = (
     AclScenario("brainmcp_measures_each_brain_hash", "brain", brainmcp_measures_each_brain_hash),
     AclScenario("sweep_acquires_the_sweep_lock", "sweep", sweep_acquires_the_sweep_lock),
     AclScenario("sweep_writes_roadmap_state_keys", "sweep", sweep_writes_roadmap_state_keys),
+    AclScenario("sweep_writes_absent_waiting_key", "sweep", sweep_writes_absent_waiting_key),
 )

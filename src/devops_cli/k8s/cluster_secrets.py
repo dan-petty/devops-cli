@@ -121,7 +121,7 @@ ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
     "~roadmap:v1:run:* ~roadmap:v1:runs:* +@all -@dangerous +rename\n"
     "user sweep on >{sweep} ~roadmap:v1:limits:* ~roadmap:v1:hold:* ~roadmap:v1:halt:* "
     "~roadmap:v1:sched:* ~roadmap:v1:intake:* ~roadmap:v1:release:* ~roadmap:v1:failures:* "
-    "~roadmap:v1:lock:record:* ~roadmap:v1:lock:sweep:* "
+    "~roadmap:v1:lock:record:* ~roadmap:v1:lock:sweep:* ~roadmap:v1:absent:* "
     "~roadmap:v1:item:* ~roadmap:v1:items:* ~roadmap:v1:run:* ~roadmap:v1:runs:* "
     "%R~roadmap:v1:sentinel %R~roadmap:v1:brain-item* %R~roadmap:v1:brain-tool* "
     "%R~roadmap:v1:brain-ref* %R~roadmap:v1:brain-sync* %R~roadmap:v1:brain-events* "

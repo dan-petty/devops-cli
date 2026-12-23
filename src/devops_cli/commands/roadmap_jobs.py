@@ -1665,7 +1665,36 @@ def sweep_cmd(
                     f"Swept {target}: ran={len(result.ran)} "
                     f"skipped_budget={len(result.skipped_budget)} failed={len(result.failed)}\n"
                 )
+    if not repo.strip():
+        _run_absent_repo_cleanup(targets, service_state_dir())
     _raise_for_failed_parts(failed)
+
+
+def _run_absent_repo_cleanup(configured_repos: Sequence[str], data_dir: Path) -> None:
+    """Run absent-repository tracking and 7-day cleanup after a full sweep (#11134).
+
+    A failure logs an error and never alters the row results of the sweep.
+    """
+    import os
+
+    from devops_cli.roadmap.sweep import cleanup_absent_repositories
+
+    brain_client = None
+    brain_password = os.environ.get("DEVOPS_CLI_ROADMAP_STATE_BRAIN_PASSWORD", "").strip()
+    try:
+        if brain_password:
+            from devops_cli.valkey.cache import roadmap_state_client_as
+
+            brain_client = roadmap_state_client_as("brain", brain_password)
+        cleanup_absent_repositories(
+            configured_repos,
+            brain_client=brain_client,
+            data_dir=data_dir,
+        )
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("Absent repository cleanup failed after sweep")
 
 
 def _sweep_repository(target: str, listing: IncrementalListing) -> SweepResult:

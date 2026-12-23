@@ -124,6 +124,7 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
         1,
         7,
     ),
+    "sweep_writes_absent_waiting_key": (True, '{"repo":"acme/old"}', 1, 6),
 }
 
 

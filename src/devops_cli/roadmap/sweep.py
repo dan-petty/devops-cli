@@ -376,14 +376,33 @@ def _load_waiting_records(client: ValkeyClient) -> dict[str, tuple[str, datetime
     return records
 
 
+_BRAIN_KEY_PREFIX: Final[str] = "roadmap:v1:brain-"
+
+
 def _unlink_absent_repo(
-    client: ValkeyClient, ref: RepoRef, wkey: str, *, data_dir: Path | None
+    client: ValkeyClient,
+    ref: RepoRef,
+    wkey: str,
+    *,
+    data_dir: Path | None,
+    brain_client: ValkeyClient | None = None,
 ) -> tuple[int, str | None]:
-    """Unlink unique keys matching both `RepoRef.valkey_patterns`, delete clone, and drop waiting key."""
+    """Unlink unique keys matching both `RepoRef.valkey_patterns`, delete clone, and drop waiting key.
+
+    When `brain_client` is given, `roadmap:v1:brain-*` keys are unlinked through it so the `sweep`
+    Valkey user keeps read-only access to brain keys (#11134).
+    """
     to_delete: set[str] = set()
     for pattern in ref.valkey_patterns:
         to_delete.update(_scan_unique_keys(client, pattern))
-    repo_deleted = sum(int(client.unlink(key) or 0) for key in sorted(to_delete))
+    repo_deleted = 0
+    for key in sorted(to_delete):
+        target = (
+            brain_client
+            if (brain_client is not None and key.startswith(_BRAIN_KEY_PREFIX))
+            else client
+        )
+        repo_deleted += int(target.unlink(key) or 0)
     removed_clone: str | None = None
     if data_dir is not None:
         clone_dir = repo_clone_path(data_dir, ref.key)
@@ -404,6 +423,7 @@ def cleanup_absent_repositories(
     configured_repos: Sequence[str],
     *,
     client: ValkeyClient | None = None,
+    brain_client: ValkeyClient | None = None,
     data_dir: Path | None = None,
     now: datetime | None = None,
     wait_days: int = ABSENT_REPO_WAIT_DAYS,
@@ -460,7 +480,7 @@ def cleanup_absent_repositories(
             waiting.append(ref.key)
         else:
             repo_deleted, removed_clone = _unlink_absent_repo(
-                active_client, ref, wkey, data_dir=data_dir
+                active_client, ref, wkey, data_dir=data_dir, brain_client=brain_client
             )
             deleted_keys += repo_deleted
             cleaned.append(ref.key)
