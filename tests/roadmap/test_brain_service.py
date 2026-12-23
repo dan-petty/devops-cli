@@ -24,15 +24,19 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_entries import BrainEntry
 from devops_cli.roadmap.brain_index import BrainIndex, Related
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
+from tests.support.fakes.process import ProcessAnswer
+from tests.support.gh_process import answer_origin
+from tests.support.git_repo import GIT_REPO_COMMIT, answer_head
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
     from devops_cli.valkey.cache import ValkeyCacheTier
+    from tests.support.fakes.git import GitFake
     from tests.support.fakes.http import WebFake
 
-pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
+pytestmark = pytest.mark.usefixtures("keyring_store")
 
 REPO = "acme/widgets"
 PRIVATE = "private/repo"
@@ -41,6 +45,13 @@ TOOL_ID = "github.com/acme/token-budget"
 TOOL_URL = "https://github.com/acme/token-budget"
 TOOL_NAME = "Token Budget"
 FRAMES = "https://github.com/acme/frames"
+
+
+@pytest.fixture(autouse=True)
+def _checkout_of_the_project(git_fake: GitFake) -> None:
+    """The working directory is a checkout of the project at `GIT_REPO_COMMIT`."""
+    answer_origin(git_fake, "dan-petty/devops-cli")
+    answer_head(git_fake)
 
 
 def _service() -> Any:
@@ -254,11 +265,6 @@ def _doc_result(
 
 def test_search_brain_puts_digest_fact_before_docs_passage() -> None:
     """`roadmap.state.url` returns its digest fact before docs passages, with the digest commit (#8888)."""
-    from pathlib import Path
-
-    from devops_cli.ai.project_digest import head_commit
-
-    sha = head_commit(Path.cwd())
     retriever = _FakeDocsRetriever(
         [_doc_result("docs/CLUSTER.md", doc_class="hand-written", commit="b" * 40)]
     )
@@ -268,7 +274,7 @@ def test_search_brain_puts_digest_fact_before_docs_passage() -> None:
     )
 
     assert [record.source for record in found.records[:2]] == ["digest", "docs"]
-    assert found.records[0].citation["commit"] == sha
+    assert found.records[0].citation["commit"] == GIT_REPO_COMMIT
     assert "roadmap.state.url" in found.records[0].text
 
 
@@ -475,12 +481,17 @@ def test_search_brain_returns_unavailable_with_no_checkout_and_stores_down(
     assert (found.records, found.tier) == ((), "unavailable")
 
 
-def test_search_brain_digest_matches_command_pin_and_adr_and_falls_back_on_retriever_error() -> (
-    None
-):
+def test_search_brain_digest_matches_command_pin_and_adr_and_falls_back_on_retriever_error(
+    git_fake: GitFake,
+) -> None:
     """Digest matches commands, pins, and ADRs; a raising retriever falls back to `checkout` (#8888)."""
     from devops_cli.ai.rag.embeddings import EmbeddingsError
 
+    git_fake.answer(lambda call: "grep" in call.argv, ProcessAnswer(returncode=1))
+    git_fake.answer(
+        lambda call: "grep" in call.argv and "Project brain" in call.argv,
+        ProcessAnswer(stdout="HEAD:docs/guide.md:3:Project brain\n"),
+    )
     cmd_hits = [
         r
         for r in _service().search_brain("brain search", "dan-petty/devops-cli").records

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
 import socket
-import subprocess
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -30,11 +30,10 @@ from devops_cli.ai.rag.embeddings import EmbeddingsEngine
 from devops_cli.ai.rag.models import SearchResult
 from devops_cli.ai.rag.retriever import SemanticRetriever
 from devops_cli.exceptions import ValidationError
+from tests.support.fakes.git import GitFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.qdrant import FakeQdrantClient
 from tests.support.paths import FIXTURES, REPO_ROOT
-
-pytestmark = pytest.mark.live("git")
 
 GOLD_SET_DIR = FIXTURES / "kb_gold_set"
 
@@ -248,21 +247,12 @@ def test_format_eval_report_separates_code_behaviour_from_other_kinds() -> None:
 def test_no_hand_written_ndcg_or_mrr_functions_in_src() -> None:
     """The retrieval eval modules define no hand-written nDCG or MRR function; `pytrec_eval`
     computes them (#5496)."""
-    proc = subprocess.run(
-        [
-            "git",
-            "grep",
-            "-nE",
-            r"def .*(ndcg|mrr)",
-            "src/devops_cli/ai/benchmark/retrieval_eval.py",
-            "src/devops_cli/ai/benchmark/retrieval_eval_runner.py",
-        ],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.stdout.strip() == "", proc.stdout
+    folder = REPO_ROOT / "src/devops_cli/ai/benchmark"
+    found = {
+        name: re.findall(r"def .*(?:ndcg|mrr).*", (folder / name).read_text(encoding="utf-8"))
+        for name in ("retrieval_eval.py", "retrieval_eval_runner.py")
+    }
+    assert found == {"retrieval_eval.py": [], "retrieval_eval_runner.py": []}
 
 
 def test_eval_runner_uses_temp_collection_production_seams_and_cache(
@@ -481,9 +471,9 @@ def test_format_comparison_report_and_loader_validation_errors(tmp_path: Path) -
 
 
 def test_load_pinned_corpus_documents_and_default_reranker(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, web: WebFake
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, web: WebFake, git_fake: GitFake
 ) -> None:
-    """`load_pinned_corpus_documents` reads files at commit `92087179` and skips missing paths;
+    """`load_pinned_corpus_documents` reads files at the pinned commit and skips missing paths;
     `run_retrieval_eval` works with default identity reranker and empty corpus (#5496)."""
     import httpx2
 
@@ -506,10 +496,11 @@ def test_load_pinned_corpus_documents_and_default_reranker(
         )
     )
 
-    docs = load_pinned_corpus_documents(REPO_ROOT, "92087179", ["README.md", "does_not_exist.xyz"])
-    assert len(docs) == 1
-    assert docs[0][0] == "README.md"
-    assert docs[0][1]
+    git_fake.replay("pinned_corpus")
+    docs = load_pinned_corpus_documents(
+        tmp_path / "repo", "pinned", ["README.md", "does_not_exist.xyz"]
+    )
+    assert docs == [("README.md", "# Example\n")]
 
     monkeypatch.setattr(
         EmbeddingsEngine,

@@ -41,16 +41,23 @@ from tests.support.fakes.github import (
     route_pull_request,
     route_pull_request_changes,
 )
+from tests.support.gh_process import answer_origin
 from tests.support.paths import FIXTURES
 
-pytestmark = pytest.mark.live("git")
-
 if TYPE_CHECKING:
+    from tests.support.fakes.git import GitFake
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.model import ModelFake
 
 _MERGE_BASE = "merge789"
 _HEAD_OF_158 = "ec18ca7bca5202d8e139a58b25757dc161255245"
+
+
+@pytest.fixture
+def pr_command_git(outside_git: None, git_fake: GitFake) -> None:
+    """The working directory is a checkout of the project, and the folder of the head of the pull
+    request is in no repository."""
+    answer_origin(git_fake, "dan-petty/devops-cli")
 
 
 def _pull() -> PullRequest:
@@ -137,6 +144,7 @@ def test_a_pr_review_writes_only_the_pr_heads_changed_files(
 
 # Without the checkout's git origin it fetches the pull request's head from GitHub.
 @pytest.mark.mutation_skip
+@pytest.mark.usefixtures("pr_command_git")
 def test_the_pr_command_reviews_against_the_pr_head(
     cli: Callable[..., Any],
     github_api: GitHubApiFake,
@@ -322,6 +330,7 @@ def test_a_pr_review_refuses_a_comparison_at_the_file_limit(
     )
 
 
+@pytest.mark.usefixtures("outside_git")
 def test_a_pr_review_reads_the_base_at_the_merge_base_and_records_the_delta(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, github_api: GitHubApiFake
 ) -> None:
@@ -480,6 +489,7 @@ def test_a_pr_review_ends_with_the_github_error_when_the_pull_request_cannot_be_
     assert "Traceback" not in result.output
 
 
+@pytest.mark.usefixtures("pr_command_git")
 @pytest.mark.parametrize("unreadable", ["mod.py", ".devops/review.toml"])
 def test_a_pr_review_ends_with_the_github_error_when_a_file_of_the_base_cannot_be_read(
     cli: Callable[..., Any], github_api: GitHubApiFake, unreadable: str

@@ -29,11 +29,10 @@ from devops_cli.config.defaults import (
 from devops_cli.config.settings import AIConfig, Settings
 from devops_cli.main import app
 from devops_cli.telemetry.instruments import RAG_QUERY_DURATION, RAG_RERANK_TOTAL
+from tests.support.fakes.git import GitFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
-
-pytestmark = pytest.mark.live("git")
 
 GATEWAY_URL = "https://gateway.example.com"
 
@@ -468,6 +467,7 @@ def test_rag_eval_command_and_dry_run(
     web: WebFake,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    git_fake: GitFake,
 ) -> None:
     """`devops ai rag eval --arm rerank --compare ...` prints paired nDCG@10 delta, CI, and p-value."""
     _serve_embed_and_rerank(
@@ -532,6 +532,7 @@ def test_rag_eval_command_and_dry_run(
         ],
     )
 
+    git_fake.replay("pinned_corpus")
     runner = CliRunner()
     dry = runner.invoke(
         app,
@@ -563,6 +564,8 @@ def test_rag_eval_command_and_dry_run(
             str(eval_path),
             "--compare",
             str(baseline_path),
+            "--repo-root",
+            str(tmp_path / "repo"),
             "--output",
             str(out_path),
         ],
@@ -580,6 +583,7 @@ def test_gateway_reranker_edge_cases_and_corpus_matcher(
     web: WebFake,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    git_fake: GitFake,
 ) -> None:
     """Cover empty pools, missing gateway URL, malformed payloads, and eval corpus matching."""
     from types import SimpleNamespace
@@ -649,7 +653,7 @@ def test_gateway_reranker_edge_cases_and_corpus_matcher(
         json.dumps(
             {
                 "name": "empty",
-                "corpus_commit": "deadbeef",
+                "corpus_commit": "abc123",
                 "queries": [
                     {"qid": "q1", "kind": "issue_fix", "query": "x", "relevant": {"a.md": 1}}
                 ],
@@ -661,7 +665,11 @@ def test_gateway_reranker_edge_cases_and_corpus_matcher(
         "devops_cli.ai.benchmark.retrieval_eval_runner.load_pinned_corpus_documents",
         lambda *_a, **_k: [],
     )
+    git_fake.replay("pinned_corpus")
     runner = CliRunner()
-    empty_res = runner.invoke(app, ["ai", "rag", "eval", "--eval-set", str(eval_path)])
+    empty_res = runner.invoke(
+        app,
+        ["ai", "rag", "eval", "--eval-set", str(eval_path), "--repo-root", str(tmp_path / "repo")],
+    )
     assert empty_res.exit_code == 1
     assert "No corpus documents" in empty_res.output

@@ -19,7 +19,7 @@ from devops_cli.ai.review.flags import ReviewStageFlags
 from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
 from tests.support.fakes.tool_executor import ToolAnswer
 
-pytestmark = pytest.mark.live("git")
+pytestmark = pytest.mark.usefixtures("outside_git")
 
 if TYPE_CHECKING:
     from tests.support.fakes.scanners import ScannerFake

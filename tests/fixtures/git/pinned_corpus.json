@@ -1,0 +1,77 @@
+{
+ "scenario": "pinned_corpus",
+ "exchanges": [
+  {
+   "argv": [
+    "git",
+    "ls-tree",
+    "-r",
+    "--name-only",
+    "pinned"
+   ],
+   "cwd": "{root}/repo",
+   "stdin": null,
+   "env": null,
+   "returncode": 0,
+   "stdout": "README.md\ntests/test_app.py\n",
+   "stderr": ""
+  },
+  {
+   "argv": [
+    "git",
+    "ls-tree",
+    "-r",
+    "--name-only",
+    "abc123"
+   ],
+   "cwd": "{root}/repo",
+   "stdin": null,
+   "env": null,
+   "returncode": 128,
+   "stdout": "",
+   "stderr": "fatal: Not a valid object name abc123\n"
+  },
+  {
+   "argv": [
+    "git",
+    "show",
+    "pinned:README.md"
+   ],
+   "cwd": "{root}/repo",
+   "stdin": null,
+   "env": null,
+   "returncode": 0,
+   "stdout": "# Example\n",
+   "stderr": ""
+  },
+  {
+   "argv": [
+    "git",
+    "show",
+    "pinned:does_not_exist.xyz"
+   ],
+   "cwd": "{root}/repo",
+   "stdin": null,
+   "env": null,
+   "returncode": 128,
+   "stdout": "",
+   "stderr": "fatal: path 'does_not_exist.xyz' does not exist in 'pinned'\n"
+  }
+ ],
+ "result": {
+  "paths": {
+   "pinned": [
+    "README.md"
+   ],
+   "abc123": [
+    "docs/a.md"
+   ]
+  },
+  "documents": [
+   [
+    "README.md",
+    "# Example\n"
+   ]
+  ]
+ }
+}

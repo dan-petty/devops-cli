@@ -20,8 +20,6 @@ from devops_cli.commands.tls import app as tls_app
 from devops_cli.docs.generator import DocGenerator
 from devops_cli.main import app as main_app
 
-pytestmark = pytest.mark.live("git")
-
 COMMAND_SPECS = [
     (main_app, ["--help"]),
     (main_app, ["--dry-run", "repos", "list"]),

@@ -33,10 +33,10 @@ from devops_cli.commands.gh import (
 from devops_cli.commands.roadmap import run_cmd as roadmap_run_cmd
 from devops_cli.commands.survey import survey_main
 from devops_cli.dry_run import get_dry_run_class
+from tests.support.fakes.git import GitFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-
-pytestmark = pytest.mark.live("git")
+from tests.support.gh_process import answer_origin
 
 REQUEST_PLAN_COMMANDS = [
     ("issues_create", issues_create_cmd, ["gh", "issue", "create", "--title", "test"]),
@@ -70,13 +70,14 @@ def _fail(what: str) -> Callable[..., Any]:
 
 
 @pytest.fixture
-def no_external_calls(monkeypatch: pytest.MonkeyPatch, refuse_requests: list[str]) -> None:
-    """Fail the test immediately if gh starts through the rate limiter or a request is sent."""
+def no_external_calls(
+    monkeypatch: pytest.MonkeyPatch, git_fake: GitFake, refuse_requests: list[str]
+) -> None:
+    """Answer the origin of the checkout, and fail the test immediately if gh starts through the
+    rate limiter or a request is sent."""
     from devops_cli.github import rate_limiter
 
-    monkeypatch.setattr(
-        "devops_cli.core.repo.get_repo_origin_name", lambda *args, **kwargs: "dan-petty/devops-cli"
-    )
+    answer_origin(git_fake, "dan-petty/devops-cli")
     monkeypatch.setattr(rate_limiter, "run_gh", _fail("ran gh"))
 
     orig_run_subprocess = rate_limiter.run_subprocess
@@ -123,12 +124,8 @@ def test_request_plan_commands_make_no_external_requests(
 def test_runs_list_json_dry_run_output(
     cli: Callable[..., Any],
     no_external_calls: None,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Dry-run of `gh run list --json` prints the planned `gh run list` request."""
-    monkeypatch.setattr(
-        "devops_cli.core.repo.get_repo_origin_name", lambda *args, **kwargs: "dan-petty/devops-cli"
-    )
     res = cli("gh", "run", "list", "--dry-run", "--json", "databaseId")
     assert res.exit_code == 0, res.output
     assert "gh run list --json databaseId" in " ".join(res.output.split())
@@ -137,12 +134,8 @@ def test_runs_list_json_dry_run_output(
 def test_survey_json_dry_run_output(
     cli: Callable[..., Any],
     no_external_calls: None,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Criterion 3: survey --json --dry-run produces dry_run: true and requests."""
-    monkeypatch.setattr(
-        "devops_cli.core.repo.get_repo_origin_name", lambda *args, **kwargs: "dan-petty/devops-cli"
-    )
     res = cli("survey", "--dry-run", "--json", "--dependencies-only")
     assert res.exit_code == 0, res.output
     data = json.loads(res.output)

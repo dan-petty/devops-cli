@@ -24,13 +24,7 @@ from tests.support.fakes.http import WebFake
 from tests.support.fakes.model import ModelFake
 from tests.support.fakes.process import ProcessAnswer
 
-
-@pytest.fixture(autouse=True)
-def _answer_outlines_git(git_fake: GitFake) -> None:
-    git_fake.answer(
-        lambda call: bool(call.argv and "log" in call.argv),
-        ProcessAnswer(returncode=128, stderr="fatal: not a git repository\n"),
-    )
+pytestmark = pytest.mark.usefixtures("outside_git")
 
 
 def test_outline_extractor(tmp_path: Path) -> None:

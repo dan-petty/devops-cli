@@ -23,6 +23,7 @@ from tests.support.fakes.github import (
     route_pull_request_changes,
 )
 from tests.support.fakes.process import ProcessAnswer, ProcessCall
+from tests.support.gh_process import answer_origin
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -31,7 +32,13 @@ if TYPE_CHECKING:
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.model import ModelFake
 
-pytestmark = [pytest.mark.usefixtures("keyring_store", "scanner_fake"), pytest.mark.live("git")]
+pytestmark = pytest.mark.usefixtures("keyring_store", "scanner_fake")
+
+
+@pytest.fixture(autouse=True)
+def _origin_of_the_checkout(git_fake: GitFake) -> None:
+    """The working directory is a checkout of the project."""
+    answer_origin(git_fake, "dan-petty/devops-cli")
 
 
 def test_zero_findings_comment_names_files_and_analyzers() -> None:

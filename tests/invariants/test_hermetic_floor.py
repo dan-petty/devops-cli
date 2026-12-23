@@ -23,8 +23,6 @@ from tests.support.fakes.keyring import FakeKeyring
 from tests.support.paths import REPO_ROOT
 from tests.support.sleep_budget import charged_seconds
 
-pytestmark = pytest.mark.live("git")
-
 _FLOOR_CONFTEST = """\
 from __future__ import annotations
 
@@ -503,6 +501,7 @@ def test_loopback_udp_and_numeric_lookups_pass() -> None:
     assert socket.getnameinfo(("192.0.2.6", 443), numeric) == ("192.0.2.6", "443")
 
 
+@pytest.mark.live("git")
 def test_git_refuses_a_network_remote_at_once() -> None:
     """The git config of the isolated HOME allows only the local transport, so a real git child
     refuses an https or ssh remote before it makes a lookup or asks for a credential (#4711)."""

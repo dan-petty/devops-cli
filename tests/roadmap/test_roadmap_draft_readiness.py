@@ -8,6 +8,7 @@ waits. Then each extra check runs.
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -29,6 +30,7 @@ from devops_cli.roadmap.implement.implement_pull import (
     read_draft,
 )
 from devops_cli.roadmap.stores.store import ImplementRecordKey, Item, ItemField, StageRecordKey
+from tests.support.fakes.git import GitFake
 from tests.support.fakes.github import (
     GitHubApiFake,
     pull_request_file_payload,
@@ -40,8 +42,6 @@ from tests.support.fakes.roadmap_store import (
     encode_job_record,
     with_record,
 )
-
-pytestmark = pytest.mark.live("git")
 
 _PASSING = CheckVerdictSummary(items=[PRCheckItem(name="Lint", bucket=CheckBucket.PASS)])
 _FAILING = CheckVerdictSummary(items=[PRCheckItem(name="Lint", bucket=CheckBucket.FAIL)])
@@ -369,9 +369,16 @@ def test_read_draft_reads_the_files_from_the_compare_of_the_base_branch_and_head
 
 def test_an_implement_draft_whose_compare_holds_the_file_limit_is_refused_naming_it(
     github_api: GitHubApiFake,
+    git_fake: GitFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A compare answer at GitHub's limit of files can hide the change folder, so the draft is
-    refused with a reason that names the limit, and not as a missing change (#2530)."""
+    """A compare answer at GitHub's limit of files can hide the change folder, and the checkout
+    does not hold the commits, so the draft is refused with a reason that names the limit, and
+    not as a missing change (#2530)."""
+    git_fake.replay("unfetched_commits")
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path / "repo")
     store = InMemoryRoadmapStore()
     issue_num = store.seed_issue(
         "Issue 1",
