@@ -185,6 +185,12 @@ exclude = ["repos"]
 # with only `pass` or only `continue`). Each line that had a hit when #8409 selected the rules
 # carries a `# noqa` with the codes that it had, and a new hit carries none (#8416). RUF100
 # reports a `# noqa` whose hit is gone, and the `--fix` of the hook removes it.
+# Security rules: S replaces the removed `bandit-src` and `bandit-tests` hooks (#11113).
+# S401-S403, S405-S409, S411-S413 and S415 are preview rules in Ruff 0.17.8, so `select` names
+# each one explicitly while `explicit-preview-rules` stays on. S404 and S603 stay ignored for
+# the same reason as `.bandit` B404 and B603: a CLI runs tools by design through core/process.py.
+# `S105` is ignored in `src/devops_cli/lang/en/*.py` (English UI text keys, not secrets), and
+# Bandit's low-severity rules are ignored in `tests/**`.
 # Log calls: LOG (the rules of the logging module), G004 (an f-string as the message), PLE1205
 # and PLE1206 (more or fewer arguments than the format of the message), TRY400 (`logger.error` in
 # an `except` block with no traceback: use `logger.exception` or `exc_info=True`, #8410).
@@ -197,12 +203,13 @@ exclude = ["repos"]
 preview = true
 explicit-preview-rules = true
 select = [
-    "E", "F", "I", "N", "W", "UP", "B", "RUF", "ASYNC",
+    "E", "F", "I", "N", "W", "UP", "B", "RUF", "ASYNC", "S",
+    "S401", "S402", "S403", "S405", "S406", "S407", "S408", "S409", "S411", "S412", "S413", "S415",
     "C901", "PLR1702", "PGH004", "PGH003", "RUF100", "SIM115", "PT011", "PT015", "PT017", "PT018",
     "TID251",
     "TID253",
     "PLE2502", "PLE2510", "PLE2512", "PLE2513", "PLE2514", "PLE2515",
-    "BLE001", "S110", "S112",
+    "BLE001",
     "LOG", "G004", "PLE1205", "PLE1206", "TRY400",
 ]
 ignore = [
@@ -212,8 +219,14 @@ ignore = [
     "B010",      # setattr with constant preferred over dynamic access that fails mypy strict
     "RUF005",    # array concatenation is a readability preference over unpacked list literals
     "ASYNC109",  # subprocess timeouts cancel and reap child rather than abandoning it
+    "S404",      # subprocess import is required by design (matches .bandit B404)
+    "S603",      # process started from argv list without a shell (matches .bandit B603)
 ]
 allowed-confusables = ["–", "×", "ℹ"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/devops_cli/lang/en/*.py" = ["S105"]
+"tests/**" = ["S101", "S105", "S106", "S107", "S311", "S607"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10

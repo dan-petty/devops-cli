@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -231,10 +230,9 @@ def _hook_config() -> dict[str, Any]:
 def test_the_scan_report_runs_bandit_on_this_repository_with_the_gate_s_config(
     tmp_path: Path, scanner_fake: ScannerFake
 ) -> None:
-    """Verify `devops scan report` on this repository runs Bandit with the `.bandit` that both of
-    the bandit hooks read, over the targets it names, at medium severity, honouring `# nosec`. The
-    `bandit-src` hook scans `src` at low severity as well (#1538), so it fails on a low finding in the product,
-    which the report does not show."""
+    """Verify `devops scan report` on this repository runs Bandit with `.bandit`, over the
+    targets it names, at medium severity, honouring `# nosec`. Ruff `S` rules replaced the
+    `bandit-src` and `bandit-tests` hooks (#11113)."""
     scanner_fake.script(BIN_BANDIT, ToolAnswer(stdout=_EMPTY_BANDIT_REPORT))
     sarif = tmp_path / "scan.sarif"
     result = CliRunner().invoke(
@@ -243,26 +241,16 @@ def test_the_scan_report_runs_bandit_on_this_repository_with_the_gate_s_config(
 
     [(scan_cmd, scan_cwd)] = _bandit_runs(scanner_fake)
     ini = str(REPO_ROOT / CONST_BANDIT_INI_NAME)
-    hooks = {hook["id"]: hook for repo in _hook_config()["repos"] for hook in repo["hooks"]}
-    gate = [
-        _what_bandit_reports(shlex.split(hooks[hook_id]["entry"]), REPO_ROOT)
-        for hook_id in ("bandit-src", "bandit-tests")
-    ]
     assert (
         result.exit_code,
         sarif.is_file(),
         scan_cwd,
         _what_bandit_reports(scan_cmd, scan_cwd),
-        gate,
     ) == (
         0,
         True,
         REPO_ROOT,
         ["-r", "--ini", ini, "--severity-level", "medium"],
-        [
-            ["-r", "src", "--ini", ini, "--severity-level", "low"],
-            ["-r", "tests", "--ini", ini, "--severity-level", "medium"],
-        ],
     )
 
 

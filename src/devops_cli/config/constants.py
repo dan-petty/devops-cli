@@ -709,7 +709,7 @@ CONST_REVIEW_COMMAND_WORDS: Final[frozenset[tuple[str, ...]]] = frozenset(
 # working directory off `sys.path`, which plain `-m` puts first (#980).
 CONST_DEVOPS_CLI_COMMAND: Final[str] = "devops"
 CONST_DEVOPS_CLI_ENTRY_MODULE: Final[str] = "devops_cli.entry"
-CONST_SYSTEM_TEMP_DIRS: tuple[Path, ...] = (Path("/tmp"), Path("/var/tmp"))  # nosec B108 # names the shared temp directories to refuse them; nothing writes here
+CONST_SYSTEM_TEMP_DIRS: tuple[Path, ...] = (Path("/tmp"), Path("/var/tmp"))  # noqa: S108  # nosec B108 # names the shared temp directories to refuse them; nothing writes here
 CONST_FORBIDDEN_SYSTEM_DIRS: tuple[Path, ...] = (
     Path("/etc"),
     Path("/usr"),
@@ -752,8 +752,8 @@ CONST_REVIEW_SCAN_GOLANGCI_LINT_CONFIG: Final[str] = (
     "      enable:\n"
     "        - lostcancel\n"
 )
-# Bandit's project file. This repository's names the targets that the `bandit-src` and
-# `bandit-tests` hooks and an unisolated `devops scan report` of the tree scan; a review hands Bandit an empty one in
+# Bandit's project file. An unisolated `devops scan report` of the tree reads it; Ruff's `S` rules
+# replaced the `bandit-src` and `bandit-tests` hooks (#11113). A review hands Bandit an empty one in
 # its place (#972).
 CONST_BANDIT_INI_NAME: Final[str] = ".bandit"
 # Every status a scan outcome can have, most severe first: outcomes merged into one, such as a
@@ -1064,7 +1064,7 @@ CONST_GITHUB_SCOPE_PATTERNS: tuple[str, ...] = (
 )
 # What GitHub answers (HTTP 403) when the permissions of an installation token do not cover the
 # path: "Resource not accessible by integration" (#2752).
-CONST_GITHUB_TOKEN_NOT_COVERED_PATTERN: Final[str] = "resource not accessible by integration"
+CONST_GITHUB_TOKEN_NOT_COVERED_PATTERN: Final[str] = "resource not accessible by integration"  # noqa: S105  # constant name/label, not a credential
 # No login, one GitHub refused (HTTP 401), an account GitHub suspended (HTTP 403, #2161), or a
 # GitHub App installation that its owner suspended (HTTP 403, #2474): GitHub refuses the request
 # for a token with "This installation has been suspended", and a request with a token minted
@@ -1642,12 +1642,12 @@ CONST_GIT_NAME_STATUS_TWO_PATH_LETTERS: Final[frozenset[str]] = frozenset({"C", 
 CONST_GIT_WORKTREE_PREFIX: Final[str] = "worktree "
 CONST_GIT_HEAD_PREFIX: Final[str] = "HEAD "
 CONST_GIT_BRANCH_PREFIX: Final[str] = "branch "
-CONST_GIT_LOCKED_TOKEN: Final[str] = "locked"
-CONST_GIT_PRUNABLE_TOKEN: Final[str] = "prunable"
-CONST_GIT_DETACHED_TOKEN: Final[str] = "detached"
-CONST_GIT_BARE_TOKEN: Final[str] = "bare"
+CONST_GIT_LOCKED_TOKEN: Final[str] = "locked"  # noqa: S105  # constant name/label, not a credential
+CONST_GIT_PRUNABLE_TOKEN: Final[str] = "prunable"  # noqa: S105  # constant name/label, not a credential
+CONST_GIT_DETACHED_TOKEN: Final[str] = "detached"  # noqa: S105  # constant name/label, not a credential
+CONST_GIT_BARE_TOKEN: Final[str] = "bare"  # noqa: S105  # constant name/label, not a credential
 # `git worktree remove` fails with this when a run in parallel already removed the worktree.
-CONST_GIT_NOT_A_WORKTREE_TOKEN: Final[str] = "is not a working tree"
+CONST_GIT_NOT_A_WORKTREE_TOKEN: Final[str] = "is not a working tree"  # noqa: S105  # constant name/label, not a credential
 # The same, from a pull request file's `status` in the GitHub REST API (its documented enum).
 CONST_GITHUB_PR_FILE_CHANGE_TYPES: Final[dict[str, str]] = {
     "added": "added",
@@ -1740,7 +1740,7 @@ CONST_GITHUB_APP_PRIVATE_KEY_ENV: Final[str] = "DEVOPS_CLI_SERVICE_GITHUB_APP_PR
 # How an App installation names its quota ledger: one ledger for every token of the installation.
 CONST_GITHUB_APP_LEDGER_KEY: Final[str] = "app-installation-{installation_id}"
 # The setting that limits an installation token to one repository (#2667).
-CONST_GITHUB_APP_TOKEN_REPOSITORY_SETTING: Final[str] = "service.github_app.token_repository"
+CONST_GITHUB_APP_TOKEN_REPOSITORY_SETTING: Final[str] = "service.github_app.token_repository"  # noqa: S105  # constant name/label, not a credential
 # The permissions that each installation token of the App asks for: those the roadmap jobs use
 # (ADR 0059). The token carries only these, whatever the installation grants. GitHub refuses a
 # token with HTTP 422 when the installation does not grant one of them (#2473).
@@ -2147,7 +2147,7 @@ CONST_GH_NON_API_COMMANDS: Final[frozenset[str]] = frozenset(
         "--help",
     }
 )
-CONST_GH_CHECK_BUCKET_PASS: Final[str] = "pass"
+CONST_GH_CHECK_BUCKET_PASS: Final[str] = "pass"  # noqa: S105  # constant name/label, not a credential
 CONST_GH_CHECK_BUCKET_FAIL: Final[str] = "fail"
 CONST_GH_CHECK_BUCKET_PENDING: Final[str] = "pending"
 CONST_GH_CHECK_BUCKET_SKIPPING: Final[str] = "skipping"
@@ -2674,10 +2674,10 @@ CONST_REVIEW_PROMPT_PLACEHOLDER_BASENAMES: Final[frozenset[str]] = frozenset(
 
 # ── Unified Secret Resolution & Vault Lease Lifecycle ────────────────────────
 # Provider identifiers recorded in the credential access audit trail.
-CONST_SECRET_PROVIDER_KEYRING: Final[str] = "keyring"
-CONST_SECRET_PROVIDER_VAULT: Final[str] = "vault"
-CONST_SECRET_PROVIDER_ENVIRONMENT: Final[str] = "environment"
-CONST_SECRET_PROVIDER_SETTINGS: Final[str] = "settings"
+CONST_SECRET_PROVIDER_KEYRING: Final[str] = "keyring"  # noqa: S105  # constant name/label, not a credential
+CONST_SECRET_PROVIDER_VAULT: Final[str] = "vault"  # noqa: S105  # constant name/label, not a credential
+CONST_SECRET_PROVIDER_ENVIRONMENT: Final[str] = "environment"  # noqa: S105  # constant name/label, not a credential
+CONST_SECRET_PROVIDER_SETTINGS: Final[str] = "settings"  # noqa: S105  # constant name/label, not a credential
 
 # Upper bound on retained credential access records, preventing unbounded growth in
 CONST_SECRET_AUDIT_MAX_ENTRIES: Final[int] = 1000
@@ -2685,13 +2685,13 @@ CONST_SECRET_AUDIT_MAX_ENTRIES: Final[int] = 1000
 # Vault API paths. Fixed by the Vault HTTP API, so this set is closed and exhaustive.
 CONST_VAULT_API_PREFIX: Final[str] = "/v1"
 # Conventional KV-v2 mount and folder holding this project's managed credentials.
-CONST_VAULT_SECRET_MOUNT: Final[str] = "secret/data/devops-cli"
+CONST_VAULT_SECRET_MOUNT: Final[str] = "secret/data/devops-cli"  # noqa: S105  # constant name/label, not a credential
 CONST_VAULT_PATH_APPROLE_LOGIN: Final[str] = "auth/approle/login"
 CONST_VAULT_PATH_KUBERNETES_LOGIN: Final[str] = "auth/kubernetes/login"
 
 # Supported Vault authentication methods, closed by what this CLI implements.
 CONST_VAULT_AUTH_METHODS: Final[frozenset[str]] = frozenset({"approle", "kubernetes"})
-CONST_VAULT_PATH_TOKEN_REVOKE_SELF: Final[str] = "auth/token/revoke-self"
+CONST_VAULT_PATH_TOKEN_REVOKE_SELF: Final[str] = "auth/token/revoke-self"  # noqa: S105  # constant name/label, not a credential
 CONST_VAULT_PATH_HEALTH: Final[str] = "sys/health"
 CONST_VAULT_PATH_LEASE_REVOKE: Final[str] = "sys/leases/revoke"
 
@@ -2703,17 +2703,17 @@ CONST_VAULT_LOGIN_KEYRING_KEY: Final[str] = "vault_token"
 CONST_VAULT_TOKEN_ENV_VARS: Final[tuple[str, ...]] = ("VAULT_TOKEN", "DEVOPS_CLI_VAULT_TOKEN")
 # Credential ids the broker's two token lookups are audited under.
 CONST_VAULT_LOGIN_CREDENTIAL_ID: Final[str] = "vault.login"
-CONST_VAULT_TOKEN_CREDENTIAL_ID: Final[str] = "vault.token"
+CONST_VAULT_TOKEN_CREDENTIAL_ID: Final[str] = "vault.token"  # noqa: S105  # constant name/label, not a credential
 # Where the broker's token came from, beside the keyring and environment provider names. The
 # set is closed: a token is passed in, read from one of the two providers, or absent.
-CONST_VAULT_TOKEN_SOURCE_ARGUMENT: Final[str] = "argument"
-CONST_VAULT_TOKEN_SOURCE_NONE: Final[str] = "none"
+CONST_VAULT_TOKEN_SOURCE_ARGUMENT: Final[str] = "argument"  # noqa: S105  # constant name/label, not a credential
+CONST_VAULT_TOKEN_SOURCE_NONE: Final[str] = "none"  # noqa: S105  # constant name/label, not a credential
 # Statuses with which Vault refuses the token a request carried: missing, expired, revoked, or
 # without a policy for the path. Fixed by the Vault HTTP API.
 CONST_VAULT_TOKEN_REJECTED_STATUSES: Final[frozenset[int]] = frozenset({401, 403})
 
 # Default in-cluster ServiceAccount token projected into every Kubernetes pod.
-CONST_KUBERNETES_SA_TOKEN_PATH: Final[str] = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+CONST_KUBERNETES_SA_TOKEN_PATH: Final[str] = "/var/run/secrets/kubernetes.io/serviceaccount/token"  # noqa: S105  # constant name/label, not a credential
 
 # ── Grafana Dashboard Schema ─────────────────────────────────────────────────
 # Grafana lays dashboards out on a fixed 24-column grid; a panel extending past it is
@@ -2869,7 +2869,7 @@ CONST_FAIL_TO_PASS_PROOF_ERROR_MESSAGES: Final[tuple[str, ...]] = (
 )
 # The root element pytest's `--junitxml` report closes last; a report that never closes it is
 # empty or was cut short, and holds no complete replay (#1669).
-CONST_FAIL_TO_PASS_JUNIT_ROOT_TAG: Final[str] = "testsuites"
+CONST_FAIL_TO_PASS_JUNIT_ROOT_TAG: Final[str] = "testsuites"  # noqa: S105  # constant name/label, not a credential
 # pytest's exit statuses (`pytest.ExitCode`) for a run that stopped before reporting the tests it
 # was given: interrupted (2), internal error (3) and usage error (4). A replay ending so could not
 # run on base; exit 5, no tests collected, is an empty replay (#1669).
@@ -2879,7 +2879,7 @@ CONST_FAIL_TO_PASS_COULD_NOT_RUN_EXIT_STATUSES: Final[frozenset[int]] = frozense
 # replay tree fails with it when the harness does not allow a path that every checkout reads
 # (#3124). The network, process and keyring guards are no part of it: a fix can prove itself by
 # a test that fails on base at one of those edges.
-CONST_FAIL_TO_PASS_HOST_PATH_GUARD_MESSAGE: Final[str] = "host path reached without a fake"
+CONST_FAIL_TO_PASS_HOST_PATH_GUARD_MESSAGE: Final[str] = "host path reached without a fake"  # noqa: S105  # constant name/label, not a credential
 CONST_PYTHON_PACKAGE_INIT_FILE: Final[str] = "__init__.py"
 
 # ── Terraform / OpenTofu State & Graph Analysis ──────────────────────────────
@@ -3093,7 +3093,7 @@ CONST_XDG_RUNTIME_DIR_ENV_VAR: Final[str] = "XDG_RUNTIME_DIR"
 # The user's SSH agent socket directory and the X11 socket directory. A sandbox workspace never
 # is or holds either (#1384); a workspace under one is still mounted.
 CONST_SSH_AUTH_SOCK_ENV_VAR: Final[str] = "SSH_AUTH_SOCK"
-CONST_X11_SOCKET_DIR: Final[Path] = Path("/tmp/.X11-unix")  # nosec B108 # the fixed X11 socket directory that X servers create; read, not written
+CONST_X11_SOCKET_DIR: Final[Path] = Path("/tmp/.X11-unix")  # noqa: S108  # nosec B108 # the fixed X11 socket directory that X servers create; read, not written
 
 # Multi-tier sandbox networking mode constants
 CONST_SANDBOX_NETWORK_ISOLATED: Final[str] = "isolated"
@@ -5175,7 +5175,7 @@ CONST_K8S_DOCTOR_CHECK_POD_SECURITY: Final[str] = "pod-security-restricted"
 CONST_K8S_DOCTOR_CHECK_INGRESS_HOST: Final[str] = "ingress-host"
 CONST_K8S_DOCTOR_CHECK_TUNNEL_HOST: Final[str] = "tunnel-host"
 CONST_K8S_DOCTOR_CHECK_ANONYMOUS_READ: Final[str] = "anonymous-read-refused"
-CONST_K8S_DOCTOR_CHECK_REGISTRY_TOKEN: Final[str] = "registry-token"
+CONST_K8S_DOCTOR_CHECK_REGISTRY_TOKEN: Final[str] = "registry-token"  # noqa: S105  # constant name/label, not a credential
 CONST_K8S_DOCTOR_CHECK_CLONE_URL: Final[str] = "clone-url"
 CONST_K8S_DOCTOR_CHECK_REPOSITORY_DELETED: Final[str] = "temporary-repository-deleted"
 CONST_K8S_DOCTOR_CHECK_NO_EGRESS: Final[str] = "no-egress"
@@ -5511,7 +5511,7 @@ CONST_PR_REQUIRED_CLEAN_REVIEWS: Final[int] = 2
 # The first line and structured payload prefix of a pull request review record comment (#9735).
 CONST_PR_REVIEW_RECORD_MARKER: Final[str] = "<!-- devops pr review-record -->"
 CONST_PR_REVIEW_RECORD_DATA_PREFIX: Final[str] = "<!-- devops-pr-review-record "
-CONST_FAIL_TO_PASS_CHECK_NAME: Final[str] = "Fail-to-Pass Check"
+CONST_FAIL_TO_PASS_CHECK_NAME: Final[str] = "Fail-to-Pass Check"  # noqa: S105  # constant name/label, not a credential
 # Conventional commit title pattern identifying a bug fix pull request (#697).
 CONST_DEFECT_TITLE_PATTERN: Final[str] = r"^fix(?:\([^()]*\))?!?:\s*"
 
@@ -5900,11 +5900,11 @@ CONST_MAX_INPUT_VALUE_REPR_LENGTH: Final[int] = 60
 
 # ── Bubblewrap Host Sandbox Confinement Constants ──────────────────────────────
 CONST_HOST_SANDBOX_DEFAULT_ENV: tuple[tuple[str, str], ...] = (
-    ("HOME", "/tmp"),  # nosec B108 # the HOME of a sandboxed child on its own tmpfs
+    ("HOME", "/tmp"),  # noqa: S108  # nosec B108 # the HOME of a sandboxed child on its own tmpfs
     ("PATH", "/usr/local/bin:/usr/bin:/bin"),
     ("LANG", "C.UTF-8"),
     ("LC_ALL", "C.UTF-8"),
-    ("TMPDIR", "/tmp"),  # nosec B108 # the TMPDIR of a sandboxed child on its own tmpfs
+    ("TMPDIR", "/tmp"),  # noqa: S108  # nosec B108 # the TMPDIR of a sandboxed child on its own tmpfs
     ("PYTHONDONTWRITEBYTECODE", "1"),
     ("PYTHONWARNINGS", "ignore::SyntaxWarning"),
 )

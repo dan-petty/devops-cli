@@ -15,7 +15,7 @@ tags:
 
 ## 1. Overview & Purpose
 
-Bandit is an open-source static code analysis tool designed to find common security issues in Python code. It processes Python source files, builds Abstract Syntax Trees (AST), and evaluates plugins against AST nodes to identify vulnerabilities such as hardcoded passwords, SQL injections, insecure cryptographic algorithms, unsafe shell executions, and unsafe deserialization. In `devops-cli`, Bandit runs in the hooks `bandit-src` and `bandit-tests`.
+Bandit is an open-source static code analysis tool designed to find common security issues in Python code. It processes Python source files, builds Abstract Syntax Trees (AST), and evaluates plugins against AST nodes to identify vulnerabilities such as hardcoded passwords, SQL injections, insecure cryptographic algorithms, unsafe shell executions, and unsafe deserialization. In `devops-cli`, Ruff's `S` rules replaced the `bandit-src` and `bandit-tests` hooks (#11113), while `devops scan report` still runs Bandit with `.bandit`.
 
 ---
 
@@ -23,7 +23,7 @@ Bandit is an open-source static code analysis tool designed to find common secur
 
 - **AST Analysis Engine**: Parses Python code directly without executing it, avoiding arbitrary code execution risks during scanning.
 - **CWE Mapping**: Categorizes findings by Common Weakness Enumeration (CWE) and severity (Low, Medium, High) / confidence (Low, Medium, High).
-- **CI Quality Gate**: the hook `bandit-src` runs Bandit across all source files in `src/`, failing the quality gate if any high-confidence medium or high-severity vulnerabilities are found.
+- **On-Demand Security Scan**: `devops scan report` runs Bandit with `.bandit` and honors `# nosec` markers; commit-time and CI checks use Ruff's `S` rules.
 - **Implementation**: Programmatically integrated in `src/devops_cli/security/bandit.py`.
 
 ---
@@ -32,9 +32,8 @@ Bandit is an open-source static code analysis tool designed to find common secur
 
 ### DevOps CLI Bandit Commands
 ```bash
-# Run the Bandit hooks
-uv run pre-commit run bandit-src --hook-stage manual --all-files
-uv run pre-commit run bandit-tests --hook-stage manual --all-files
+# Run Ruff S security rules (replaced the Bandit hooks)
+uv run ruff check --config pyproject.toml .
 
 # Run scanner report against target directory
 devops scan report src/

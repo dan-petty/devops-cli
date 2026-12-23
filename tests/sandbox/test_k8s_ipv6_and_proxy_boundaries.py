@@ -234,7 +234,7 @@ def test_dry_run_preview_matches_service_ref_describe(cli: Any) -> None:
     ("addr", "expected_target"),
     [
         ("::1", "http://[::1]:8080"),
-        ("0.0.0.0", "http://0.0.0.0:8080"),  # nosec B104  # formats the bind-all address
+        ("0.0.0.0", "http://0.0.0.0:8080"),  # noqa: S104  # nosec B104  # formats the bind-all address
         ("localhost,::1", "localhost,::1:8080"),
     ],
 )

@@ -287,7 +287,7 @@ def test_unspecified_addresses_example_domains_and_bare_names_are_rejected() -> 
     targets = _targets(sample, "test_config.py", exclude_examples=True)
 
     rejected = {
-        "0.0.0.0",  # nosec B104  # the bind-all address, a value the extractor rejects
+        "0.0.0.0",  # noqa: S104  # nosec B104  # the bind-all address, a value the extractor rejects
         "::",
         "https://example.org",
         "https://example.net",
