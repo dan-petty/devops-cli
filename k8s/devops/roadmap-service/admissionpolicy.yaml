@@ -478,6 +478,18 @@ spec:
         !("workflows.argoproj.io/workflow" in object.spec.template.metadata.labels))
       message: The pod template must not carry the workflows.argoproj.io/workflow label.
       reason: Forbidden
+    # K8up labels backup pods `k8upjob: "true"`, which cluster policies may grant extra egress
+    # (#11123). Refuse that label on both the Job and its pod template.
+    - expression: >-
+        object.kind != "Job" ||
+        ((!has(object.metadata) ||
+        !has(object.metadata.labels) ||
+        !("k8upjob" in object.metadata.labels)) &&
+        (!has(object.spec.template.metadata) ||
+        !has(object.spec.template.metadata.labels) ||
+        !("k8upjob" in object.spec.template.metadata.labels)))
+      message: The Job and its pod template must not carry the k8upjob label.
+      reason: Forbidden
     # `runner-infra-ssh-egress` admits TCP 22 to the cluster nodes to the pods with this label
     # (#9286), so only a pod of an infra row carries it, and only as `infra-ssh`.
     - expression: >-
