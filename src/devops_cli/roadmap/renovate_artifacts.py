@@ -14,8 +14,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Protocol
 
+from devops_cli.github.gh_api_session import GhApiSession
 from devops_cli.github.repo_ref import RepoRef
-from devops_cli.github.session import GitHubSession, get_github_session
+from devops_cli.github.session import GitHubSession
 from devops_cli.roadmap.intake.intake import (
     CandidateOutcome,
     NewCandidate,
@@ -128,10 +129,10 @@ class RenovateArtifactsClient(Protocol):
 
 
 class GitHubRenovateArtifactsClient:
-    """Live GitHub REST adapter backed by `GitHubSession`."""
+    """Live GitHub REST adapter backed by `gh api` by default (#11148) or a given session."""
 
-    def __init__(self, session: GitHubSession | None = None) -> None:
-        self._session = session or get_github_session()
+    def __init__(self, session: GitHubSession | GhApiSession | None = None) -> None:
+        self._session: GitHubSession | GhApiSession = session or GhApiSession()
 
     def list_open_pulls(self, repo: str) -> list[PullRequestSummary]:
         ref = RepoRef(repo)

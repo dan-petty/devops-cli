@@ -90,9 +90,7 @@ class GitHubSession:
     @cached_property
     def client(self) -> GitHubClient:
         """The typed pull request, file, repository and comment calls, made through this session."""
-        from devops_cli.github.client import GitHubClient
-
-        return GitHubClient(self)
+        return build_github_client(self)
 
     def rest(
         self,
@@ -251,3 +249,10 @@ def reset_github_session() -> None:
     for session in sessions:
         session.close()
     reset_github_token()
+
+
+def build_github_client(session: Any) -> GitHubClient:
+    """Build a `GitHubClient` backed by `session` (the single construction site in `src/`)."""
+    from devops_cli.github.client import GitHubClient
+
+    return GitHubClient(session)
