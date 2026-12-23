@@ -5,7 +5,7 @@ A local file listing asks GitHub for a token, and in a job this starts a keyring
 
 ## What Changes
 - Capability `subprocess-environment`: the listing of a git clone keeps git to local repositories and starts no token lookup.
-- The rules for the token of a git child name the exception that the process runner has since #10392: a git child kept to local repositories gets no token.
+- The rules for the token of a git child name the exception that the process runner has since #10392. A git child kept to local repositories gets no token.
 - `SECURITY.md` names the same exception.
 
 ## Capabilities
