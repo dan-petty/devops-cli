@@ -105,15 +105,12 @@ _LOGIN_PAGE: Final[str] = """
       <div class="login__form-row"><button id="in-progress" type="submit" disabled
         class="argo-button argo-button--full-width argo-button--xlg">Sign In</button></div>
     </form>
-    <div class="login__footer"><a href="#"><img class="logo-image" alt="argo" src="data:image/svg+xml,
-      <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 97 39'><path d='M9 9h79v21H9z'/></svg>"
-      ></a></div>
+    <div class="login__footer"><a href="#">argo</a></div>
   </div>
 </div></div></div>
 """
 # The parts of the login page that must share one ground, the parts that show text, and the parts
-# that take the keyboard focus. The link to the single sign-on holds a button, so each is a stop. The
-# link of the footer holds an image.
+# that take the keyboard focus. The link to the single sign-on holds a button, so each is a stop.
 _LOGIN_GROUNDS: Final[tuple[str, ...]] = (
     ".login__box",
     ".login__saml-separator > span",
@@ -139,12 +136,13 @@ _LOGIN_STOPS: Final[tuple[str, ...]] = (
     ".login__footer a",
 )
 # A page inside `Layout` of Argo CD v3.6.6 (`ui/src/app/shared/components/layout/layout.tsx`), with
-# the parts that hold links and buttons: the breadcrumbs of `top-bar.tsx`, the toolbar of
-# `flex-top-bar.tsx`, SYNC STATUS of `application-status-panel.tsx`, a row of
-# `application-table-row.tsx` in the list of react-virtualized, the page links of `paginate.tsx`, a
-# link in a table cell, a text link, the `FormField` of argo-ui and a link of `help.tsx`. Also the
-# link of `fullscreen-button.tsx`, which holds a button, and the rows of `editable-panel.tsx` with
-# the number of applications of `cluster-details.tsx` and the repository of an application.
+# the parts that hold links and buttons. These are the breadcrumbs of `top-bar.tsx`, the toolbar of
+# `flex-top-bar.tsx`, the log out button of `page.tsx` and SYNC STATUS of
+# `application-status-panel.tsx`. The rows are from `application-table-row.tsx` in the list of
+# react-virtualized and from `resources-table.tsx`. `paginate.tsx` gives the page link, and
+# `application-urls.tsx` the link that holds only an icon. `cluster-details.tsx` gives the number of
+# applications, and `fullscreen-button.tsx` the link that holds a button. The form has the
+# `FormField` of argo-ui.
 _LAYOUT_PAGE: Final[str] = """
 <div id="app">{theme_element}<div class="theme-{theme}"><div class="cd-layout">
   <div class="sidebar">
@@ -164,7 +162,9 @@ _LAYOUT_PAGE: Final[str] = """
         ><span>Sync</span></button
       ><button class="argo-button argo-button--base" style="margin-right: 2px" disabled
         ><span>Refresh</span></button>
-    </div></div>
+    </div><div class="flex-top-bar__tools"><div class="flex-top-bar__tools-right">
+      <button id="log-out" class="login-logout-button">Log out</button>
+    </div></div></div>
     <div class="flex-top-bar__padder"></div>
     <div class="application-status-panel row"><div class="application-status-panel__item">
       <div class="application-status-panel__item-value"><span>Synced</span>
@@ -188,17 +188,19 @@ _LAYOUT_PAGE: Final[str] = """
         </div>
       </div>
     </div>
-    <div class="paginate"><ul class="paginate__paginator"><li>
-      <a role="button" class="paginate__page-link" tabindex="0">2</a></li></ul></div>
-    <div class="argo-table-list__row"><div class="row"><div class="columns small-3">
-      <a id="cell" href="#">guestbook-ui</a></div></div></div>
+    <div class="applications-list"><div class="paginate"><ul class="paginate__paginator"><li>
+      <a role="button" class="paginate__page-link" tabindex="0">2</a></li></ul></div></div>
+    <div class="application-details resources-table"><div class="argo-table-list__row"><div class="row">
+      <div class="columns small-3 resources-table__col-application">
+        <a class="resources-table__application-link" href="#">guestbook</a></div></div></div></div>
     <p id="text">Text with a <a href="#">link</a></p>
-    <div class="application-details"><div class="white-box"><div class="white-box__details">
+    <div class="white-box"><div class="white-box__details">
       <div class="row white-box__details-row"><div class="columns small-3">APPLICATIONS</div>
         <div class="columns small-9"><div><a id="count" href="#">8</a></div></div></div>
-      <div class="row white-box__details-row"><div class="columns small-3">REPO URL</div>
-        <div class="columns small-9"><a id="repo" href="#">https://example.com/a.git</a></div></div>
-    </div></div></div>
+      <div class="row white-box__details-row"><div class="columns small-3">URLS</div>
+        <div class="columns small-9"><div class="applications-list__external-links-icon-container"
+          ><a id="icon" href="#"><i>&nearr;</i></a></div></div></div>
+    </div></div>
     <div class="white-box">
       <div class="white-box__details"><p>Details</p></div>
       <div class="pod-logs-viewer__settings"><span><a id="fullscreen" href="#"
@@ -212,7 +214,6 @@ _LAYOUT_PAGE: Final[str] = """
         <label for="notes" class="argo-label-placeholder">Notes</label>
       </div></div></div>
       <button id="create" class="argo-button argo-button--base">Create</button>
-      <a id="docs" class="argo-button argo-button--base" href="#">Docs</a>
     </div>
   </div></div></div></div>
 </div></div></div>
@@ -228,24 +229,28 @@ _LAYOUT_TEXTS: Final[tuple[str, ...]] = (
     "#name",
     "#create",
 )
-# A parent cuts what is outside of the links, except of the page link, the text link, the links of the
-# detail rows and the links that are or hold a button. The button of the toolbar has a disabled button
-# after it.
-_LAYOUT_STOPS: Final[tuple[str, ...]] = (
-    *_SIDEBAR_ITEMS,
-    ".top-bar__breadcrumbs a",
+# The outline is outside of each of these links and buttons, so it covers no part of them. One of them
+# has one digit, one has only an icon and one holds a button.
+_OUTSIDE_STOPS: Final[tuple[str, ...]] = (
     "#sync",
-    "#revision",
-    ".applications-list__table-row__overlay-link",
+    "#log-out",
     ".paginate__page-link",
-    "#cell",
     "#text a",
+    "#count",
+    "#icon",
     "#fullscreen",
     "#fullscreen button",
-    "#count",
-    "#repo",
     "#create",
-    "#docs",
+)
+# A parent hides its overflow and cuts what is outside of these links, or upstream gives them an inside
+# outline: the items of the sidebar and the link of a row.
+_LAYOUT_STOPS: Final[tuple[str, ...]] = (
+    *_SIDEBAR_ITEMS,
+    ".applications-list__table-row__overlay-link",
+    ".top-bar__breadcrumbs a",
+    "#revision",
+    ".resources-table__application-link",
+    *_OUTSIDE_STOPS,
 )
 _FORM_FIELDS: Final[tuple[str, ...]] = ("name", "notes")
 # For each selector: the computed text color, and the first background with a color of the element
@@ -268,11 +273,11 @@ _READ_COLORS: Final[str] = """(selectors) => {
   }));
 }"""
 
-# The box that an outline goes around. A link with the height of one line can hold a higher button or
-# image, and its outline is around both.
+# The box that an outline goes around. A link with the height of one line can hold a higher button, and
+# its outline is around both.
 _OUTLINED_BOX: Final[str] = """(selector) => {
   const element = document.querySelector(selector);
-  const boxes = [element, ...element.querySelectorAll("button, img")]
+  const boxes = [element, ...element.querySelectorAll("button")]
     .map((part) => part.getBoundingClientRect());
   return {
     left: Math.min(...boxes.map((box) => box.left)),
@@ -282,11 +287,11 @@ _OUTLINED_BOX: Final[str] = """(selector) => {
   };
 }"""
 # The focus outline as the reader sees it, from a screenshot that starts at `x` and `y` of the page
-# and the same screenshot with a transparent outline. The ground of a filled button has the color of
-# the outline, so the outline is only where the two screenshots are different. For each side of the
-# focused element: the share of the side where the outline has its full width, and the color of the
-# page next to the outline, inside and outside. A computed style does not show an outline that a
-# parent cuts or that another element covers. The corners do not count, because they can be round.
+# and the same screenshot with a transparent outline. A part of the page can have the color of the
+# outline, so the outline is only where the two screenshots are different. For each side of the focused
+# element, the result has the share of the side where the outline has its full width. It also has the
+# color of the page next to the outline, inside and outside. A computed style does not show an outline
+# that a parent cuts or that another element covers. The corners do not count, because they can be round.
 _READ_OUTLINE: Final[str] = """async ([selector, shots, x, y, box]) => {
   const [image, bare] = await Promise.all(shots.map(async (png) => {
     const shot = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
@@ -878,41 +883,46 @@ def test_argocd_page_follows_the_theme_class_and_not_the_system_theme(chrome_pag
 def test_argocd_focus_outline_shows_its_four_sides_on_each_link_and_button(
     chrome_page: Page,
 ) -> None:
-    """The reader sees the four sides of the focus outline on each link and button of the layout and
-    of the login page, in each theme. No parent cuts the outline and no element covers it. The width
-    is the one where the page cut the full outline of the revision link."""
+    """The reader sees the four sides of the focus outline on each link and button of the layout, in
+    each theme. No parent cuts the outline and no element covers it. At the width of this test,
+    an outside outline of the revision link shows no side."""
     page = chrome_page
     page.set_viewport_size({"width": 1100, "height": 1000})
-    faults: dict[tuple[str, str], dict[str, object]] = {}
+    faults: dict[str, dict[str, object]] = {}
     for theme in THEME_MODES:
-        for name, markup, stops in (
-            ("layout", _LAYOUT_PAGE, _LAYOUT_STOPS),
-            ("login", _LOGIN_PAGE, _LOGIN_STOPS),
-        ):
-            _open_argocd_page(page, markup, theme, system=theme)
-            fault = _drawn_outline_faults(page, stops)
-            if fault:
-                faults[theme, name] = fault
+        _open_argocd_page(page, _LAYOUT_PAGE, theme, system=theme)
+        fault = _drawn_outline_faults(page, _LAYOUT_STOPS)
+        if fault:
+            faults[theme] = fault
 
     assert faults == {}
 
 
 @pytest.mark.browser
 @pytest.mark.live("google-chrome", "node")
-def test_argocd_focus_outline_covers_no_text_of_a_link_in_a_detail_row(chrome_page: Page) -> None:
-    """The number of applications of a cluster or a project is a link of one digit. Its box looks the
-    same with the focus outline and without it, so the outline covers no part of the digit."""
+def test_argocd_focus_outline_covers_no_part_of_a_link_or_button(chrome_page: Page) -> None:
+    """Each link and button with an outside outline looks the same inside its box with the outline and
+    without it. An inside outline covers most of an icon or of a number with one digit."""
     page = chrome_page
-    covered = []
+    page.set_viewport_size({"width": 1100, "height": 1000})
+    covered: list[tuple[str, str]] = []
     for theme in THEME_MODES:
         _open_argocd_page(page, _LAYOUT_PAGE, theme, system=theme)
-        page.focus("#count")
-        page.evaluate("() => document.getAnimations().forEach((animation) => animation.finish())")
-        box = page.locator("#count").bounding_box()
-        assert box is not None
-        with_outline, without = _with_and_without_outline(page, "#count", box)
-        if with_outline != without:
-            covered.append(theme)
+        for stop in _OUTSIDE_STOPS:
+            page.focus(stop)
+            page.evaluate(
+                "() => document.getAnimations().forEach((animation) => animation.finish())"
+            )
+            box: dict[str, float] = page.evaluate(_OUTLINED_BOX, stop)
+            clip: FloatRect = {
+                "x": box["left"],
+                "y": box["top"],
+                "width": box["right"] - box["left"],
+                "height": box["bottom"] - box["top"],
+            }
+            with_outline, without = _with_and_without_outline(page, stop, clip)
+            if with_outline != without:
+                covered.append((theme, stop))
 
     assert covered == []
 

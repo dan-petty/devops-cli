@@ -298,22 +298,22 @@ body
   color: var(--color-bg);
 }
 
-/* Upstream removes the outline of each link and button with `!important`. The outline of a link is
-   inside the link, as upstream does for its row links, because upstream cuts the overflow of most
-   parents of a link: a table cell, the breadcrumbs, the revision of an application (#11093). */
+/* Upstream removes the outline of each link and button with `!important`. The offset has no
+   `!important`, so the row links and the sidebar items keep the inside outline of upstream. */
 a:focus-visible,
 button:focus-visible {
   outline: var(--border-width-focus) solid var(--color-focus) !important;
-  outline-offset: calc(-1 * var(--border-width-focus)) !important;
 }
 
-/* The outline is outside, and above the next button, where the content covers it or it covers the
-   content: a filled button or an image is in the link, or the link is a number of one digit in a
-   detail row. No upstream parent cuts it there. */
-button:focus-visible,
-.argo-button:focus-visible,
-a:has(.argo-button, img):focus-visible,
-.white-box__details-row a:focus-visible {
-  outline-offset: var(--border-width-focus) !important;
+/* The outline of these links is also inside. A parent hides its overflow and cuts an outline that
+   is outside, and upstream gives these links no offset (#11093). */
+.application-status-panel__item-value a:focus-visible,
+.top-bar__breadcrumbs a:focus-visible,
+.resources-table__application-link:focus-visible {
+  outline-offset: calc(-1 * var(--border-width-focus));
+}
+
+/* The next button of a toolbar covers the outline (#11093). */
+button:focus-visible {
   z-index: 1;
 }

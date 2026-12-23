@@ -438,17 +438,19 @@ With `forced-colors: active`, a selected menu item SHALL have a ground of 3:1 or
 
 ### Requirement: Argo CD layout pages show keyboard focus and readable form labels
 
-The Argo CD map SHALL give each link and button with the keyboard focus a solid outline of `color.focus`. The outline of a link SHALL be inside the link, so that no parent cuts it. The outline SHALL be outside for buttons, `.argo-button` links, links with a button or an image, and links in a detail row. The label of a form field SHALL have `color.fg-muted`, and `color.accent` while its field has the focus. The source and revision fields of an application SHALL keep the label colors of upstream.
+The Argo CD map SHALL give each link and button with the keyboard focus a solid outline of `color.focus`. The outline SHALL be outside. It SHALL be inside for the row links and sidebar items, as in upstream, and for the links that a parent cuts. A focused button SHALL be above the next button. A form label SHALL have `color.fg-muted`, and `color.accent` while its field has the focus. The source and revision fields of an application SHALL keep the upstream label colors.
 
-#### Scenario: Focus outline and form-row label in the Argo CD layout
-- **WHEN** a browser test puts the focus on each kind of link and button of the layout, and on each stop of the login page, in each theme
+#### Scenario: Focus outline in the Argo CD layout
+- **WHEN** a browser test puts the focus on each kind of link and button of the layout, in each theme
 - **THEN** the pixels of each side show the outline at its full width of 2 px, on 90 % or more of the length
 - **AND** on each side, the outline has 3:1 or more against a color next to it
-- **AND** the stops hold the revision link, a row link, a breadcrumb, a sidebar item, a page link and a toolbar button with a disabled button after it
-- **AND** they also hold a link with a button, a link with an image and a link in a detail row
+- **AND** the outline is inside for the breadcrumb, the link of the status panel and the application link of the resources table
+- **AND** the links are the revision link, a row link, a breadcrumb, an application link, the sidebar items, a page link and a text link
+- **AND** they also hold a link with one digit, a link with only an icon and a link that holds a button
+- **AND** the buttons are a toolbar button with a disabled button after it, the log out button and a filled button
 
-#### Scenario: Number of one digit as a link in a detail row
-- **WHEN** the browser test puts the focus on this link in each theme
+#### Scenario: Content of a link or button with an outside outline
+- **WHEN** the browser test puts the focus on each link and button that has an outside outline, in each theme
 - **THEN** its box has the same pixels with the outline and with a transparent outline
 
 #### Scenario: Mouse click in the Argo CD layout

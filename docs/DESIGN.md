@@ -446,11 +446,10 @@ The theme of Argo CD is a setting of the reader: light, dark or auto. Argo CD v3
 - **Filled fields of the other pages.** A field has the ground `color.bg`. When the theme changes with the page open, a filled field keeps the ground of the old theme. Its text is then not readable. This is a known limit (#11062).
 - **Pointer on the login page.** A button under the pointer is in inverse video: `color.bg` on `color.fg`.
 - **Focus outline.** A link or a button with the keyboard focus has the focus outline on each page. The map sets it with `!important`, because upstream removes the outline with `!important`. A mouse click shows no outline.
-  - The outline of a link is inside the link, because upstream cuts the overflow of most parents of a link (#11093).
-  - The outline of a button is outside, because it does not show on the ground of a filled button. A focused button is above the next button.
-  - The outline of three kinds of link is also outside. The first is a link with the class `.argo-button`. The second is a link that holds a button or an image. The third is a link in a detail row of a white box, where the number of applications has one digit.
-  - The inside outline covers part of the first and the last letter of a text link. This is 17 % or less of a word of four letters or more. In the resources table, the outline covers up to 28 % of an application name of one letter.
-  - In the resources table and in a list of more than 50 applications, the menu button of a row touches the edge. The page cuts the right side of its outline, and three sides show.
+  - The outline is outside of the link or the button, so it covers no part of it. A focused button is above the next button.
+  - Upstream gives its row links and its sidebar items an inside outline, and the map keeps that offset. On the open item, the outline covers the left mark. The colors of the item stay.
+  - The outline is also inside for three groups of links, because a parent cuts an outside outline (#11093). These are the breadcrumbs, the links of the status panel and the application links of the resources table. In the status panel, the outline covers 11 % or less of the text and the icon of a link.
+  - The page cuts the outline in three other places (known limit). The link of the banner shows no side. A link that is longer than its table cell shows no right side. The menu button of a row shows no right side in three tables: the resources table, the resource list and a list of more than 50 applications.
 - **Labels.** The label of a form field is `color.fg-muted`, and `color.accent` while its field has the focus. The fields in a source block of a new application and each revision field keep the label colors of upstream. Each label has 4.5:1 or more in each theme (#11093).
 - **Sidebar.** The icon of an item has the color of the item. Upstream has a white icon for its dark sidebar, and the light sidebar of the map is almost white.
 - **Order of the styles.** Argo CD loads the styles of the login page after the bundle. So each selector of the login page is stronger than the upstream rule.

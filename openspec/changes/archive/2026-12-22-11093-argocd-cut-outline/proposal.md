@@ -6,17 +6,18 @@ The rule of #11062 puts the focus outline of each link outside the link. Argo CD
 
 ## What Changes
 
-- The outline of a focused link is inside the link, with the negative offset that upstream uses for its row links. One general rule does this, with no list of the parts that cut an outline.
-- The outline of a focused button stays outside, and a focused button is above the next button. It also stays outside for a link that has the look of a button or holds a button or an image. The same applies to a link in a detail row.
+- The outline of a focused link or button stays outside. The rule for links and buttons no longer sets the offset, so the row links and the sidebar items get the inside outline of upstream.
+- The outline is inside for the links that a parent cuts and that have no upstream offset. These are the breadcrumbs, the links of the status panel and the application links of the resources table.
+- A focused button is above the next button.
 - The label of a focused field has `color.accent` on each page. The source fields and the revision fields keep the upstream colors. One rule replaces the rule of the login page, and it also covers a text area.
-- The browser tests read the pixels of the outline, and they read the label of a focused field.
-- `docs/DESIGN.md` has the new state, and it states the effect of the limit of a filled field.
+- The browser tests read the pixels of the outline and of the content that it goes around. They also read the label of a focused field.
+- `docs/DESIGN.md` has the new state, and it states the known limits of the outline and of a filled field.
 
 The change fits one pull request.
 
 ## Capabilities
 
-- `design-tokens`: the reader sees the complete focus outline on the pages of Argo CD, and each form label is readable in each state.
+- `design-tokens`: the reader sees the focus outline of the links that a parent cut, and each form label is readable in each state.
 
 ## Impact
 
@@ -28,7 +29,8 @@ The change fits one pull request.
 Measured with the compiled styles of Argo CD v3.6.6 and the bundle of `main`, in Chromium 159, with the focus from the keyboard:
 
 - The revision link shows 0 of 4 sides at 1100 px and 1 of 4 at 1400 px. The first breadcrumb has no left side. The row link of the virtual list has no left side and no right side.
-- With an offset of -2 px, each of these links shows its four sides, in both themes.
+- With an offset of -2 px, each of these links shows its four sides, in both themes. The offset of upstream does this for the row link.
+- 463 stops on 23 pages, at 1100 px and 1400 px in both themes: no stop loses a side. No pixel of a page with no focus changes.
 - The upstream rule `.argo-field-container > .argo-field:focus + label.argo-label-placeholder` has the specificity (0,4,1). It wins against `body .theme-light .argo-form-row label` with (0,2,2).
 
 ## Existing Tool Considered

@@ -38,13 +38,6 @@ a {
   cursor: pointer;
 }
 
-img {
-  display: inline-block;
-  vertical-align: middle;
-  max-width: 100%;
-  height: auto;
-}
-
 a:hover, a:focus {
   color: rgb(7.7568627451%, 40.8078431373%, 62.7294117647%);
 }
@@ -348,8 +341,8 @@ a, a:hover {
   color: #fe733f;
 }
 
-/* The parts of a page that hold links and buttons, also compiled with Sass: page, top-bar and table-list of argo-ui, and application-status-panel, applications-table, flex-top-bar, page and
-   paginate of ui/src/app. */
+/* The parts of a page that hold links and buttons, also compiled with Sass: page, top-bar and table-list of argo-ui, and application-status-panel, applications-list, applications-table,
+   resources-table, flex-top-bar, page and paginate of ui/src/app. */
 
 html {
   box-sizing: border-box;
@@ -640,6 +633,38 @@ html {
   display: block;
 }
 
+.flex-top-bar__tools {
+  display: flex;
+  flex-grow: 1;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.flex-top-bar__tools-right {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.login-logout-button {
+  border-radius: 3px;
+  padding: 3px;
+  cursor: pointer;
+}
+
+.theme-light .login-logout-button {
+  color: #006F8A;
+}
+
+.theme-dark .login-logout-button {
+  color: #1FBDD0;
+}
+
+.login-logout-button:focus {
+  color: #1FBDD0;
+  box-shadow: 0 0 0 0.1em #1FBDD0;
+}
+
 .flex-top-bar__padder {
   height: 50px;
 }
@@ -682,6 +707,10 @@ html {
 
 .sb-page-wrapper {
   padding-left: 230px;
+}
+
+.applications-list {
+  padding: 1em;
 }
 
 .paginate {
@@ -734,19 +763,51 @@ html {
   max-width: 75%;
 }
 
-.application-details .white-box {
-  padding: 4px !important;
+.applications-list__external-links-icon-container {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
 }
 
-.application-details .white-box__details-row .columns.small-3 {
-  overflow-wrap: unset !important;
-  overflow: scroll;
+.applications-list__external-links-icon-container a {
+  display: inline-flex;
+  align-items: center;
 }
 
-.application-details .white-box__details-row .columns.small-9 {
-  line-height: 1.4;
-  min-height: 50px;
-  padding-top: 15px;
-  padding-bottom: 15px;
-  padding-left: 4px;
+.applications-list__external-links-icon-container i {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.application-details.resources-table .resources-table__col-application {
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+  overflow: hidden;
+}
+
+.application-details.resources-table .resources-table__application-link {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  line-height: inherit;
+  color: #00A2B3;
+  cursor: pointer;
+  text-align: left;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+
+.application-details.resources-table .resources-table__application-link:focus-visible {
+  color: #1FBDD0;
+  text-decoration: underline;
+}
+
+.application-details.resources-table .resources-table__application-link:focus {
+  outline: none;
 }
