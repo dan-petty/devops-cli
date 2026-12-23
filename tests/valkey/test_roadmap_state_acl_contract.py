@@ -110,6 +110,20 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
     ),
     "brainmcp_measures_each_brain_hash": (6, True, True, 6),
     "sweep_acquires_the_sweep_lock": (True, False, 0),
+    "sweep_writes_roadmap_state_keys": (
+        True,
+        "{}",
+        True,
+        "{}",
+        2,
+        1,
+        True,
+        ["4582"],
+        2,
+        1,
+        1,
+        7,
+    ),
 }
 
 
@@ -294,6 +308,16 @@ def test_sweep_acquires_the_sweep_lock() -> None:
     """`sweep` acquires, contends with, and releases its per-repository lock key (#4574)."""
     assert _replay(_scenario("sweep_acquires_the_sweep_lock")) == (
         EXPECTED["sweep_acquires_the_sweep_lock"],
+        [],
+        0,
+    )
+
+
+def test_sweep_writes_roadmap_state_keys() -> None:
+    """`sweep` reads and writes `sched`, `release`, `item`, `items` (with `RENAME`), `run`, and
+    `runs` (#11133)."""
+    assert _replay(_scenario("sweep_writes_roadmap_state_keys")) == (
+        EXPECTED["sweep_writes_roadmap_state_keys"],
         [],
         0,
     )

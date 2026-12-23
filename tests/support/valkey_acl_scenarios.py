@@ -425,6 +425,47 @@ def sweep_acquires_the_sweep_lock(client: valkey.Valkey) -> tuple[Any, ...]:
     return (acquired, contended, client.exists(key))
 
 
+def sweep_writes_roadmap_state_keys(client: valkey.Valkey) -> tuple[Any, ...]:
+    """`sweep` reads and writes `sched`, `release`, `item`, `items` (with `RENAME`), `run`, and
+    `runs` (#11133)."""
+    sched_key = RUN_REPO.valkey_key("sched")
+    release_key = RUN_REPO.valkey_key("release")
+    wrote_sched = client.set(sched_key, "{}")
+    read_sched = client.get(sched_key)
+    wrote_release = client.set(release_key, "{}")
+    read_release = client.get(release_key)
+    wrote_item = client.hset(READ_MODEL_ITEM_KEY, mapping={"number": "4582", "state": "open"})
+    added = client.sadd(READ_MODEL_TEMP_KEY, "4582")
+    renamed = client.rename(READ_MODEL_TEMP_KEY, READ_MODEL_ITEMS_KEY)
+    members = sorted(str(m) for m in client.smembers(READ_MODEL_ITEMS_KEY))
+    wrote_run = client.hset(RUN_KEY, mapping={"run_id": "acl-probe", "repo": RUN_REPO.key})
+    indexed = client.zadd(RUN_INDEX_KEY, {"acl-probe": FIXED_CLOCK})
+    listed = client.zadd(RUN_ALL_KEY, {f"{RUN_REPO.key}:acl-probe": FIXED_CLOCK})
+    cleaned = client.delete(
+        sched_key,
+        release_key,
+        READ_MODEL_ITEM_KEY,
+        READ_MODEL_ITEMS_KEY,
+        RUN_KEY,
+        RUN_INDEX_KEY,
+        RUN_ALL_KEY,
+    )
+    return (
+        wrote_sched,
+        read_sched,
+        wrote_release,
+        read_release,
+        wrote_item,
+        added,
+        renamed,
+        members,
+        wrote_run,
+        indexed,
+        listed,
+        cleaned,
+    )
+
+
 @dataclass(frozen=True)
 class AclScenario:
     """A scenario: its name, the user that it connects as, and its calls."""
@@ -479,4 +520,5 @@ ACL_SCENARIOS: tuple[AclScenario, ...] = (
     ),
     AclScenario("brainmcp_measures_each_brain_hash", "brain", brainmcp_measures_each_brain_hash),
     AclScenario("sweep_acquires_the_sweep_lock", "sweep", sweep_acquires_the_sweep_lock),
+    AclScenario("sweep_writes_roadmap_state_keys", "sweep", sweep_writes_roadmap_state_keys),
 )
