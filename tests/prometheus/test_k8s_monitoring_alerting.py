@@ -321,8 +321,9 @@ SERVED_SERIES = frozenset(
         "kube_secret_info",
         # The roadmap Service's restarts and replicas (#2472).
         "kube_deployment_spec_replicas",
-        # Traefik, scraped for the ingress counts of SLO 5 and the brain-mcp SLO 6 (#9693).
-        "traefik_service_requests_total",
+        # The Gateways of agentgateway, scraped for the gateway failures of the brain-mcp SLO 6
+        # (#9693, #10735).
+        "agentgateway_requests_total",
         # The brain-mcp Deployment (#9693).
         "devops_cli_brain_hash_total_bytes",
         # Reconcile sweep dead-man gauge (#4574), the time that the maintenance pause last stopped a

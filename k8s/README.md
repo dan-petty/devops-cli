@@ -286,8 +286,8 @@ The [SRE guideline](../docs/guidelines/sre.md) sets how a project runs its servi
 | 2 | Runner Jobs | Runner Jobs of each row of CronJob `devops-cli-runner` (`devops-cli-implement-*`, `devops-cli-runner-*`, `devops-cli-fix-checks-*`, `devops-cli-fix-conflict-*`, `devops-cli-docs-audit-*`, `devops-cli-infra-plan-*`, `devops-cli-infra-apply-*`) and review Jobs (`review-<pull>-<head>`) that end in under 3,600 s / those Jobs that end, and 1 when no Job ended; a failed Job does not count | [`slos/runner-jobs-duration.yaml`](devops/monitoring/slos/runner-jobs-duration.yaml) | — | — |
 | 3 | LLM gateway | Gateway requests with no failure / gateway requests (`litellm_proxy_*_requests_metric_total`), without the background health checks | [`slos/llm-gateway-requests.yaml`](devops/monitoring/slos/llm-gateway-requests.yaml) | — | — |
 | 4 | LLM gateway | Gateway requests that end in under 60 s / gateway requests (`litellm_request_total_latency_metric_bucket`), without the background health checks | [`slos/llm-gateway-latency.yaml`](devops/monitoring/slos/llm-gateway-latency.yaml) | — | — |
-| 5 | Roadmap Service | Ingress requests with no 5xx answer / ingress requests (`traefik_service_requests_total`) | — | 99.9 % | 0.1 % of the requests |
-| 6 | Brain endpoint | Read calls of `brain-mcp` with an answer / read calls (`devops_cli_brain_mcp_requests_total`); outcome `unavailable` or `error` and a 502 or 504 answer of Traefik are errors; ticket alerts only | [`slos/brain-mcp-availability.yaml`](devops/monitoring/slos/brain-mcp-availability.yaml) | — | — |
+| 5 | Roadmap Service | Requests of the route `devops/roadmap-service` with no 5xx answer / requests of the route (`agentgateway_requests_total`, label `status`) | — | 99.9 % | 0.1 % of the requests |
+| 6 | Brain endpoint | Read calls of `brain-mcp` with an answer / read calls (`devops_cli_brain_mcp_requests_total`); outcome `unavailable` or `error` and a 5xx answer that the Gateway makes (`agentgateway_requests_total`, `reason` not `Upstream`) are errors; ticket alerts only | [`slos/brain-mcp-availability.yaml`](devops/monitoring/slos/brain-mcp-availability.yaml) | — | — |
 | 7 | Brain endpoint | Read calls of `brain-mcp` that end in under 2.5 s / read calls (`devops_cli_brain_mcp_request_duration_seconds_bucket`); ticket alerts only | [`slos/brain-mcp-latency.yaml`](devops/monitoring/slos/brain-mcp-latency.yaml) | — | — |
 
 SLO 2 counts the runner Jobs of each row of CronJob `devops-cli-runner` and the review Jobs `review-<pull>-<head>` (#10492). It counts in each window only the Jobs that ended in it, that is whose completion time is at or after the start of the window. kube-state-metrics shows a Job only while the Job object exists, and a failed Job has no completion time, so a failed Job does not count. A window with no completed runner Job reads an error ratio of 0.
@@ -559,7 +559,7 @@ Gitea is the internal forge and container registry of the cluster (#1081). Its v
 
 Nothing new is configured in Cloudflare when the wildcard route and the wildcard Access application are in place:
 
-- The tunnel's wildcard public hostname goes to Traefik, and the wildcard DNS record exists. `devops cloudflare tunnel configurations get` and `devops cloudflare dns-records list` show them, and `devops cloudflare tunnel configurations sync` and `devops cloudflare dns-records sync` make them.
+- The tunnel's wildcard public hostname goes to the Gateway `private` of agentgateway, and the wildcard DNS record exists. `devops cloudflare tunnel configurations get` and `devops cloudflare dns-records list` show them, and `devops cloudflare tunnel configurations sync` and `devops cloudflare dns-records sync` make them.
 - The Access application of the wildcard has the policy `homelab-public-ip-bypass` (the setting `cloudflare.access.bypass_policy_name`) with the current public address of the workstation. `devops cloudflare access apps list --json` gives the ID of the application, and `devops cloudflare access apps policies list <app-id>` lists its policies.
 
 Git over HTTPS cannot follow the Access login redirect, and a git credential helper gives only a user name and a password, not headers. Thus git gets through Access by the bypass policy, and then Gitea's own token authenticates the request. No Access service token goes into git config. A browser on another network signs in through Access first, and then through Gitea.
@@ -862,7 +862,7 @@ k8s/
 │   ├── valkey-roadmap/       # valkey-roadmap, the store of the shared state of the roadmap jobs: the Valkey base of dan-petty/infra at a release tag
 │   │   ├── kustomization.yaml # The base, its three components, the name suffix and the patches of this store
 │   │   └── valkey.conf       # The settings: an append-only file, and no eviction
-│   └── roadmap-service/      # Continuous roadmap service Deployment, Service, Ingress, rate-limit Middleware, NetworkPolicies, PVC, ServiceAccount, Role, admission policy and the suspended planner run CronJob
+│   └── roadmap-service/      # Continuous roadmap service Deployment, Service, HTTPRoute, AgentgatewayPolicy, NetworkPolicies, PVC, ServiceAccount, Role, admission policy and the suspended planner run CronJob
 └── README.md                 # This file
 ```
 

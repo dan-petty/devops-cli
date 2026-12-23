@@ -523,12 +523,12 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      sum by (code_class) (label_replace(increase(traefik_service_requests_total{
-      service=~"devops-roadmap-service.*"}[{range}]), "code_class", "${1}xx", "code", "(.).."))
+      sum by (code_class) (label_replace(increase(agentgateway_requests_total{
+      route="devops/roadmap-service"}[{range}]), "code_class", "${1}xx", "status", "(.).."))
     shape: rows
-    base: 'traefik_service_requests_total{service=~"devops-roadmap-service.*"}'
+    base: 'agentgateway_requests_total{route="devops/roadmap-service"}'
     unit: requests
-    definition: SLO 5 (SRE Q6). The ingress requests of the roadmap Service by class of status code.
+    definition: SLO 5 (SRE Q6). The requests of the route of the roadmap Service by class of status code.
   - id: prometheus.service_unavailable
     reader: prometheus
     section: service
@@ -1008,7 +1008,7 @@ facts:
     query: histogram_quantile(0.95, sum by (le) (increase(traefik_entrypoint_request_duration_seconds_bucket[{range}])))
     shape: scalar
     unit: s
-    definition: The p95 of the ingress request duration (Kubernetes Q16).
+    definition: The p95 of the request duration of Traefik, which serves the Ingress objects (Kubernetes Q16).
   - id: prometheus.ingress_5xx_share
     reader: prometheus
     section: kubernetes
@@ -1017,7 +1017,7 @@ facts:
       sum(increase(traefik_entrypoint_requests_total[{range}]))
     shape: scalar
     unit: ratio
-    definition: The share of the ingress requests with a 5xx status (Kubernetes Q16).
+    definition: The share of the requests of Traefik with a 5xx status (Kubernetes Q16).
   - id: prometheus.private_ingress_latency_p95
     reader: prometheus
     section: kubernetes

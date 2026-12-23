@@ -125,23 +125,26 @@ class ServiceSpec(BaseModel):
     # (docs/DESIGN.md, "Dashboard folder"). Without it, the dashboard has neither (#9524).
     repo: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9.-]{0,99}$")
     # The counter of the requests of the service, with the matchers that select the service. It
-    # ends with its matchers in braces, because `errors` goes into them.
+    # ends with its matchers in braces, because `errors` goes into them. By default, a Gateway of
+    # agentgateway serves the service, and the Kubernetes Service has the name of the workload.
     requests: str = Field(
-        default='traefik_service_requests_total{service=~"$namespace-$workload-[0-9]+@kubernetes"}',
+        default=(
+            'agentgateway_requests_total{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+"}'
+        ),
         pattern=r"\}$",
     )
     # The matcher, added to `requests`, that selects the failed requests.
-    errors: str = 'code=~"5.."'
-    # Optional PromQL expressions for non-Traefik services (#5475): when both are set, the error
-    # ratio is `1 - good_events / valid_events`.
+    errors: str = 'status=~"5.."'
+    # Optional PromQL expressions for services that no Gateway serves (#5475): when both are set,
+    # the error ratio is `1 - good_events / valid_events`.
     good_events: str | None = Field(default=None, min_length=1)
     valid_events: str | None = Field(default=None, min_length=1)
     # Optional Sloth `prometheus/v1` YAML path supplying `slo_target` and `slo_window_days` (#5475).
     sloth_spec: Path | None = None
     # The histogram buckets of the latency, of the successful requests unless `latency_holds_failed`.
     latency: str = (
-        "traefik_service_request_duration_seconds_bucket"
-        '{service=~"$namespace-$workload-[0-9]+@kubernetes", code!~"5.."}'
+        "agentgateway_request_duration_seconds_bucket"
+        '{backend=~"$workload.$namespace.svc.cluster.local:[0-9]+", status!~"5.."}'
     )
     # Leave out the Latency panel and its latency queries when a workload has no latency histogram (#8873).
     latency_panel: bool = True

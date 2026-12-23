@@ -1608,7 +1608,7 @@ serverFiles:
         rules:
         - record: slo:sli_error:ratio_rate5m
           expr: |
-            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[5m])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[5m])) or vector(0)))
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[5m])) or vector(0)) + (sum(increase(agentgateway_requests_total{backend="brain-mcp.devops.svc.cluster.local:8001", reason!="Upstream", status=~"5.."}[5m])) or vector(0)))
             /
             (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[5m])))
           labels:
@@ -1618,7 +1618,7 @@ serverFiles:
             sloth_window: 5m
         - record: slo:sli_error:ratio_rate30m
           expr: |
-            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[30m])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[30m])) or vector(0)))
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[30m])) or vector(0)) + (sum(increase(agentgateway_requests_total{backend="brain-mcp.devops.svc.cluster.local:8001", reason!="Upstream", status=~"5.."}[30m])) or vector(0)))
             /
             (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[30m])))
           labels:
@@ -1628,7 +1628,7 @@ serverFiles:
             sloth_window: 30m
         - record: slo:sli_error:ratio_rate1h
           expr: |
-            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[1h])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[1h])) or vector(0)))
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[1h])) or vector(0)) + (sum(increase(agentgateway_requests_total{backend="brain-mcp.devops.svc.cluster.local:8001", reason!="Upstream", status=~"5.."}[1h])) or vector(0)))
             /
             (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[1h])))
           labels:
@@ -1638,7 +1638,7 @@ serverFiles:
             sloth_window: 1h
         - record: slo:sli_error:ratio_rate2h
           expr: |
-            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[2h])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[2h])) or vector(0)))
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[2h])) or vector(0)) + (sum(increase(agentgateway_requests_total{backend="brain-mcp.devops.svc.cluster.local:8001", reason!="Upstream", status=~"5.."}[2h])) or vector(0)))
             /
             (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[2h])))
           labels:
@@ -1648,7 +1648,7 @@ serverFiles:
             sloth_window: 2h
         - record: slo:sli_error:ratio_rate6h
           expr: |
-            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[6h])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[6h])) or vector(0)))
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[6h])) or vector(0)) + (sum(increase(agentgateway_requests_total{backend="brain-mcp.devops.svc.cluster.local:8001", reason!="Upstream", status=~"5.."}[6h])) or vector(0)))
             /
             (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[6h])))
           labels:
@@ -1658,7 +1658,7 @@ serverFiles:
             sloth_window: 6h
         - record: slo:sli_error:ratio_rate1d
           expr: |
-            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[1d])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[1d])) or vector(0)))
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[1d])) or vector(0)) + (sum(increase(agentgateway_requests_total{backend="brain-mcp.devops.svc.cluster.local:8001", reason!="Upstream", status=~"5.."}[1d])) or vector(0)))
             /
             (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[1d])))
           labels:
@@ -1668,7 +1668,7 @@ serverFiles:
             sloth_window: 1d
         - record: slo:sli_error:ratio_rate3d
           expr: |
-            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[3d])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[3d])) or vector(0)))
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[3d])) or vector(0)) + (sum(increase(agentgateway_requests_total{backend="brain-mcp.devops.svc.cluster.local:8001", reason!="Upstream", status=~"5.."}[3d])) or vector(0)))
             /
             (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[3d])))
           labels:
@@ -1678,7 +1678,7 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[4w])) or vector(0)) + (sum(increase(traefik_service_requests_total{service=~"devops-brain-mcp-8001@kubernetes", code=~"502|504"}[4w])) or vector(0)))
+            ((sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest", outcome=~"unavailable|error"}[4w])) or vector(0)) + (sum(increase(agentgateway_requests_total{backend="brain-mcp.devops.svc.cluster.local:8001", reason!="Upstream", status=~"5.."}[4w])) or vector(0)))
             /
             (sum(increase(devops_cli_brain_mcp_requests_total{tool=~"brain_search|brain_show|brain_list|brain_digest"}[4w])))
           labels:

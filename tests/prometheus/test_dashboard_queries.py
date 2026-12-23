@@ -331,6 +331,12 @@ def test_the_roadmap_service_cases_of_the_k8s_check_hold_the_generated_queries(
         description="The SLO and the golden signals of the roadmap Service.",
         namespace="devops",
         workload="roadmap-service",
+        requests='agentgateway_requests_total{route="$namespace/$workload"}',
+        errors='status=~"5.."',
+        latency=(
+            "agentgateway_request_duration_seconds_bucket"
+            '{route="$namespace/$workload", status!~"5.."}'
+        ),
     )
 
     document = promtool_file_for_dashboard(

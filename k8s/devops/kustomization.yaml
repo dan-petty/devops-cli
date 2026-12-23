@@ -4,9 +4,8 @@ configurations:
 - kustomizeconfig.yaml
 # The order of the build, which `deploy-stack` applies and `teardown-stack` deletes in reverse
 # (#8452). A custom `orderFirst` replaces the default kinds of Kustomize, so this block repeats them
-# and adds `NetworkPolicy` and `Middleware` after `PriorityClass`: the pods that name a PriorityClass
-# start only after it exists, a NetworkPolicy guards the workloads that it selects, and Traefik
-# refuses an Ingress that names a Middleware that does not exist yet (#2476).
+# and adds `NetworkPolicy` after `PriorityClass`: the pods that name a PriorityClass start only after
+# it exists, and a NetworkPolicy guards the workloads that it selects.
 sortOptions:
   order: legacy
   legacySortOptions:
@@ -24,7 +23,6 @@ sortOptions:
     - LimitRange
     - PriorityClass
     - NetworkPolicy
-    - Middleware
     - Deployment
     - StatefulSet
     - CronJob
