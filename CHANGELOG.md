@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.420.0](https://github.com/dan-petty/devops-cli/compare/v0.419.8...v0.420.0) (2026-12-23)
+
+
+### Features
+
+* **k8s:** limit the scratch disk of each job pod ([#11156](https://github.com/dan-petty/devops-cli/issues/11156)) ([131ad26](https://github.com/dan-petty/devops-cli/commit/131ad269b054957047f3585882c52d20f257c170)), closes [#11145](https://github.com/dan-petty/devops-cli/issues/11145)
+
+
+### Bug Fixes
+
+* **ai:** give DeepSeek tasks a reasoning budget ([#11151](https://github.com/dan-petty/devops-cli/issues/11151)) ([800fe5e](https://github.com/dan-petty/devops-cli/commit/800fe5ea7c9f6f03039a4443532bd0b63b952d4f)), closes [#10902](https://github.com/dan-petty/devops-cli/issues/10902)
+* **deps:** update python to 0f67aa5 ([#11167](https://github.com/dan-petty/devops-cli/issues/11167)) ([fb77f87](https://github.com/dan-petty/devops-cli/commit/fb77f87d28e403b4f91220a3567a374e68b3a1b5))
+* **k8s:** refuse the backup pod label on Service Jobs ([#11154](https://github.com/dan-petty/devops-cli/issues/11154)) ([c2be4aa](https://github.com/dan-petty/devops-cli/commit/c2be4aab296dd8a751e25038fb3200c4c61182a4)), closes [#11123](https://github.com/dan-petty/devops-cli/issues/11123)
+* **k8s:** scan sweep clones from /home/devops/roadmap in review-data ([#11155](https://github.com/dan-petty/devops-cli/issues/11155)) ([add72e7](https://github.com/dan-petty/devops-cli/commit/add72e784dd2cf95ee75545ecd538e7010f16650)), closes [#11119](https://github.com/dan-petty/devops-cli/issues/11119)
+* **valkey:** let the sweep user write the roadmap state keys ([#11150](https://github.com/dan-petty/devops-cli/issues/11150)) ([6484482](https://github.com/dan-petty/devops-cli/commit/6484482e7c93706954c5b2097fb28f6d744827ba)), closes [#11133](https://github.com/dan-petty/devops-cli/issues/11133)
+
+
+### Code Refactoring
+
+* **roadmap:** delete the unused MCP session retry ([#11152](https://github.com/dan-petty/devops-cli/issues/11152)) ([ac807f6](https://github.com/dan-petty/devops-cli/commit/ac807f60f1563d41cdb1b079c9214fa434e5f80d)), closes [#11110](https://github.com/dan-petty/devops-cli/issues/11110)
+
 ## [0.419.8](https://github.com/dan-petty/devops-cli/compare/v0.419.7...v0.419.8) (2026-12-23)
 
 
