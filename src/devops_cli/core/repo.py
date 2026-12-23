@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 from devops_cli.config.constants import (
     CONST_BINARY_EXTENSIONS,
     CONST_GIT_DIR_NAME,
+    CONST_GIT_LOCAL_ONLY_ENV,
     CONST_USER_DATA_ROOT,
 )
 from devops_cli.config.defaults import DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
@@ -665,6 +666,7 @@ def _list_git_tracked_files(repo_root: Path, resolved_target: Path) -> list[Path
 
         proc = run_subprocess(
             cmd,
+            env=dict(CONST_GIT_LOCAL_ONLY_ENV),
             capture_output=True,
             text=True,
             check=True,
