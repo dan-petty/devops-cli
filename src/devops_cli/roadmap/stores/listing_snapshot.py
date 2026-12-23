@@ -17,10 +17,11 @@ keeps the schema keeps the snapshot.
 An issue that left the repository, deleted or transferred, is in no read of the changes. So a run
 that has a snapshot reads the open issues too, one request for each 100 (#11118). A held open issue
 that neither read gives left the repository, and its record goes out before a caller or the snapshot
-gets the listing. The read of the open issues also gives the sub-issue counts of each open parent as
-they are now. A closed issue that left stays until the next full read. When GitHub answers a read
-of its number with no issue of the repository, the store tells the listing
-(`IncrementalListing.drop`), and the later reads of that listing leave the record out (#7331).
+gets the listing. The read of the open issues also gives the sub-issue counts of each open parent at
+that time, and a change of a sub-issue after it moves them. A closed issue that left stays until the
+next full read. When GitHub answers a read of its number with no issue of the repository, the store
+tells the listing (`IncrementalListing.drop`), and the later reads of that listing leave the record
+out (#7331).
 
 The lanes of one process share one parsed snapshot of each repository (#8211). The process holds
 the last snapshot that a listing loaded or kept, by the name of the repository, with one lock for
@@ -354,10 +355,15 @@ class IncrementalListing:
         reads is then in the read of the changes, whose record wins. An open issue of `held` that
         neither read gives left the repository, and its record goes out (#11118). If GitHub gave
         the close of an issue late, the next run reads it again, because its watermark is 60 s
-        back. A failed page raises, and the snapshot stays as it was."""
+        back. A failed page raises, and the snapshot stays as it was.
+
+        The first merge gives the listing at the time of the open read, with the counts that this
+        read gives. A changed issue that is closed and not in the open read closed before it, so
+        those counts hold its close. The second merge moves the counts by the later changes."""
         opened = read_issues(OPEN_LISTING)
         changed = read_issues(changed_listing(held.watermark))
-        fresh = {issue.number: issue for issue in (*opened, *changed)}
+        open_numbers = {issue.number for issue in opened}
+        fresh = open_numbers | {issue.number for issue in changed}
         left.difference_update(fresh)
         kept = [
             issue
@@ -365,7 +371,13 @@ class IncrementalListing:
             if issue.number not in left
             and (issue.number in fresh or issue.state is not GitHubState.OPEN)
         ]
-        return merged(kept, list(fresh.values()))
+        closed_before = [
+            issue
+            for issue in changed
+            if issue.number not in open_numbers and issue.state is GitHubState.CLOSED
+        ]
+        at_open_read = merged(kept, [*opened, *closed_before])
+        return merged(list(at_open_read.values()), changed)
 
     def _fit(self, held: ListingSnapshot | None, now: datetime) -> ListingSnapshot | None:
         """`held` when a run can read the changes from it: its records have this schema, and its

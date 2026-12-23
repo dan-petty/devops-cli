@@ -48,7 +48,7 @@ Intake SHALL read the whole listing and replace the snapshot when neither the lo
 
 #### Scenario: A fit shared snapshot and no local file
 - **WHEN** No local snapshot is kept, and the shared tier keeps a fit snapshot of the public repository
-- **THEN** The run sends the listing requests with `since=<watermark>` of the shared snapshot, and keeps a local snapshot with every issue
+- **THEN** The run reads the open issues and the changes since the watermark of the shared snapshot, and keeps a local snapshot with every issue
 
 ### Requirement: Sub-issue count
 When a changed issue joined or left a parent that the read did not return, intake SHALL move the sub-issue count of that parent by one. When a sub-issue of a parent that the read did not return closes or reopens, or when a closed sub-issue joins or leaves such a parent, `merged()` SHALL move the parent's `sub_issues_completed` count by one using the sub-issue's held and changed records with zero extra GitHub requests.
@@ -72,6 +72,21 @@ When a changed issue joined or left a parent that the read did not return, intak
 #### Scenario: A closed sub-issue leaves a parent
 - **WHEN** The held listing holds parent #10 with `sub_issues=2` and `sub_issues_completed=1`, and its sub-issue #12 as closed. The changed listing holds #12 with no parent, and holds no record of #10.
 - **THEN** `merged()` returns #10 with `sub_issues=1` and `sub_issues_completed=0`.
+
+### Requirement: The count of an open parent follows the read of the open issues
+The read of the open issues SHALL give the sub-issue count of each open parent at that time. A change of a sub-issue that this read shows SHALL NOT move that count again. When an open sub-issue changes after this read, or a closed one reopens, the listing SHALL move the count.
+
+#### Scenario: A sub-issue closed before the read of the open issues
+- **WHEN** The read of the open issues gives the open parent #10 with `sub_issues=2` and `sub_issues_completed=1` and does not give its sub-issue #11. The read of the changes gives #11 as closed.
+- **THEN** The listing holds #10 with `sub_issues=2` and `sub_issues_completed=1`.
+
+#### Scenario: A sub-issue closes after the read of the open issues
+- **WHEN** The read of the open issues gives the open parent #10 with `sub_issues=2` and `sub_issues_completed=0`, and its sub-issue #11 as open. The read of the changes gives #11 as closed.
+- **THEN** The listing holds #10 with `sub_issues=2` and `sub_issues_completed=1`.
+
+#### Scenario: A sub-issue joins an open parent after the read of the open issues
+- **WHEN** The read of the open issues gives the open parent #10 with `sub_issues=0`, and the open issue #11 with no parent. The read of the changes gives #11 with parent #10.
+- **THEN** The listing holds #10 with `sub_issues=1`, so #10 is a tracker.
 
 ### Requirement: Atomic snapshot write
 Intake SHALL write the snapshot through a temporary file and a rename in its directory. A failed write SHALL keep the earlier snapshot and log a warning that names the file.
@@ -99,7 +114,7 @@ The snapshot SHALL hold as its schema key the first 16 hex characters of the sha
 
 #### Scenario: A release that keeps the record schema
 - **WHEN** devops-cli 1.0.0 kept the snapshot, and devops-cli 2.0.0 with the same `IssueRecord` reads it
-- **THEN** The run sends one listing request with `since=<watermark>`
+- **THEN** The run sends one listing request with `state=open` and one with `since=<watermark>`
 
 ### Requirement: A number that is no issue of the repository leaves the listing
 When GitHub answers a read of a number with status 404 or with an answer that names another issue, the store SHALL take the record of that number out of its listing. When the listing of the store held the record, `IncrementalListing` SHALL leave the record out of each later read of the repository and out of the snapshot that the read keeps.

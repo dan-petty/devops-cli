@@ -10,7 +10,7 @@ The sweep and metrics Workflows read all issues again in each run, and many runs
 - The directory check of a repository accepts a name that starts with a dot, such as `owner/.github`, as `service.repos` does. The metrics job needs the directory.
 
 ## Capabilities
-- Modified: `roadmap-intake-listing`, `roadmap-explain`.
+- Modified: `roadmap-intake-listing`, `roadmap-explain`, `project-brain/shared-cache`.
 
 ## Impact
 The two jobs send fewer GitHub requests. Each incremental read, also that of `devops roadmap intake` and of the commands that open the store of intake, sends one more request for each 100 open issues. No manifest, time limit or request budget changes. The volume holds one more file for each repository, about 40 MB for this repository.

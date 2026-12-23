@@ -25,6 +25,32 @@ With a snapshot that it can read from, a run SHALL read the open issues with `st
 - **WHEN** The read of the open issues gives issue 2 as open, and the read of the changes gives it as closed
 - **THEN** The listing and the snapshot hold issue 2 as closed
 
+### Requirement: Full read
+Intake SHALL read the whole listing and replace the snapshot when neither the local file nor the shared tier of `valkey-devops` keeps a fit snapshot of the repository, and on `--full`. A snapshot is fit when it can be read, its schema key is the key of the current `IssueRecord` schema, and its last full read is younger than 24 hours. The shared tier keeps no snapshot of a private repository. A local snapshot file that cannot be read SHALL give a warning that names its file.
+
+#### Scenario: First run
+- **WHEN** No snapshot is kept for the repository in the local file or in the shared tier
+- **THEN** The request holds no `since` parameter, and the run keeps a snapshot with every issue of the listing
+
+#### Scenario: The flag, another version or an old full read
+- **WHEN** A snapshot is kept and the run has `--full`, or each kept snapshot holds the schema key of another version of `IssueRecord`, or the last full read of each kept snapshot is 25 hours old
+- **THEN** The request holds no `since` parameter, and the new snapshot replaces the old one
+
+#### Scenario: A snapshot that cannot be read
+- **WHEN** The snapshot file holds no valid JSON, and the shared tier keeps no fit snapshot of the repository
+- **THEN** The run logs a warning that names the file, reads the whole listing and keeps a new snapshot
+
+#### Scenario: A fit shared snapshot and no local file
+- **WHEN** No local snapshot is kept, and the shared tier keeps a fit snapshot of the public repository
+- **THEN** The run reads the open issues and the changes since the watermark of the shared snapshot, and keeps a local snapshot with every issue
+
+### Requirement: Schema key of the snapshot
+The snapshot SHALL hold as its schema key the first 16 hex characters of the sha256 of the JSON schema of `IssueRecord`, and not the version of devops-cli.
+
+#### Scenario: A release that keeps the record schema
+- **WHEN** devops-cli 1.0.0 kept the snapshot, and devops-cli 2.0.0 with the same `IssueRecord` reads it
+- **THEN** The run sends one listing request with `state=open` and one with `since=<watermark>`
+
 ### Requirement: Dry run names both reads
 `devops roadmap intake --dry-run` SHALL list the read of the open issues, the read of the changed issues and the full read, each with the condition that selects it. With `--full`, it SHALL list only the full read.
 
@@ -107,3 +133,18 @@ Where a roadmap state store is configured, a sweep SHALL read and write the file
 #### Scenario: Another sweep holds the lock
 - **WHEN** a sweep starts for a repository whose sweep lock another sweep holds
 - **THEN** the sweep sends no GitHub request, and it reads and writes no snapshot file
+
+### Requirement: The count of an open parent follows the read of the open issues
+The read of the open issues SHALL give the sub-issue count of each open parent at that time. A change of a sub-issue that this read shows SHALL NOT move that count again. When an open sub-issue changes after this read, or a closed one reopens, the listing SHALL move the count.
+
+#### Scenario: A sub-issue closed before the read of the open issues
+- **WHEN** The read of the open issues gives the open parent #10 with `sub_issues=2` and `sub_issues_completed=1` and does not give its sub-issue #11. The read of the changes gives #11 as closed.
+- **THEN** The listing holds #10 with `sub_issues=2` and `sub_issues_completed=1`.
+
+#### Scenario: A sub-issue closes after the read of the open issues
+- **WHEN** The read of the open issues gives the open parent #10 with `sub_issues=2` and `sub_issues_completed=0`, and its sub-issue #11 as open. The read of the changes gives #11 as closed.
+- **THEN** The listing holds #10 with `sub_issues=2` and `sub_issues_completed=1`.
+
+#### Scenario: A sub-issue joins an open parent after the read of the open issues
+- **WHEN** The read of the open issues gives the open parent #10 with `sub_issues=0`, and the open issue #11 with no parent. The read of the changes gives #11 with parent #10.
+- **THEN** The listing holds #10 with `sub_issues=1`, so #10 is a tracker.

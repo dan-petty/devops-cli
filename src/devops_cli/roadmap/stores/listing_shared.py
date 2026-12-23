@@ -2,9 +2,9 @@
 
 A process with no local snapshot, such as an intake pod that starts with an empty home, reads the
 whole listing: one request for each 100 issues. ADR 0071 item 3 puts a shared tier in the cache
-Valkey `valkey-devops`, so a cold process starts from the newest copy and reads only the changes
-since its watermark. GitHub stays the source of truth (ADR 0042): each copy can be dropped and read
-again in full.
+Valkey `valkey-devops`, so a cold process starts from the newest copy and reads only the open
+issues and the changes since its watermark. GitHub stays the source of truth (ADR 0042): each copy
+can be dropped and read again in full.
 
 `ValkeySnapshotStore` keeps the snapshot of a repository in one hash,
 `valkey:roadmap:v1:snapshot:<owner>/<name>` with the casefolded name of `RepoRef.key`, with the

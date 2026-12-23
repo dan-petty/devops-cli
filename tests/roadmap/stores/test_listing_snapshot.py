@@ -12,7 +12,7 @@ import threading
 import tracemalloc
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pytest
 
@@ -547,19 +547,59 @@ def test_the_open_read_and_then_the_changes_give_the_open_issues(
     assert ({n: issue.state.value for n, issue in listed.items()}, kept) == (expected, expected)
 
 
-def test_the_count_of_an_open_parent_comes_from_the_open_read_and_moves_one_time() -> None:
-    """Issue 11 closed since the last run. The open read gives its parent with the new count, so
-    the change of issue 11 does not move that count again."""
-    held = {11: _record(11, parent=10), 10: _record(10, sub_issues=2)}
+_CLOSED_SUB: Final = _record(11, state=GitHubState.CLOSED, parent=10)
+_OPEN_SUB: Final = _record(11, parent=10)
+_ALONE: Final = _record(11)
+
+
+@pytest.mark.parametrize(
+    ("held", "opened", "changed", "at_open_read", "expected"),
+    [
+        # The open read has the change, so the count of the parent does not move again.
+        pytest.param(_OPEN_SUB, None, _CLOSED_SUB, (2, 1), (2, 1), id="closed-before"),
+        pytest.param(_ALONE, _OPEN_SUB, _OPEN_SUB, (3, 0), (3, 0), id="joined-before"),
+        # Only the read of the changes has the change, so it moves the count one time.
+        pytest.param(_OPEN_SUB, _OPEN_SUB, _CLOSED_SUB, (2, 0), (2, 1), id="closes-between"),
+        pytest.param(_CLOSED_SUB, None, _OPEN_SUB, (2, 2), (2, 1), id="reopens-between"),
+        pytest.param(None, None, _OPEN_SUB, (2, 0), (3, 0), id="opens-between"),
+        pytest.param(_ALONE, _ALONE, _OPEN_SUB, (2, 0), (3, 0), id="joins-between"),
+        pytest.param(_OPEN_SUB, _OPEN_SUB, _ALONE, (2, 0), (1, 0), id="leaves-between"),
+    ],
+)
+def test_the_count_of_an_open_parent_moves_only_by_the_changes_after_the_open_read(
+    held: IssueRecord | None,
+    opened: IssueRecord | None,
+    changed: IssueRecord,
+    at_open_read: tuple[int, int],
+    expected: tuple[int, int],
+) -> None:
+    """The open read gives the counts of the open parent 10 at that time (#11118)."""
+    total, completed = at_open_read
+    parent = _record(10, sub_issues=total, sub_issues_completed=completed)
+    listed = {issue.number: issue for issue in (held, _record(10, sub_issues=2)) if issue}
     store = CountingStore(
-        snapshot_of(REPO, held, schema_key=LISTING_SCHEMA_KEY, full_at=STARTED, started=STARTED)
+        snapshot_of(REPO, listed, schema_key=LISTING_SCHEMA_KEY, full_at=STARTED, started=STARTED)
     )
-    parent = _record(10, sub_issues=2, sub_issues_completed=1)
-    closed = _record(11, state=GitHubState.CLOSED, parent=10)
+    still_open = [issue for issue in (opened, parent) if issue]
 
-    listed = _listing(store).read(REPO, lambda q: [parent] if q == OPEN_LISTING else [closed])
+    read = _listing(store).read(REPO, lambda q: still_open if q == OPEN_LISTING else [changed])
 
-    assert (listed[10].sub_issues, listed[10].sub_issues_completed) == (2, 1)
+    assert (read[10].sub_issues, read[10].sub_issues_completed) == expected
+    assert read[11] == changed
+
+
+def test_the_count_of_a_closed_parent_moves_one_time_for_a_change_in_both_reads() -> None:
+    """No read gives the closed parent 10. Issue 11 joined it before the open read, so the two
+    reads give the same change."""
+    parent = _record(10, state=GitHubState.CLOSED, sub_issues=2, sub_issues_completed=2)
+    listed = {11: _ALONE, 10: parent}
+    store = CountingStore(
+        snapshot_of(REPO, listed, schema_key=LISTING_SCHEMA_KEY, full_at=STARTED, started=STARTED)
+    )
+
+    read = _listing(store).read(REPO, lambda _: [_OPEN_SUB])
+
+    assert (read[10].sub_issues, read[10].sub_issues_completed) == (3, 2)
 
 
 @pytest.mark.parametrize("failed", [1, 2])
