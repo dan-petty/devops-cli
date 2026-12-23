@@ -2802,11 +2802,11 @@ CONST_PROMQL_GROUPING_KEYWORDS: Final[frozenset[str]] = frozenset(
 CONST_PROMQL_AGGREGATION_MODIFIERS: Final[frozenset[str]] = frozenset({"by", "without"})
 
 # Every word the PromQL lexer reads as a keyword or a number rather than a metric name:
-# the grouping keywords, the set and arithmetic operators spelled as words, the `bool` and
-# `offset` modifiers, and the `Inf` and `NaN` number literals. Matched case-insensitively,
-# as the lexer does.
+# the grouping keywords, the set and arithmetic operators spelled as words, the `bool`, `offset`,
+# `anchored` and `smoothed` modifiers, and the `Inf` and `NaN` number literals. Matched
+# case-insensitively, as the lexer does.
 CONST_PROMQL_KEYWORDS: Final[frozenset[str]] = CONST_PROMQL_GROUPING_KEYWORDS | frozenset(
-    {"and", "or", "unless", "atan2", "bool", "offset", "inf", "nan"}
+    {"and", "or", "unless", "atan2", "bool", "offset", "anchored", "smoothed", "inf", "nan"}
 )
 
 # ── Cache Key Namespacing ────────────────────────────────────────────────────

@@ -7,6 +7,7 @@
 - Capability `ai-spend-alerts`: each increase of the rule uses an `anchored` range.
 - A promtool case has short Job series and a true coverage of 0.7.
 - `k8s/README.md` gives the reason in the row of the alert.
+- `CONST_PROMQL_KEYWORDS` gets `anchored` and `smoothed`, so the PromQL reader of devops-cli does not take them for metric names.
 
 ## Capabilities
 - Modified: `ai-spend-alerts`.
@@ -19,4 +20,4 @@ The alert can fire when it did not before. With the new rule the live coverage a
 - Over 24 hours, the counter of the Jobs gives 5.42 USD with `anchored` and 6.66 USD without it. The gateway counter gives 5.43 USD.
 
 ## Existing Tool Considered
-Prometheus has the range selector. The change adds no code.
+Prometheus has the range selector. The change adds two words to a list and no other code.
