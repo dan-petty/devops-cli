@@ -1,0 +1,162 @@
+# promtool rule unit tests of the alert RoadmapSweepStalled of the alert group roadmap-service in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#4574, #11120).
+#
+# A stall and a pause of more than 1 day span more than 1,500 minutes. At the 1-minute interval of
+# roadmap_service_tests.yaml such a case takes more rounds than MAX_PROMTOOL_ROUNDS allows, so
+# these cases evaluate each 5 minutes. tests/prometheus/test_k8s_monitoring_alerting.py writes the
+# group to the file that `rule_files` names, beside a copy of this file.
+rule_files:
+  - roadmap-service.rules.yaml
+
+evaluation_interval: 5m
+
+tests:
+  - name: A stall fires, stays for more than 1 day and clears after a sweep
+    interval: 5m
+    input_series:
+      # The last sweep pod ends at 10m. The next complete sweep ends at 1565m.
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
+        values: '0x2 stale'
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-2", repo="example/app"}'
+        values: '_x313 93900 93900'
+      # A sweep on a workstation does not hide the stall.
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="devops-cli", instance="workstation", repo="example/app"}'
+        values: '0+300x320'
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-3", repo="example/healthy"}'
+        values: '0+300x320'
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/app", source="poll"}'
+        values: '0x320'
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/app", source="webhook"}'
+        values: '0x320'
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/healthy", source="poll"}'
+        values: '0x320'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: RoadmapSweepStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+            exp_annotations:
+              summary: "No reconcile sweep of example/app completed for at least 40 minutes"
+              description: "CronWorkflow roadmap-sweep recorded no complete sweep of example/app for at least 40 minutes, or it never recorded one (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 1560m
+        alertname: RoadmapSweepStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+            exp_annotations:
+              summary: "No reconcile sweep of example/app completed for at least 40 minutes"
+              description: "CronWorkflow roadmap-sweep recorded no complete sweep of example/app for at least 40 minutes, or it never recorded one (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 1570m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+
+  - name: A repository that never had a sweep fires; a repository that left service.repos does not
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/new", source="poll"}'
+        values: '0x20'
+      # The Service has no series of a repository that left `service.repos`.
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-1", repo="example/removed"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: RoadmapSweepStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/new
+            exp_annotations:
+              summary: "No reconcile sweep of example/new completed for at least 40 minutes"
+              description: "CronWorkflow roadmap-sweep recorded no complete sweep of example/new for at least 40 minutes, or it never recorded one (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 60m
+        alertname: RoadmapSweepStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/new
+            exp_annotations:
+              summary: "No reconcile sweep of example/new completed for at least 40 minutes"
+              description: "CronWorkflow roadmap-sweep recorded no complete sweep of example/new for at least 40 minutes, or it never recorded one (docs/CLUSTER.md, Roadmap service)."
+
+  - name: The first minutes after a deployment are quiet, also when the first sweep ends after 25 minutes
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/app", source="poll"}'
+        values: '0x20'
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
+        values: '_x5 1500x2'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+
+  - name: A pause of more than 1 day is quiet, and a stall after it fires
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
+        values: '0x2 stale'
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/app", source="poll"}'
+        values: '0x320'
+      # The pause stops a scheduled sweep each 5 minutes from 5m to 1500m.
+      - series: 'devops_cli_roadmap_run_last_paused_timestamp_seconds{job="roadmap-sweep"}'
+        values: '_ 300+300x299 stale'
+      # Another scheduled command that stops for the pause has its own schedule.
+      - series: 'devops_cli_roadmap_run_last_paused_timestamp_seconds{job="roadmap-split"}'
+        values: '0+300x320'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+      - eval_time: 1535m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+      - eval_time: 1540m
+        alertname: RoadmapSweepStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+            exp_annotations:
+              summary: "No reconcile sweep of example/app completed for at least 40 minutes"
+              description: "CronWorkflow roadmap-sweep recorded no complete sweep of example/app for at least 40 minutes, or it never recorded one (docs/CLUSTER.md, Roadmap service)."
+
+  - name: Healthy sweeps are quiet, with a new pod for each sweep and a delivery of an unlisted repository
+    interval: 5m
+    input_series:
+      # Each pod sends its own success time and ends. The older pods stay in the lookback.
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
+        values: '0x2 stale'
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-2", repo="example/app"}'
+        values: '_x3 900x2 stale'
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-3", repo="example/app"}'
+        values: '_x5 1500+300x20'
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/app", source="poll"}'
+        values: '0x25'
+      # The Service counts a delivery of a repository outside `service.repos` as `other`.
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="other", source="webhook"}'
+        values: '1x25'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []

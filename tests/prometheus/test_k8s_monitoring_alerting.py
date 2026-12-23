@@ -96,6 +96,9 @@ DEVOPS_CLI_METRIC_SERIES_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "devops_cli_metric_series_over_budget.yaml"
 )
 ROADMAP_START_GATE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_start_gate_tests.yaml"
+ROADMAP_SWEEP_STALLED_RULE_TESTS = (
+    FIXTURES / "prometheus_rules" / "roadmap_sweep_stalled_tests.yaml"
+)
 ROADMAP_SERVICE_MODEL_REQUESTS_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "roadmap_service_model_requests_tests.yaml"
 )
@@ -185,6 +188,7 @@ ROADMAP_SERVICE_GROUP_TESTS = (
     (ROADMAP_SERVICE_GROUP, DEVOPS_CLI_METRIC_SERIES_RULE_TESTS),
     (ROADMAP_SERVICE_GROUP, ROADMAP_START_GATE_RULE_TESTS),
     (ROADMAP_SERVICE_GROUP, ROADMAP_SERVICE_MODEL_REQUESTS_RULE_TESTS),
+    (ROADMAP_SERVICE_GROUP, ROADMAP_SWEEP_STALLED_RULE_TESTS),
     (ROADMAP_SERVICE_RECORDING_GROUP, ROADMAP_SERVICE_RECORDING_RULE_TESTS),
     (ROADMAP_SERVICE_WEBHOOKS_GROUP, ROADMAP_SERVICE_WEBHOOKS_RULE_TESTS),
     (ROADMAP_SERVICE_ACTIVITY_GROUP, ROADMAP_SERVICE_ACTIVITY_RULE_TESTS),
@@ -320,8 +324,11 @@ SERVED_SERIES = frozenset(
         "traefik_service_requests_total",
         # The brain-mcp Deployment (#9693).
         "devops_cli_brain_hash_total_bytes",
-        # Reconcile sweep dead-man gauge (#4574).
+        # Reconcile sweep dead-man gauge (#4574), the time that the maintenance pause last stopped a
+        # scheduled run, and the trigger counter that names each configured repository (#11120).
         "devops_cli_roadmap_sweep_last_success_timestamp_seconds",
+        "devops_cli_roadmap_run_last_paused_timestamp_seconds",
+        "devops_cli_service_triggers_total",
         "devops_cli_brain_proposal_oldest_age_seconds",
         "devops_cli_brain_task_mode",
         "devops_cli_brain_conflicts_open",

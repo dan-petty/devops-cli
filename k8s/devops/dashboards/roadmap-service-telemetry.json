@@ -2142,7 +2142,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(last_over_time(devops_cli_service_webhook_unresolved_deliveries{job=~\"$job\"}[5m]))",
+          "expr": "max(last_over_time(devops_cli_service_webhook_unresolved_deliveries{job=~\"$job\"}[15m]))",
           "legendFormat": "unresolved",
           "refId": "A"
         }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -31,7 +32,8 @@ def _skip_scheduled_run_if_paused(enabled: bool) -> None:
     in force prints its end time and exits 0, so the Argo step ends `Succeeded`. A process with no
     `roadmap.state` tier or a store that gives no reply raises `SharedStateUnavailableError`, which
     the wrapper reports with exit 75, so the engine runs the step again (ADR 0047). A command with
-    no `--skip-if-paused` reads no pause, so a manual run stays unblocked.
+    no `--skip-if-paused` reads no pause, so a manual run stays unblocked. A run that the pause
+    stops sends the time of the stop, so an alert can tell a pause from a stalled run (#11120).
     """
     if not enabled:
         return
@@ -40,6 +42,9 @@ def _skip_scheduled_run_if_paused(enabled: bool) -> None:
     until = read_pause_for_scheduled_run()
     if until is None:
         return
+    from devops_cli.telemetry.instruments import ROADMAP_RUN_LAST_PAUSED_TIMESTAMP, emit
+
+    emit(ROADMAP_RUN_LAST_PAUSED_TIMESTAMP, datetime.now(UTC).timestamp())
     print_info(MESSAGES.roadmap.scheduled_run_paused.format(until=format_utc_iso(until)))
     raise typer.Exit(0)
 

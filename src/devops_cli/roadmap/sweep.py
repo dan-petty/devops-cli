@@ -30,10 +30,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
-from devops_cli.config.constants import (
-    CONST_ROADMAP_ABSENT_REPOSITORIES,
-    CONST_ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP,
-)
+from devops_cli.config.constants import CONST_ROADMAP_ABSENT_REPOSITORIES
 from devops_cli.exceptions.k8s import ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.k8s.cluster_job import sweep_job_name, sweep_workflow
@@ -46,6 +43,7 @@ from devops_cli.roadmap.record_lock import (
 )
 from devops_cli.roadmap.run import INTAKE_ROWS, MODEL_ROWS, NO_MODEL_ROWS, JobRow
 from devops_cli.roadmap.shared_state import _fails_closed
+from devops_cli.telemetry.instruments import ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP, emit
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.valkey.client import ValkeyClient
 
@@ -221,10 +219,10 @@ def run_sweep_for_repo(
             if reread_item is not None:
                 reread_item(name)
             ran.append(name)
-        GLOBAL_METRICS.set_gauge(
-            CONST_ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP,
+        emit(
+            ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP,
             datetime.now(UTC).timestamp(),
-            labels={"repo": RepoRef(repo).key},
+            {"repo": RepoRef(repo).key},
         )
         return SweepResult(
             repo=repo,

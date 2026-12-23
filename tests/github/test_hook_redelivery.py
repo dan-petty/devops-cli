@@ -18,7 +18,6 @@ from fakeredis import FakeServer
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_PRIVATE_KEY_ENV,
     CONST_ROADMAP_REDELIVER_LEDGER_FILENAME,
-    CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES,
 )
 from devops_cli.config.defaults import (
     DEFAULT_GH_MAX_RETRIES,
@@ -34,7 +33,6 @@ from devops_cli.github.session import GitHubSession, reset_github_session
 from devops_cli.roadmap.run import identity_refused
 from devops_cli.roadmap.shared_state import RequestLimits, RequestWindows
 from devops_cli.telemetry.instruments import GITHUB_REQUESTS_TOTAL
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import API, GitHubApiFake, github_json, next_page
 from tests.support.fakes.otlp import FakeCollector
@@ -51,7 +49,8 @@ class _RedeliverFake:
     # Answers a request in place of the fake, when a test sets it and it returns a response.
     refusal: Callable[[httpx2.Request], httpx2.Response | None] | None = None
 
-    def __init__(self) -> None:
+    def __init__(self, collector: FakeCollector) -> None:
+        self._collector = collector
         self.deliveries: list[dict[str, Any]] = []
         self.list_response: httpx2.Response | None = None
         self.attempt_response: httpx2.Response | None = None
@@ -71,6 +70,10 @@ class _RedeliverFake:
             }
             for did, guid, mins, code in entries
         ]
+
+    def unresolved(self) -> float:
+        """The last value of the gauge that the row sent over OTLP."""
+        return self._collector.points("devops_cli_service_webhook_unresolved_deliveries")[-1][1]
 
     def answer(self, request: httpx2.Request) -> httpx2.Response | None:
         path = request.url.path
@@ -105,9 +108,9 @@ def redeliver_api(
     config: Any,
     monkeypatch: pytest.MonkeyPatch,
     github_api: GitHubApiFake,
+    otlp: FakeCollector,
 ) -> _RedeliverFake:
     reset_github_session()
-    GLOBAL_METRICS.clear_metric(CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES)
     config(
         service={
             "github_app": {
@@ -121,13 +124,9 @@ def redeliver_api(
     identity_rate_limiter(configured_app().ledger_key).update_quota(
         "core", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
     )
-    fake = _RedeliverFake()
+    fake = _RedeliverFake(otlp)
     github_api.serve(fake.answer)
     return fake
-
-
-def _unresolved_gauge() -> float:
-    return GLOBAL_METRICS.get_gauge_value(CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES)
 
 
 def test_redeliver_selects_failed_guid_uses_app_jwt_and_skips_delivered_guid(
@@ -144,7 +143,7 @@ def test_redeliver_selects_failed_guid_uses_app_jwt_and_skips_delivered_guid(
     redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
 
     assert redeliver_api.attempt_ids == [201]
-    assert _unresolved_gauge() == 1.0
+    assert redeliver_api.unresolved() == 1.0
     assert all(auth.startswith("Bearer ") for _, _, auth in redeliver_api.requests)
     token = redeliver_api.requests[0][2].removeprefix("Bearer ")
     claims = pyjwt.decode(token, options={"verify_signature": False})
@@ -167,7 +166,7 @@ def test_later_2xx_attempt_clears_guid_from_redeliver_json(
     redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
 
     assert redeliver_api.attempt_ids == []
-    assert _unresolved_gauge() == 0.0
+    assert redeliver_api.unresolved() == 0.0
     saved = json.loads(ledger.read_text(encoding="utf-8"))
     assert saved["pending"] == {}
 
@@ -191,7 +190,7 @@ def test_pending_guid_survives_cursor_advance_and_retries_newest_failed_id(
     )
     redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
     assert redeliver_api.attempt_ids == [102]
-    assert _unresolved_gauge() == 1.0
+    assert redeliver_api.unresolved() == 1.0
     saved = json.loads(ledger.read_text(encoding="utf-8"))
     assert (saved["cursor"], saved["pending"]["guid-flaky"]["id"]) == (103, 102)
 
@@ -200,7 +199,7 @@ def test_pending_guid_survives_cursor_advance_and_retries_newest_failed_id(
     redeliver_api.seed((104, "guid-flaky", -1.0, 202), (103, "guid-other", 1.0, 200))
     redeliver_failed_deliveries(ledger_path=ledger, now=NOW + timedelta(minutes=5))
     assert redeliver_api.attempt_ids == []
-    assert _unresolved_gauge() == 0.0
+    assert redeliver_api.unresolved() == 0.0
     assert json.loads(ledger.read_text(encoding="utf-8"))["pending"] == {}
 
 
@@ -215,7 +214,7 @@ def test_deliveries_older_than_3_days_are_skipped_and_dropped(
     redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
 
     assert redeliver_api.attempt_ids == []
-    assert _unresolved_gauge() == 0.0
+    assert redeliver_api.unresolved() == 0.0
     assert json.loads(ledger.read_text(encoding="utf-8"))["pending"] == {}
 
 
@@ -229,12 +228,12 @@ def test_no_app_webhook_404_or_empty_exits_cleanly_with_zero_gauge(
 
     redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
 
-    assert (redeliver_api.attempt_ids, _unresolved_gauge()) == ([], 0.0)
+    assert (redeliver_api.attempt_ids, redeliver_api.unresolved()) == ([], 0.0)
 
     redeliver_api.list_response = None
     redeliver_api.seed()
     redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
-    assert (redeliver_api.attempt_ids, _unresolved_gauge()) == ([], 0.0)
+    assert (redeliver_api.attempt_ids, redeliver_api.unresolved()) == ([], 0.0)
 
 
 def test_a_rate_limited_attempt_waits_ends_the_round_and_refuses_no_identity(
@@ -345,7 +344,7 @@ def test_the_row_asks_once_for_the_app_from_the_first_repository_of_the_service(
 
     assert (
         redeliver_api.attempt_ids,
-        _unresolved_gauge(),
+        redeliver_api.unresolved(),
         sorted(tmp_path.rglob(CONST_ROADMAP_REDELIVER_LEDGER_FILENAME)),
     ) == ([90, 101], 2.0, [ledger])
 
@@ -649,7 +648,7 @@ def test_a_backlog_read_to_the_cursor_records_every_delivery_and_clears_the_page
         saved["cursor"],
         saved["page_cursor"],
     ) == (11, 1000, 2000, None)
-    assert _unresolved_gauge() == 1000.0
+    assert redeliver_api.unresolved() == 1000.0
 
 
 def test_a_success_on_an_older_page_does_not_clear_a_newer_failure_of_the_same_guid(
@@ -748,7 +747,11 @@ def test_a_list_request_with_a_refused_page_cursor_clears_it_and_reads_the_list_
     redeliver_failed_deliveries(ledger_path=ledger, now=NOW)
 
     saved = _saved(ledger)
-    assert (saved["page_cursor"], saved["scan_newest"], _unresolved_gauge()) == (None, None, 1.0)
+    assert (saved["page_cursor"], saved["scan_newest"], redeliver_api.unresolved()) == (
+        None,
+        None,
+        1.0,
+    )
     assert _list_requests(redeliver_api) == [
         f"/app/hook/deliveries?per_page={_PAGE_SIZE}&page=13",
         f"/app/hook/deliveries?per_page={_PAGE_SIZE}",

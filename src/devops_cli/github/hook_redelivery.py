@@ -12,9 +12,6 @@ from typing import TYPE_CHECKING, Final, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
-from devops_cli.config.constants import (
-    CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES,
-)
 from devops_cli.config.defaults import (
     DEFAULT_SERVICE_HOOK_DELIVERY_MAX_AGE_DAYS,
     DEFAULT_SERVICE_HOOK_DELIVERY_PAGE_SIZE,
@@ -32,7 +29,7 @@ from devops_cli.exceptions import (
 from devops_cli.github.app_installation import GitHubApp, app_jwt
 from devops_cli.github.onboard.service_rows import configured_service_app
 from devops_cli.github.session import GitHubSession, get_github_session
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.instruments import WEBHOOK_UNRESOLVED_DELIVERIES, emit
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -111,7 +108,7 @@ def _is_not_found(error: GitHubOperationError) -> bool:
 
 
 def _set_unresolved_gauge(count: int) -> None:
-    GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES, float(count))
+    emit(WEBHOOK_UNRESOLVED_DELIVERIES, float(count))
 
 
 def _load_ledger(path: Path) -> RedeliverLedger:

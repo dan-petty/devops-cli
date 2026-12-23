@@ -2007,10 +2007,6 @@ CONST_SERVICE_JOB_RESULT_HELD: Final[str] = "held"
 CONST_SERVICE_METRIC_JOB_START_TIMESTAMP: Final[str] = (
     "devops_cli_service_job_start_timestamp_seconds"
 )
-# The epoch timestamp when the last reconcile sweep of a repository completed (#4574).
-CONST_ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP: Final[str] = (
-    "devops_cli_roadmap_sweep_last_success_timestamp_seconds"
-)
 # Number of absent repositories waiting for the 7-day cleanup window (#4603).
 CONST_ROADMAP_ABSENT_REPOSITORIES: Final[str] = "roadmap_absent_repositories"
 # Counts each time GitHub refused the Service's identity and every round stopped (#2161), and
@@ -2066,10 +2062,6 @@ CONST_SERVICE_METRIC_STATE_UNKEPT: Final[str] = "devops_cli_service_state_unkept
 # counter of the route cannot show it. The metrics row sets it.
 CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES: Final[str] = (
     "devops_cli_service_webhook_delivery_failures"
-)
-# Pending failed App webhook delivery identities with no later 2xx attempt (#4560).
-CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES: Final[str] = (
-    "devops_cli_service_webhook_unresolved_deliveries"
 )
 # Counts the stops of the implement job by failure `class` (#3065). The Service counts when a round
 # reports the Job that ended, because the pod of a runner Job is not scraped.

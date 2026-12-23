@@ -264,29 +264,6 @@ tests:
               summary: "All implement jobs of example/app failed in the last hour"
               description: '{namespace="devops"} | json | repo="example/app" | row="implement" (docs/CLUSTER.md, Roadmap service)'
 
-  - name: A sweep with no success for over 15 minutes fires RoadmapSweepStalled (#4574)
-    interval: 1m
-    input_series:
-      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", repo="example/app"}'
-        values: '0x30'
-      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", repo="example/healthy"}'
-        values: '0+60x30'
-      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="devops-cli", repo="example/workstation"}'
-        values: '0x30'
-    alert_rule_test:
-      - eval_time: 10m
-        alertname: RoadmapSweepStalled
-        exp_alerts: []
-      - eval_time: 16m
-        alertname: RoadmapSweepStalled
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              repo: example/app
-            exp_annotations:
-              summary: "No reconcile sweep of example/app succeeded for 16m 0s"
-              description: "CronWorkflow roadmap-sweep has not recorded a successful sweep of example/app for over 15 minutes (docs/CLUSTER.md, Roadmap service)."
-
   - name: A restart of the service container fires with its last termination reason; a pod with no restart and another namespace do not
     interval: 1m
     input_series:

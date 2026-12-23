@@ -197,11 +197,11 @@ The `redeliver` no-model row (`NO_MODEL_ROWS`) SHALL list `/app/hook/deliveries`
 - **THEN** the round sends no attempt for another delivery
 
 ### Requirement: Schedule redeliver row and expose unresolved gauge
-The Service SHALL schedule `redeliver` as a no-clone row in `NO_MODEL_ROWS` (`first_run_due` true, interval `DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES = 7`), set `devops_cli_service_webhook_unresolved_deliveries` to the pending count (0 on 404 or empty list), and chart it on the telemetry dashboard.
+The roadmap sweep SHALL run `redeliver` as a no-clone row in `NO_MODEL_ROWS` (`first_run_due` true, interval `DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES = 7`), send `devops_cli_service_webhook_unresolved_deliveries` over OTLP with the pending count (0 on 404 or empty list), and chart it on the telemetry dashboard.
 
 #### Scenario: No App webhook returns 404
 - **WHEN** `GET /app/hook/deliveries` returns HTTP 404 or an empty list
-- **THEN** the row returns cleanly without sending redelivery requests and sets `devops_cli_service_webhook_unresolved_deliveries` to 0
+- **THEN** the row returns cleanly without sending redelivery requests and sends `devops_cli_service_webhook_unresolved_deliveries` with the value 0
 
 ### Requirement: Per-consumer webhook delivery marking and 500 on consumer error
 The webhook router SHALL hand a delivery to every subscribed taker, record the `(delivery_id, consumer.name)` entry in `DeliveryLRUCache` only after that consumer target returns without raising, and answer HTTP 500 if any consumer target raised.
