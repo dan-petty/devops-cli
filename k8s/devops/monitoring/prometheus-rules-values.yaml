@@ -778,6 +778,19 @@ serverFiles:
             annotations:
               summary: "The devops-cli spend counter holds under 80% of the gateway spend of the last 6 hours"
               description: "The 6 hour increase of devops_cli_ai_spend_usd_total with provider gateway is under 0.8 of the 6 hour increase of the gateway counter litellm_spend_metric_total, and the gateway spent at least 0.5 USD. The devops-cli series of a path is missing or lags. Read the counter by the provider and job labels, and the stage path that #9034 fixed (k8s/README.md, Alerting)."
+          # The gateway sends a failed Claude call to DeepSeek and answers HTTP 200, so no job fails
+          # and the spend falls. When the Anthropic credit ended on 2026-12-01, DeepSeek answered 127
+          # Sonnet calls in the first hour. A burst of HTTP 429 the day before had 10 (#11176).
+          - alert: ClaudeAnsweredByFallback
+            expr: >-
+              sum by (requested_model, fallback_model, exception_status)
+              (increase(litellm_deployment_successful_fallbacks_total{requested_model=~"(anthropic/)?claude-.+"}[1h])) > 15
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: '{{ $labels.fallback_model }} answered {{ printf "%.0f" $value }} calls of {{ $labels.requested_model }} in the last hour (HTTP {{ $labels.exception_status }})'
+              description: "The calls to Anthropic failed with HTTP {{ $labels.exception_status }}, and the gateway sent them to {{ $labels.fallback_model }} with HTTP 200, so no job fails. HTTP 400 can mean that the credit of the Anthropic account ended. Read the credit in the Anthropic console. When it ended, add credit or set the task of the caller back to DeepSeek (k8s/README.md, Alerting)."
       # Daily OpenRouter vs gateway spend reconciliation (#6165).
       - name: openrouter-reconcile
         rules:
