@@ -62,3 +62,4 @@ Chosen option: "The check reads project context through a digest and two cache t
 ## Status History
 
 2026-12-13: Supersedes ADR 0023 (#9643).
+2026-12-23: Item 2 (area verdict in the brain digest) is not built: no area-check runner or verdict store exists, and the unused `check_area` parameter is removed from `run_improve` (#11169).
