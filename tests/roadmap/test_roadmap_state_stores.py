@@ -353,14 +353,21 @@ def test_acl_template_grants_each_writer_only_its_key_kinds_without_wildcard() -
 
     ref = RepoRef(REPO)
     expected_writers = {
-        "sched": ("router",),
+        "sched": ("router", "sweep"),
         "intake": ("router", "sweep"),
-        "release": ("router",),
+        "release": ("router", "sweep"),
         "failures": ("router", "sweep"),
         "lock:record": ("router", "sweep"),
+        "item": ("router", "sweep"),
+        "items": ("router", "sweep"),
+        "run": ("router", "sweep"),
+        "runs": ("router", "sweep"),
     }
     for kind, writers in expected_writers.items():
-        key = ref.valkey_key(kind, "1") if kind == "lock:record" else ref.valkey_key(kind)
+        if kind in {"lock:record", "item", "run"}:
+            key = ref.valkey_key(kind, "1")
+        else:
+            key = ref.valkey_key(kind)
         for writer in writers:
             patterns = [pat.removeprefix("~") for pat in user_patterns[writer]]
             assert any(fnmatch.fnmatch(key, pat) for pat in patterns), (

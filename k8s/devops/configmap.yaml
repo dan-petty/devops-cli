@@ -94,14 +94,17 @@ data:
         stage:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
+          reasoning_effort: medium
         # Refine ran a trial on the local model from 2026-11-16, and returned to DeepSeek on the
         # same day: 2 of its first 8 runs ended with no structured reply (UnexpectedModelBehavior).
         refine:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
+          reasoning_effort: medium
         refine_review:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
+          reasoning_effort: medium
         # The alternatives check ran a first trial on the local model on 2026-11-16, and returned
         # to DeepSeek on the same day: it passed 8 of 20 runs, and 11 ended with no structured
         # reply (UnexpectedModelBehavior) (#5933). The second trial starts with #10683. In the 7
@@ -118,6 +121,7 @@ data:
         consolidate:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
+          reasoning_effort: medium
         # The agent of the implement job runs on this group (#3573). Its prompts, which hold the
         # code of the repository, leave the cluster to OpenRouter (SECURITY.md rule 13). The
         # window is 256,000 tokens. No provider limit sets it: on 2026-11-19 each fp8 endpoint of
@@ -125,6 +129,7 @@ data:
         implement:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
+          reasoning_effort: medium
         # The fix-checks Job runs the agent of the implement job, so its task gets the window of
         # the implement task. With no entry, its window is the code default of 128,000 tokens.
         # fix_checks passed 1 of 8 runs in the 7 days to 2026-11-19, and a limit of a job under
@@ -132,12 +137,14 @@ data:
         fix_checks:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
+          reasoning_effort: medium
         # Intake runs on the local model in the cluster, by the owner decision of
         # 2026-11-15, so its prompts stay in the cluster.
         intake:
           model: local/qwen3.8:27b
         chat:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
+          reasoning_effort: medium
         embedding:
           model: local/qwen3-embedding:0.6b
     # devops-cli's cache Valkey in namespace llm (llm/valkey-devops.yaml of dan-petty/homelab):

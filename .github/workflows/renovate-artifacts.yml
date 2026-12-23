@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv toolchain
-        uses: ./.github/actions/setup-toolchain
+        uses: $/.github/actions/setup-toolchain
         with:
           cache-suffix: renovate-artifacts
           save-uv-cache: "false"
