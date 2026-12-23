@@ -470,8 +470,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 46
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # reads the commits and the compare of the release branch
       actions: read # reads the push run of main and its jobs
 
     steps:
@@ -489,13 +488,20 @@ jobs:
           compile-bytecode: "false"
           tooling-cache-paths: ""
 
+      # `gh` reads the files, because on some hosted runners the HTTP client of devops-cli refused
+      # the address of api.github.com (#11144). GitHub lists at most 300 files of a
+      # compare, all on the first page.
       - name: Check Release Pull Request Files
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
           PULL: ${{ github.event.pull_request.number }}
-        run: uv run --locked --no-dev python -m devops_cli.release.release_files --repo "$REPOSITORY" --pull "$PULL"
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh api "repos/$REPOSITORY/compare/$BASE_REF...$HEAD_SHA" --jq .files > "$RUNNER_TEMP/files.json"
+          uv run --locked --no-dev python -m devops_cli.release.release_files --pull "$PULL" --files "$RUNNER_TEMP/files.json"
 
       - name: Read Tests & Coverage of Main
         timeout-minutes: 37

@@ -1,4 +1,4 @@
-"""Tests for the release pull request file guard command (`devops_cli.release.release_files`, #7220, #8548)."""
+"""Tests for the release pull request file guard command (`devops_cli.release.release_files`, #7220, #8548, #11144)."""
 
 from __future__ import annotations
 
@@ -8,131 +8,83 @@ from typing import Any
 
 import pytest
 
-from devops_cli.github.client import PullRequestFile
-from devops_cli.release.release_files import RELEASE_FILES, _file_refusals
-from tests.support.fakes.github import (
-    GitHubApiFake,
-    github_json,
-    pull_request_file_payload,
-    route_compare_files,
-)
+from devops_cli.release.release_files import RELEASE_FILES, check_release_files
+from tests.support.fakes.github import pull_request_file_payload
 
-REPO = "example/project"
-BASE_REF = "main"
-HEAD_SHA = "a" * 40
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def _pull_detail(number: int = 41) -> dict[str, Any]:
-    return {
-        "number": number,
-        "title": "chore(main): release 1.4.0",
-        "state": "open",
-        "draft": False,
-        "user": {"login": "example-release[bot]"},
-        "head": {
-            "ref": "release-please--branches--main",
-            "sha": HEAD_SHA,
-            "repo": {"full_name": REPO},
-        },
-        "base": {"ref": BASE_REF, "sha": "b" * 40},
-        "labels": [],
-        "mergeable": True,
-        "mergeable_state": "clean",
-    }
+def _check(tmp_path: Path, *files: dict[str, Any]) -> int:
+    """The exit code of the command for a `--files` list of `files`. The test suite refuses each
+    connection to another host, so the command gives this result with only the JSON file."""
+    listed = tmp_path / "files.json"
+    listed.write_text(json.dumps(files), encoding="utf-8")
+    return check_release_files(["--pull", "41", "--files", str(listed)])
 
 
-def _modified(*paths: str) -> tuple[PullRequestFile, ...]:
-    return tuple(PullRequestFile(filename=path, status="modified") for path in paths)
-
-
-def test_the_check_refuses_a_source_file(
-    github_api: GitHubApiFake, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A release pull request changing a `src/` file fails with exit 1 naming that path."""
-    from devops_cli.release.release_files import check_release_files
-
-    github_api.route("GET", f"/repos/{REPO}/pulls/41", github_json(_pull_detail(41)))
-    route_compare_files(
-        github_api,
-        REPO,
-        BASE_REF,
-        HEAD_SHA,
-        pull_request_file_payload("src/devops_cli/main.py", status="modified"),
-        merge_base="b" * 40,
-    )
-
-    exit_code = check_release_files(["--repo", REPO, "--pull", "41"])
-
-    assert exit_code == 1
-    captured = capsys.readouterr()
-    assert "src/devops_cli/main.py" in captured.err
-
-
+@pytest.mark.parametrize("paths", [sorted(RELEASE_FILES), ["CHANGELOG.md", "pyproject.toml"]])
 def test_a_clean_release_pull_request_is_allowed(
-    github_api: GitHubApiFake, capsys: pytest.CaptureFixture[str]
+    paths: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A release pull request modifying only the four release files exits 0."""
-    from devops_cli.release.release_files import check_release_files
+    """A release pull request that modifies only release files exits 0."""
+    assert _check(tmp_path, *(pull_request_file_payload(path) for path in paths)) == 0
 
-    github_api.route("GET", f"/repos/{REPO}/pulls/41", github_json(_pull_detail(41)))
-    route_compare_files(
-        github_api,
-        REPO,
-        BASE_REF,
-        HEAD_SHA,
-        *(pull_request_file_payload(path, status="modified") for path in sorted(RELEASE_FILES)),
-        merge_base="b" * 40,
-    )
-
-    exit_code = check_release_files(["--repo", REPO, "--pull", "41"])
-
-    assert exit_code == 0
     captured = capsys.readouterr()
-    assert "41" in captured.out or "41" in captured.err
-
-
-def test_a_failed_read_exits_1(
-    github_api: GitHubApiFake, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A GitHub API failure during the guard exits 1 and prints the error."""
-    from devops_cli.release.release_files import check_release_files
-
-    github_api.route(
-        "GET",
-        f"/repos/{REPO}/pulls/41",
-        github_json({"message": "Server Error"}, status=503),
-    )
-
-    exit_code = check_release_files(["--repo", REPO, "--pull", "41"])
-
-    assert exit_code == 1
-    captured = capsys.readouterr()
-    assert captured.err.strip()
+    assert "41" in captured.out
+    assert captured.err == ""
 
 
 @pytest.mark.parametrize(
-    "files",
+    ("changed", "refused"),
     [
-        _modified("CHANGELOG.md", "src/devops_cli/main.py"),
-        _modified("README.md"),
-        (PullRequestFile(filename="CHANGELOG.md", status="removed"),),
-        (PullRequestFile(filename="uv.lock", status="added"),),
-        (PullRequestFile(filename="uv.lock", status="renamed", previous_filename="old.lock"),),
-        (PullRequestFile(filename="CHANGELOG.md", status="renamed", previous_filename="uv.lock"),),
+        (pull_request_file_payload("src/devops_cli/main.py"), ["src/devops_cli/main.py"]),
+        (pull_request_file_payload("pyproject.toml", "removed"), ["pyproject.toml"]),
+        (pull_request_file_payload("uv.lock", "added"), ["uv.lock"]),
+        (
+            pull_request_file_payload("uv.lock", "renamed", previous_filename="old.lock"),
+            ["uv.lock", "old.lock"],
+        ),
+        (
+            pull_request_file_payload("pyproject.toml", "renamed", previous_filename="uv.lock"),
+            ["pyproject.toml", "uv.lock"],
+        ),
     ],
 )
 def test_a_file_that_release_please_does_not_write_is_refused(
-    files: tuple[PullRequestFile, ...],
+    changed: dict[str, Any],
+    refused: list[str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    found = _file_refusals(41, files)
+    """A path outside the release files, or a status other than `modified`, exits 1. Each refused
+    path has one line, and a renamed file has one for the old path and one for the new path."""
+    assert _check(tmp_path, pull_request_file_payload("CHANGELOG.md"), changed) == 1
 
-    assert found
-    assert all("which release-please does not write" in reason for reason in found)
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    lines = captured.err.splitlines()
+    assert len(lines) == len(refused)
+    for path, line in zip(refused, lines, strict=True):
+        assert f"`{path}`, which release-please does not write" in line
 
 
-def test_a_subset_of_the_release_files_is_allowed() -> None:
-    assert _file_refusals(41, _modified("CHANGELOG.md", "pyproject.toml")) == []
+@pytest.mark.parametrize(
+    "content",
+    [None, "", "null", "gh: Not Found (HTTP 404)", '{"message": "Not Found"}', '["uv.lock"]'],
+)
+def test_a_list_that_cannot_be_read_exits_1(
+    content: str | None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A file that is missing, is not JSON or does not hold a list of changed files exits 1."""
+    listed = tmp_path / "files.json"
+    if content is not None:
+        listed.write_text(content, encoding="utf-8")
+
+    assert check_release_files(["--pull", "41", "--files", str(listed)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "could not be read" in captured.err
 
 
 def test_release_files_match_release_please_config() -> None:
