@@ -204,6 +204,30 @@ tests:
               summary: "The devops-cli spend counter holds under 80% of the gateway spend of the last 6 hours"
               description: "The 6 hour increase of devops_cli_ai_spend_usd_total with provider gateway is under 0.8 of the 6 hour increase of the gateway counter litellm_spend_metric_total, and the gateway spent at least 0.5 USD. The devops-cli series of a path is missing or lags. Read the counter by the provider and job labels, and the stage path that #9034 fixed (k8s/README.md, Alerting)."
 
+  - name: Short jobs that count 70 percent of the gateway spend fire the alert
+    interval: 1m
+    input_series:
+      # 1 USD of gateway spend in 3 hours, and one Job in each hour that counts 0.2333 USD of it in
+      # two samples 1 minute apart. `increase` with no `anchored` gives each Job 1.5 times its
+      # spend, so the ratio of the rule would be 1.05 and not 0.7 (#11104).
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-5", end_user="roadmap-stage"}'
+        values: '0+0.0055555556x240'
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-stage", instance="stage-1", model="claude-sonnet-5-5", operation="chat", provider="gateway", row="stage"}'
+        values: '_x29 0 0.2333333333'
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-stage", instance="stage-2", model="claude-sonnet-5-5", operation="chat", provider="gateway", row="stage"}'
+        values: '_x89 0 0.2333333333'
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-stage", instance="stage-3", model="claude-sonnet-5-5", operation="chat", provider="gateway", row="stage"}'
+        values: '_x149 0 0.2333333333'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: AiSpendTelemetryCoverageLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The devops-cli spend counter holds under 80% of the gateway spend of the last 6 hours"
+              description: "The 6 hour increase of devops_cli_ai_spend_usd_total with provider gateway is under 0.8 of the 6 hour increase of the gateway counter litellm_spend_metric_total, and the gateway spent at least 0.5 USD. The devops-cli series of a path is missing or lags. Read the counter by the provider and job labels, and the stage path that #9034 fixed (k8s/README.md, Alerting)."
+
   - name: The stage path covers 90 percent of the gateway spend
     interval: 1h
     input_series:

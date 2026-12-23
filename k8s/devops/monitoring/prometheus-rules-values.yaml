@@ -735,12 +735,14 @@ serverFiles:
           # A missing devops-cli series is the defect that this alert exists for, so the numerator
           # falls back to 0 and the ratio fires. A missing gateway series gives no ratio, which is
           # right: with no gateway spend there is nothing to cover. The floor of 0.5 USD keeps the
-          # alert quiet while the gateway spends almost nothing.
+          # alert quiet while the gateway spends almost nothing. The series of a Job is short, and
+          # `increase` alone extrapolates it to more than the Job spent, so each range is `anchored`:
+          # it takes the difference of real samples (#11104).
           - alert: AiSpendTelemetryCoverageLow
             expr: >-
-              (sum(increase(devops_cli_ai_spend_usd_total{provider="gateway"}[6h])) or vector(0))
-              / sum(increase(litellm_spend_metric_total[6h])) < 0.8
-              and sum(increase(litellm_spend_metric_total[6h])) >= 0.5
+              (sum(increase(devops_cli_ai_spend_usd_total{provider="gateway"}[6h] anchored)) or vector(0))
+              / sum(increase(litellm_spend_metric_total[6h] anchored)) < 0.8
+              and sum(increase(litellm_spend_metric_total[6h] anchored)) >= 0.5
             for: 1h
             labels:
               severity: warning

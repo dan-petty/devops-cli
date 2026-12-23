@@ -311,6 +311,8 @@ def test_a_selector_gives_its_positive_labels() -> None:
         ),
         ('rate(requests_total{job="api"}[5m] offset 1h)', [("requests_total", {"job"})], set()),
         ("requests_total offset -5m", [("requests_total", set())], set()),
+        ("increase(requests_total[6h] anchored)", [("requests_total", set())], set()),
+        ("rate(requests_total[5m] Smoothed offset 1h)", [("requests_total", set())], set()),
         (
             'http_requests_total{path=~"/v1/{a,b}/(x|y)", method!="GET"}',
             [("http_requests_total", {"path", "method"})],
