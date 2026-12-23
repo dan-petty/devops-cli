@@ -9,14 +9,10 @@
 
 ## 2. Service config
 
-- [x] 2.1 Change the filters and the stage task in both ConfigMaps
+- [x] 2.1 Change the filters in both ConfigMaps
   - Verification: `$ uv run pytest tests/k8s/test_k8s_configmap.py tests/roadmap/implement/test_roadmap_implement_selection.py tests/github/test_github_metrics.py -q`
 
 ## 3. Documents
 
-- [x] 3.1 Update SECURITY.md, `docs/CLUSTER.md`, the stage page, the implement page and the alert table
+- [x] 3.1 Update SECURITY.md, the stage page, the implement page and the alert table
   - Verification: `$ uv run devops docs check`
-
-## Workflow follow-up
-
-- Pending an agent: after the first Sonnet plan, read the `models` count of its result line and the served model in the spend ledger, and record the cost and the model that answered on #11153.

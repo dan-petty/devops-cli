@@ -74,22 +74,25 @@ data:
           prompt_usd_per_million: 0.042
           completion_usd_per_million: 0.0
       tasks:
-        # By the owner decision of 2026-12-23 (#11153), the stage job plans with Claude Sonnet 5.6
-        # through the gateway group claude-sonnet-5-6, and each other hosted roadmap task keeps
-        # DeepSeek (#3155). A failed Sonnet call goes to deepseek-v4.1-flash-1214 with HTTP 200, so
-        # the spend ledger names the model that answered, and this setting does not. Sonnet 5.5
-        # planned from 2026-11-09 (#4204) to 2026-11-10 (#4369) and from 2026-11-30 (#7909) to
-        # 2026-12-01 (#8028), and cost about 67 USD a week. In the 26 plans before 2026-12-23, a
-        # plan read a mean of 7.9 million tokens, 96% of them from the cache: about 2 USD at the
-        # prices of Sonnet. ClaudeSpendDailyHigh warns above 15 USD a day.
-        # The group allows 1,000,000 input tokens. The window of 200,000 limits the cost: the agent
-        # clears old tool results at 70% of it, and each request pays for its whole history. At
-        # 65,536 tokens the tools ended after 2 or 3 requests (#3880).
-        # The engine `coder` uses the window and sends the effort. The engine `kilo` reads only the
-        # model: it sends no effort and gets the default of Sonnet 5.6, which is also `medium`.
+        # The roadmap jobs plan with DeepSeek through the gateway group deepseek-v4.1-flash-1214
+        # (#3155), which moves a call to the undated model while the dated model stalls (#5990).
+        # By the owner decision of 2026-11-10 the planner names
+        # DeepSeek again (#4369), and the one-model rule of #3874 holds for each job that has no
+        # trial. Sonnet was the planner's model from 2026-11-09 (#4204) and cost about
+        # 67 USD a week there. A later trial may name Sonnet again with context_window 200000;
+        # the Sonnet group allows 1,000,000 input tokens. The plan and implement tasks named
+        # Sonnet again from 2026-11-30 (#7909), and by the owner decision of 2026-12-01 (#8028)
+        # they name DeepSeek.
+        # A plan run needs about 38,000 tokens for its first request and 1.5 million input tokens
+        # in 23 requests, and the run ends its tools at three quarters of the window. At 65,536
+        # tokens the tools ended after 2 or 3 requests, and the model answered with a placeholder
+        # (#3880). No provider limit sets 256,000 tokens now: on 2026-11-19 each fp8 endpoint of
+        # the group offered 1,000,000 tokens or more, and the group allows 1,048,576. The stage
+        # run reached its window stop in 5 of the 28 six-hour periods of the 7 days to 2026-11-19
+        # (devops_cli_roadmap_tool_limit_hits_total, limit "window").
         stage:
-          model: anthropic/claude-sonnet-5-6
-          context_window: 200000
+          model: openrouter/deepseek/deepseek-v4.1-flash-1214
+          context_window: 256000
           reasoning_effort: medium
         # Refine ran a trial on the local model from 2026-11-16, and returned to DeepSeek on the
         # same day: 2 of its first 8 runs ended with no structured reply (UnexpectedModelBehavior).

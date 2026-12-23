@@ -11,4 +11,4 @@ Every task in `k8s/devops/configmap.yaml` and `k8s/devops/configmap-sandbox.yaml
 
 #### Scenario: Committed ConfigMaps set reasoning_effort on DeepSeek tasks
 - **WHEN** `tests/k8s/test_k8s_configmap.py` loads `configmap.yaml` and `configmap-sandbox.yaml`
-- **THEN** all six DeepSeek tasks (`refine`, `refine_review`, `consolidate`, `implement`, `fix_checks`, `chat`) specify `reasoning_effort: medium`
+- **THEN** all seven DeepSeek tasks (`stage`, `refine`, `refine_review`, `consolidate`, `implement`, `fix_checks`, `chat`) specify `reasoning_effort: medium`
