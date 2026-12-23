@@ -464,7 +464,7 @@ The Argo CD map SHALL give each link and button with keyboard focus a solid outl
 
 ### Requirement: Argo CD buttons are readable in each state
 
-The Argo CD map SHALL give each enabled button of the class `argo-button` `color.bg` on `color.accent` with the focus. Under the pointer, it SHALL have `color.bg` on `color.fg`. A filled button and a clear button of the filters SHALL have `color.bg` on `color.accent` at rest. A toggle that is on and a regex button with an invalid pattern SHALL keep the upstream colors in each state.
+The Argo CD map SHALL give each enabled button of the class `argo-button` `color.bg` on `color.accent` with the focus. Under the pointer, it SHALL have `color.bg` on `color.fg`. A filled button and a clear button of the filters SHALL have `color.bg` on `color.accent` at rest. A pod log toggle that is on and a regex button with an invalid pattern SHALL keep the upstream colors in each state.
 
 #### Scenario: Text of each button in each state
 - **WHEN** a browser test puts the focus on each kind of button, puts the pointer on it and presses it
@@ -474,7 +474,7 @@ The Argo CD map SHALL give each enabled button of the class `argo-button` `color
 - **AND** the menu button of a row and the chat link keep the upstream colors at rest
 
 #### Scenario: Buttons with upstream colors
-- **WHEN** the browser test does the same with a toggle that is on and a regex button with an invalid pattern
+- **WHEN** the browser test does the same with a pod log toggle that is on and a regex button with an invalid pattern
 - **THEN** the colors of each button are the same as at rest
 
 ### Requirement: Argo CD split buttons are readable in each state

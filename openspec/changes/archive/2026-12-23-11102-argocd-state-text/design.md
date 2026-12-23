@@ -4,7 +4,7 @@
 
 - **One set of rules for the buttons.** The rules of the login page lose the scope `.login` and apply to each page. The prefix `body` makes them stronger than the upstream rules, so the order of the styles has no effect.
 - **Only two kinds of buttons have `!important` on the ground of a state.** These are the chat link and the clear buttons of the filters, because upstream has `!important` there. Without it, the dark text of the map is on a dark ground.
-- **The rules for each other button have no `!important`.** A toggle that is on has its black text and yellow ground in the style attribute. A regex button with an invalid pattern has its white text and red ground with `!important`. So the rules of the map change no part of these buttons.
+- **The rules for each other button have no `!important`.** A pod log toggle that is on has its black text and yellow ground in the style attribute. A regex button with an invalid pattern has its white text and red ground with `!important`. So the rules of the map change no part of these buttons.
 - **The map does not change a disabled split button.** Upstream has a rule for its ground under the pointer. If the map gives it `color.accent` at rest, the pointer changes the ground.
 - **A focused half of a split button has a ring of `color.bg`.** The outline of one half is on the other half, which has the same color as the outline. The ring is 6 px wide and the outline is in its middle, so a line of `color.bg` is on each side of the outline.
 - **A split button and a clear button are filled at rest too.** On `main`, a split button has 3.99:1 in both themes. A clear button has 1.04:1 in the dark theme, because the map changes its text and upstream its ground.
@@ -25,6 +25,7 @@ These texts and icons stay as on `main`, and each is under 4.5:1 in one state or
 | Part | Light | Dark |
 | :--- | :--- | :--- |
 | Status link at rest, by status | 2.38:1 to 3.04:1 | 4.22:1 (failed) |
+| Condition link at rest | 1.69:1 (warning) | 2.66:1 (error) |
 | Revision link with no status color, focus or pointer | 3.08:1 | 4.17:1 |
 | Link of the page banner | 3.64:1 | 3.64:1 |
 | Link of the information banner of the clusters | 2.40:1 | 2.40:1 |
@@ -48,7 +49,7 @@ The status links, the notices and the banners have a color that gives informatio
 
 ## Rejected alternatives
 
-- **`!important` on the ground of each button state.** It replaces the ground of a toggle that is on, but not its black text. In the light theme, such a toggle has 1.23:1 under the pointer.
+- **`!important` on the ground of each button state.** It replaces the ground of a pod log toggle that is on, but not its black text. In the light theme, such a toggle has 1.23:1 under the pointer.
 - **A rule for each link in these states.** `a:is(:hover, :focus)` makes notices, the page banner, breadcrumbs and menu links worse in the dark theme. A notice drops from 4.94:1 to 1.50:1.
 - **An exception for each of those links.** The list had six upstream names. A link that such a list does not hold is worse than before. A link that a list of surfaces does not hold is the same as before.
 - **A color only for the links of a menu.** No token is dark in both themes, so a link on the white ground of upstream cannot have 4.5:1 in the dark theme.
