@@ -88,9 +88,6 @@ class _Service:
         self.triggers.append((repo, event, action, subject))
         return True
 
-    def enqueue_scoped(self, repo: str, lane: str, scoped: Callable[[], None]) -> bool:
-        return False
-
 
 def _app(service: _Service) -> FastAPI:
     app = FastAPI()

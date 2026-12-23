@@ -372,15 +372,16 @@ def known_sweep_event(event: str) -> str:
 
 
 def rows_of_event_first(event: str) -> tuple[str, ...]:
-    """The names of the rows of a sweep, with the rows that `event` makes due before the others, so
-    a sweep that its deadline ends did the work that no later sweep knows of (#11132)."""
+    """The names of the rows of a sweep, with the rows that `event` makes due before the others,
+    because no later sweep knows the event. When the deadline ends the sweep before such a row, the
+    row runs at its interval (#11132)."""
     key = SWEEP_EVENTS.get(event)
     return tuple(row.name for row in sorted(SWEEP_ROWS, key=lambda row: key not in row.batch_keys))
 
 
 def row_batch(row: JobRow, event: str) -> dict[BatchKey, int]:
     """The batch of `row` in a sweep of `event`: the key of the event for a row that declares it,
-    else the poll key. So an event starts a suspended row of its own only (#11132)."""
+    else the poll key (#11132)."""
     key = SWEEP_EVENTS.get(event)
     if key is not None and key in row.batch_keys:
         return {key: 1}

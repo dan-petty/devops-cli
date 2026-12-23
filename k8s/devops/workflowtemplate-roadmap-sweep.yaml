@@ -23,13 +23,16 @@ spec:
       # Optional casefolded `<owner>/<name>` repository to sweep; empty string sweeps all `service.repos`.
       - name: repo
         value: ""
+      # Casefolded `<owner>.<name>` for the mutex name (ADR 0022); empty when `repo` is empty.
+      - name: lock
+        value: ""
       # The webhook event whose rows are due, such as `issues.labeled`. The Service takes it from a
       # fixed list (`SWEEP_EVENTS`). An empty string gives the rows that are due by their interval.
       - name: event
         value: ""
   synchronization:
     mutexes:
-      - name: "sweep-{{workflow.parameters.repo}}"
+      - name: "sweep-{{workflow.parameters.lock}}"
   serviceAccountName: roadmap-service
   automountServiceAccountToken: false
   executor:

@@ -4546,19 +4546,18 @@ CONST_ROADMAP_INTAKE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "opened"),
     ("webhook", "issues", "reopened"),
 )
-# The source of a trigger that no GitHub delivery makes: a round of the Service or a timer of it
-# wakes a lane of its own accord (#9817).
+# The source of a trigger that no GitHub delivery makes (#9817).
 CONST_SERVICE_SOURCE_INTERNAL: Final[str] = "internal"
 # The internal key that makes the alternatives row due: intake placed a P0 or a P1 item.
-# The Service enqueues it after the settle time. It is no GitHub action, so a plain `opened`
-# never makes the row due (#9817).
+# It is no GitHub action, so a plain `opened` never makes the row due (#9817). No code sends the key
+# (#11132).
 CONST_ROADMAP_URGENT_PLACED_KEY: Final[tuple[str, str, str]] = (
     CONST_SERVICE_SOURCE_INTERNAL,
     "roadmap",
     "urgent_placed",
 )
 # The internal key that makes the refine row due: the alternatives check of a P0 or a P1 item is
-# written, and the bot write sends no webhook (#9817).
+# written, and the bot write sends no webhook (#9817). No code sends the key (#11132).
 CONST_ROADMAP_URGENT_CHECKED_KEY: Final[tuple[str, str, str]] = (
     CONST_SERVICE_SOURCE_INTERNAL,
     "roadmap",

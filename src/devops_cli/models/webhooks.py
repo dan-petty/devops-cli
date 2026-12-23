@@ -50,16 +50,14 @@ class WebhookLabel(BaseModel):
 
 
 class WebhookComment(BaseModel):
-    """The comment an `issue_comment` event is about: its body, the commenter's relation to the
-    repository as GitHub gives it (`OWNER`, `MEMBER`, `COLLABORATOR`, `NONE` and others) and the
-    time it was made. A refusal reads the association, and the body gives the row that the
-    comment makes due."""
+    """The comment an `issue_comment` event is about: its body and the commenter's relation to the
+    repository as GitHub gives it (`OWNER`, `MEMBER`, `COLLABORATOR`, `NONE` and others). A
+    refusal reads the association, and the body gives the row that the comment makes due."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     body: str
     author_association: str
-    created_at: datetime
 
 
 class WebhookPullRequestHead(BaseModel):
@@ -113,14 +111,11 @@ class WebhookInstallation(BaseModel):
 
 
 class WebhookRelease(BaseModel):
-    """The release a release event is about: its tag, the page a person reads, the notes that link
-    the closed issues and the flags that a refusal reads. A draft carries no publication time."""
+    """The release a release event is about: the flags and the publication time that a refusal
+    reads. A draft carries no publication time."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
-    tag_name: str
-    html_url: str
-    body: str | None = None
     draft: bool = False
     prerelease: bool = False
     published_at: datetime | None = None

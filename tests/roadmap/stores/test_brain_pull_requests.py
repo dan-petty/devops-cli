@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -152,10 +152,6 @@ class _Service:
             self.pr_cache_at_wake[subject] = cached_pull_request(repo, subject, private=False)
         self.triggers.append((repo, event, action, subject))
         return True
-
-    def enqueue_scoped(self, repo: str, lane: str, scoped: Callable[[], None]) -> bool:
-        del repo, lane, scoped
-        return False
 
 
 def _post_pr_webhook(

@@ -299,15 +299,15 @@ def test_a_comment_of_a_person_that_a_page_of_comments_follows_starts_the_job_on
     assert [world.poll() for _ in range(LIMIT + 1)] == [["intake"]] * LIMIT + [[]]
 
 
-def test_a_round_that_a_webhook_started_reads_no_comments(tmp_path: Path) -> None:
-    """The time of such a round is new input for every job, so a comment adds nothing."""
+def test_a_round_that_a_webhook_started_reads_the_comments_as_a_poll_does(tmp_path: Path) -> None:
+    """The input of a job is the same in both rounds, so a failure in one of them does not make
+    the next one a round on new input (#11132)."""
     world = _World(tmp_path)
     world.suspend()
     world.comment(PERSON)
-    reads = world.store.reads
+    batches = [WEBHOOK, POLL] * LIMIT
 
-    assert world.poll(batch=WEBHOOK) == ["intake"]
-    assert world.store.reads == reads
+    assert [world.poll(batch=batch) for batch in batches] == [["intake"]] * LIMIT + [[]] * LIMIT
 
 
 def test_a_round_with_no_failed_job_reads_no_comments(tmp_path: Path) -> None:

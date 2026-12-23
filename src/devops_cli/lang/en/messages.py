@@ -2721,8 +2721,8 @@ class ServeMessages:
     job_suspended: str = (
         "The roadmap job {job} of {repo} failed {rounds} rounds in a row (causes: {causes}). "
         "The class of the last failure is {failure_class}, so the job runs one probe round at "
-        "{retry_at}. New input runs it at once. New input is a webhook that makes the job due, a "
-        "change of an issue, or a comment of a person."
+        "{retry_at}. New input runs it at once. New input is a change of an issue that the job "
+        "reads, or a comment of a person."
     )
     # Logged once, at the info level, when the stop of the Service ends a round (#3493).
     round_stopped: str = (

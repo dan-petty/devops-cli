@@ -77,9 +77,9 @@ The intake row of the Service poll SHALL run no intake selection and take no `mo
 - **WHEN** `_intake_due` returns false, and later a failed batch unit exists and `_intake_due` returns true
 - **THEN** the not-due poll creates no Workflow, and the next poll deletes the failed unit and creates a new batch unit
 
-### Requirement: The Service holds no intake lane and keeps the shared scoped queue
-`service_lanes()` SHALL hold no lane named `intake`. `ServiceManager.enqueue_scoped` and `RepoWorker._pending_scoped` SHALL stay until #11135 removes them.
+### Requirement: The Service holds no intake lane
+`service_lanes()` SHALL hold no lane named `intake`, and the row `intake` SHALL be in the lane `retitle`.
 
-#### Scenario: Lanes and queue after the change
-- **WHEN** a test reads `service_lanes()` and a `RepoWorker`
-- **THEN** no lane is named `intake`, the row `intake` runs in the lane `retitle`, and the worker holds `_pending_scoped`
+#### Scenario: The lanes of the Service
+- **WHEN** a test reads `service_lanes()`
+- **THEN** no lane is named `intake`, and the lane `retitle` holds the row `intake`

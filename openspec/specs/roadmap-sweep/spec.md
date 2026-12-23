@@ -82,7 +82,7 @@ The metrics of a repository SHALL fail with an error that names the repository a
 - **THEN** each key and the clone of that repository stay
 
 ### Requirement: The router gives the event of a delivery to its sweep
-The roadmap consumer SHALL create a `roadmap-sweep` Workflow with the parameters `repo` and `event`. The value of `event` SHALL be a name of `SWEEP_EVENTS` or an empty text. `SWEEP_EVENTS` SHALL hold one name for each webhook key that a row of the sweep declares. The Workflow SHALL hold no text of the payload and no delivery id. The WorkflowTemplate SHALL give the event to the container as the variable `ROADMAP_SWEEP_EVENT`, and SHALL NOT put it in an argument, a script or an expression.
+The roadmap consumer SHALL create a `roadmap-sweep` Workflow with the parameters `repo`, `lock` and `event`. The value of `event` SHALL be a name of `SWEEP_EVENTS` or an empty text. `SWEEP_EVENTS` SHALL hold one name for each webhook key that a row of the sweep declares. The Workflow SHALL hold no text of the payload and no delivery id. The WorkflowTemplate SHALL give the event to the container as the variable `ROADMAP_SWEEP_EVENT`, and SHALL NOT put it in an argument, a script or an expression.
 
 #### Scenario: A label with a chosen name
 - **WHEN** a signed `issues` `labeled` delivery names the label `label-from-outside`
@@ -93,15 +93,11 @@ The roadmap consumer SHALL create a `roadmap-sweep` Workflow with the parameters
 - **THEN** the parameter `event` of the Workflow is empty
 
 ### Requirement: A sweep runs the rows of its event first
-A sweep with an event SHALL give the key of the event to each row that declares it, also when the interval of the row did not end and when the row is suspended. It SHALL run these rows before the other rows. It SHALL give each other row the poll key, so another suspended row does not start. A sweep with no event SHALL give each row the poll key.
+A sweep with an event SHALL give the key of the event to each row that declares it, also when the interval of the row did not end. It SHALL run these rows before the other rows. It SHALL give each other row the poll key, so another suspended row does not start. A sweep with no event SHALL give each row the poll key.
 
 #### Scenario: Each row is fresh
 - **WHEN** each row is fresh by its interval, and the sweep of a signed `issues` `labeled` delivery runs
 - **THEN** the sweep runs `refine`, `stage`, `implement` and `inherit`, and no other row
-
-#### Scenario: A suspended row
-- **WHEN** the row `implement` is suspended, a scheduled sweep runs, and then the sweep of a trusted `implement: retry` comment runs
-- **THEN** the scheduled sweep does not start `implement`, and the sweep of the comment starts it
 
 #### Scenario: Each row is due
 - **WHEN** no row has a last success, and the sweep of a trusted reply runs
@@ -119,7 +115,11 @@ A sweep with an event SHALL wait at most 300 s for the lock of its repository, a
 - **THEN** no row runs, one warning names the event and the repository, and the command ends with status 0
 
 ### Requirement: One webhook sweep of a repository has a pod
-The WorkflowTemplate `roadmap-sweep` SHALL set the workflow mutex `sweep-{{workflow.parameters.repo}}`. A delivery SHALL create no Workflow when a sweep of its repository with the same event has no start time. A delivery with no event SHALL join each sweep of its repository that has no start time.
+The WorkflowTemplate `roadmap-sweep` SHALL set a workflow mutex whose name for a webhook sweep is `sweep-<owner>.<name>`, casefolded, as ADR 0022 (section 4) gives it. The parameter `lock` SHALL hold `<owner>.<name>`. A delivery SHALL create no Workflow when a sweep of its repository with the same event has no start time. A delivery with no event SHALL join each sweep of its repository that has no start time.
+
+#### Scenario: The name of the mutex
+- **WHEN** a signed delivery of `Example/Roadmap` creates a sweep
+- **THEN** the name of its mutex is `sweep-example.roadmap`
 
 #### Scenario: A burst of one event
 - **WHEN** one sweep of `issues.labeled` runs, and 49 more signed `issues` `labeled` deliveries of the repository arrive
@@ -153,3 +153,18 @@ A Workflow with no parameter `event` SHALL run a sweep with no event. A sweep th
 #### Scenario: A name that the list does not hold
 - **WHEN** the variable `ROADMAP_SWEEP_EVENT` holds a name that `SWEEP_EVENTS` does not hold
 - **THEN** the sweep runs the rows that are due by their interval, and a warning names the event
+
+### Requirement: Only a trusted comment starts a suspended row
+A webhook event SHALL be no new input for a row. The sweep of a trusted comment SHALL start a suspended row that declares its key, because a comment of a person is new input (`roadmap-service-limits`). The sweep of each other event SHALL leave a suspended row suspended until its retry time, because an account with no write access can cause a close or a label.
+
+#### Scenario: A trusted comment
+- **WHEN** the row `implement` is suspended, a scheduled sweep runs, and then a person comments `implement: retry` and the sweep of that comment runs
+- **THEN** the scheduled sweep does not start `implement`, and the sweep of the comment starts it
+
+#### Scenario: The row still fails after the comment
+- **WHEN** the sweep of a trusted comment starts a suspended row, and the row fails in that sweep and in each scheduled sweep after it
+- **THEN** the row runs for its limit of failed rounds and then does not run
+
+#### Scenario: A close, a label or a release
+- **WHEN** a row is suspended, and a signed `pull_request` `closed`, `issues` `closed`, `issues` `labeled` or `release` `published` delivery makes it due
+- **THEN** the sweep of the event does not start that row, and runs the other rows of the event

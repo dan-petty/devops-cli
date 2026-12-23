@@ -1341,7 +1341,6 @@
   "tests/roadmap/test_roadmap_watch_fix_conflict.py": 1.6,
   "tests/roadmap/test_roadmap_watch_plan_branch.py": 1.1,
   "tests/roadmap/test_roadmap_watch_row.py": 13.8,
-  "tests/roadmap/test_roadmap_watch_scoped.py": 0.6,
   "tests/roadmap/test_run_record.py": 1.0,
   "tests/roadmap/test_runner_unit_args.py": 1.2,
   "tests/roadmap/test_shared_state.py": 0.5,

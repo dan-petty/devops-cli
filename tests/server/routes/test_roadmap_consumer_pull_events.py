@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -66,10 +66,8 @@ class _ServiceConfig:
 
 @dataclass
 class _Lanes:
-    """The lanes of the Service, as the roadmap consumer and the webhook route reach them: a
-    scoped update runs at once on the worker of its lane, as an idle worker runs it, and each
-    whole-round trigger is recorded. The repository, its secret and the delivery cache are here
-    too, so a delivery is routed as the Service routes it."""
+    """The Service, as the roadmap consumer and the webhook route reach it: the lanes, the
+    repository, its secret and the delivery cache."""
 
     state_dir: Path
     bot_login: str | None = None
@@ -79,32 +77,10 @@ class _Lanes:
     jobs: Mapping[str, str] = field(default_factory=lambda: {STATUS_LANE: "watch"})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
-    scoped: list[tuple[str, str]] = field(default_factory=list)
-    triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)
 
     def is_draining(self) -> bool:
         """Whether the Service drains: it does not, so the route reads the body."""
         return False
-
-    def enqueue_scoped(self, repo: str, lane: str, scoped: Callable[[], None]) -> bool:
-        """Run the scoped update at once on the worker of `lane`, and record its lane."""
-        self.scoped.append((repo, lane))
-        scoped()
-        return True
-
-    def enqueue_trigger(
-        self,
-        repo: str,
-        source: str,
-        event: str,
-        action: str,
-        *,
-        lane: str | None = None,
-        subject: int | None = None,
-    ) -> bool:
-        """Record a whole-round trigger of `repo`, which the fake Service runs nowhere."""
-        self.triggers.append((repo, event, action, subject))
-        return True
 
 
 @pytest.fixture

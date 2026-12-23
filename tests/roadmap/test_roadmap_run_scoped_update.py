@@ -1,7 +1,5 @@
-"""The scoped intake of one issue, the watch round of named pull requests, and the poll that
-reconciles after a lost delivery (#1533). The scoped intake reads every issue through the listing
-snapshot (#3670). A watch round with pull request numbers reads those pull requests only (#4413).
-"""
+"""The scoped intake of one issue, and the poll that reconciles after a lost delivery (#1533). The
+scoped intake reads every issue through the listing snapshot (#3670)."""
 
 from __future__ import annotations
 
@@ -12,23 +10,18 @@ import httpx2
 import pytest
 
 from devops_cli.ai.client import LLMClient
-from devops_cli.config.constants import (
-    CONST_ROADMAP_WATCH_LEDGER_FILENAME,
-)
 from devops_cli.config.settings import AIConfig
 from devops_cli.roadmap.intake.intake_model import GatewayIntakeModel, ModelProposal
 from devops_cli.roadmap.run import service_state_dir
 from devops_cli.roadmap.state_stores import read_intake_record
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.listing_snapshot import intake_listing
-from devops_cli.roadmap.stores.store import CloseReason, ItemField, StageRecordKey
-from devops_cli.roadmap.watch_row import watch_round
+from devops_cli.roadmap.stores.store import CloseReason
 from tests.support.fakes.embeddings import FakeEmbedder
-from tests.support.fakes.github import API, GitHubApiFake, RunnerSession, github_json
+from tests.support.fakes.github import API, GitHubApiFake, RunnerSession
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessFake
-from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.llm_stream_fakes import serve_llm
 from tests.support.roadmap_intake import FINISHED, on_github
 from tests.support.roadmap_run import (
@@ -46,109 +39,12 @@ from tests.support.roadmap_run import (
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
-_HEAD = "4" * 40
-
-_INFRA_CHECK = "Semantic PR title"
-
 
 @pytest.fixture
 def github_api(github_api_and_gh: tuple[GitHubApiFake, ProcessFake]) -> GitHubApiFake:
     """GitHub's API faked for every GitHub session."""
     api, _process = github_api_and_gh
     return api
-
-
-def _plan_branch(pull: int) -> str:
-    """The branch of the plan draft `pull`. The tests stage the draft 42 for issue #1 and the
-    draft 43 for issue #2, and the branch of a plan names its issue."""
-    return f"feat/{pull - 41}-plan"
-
-
-def _staged_draft(store: InMemoryRoadmapStore, pull: int) -> int:
-    """An open Item of `store` whose record names the staged draft `pull`."""
-    issue = store.seed_issue(f"Plan {pull}", fields={ItemField.PRIORITY: "P1-High"})
-    item = store.item(issue)
-    assert item is not None
-    store.set_marks(item, {StageRecordKey.PR: str(pull), StageRecordKey.BRANCH: _plan_branch(pull)})
-    return issue
-
-
-def _route_open_draft(api: GitHubApiFake, pull: int) -> None:
-    """Answer the reads of the open plan draft `pull`, whose infra check fails, so that the round
-    reads it and takes no ready path."""
-    api.route(
-        "GET",
-        f"/repos/{REPO}/pulls/{pull}",
-        github_json(
-            {
-                "number": pull,
-                "state": "open",
-                "merged": False,
-                "draft": True,
-                "body": f"The plan of pull {pull}.",
-                "head": {"sha": _HEAD, "ref": _plan_branch(pull)},
-                "base": {"ref": "main", "repo": {"default_branch": "main"}},
-            }
-        ),
-    )
-    api.route(
-        "GET",
-        f"/repos/{REPO}/commits/{_HEAD}/check-runs",
-        github_json(
-            {"check_runs": [{"name": _INFRA_CHECK, "status": "completed", "conclusion": "failure"}]}
-        ),
-    )
-
-
-def _watch(store: InMemoryRoadmapStore, tmp_path: Path, *pulls: int) -> None:
-    """Run a watch round of the pull requests `pulls`, and of no other."""
-    repo_dir = tmp_path / REPO_DIR
-    repo_dir.mkdir(parents=True, exist_ok=True)
-    watch_round(
-        store,
-        repo=REPO,
-        ledger_path=repo_dir / CONST_ROADMAP_WATCH_LEDGER_FILENAME,
-        repo_dir=repo_dir,
-        now=NOW,
-        pull_numbers=pulls,
-    )
-
-
-def _for_pull(requests: list[str], pull: int) -> list[str]:
-    """Each request of `requests` that names pull request `pull`."""
-    return [request for request in requests if f"/pulls/{pull}" in request]
-
-
-@pytest.mark.usefixtures("cluster")
-def test_a_watch_round_of_named_pull_requests_reads_no_other_pull_request(
-    github_api: GitHubApiFake, tmp_path: Path
-) -> None:
-    """A round of one number reads that pull request only, a round of two numbers reads the two, and
-    a number that matches no staged draft sends no request (#4413)."""
-    store, _, _ = make_candidates(0)
-    _staged_draft(store, 42)
-    _staged_draft(store, 43)
-    _route_open_draft(github_api, 42)
-    _route_open_draft(github_api, 43)
-    start = len(github_api.requested)
-
-    _watch(store, tmp_path, 42)
-    pull_round = github_api.requested[start:]
-    start = len(github_api.requested)
-    _watch(store, tmp_path, 42, 43)
-    suite_round = github_api.requested[start:]
-    start = len(github_api.requested)
-    _watch(store, tmp_path, 99)
-
-    assert (
-        bool(_for_pull(pull_round, 42)),
-        _for_pull(pull_round, 43),
-        bool(_for_pull(suite_round, 42)),
-        bool(_for_pull(suite_round, 43)),
-        _for_pull(github_api.requested[start:], 99),
-        (tmp_path / REPO_DIR / CONST_ROADMAP_WATCH_LEDGER_FILENAME).exists(),
-        (tmp_path / REPO_DIR / "schedule.json").exists(),
-    ) == (True, [], True, True, [], True, False)
 
 
 @pytest.mark.parametrize("action", ["opened", "edited", "reopened"])
@@ -435,22 +331,3 @@ def test_a_scoped_intake_with_a_kept_snapshot_reads_only_the_issues_changed_sinc
         ],
         ["priority/p2-medium"],
     )
-
-
-@pytest.mark.usefixtures("cluster")
-def test_a_watch_round_starts_its_inflow_series(
-    github_api: GitHubApiFake, tmp_path: Path, otlp: FakeCollector
-) -> None:
-    """Test first for #9153: the watch round starts a zero person cause inflow series for its
-    repository and the cause `watch_cycles` before the first item."""
-    from devops_cli.telemetry.instruments import ROADMAP_PERSON_CAUSE_INFLOW_TOTAL
-
-    store, _, _ = make_candidates(0)
-    _staged_draft(store, 42)
-    _route_open_draft(github_api, 42)
-
-    _watch(store, tmp_path, 42)
-
-    assert otlp.points(ROADMAP_PERSON_CAUSE_INFLOW_TOTAL.name) == [
-        ({"repo": REPO, "cause": "watch_cycles"}, 0.0)
-    ]

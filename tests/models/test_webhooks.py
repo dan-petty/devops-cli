@@ -35,7 +35,6 @@ def test_an_issue_comment_payload_exposes_the_comment_and_the_pull_request_marke
             "comment": {
                 "body": "implement: retry",
                 "author_association": "MEMBER",
-                "created_at": "2026-11-23T22:18:00Z",
             },
             "sender": {"login": "example-person"},
         },
@@ -51,7 +50,6 @@ def test_an_issue_comment_payload_exposes_the_comment_and_the_pull_request_marke
     assert comment.comment is not None
     assert comment.comment.body == "implement: retry"
     assert comment.comment.author_association == "MEMBER"
-    assert comment.comment.created_at == datetime(2026, 11, 23, 22, 18, tzinfo=UTC)
     assert comment.issue is not None
     assert comment.issue.pull_request is not None
     assert comment.issue.pull_request.number is None
@@ -62,15 +60,12 @@ def test_an_issue_comment_payload_exposes_the_comment_and_the_pull_request_marke
 
 
 def test_a_published_release_payload_parses() -> None:
-    """Verify that a published release payload exposes its tag, its URL, its body and its flags."""
+    """Verify that a published release payload exposes its flags and its publication time."""
     payload = GitHubWebhookPayload.model_validate(
         {
             "action": "published",
             "repository": {"full_name": "example/example"},
             "release": {
-                "tag_name": "v1.2.3",
-                "html_url": "https://github.com/example/example/releases/tag/v1.2.3",
-                "body": "## What changed\n\n- Close #123",
                 "draft": False,
                 "prerelease": False,
                 "published_at": "2026-11-24T05:20:00Z",
@@ -80,9 +75,6 @@ def test_a_published_release_payload_parses() -> None:
 
     assert payload.action == "published"
     assert payload.release is not None
-    assert payload.release.tag_name == "v1.2.3"
-    assert payload.release.html_url == "https://github.com/example/example/releases/tag/v1.2.3"
-    assert payload.release.body == "## What changed\n\n- Close #123"
     assert payload.release.draft is False
     assert payload.release.prerelease is False
     assert payload.release.published_at == datetime(2026, 11, 24, 5, 20, tzinfo=UTC)

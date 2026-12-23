@@ -564,8 +564,6 @@ class ServiceManager:
         self.configured_repos: frozenset[RepoRef] = frozenset(
             ref for ref in map(repo_ref_or_none, config.repos) if ref is not None
         )
-        self._timers: set[threading.Timer] = set()
-        self._timers_lock = threading.Lock()
         self.workers: dict[tuple[str, str], Any] = {}
         _ = valkey_free_lanes
         prime_service_counters(
@@ -775,7 +773,6 @@ class ServiceManager:
         """Stop the rows at once, after a loss of the Lease: no round starts, and each round in
         flight ends at its next GitHub request."""
         self._stop_event.set()
-        self._cancel_timers()
         if self.windows is not None:
             self.windows.cut()
         for worker in self.workers.values():
@@ -807,63 +804,6 @@ class ServiceManager:
             self.workers[(repo, name)].enqueue(
                 source=source, event=event, action=action, subject=subject
             )
-        return True
-
-    def enqueue_trigger_after(
-        self,
-        delay: float,
-        repo: str,
-        source: str,
-        event: str,
-        action: str,
-        *,
-        lane: str | None = None,
-        subject: int | None = None,
-    ) -> bool:
-        """Enqueue a trigger as `enqueue_trigger` does, once `delay` seconds passed; False for an
-        unmanaged repository, an unknown lane or a stopped Service. A timer that did not end when
-        the Service stops is cancelled, and the poll of the lane finds the work later (#9817)."""
-        if (
-            repo not in self.config.repos
-            or (lane is not None and lane not in self.jobs)
-            or self._stop_event.is_set()
-        ):
-            return False
-
-        def fire() -> None:
-            with self._timers_lock:
-                self._timers.discard(timer)
-            if not self._stop_event.is_set():
-                self.enqueue_trigger(repo, source, event, action, lane=lane, subject=subject)
-
-        timer = threading.Timer(delay, fire)
-        timer.daemon = True
-        with self._timers_lock:
-            self._timers.add(timer)
-        timer.start()
-        return True
-
-    def pending_timers(self) -> tuple[threading.Timer, ...]:
-        """The timers of `enqueue_trigger_after` that did not end."""
-        with self._timers_lock:
-            return tuple(self._timers)
-
-    def _cancel_timers(self) -> None:
-        """Cancel every timer of `enqueue_trigger_after` that did not end."""
-        with self._timers_lock:
-            timers, self._timers = tuple(self._timers), set()
-        for timer in timers:
-            timer.cancel()
-
-    def enqueue_scoped(self, repo: str, lane: str, scoped_func: Callable[[], None]) -> bool:
-        """Enqueue a scoped update task on the specified lane worker of the repository; False for
-        an unmanaged repository or unknown lane."""
-        if repo not in self.config.repos:
-            return False
-        worker = self.workers.get((repo, lane))
-        if worker is None:
-            return False
-        worker.enqueue_scoped(scoped_func)
         return True
 
     def lane_statuses(self, repo: str | None = None) -> list[LaneStatus]:
@@ -922,7 +862,6 @@ class ServiceManager:
         window state, cancels background tasks, and returns without waiting."""
         self._draining = True
         self._stop_event.set()
-        self._cancel_timers()
         begin_service_stop()
         if self.windows is not None:
             self.windows.close()

@@ -32,7 +32,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
 )
 from devops_cli.exceptions import GitOperationError
-from devops_cli.github.repo_ref import RepoRef
+from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.roadmap import sweep
 from devops_cli.roadmap.run import FailureLedger, JobOutcome
 from devops_cli.roadmap.shared_state import SENTINEL_KEY, DeliveryMarks
@@ -40,6 +40,7 @@ from devops_cli.roadmap.state_stores import ScheduleStore
 from devops_cli.server.routes.webhooks import create_webhook_router, roadmap_consumer
 from devops_cli.valkey.cache import ValkeyCacheTier, install_roadmap_state_tier
 from tests.support.fakes.kubernetes import FakeCluster
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.fakes.valkey import valkey_client_on
 from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_run import REPO
@@ -144,11 +145,7 @@ def _labeled(label: str = "status/ready", **parts: Any) -> dict[str, Any]:
 
 
 def _comment(body: str, association: str = "MEMBER") -> dict[str, Any]:
-    comment = {
-        "body": body,
-        "author_association": association,
-        "created_at": "2026-12-23T10:00:00Z",
-    }
+    comment = {"body": body, "author_association": association}
     return _payload("created", issue={"number": 7}, comment=comment)
 
 
@@ -183,25 +180,35 @@ def _template() -> dict[str, Any]:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def _run_sweep(cli: Callable[..., Any], workflow: dict[str, Any] | None = None) -> Any:
-    """Run the container of the template with the parameters of `workflow`, or with the defaults of
-    the template, as the CronWorkflow does."""
-    spec = _template()["spec"]
-    given = spec["arguments"]["parameters"]
+def _filled(text: str, workflow: dict[str, Any] | None = None) -> str:
+    """`text` of the template with the parameters of `workflow`, or with the defaults of the
+    template, as the CronWorkflow gives them."""
+    given = _template()["spec"]["arguments"]["parameters"]
     if workflow is not None:
         given = [*given, *workflow["spec"]["arguments"]["parameters"]]
     values = {parameter["name"]: parameter["value"] for parameter in given}
+    return re.sub(r"\{\{workflow\.parameters\.(\w+)\}\}", lambda m: values[m[1]], text)
 
-    def filled(text: str) -> str:
-        return re.sub(r"\{\{workflow\.parameters\.(\w+)\}\}", lambda m: values[m[1]], text)
 
-    container = spec["templates"][0]["container"]
+def _run_sweep(cli: Callable[..., Any], workflow: dict[str, Any] | None = None) -> Any:
+    """Run the container of the template with the parameters of `workflow`."""
+    container = _template()["spec"]["templates"][0]["container"]
     env = {
-        entry["name"]: filled(entry["value"])
+        entry["name"]: _filled(entry["value"], workflow)
         for entry in container["env"]
         if "workflow.parameters" in entry.get("value", "")
     }
-    return cli(*(filled(arg) for arg in container["args"]), env=env)
+    return cli(*(_filled(arg, workflow) for arg in container["args"]), env=env)
+
+
+def _suspend(cli: Callable[..., Any], ran: list[str], faults: set[str], row: str) -> None:
+    """Fail `row` in scheduled sweeps up to its limit, so the ledger suspends it. The other rows
+    are fresh. The row still fails after this call."""
+    _fresh(*(name for name in ROWS if name != row))
+    faults.add(row)
+    for _ in range(FailureLedger().limit):
+        assert _run_sweep(cli).exit_code == 1
+    ran.clear()
 
 
 # ── The rows of an event ──────────────────────────────────────────────────────
@@ -267,30 +274,69 @@ def test_a_comment_of_an_author_with_no_write_access_creates_no_workflow(
     assert _workflows(cluster) == []
 
 
-def test_an_event_starts_a_suspended_row_and_a_scheduled_sweep_does_not(
+def test_a_trusted_comment_starts_a_suspended_row_and_a_scheduled_sweep_does_not(
     webhooks: TestClient,
     cluster: FakeCluster,
     cli: Callable[..., Any],
     ran: list[str],
     faults: set[str],
+    roadmap_store: InMemoryRoadmapStore,
 ) -> None:
-    """The row `implement` fails up to its limit, and the ledger suspends it. A sweep with no event
-    does not start it, and an event of another row does not start it. Its own event does."""
-    _fresh(*(name for name in ROWS if name != "implement"))
-    faults.add("implement")
-    for _ in range(FailureLedger().limit):
-        assert _run_sweep(cli).exit_code == 1
-    faults.clear()
-    ran.clear()
-
+    """The comment is new input for the row (#2754). The row still fails, so it runs for its limit
+    of rounds, and then the ledger suspends it again."""
+    _suspend(cli, ran, faults, "implement")
     _run_sweep(cli)
-    _deliver(webhooks, "release", _payload("published"), "d-1")
-    _run_sweep(cli, _workflows(cluster)[-1])
-    assert ran == ["release_comments"]
+    assert ran == []
 
-    _deliver(webhooks, "issue_comment", _comment("implement: retry"), "d-2")
-    _run_sweep(cli, _workflows(cluster)[-1])
-    assert ran == ["release_comments", "implement"]
+    issue = roadmap_store.seed_issue("An item")
+    roadmap_store.seed_comment(
+        issue, "implement: retry", author_login="alice", author_association="MEMBER"
+    )
+    _deliver(webhooks, "issue_comment", _comment("implement: retry"))
+    _run_sweep(cli, _workflows(cluster)[0])
+    assert ran == ["implement"]
+
+    for _ in range(FailureLedger().limit + 1):
+        _run_sweep(cli)
+    assert ran == ["implement"] * FailureLedger().limit
+
+
+@pytest.mark.parametrize(
+    ("event", "payload", "row"),
+    [
+        ("pull_request", _payload("closed", pull_request={"number": 9}), "stage"),
+        ("issues", _payload("closed", issue={"number": 7}), "implement"),
+        ("issues", _labeled("triage"), "stage"),
+        ("release", _payload("published"), "release_comments"),
+    ],
+    ids=["closed-pull", "closed-issue", "label-of-a-form", "release"],
+)
+def test_an_event_that_is_no_trusted_comment_starts_no_suspended_row(
+    webhooks: TestClient,
+    cluster: FakeCluster,
+    cli: Callable[..., Any],
+    ran: list[str],
+    faults: set[str],
+    event: str,
+    payload: dict[str, Any],
+    row: str,
+) -> None:
+    """An account with no write access can close its own issue or pull request, and the labels of an
+    issue form are labels that the author adds. The suspended row waits for its retry time, and
+    the other rows of the event run."""
+    _suspend(cli, ran, faults, row)
+    _deliver(webhooks, event, payload)
+    (workflow,) = _workflows(cluster)
+    others = {
+        each.name
+        for each in sweep.SWEEP_ROWS
+        if each.name != row
+        and sweep.SWEEP_EVENTS[f"{event}.{payload['action']}"] in each.batch_keys
+    }
+
+    result = _run_sweep(cli, workflow)
+
+    assert (result.exit_code, set(ran)) == (0, others), result.output
 
 
 # ── The Workflow of an event ──────────────────────────────────────────────────
@@ -308,7 +354,11 @@ def test_the_workflow_holds_a_name_of_a_fixed_list_and_no_text_of_the_payload(
 
     made = _workflows(cluster)
     assert [workflow["spec"]["arguments"]["parameters"] for workflow in made] == [
-        [{"name": "repo", "value": REPO}, {"name": "event", "value": event}]
+        [
+            {"name": "repo", "value": REPO},
+            {"name": "lock", "value": REPO.replace("/", ".")},
+            {"name": "event", "value": event},
+        ]
         for event in ("issue_comment.reply", "issues.labeled", "")
     ]
     assert [workflow["metadata"]["labels"]["roadmap.devops-cli/event"] for workflow in made] == [
@@ -319,6 +369,18 @@ def test_the_workflow_holds_a_name_of_a_fixed_list_and_no_text_of_the_payload(
     written = json.dumps(made)
     for outside in (TEXT, "A title", "label-from-outside", "alice", "$(id)", "from-outside"):
         assert outside not in written
+
+
+def test_the_mutex_of_a_webhook_sweep_has_the_lock_name_of_its_repository(
+    webhooks: TestClient, cluster: FakeCluster
+) -> None:
+    """ADR 0022, section 4: `<row>-<owner>.<name>`, which holds no `/`."""
+    _deliver(webhooks, "issues", _labeled())
+    (mutex,) = _template()["spec"]["synchronization"]["mutexes"]
+
+    name = _filled(mutex["name"], _workflows(cluster)[0])
+
+    assert name == RepoRef(REPO).lock_name(ServiceRow.SWEEP)
 
 
 def test_two_events_in_one_tick_make_two_workflows_and_a_repeated_delivery_makes_none(

@@ -67,9 +67,6 @@ class _FakeServiceManager:
     def enqueue_trigger(self, *args: Any, **kwargs: Any) -> bool:
         return True
 
-    def enqueue_scoped(self, *args: Any, **kwargs: Any) -> bool:
-        return True
-
 
 def test_two_merged_deliveries_create_one_job(
     tmp_path: Path,

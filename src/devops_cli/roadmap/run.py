@@ -99,7 +99,6 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
     CONST_SERVICE_METRIC_JOB_SUSPENDED,
     CONST_SERVICE_METRIC_JOBS,
-    CONST_SERVICE_SOURCE_POLL,
 )
 from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
@@ -1554,12 +1553,12 @@ class FailureLedger:
 
     A job that fails `limit` rounds in a row does not run until its input is not the one it
     failed on, or until its retry time (#4065). Without a `limit`, the ledger reads the setting
-    `service.max_failed_rounds` (#4802). New input is a webhook trigger, a change to an
-    item the job reads, or a comment of a person (#2754). The retry time is the time of the last
-    failed round plus `RETRY_AFTER` of the failure class of that round: after it, the job runs one
-    probe round. A failed probe round sets a new retry time, and a success clears the job's
-    record. A poll alone brings no new input, so a failing job costs one round for each wait and
-    not one for each round. With a `record`, the ledger is kept in that file at each change and
+    `service.max_failed_rounds` (#4802). New input is a change to an item the job reads, or a
+    comment of a person (#2754). The retry time is the time of the last failed round plus
+    `RETRY_AFTER` of the failure class of that round: after it, the job runs one probe round. A
+    failed probe round sets a new retry time, and a success clears the job's record. A poll or a
+    webhook alone brings no new input, so a failing job costs one round for each wait and not one
+    for each round (#11132). With a `record`, the ledger is kept in that file at each change and
     read back when the ledger is made, so a restart of the Service keeps it (#2474). The Service's
     /metrics shows each job that failed its limit of rounds in a row, with the class of its last
     failure (#2475).
@@ -1825,26 +1824,15 @@ def service_state_dir(data_dir: Path | str | None = None) -> Path:
     return _resolve_data_dir(data_dir) / "roadmap"
 
 
-def _has_push(batch: Mapping[tuple[str, str, str], int]) -> bool:
-    """Whether the batch holds a trigger other than a poll, such as a webhook delivery."""
-    return any(key[0] != CONST_SERVICE_SOURCE_POLL for key in batch)
-
-
-def _round_input(
-    changes: Sequence[Change],
-    batch: Mapping[tuple[str, str, str], int],
-    at: datetime,
-    comment_at: datetime | None = None,
-) -> str:
+def _round_input(changes: Sequence[Change], comment_at: datetime | None = None) -> str:
     """What the round's jobs read, as one digest a ledger record can keep: the changes since the
-    oldest last success and, when the batch holds a trigger other than a poll, the time of the
-    round, so such a trigger is new input to every job. A poll alone brings no new input: a
-    suspended row runs one probe round at its retry time, which `FailureLedger` keeps (#4065), and
-    not each hour (#9203). A row that failed a round also holds `comment_at`, when the newest
-    comment of a person was made, so that person's answer is new input for it (#2754). A row with
-    no such comment has the digest it had before."""
+    oldest last success. A trigger alone, a poll or a webhook, brings no new input: a suspended
+    row runs one probe round at its retry time, which `FailureLedger` keeps (#4065), and not each
+    hour (#9203). A row that failed a round also holds `comment_at`, when the newest comment of a
+    person was made, so that person's answer is new input for it (#2754). A row with no such
+    comment has the digest it had before."""
     seen = [(change.kind.value, change.number, change.at.isoformat()) for change in changes]
-    parts: list[Any] = [seen, at.isoformat() if _has_push(batch) else None]
+    parts: list[Any] = [seen]
     if comment_at is not None:
         parts.append(comment_at.isoformat())
     return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()
@@ -1853,15 +1841,11 @@ def _round_input(
 def _row_inputs(
     rows: Sequence[JobRow],
     changes: Sequence[Change],
-    batch: Mapping[tuple[str, str, str], int],
-    at: datetime,
     comment_stamps: Mapping[str, datetime],
 ) -> dict[str, str]:
     """The input of each row in the round: the input of the round, and for a row in
     `comment_stamps` also the time of that comment of a person (#2754)."""
-    return {
-        row.name: _round_input(changes, batch, at, comment_stamps.get(row.name)) for row in rows
-    }
+    return {row.name: _round_input(changes, comment_stamps.get(row.name)) for row in rows}
 
 
 _COMMENT_WINDOW = DEFAULT_GH_REST_PER_PAGE
@@ -1874,7 +1858,6 @@ def _person_comment_stamps(
     initially_due: Mapping[str, bool],
     schedule: Mapping[str, datetime],
     failures: FailureLedger,
-    batch: Mapping[tuple[str, str, str], int],
     repo: str,
     store: RoadmapStore,
 ) -> dict[str, datetime]:
@@ -1890,11 +1873,8 @@ def _person_comment_stamps(
     input for it, so what a row holds never depends on the other rows that set the start of the
     read.
 
-    The round reads nothing when a webhook started it, since the time of such a round is already
-    new input for every row, and when no row that may run failed a round. A read that fails
-    raises, as the read of the changes does."""
-    if _has_push(batch):
-        return {}
+    The round reads nothing when no row that may run failed a round. A read that fails raises, as
+    the read of the changes does."""
     failed = [
         row.name
         for row in rows
@@ -2084,7 +2064,7 @@ def _execute_due_rows(
     clone_jobs: list[str] = []
     error_entries: list[tuple[list[str], Exception]] = []
     stop: ServiceStoppingError | None = None
-    inputs = _row_inputs(rows, changes, active_batch, current_time, comment_stamps)
+    inputs = _row_inputs(rows, changes, comment_stamps)
     ordered_rows = (
         tuple(sorted(rows, key=lambda r: not _batch_matches(active_batch, r))) if subjects else rows
     )
@@ -2216,9 +2196,8 @@ def run_due_jobs(
     With no trigger in the batch, rows are judged on no changes, which reads nothing; a round
     whose rows are all not due reads no more than its changes and the newest issue (#4540).
     Each row is judged by `schedule.json` as the round found it, and each success is written as
-    it happens. When a row that may run failed a round before, a round that only polls reads the
-    newest comments of the repository once, for a comment of a person is new input for such a
-    row (#2754).
+    it happens. When a row that may run failed a round before, the round reads the newest comments
+    of the repository once, for a comment of a person is new input for such a row (#2754).
     """
     from devops_cli.roadmap.state_stores import ScheduleStore
 
@@ -2269,7 +2248,7 @@ def run_due_jobs(
         ledger = failures or FailureLedger()
         with _round_step(repo, lane, StepName.COMMENT_STAMPS):
             comment_stamps = _person_comment_stamps(
-                rows, initially_due, schedule, ledger, active_batch, repo, store
+                rows, initially_due, schedule, ledger, repo, store
             )
         return _execute_due_rows(
             rows,

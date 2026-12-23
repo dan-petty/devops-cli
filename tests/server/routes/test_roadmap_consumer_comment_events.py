@@ -17,7 +17,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -45,6 +45,7 @@ from devops_cli.server.routes.webhooks import (
 )
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.github import GitHubApiFake
+from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.roadmap_run import REPO
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "cluster")
@@ -87,9 +88,7 @@ class _ServiceConfig:
 @dataclass
 class _Service:
     """The Service as the webhook route reaches it: the repository, its secret, the login of the
-    App's own bot, the lanes of its rows and the delivery cache. The fake Service records the
-    whole-round triggers and the scoped updates that a delivered event queues, and runs neither, so
-    a test sees which row the route picked for which lane without starting a roadmap round."""
+    App's own bot, the lanes of its rows and the delivery cache."""
 
     bot_login: str | None = BOT
     webhook_secret: str = SECRET
@@ -97,33 +96,10 @@ class _Service:
     configured_repos: frozenset[RepoRef] = frozenset({RepoRef(REPO)})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
-    triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)
-    scoped: list[tuple[str, str]] = field(default_factory=list)
-    updates: list[Callable[[], None]] = field(default_factory=list)
 
     def is_draining(self) -> bool:
         """Whether the Service drains: it does not, so the route reads the body."""
         return False
-
-    def enqueue_trigger(
-        self,
-        repo: str,
-        source: str,
-        event: str,
-        action: str,
-        *,
-        lane: str | None = None,
-        subject: int | None = None,
-    ) -> bool:
-        """Record a whole-round trigger of `repo`, which the fake Service runs nowhere."""
-        self.triggers.append((repo, event, action, subject))
-        return True
-
-    def enqueue_scoped(self, repo: str, lane: str, scoped: Callable[[], None]) -> bool:
-        """Record a scoped update of `lane`, which the fake Service does not run."""
-        self.scoped.append((repo, lane))
-        self.updates.append(scoped)
-        return True
 
 
 def _app(service: _Service) -> FastAPI:
@@ -194,13 +170,13 @@ def _ignored_comments() -> float:
 
 
 def test_a_bot_an_edited_action_an_untrusted_author_or_a_pull_request_comment_is_refused_with_no_request(
-    github_api: GitHubApiFake,
+    github_api: GitHubApiFake, cluster: FakeCluster
 ) -> None:
     """A comment that is not a `created` comment, one of a bot, one on a pull request and one of
     an author without write access are each refused before `deliver`: the action, the bot and the
     pull request marker answer `CONST_SERVICE_STATUS_COMMENT_REFUSED`, and the untrusted author
-    answers `CONST_SERVICE_STATUS_UNTRUSTED_COMMENT`, which counts as ignored. No refusal queues
-    a trigger or a scoped update, and none records a GitHub request (#4415)."""
+    answers `CONST_SERVICE_STATUS_UNTRUSTED_COMMENT`, which counts as ignored. No refusal creates
+    a Workflow, and none records a GitHub request (#4415)."""
     service = _Service()
     before = _ignored_comments()
 
@@ -224,7 +200,7 @@ def test_a_bot_an_edited_action_an_untrusted_author_or_a_pull_request_comment_is
         "pull_request": (200, {"status": CONST_SERVICE_STATUS_COMMENT_REFUSED}),
         "untrusted": (200, {"status": CONST_SERVICE_STATUS_UNTRUSTED_COMMENT}),
     }
-    assert (service.triggers, service.scoped, github_api.requested) == ([], [], [])
+    assert (cluster.custom_objects.objects, github_api.requested) == ({}, [])
     assert _ignored_comments() - before == 5.0
 
 

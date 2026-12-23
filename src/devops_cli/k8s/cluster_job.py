@@ -506,6 +506,7 @@ def sweep_workflow(repo: RepoRef, name: str, *, event: str = "") -> dict[str, An
             "arguments": {
                 "parameters": [
                     {"name": "repo", "value": repo.key},
+                    {"name": "lock", "value": ".".join(repo.path_parts)},
                     {"name": "event", "value": event},
                 ]
             },
