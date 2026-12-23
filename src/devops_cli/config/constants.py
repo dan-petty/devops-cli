@@ -4539,10 +4539,9 @@ CONST_ROADMAP_API_OPENAPI_PATH: Final[str] = f"{CONST_ROADMAP_API_PREFIX}/openap
 CONST_ROADMAP_RUN_CLONE_DIRNAME: Final[str] = "clone"
 # The clone of the commands of the model rows when a person gives no `--source` (#2654).
 CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME: Final[str] = "model-clone"
-# The folder of the clone of each Service lane, `lanes/<lane>`, so no two lanes share a working
-# tree (#5553).
-CONST_ROADMAP_RUN_LANES_DIRNAME: Final[str] = "lanes"
 CONST_ROADMAP_REFINE_DUE_STAMP: Final[str] = "refine_due"
+# The variable of the sweep pod that holds the name of the webhook event of its Workflow (#11132).
+CONST_ROADMAP_SWEEP_EVENT_VARIABLE: Final[str] = "ROADMAP_SWEEP_EVENT"
 CONST_ROADMAP_INTAKE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "opened"),
     ("webhook", "issues", "reopened"),
@@ -4550,7 +4549,7 @@ CONST_ROADMAP_INTAKE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
 # The source of a trigger that no GitHub delivery makes: a round of the Service or a timer of it
 # wakes a lane of its own accord (#9817).
 CONST_SERVICE_SOURCE_INTERNAL: Final[str] = "internal"
-# The internal key that makes the alternatives row due: a scoped update placed a P0 or a P1 item.
+# The internal key that makes the alternatives row due: intake placed a P0 or a P1 item.
 # The Service enqueues it after the settle time. It is no GitHub action, so a plain `opened`
 # never makes the row due (#9817).
 CONST_ROADMAP_URGENT_PLACED_KEY: Final[tuple[str, str, str]] = (
@@ -4574,6 +4573,19 @@ CONST_ROADMAP_ALTERNATIVES_FAST_LIMIT: Final[int] = 4
 CONST_ROADMAP_ALTERNATIVES_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     CONST_ROADMAP_URGENT_PLACED_KEY,
 )
+# The keys that a trusted comment on an issue wakes (#4415): the `implement` row for a retry
+# command, whose own rule clears the stop, and the `refine` row for another comment, which reads
+# the reply. The text of the comment decides the key, and no key holds that text (#11132).
+CONST_ROADMAP_COMMENT_RETRY_KEY: Final[tuple[str, str, str]] = (
+    "webhook",
+    "issue_comment",
+    "retry",
+)
+CONST_ROADMAP_COMMENT_REPLY_KEY: Final[tuple[str, str, str]] = (
+    "webhook",
+    "issue_comment",
+    "reply",
+)
 # The webhook keys that make the model rows and the implement row due (#4412): an edit changes
 # the text that refine and retitle read, a label change changes the set that refine, stage and
 # implement act on, and a close frees a `planned_limit` slot. The internal key of an urgent check
@@ -4582,6 +4594,7 @@ CONST_ROADMAP_REFINE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "edited"),
     ("webhook", "issues", "labeled"),
     ("webhook", "issues", "unlabeled"),
+    CONST_ROADMAP_COMMENT_REPLY_KEY,
     CONST_ROADMAP_URGENT_CHECKED_KEY,
 )
 CONST_ROADMAP_RETITLE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
@@ -4596,6 +4609,15 @@ CONST_ROADMAP_STAGE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "closed"),
     ("webhook", "pull_request", "closed"),
 )
+CONST_ROADMAP_IMPLEMENT_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
+    *CONST_ROADMAP_STAGE_BATCH_KEYS,
+    CONST_ROADMAP_COMMENT_RETRY_KEY,
+)
+# The webhook event that makes the release_comments row due (#4416): a published release posts
+# `Released in <tag>` with no wait for the interval of the row.
+CONST_ROADMAP_RELEASE_COMMENTS_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
+    ("webhook", "release", "published"),
+)
 # The webhook events that make the cleanup row due (#5026): a closed issue leaves a staged branch,
 # and a closed plan pull request is a rejected plan to judge.
 CONST_ROADMAP_CLEANUP_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
@@ -4608,17 +4630,16 @@ CONST_ROADMAP_INHERIT_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "labeled"),
     ("webhook", "issues", "unlabeled"),
 )
-# The webhook events that a delivery runs the watch row for (#4413): a new head or a review of a
-# staged pull request, and a finished check suite of one.
+# The webhook events that the watch row reads (#4413): a new head or a review of a staged pull
+# request, and a finished check suite of one. A delivery creates a sweep, which runs the watch row
+# when its interval says so.
 CONST_ROADMAP_WATCH_WEBHOOK_EVENTS: Final[frozenset[str]] = frozenset(
     {"pull_request", "pull_request_review", "check_suite"}
 )
-# The webhook events that a delivery runs the scoped update of a comment for (#4415): a person's
-# retry or reply wakes its row at once. The event holds no intake key, because an intake key would
-# make the intake row due for a comment.
+# The webhook event of a comment (#4415): a person's retry or reply makes its row due. The event
+# holds no intake key, because an intake key would make the intake row due for a comment.
 CONST_ROADMAP_COMMENT_WEBHOOK_EVENTS: Final[frozenset[str]] = frozenset({"issue_comment"})
-# The webhook events that a delivery runs the scoped update of a release for (#4416): a published
-# release posts `Released in <tag>` at once. The event holds no intake key, because a release
+# The webhook event of a release (#4416). The event holds no intake key, because a release
 # delivery names no issue.
 CONST_ROADMAP_RELEASE_WEBHOOK_EVENTS: Final[frozenset[str]] = frozenset({"release"})
 # The webhook events the roadmap jobs' batch keys name and the watch row reads, the events the

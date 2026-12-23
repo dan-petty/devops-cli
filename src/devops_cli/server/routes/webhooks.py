@@ -241,33 +241,6 @@ def _handle_infra_apply_event(
     return repo not in repos
 
 
-def _build_delivery_and_subject(
-    repo: str,
-    event: str,
-    action: str,
-    payload: GitHubWebhookPayload | None,
-) -> tuple[Any, int | None]:
-    """Build the typed WebhookDelivery and determine the subject issue/PR number."""
-    from devops_cli.roadmap.run import WebhookDelivery
-
-    numbers = payload.delivery_numbers if payload is not None else ()
-    issue = payload.issue.number if payload is not None and payload.issue else None
-    comment = payload.comment if payload is not None else None
-    release = payload.release if payload is not None else None
-    subject = issue if issue is not None else next(iter(numbers), None)
-    delivery = WebhookDelivery(
-        repo=repo,
-        event=event,
-        action=action,
-        number=issue,
-        pull_numbers=numbers,
-        comment=None if comment is None else comment.body,
-        comment_at=None if comment is None else comment.created_at,
-        release=release,
-    )
-    return delivery, subject
-
-
 def _handle_docs_audit_push_event(
     repo: str,
     event: str,
@@ -427,6 +400,11 @@ class _DeliveryHeld(Exception):
 _INTAKE_WEBHOOK_ACTIONS: Final[frozenset[str]] = frozenset({"opened", "edited", "reopened"})
 
 
+def _issue_number(payload: GitHubWebhookPayload | None) -> int | None:
+    """The number of the issue that a delivery is about, or None when it names no issue."""
+    return payload.issue.number if payload is not None and payload.issue else None
+
+
 def _try_submit_scoped_intake(repo: str, event: str, action: str, subject: int | None) -> bool:
     """Submit a scoped `roadmap-intake` Workflow for `issues` `opened`/`edited`/`reopened`
     deliveries; raises `_DeliveryHeld` during a hold (#4567)."""
@@ -440,41 +418,47 @@ def _try_submit_scoped_intake(repo: str, event: str, action: str, subject: int |
 
 
 def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
-    """The roadmap jobs' consumer: each event their batch keys name runs a round in every lane of
-    its repository, except the writes of the GitHub App's own bot. A subscribed event that can be
-    scoped runs its scoped update on the lane of its job (`lane_of_row`), over the issue and the
-    pull requests that the delivery names; another event, and a delivery that names no number,
-    stays a hint (ADR 0077). Each trigger names the issue of the delivery, or its first pull
-    request, as its subject (#5553, #4413). A comment delivery is taken only when a person with
-    write access created it on an issue (#4415), and it runs the row that its text wakes: the
-    `implement` row for a retry command and the `refine` row for another comment. A release
-    delivery is taken only when it is a published release that carries its publication time
-    (#4416). An `issues` delivery with the action `transferred` or `deleted` removes the brain
-    entry of its issue, and its trigger names the number as one that left, so the round of each
-    lane drops the record (#7337). The handler only adds to the queues of the lanes and returns."""
+    """The roadmap jobs' consumer (ADR 0077). An `issues` `opened`, `edited` or `reopened` delivery
+    creates the intake unit of its issue (#4567). Each other delivery of a repository in
+    `service.repos` creates a `roadmap-sweep` Workflow. The Workflow names the event when the event
+    makes a row due, as a name of a fixed list, and the sweep runs the rows of that event (#11132).
+
+    The writes of the GitHub App's own bot are refused. A comment delivery is taken only when a
+    person with write access created it on an issue (#4415): a retry command makes the `implement`
+    row due, and another comment makes the `refine` row due. A release delivery is taken only when
+    it is a published release that carries its publication time (#4416). An `issues` delivery with
+    the action `transferred` or `deleted` removes the brain entry of its issue (#7337)."""
 
     def deliver(
         repo: str,
         event: str,
         action: str,
         payload: GitHubWebhookPayload | None = None,
+        delivery: str = "",
     ) -> None:
+        configured = _configured_repos(service_manager)
         GLOBAL_METRICS.increment_counter(
             CONST_SERVICE_METRIC_TRIGGERS,
             labels={
-                "repo": metric_repo_value(repo, _configured_repos(service_manager)),
+                "repo": metric_repo_value(repo, configured),
                 "source": CONST_SERVICE_SOURCE_WEBHOOK,
             },
         )
         if _handle_and_filter_infra(repo, event, action, payload, service_manager):
             return
         _keep_delivery_issue(repo, event, action, payload)
-        _delivery, subject = _build_delivery_and_subject(repo, event, action, payload)
-        if _try_submit_scoped_intake(repo, event, action, subject):
+        if _try_submit_scoped_intake(repo, event, action, _issue_number(payload)):
             return
-        from devops_cli.roadmap.sweep import submit_sweep_workflow
+        if RepoRef(repo) not in configured:
+            return
+        from devops_cli.roadmap.sweep import submit_sweep_workflow, sweep_event
 
-        submit_sweep_workflow(repo)
+        comment = payload.comment if payload is not None else None
+        submit_sweep_workflow(
+            repo,
+            event=sweep_event(event, action, comment=comment.body if comment else None),
+            delivery=delivery,
+        )
 
     def refuse_comment(payload: GitHubWebhookPayload) -> str | None:
         """The status of a delivery that the roadmap consumer ignores, before any GitHub request:
@@ -702,11 +686,16 @@ def _deliver_to_consumer(
     repo: str,
     event: str,
     payload: GitHubWebhookPayload,
+    delivery: str,
 ) -> None:
-    sig = inspect.signature(consumer.deliver)
-    if len(sig.parameters) >= 4 or any(
+    """Call the target of `consumer` with the repository, the event and the action, and with the
+    payload and the delivery id when the target takes them."""
+    parameters = inspect.signature(consumer.deliver).parameters
+    if "delivery" in parameters:
+        consumer.deliver(repo, event, payload.action or "", payload, delivery=delivery)
+    elif len(parameters) >= 4 or any(
         p.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
-        for p in sig.parameters.values()
+        for p in parameters.values()
     ):
         consumer.deliver(repo, event, payload.action or "", payload)
     else:
@@ -730,7 +719,7 @@ def _hand_to_consumers(
     held = False
     for consumer in takers:
         try:
-            _deliver_to_consumer(consumer, repo, delivery.event, payload)
+            _deliver_to_consumer(consumer, repo, delivery.event, payload, delivery.delivery)
         except _DeliveryHeld:
             held = True
         except Exception:

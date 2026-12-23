@@ -136,46 +136,6 @@ def _comment_once(store: RoadmapStore, number: int, first_line: str, body: str) 
         )
 
 
-def comment_one_release(
-    store: RoadmapStore,
-    feed: GitHubReleaseFeed,
-    release: ReleaseInfo,
-    *,
-    ledger_path: Path,
-    repo: str | None = None,
-    now: datetime | None = None,
-    valkey_client: Any = None,
-) -> None:
-    """Post `Released in <tag>` once on each closed issue that `release` carries, as the update
-    scoped to a published delivery does, and set the flag of the tag in the ledger (#4416). The
-    `Live since` pass stays the round's, which waits for the images of the release and reconciles
-    a delivery that never came, so this posts no live comment."""
-    from datetime import UTC
-
-    from devops_cli.roadmap.state_stores import ReleaseLedgerStore
-
-    ledger_store = ReleaseLedgerStore(client=valkey_client) if repo is not None else None
-    ledger = (
-        ledger_store.read(repo, ledger_path)
-        if ledger_store is not None and repo is not None
-        else ReleaseLedger.read(ledger_path)
-    )
-    stamp = now or datetime.now(UTC)
-    flags = ledger.releases.setdefault(release.tag, ReleaseFlags(at=stamp))
-    try:
-        if flags.released:
-            return
-        for number in feed.closed_issues(release):
-            _comment_once(store, number, marker(release.tag, _RELEASED), released_body(release))
-        flags.released = True
-        flags.at = stamp
-    finally:
-        if ledger_store is not None and repo is not None:
-            ledger_store.write(repo, ledger, ledger_path, now=stamp)
-        else:
-            ledger.write(ledger_path)
-
-
 def comment_releases(
     store: RoadmapStore,
     feed: GitHubReleaseFeed,
@@ -266,7 +226,6 @@ def _live_pass(
 
 __all__ = [
     "ReleaseLedger",
-    "comment_one_release",
     "comment_releases",
     "live_body",
     "marker",

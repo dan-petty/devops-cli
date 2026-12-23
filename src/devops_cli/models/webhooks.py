@@ -52,7 +52,8 @@ class WebhookLabel(BaseModel):
 class WebhookComment(BaseModel):
     """The comment an `issue_comment` event is about: its body, the commenter's relation to the
     repository as GitHub gives it (`OWNER`, `MEMBER`, `COLLABORATOR`, `NONE` and others) and the
-    time it was made. A refusal reads the association and a scoped update reads the body."""
+    time it was made. A refusal reads the association, and the body gives the row that the
+    comment makes due."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
@@ -103,15 +104,6 @@ class WebhookIssue(BaseModel):
     updated_at: datetime | None = None
 
 
-class WebhookCheckSuite(BaseModel):
-    """The check suite a check suite event is about. Its `pull_requests` names the pull requests
-    whose head the suite checked, so a delivery reads the numbers with no further request."""
-
-    model_config = ConfigDict(extra="ignore", frozen=True)
-
-    pull_requests: tuple[WebhookPullRequest, ...] = ()
-
-
 class WebhookInstallation(BaseModel):
     """The GitHub App installation named on an App webhook payload (#5327)."""
 
@@ -160,7 +152,6 @@ class GitHubWebhookPayload(BaseModel):
     issue: WebhookIssue | None = None
     label: WebhookLabel | None = None
     pull_request: WebhookPullRequest | None = None
-    check_suite: WebhookCheckSuite | None = None
     comment: WebhookComment | None = None
     release: WebhookRelease | None = None
     commits: tuple[WebhookCommit, ...] = ()
@@ -186,17 +177,3 @@ class GitHubWebhookPayload(BaseModel):
         return (
             self.issue is not None and self.comment is None and self.action in _ISSUE_LEFT_ACTIONS
         )
-
-    @property
-    def delivery_numbers(self) -> tuple[int, ...]:
-        """The numbers of the pull requests that a delivery names, or the number of its issue. An
-        event that names no number gives an empty tuple."""
-        if self.issue is not None and self.issue.number is not None:
-            return (self.issue.number,)
-        if self.pull_request is not None and self.pull_request.number is not None:
-            return (self.pull_request.number,)
-        if self.check_suite is not None:
-            return tuple(
-                pull.number for pull in self.check_suite.pull_requests if pull.number is not None
-            )
-        return ()

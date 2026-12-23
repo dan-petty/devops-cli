@@ -82,7 +82,7 @@ def _stub_sweep_submit(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     submitted: list[str] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: submitted.append(repo),
+        lambda repo, **_: submitted.append(repo),
     )
     return submitted
 

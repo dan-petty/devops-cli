@@ -187,6 +187,7 @@ def test_two_events_in_one_tick_produce_one_create_and_one_409() -> None:
     assert wf["spec"]["workflowTemplateRef"] == {"name": SWEEP_WORKFLOW_TEMPLATE}
 
     jobs = MagicMock()
+    jobs.list_workflows.return_value = ()
     jobs.create_workflow.side_effect = [None, ClusterJobExistsError("exists")]
 
     first = submit_sweep_workflow("dan-petty/devops-cli", now=t1, jobs=jobs)
@@ -300,7 +301,10 @@ def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch)
         remaining_ratio: float | None = None,
         orphan_check: Any = None,
         step_runner: Any = None,
+        due_names: tuple[str, ...] = (),
+        event: str = "unset",
     ) -> Any:
+        assert (due_names, event) == (tuple(row.name for row in sweep.SWEEP_ROWS), "")
         assert remaining_ratio == pytest.approx(0.8)
         orphan_check()
         step_runner(sweep.SWEEP_ROWS[0].name)

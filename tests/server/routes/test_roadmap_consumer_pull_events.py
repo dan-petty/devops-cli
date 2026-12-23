@@ -1,12 +1,9 @@
-"""The roadmap consumer routes a pull request, review or check suite delivery to the `watch` row,
-scoped to the pull requests that the delivery names (#4413). A delivery of the App's own bot starts
-nothing, and an event with no scoped update keeps a whole-round hint.
+"""The roadmap consumer creates a sweep for a pull request, review or check suite delivery (#4413).
 
 Verifies:
-1. A signed pull request delivery runs the scoped watch update on the status lane.
+1. A signed pull request or check suite delivery creates a sweep.
 2. An unsigned delivery is refused.
-3. A delivery of the App's own bot runs no scoped update.
-4. An unscopeable check suite event keeps a whole-round hint.
+3. A delivery of the App's own bot creates no sweep.
 """
 
 from __future__ import annotations
@@ -30,6 +27,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
     CONST_SERVICE_STATUS_OWN_WRITE,
 )
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
 from devops_cli.server.routes.webhooks import (
@@ -77,6 +75,7 @@ class _Lanes:
     bot_login: str | None = None
     webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
+    configured_repos: frozenset[RepoRef] = frozenset({RepoRef(REPO)})
     jobs: Mapping[str, str] = field(default_factory=lambda: {STATUS_LANE: "watch"})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
@@ -200,7 +199,7 @@ def _requests_for(api: GitHubApiFake, pull: int) -> list[str]:
     return [request for request in api.requested if f"/pulls/{pull}" in request]
 
 
-def test_a_signed_pull_request_delivery_runs_the_scoped_update(
+def test_a_signed_pull_request_delivery_creates_a_sweep(
     roadmap_store: InMemoryRoadmapStore,
     github_api: GitHubApiFake,
     tmp_path: Path,
@@ -211,7 +210,7 @@ def test_a_signed_pull_request_delivery_runs_the_scoped_update(
     sweeps: list[str] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: sweeps.append(repo),
+        lambda repo, **_: sweeps.append(repo),
     )
     _staged_draft(roadmap_store, 42)
     _staged_draft(roadmap_store, 43)

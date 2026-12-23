@@ -1,0 +1,32 @@
+# Proposal: #11132
+
+## Why
+A webhook delivery creates a sweep, but the sweep does not know the event (#11132). It runs only the rows that are due by their interval, so a retry command or a reply waits up to the interval of its row. `run_scoped_update`, which ran the row of an event at once, has had no caller since the Service stopped its lanes (#10978).
+
+## What Changes
+- The Service gives the event of a delivery to the Workflow, as a name from the fixed list `SWEEP_EVENTS`. The sweep runs the rows that declare that event, before the rows that are due by their interval.
+- A retry command makes `implement` due. Another trusted comment makes `refine` due. A published release makes `release_comments` due.
+- The sweep of an event waits at most 300 s for the lock of another sweep. A sweep with no event does not wait.
+- A mutex in the WorkflowTemplate lets one webhook sweep of a repository have a pod. The others wait with no pod.
+- The name of the Workflow holds the event and the delivery, so two events in one tick make two sweeps. A delivery joins a sweep that has no pod yet and does the same work.
+- Only a repository of `service.repos` gets a webhook sweep.
+- **Removed:** `run_scoped_update`, `SCOPED_UPDATES`, their helpers, `submit_refine_unit` and `comment_one_release`.
+
+One part of the issue is not in this change: `refine` does not see the outcome of `intake` in the same sweep. The Feasibility section gives the evidence.
+
+The change fits one pull request.
+
+## Capabilities
+- Modified: `roadmap-sweep`, `roadmap-scoped-updates`, `roadmap-release-comments`, `roadmap-intake-pods`, `roadmap-refine-pods`, `roadmap-service-counters`.
+
+## Impact
+The router sends one list request to the Kubernetes API before each create, and its role permits that. More sweeps run: one for each event, less the deliveries that join a waiting sweep. The WorkflowTemplate gets a parameter, a variable and a mutex. No setting changes.
+
+## Feasibility
+- `run_due_jobs` already takes a batch of webhook keys, and each row declares its keys in `batch_keys`. A row suspended by failed rounds starts for a webhook key (`_round_input` in `src/devops_cli/roadmap/run.py`).
+- The admission policy `roadmap-service-workflows` permits `workflowTemplateRef` and `arguments` only, so the mutex is in the template.
+- `_comment_refusal` in `src/devops_cli/server/routes/webhooks.py` refuses a comment of an author with no write access, of a bot, on a pull request, or with an action that is not `created`. It runs before the consumer gets the delivery.
+- `intake` and `refine` in one sweep cannot give the result that the issue asks for. The row `intake` creates a `roadmap-intake` Workflow and returns an empty outcome (`_run_intake_adapter`). The placement comes later, in another pod, and no code reads the output `placed_urgent` of that unit. `_refine_cross_job` can never be true in a sweep.
+
+## Existing Tool Considered
+The `synchronization` of Argo Workflows holds the webhook sweeps of a repository apart, and the change adds no queue of its own. The `blocking_timeout` of the valkey-py `Lock` is the bounded wait for the lock of the scheduled sweep. No dependency is new.

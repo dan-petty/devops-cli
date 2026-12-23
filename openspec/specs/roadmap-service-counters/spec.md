@@ -35,7 +35,7 @@ The Service SHALL create the one series of `devops_cli_service_budget_holds_tota
 - **THEN** the budget hold counter exists at 0 with no label
 
 ### Requirement: The job counter carries the row of the job
-The Service SHALL add 1 to `devops_cli_service_jobs_total` with the labels `repo`, `lane`, `row` and `result` for each row of a lane that ends in the roadmap run. A scoped update SHALL add 1 with the name of its job as the label `row`. The Service SHALL NOT count a lane batch as one job. The label `result` SHALL be `success`, `error`, `stopped` or `held`. A row or a scoped update that the stop of the Service ends SHALL count under `stopped`, and not under `error`.
+The run of a round SHALL add 1 to `devops_cli_service_jobs_total` with the labels `repo`, `lane`, `row` and `result` for each row that ends. It SHALL NOT count a lane batch as one job. The label `result` SHALL be `success`, `error`, `stopped` or `held`. A row that the stop of the Service ends SHALL count under `stopped`, and not under `error`.
 
 #### Scenario: A row that succeeds
 - **WHEN** `NO_MODEL_ROWS` runs the row `metrics` for `example/app` and the row succeeds

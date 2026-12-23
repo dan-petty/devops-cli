@@ -8,8 +8,8 @@ Verifies:
 4. A comment of an author outside `CONST_ROADMAP_TRUSTED_AUTHORS` is refused and counts as
    ignored.
 5. Each refusal answers its status, reaches no lane and records no GitHub request.
-6. A trusted comment runs the row that its text wakes, on the lane of that row, for the issue that
-   the delivery names, and queues no whole round.
+6. A trusted comment creates a sweep. `test_roadmap_sweep_webhook_events.py` holds the rows that
+   the sweep runs.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_STATUS_COMMENT_REFUSED,
     CONST_SERVICE_STATUS_UNTRUSTED_COMMENT,
 )
-from devops_cli.roadmap.run import WebhookDelivery
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.server.routes.webhooks import (
     create_webhook_router,
@@ -94,6 +94,7 @@ class _Service:
     bot_login: str | None = BOT
     webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
+    configured_repos: frozenset[RepoRef] = frozenset({RepoRef(REPO)})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
     triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)
@@ -192,15 +193,6 @@ def _ignored_comments() -> float:
     )
 
 
-def _delivery_of(scoped: Callable[[], None]) -> WebhookDelivery:
-    """The delivery that the route handed to the scoped update `scoped`: the route closes over it,
-    so the fake Service reads it back to see the row's input without starting the row."""
-    cells = [cell.cell_contents for cell in scoped.__closure__ or ()]
-    deliveries = [cell for cell in cells if isinstance(cell, WebhookDelivery)]
-    assert len(deliveries) == 1
-    return deliveries[0]
-
-
 def test_a_bot_an_edited_action_an_untrusted_author_or_a_pull_request_comment_is_refused_with_no_request(
     github_api: GitHubApiFake,
 ) -> None:
@@ -236,14 +228,14 @@ def test_a_bot_an_edited_action_an_untrusted_author_or_a_pull_request_comment_is
     assert _ignored_comments() - before == 5.0
 
 
-def test_a_trusted_retry_comment_runs_the_implement_row_and_a_trusted_reply_runs_the_refine_row(
+def test_a_trusted_retry_comment_and_a_trusted_reply_each_create_a_sweep(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Trusted `implement: retry` and reply comments submit stateless roadmap-sweep Workflows (#4415, #4574)."""
     sweeps: list[str] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: sweeps.append(repo),
+        lambda repo, **_: sweeps.append(repo),
     )
     service = _Service()
 

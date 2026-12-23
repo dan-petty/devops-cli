@@ -2089,6 +2089,10 @@ class RoadmapCommandHelp:
         "Run one locked reconcile sweep pass over the due deterministic roadmap rows and unit "
         "submissions for one repository or all service.repos."
     )
+    sweep_event: str = (
+        "Webhook event whose rows are due in this pass, as event.action, such as issues.labeled. "
+        "The pass runs these rows first and waits for the lock of another sweep. Default: none."
+    )
     metrics: str = (
         "Read the GitHub and Cloudflare status pages once and collect project metrics across "
         "service.repos."

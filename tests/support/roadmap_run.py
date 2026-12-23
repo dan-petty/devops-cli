@@ -26,7 +26,6 @@ from devops_cli.roadmap.intake.intake_model import (
 from devops_cli.roadmap.run import (
     JobOutcome,
     JobRow,
-    WebhookDelivery,
     build_stub_table,
     run_due_jobs,
 )
@@ -626,11 +625,3 @@ def lane_table(
         )
         for row in rows
     )
-
-
-# ── Scoped updates (ADR 0077) ─────────────────────────────────────────────────
-
-
-def webhook_delivery(action: str, number: int, *, event: str = "issues") -> WebhookDelivery:
-    """What a webhook delivery of `event` with `action` about issue `number` carries."""
-    return WebhookDelivery(repo=REPO, event=event, action=action, number=number)

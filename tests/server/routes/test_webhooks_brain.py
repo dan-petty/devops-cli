@@ -29,6 +29,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
 )
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.roadmap.stores.brain_issues import cached_issue
 from devops_cli.server.routes.webhooks import (
@@ -61,6 +62,7 @@ class _Service:
     bot_login: str | None = "service-bot[bot]"
     webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
+    configured_repos: frozenset[RepoRef] = frozenset({RepoRef(REPO)})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     jobs: tuple[str, ...] = ("model",)
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
@@ -110,7 +112,7 @@ def test_a_labeled_issue_event_writes_the_entry_before_the_wake(
     sweeps: list[tuple[str, Any]] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: sweeps.append((repo, cached_issue(repo, 42, private=False))),
+        lambda repo, **_: sweeps.append((repo, cached_issue(repo, 42, private=False))),
     )
 
     updated_at_str = "2026-11-23T22:18:00Z"
@@ -449,7 +451,7 @@ def test_a_delivery_of_a_private_repository_writes_no_key(
     sweeps: list[str] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: sweeps.append(repo),
+        lambda repo, **_: sweeps.append(repo),
     )
     service = _Service(reads_at_wake=False)
 
@@ -513,7 +515,7 @@ def test_a_delivery_of_an_issue_that_left_removes_its_entry_and_wakes_each_lane(
     sweeps: list[tuple[str, Any]] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: sweeps.append((repo, cached_issue(repo, 42, private=False))),
+        lambda repo, **_: sweeps.append((repo, cached_issue(repo, 42, private=False))),
     )
     service = _Service()
     public = {"full_name": REPO, "private": False}

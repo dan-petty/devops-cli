@@ -17,7 +17,7 @@
 | `brain-weekly`: aggregate and curate (planned) | All repositories of the brain | A weekly schedule (planned) | [ADR 0072](../adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md), item 6. #4693 |
 | `resolve` | At most 5 items of the repositories of the row | The schedule `15 */4 * * *` (UTC) | `openspec/specs/roadmap-resolve/spec.md` |
 | `split` | At most 2 stalled items | The schedule `30 */6 * * *` (UTC) | #4819 |
-| sweep | All repositories, or one repository for a hint | A schedule every 5 minutes; the router | #4574 |
+| sweep | All repositories, or one repository for a webhook event | A schedule every 5 minutes; the router, which gives the event to the sweep, so the rows of that event are due (#11132) | `openspec/specs/roadmap-sweep/spec.md` |
 | `watch`, `ready`, `release_comments`, `retitle` and the redelivery | Steps of the sweep | Each sweep | `openspec/specs/roadmap-watch-row/spec.md` |
 | implement | One item, as the runner Job | The sweep, when `due_jobs` names implement for the item | [Implement](implement.md) |
 | `fix-checks` | One head and one failed check of a bot pull request | `due_steps` of `watch`: the verdict FAILED, with the class test, lint, types or plan defect, or a green head whose reviews ask for a fix (the check `roadmap review`) | `openspec/specs/roadmap-fix-checks/spec.md` |

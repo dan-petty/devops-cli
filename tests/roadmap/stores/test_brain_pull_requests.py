@@ -127,6 +127,7 @@ class _Service:
     bot_login: str | None = "service-bot[bot]"
     webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (WEBHOOK_REPO,)
+    configured_repos: frozenset[RepoRef] = frozenset({RepoRef(WEBHOOK_REPO)})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     jobs: tuple[str, ...] = ("model", "pull")
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
@@ -294,7 +295,7 @@ def test_signed_pull_request_delivery_writes_brain_before_sweep_submit(
     service = _Service()
     submitted: list[str] = []
 
-    def _fake_submit(repo: str) -> bool:
+    def _fake_submit(repo: str, **_: Any) -> bool:
         submitted.append(repo)
         cached = cached_pull_request(WEBHOOK_REPO, 42, private=False)
         if cached is not None:

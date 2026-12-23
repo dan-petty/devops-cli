@@ -2721,8 +2721,8 @@ class ServeMessages:
     job_suspended: str = (
         "The roadmap job {job} of {repo} failed {rounds} rounds in a row (causes: {causes}). "
         "The class of the last failure is {failure_class}, so the job runs one probe round at "
-        "{retry_at}. New input runs it at once. New input is a webhook, a change of an issue, "
-        "or a comment of a person."
+        "{retry_at}. New input runs it at once. New input is a webhook that makes the job due, a "
+        "change of an issue, or a comment of a person."
     )
     # Logged once, at the info level, when the stop of the Service ends a round (#3493).
     round_stopped: str = (
@@ -5854,6 +5854,14 @@ class RoadmapMessages:
     run_part_failed: str = "The {part} failed, and the run goes on: {error}"
     run_part_ended_run: str = "The {part} ended the run early: {error}"
     run_parts_failed: str = "Failed in this run: {parts}"
+    sweep_event_lock_held: str = (
+        "The sweep of {repo} for the event {event} waited {seconds} s for the lock of another "
+        "sweep, and does nothing. The rows of the event run when their interval makes them due."
+    )
+    sweep_event_unknown: str = (
+        "This version does not know the event {event}, so the sweep runs the rows that are due by "
+        "their interval."
+    )
     cleanup_no_repositories: str = "The cleanup of absent repositories does nothing, because service.repos names no repository."
     run_intake_record_unreadable: str = (
         "The intake record {path} can't be read ({reason}), so intake does not run. Repair it, "

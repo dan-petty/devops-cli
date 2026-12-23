@@ -1,4 +1,4 @@
-"""Unit tests for the typed webhook payloads: the pull request and check suite numbers of a delivery."""
+"""Unit tests for the typed webhook payloads."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from datetime import UTC, datetime
 from devops_cli.models.webhooks import GitHubWebhookPayload
 
 
-def test_a_pull_request_and_a_check_suite_payload_validate() -> None:
-    """Verify that a pull request payload and a check suite payload both expose their number."""
+def test_a_pull_request_payload_validates() -> None:
+    """A pull request payload gives the number of its pull request and no issue."""
     pull_request = GitHubWebhookPayload.model_validate(
         {
             "action": "synchronize",
@@ -16,22 +16,10 @@ def test_a_pull_request_and_a_check_suite_payload_validate() -> None:
             "pull_request": {"number": 42},
         },
     )
-    check_suite = GitHubWebhookPayload.model_validate(
-        {
-            "action": "completed",
-            "repository": {"full_name": "example/example"},
-            "check_suite": {"pull_requests": [{"number": 42}]},
-        },
-    )
 
     assert pull_request.pull_request is not None
     assert pull_request.pull_request.number == 42
-    assert pull_request.delivery_numbers == (42,)
     assert pull_request.issue is None
-
-    assert check_suite.check_suite is not None
-    assert check_suite.delivery_numbers == (42,)
-    assert check_suite.issue is None
 
 
 def test_an_issue_comment_payload_exposes_the_comment_and_the_pull_request_marker() -> None:
@@ -98,30 +86,6 @@ def test_a_published_release_payload_parses() -> None:
     assert payload.release.draft is False
     assert payload.release.prerelease is False
     assert payload.release.published_at == datetime(2026, 11, 24, 5, 20, tzinfo=UTC)
-    assert payload.delivery_numbers == ()
-
-
-def test_a_delivery_numbers_the_issue_its_pull_requests_and_nothing() -> None:
-    """Verify that the numbers of a delivery follow the object that it names."""
-    issue = GitHubWebhookPayload.model_validate(
-        {
-            "action": "opened",
-            "repository": {"full_name": "example/example"},
-            "issue": {"number": 7},
-        },
-    )
-    suite = GitHubWebhookPayload.model_validate(
-        {
-            "action": "completed",
-            "repository": {"full_name": "example/example"},
-            "check_suite": {"pull_requests": [{"number": 42}, {"number": 43}]},
-        },
-    )
-    ping = GitHubWebhookPayload.model_validate({"repository": {"full_name": "example/example"}})
-
-    assert issue.delivery_numbers == (7,)
-    assert suite.delivery_numbers == (42, 43)
-    assert ping.delivery_numbers == ()
 
 
 def test_an_app_level_payload_without_repository_validates() -> None:
@@ -137,4 +101,3 @@ def test_an_app_level_payload_without_repository_validates() -> None:
     assert payload.repository is None
     assert payload.sender is not None
     assert payload.sender.login == "example-person"
-    assert payload.delivery_numbers == ()

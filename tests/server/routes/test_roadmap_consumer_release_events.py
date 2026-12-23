@@ -9,9 +9,7 @@ Verifies:
 5. Each refusal answers `CONST_SERVICE_STATUS_RELEASE_REFUSED`, reaches no lane and records no
    GitHub request.
 6. A release delivery whose payload holds no release object is not refused.
-7. A published release delivery runs the scoped update of the `release_comments` row on the lane
-   of that row, at once, and queues no whole round.
-8. A release delivery whose payload holds no release object keeps a whole-round hint.
+7. A published release delivery creates a sweep, with a release object in its payload or without.
 """
 
 from __future__ import annotations
@@ -34,7 +32,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
     CONST_SERVICE_OUTCOME_ACCEPTED,
 )
-from devops_cli.roadmap.run import WebhookDelivery
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.server.routes.webhooks import (
     create_webhook_router,
@@ -89,6 +87,7 @@ class _Service:
     bot_login: str | None = BOT
     webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
+    configured_repos: frozenset[RepoRef] = frozenset({RepoRef(REPO)})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
     triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)
@@ -183,15 +182,6 @@ def _deliver(client: TestClient, payload: dict[str, Any], delivery: str) -> Any:
     )
 
 
-def _delivery_of(scoped: Callable[[], None]) -> WebhookDelivery:
-    """The delivery that the route handed to the scoped update `scoped`: the route closes over it,
-    so the fake Service reads it back to see the row's input without starting the row."""
-    cells = [cell.cell_contents for cell in scoped.__closure__ or ()]
-    deliveries = [cell for cell in cells if isinstance(cell, WebhookDelivery)]
-    assert len(deliveries) == 1
-    return deliveries[0]
-
-
 def test_an_unwanted_release_is_refused_with_no_request(
     github_api: GitHubApiFake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -199,7 +189,7 @@ def test_an_unwanted_release_is_refused_with_no_request(
     sweeps: list[str] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: sweeps.append(repo),
+        lambda repo, **_: sweeps.append(repo),
     )
     service = _Service()
 
@@ -235,14 +225,14 @@ def test_an_unwanted_release_is_refused_with_no_request(
     assert sweeps == [REPO, REPO]
 
 
-def test_a_published_release_delivery_runs_the_scoped_release_update(
+def test_a_published_release_delivery_creates_a_sweep(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A signed `release` `published` delivery submits a stateless roadmap-sweep Workflow (#4416, #4574)."""
     sweeps: list[str] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: sweeps.append(repo),
+        lambda repo, **_: sweeps.append(repo),
     )
     service = _Service()
 
@@ -260,7 +250,7 @@ def test_a_release_delivery_with_no_release_keeps_a_whole_round_hint(
     sweeps: list[str] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: sweeps.append(repo),
+        lambda repo, **_: sweeps.append(repo),
     )
     service = _Service()
 
