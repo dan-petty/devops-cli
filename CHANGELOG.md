@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.419.8](https://github.com/dan-petty/devops-cli/compare/v0.419.7...v0.419.8) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ci:** read the release pull request files with gh api ([#11147](https://github.com/dan-petty/devops-cli/issues/11147)) ([4b04bee](https://github.com/dan-petty/devops-cli/commit/4b04beecf0caca445b8e269673d706310e9dc029)), closes [#11144](https://github.com/dan-petty/devops-cli/issues/11144)
+
 ## [0.419.7](https://github.com/dan-petty/devops-cli/compare/v0.419.6...v0.419.7) (2026-12-23)
 
 
