@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 from devops_cli.ai.personas import Persona
-from devops_cli.github.review_records import ReviewVerdict, format_review_record_body
+from devops_cli.github.review_records import ReviewRecord, ReviewVerdict, format_review_record_body
 from devops_cli.roadmap.stores.comment_registry import (
     CommentJob,
     CommentKind,
@@ -34,8 +34,11 @@ def _make_record_comment(
         JobComment(
             job=CommentJob.PR_REVIEW_RECORD,
             kind=CommentKind.STATE,
-            key=f"{head}:{lens.value}",
-            body=format_review_record_body(head, verdict, lens, ("uv run pytest",)),
+            key=head,
+            body=format_review_record_body(
+                head,
+                [ReviewRecord(head=head, verdict=verdict, lens=lens, commands=("uv run pytest",))],
+            ),
         )
     )
     return {

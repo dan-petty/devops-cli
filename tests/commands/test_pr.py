@@ -1646,7 +1646,11 @@ def _review_comment(
     author: str = "reviewer-a",
 ) -> dict[str, Any]:
     from devops_cli.ai.personas import Persona
-    from devops_cli.github.review_records import ReviewVerdict, format_review_record_body
+    from devops_cli.github.review_records import (
+        ReviewRecord,
+        ReviewVerdict,
+        format_review_record_body,
+    )
     from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
     from devops_cli.roadmap.stores.job_comments import format_job_comment
 
@@ -1654,8 +1658,11 @@ def _review_comment(
         JobComment(
             job=CommentJob.PR_REVIEW_RECORD,
             kind=CommentKind.STATE,
-            key=f"{head}:{lens}",
-            body=format_review_record_body(head, ReviewVerdict(verdict), Persona(lens)),
+            key=head,
+            body=format_review_record_body(
+                head,
+                [ReviewRecord(head=head, verdict=ReviewVerdict(verdict), lens=Persona(lens))],
+            ),
         )
     )
     return {

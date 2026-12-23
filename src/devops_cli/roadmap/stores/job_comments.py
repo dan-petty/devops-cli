@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -105,6 +106,13 @@ def _find_state_comment(
     return None
 
 
+def _merged_into(existing: Any | None, comment: JobComment) -> JobComment:
+    """Return `comment` with the body that its `merge` makes from `existing`."""
+    if existing is None or comment.merge is None:
+        return comment
+    return replace(comment, body=comment.merge(existing))
+
+
 def _last_event_hash(
     comments: Sequence[Any], job: CommentJob, key: str
 ) -> tuple[Any, str | None] | None:
@@ -133,8 +141,8 @@ def write_job_comment(
     existing_comments = list(list_comments())
 
     if comment.kind is CommentKind.STATE:
-        rendered = format_job_comment(comment)
         existing = _find_state_comment(existing_comments, spec, comment.key, actor=actor)
+        rendered = format_job_comment(_merged_into(existing, comment))
         if existing is not None:
             existing_body = getattr(existing, "body", "")
             existing_url = existing.url

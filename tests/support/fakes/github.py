@@ -58,7 +58,11 @@ from devops_cli.ai.personas import Persona
 from devops_cli.config.constants import CONST_GITHUB_DIFF_MEDIA_TYPE
 from devops_cli.core import clock as clock_seam
 from devops_cli.github.rate_limiter import GitHubRateLimiter
-from devops_cli.github.review_records import ReviewVerdict, format_review_record_body
+from devops_cli.github.review_records import (
+    ReviewRecord,
+    ReviewVerdict,
+    format_review_record_body,
+)
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import install_transport, remove_transport
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
@@ -265,8 +269,11 @@ def review_record_comment(
         JobComment(
             job=CommentJob.PR_REVIEW_RECORD,
             kind=CommentKind.STATE,
-            key=f"{head}:{lens.value}",
-            body=format_review_record_body(head, verdict, lens, tuple(commands)),
+            key=head,
+            body=format_review_record_body(
+                head,
+                [ReviewRecord(head=head, verdict=verdict, lens=lens, commands=tuple(commands))],
+            ),
         )
     )
     return {

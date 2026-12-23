@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
@@ -122,7 +122,11 @@ def pull_request_target(number: int) -> CommentTarget:
 
 @dataclass(frozen=True)
 class JobComment:
-    """A job comment request written by the single store/client writer (#6200)."""
+    """A job comment request written by the single store/client writer (#6200).
+
+    `merge` takes the state comment that the writer found and returns the new body, for
+    a comment that keeps what it already holds. `body` is the text of a new comment (#11191).
+    """
 
     job: CommentJob
     key: str
@@ -130,6 +134,7 @@ class JobComment:
     body: str = ""
     facts: Mapping[str, Any] = field(default_factory=dict)
     allow_repeat: bool = False
+    merge: Callable[[Any], str] | None = None
 
 
 @dataclass(frozen=True)
