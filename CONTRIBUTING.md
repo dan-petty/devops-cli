@@ -240,7 +240,7 @@ This section owns the full pull request life cycle from draft to done. Other gui
 
 ### The branch gate
 
-The WorkflowTemplate `branch-gate` runs the checks of CI for one commit on the cluster, before the commit reaches GitHub (#9756). The gate is in trial: it becomes a step of every branch only when 30 runs over 3 days show a mean of 300 s or less ([acceptance](k8s/README.md#acceptance-of-the-gate)). Until then, an agent runs it only when the owner asks. For each branch, an agent does these steps:
+The WorkflowTemplate `branch-gate` runs the checks of CI for one commit on the cluster, before the commit reaches GitHub (#9756). The gate is an optional tool, not a step of every branch: its mean time is over the limit of 300 s ([time of the gate](k8s/README.md#time-of-the-gate)). An agent runs it only when the owner asks, with these steps:
 
 1. Run `git push gitea <branch>`. The hooks of the repository run on this push, as they do on each git action.
 2. Run `argo submit -n devops --from workflowtemplate/branch-gate -p sha=<sha> --wait`. Add `-p base-ref=<branch>` when the pull request does not target `main`. The command exits 0 when every group passed and the exit handler found no late pod, and 1 when a group failed or a late pod exists. The summary at the end of the log gives each group with its seconds, and the end of the log of each failed step. The Workflow fails on a late pod: the exit handler pod `late-pod-check` runs `devops k8s argo-late-pod-check`, and its log names the pod and its events.
