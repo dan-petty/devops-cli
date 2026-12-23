@@ -8,6 +8,9 @@ The sweep and metrics Workflows read all issues again in each run, and many runs
 - `devops roadmap metrics` gives `_run_metrics_adapter` the state directory of the repository. So the row keeps `item-label-times.json` again and reads the label events of at most 20 items a run.
 - `IncrementalListing.drop` saves the held snapshot without the dropped record. A pod reads its listing one time, so the earlier drop did not get to the file.
 
+- `devops roadmap sweep` reads the open issues one time before its rows, and drops the held items that left the repository.
+- The directory check of a repository accepts a name that starts with a dot, such as `owner/.github`, as `service.repos` does.
+
 ## Capabilities
 - Modified: `roadmap-intake-listing`.
 
@@ -20,4 +23,4 @@ The two jobs send fewer GitHub requests. No manifest, time limit or request budg
 - With 11,200 issues and a file of 41 MB, the full read uses 270 MiB at most and the incremental read 303 MiB. The limit of the metrics pod is 1 GiB.
 
 ## Existing Tool Considered
-The change uses `lane_listing`, `service_state_dir` and `item_label_times_path`, which exist. It adds no cache and no helper.
+The change uses `lane_listing`, `service_state_dir` and `item_label_times_path`, which exist. It uses `RoadmapStore.open_items` for the open issues and `is_repository_name` for the name. It adds no cache and no helper.

@@ -292,7 +292,7 @@ def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch)
         shared_state, "install_shared_windows", lambda _r, optional=True: fake_windows
     )
     fake_store = SimpleNamespace(open_items=lambda: [SimpleNamespace(number=1)])
-    monkeypatch.setattr(store_mod, "get_roadmap_store", lambda _r, listing: fake_store)
+    monkeypatch.setattr(store_mod, "get_roadmap_store", lambda _r, listing=None: fake_store)
     monkeypatch.setattr(stage_pending, "orphan_mark", lambda _item, _now: None)
     ran_steps: list[tuple[str, str]] = []
     monkeypatch.setattr(

@@ -8,6 +8,7 @@ from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, NoReturn
 
@@ -1620,6 +1621,24 @@ def renovate_artifacts_cmd(
     write_stdout(render_renovate_artifacts_report(report))
 
 
+def _check_open_items(repo: str, store: RoadmapStore) -> None:
+    """Check each open item of `store` for an orphan, and drop the items that left `repo`.
+
+    The read of the changes, which `store` sends, does not show an issue that left. A store with no
+    snapshot reads the open issues of GitHub, one request for each 100. The read by number of a
+    held item that is not in them drops the item when it left (#11118)."""
+    from devops_cli.roadmap.stage.stage_pending import orphan_mark
+    from devops_cli.roadmap.stores.store import get_roadmap_store
+
+    now = datetime.now(UTC)
+    on_github = {item.number for item in get_roadmap_store(repo).open_items()}
+    for item in store.open_items():
+        if item.number in on_github:
+            orphan_mark(item, now)
+        else:
+            store.item(item.number, fresh=True)
+
+
 @dry_run_class("request-plan")
 def sweep_cmd(
     repo: Annotated[
@@ -1642,7 +1661,6 @@ def sweep_cmd(
 
     from devops_cli.roadmap.run import run_due_jobs, service_state_dir
     from devops_cli.roadmap.shared_state import install_shared_windows
-    from devops_cli.roadmap.stage.stage_pending import orphan_mark
     from devops_cli.roadmap.stores.store import get_roadmap_store
     from devops_cli.roadmap.sweep import SWEEP_ROWS, run_sweep_for_repo
 
@@ -1659,11 +1677,6 @@ def sweep_cmd(
         # The store sends no request here: it reads and keeps the listing at the first read of a
         # step, which runs under the sweep lock, so one sweep at a time writes the snapshot.
         store = get_roadmap_store(target, listing=listing)
-
-        def _check_orphans(_store: object = store) -> None:
-            now = datetime.now(UTC)
-            for item in _store.open_items():  # type: ignore[attr-defined]
-                orphan_mark(item, now)
 
         def _run_step(
             name: str,
@@ -1684,7 +1697,7 @@ def sweep_cmd(
         result = run_sweep_for_repo(
             target,
             remaining_ratio=remaining_ratio,
-            orphan_check=_check_orphans,
+            orphan_check=partial(_check_open_items, target, store),
             step_runner=_run_step,
         )
         if result.skipped_locked:
