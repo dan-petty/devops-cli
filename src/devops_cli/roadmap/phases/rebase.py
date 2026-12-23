@@ -173,12 +173,16 @@ def resolve_stop_with_model(
         **({"max_tokens": max_tokens} if max_tokens else {}),
         request_timeout=deadline,
     )
+    from devops_cli.ai.models.gateway import gateway_retry_capability
+
+    retry_cap = gateway_retry_capability(model)
     agent: Agent[None, ConflictResolution] = Agent(
         model,
         name="rebase",
         output_type=structured_output_type(ConflictResolution),
         instructions=instructions,
         model_settings=settings,
+        capabilities=[retry_cap] if retry_cap is not None else (),
     )
     payload = json.dumps(
         {
