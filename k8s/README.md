@@ -188,9 +188,9 @@ The parameters are `sha` (required), `base-ref` (default `main`), `shards` (defa
 
 ### Time of the gate
 
-The gate is an optional tool. It is not a step of every branch, because a check that averages over 300 s is a P0 bug ([AGENTS.md](../AGENTS.md) rule 5). Four runs of the gate in December 2026 took 431, 496, 565 and 737 s, with a mean of 557 s. The runs with no queue were also over 300 s (#9756).
+The gate is an optional tool. It is not a step of every branch, because a check must average under 300 s, and a mean over 360 s is a P0 bug ([AGENTS.md](../AGENTS.md) rule 5). Four runs of the gate in December 2026 took 431, 496, 565 and 737 s, with a mean of 557 s. The runs with no queue took 378, 421 and 736 s (#9756).
 
-Two costs cause most of the time. Each pod runs `uv sync` first, and each test shard needs 6 GiB, so the free memory of the nodes limits the shards that run at once. Measure the gate again only when an image that holds the dependencies, or a shorter queue, changes one of these costs. File a new item for that measurement.
+Two costs add to the time. Each shard and lint pod runs `uv sync` first (median 19 s). Each test shard needs 6 GiB, so the free memory of the nodes limits the shards that run at once. Measure the gate again only when a change makes the shards much faster or the queue shorter. File a new item for that measurement.
 
 ### Trial a change of the template
 
