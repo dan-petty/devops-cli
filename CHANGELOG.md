@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.422.3](https://github.com/dan-petty/devops-cli/compare/v0.422.2...v0.422.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **roadmap:** run the refine engine in the refine job again ([#11221](https://github.com/dan-petty/devops-cli/issues/11221)) ([d70f670](https://github.com/dan-petty/devops-cli/commit/d70f67037eeccea9b998efd08cc7f61db9ca5cbc)), closes [#11220](https://github.com/dan-petty/devops-cli/issues/11220)
+
 ## [0.422.2](https://github.com/dan-petty/devops-cli/compare/v0.422.1...v0.422.2) (2026-12-23)
 
 
