@@ -7,7 +7,7 @@ The rule of #11062 puts the focus outline of each link outside the link. Argo CD
 ## What Changes
 
 - The outline of a focused link or button stays outside. The rule for links and buttons no longer sets the offset, so the row links and the sidebar items get the inside outline of upstream.
-- The outline is inside for the links that a parent cuts and that have no upstream offset. These are the breadcrumbs, the links of the status panel and the application links of the resources table.
+- The outline is also inside for three groups of links that a parent cuts and that have no upstream offset. These are the breadcrumbs, the links of the status panel and the application links of the resources table.
 - A focused button is above the next button.
 - The label of a focused field has `color.accent` on each page. The source fields and the revision fields keep the upstream colors. One rule replaces the rule of the login page, and it also covers a text area.
 - The browser tests read the pixels of the outline and of the content that it goes around. They also read the label of a focused field.
@@ -17,7 +17,7 @@ The change fits one pull request.
 
 ## Capabilities
 
-- `design-tokens`: the reader sees the focus outline of the links that a parent cut, and each form label is readable in each state.
+- `design-tokens`: the reader sees the focus outline of the cut links that #11093 names, and each form label is readable in each state.
 
 ## Impact
 

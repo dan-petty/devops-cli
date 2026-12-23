@@ -2,7 +2,7 @@
 
 ### Requirement: Argo CD layout pages show keyboard focus and readable form labels
 
-The Argo CD map SHALL give each link and button with the keyboard focus a solid outline of `color.focus`. The outline SHALL be outside. It SHALL be inside for the row links and sidebar items, as in upstream, and for the links that a parent cuts. A focused button SHALL be above the next button. A form label SHALL have `color.fg-muted`, and `color.accent` while its field has the focus. The source and revision fields of an application SHALL keep the upstream label colors.
+The Argo CD map SHALL give each link and button with keyboard focus a solid outline of `color.focus`, outside by default. It SHALL be inside for row links and sidebar items, as in upstream. It SHALL also be inside for breadcrumbs, status panel links and application links of the resources table. A focused button SHALL be above the next button. A form label SHALL have `color.fg-muted`, and `color.accent` while its field has focus. Source and revision fields SHALL keep the upstream label colors.
 
 #### Scenario: Focus outline in the Argo CD layout
 - **WHEN** a browser test puts the focus on each kind of link and button of the layout, in each theme

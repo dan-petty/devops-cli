@@ -242,8 +242,8 @@ _OUTSIDE_STOPS: Final[tuple[str, ...]] = (
     "#fullscreen button",
     "#create",
 )
-# A parent hides its overflow and cuts what is outside of these links, or upstream gives them an inside
-# outline: the items of the sidebar and the link of a row.
+# The first links have an inside outline. Upstream gives it to the items of the sidebar and the link of a
+# row. A parent of each other link hides its overflow and cuts what is outside of the link.
 _LAYOUT_STOPS: Final[tuple[str, ...]] = (
     *_SIDEBAR_ITEMS,
     ".applications-list__table-row__overlay-link",
@@ -286,8 +286,8 @@ _OUTLINED_BOX: Final[str] = """(selector) => {
     bottom: Math.max(...boxes.map((box) => box.bottom)),
   };
 }"""
-# The focus outline as the reader sees it, from a screenshot that starts at `x` and `y` of the page
-# and the same screenshot with a transparent outline. A part of the page can have the color of the
+# The focus outline as the reader sees it. The first screenshot starts at `x` and `y` of the page. The
+# second is the same with a transparent outline. A part of the page can have the color of the
 # outline, so the outline is only where the two screenshots are different. For each side of the focused
 # element, the result has the share of the side where the outline has its full width. It also has the
 # color of the page next to the outline, inside and outside. A computed style does not show an outline
@@ -414,8 +414,8 @@ def _with_and_without_outline(page: Page, stop: str, clip: FloatRect) -> tuple[b
 
 
 def _drawn_outline_faults(page: Page, stops: tuple[str, ...]) -> dict[str, object]:
-    """The sides of the focus outline that a reader does not see: each side with less than 90 % of
-    its length on the screen, or with less than 3:1 on both colors next to it."""
+    """The sides of the focus outline that a reader does not see. Such a side has less than 90 % of
+    its length on the screen, or less than 3:1 on both colors next to it."""
     faults: dict[str, object] = {}
     for stop in stops:
         page.focus(stop)
