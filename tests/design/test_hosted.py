@@ -391,6 +391,21 @@ _READ_COLORS: Final[str] = """(selectors) => {
     return [selector, [getComputedStyle(element).color, ground(element)]];
   }));
 }"""
+# The same with the focus on each selector in turn.
+_READ_FOCUSED: Final[str] = f"""(selectors) => {{
+  const read = {_READ_COLORS};
+  const found = selectors.map((selector) => {{
+    document.querySelector(selector).focus();
+    const colors = read([selector]);
+    document.activeElement.blur();
+    return colors;
+  }});
+  return Object.assign({{}}, ...found);
+}}"""
+_READ_CENTERS: Final[str] = """(selectors) => selectors.map((selector) => {
+  const box = document.querySelector(selector).getBoundingClientRect();
+  return [box.x + box.width / 2, box.y + box.height / 2];
+})"""
 
 # The box that an outline goes around. A link with the height of one line can hold a higher button, and
 # its outline is around both.
@@ -470,9 +485,11 @@ def _as_hex(color: str) -> str:
     return Color(color).convert("srgb").to_string(hex=True)
 
 
-def _read_colors(page: Page, selectors: tuple[str, ...]) -> dict[str, tuple[str, str]]:
+def _read_colors(
+    page: Page, selectors: tuple[str, ...], script: str = _READ_COLORS
+) -> dict[str, tuple[str, str]]:
     """The text color and the ground of each selector of the page, as hex values."""
-    found: dict[str, list[str]] = page.evaluate(_READ_COLORS, list(selectors))
+    found: dict[str, list[str]] = page.evaluate(script, list(selectors))
     return {
         selector: (_as_hex(color), _as_hex(ground)) for selector, (color, ground) in found.items()
     }
@@ -583,45 +600,47 @@ def _button_state_faults(page: Page, theme: ThemeMode) -> dict[str, object]:
 def _state_faults(page: Page, theme: ThemeMode, *, at_rest: bool) -> dict[str, object]:
     """The states of the parts of `_STATES_PAGE` with the wrong colors, or with less than 4.5:1."""
     values = tokens(theme)
+    states = _read_states(page, tuple(_STATE_COLORS))
     faults: dict[str, object] = {}
     for part, (rest, focus, pointer) in _STATE_COLORS.items():
         wanted = {
             "rest": rest if at_rest else None,
             "focus": focus,
-            "pointer and focus": pointer,
             "pointer": pointer,
             "pressed": pointer,
         }
-        states = _read_states(page, part)
         for state, expected in wanted.items():
             if expected is None:
                 continue
             text, ground = expected
-            color, behind = states[state]
+            color, behind = states[state][part]
             if (
                 color != values[text]
                 or (ground and behind != values[ground])
-                or _low_contrast({part: states[state]})
+                or _low_contrast({part: (color, behind)})
             ):
                 faults[f"{state} {part}"] = (color, behind)
     return faults
 
 
-def _read_states(page: Page, part: str) -> dict[str, tuple[str, str]]:
-    """The text color and the ground of `part` at rest, with the focus, under the pointer and while
-    the reader presses it."""
-    states = {"rest": _read_colors(page, (part,))[part]}
-    page.focus(part)
-    states["focus"] = _read_colors(page, (part,))[part]
-    page.hover(part)
-    states["pointer and focus"] = _read_colors(page, (part,))[part]
-    page.eval_on_selector(part, "(element) => element.blur()")
-    states["pointer"] = _read_colors(page, (part,))[part]
-    page.mouse.down()
-    states["pressed"] = _read_colors(page, (part,))[part]
-    page.mouse.up()
-    page.mouse.move(0, 0)
-    page.eval_on_selector(part, "(element) => element.blur()")
+def _read_states(page: Page, parts: tuple[str, ...]) -> dict[str, dict[str, tuple[str, str]]]:
+    """For each state, the text color and the ground of each part. The states are at rest, with the
+    focus, under the pointer, and pressed. A pressed part has the pointer and also the focus."""
+    # The parts are all in a viewport of this height, so the pointer reaches each without a scroll.
+    page.set_viewport_size({"width": 1280, "height": 1600})
+    states: dict[str, dict[str, tuple[str, str]]] = {
+        "rest": _read_colors(page, parts),
+        "focus": _read_colors(page, parts, _READ_FOCUSED),
+        "pointer": {},
+        "pressed": {},
+    }
+    centers: list[tuple[float, float]] = page.evaluate(_READ_CENTERS, list(parts))
+    for part, center in zip(parts, centers, strict=True):
+        page.mouse.move(*center)
+        states["pointer"] |= _read_colors(page, (part,))
+        page.mouse.down()
+        states["pressed"] |= _read_colors(page, (part,))
+        page.mouse.up()
     return states
 
 
@@ -1195,10 +1214,11 @@ def test_argocd_parts_with_colors_of_their_own_keep_them_in_each_state(chrome_pa
     faults: dict[tuple[str, str], dict[str, tuple[str, str]]] = {}
     for theme in THEME_MODES:
         _open_argocd_page(chrome_page, _STATES_PAGE, theme, system=theme)
+        states = _read_states(chrome_page, _KEPT_PARTS)
         for part in _KEPT_PARTS:
-            states = _read_states(chrome_page, part)
-            if len(set(states.values())) > 1:
-                faults[theme, part] = states
+            found = {state: colors[part] for state, colors in states.items()}
+            if len(set(found.values())) > 1:
+                faults[theme, part] = found
 
     assert faults == {}
 
