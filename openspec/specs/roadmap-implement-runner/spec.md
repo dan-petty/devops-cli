@@ -84,11 +84,16 @@ The Job and its pod of `run-job --template runner` SHALL carry the label `implem
 - **THEN** the command exits 1, names the running Job, and creates no Job
 
 ### Requirement: The Service creates Jobs through a narrow Role
-ServiceAccount `roadmap-service` SHALL be the account of the Service pod. A Role in namespace `devops` SHALL allow `create`, `get`, `list` and `patch` on `jobs`; `get` on `cronjobs` named `devops-cli-runner` and on `deployments` named `roadmap-service`; `list` on `pods`; `get` on `pods/log`; and nothing else. A RoleBinding SHALL bind the Role to the account only. The Service pod SHALL mount a projected token with `expirationSeconds` 3600. The pods of Jobs SHALL keep no token.
+ServiceAccount `roadmap-service` SHALL be the account of the Service pod, and a RoleBinding SHALL bind a Role in namespace `devops` to this account only. The Role SHALL allow `get` on each CronJob that the Service builds Jobs from, by name, and the verbs in the scenario below, and nothing else. The Service pod SHALL mount a projected token with `expirationSeconds` 3600. The pods of Jobs SHALL keep no token.
 
 #### Scenario: The manifests are read
 - **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `k8s/devops` and `kubectl -n devops get role,rolebinding,deployment/roadmap-service -o yaml` runs
-- **THEN** the Role holds those rules, the RoleBinding names one subject, `roadmap-service` mounts a 3600-second projected token with `automountServiceAccountToken: false`, and Job CronJobs mount no token
+- **THEN** the Role allows `create`, `delete`, `get`, `list` and `patch` on `jobs` and on `workflows` of `argoproj.io`, `get` on the five CronJobs, `get` on Deployment `roadmap-service`, `list` on `pods` and `get` on `pods/log`
+- **AND** the RoleBinding names one subject, `roadmap-service` mounts a 3600-second projected token with `automountServiceAccountToken: false`, and Job CronJobs mount no token
+
+#### Scenario: The Service reads each runner template
+- **WHEN** `kubectl auth can-i get cronjobs.batch/<name> -n devops --as=system:serviceaccount:devops:roadmap-service` runs for `devops-cli-runner`, `devops-cli-runner-docs-audit`, `devops-cli-runner-fix-conflict`, `devops-cli-runner-infra-plan` and `devops-cli-scan-run`
+- **THEN** each answer is `yes`, and the answer for another CronJob is `no`
 
 ### Requirement: Only the Service pod may reach the API server
 A NetworkPolicy SHALL admit egress of the pods labeled `app.kubernetes.io/name=roadmap-service` to TCP 6443 through an `ipBlock` that excludes `169.254.169.254/32`. No policy SHALL admit a Job pod to port 6443. The Job pods SHALL keep the egress of `devops-default-perimeter-egress`: DNS, the gateway on 4000, the cache on 6379, the OTLP collector on 4318 and public HTTPS.

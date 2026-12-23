@@ -19,7 +19,10 @@ patches:
           spec:
             template:
               spec:
+                # The order counts: the merge puts the containers of this list first, and `prepare`
+                # must run before `agent` (#11185).
                 initContainers:
+                  - name: prepare
                   - name: agent
                     env:
                       - name: PYTEST_XDIST_AUTO_NUM_WORKERS

@@ -26,3 +26,10 @@ The admission policy `roadmap-service-jobs` SHALL admit each CPU and memory pair
 #### Scenario: Policy matches the four templates
 - **WHEN** `tests/k8s/test_roadmap_service_jobs_policy_size.py` evaluates the CEL size rule against Jobs built from the four templates
 - **THEN** all four sizes are admitted, unlisted sizes are refused, and all four templates plus the policy carry `argocd.argoproj.io/sync-wave: "-1"`.
+
+### Requirement: Each runner template runs its phases in order
+Each rendered CronJob template under `k8s/devops/runner-sizes/` SHALL hold the init containers `prepare` and `agent` in this order and the container `publish`.
+
+#### Scenario: A size patch keeps the order
+- **WHEN** `kubectl kustomize` renders `docs-audit`, `fix-conflict` and `infra-plan` of `k8s/devops/runner-sizes/`
+- **THEN** the first init container is `prepare`, the second is `agent`, and the API server admits the Job that `runner_job` builds from the render
