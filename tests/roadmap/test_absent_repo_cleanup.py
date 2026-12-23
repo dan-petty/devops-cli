@@ -241,3 +241,67 @@ def test_brain_repair_has_no_off_repo_path() -> None:
     assert "off_repos" not in sig.parameters
     assert not hasattr(brain_upkeep, "_delete_off_repo_keys")
     assert "deleted_off_repo" not in brain_audit.BrainRunResult.__dataclass_fields__
+
+
+def test_seven_day_cleanup_uses_brain_client_for_brain_keys(tmp_path: Path) -> None:
+    """When `brain_client` is given, `roadmap:v1:brain-*` keys are unlinked through it (#11134)."""
+    state_client = valkey_client_on(FakeServer(server_type="valkey"))
+    absent_ref = RepoRef("Acme/OldRepo")
+    exact_k, brain_k = _seed_repo_keys(state_client, absent_ref.display)
+    wkey = absent_repo_waiting_key(absent_ref)
+    state_client.set(
+        wkey,
+        json.dumps(
+            {"repo": absent_ref.key, "first_absent_at": (_NOW - timedelta(days=8)).isoformat()}
+        ),
+    )
+    brain_unlinked: list[str] = []
+
+    class _BrainFake:
+        def unlink(self, *keys: str) -> int:
+            brain_unlinked.extend(keys)
+            return len(keys)
+
+    result = cleanup_absent_repositories(
+        ["Acme/ActiveRepo"],
+        client=state_client,
+        brain_client=_BrainFake(),  # type: ignore[arg-type]
+        data_dir=tmp_path,
+        now=_NOW,
+    )
+
+    assert result.cleaned == (absent_ref.key,)
+    assert state_client.get(exact_k) is None
+    assert state_client.get(wkey) is None
+    assert brain_unlinked == [brain_k]
+
+
+def test_sweep_cmd_runs_cleanup_only_without_repo_flag(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`sweep_cmd` runs absent-repo cleanup once for all repos, and never with `--repo` (#11134)."""
+    from devops_cli.commands import roadmap_jobs
+    from devops_cli.config.settings import Settings
+    from devops_cli.roadmap.sweep import SweepResult
+
+    settings = Settings()
+    settings.service.repos = ["Acme/ActiveRepo"]
+    cleaned_calls: list[list[str]] = []
+
+    monkeypatch.setattr("devops_cli.config.settings.load_settings", lambda: settings)
+    monkeypatch.setattr(roadmap_jobs, "lane_listing", lambda *_a, **_kw: object())
+    monkeypatch.setattr(
+        roadmap_jobs,
+        "_sweep_repository",
+        lambda target, _listing: SweepResult(repo=target, ran=("watch",)),
+    )
+    monkeypatch.setattr("devops_cli.roadmap.run.service_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        "devops_cli.roadmap.sweep.cleanup_absent_repositories",
+        lambda repos, **_kw: cleaned_calls.append(list(repos)),
+    )
+
+    roadmap_jobs.sweep_cmd(repo="")
+    roadmap_jobs.sweep_cmd(repo="Acme/ActiveRepo")
+
+    assert cleaned_calls == [["Acme/ActiveRepo"]]

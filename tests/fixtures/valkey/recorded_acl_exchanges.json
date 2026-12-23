@@ -3,7 +3,7 @@
  "server": {
   "valkey_version": "9.2.2"
  },
- "acl_template_sha256": "711dc7b2ddd011d7743a09f28fe103c42b33a9ff35d7f9bfbb211865d324e801",
+ "acl_template_sha256": "97289af7d8e097cd30e56aedd6ed1238076efbdf50e1bbe4cf65dbf64ac0f23e",
  "scenarios": {
   "router_writes_the_sentinel": [
    {
@@ -146,7 +146,7 @@
     "command": [
      "TIME"
     ],
-    "reply": "*2\r\n$10\r\n1798032497\r\n$5\r\n96560\r\n"
+    "reply": "*2\r\n$10\r\n1798041048\r\n$6\r\n687501\r\n"
    },
    {
     "command": [
@@ -1534,7 +1534,7 @@
      "INFO",
      "server"
     ],
-    "reply": "$719\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4a284adb156e86\r\nserver_mode:standalone\r\nos:Linux 6.18.58.1-microsoft-standard-WSL2 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 3072.19 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:2\r\nprocess_supervised:no\r\nrun_id:7d00c8e879e22ca889b6dd242dba20aec1a689f3\r\ntcp_port:6379\r\nserver_time_usec:1798032497687029\r\nuptime_in_seconds:8\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:2870385\r\nexecutable:/data/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=*,bind=-::*,port=6379\r\n\r\n"
+    "reply": "$721\r\n# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nvalkey_release_stage:ga\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:a4cc83e5d65362a5\r\nserver_mode:standalone\r\nos:Linux 6.18.58.1-microsoft-standard-WSL2 x86_64\r\narch_bits:64\r\nmonotonic_clock:X86 TSC @ 3071.63 ticks/us\r\nmultiplexing_api:epoll\r\ngcc_version:15.2.0\r\nprocess_id:2\r\nprocess_supervised:no\r\nrun_id:a8cbb383788f25d61026eca2c6be42f5d8ef062f\r\ntcp_port:6379\r\nserver_time_usec:1798041049760633\r\nuptime_in_seconds:22\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nclients_hz:10\r\nlru_clock:2878937\r\nexecutable:/data/valkey-server\r\nconfig_file:\r\nio_threads_active:0\r\navailability_zone:\r\nlistener0:name=tcp,bind=*,bind=-::*,port=6379\r\n\r\n"
    },
    {
     "command": [
@@ -1915,6 +1915,153 @@
      "roadmap:v1:runs:all"
     ],
     "reply": ":7\r\n"
+   }
+  ],
+  "sweep_writes_absent_waiting_key": [
+   {
+    "command": [
+     "AUTH",
+     "sweep",
+     "sweep-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:absent:0123456789abcdef",
+     "{\"repo\":\"acme/old\"}"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "GET",
+     "roadmap:v1:absent:0123456789abcdef"
+    ],
+    "reply": "$19\r\n{\"repo\":\"acme/old\"}\r\n"
+   },
+   {
+    "command": [
+     "UNLINK",
+     "roadmap:v1:absent:0123456789abcdef"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:sched:example/app",
+     "{}"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:release:example/app",
+     "{}"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:item:example/app:4582",
+     "number",
+     "4582",
+     "state",
+     "open"
+    ],
+    "reply": ":2\r\n"
+   },
+   {
+    "command": [
+     "SADD",
+     "roadmap:v1:items:example/app",
+     "4582"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:run:example/app:acl-probe",
+     "run_id",
+     "acl-probe",
+     "repo",
+     "example/app"
+    ],
+    "reply": ":2\r\n"
+   },
+   {
+    "command": [
+     "ZADD",
+     "roadmap:v1:runs:example/app",
+     "1796947200.0",
+     "acl-probe"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "UNLINK",
+     "roadmap:v1:sched:example/app"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "UNLINK",
+     "roadmap:v1:release:example/app"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "UNLINK",
+     "roadmap:v1:item:example/app:4582"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "UNLINK",
+     "roadmap:v1:items:example/app"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "UNLINK",
+     "roadmap:v1:run:example/app:acl-probe"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "UNLINK",
+     "roadmap:v1:runs:example/app"
+    ],
+    "reply": ":1\r\n"
    }
   ]
  }
