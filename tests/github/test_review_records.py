@@ -350,17 +350,17 @@ def _record(lens: Persona, verdict: ReviewVerdict) -> bool:
 
 def test_two_lenses_on_one_head_share_one_comment(github_api: GitHubApiFake) -> None:
     """The record of a second lens edits the comment of the head and keeps the first record, and a
-    repeat of each record writes nothing (#11191)."""
+    back-to-back repeat writes nothing (#11191, #11197)."""
     comments = _serve_comments(github_api)
 
     written = [
         _record(Persona.QA, ReviewVerdict.CLEAN),
-        _record(Persona.AUDITOR, ReviewVerdict.CLEAN),
         _record(Persona.QA, ReviewVerdict.CLEAN),
+        _record(Persona.AUDITOR, ReviewVerdict.CLEAN),
         _record(Persona.AUDITOR, ReviewVerdict.CLEAN),
     ]
 
-    assert written == [True, True, False, False]
+    assert written == [True, False, True, False]
     assert [r.method for r in github_api.sent if r.method in {"POST", "PATCH"}] == ["POST", "PATCH"]
     assert len(comments) == 1
     summary = read_pr_review_records(_REPO, 42)
@@ -369,6 +369,43 @@ def test_two_lenses_on_one_head_share_one_comment(github_api: GitHubApiFake) -> 
         (Persona.QA, _NOW),
         (Persona.AUDITOR, _NOW + timedelta(minutes=1)),
     }
+
+
+def test_a_repeated_defects_record_after_another_lens_becomes_newest_and_reopens(
+    github_api: GitHubApiFake,
+) -> None:
+    """When `qa` records `defects`, `auditor` records `clean`, and `qa` repeats `defects`, the
+    repeated record moves to the front with the newest time, a back-to-back repeat sends no write,
+    and a later `clean` record clears the defect (#11197)."""
+    from devops_cli.github.merge_readiness import ReadinessOptions, _judge_defects, _Reads, _Verdict
+
+    _serve_comments(github_api)
+
+    def defect_state() -> str:
+        verdict = _Verdict()
+        reads = _Reads(
+            options=ReadinessOptions(),
+            runner=lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("unexpected gh")),
+            session=None,
+        )
+        _judge_defects(verdict, _SHA1, 42, "owner", "repo", reads)
+        return verdict.defect_state
+
+    assert _record(Persona.QA, ReviewVerdict.DEFECTS) is True
+    assert _record(Persona.AUDITOR, ReviewVerdict.CLEAN) is True
+    assert defect_state() == "clear"
+
+    assert _record(Persona.QA, ReviewVerdict.DEFECTS) is True
+    assert _record(Persona.QA, ReviewVerdict.DEFECTS) is False
+    records = read_pr_review_records(_REPO, 42).records
+    assert [(r.lens, r.verdict, r.updated_at) for r in records] == [
+        (Persona.QA, ReviewVerdict.DEFECTS, _NOW + timedelta(minutes=2)),
+        (Persona.AUDITOR, ReviewVerdict.CLEAN, _NOW + timedelta(minutes=1)),
+    ]
+    assert defect_state() == "open"
+
+    assert _record(Persona.QA, ReviewVerdict.CLEAN) is True
+    assert defect_state() == "clear"
 
 
 @pytest.mark.parametrize(

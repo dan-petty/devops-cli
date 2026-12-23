@@ -163,12 +163,14 @@ def _merge_record(existing: IssueComment, record: ReviewRecord) -> str:
 
     The newest record comes first and holds no time: the edit gives the comment its `updated_at`.
     The record that was first until now keeps the `updated_at` that the comment had. Thus GitHub
-    sets each time, and no clock of a host does. An unchanged record changes no text.
+    sets each time, and no clock of a host does. A record changes no text only when it is already
+    the newest record of the comment (#11197).
     """
     held = parse_review_records(existing.body)
-    if any(
-        (old.lens, old.verdict, old.commands) == (record.lens, record.verdict, record.commands)
-        for old in held
+    if held and (held[0].lens, held[0].verdict, held[0].commands) == (
+        record.lens,
+        record.verdict,
+        record.commands,
     ):
         return format_review_record_body(record.head, held)
     timed = parse_review_records(existing.body, updated_at=existing.updated_at)
