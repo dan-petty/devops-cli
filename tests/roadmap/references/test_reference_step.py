@@ -107,7 +107,7 @@ def _connected_provider() -> FakeReferenceProvider:
 
 def _link(name: str, lines: str = "L3-L22", path: str = "src/agent.py") -> Reference:
     url = f"https://github.com/{name}/blob/{HEAD}/{path}#{lines}"
-    return Reference(url, "github-code", HitKind.CODE)
+    return Reference(url, "github-code", HitKind.CODE, QUERY)
 
 
 def _points(otlp: FakeCollector) -> dict[tuple[str, str], float]:
@@ -510,7 +510,8 @@ def test_a_job_pod_writes_the_verified_link_to_stderr_and_no_other_info_line_of_
     store: InMemoryRoadmapStore, web: WebFake, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Loki reads the stderr of an alternatives pod, which `job_lines_to_stderr` fills (#10261).
-    The link line is on it. The line of a dropped path is not, because it holds the path of a file
+    The link line is on it, with the query that found the link: no other record holds the query, and a
+    replay of `brain.reference_relevance` needs it (#10673). The line of a dropped path is not, because it holds the path of a file
     of another repository."""
     store.seed_reference_facts(_facts("example/moved", stars=900))
     store.seed_code_search(
@@ -527,7 +528,8 @@ def test_a_job_pod_writes_the_verified_link_to_stderr_and_no_other_info_line_of_
         ("INFO", LINKS_LOGGER, True)
     ]
     assert [record["message"] for record in records] == [
-        f"The reference step of #7 verified {found.urls[0]} (github-code, mode plan: not written)."
+        f"The reference step of #7 verified {found.urls[0]} (github-code, mode plan: not written)"
+        f" for the query: {QUERY}."
     ]
 
 

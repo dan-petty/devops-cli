@@ -105,6 +105,19 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Mode now.** `rule`, the default of `roadmap.decisions`.
 - **Bar.** The rule of the job before it became a point (`#4867`, `#9116`). Each extension writes a `decision` line, and the run that ends the work writes one `decision outcome` line with the same id: `success` when refine sets the item Ready, else `failure`.
 
+## Fit a point from logged inputs
+
+A point that is `off` writes no decision record. When the log and public sources hold each input of its question, ask the questions again and use the existing fit. Do these steps for `brain.reference_relevance`:
+
+1. Read the lines `The reference step of #<n> verified <url> (<provider>, mode plan: not written) for the query: <query>.` from Loki. Read the field `repo` of the line too, because two repositories can have the same number. Skip a line with no query.
+2. Label each link `relevant` or `not relevant` to its item, with two agents. Leave out a link when the labels do not agree. Label before you read an answer of the model.
+3. Build one `RelevanceCase` for each link: `need` is the title of the item, `symbols` is the query, `path` and `snippet` are the file and the lines of the permalink, and `description` and `license` come from the GitHub repository.
+4. Ask with `ResolverChain(REFERENCE_RELEVANCE, Mode.SHADOW, model_name=..., settings=...).decide(...)`, one question at a time. `model_name` is the decision model of the settings, and the chain stops with an error without it. Keep each `DecisionRecord` whose resolver is `model`.
+5. Write one `OutcomeRecord` for each decision, with the same `id` and `point`. The fields `weight` (1 for each link) and `result` (the label) are also necessary. Set `must_run` to true for a link that is not relevant.
+6. Call `fit_point_cuts` of `src/devops_cli/roadmap/outcome_fit.py` with the cuts file of the point and these records. It applies the minimums and the swapped halves of `FIT_BAR_POINTS`.
+
+Change the cuts file only when `halves_passed` is true. If it is false, record the numbers on the issue and leave the point `off`.
+
 ## Planned decision points
 
 | Point | Proposed chain | Bar before data / prerequisites |
