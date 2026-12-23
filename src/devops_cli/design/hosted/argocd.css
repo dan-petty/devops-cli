@@ -238,9 +238,15 @@ a,
 }
 
 .argo-button--base {
+  border-radius: var(--radius-sm);
+}
+
+/* Upstream has its own rules for a split button and for the clear buttons of the filters (#11102). */
+.argo-button--base,
+body :is(.argo-split-button__primary, .argo-split-button__toggle):not([disabled]),
+body :is(.filter__header, .filters-group__header) .argo-button {
   background-color: var(--color-accent);
   color: var(--color-bg);
-  border-radius: var(--radius-sm);
 }
 
 .white-box,
@@ -344,16 +350,88 @@ body
   color: var(--color-fg-muted);
 }
 
-.login .login__box .argo-button--base,
-.login .argo-button:not(.disabled):not([disabled]):focus {
+.login .login__box .argo-button--base {
+  background-color: var(--color-accent);
+  color: var(--color-bg);
+}
+
+/* On each page (#11102). `body` makes the selectors stronger than the upstream rules, which can come
+   after the bundle. */
+body .argo-button:not(.disabled):not([disabled]):focus {
   background-color: var(--color-accent);
   color: var(--color-bg);
 }
 
 /* Inverse video under the pointer, as in the menu of the phosphor layer. */
-.login .argo-button:not(.disabled):not([disabled]):hover {
+body .argo-button:not(.disabled):not([disabled]):hover,
+body :is(.argo-split-button__primary, .argo-split-button__toggle):not([disabled]):hover {
   background-color: var(--color-fg);
   color: var(--color-bg);
+}
+
+/* Upstream has `!important` on the ground of the chat link and of the clear buttons of the filters. The
+   rules above have none. So a toggle that is on keeps the ground of its style attribute. */
+body .argo-button--special:not(.disabled):focus {
+  background-color: var(--color-accent) !important;
+}
+
+body
+  :is(
+    .argo-button--special:not(.disabled),
+    .filter__header .argo-button,
+    .filters-group__header .argo-button
+  ):hover {
+  background-color: var(--color-fg) !important;
+}
+
+/* The surfaces that hold plain links (#11102). `:where` keeps the rule weaker than the upstream rules
+   for the links with a color of their own. Such a link is a tab or the name in a row. */
+body
+  :where(
+    p,
+    .argo-form-row,
+    .white-box,
+    .sliding-panel__body,
+    .argo-table-list__row,
+    .application-resource-tree__node,
+    .paginate,
+    .empty-state,
+    .argo-dropdown__content
+  )
+  a:is(:hover, :focus) {
+  color: var(--color-accent);
+}
+
+/* Upstream gives these links and buttons its own color, also at rest, and a light ground to a
+   breadcrumb under the pointer (#11102). */
+.top-bar__breadcrumbs a,
+.login-logout-button,
+.resources-table__application-link,
+.application-node-info__application-row button {
+  background-color: transparent !important;
+  color: var(--color-accent) !important;
+}
+
+/* A menu is a child of the body, and upstream makes it white in both themes (#11102). The line around
+   it separates it from the page. */
+body .argo-dropdown__content {
+  background-color: var(--color-bg);
+  box-shadow: 0 0 0 var(--border-width-hairline) var(--color-border-strong);
+  color: var(--color-fg);
+}
+
+body .argo-dropdown__content.is-menu ul li,
+body .argo-dropdown__content.is-menu ul li.application-details-app-dropdown__item {
+  border-color: var(--color-border);
+  color: var(--color-fg);
+}
+
+body .argo-dropdown__content.is-menu ul li:is(:hover, :focus) {
+  background-color: var(--color-surface);
+}
+
+.argo-dropdown__content li.disabled {
+  color: var(--color-fg-muted) !important;
 }
 
 /* Upstream removes the outline of each link and button with `!important`. The offset has no
@@ -374,4 +452,10 @@ button:focus-visible {
 /* The next button of a toolbar covers the outline (#11093). */
 button:focus-visible {
   z-index: 1;
+}
+
+/* The outline of one half of a split button is on the other half, which has the same color. This ring
+   shows the outline between two lines of `color.bg` (#11102). */
+:is(.argo-split-button__primary, .argo-split-button__toggle):focus-visible {
+  box-shadow: 0 0 0 calc(3 * var(--border-width-focus)) var(--color-bg);
 }
