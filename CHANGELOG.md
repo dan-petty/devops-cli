@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.419.5](https://github.com/dan-petty/devops-cli/compare/v0.419.4...v0.419.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **core:** list repository files without a token lookup ([#11117](https://github.com/dan-petty/devops-cli/issues/11117)) ([79e0d16](https://github.com/dan-petty/devops-cli/commit/79e0d16017cfd44614c33417be0c1a39ffadccd4)), closes [#11116](https://github.com/dan-petty/devops-cli/issues/11116)
+
 ## [0.419.4](https://github.com/dan-petty/devops-cli/compare/v0.419.3...v0.419.4) (2026-12-23)
 
 
