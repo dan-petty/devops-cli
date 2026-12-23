@@ -12,7 +12,7 @@ A webhook delivery creates a sweep, but the sweep does not know the event (#1113
 - Only a repository of `service.repos` gets a webhook sweep.
 - A webhook alone is no new input for a suspended row. A trusted comment is, so it starts a suspended row. Each other event leaves the row suspended until its retry time. The row `intake` is the exception, as before: its due rule reads the issue changes since its last success, so a close, a reopen or a label change by an account other than the Service is new input for it.
 - The log line of a sweep that the maintenance pause stops names its event.
-- **Removed:** `run_scoped_update`, `SCOPED_UPDATES`, their helpers, `submit_refine_unit` and `comment_one_release`. Also `ServiceManager.enqueue_scoped`, `enqueue_trigger_after` and its timers, the argument `pull_numbers` of `watch_round`, and four fields of the webhook models that nothing reads.
+- **Removed:** `run_scoped_update`, `SCOPED_UPDATES`, their helpers, `submit_refine_unit` and `comment_one_release`. Also `ServiceManager.enqueue_scoped`, `enqueue_trigger_after` and its timers, the argument `pull_numbers` of `watch_round`, and the parts of the webhook models that nothing reads: `WebhookComment.created_at`, `WebhookRelease.tag_name`, `html_url` and `body`, `GitHubWebhookPayload.check_suite` and `delivery_numbers`, and the class `WebhookCheckSuite`.
 
 One part of the issue is not in this change, and #11199 holds it: no urgent placement wakes a row. `refine` does not see the outcome of `intake` in the same sweep, and no code sends the internal keys `urgent_placed` and `urgent_checked`. The Feasibility section gives the evidence.
 

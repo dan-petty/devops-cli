@@ -287,7 +287,7 @@ def run_sweep_for_repo(
     *,
     client: ValkeyClient | None = None,
     due_names: Sequence[str] | None = None,
-    remaining_ratio: float | None = None,
+    remaining_ratio: Callable[[], float | None] | None = None,
     orphan_check: Callable[[], object] | None = None,
     step_runner: Callable[[str], object] | None = None,
     reread_item: Callable[[str], object] | None = None,
@@ -298,6 +298,9 @@ def run_sweep_for_repo(
     A pass of an `event` waits `SWEEP_EVENT_LOCK_WAIT_SECONDS` for the lock, because no later
     sweep knows the event. A pass with no event leaves at once: the next one does its work
     (#11132).
+
+    `remaining_ratio` gives the free part of the request limit. The pass calls it after it has the
+    lock, because the other sweep spends requests during the wait.
 
     A failed row does not stop the rows after it. A pass with a failed row is not complete, so it
     sends no success time (#11128).
@@ -316,6 +319,7 @@ def run_sweep_for_repo(
                 logger.info("Sweep skipped for %s: lock already held", repo)
             return SweepResult(repo=repo, skipped_locked=True)
 
+        free_ratio = remaining_ratio() if remaining_ratio is not None else None
         failed: list[str] = []
         if orphan_check is not None:
             with keep_going(failed, "orphan check", repo):
@@ -325,7 +329,7 @@ def run_sweep_for_repo(
         ran: list[str] = []
         skipped_budget: list[str] = []
         for name in names:
-            if should_skip_near_cap(name, remaining_ratio=remaining_ratio):
+            if should_skip_near_cap(name, remaining_ratio=free_ratio):
                 skipped_budget.append(name)
                 continue
             with keep_going(failed, f"row {name}", repo):

@@ -9,17 +9,6 @@
 - FROM: `### Requirement: The requests of a scoped update name its job row`
 - TO: `### Requirement: The requests of a scoped intake pass name its job row`
 
-## RENAMED Requirements
-
-- FROM: `### Requirement: A scoped update writes no last success`
-- TO: `### Requirement: A scoped intake pass writes no last success`
-
-- FROM: `### Requirement: A scoped update keeps the record that a capped round left`
-- TO: `### Requirement: A scoped intake pass keeps the record that a capped round left`
-
-- FROM: `### Requirement: The requests of a scoped update name its job row`
-- TO: `### Requirement: The requests of a scoped intake pass name its job row`
-
 ## MODIFIED Requirements
 
 ### Requirement: A webhook key makes only the rows that declare it due

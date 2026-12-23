@@ -1720,12 +1720,14 @@ def _sweep_repository(target: str, listing: IncrementalListing, event: str) -> S
     )
 
     windows = install_shared_windows(target, optional=True)
-    remaining_ratio: float | None = None
-    if windows is not None and windows.limit > 0:
-        remaining_ratio = max(0.0, (windows.limit - windows.spent()) / windows.limit)
     # The store sends no request here: it reads and keeps the listing at the first read of a
     # step, which runs under the sweep lock, so one sweep at a time writes the snapshot.
     store = get_roadmap_store(target, listing=listing)
+
+    def _remaining_ratio() -> float | None:
+        if windows is None or windows.limit <= 0:
+            return None
+        return max(0.0, (windows.limit - windows.spent()) / windows.limit)
 
     def _check_orphans() -> None:
         now = datetime.now(UTC)
@@ -1740,7 +1742,7 @@ def _sweep_repository(target: str, listing: IncrementalListing, event: str) -> S
     return run_sweep_for_repo(
         target,
         due_names=rows_of_event_first(event),
-        remaining_ratio=remaining_ratio,
+        remaining_ratio=_remaining_ratio,
         orphan_check=_check_orphans,
         step_runner=_run_step,
         event=event,
