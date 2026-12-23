@@ -8,7 +8,9 @@
 # increase of every gateway series plus the increase of the local devops-cli series is above 25 USD.
 # AiSpendTelemetryCoverageLow fires when the 6 hour increase of the devops-cli series of the gateway
 # calls is under 0.8 of the 6 hour increase of the gateway counter, and that increase is at least
-# 0.5 USD.
+# 0.5 USD. ClaudeAnsweredByFallback fires when another model answered over 15 calls of a Claude model
+# in 1 hour, counted from litellm_deployment_successful_fallbacks_total. Its cases have the numbers
+# of 2026-12-01, when the Anthropic credit ended (#11176).
 #
 # tests/prometheus/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files`
 # names, beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts each
@@ -302,4 +304,54 @@ tests:
     alert_rule_test:
       - eval_time: 3h
         alertname: AiSpendTelemetryCoverageLow
+        exp_alerts: []
+
+  - name: The first hour after the Anthropic credit ended fires the fallback alert
+    interval: 5m
+    input_series:
+      - series: 'litellm_deployment_successful_fallbacks_total{job="llm-gateway", requested_model="claude-sonnet-5-5", fallback_model="deepseek-v4.1-flash-1017", exception_status="400"}'
+        values: '0+10x12'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: ClaudeAnsweredByFallback
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              requested_model: claude-sonnet-5-5
+              fallback_model: deepseek-v4.1-flash-1017
+              exception_status: "400"
+            exp_annotations:
+              summary: "deepseek-v4.1-flash-1017 answered 120 calls of claude-sonnet-5-5 in the last hour (HTTP 400)"
+              description: "The Claude calls failed with HTTP 400, and the gateway sent them to deepseek-v4.1-flash-1017 with HTTP 200, so no job fails. HTTP 400 can mean that the credit of the Anthropic account ended. Read the credit in the Anthropic console. When it ended, add credit or set the task of the caller back to DeepSeek. HTTP 429 is a rate limit of Anthropic, or the cooldown of the gateway after repeated failures of any kind (k8s/README.md, Alerting)."
+
+  - name: The alias of Sonnet 5.6 counts, and two gateway pods add up
+    interval: 5m
+    input_series:
+      - series: 'litellm_deployment_successful_fallbacks_total{job="llm-gateway", pod="a", requested_model="anthropic/claude-sonnet-5-6", fallback_model="deepseek-v4.1-flash-1214", exception_status="408"}'
+        values: '0+1x12'
+      - series: 'litellm_deployment_successful_fallbacks_total{job="llm-gateway", pod="b", requested_model="anthropic/claude-sonnet-5-6", fallback_model="deepseek-v4.1-flash-1214", exception_status="408"}'
+        values: '0+1x12'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: ClaudeAnsweredByFallback
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              requested_model: anthropic/claude-sonnet-5-6
+              fallback_model: deepseek-v4.1-flash-1214
+              exception_status: "408"
+            exp_annotations:
+              summary: "deepseek-v4.1-flash-1214 answered 24 calls of anthropic/claude-sonnet-5-6 in the last hour (HTTP 408)"
+              description: "The Claude calls failed with HTTP 408, and the gateway sent them to deepseek-v4.1-flash-1214 with HTTP 200, so no job fails. HTTP 400 can mean that the credit of the Anthropic account ended. Read the credit in the Anthropic console. When it ended, add credit or set the task of the caller back to DeepSeek. HTTP 429 is a rate limit of Anthropic, or the cooldown of the gateway after repeated failures of any kind (k8s/README.md, Alerting)."
+
+  - name: Ten calls with HTTP 429 and a DeepSeek fallback stay quiet
+    interval: 5m
+    input_series:
+      - series: 'litellm_deployment_successful_fallbacks_total{job="llm-gateway", requested_model="claude-sonnet-5-5", fallback_model="deepseek-v4.1-flash-1017", exception_status="429"}'
+        values: '0 10x11'
+      - series: 'litellm_deployment_successful_fallbacks_total{job="llm-gateway", requested_model="openrouter/deepseek/deepseek-v4.1-flash-1214", fallback_model="deepseek-v4.1-flash", exception_status="429"}'
+        values: '0+10x12'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: ClaudeAnsweredByFallback
         exp_alerts: []
