@@ -6180,14 +6180,14 @@ class SurveyMessages:
 
 @dataclass(frozen=True)
 class ReleaseMessages:
-    """Messages of `devops_cli.release.release_files` (#7220, #8548)."""
+    """Messages of `devops_cli.release.release_files` (#7220, #8548, #11144)."""
 
     refusal_file: str = (
         "Pull request {number} changes `{path}`, which release-please does not write."
     )
-    unread: str = "The release pull request could not be read: {reason}"
-    usage_repo: str = "The repository to read, as owner/name."
+    unread: str = "The changed files of the release pull request could not be read: {reason}"
     usage_pull: str = "The release pull request number to check."
+    usage_files: str = "The JSON file with the `files` list of the GitHub compare."
     files_allowed: str = "Pull request {number} changes only release-please files."
 
 

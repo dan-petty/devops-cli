@@ -564,6 +564,63 @@ def test_a_bundle_step_that_can_pass_a_stale_bundle_is_reported(
     assert _bundle_check_problems(workflow) == [problem]
 
 
+# ── The file check of the release pull request (#11144) ───────────────────────
+
+
+@pytest.mark.live("bash")
+@pytest.mark.parametrize("gh_exit", [0, 1])
+def test_the_release_file_step_gives_the_compare_files_to_the_check_or_fails(
+    tmp_path: Path, gh_exit: int
+) -> None:
+    """The step of `Tests on Main` runs in the default shell of a GitHub job, with programs in
+    place of `gh` and `uv` that record their arguments. It gives the output of `gh api` to
+    `release_files`. When `gh api` fails, the step fails and does not start the check, also when
+    `gh` wrote a list before it failed (#11144)."""
+    job = _load_workflow(WORKFLOWS_DIR / "ci.yml")["jobs"]["main-tests"]
+    step = job["steps"][_step_index(job, "devops_cli.release.release_files")]
+    programs = tmp_path / "bin"
+    programs.mkdir()
+    for name, last_line in (("gh", f"echo '[]'; exit {gh_exit}"), ("uv", "exit 0")):
+        program = programs / name
+        program.write_text(
+            f'#!/bin/bash\nprintf "%s\\n" "$@" > "$RUNNER_TEMP/{name}-arguments"\n{last_line}\n',
+            encoding="utf-8",
+        )
+        program.chmod(0o755)
+    event = {
+        "GH_TOKEN": "example",
+        "REPOSITORY": "example/project",
+        "PULL": "41",
+        "BASE_REF": "main",
+        "HEAD_SHA": "a" * 40,
+    }
+    assert set(step["env"]) == set(event)
+
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=tmp_path,
+        env={"PATH": f"{programs}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path), **event},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert (done.returncode == 0) is (gh_exit == 0), done.stdout + done.stderr
+    assert (tmp_path / "gh-arguments").read_text(encoding="utf-8").splitlines() == [
+        "api",
+        f"repos/example/project/compare/main...{'a' * 40}",
+        "--jq",
+        ".files",
+    ]
+    check = tmp_path / "uv-arguments"
+    assert check.exists() is (gh_exit == 0)
+    if gh_exit == 0:
+        arguments = check.read_text(encoding="utf-8").splitlines()
+        listed = Path(arguments[arguments.index("--files") + 1])
+        assert listed.read_text(encoding="utf-8") == "[]\n"
+        assert arguments[arguments.index("--pull") + 1] == "41"
+
+
 # ── The check of the committed design token outputs (#11036) ──────────────────
 
 _TOKEN_OUTPUT_FOLDERS = ("docs/assets/css", "src/devops_cli/design")
