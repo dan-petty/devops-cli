@@ -273,6 +273,17 @@ tests:
         values: '0+60x30'
       - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="devops-cli", repo="example/workstation"}'
         values: '0x30'
+      # The Service has no series of a repository that left `service.repos` (#11120).
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", repo="example/removed"}'
+        values: '0x30'
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/app", source="poll"}'
+        values: '0x30'
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/app", source="webhook"}'
+        values: '0x30'
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/healthy", source="poll"}'
+        values: '0x30'
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/workstation", source="poll"}'
+        values: '0x30'
     alert_rule_test:
       - eval_time: 10m
         alertname: RoadmapSweepStalled
@@ -285,6 +296,38 @@ tests:
               repo: example/app
             exp_annotations:
               summary: "No reconcile sweep of example/app succeeded for 16m 0s"
+              description: "CronWorkflow roadmap-sweep has not recorded a successful sweep of example/app for over 15 minutes (docs/CLUSTER.md, Roadmap service)."
+
+  - name: A maintenance pause keeps RoadmapSweepStalled quiet until 15 minutes after its last stop (#11120)
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", repo="example/app"}'
+        values: '0x50'
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/app", source="poll"}'
+        values: '0x50'
+      # The pause stops a scheduled sweep each 5 minutes from 5m to 25m. Each pod sends one sample.
+      - series: 'devops_cli_roadmap_run_last_paused_timestamp_seconds{job="roadmap-sweep", instance="sweep-1"}'
+        values: '_x5 300'
+      - series: 'devops_cli_roadmap_run_last_paused_timestamp_seconds{job="roadmap-sweep", instance="sweep-2"}'
+        values: '_x25 1500'
+      # Another scheduled command that stops for the pause has its own schedule.
+      - series: 'devops_cli_roadmap_run_last_paused_timestamp_seconds{job="roadmap-split", instance="split-1"}'
+        values: '0+60x50'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+      - eval_time: 39m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+      - eval_time: 41m
+        alertname: RoadmapSweepStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+            exp_annotations:
+              summary: "No reconcile sweep of example/app succeeded for 41m 0s"
               description: "CronWorkflow roadmap-sweep has not recorded a successful sweep of example/app for over 15 minutes (docs/CLUSTER.md, Roadmap service)."
 
   - name: A restart of the service container fires with its last termination reason; a pod with no restart and another namespace do not

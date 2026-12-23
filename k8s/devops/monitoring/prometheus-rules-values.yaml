@@ -161,10 +161,18 @@ serverFiles:
               summary: "The implement job of {{ $labels.repo }} stopped {{ $value }} times in a row with the failure class {{ $labels.class }}"
               description: "The implement job of {{ $labels.repo }} left a stop of the class {{ $labels.class }} 3 times or more in a row. The gauge devops_cli_service_implement_consecutive_failures holds the count, and a stop of another class or a delivered item sets it to 0. Read the failed implement Jobs of the repository for that class, find the cause and fix it (docs/CLUSTER.md, Roadmap service)."
           # Dead-man alert for the reconcile sweep CronWorkflow (#4574): fires when no sweep
-          # completed successfully for 15 minutes (3 consecutive 5-minute ticks).
+          # completed successfully for 15 minutes (3 consecutive 5-minute ticks). The trigger counter
+          # of the Service holds a series for each repository of service.repos, so a repository that
+          # left the setting gives no alert. A scheduled sweep that the maintenance pause stops sends
+          # its time, so the alert waits until 15 minutes after the last such stop (#11120).
           - alert: RoadmapSweepStalled
             expr: >-
-              time() - max by (repo) (last_over_time(devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep"}[1h])) > 900
+              (
+                time() - max by (repo) (last_over_time(devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep"}[1h])) > 900
+                and on (repo) devops_cli_service_triggers_total{job="roadmap-service"}
+              )
+              unless on ()
+              time() - max(last_over_time(devops_cli_roadmap_run_last_paused_timestamp_seconds{job="roadmap-sweep"}[1h])) < 900
             for: 0m
             labels:
               severity: warning

@@ -27,7 +27,6 @@ from devops_cli.config.constants import (
     CONST_METRIC_LABEL_OTHER,
     CONST_METRIC_LABEL_UNSAFE_RE,
     CONST_ROADMAP_ABSENT_REPOSITORIES,
-    CONST_ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP,
     CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
@@ -54,7 +53,6 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
-    CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES,
 )
 from devops_cli.exceptions.validation import ValidationError
 
@@ -828,6 +826,28 @@ ROADMAP_ROW_INTERVAL_SECONDS = Instrument(
     "the interval of the settings of the row (#5470, #9204). It is sent with "
     "devops_cli_roadmap_row_queue_items. One repository adds at most 6 series",
 )
+ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP = Instrument(
+    "devops_cli_roadmap_sweep_last_success_timestamp_seconds",
+    InstrumentKind.GAUGE,
+    "s",
+    "Unix timestamp of the last complete reconcile sweep of a repository (#4574), by repo. The "
+    "sweep pod sends it when the pass of the repository ends (#11120). A sweep that finds the lock "
+    "of the repository held, or that fails, sends nothing",
+)
+ROADMAP_RUN_LAST_PAUSED_TIMESTAMP = Instrument(
+    "devops_cli_roadmap_run_last_paused_timestamp_seconds",
+    InstrumentKind.GAUGE,
+    "s",
+    "Unix timestamp of the last scheduled roadmap run that the maintenance pause stopped (#11120). "
+    "It has no label of its own: the job label names the schedule",
+)
+WEBHOOK_UNRESOLVED_DELIVERIES = Instrument(
+    "devops_cli_service_webhook_unresolved_deliveries",
+    InstrumentKind.GAUGE,
+    "1",
+    "Failed App webhook deliveries, one for each guid, that got no later 2xx answer (#4560). The "
+    "row redeliver sends the count from the sweep pod (#11120)",
+)
 ROADMAP_STEP_SECONDS = Instrument(
     "devops_cli_roadmap_step_seconds",
     InstrumentKind.HISTOGRAM,
@@ -1349,6 +1369,9 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_RETITLE_ERRORS_TOTAL,
     ROADMAP_ROW_QUEUE_ITEMS,
     ROADMAP_ROW_INTERVAL_SECONDS,
+    ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP,
+    ROADMAP_RUN_LAST_PAUSED_TIMESTAMP,
+    WEBHOOK_UNRESOLVED_DELIVERIES,
     ROADMAP_STEP_SECONDS,
     ROADMAP_INTAKE_CANDIDATES_TOTAL,
     EMBEDDING_CACHE_LOOKUPS_TOTAL,
@@ -1631,10 +1654,12 @@ __all__ = [
     "ROADMAP_ROW_QUEUE_ITEMS",
     "ROADMAP_ROW_SECONDS",
     "ROADMAP_ROW_USEFUL_TOTAL",
+    "ROADMAP_RUN_LAST_PAUSED_TIMESTAMP",
     "ROADMAP_SHELL_CALLS_TOTAL",
     "ROADMAP_STAGE_TOTAL",
     "ROADMAP_STALLED_ITEMS",
     "ROADMAP_STEP_SECONDS",
+    "ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP",
     "ROADMAP_TOOL_ANSWER_CHARS",
     "ROADMAP_TOOL_CALLS_PER_RUN",
     "ROADMAP_TOOL_CALLS_TOTAL",
@@ -1652,6 +1677,7 @@ __all__ = [
     "USAGE_ERROR_TOTAL",
     "VALKEY_CACHE_ERRORS_TOTAL",
     "VULNERABILITY_LOOKUPS_TOTAL",
+    "WEBHOOK_UNRESOLVED_DELIVERIES",
     "WEB_SEARCHES_TOTAL",
     "Instrument",
     "InstrumentKind",
@@ -1688,7 +1714,6 @@ SERVICE_SERIES_NAMES: Final[frozenset[str]] = frozenset(
         CONST_SERVICE_METRIC_JOB_SUSPENDED,
         CONST_SERVICE_METRIC_JOBS,
         CONST_ROADMAP_ABSENT_REPOSITORIES,
-        CONST_ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP,
         CONST_SERVICE_METRIC_ROADMAP_ITEMS_CLOSED,
         CONST_SERVICE_METRIC_ROUND_FAILURES,
         CONST_SERVICE_METRIC_SENTINEL_MISSING,
@@ -1697,7 +1722,6 @@ SERVICE_SERIES_NAMES: Final[frozenset[str]] = frozenset(
         CONST_SERVICE_METRIC_TRIGGERS,
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
-        CONST_SERVICE_METRIC_WEBHOOK_UNRESOLVED_DELIVERIES,
     }
 )
 
