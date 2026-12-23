@@ -51,7 +51,7 @@ from devops_cli.git.branch_authors import LOG_FORMAT
 from devops_cli.git.operations import clone_argv
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stores import github_store as gh
-from devops_cli.roadmap.stores.listing_snapshot import CHANGED_LISTING, FULL_LISTING
+from devops_cli.roadmap.stores.listing_snapshot import CHANGED_LISTING, FULL_LISTING, OPEN_LISTING
 from devops_cli.roadmap.stores.store import CloseReason
 
 _GH = "gh"
@@ -182,11 +182,12 @@ class StoreRequests:
         return within(self._issues(FULL_LISTING), unread)
 
     def changed_issues(self) -> Requests:
-        """The listing of the issues changed since the watermark of the snapshot, which a store
-        with an incremental listing reads in place of every issue (#4448)."""
+        """The listing of the open issues and of the issues changed since the watermark of the
+        snapshot, which a store with an incremental listing reads in place of every issue (#4448)."""
         unread = MESSAGES.roadmap.plan_conditions["issues_unread"]
         since = MESSAGES.roadmap.intake_placeholder_watermark
-        return within(self._issues(CHANGED_LISTING.format(since=since)), unread)
+        changed = self._issues(CHANGED_LISTING.format(since=since))
+        return within([*self._issues(OPEN_LISTING), *changed], unread)
 
     def items(self, *, milestone: str | None = None) -> Requests:
         """Every Item, or the Items of the milestone numbered `milestone`, a placeholder."""

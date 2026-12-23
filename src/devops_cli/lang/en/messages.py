@@ -5721,7 +5721,7 @@ class RoadmapMessages:
                 "and the items"
             ),
             "changed_issues": (
-                "the issues changed since the snapshot of the listing, the newest change first, "
+                "the open issues, then the issues changed since the snapshot of the listing, "
                 "which replace their records in the snapshot: the candidates and the items"
             ),
             "closures": "the closes and reopens on {subject}'s timeline",

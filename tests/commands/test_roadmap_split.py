@@ -126,7 +126,8 @@ def test_open_store_reuses_snapshot_on_second_run(
     shared_valkey: Any,
     monkeypatch: Any,
 ) -> None:
-    """A second `_open_store` run with a saved snapshot requests only changed issues (#8449)."""
+    """A second `_open_store` run with a saved snapshot requests only the open issues and the
+    changed issues (#8449)."""
     from datetime import UTC, datetime
 
     import time_machine
@@ -147,19 +148,15 @@ def test_open_store_reuses_snapshot_on_second_run(
     )
     with time_machine.travel(datetime(2026, 1, 1, 10, 0, tzinfo=UTC), tick=False):
         fresh_quota()
-        github_api.route(
-            "GET",
-            f"/repos/{REPO}/issues?state=all&per_page=100",
-            github_json(
-                [
-                    issue_payload(
-                        1,
-                        updated_at="2026-01-01T09:00:00Z",
-                        repository_url=f"https://api.github.com/repos/{REPO}",
-                    )
-                ]
-            ),
+        issue = issue_payload(
+            1,
+            updated_at="2026-01-01T09:00:00Z",
+            repository_url=f"https://api.github.com/repos/{REPO}",
         )
+        for state in ("all", "open"):
+            github_api.route(
+                "GET", f"/repos/{REPO}/issues?state={state}&per_page=100", github_json([issue])
+            )
         _, store1 = roadmap_shared._open_store(REPO)
         assert [i.number for i in store1.issues()] == [1]
 
@@ -173,5 +170,5 @@ def test_open_store_reuses_snapshot_on_second_run(
         )
         _, store2 = roadmap_shared._open_store(REPO)
         assert [i.number for i in store2.issues()] == [1]
-        assert len(github_api.sent) == 1
-        assert dict(github_api.sent[0].url.params)["since"] == "2026-01-01T08:59:00Z"
+        since = [request.url.params.get("since") for request in github_api.sent]
+        assert since == [None, "2026-01-01T08:59:00Z"]

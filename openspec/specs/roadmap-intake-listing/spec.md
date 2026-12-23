@@ -1,20 +1,24 @@
 # roadmap-intake-listing Specification
 
 ## Purpose
-The snapshot of the issue listing that intake keeps between runs, in `devops roadmap intake`, `devops roadmap sweep` and `devops roadmap metrics`, so that a run reads and parses only the issues that changed since the last run, and GitHub stays the source of truth.
+The snapshot of the issue listing that intake keeps between runs, in `devops roadmap intake`, `devops roadmap sweep` and `devops roadmap metrics`, so that a run reads and parses only the open issues and the issues that changed since the last run, and GitHub stays the source of truth.
 
 ## Requirements
 
 ### Requirement: Incremental listing read
-With a snapshot that it can read from, intake SHALL read the issue listing with `state=all`, `sort=updated`, `direction=desc` and the watermark of the snapshot in `since`. Each issue of the read SHALL replace its record, and every other record SHALL come from the snapshot.
+With a snapshot that it can read from, a run SHALL read the open issues with `state=open`. It SHALL then read the changed issues with `state=all`, `sort=updated`, `direction=desc` and the watermark of the snapshot in `since`. Each issue of the two reads SHALL replace its record, and the record of the later read SHALL win. Every other record SHALL come from the snapshot.
 
 #### Scenario: A later run reads only the changed issues
-- **WHEN** The snapshot holds 120 issues and GitHub lists 20 of them as changed since the watermark
-- **THEN** The run sends one listing request with `since=<watermark>`, and it returns 120 issues, with the new title of each changed issue
+- **WHEN** The snapshot holds 120 issues, 20 of them open, and GitHub lists the 20 open issues as changed since the watermark
+- **THEN** The run sends one listing request with `state=open` and one with `since=<watermark>`, and it returns 120 issues, with the new title of each changed issue
 
 #### Scenario: An unchanged issue is not read again
-- **WHEN** GitHub lists issue 2 as changed and does not list issue 1
+- **WHEN** GitHub lists issue 2 as changed and does not list the closed issue 1
 - **THEN** The record of issue 1 is the record that the snapshot holds
+
+#### Scenario: An issue closes between the two reads
+- **WHEN** The read of the open issues gives issue 2 as open, and the read of the changes gives it as closed
+- **THEN** The listing and the snapshot hold issue 2 as closed
 
 ### Requirement: Watermark
 Intake MUST store as the next watermark the earlier of the start of the read and the newest `updated_at` of the listing, less 60 seconds.
@@ -77,11 +81,11 @@ Intake SHALL write the snapshot through a temporary file and a rename in its dir
 - **THEN** The old snapshot file is unchanged, the run logs a warning that names it, and the run returns the issues it read
 
 ### Requirement: Dry run names both reads
-`devops roadmap intake --dry-run` SHALL list the read of the changed issues and the full read, each with the condition that selects it. With `--full`, it SHALL list only the full read.
+`devops roadmap intake --dry-run` SHALL list the read of the open issues, the read of the changed issues and the full read, each with the condition that selects it. With `--full`, it SHALL list only the full read.
 
 #### Scenario: The dry run without and with --full
 - **WHEN** A dry run is planned without `--full`, and again with it
-- **THEN** The first plan lists the changed read before the full read, and the second lists only the full read
+- **THEN** The first plan lists the open read, the changed read and then the full read, and the second lists only the full read
 
 ### Requirement: Repository name stays in the snapshot directory
 The file store SHALL refuse a repository name that holds a `..` segment.
@@ -109,7 +113,7 @@ When GitHub answers a read of a number with status 404 or with an answer that na
 - **THEN** the read returns None, and the store of that round and of the next round lists item 8 only
 
 ### Requirement: A dropped number stays out until GitHub lists it
-`IncrementalListing` SHALL leave out the record of a dropped number whichever copy of the snapshot a read starts from. The number SHALL stay out until GitHub lists it as changed or until the next full read.
+`IncrementalListing` SHALL leave out the record of a dropped number whichever copy of the snapshot a read starts from. The number SHALL stay out until GitHub lists it as open or changed, or until the next full read.
 
 #### Scenario: Another copy of the snapshot holds the record
 - **WHEN** a round of a lane dropped the record of issue 7, and the snapshot store then gives a copy that holds issue 7 again
@@ -139,7 +143,7 @@ The lanes of one process SHALL share one parsed snapshot of each repository. A r
 
 #### Scenario: A second lane reads the same repository
 - **WHEN** one lane read the repository, and another lane with its own store reads it again with no change
-- **THEN** the store of the second lane gets no `load` call and no `save` call, and the records are the same objects as those of the first read
+- **THEN** the store of the second lane gets no `load` call and no `save` call, and the record of each closed issue is the same object as in the first read
 
 #### Scenario: A quiet repository keeps its shared tier
 - **WHEN** a read changes nothing, and the store of its lane has a shared tier
@@ -153,12 +157,20 @@ The lanes of one process SHALL share one parsed snapshot of each repository. A r
 - **WHEN** the read of the first repository holds its lock
 - **THEN** the read of the second repository ends
 
-### Requirement: The incremental read sends one listing request
-The incremental read of the changed issues MUST send one listing read and no request for each issue.
+### Requirement: An open issue that left the repository leaves the listing
+An open issue of the snapshot that is in neither read SHALL leave the listing before a caller, the item read model or the snapshot gets it. A read that fails SHALL leave the snapshot as it was.
 
-#### Scenario: An incremental read of three changed issues
-- **WHEN** `IncrementalListing.read` runs on a held snapshot with a watermark, and its `read_issues` callable counts its calls and returns 3 changed issues.
-- **THEN** The callable counts 1 call, and the result holds the 3 changed issues with their new records.
+#### Scenario: An open issue left the repository
+- **WHEN** The snapshot holds the open issues 1 and 2, and issue 1 is deleted or transferred
+- **THEN** The rows of the next run, the item read model, the gauges and the snapshot hold issue 2 only
+
+#### Scenario: The last open sub-issue left the repository
+- **WHEN** The only sub-issue of the open parent 2 is deleted or transferred, and GitHub does not list parent 2 as changed
+- **THEN** The next run gives parent 2 the count of the read of the open issues, so parent 2 is no tracker
+
+#### Scenario: A page of the open issues fails
+- **WHEN** The first or the second page of the read of the open issues fails
+- **THEN** The run fails, and the snapshot holds each issue and the watermark that it held before
 
 ### Requirement: The roadmap jobs read through the snapshot
 `devops roadmap intake` SHALL read every issue through the snapshot file `listing` of the state directory. `devops roadmap sweep` SHALL read through its own file `listing-sweep`, and `devops roadmap metrics` through its own file `listing-metrics`. Each file SHALL sit under the shared tier of `valkey-devops`, and a load SHALL give the fit copy with the newer watermark of the two.
@@ -180,25 +192,11 @@ The incremental read of the changed issues MUST send one listing read and no req
 
 #### Scenario: A scoped intake with a kept snapshot
 - **WHEN** a store keeps a snapshot of 250 items, and `run_intake_step` runs with `item_number` 251
-- **THEN** the pass sends one listing request, with `since=<watermark>`, and places issue 251
+- **THEN** the pass sends one listing request with `state=open` and one with `since=<watermark>`, and places issue 251
 
 ### Requirement: A sweep uses its snapshot under the sweep lock
-A sweep SHALL read and write the file of a repository only while it holds the sweep lock of that repository.
+Where a roadmap state store is configured, a sweep SHALL read and write the file of a repository only while it holds the sweep lock of that repository.
 
 #### Scenario: Another sweep holds the lock
 - **WHEN** a sweep starts for a repository whose sweep lock another sweep holds
 - **THEN** the sweep sends no GitHub request, and it reads and writes no snapshot file
-
-### Requirement: A sweep finds the open items that left the repository
-Before its rows run, a sweep SHALL read the open issues of GitHub one time, and SHALL read by its number each open item of its snapshot that is not in them.
-
-#### Scenario: A deleted or transferred issue
-- **WHEN** a sweep pod keeps the open items 1 and 2, issue 1 is deleted or transferred, and two new sweep pods run one after the other
-- **THEN** the rows of the two pods see item 2 only, and the two pods send one read of issue 1 in total
-
-### Requirement: A drop leaves the kept snapshot at once
-When the store drops the record of a number, and the snapshot that the process holds has the record, `IncrementalListing` SHALL save the snapshot without that record before the drop returns.
-
-#### Scenario: The next pod does not list an issue that left
-- **WHEN** the snapshot file holds the open items 7 and 8, issue 7 is transferred, a process lists its items and then reads item 7 by its number, and a new process lists its items
-- **THEN** the first process lists the items 7 and 8, and the new process lists item 8 only

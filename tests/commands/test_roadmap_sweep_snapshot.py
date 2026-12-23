@@ -18,14 +18,20 @@ import pytest
 from typer.testing import CliRunner
 
 from devops_cli.commands.roadmap import app as roadmap_app
+from devops_cli.config.settings import Settings
 from devops_cli.github.item_label_times import ITEM_LABEL_TIMES_FILE
 from devops_cli.roadmap import sweep
 from devops_cli.roadmap.run import JobOutcome, JobRow
+from devops_cli.roadmap.shared_state import SENTINEL_KEY
 from devops_cli.roadmap.stores.listing_snapshot import reset_held_listings
-from devops_cli.roadmap.stores.store import GitHubState, RoadmapStore
+from devops_cli.roadmap.stores.store import GitHubState, Item, RoadmapStore
+from devops_cli.server.roadmap_reader import ValkeyReader
 from devops_cli.telemetry import service_status
+from devops_cli.telemetry.instruments import PROJECT_ITEMS
+from devops_cli.valkey.cache import ValkeyCacheTier
 from tests.support.fakes.github_repository import GitHubFake
 from tests.support.fakes.http import WebFake
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessFake
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "clock")
@@ -35,6 +41,17 @@ REPO = "example/roadmap"
 CHANGED = "2026-10-03T09:00:00Z"
 # The most items whose label events one round of the metrics row reads (#3634).
 READS_PER_ROUND = 20
+
+# The two ways that issue 1 leaves the repository. No read of the changes shows either of them.
+LEAVES = pytest.mark.parametrize(
+    "leave",
+    [
+        pytest.param(lambda github: github.delete_issue(1), id="deleted"),
+        pytest.param(
+            lambda github: github.move_issue(1, to="example/other", as_number=9), id="transferred"
+        ),
+    ],
+)
 
 
 @pytest.fixture
@@ -60,14 +77,14 @@ def github(
 
 
 @pytest.fixture
-def swept(monkeypatch: pytest.MonkeyPatch) -> list[dict[int, str]]:
-    """The titles of the open items that each sweep gave its row `recover`, which is the one row
-    of the sweep here and is due in each run."""
-    seen: list[dict[int, str]] = []
+def swept(monkeypatch: pytest.MonkeyPatch) -> list[dict[int, Item]]:
+    """The open items that each sweep gave its row `recover`, which is the one row of the sweep
+    here and is due in each run."""
+    seen: list[dict[int, Item]] = []
 
     def read(store: RoadmapStore, **_: Any) -> JobOutcome:
         items = store.items()
-        seen.append({item.number: item.title for item in items if item.state is GitHubState.OPEN})
+        seen.append({item.number: item for item in items if item.state is GitHubState.OPEN})
         return JobOutcome()
 
     row = JobRow(name="recover", interval=timedelta(0), runner=read, first_run_due=True)
@@ -80,6 +97,11 @@ def _new_pod(*args: str) -> None:
     reset_held_listings()
     result = CliRunner().invoke(roadmap_app, list(args))
     assert (result.exit_code, result.exception) == (0, None), result.output
+
+
+def _titles(swept: list[dict[int, Item]]) -> list[dict[int, str]]:
+    """The titles of the open items that each sweep gave its row, by number."""
+    return [{number: item.title for number, item in items.items()} for items in swept]
 
 
 def _listings(github: GitHubFake) -> list[str]:
@@ -96,11 +118,11 @@ def _label_event_reads(github: GitHubFake) -> list[int]:
 
 
 def test_a_second_sweep_reads_only_the_issues_that_changed(
-    github: GitHubFake, swept: list[dict[int, str]]
+    github: GitHubFake, swept: list[dict[int, Item]]
 ) -> None:
-    """The first sweep reads the whole listing. The second one reads the changes after the
-    watermark of the first and the open issues, and no closed issue that did not change. Its rows
-    see the retitled item and no closed item."""
+    """The first sweep reads the whole listing. The second one reads the open issues and the changes
+    after the watermark of the first, and no closed issue that did not change. Its rows see the
+    retitled item and no closed item."""
     for number in (1, 2, 3):
         github.seed_issue(number, f"fix: {number}", labels=("priority/p2-medium",))
     _new_pod("sweep", "--repo", REPO)
@@ -114,40 +136,93 @@ def test_a_second_sweep_reads_only_the_issues_that_changed(
     still_open, changes = _listings(github)
     assert "state=open" in still_open
     assert "since=2026-10-01T23:59:00Z" in changes
-    assert swept == [{3: "fix: 3", 2: "fix: 2", 1: "fix: 1"}, {2: "fix: new", 1: "fix: 1"}]
+    assert _titles(swept) == [
+        {3: "fix: 3", 2: "fix: 2", 1: "fix: 1"},
+        {2: "fix: new", 1: "fix: 1"},
+    ]
 
 
-@pytest.mark.parametrize(
-    "leave",
-    [
-        pytest.param(lambda github: github.delete_issue(1), id="deleted"),
-        pytest.param(
-            lambda github: github.move_issue(1, to="example/other", as_number=9), id="transferred"
-        ),
-    ],
-)
+@LEAVES
 def test_the_next_sweep_gives_its_rows_no_issue_that_left_the_repository(
-    github: GitHubFake, swept: list[dict[int, str]], leave: Callable[[GitHubFake], None]
+    github: GitHubFake, swept: list[dict[int, Item]], leave: Callable[[GitHubFake], None]
 ) -> None:
-    """The read of the changes does not show an issue that left. A row that only submits a unit
-    sends no request of the issue, so the sweep itself finds it. It reads the number one time, and
-    the snapshot of the later sweeps does not hold it."""
+    """The read of the changes does not show an issue that left, and the read of the open issues
+    does not give it. A row that only submits a unit sends no request of the issue."""
     for number in (1, 2):
         github.seed_issue(number, f"fix: {number}", labels=("priority/p2-medium",))
     _new_pod("sweep", "--repo", REPO)
     leave(github)
-    github.calls.clear()
 
     _new_pod("sweep", "--repo", REPO)
     _new_pod("sweep", "--repo", REPO)
 
-    reads = [args for args in github.calls if f"repos/{REPO}/issues/1" in args]
-    assert (swept, len(reads)) == ([{2: "fix: 2", 1: "fix: 1"}, {2: "fix: 2"}, {2: "fix: 2"}], 1)
+    assert _titles(swept) == [{2: "fix: 2", 1: "fix: 1"}, {2: "fix: 2"}, {2: "fix: 2"}]
+
+
+@LEAVES
+def test_no_job_gives_the_read_api_an_issue_that_left_the_repository(
+    github: GitHubFake,
+    swept: list[dict[int, Item]],
+    leave: Callable[[GitHubFake], None],
+    roadmap_state_valkey: ValkeyCacheTier,
+) -> None:
+    """Each job writes its listing to the item read model, which the roadmap read API answers
+    from. The first job of each kind after the issue left writes the model without it."""
+    roadmap_state_valkey.client.set(SENTINEL_KEY, CHANGED)
+    reader = ValkeyReader(Settings())
+    for number in (1, 2):
+        github.seed_issue(number, f"fix: {number}", labels=("priority/p2-medium",))
+    _new_pod("sweep", "--repo", REPO)
+    _new_pod("metrics")
+    leave(github)
+    listed: list[list[int]] = []
+    for args in (("metrics",), ("sweep", "--repo", REPO), ("metrics",)):
+        _new_pod(*args)
+        listed.append([item.number for item in reader.list_items(REPO)])
+
+    assert listed == [[2], [2], [2]]
+
+
+@LEAVES
+def test_the_next_metrics_run_counts_no_issue_that_left_the_repository(
+    github: GitHubFake, leave: Callable[[GitHubFake], None], otlp: FakeCollector
+) -> None:
+    def counted() -> float:
+        """The open items that a new pod of the metrics job counts."""
+        _new_pod("metrics")
+        points = otlp.points(PROJECT_ITEMS.name)
+        return [value for attrs, value in points if attrs["state"] == "open"][-1]
+
+    for number in (1, 2):
+        github.seed_issue(number, f"fix: {number}", labels=("priority/p2-medium",))
+    before = counted()
+    leave(github)
+
+    assert (before, counted()) == (2.0, 1.0)
+
+
+@LEAVES
+def test_the_parent_of_the_last_open_sub_issue_that_left_is_no_tracker_in_the_next_sweep(
+    github: GitHubFake, swept: list[dict[int, Item]], leave: Callable[[GitHubFake], None]
+) -> None:
+    """GitHub corrects the sub-issue count of the parent and leaves its `updated_at`. Issue 3 has
+    the newest change, so the read of the changes does not give the parent."""
+    github.seed_issue(1, "fix: 1", labels=("priority/p2-medium",), parent=2)
+    github.seed_issue(2, "fix: 2", labels=("priority/p2-medium",), sub_issues=1)
+    github.seed_issue(3, "fix: 3", labels=("priority/p2-medium",))
+    github.issues[3]["updated_at"] = CHANGED
+    _new_pod("sweep", "--repo", REPO)
+    leave(github)
+    github.issues[2]["sub_issues_summary"] = {"total": 0, "completed": 0, "percent_completed": 0}
+
+    _new_pod("sweep", "--repo", REPO)
+
+    assert [items[2].is_tracker for items in swept] == [True, False]
 
 
 def test_a_sweep_that_does_not_get_the_lock_reads_no_listing_and_keeps_no_file(
     github: GitHubFake,
-    swept: list[dict[int, str]],
+    swept: list[dict[int, Item]],
     isolate_data_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -164,7 +239,7 @@ def test_a_sweep_that_does_not_get_the_lock_reads_no_listing_and_keeps_no_file(
 
 
 def test_the_two_jobs_keep_their_snapshots_in_two_files(
-    github: GitHubFake, swept: list[dict[int, str]], isolate_data_dir: Path
+    github: GitHubFake, swept: list[dict[int, Item]], isolate_data_dir: Path
 ) -> None:
     """The sweep and the metrics job can run at the same time, so each one has its own file."""
     github.seed_issue(1, "fix: 1", labels=("priority/p2-medium",))

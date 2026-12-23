@@ -213,7 +213,8 @@ def test_a_run_reads_the_changes_since_the_last_run_and_full_reads_the_whole_lis
     github_api: GitHubApiFake, fake_model: FakeModel, run_intake: Callable[..., str]
 ) -> None:
     """The first run reads the whole listing and keeps a snapshot; `--full` reads the whole
-    listing again; a later run reads only the issues changed since the snapshot (#4448)."""
+    listing again; a later run reads only the open issues and the issues changed since the snapshot
+    (#4448)."""
     install_roadmap_store(
         lambda repo, runner=None, **options: GitHubRoadmapStore(
             repo, runner=RecordedGh({}), **options
@@ -222,9 +223,11 @@ def test_a_run_reads_the_changes_since_the_last_run_and_full_reads_the_whole_lis
     item = labeled(issue_payload(1, updated_at="2026-01-01T09:00:00Z"), "priority/p2-medium")
     listing = f"/repos/{REPO}/issues?state=all"
     github_api.route("GET", f"{listing}&per_page=100", github_json([item]))
+    github_api.route("GET", f"/repos/{REPO}/issues?state=open&per_page=100", github_json([item]))
     since = "2026-01-01T08:59:00Z"
     changed = f"{listing}&sort=updated&direction=desc&since={since}&per_page=100"
     github_api.route("GET", changed, github_json([]))
     for flags in ((), ("--full",), ()):
         run_intake("--plan", *flags)
-    assert [request.url.params.get("since") for request in github_api.sent] == [None, None, since]
+    sent = [(r.url.params["state"], r.url.params.get("since")) for r in github_api.sent]
+    assert sent == [("all", None), ("all", None), ("open", None), ("all", since)]
