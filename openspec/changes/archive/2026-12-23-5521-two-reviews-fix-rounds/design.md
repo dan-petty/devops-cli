@@ -1,0 +1,20 @@
+# Design
+
+## Decisions
+
+- **Two model calls in one Job.** The agent phase of the review Job makes both calls, one after the other. The request of each reviewer holds the case and nothing about the other (`review_judge.review_request`). One Job for each head keeps the Job name, the cap and the record as they are.
+- **The strongest verdict wins.** `combined_judgement` gives the pull request the strongest verdict of the two, so one defect holds it.
+- **The fix-checks Job repairs the findings.** The unit has the check name `roadmap review`. It uses the clone, the agent, the lease and the push of the fix-checks Job, and `publish` reads the state of GitHub again.
+- **The findings come from GitHub.** The fix phase reads the reviews of its own login on the judged head, so a comment of another person never becomes a task of the agent.
+- **One state module.** `steps/review_state.py` answers whether a head passed and whether it needs a fix. The watch row and the step `fix-checks` use the same functions.
+- **Only failed rounds count.** A new head after a clean review, such as an update from the base branch, spends no round.
+- **An agent can overrule a finding.** `verdict/mergeable` in place of `verdict/fix-implementation` on a judged head lets the row mark it ready.
+- **Claimed pull requests keep their path.** The step refuses a pull request with an owner label, so the gate does not hold it.
+
+## Rejected alternatives
+
+- **Keep the reviews in shadow until a precision measure.** The owner decided on 2026-12-23 to post the reviews and to act on them.
+- **An APPROVE review.** GitHub refuses the approval of a pull request by its author, and the App is the author. A person merges.
+- **A new Job for the fix of the findings.** It would copy the clone, the claim check, the lease and the push of `steps/fix_checks_phases.py` (802 lines).
+- **Two Jobs, one for each reviewer.** Two Jobs need a third step that joins the results, and a second Job name, while the two calls already share no text.
+- **Repair the rule on the text of a criterion.** 7 of 8 verdicts that were read refused a delivery for its words. A rule cannot decide whether other words mean the same.

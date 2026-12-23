@@ -81,6 +81,8 @@ from devops_cli.config.defaults import (
     DEFAULT_AI_REFERENCE_PROVIDER,
     DEFAULT_AI_REQUEST_TIMEOUT_SECONDS,
     DEFAULT_AI_REVIEW_CONTEXT_WINDOW,
+    DEFAULT_AI_REVIEW_DEFECTS_CONTEXT_WINDOW,
+    DEFAULT_AI_REVIEW_DEFECTS_MODEL,
     DEFAULT_AI_REVIEW_MODEL,
     DEFAULT_AI_SUPPORTS_REASONING,
     DEFAULT_AI_TEMPERATURE,
@@ -1003,6 +1005,21 @@ class AIReviewTaskOverride(AITaskOverride):
     )
 
 
+class AIReviewDefectsTaskOverride(AITaskOverride):
+    """The task of the reviewer of defects of `devops roadmap step review` (#5521). Its model is
+    not the model that writes the changes, so the two do not share the same blind spots."""
+
+    model: str | None = Field(
+        default=DEFAULT_AI_REVIEW_DEFECTS_MODEL,
+        description="AI model of this task, in place of `ai.model`",
+    )
+    context_window: int | None = Field(
+        default=DEFAULT_AI_REVIEW_DEFECTS_CONTEXT_WINDOW,
+        gt=0,
+        description="Context window of this task in tokens, in place of `ai.context_window`",
+    )
+
+
 # The fields of a task that a variable sets, such as `DEVOPS_CLI_AI_TASK_CHAT_MODEL`.
 _TASK_VARIABLES: tuple[str, ...] = ("provider", "model", "reasoning_effort", "ollama_urls")
 
@@ -1080,7 +1097,13 @@ class AITasksConfig(BaseModel):
         AIReviewTaskOverride, Variable(fields=(*_TASK_VARIABLES, *_TASK_WINDOW_VARIABLES))
     ] = Field(
         default_factory=AIReviewTaskOverride,
-        description="The task of the model of `devops roadmap step review`: does the diff of a bot pull request do what its plan and its issue ask",
+        description="The task of the first reviewer of `devops roadmap step review`: does the diff of a bot pull request do what its plan and its issue ask",
+    )
+    review_defects: Annotated[
+        AIReviewDefectsTaskOverride, Variable(fields=(*_TASK_VARIABLES, *_TASK_WINDOW_VARIABLES))
+    ] = Field(
+        default_factory=AIReviewDefectsTaskOverride,
+        description="The task of the second reviewer of `devops roadmap step review`: does the diff of a bot pull request add a defect",
     )
     project_review: _JobTask = Field(
         default_factory=AITaskOverride,
@@ -2452,17 +2475,17 @@ class RoadmapReviewConfig(_EvaluateSettingsMixin):
         default=DEFAULT_ROADMAP_JOB_TOOLSET,
     )
     mode: Annotated[RowMode, Variable()] = Field(
-        description="What the step `devops roadmap step review` does (ADR 0048). `off` sends no request. `plan` reads the facts of the pull request, asks the model when the facts leave the verdict open, logs the verdict and the action, and writes nothing, also with `--confirm`. `on` with `--confirm` writes the verdict label and one COMMENT review and takes the next action: mark the draft ready, leave the due fix, or close the pull request and return the item",
+        description="What the step `devops roadmap step review` does (ADR 0048). `off` sends no request. `plan` reads the facts of the pull request, asks two reviewers when the facts leave the verdict open, logs the verdict and the action, and writes nothing, also with `--confirm`. `on` with `--confirm` writes the verdict label and one COMMENT review for each reviewer and takes the next action: mark the draft ready, leave the due fix, or close the pull request and return the item. In `on`, only a head that passed its reviews gets the ready mark",
         default=DEFAULT_ROADMAP_REVIEW_MODE,
     )
     rounds: Annotated[int, Variable()] = Field(
-        description="The most verdicts that the step review writes on one pull request. A pull request with this many verdicts gets one comment that leaves it for a person, and no model call. The settings load refuses a value above 4 times the default",
+        description="The most failed rounds of the step review on one pull request. A verdict other than mergeable is a failed round. A draft with this many failed rounds gets no fix and no model call, and its item stops for a person. The settings load refuses a value above 4 times the default",
         default=DEFAULT_ROADMAP_REVIEW_ROUNDS,
         ge=1,
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_REVIEW_ROUNDS,
     )
     token_budget: Annotated[int, Variable()] = Field(
-        description="The most new tokens that the model of one review may use, summed over the attempts of its structured reply. Before the call the step counts the tokens of the request, and at the cap it stops with the class `limit_reached` and names this setting",
+        description="The most new tokens that each reviewer of one review may use, summed over the attempts of its structured reply. Before the call the step counts the tokens of the request, and at the cap it stops with the class `limit_reached` and names this setting",
         default=DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET,
         ge=1,
     )

@@ -152,6 +152,15 @@ class ReplyVerdict(StrEnum):
     ISSUE_CHANGED = "issue_changed"
 
 
+class Reviewer(StrEnum):
+    """One of the two reviewers of a pull request (#5521). Each one is a model call of its own,
+    with its own prompt and its own task, and neither gets the reply of the other. `ISSUE` checks
+    the change against the issue and the plan, and `DEFECTS` looks for defects of the change."""
+
+    ISSUE = "issue"
+    DEFECTS = "defects"
+
+
 class ReplyEvidence(StructuredReply):
     """One place of the diff that the verdict of the model rests on."""
 
@@ -191,6 +200,7 @@ class ReviewCase:
     diff: str
     files: tuple[str, ...]
     related: tuple[RelatedPull, ...] = ()
+    unnamed_criteria: tuple[str, ...] = ()
 
 
 # ── The GraphQL read ─────────────────────────────────────────────────────────────────────────
@@ -519,6 +529,7 @@ def read_case(repo: str, status: PullStatus, item: Item, facts: ReviewFacts) -> 
         diff=diff,
         files=facts.files,
         related=facts.related,
+        unnamed_criteria=facts.unmapped,
     )
 
 
@@ -531,6 +542,7 @@ __all__ = [
     "ReviewCase",
     "ReviewFacts",
     "ReviewReply",
+    "Reviewer",
     "issue_of_path",
     "pull_kind_of",
     "read_case",

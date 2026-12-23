@@ -117,8 +117,10 @@ from devops_cli.roadmap.steps.fix_checks import (
     judge_round,
     record_outcome,
     repair_comment,
+    review_findings,
     shown_check,
 )
+from devops_cli.roadmap.steps.review_state import REVIEW_FIX_CHECK
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import FixChecksRecordKey, FixChecksResult, Item, RoadmapStore
@@ -356,7 +358,9 @@ def prepare_phase(
 
 
 def _task(inputs: AgentInput, default: str) -> str:
-    task = MESSAGES.roadmap.agent_task_check.format(
+    texts = MESSAGES.roadmap
+    review = inputs.check == REVIEW_FIX_CHECK
+    task = (texts.agent_task_review if review else texts.agent_task_check).format(
         check=inputs.check,
         number=inputs.item,
         repo=inputs.repo,
@@ -498,6 +502,8 @@ def _message(facts: FixRound, item: Item | None, onto: str) -> str:
     if onto:
         title = item.title if item is not None else facts.status.title
         return f"{mask_secrets(' '.join(title.split()))} (#{facts.item_num})"
+    if facts.check == REVIEW_FIX_CHECK:
+        return f"fix: repair the findings of the reviews (#{facts.item_num})"
     check = mask_secrets(" ".join(facts.check.split()))
     return f"fix: make check {check} pass (#{facts.item_num})"
 
@@ -638,7 +644,8 @@ def publish_round(
         published = _push(store, client, facts, repair, clone_path, judged.onto)
         if isinstance(published, FixChecksReport):
             return published
-        rounds = facts.rounds + 1
+        review = facts.check == REVIEW_FIX_CHECK
+        rounds = facts.rounds if review else facts.rounds + 1
         record_outcome(
             store,
             facts.item,
@@ -647,12 +654,12 @@ def publish_round(
             result,
             facts.heads,
             rounds=rounds,
-            errors=facts.errors,
+            errors=None if review else facts.errors,
         )
         if result is FixChecksResult.REBASED:
             reason = _REBASED
         else:
-            reason = "The agent repaired the check"
+            reason = "The agent repaired the findings" if review else "The agent repaired the check"
             # The commit of a rebased branch holds all its work, so it names no file of the fix.
             files = () if judged.onto else published.paths
             body = repair_comment(facts.check, files, outcome.warnings)
@@ -680,6 +687,16 @@ def _judged_from_state(
     if (state.repo, state.pull) != (repo, pull) or state.status is None:
         raise PhaseOutputError("The state file of the run names another pull request")
     judged = PullStatus.model_validate(state.status)
+    if state.check == REVIEW_FIX_CHECK:
+        if review_findings(client, repo, pull, judged.head_sha):
+            return JudgedRound(repo, pull, state.item, judged, state.check, 0, state.onto)
+        return FixChecksReport(
+            repo=repo,
+            pull=pull,
+            result=FixChecksResult.SKIPPED,
+            head=judged.head_sha,
+            reason="No review of this login is on the judged head",
+        )
     owner, name = repo.split("/", 1)
     failed = [
         run

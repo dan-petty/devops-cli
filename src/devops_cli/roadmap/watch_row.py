@@ -133,6 +133,13 @@ from devops_cli.roadmap.steps.ready import (
     mark_ready,
     read_ready_draft,
 )
+from devops_cli.roadmap.steps.review_state import (
+    REVIEW_FIX_CHECK,
+    review_head,
+    review_needs_fix,
+    review_passed,
+    rounds_spent,
+)
 from devops_cli.roadmap.steps.watch import (
     DueStep,
     PRVerdict,
@@ -470,17 +477,6 @@ class _WatchContext:
     watched_count: int = 0
 
 
-def _review_head(item: Item | None, pr_number: int) -> str:
-    """Return the recorded reviewed head SHA for *pr_number*, or ``""`` (#6011)."""
-    if item is None:
-        return ""
-    key = item.job_record.get(ReviewRecordKey.KEY) or ""
-    parts = key.split(":")
-    if len(parts) < 2 or parts[0] != str(pr_number):
-        return ""
-    return parts[1]
-
-
 def _failed_head_in_backoff(
     ctx: _WatchContext,
     pr_number: int,
@@ -613,19 +609,30 @@ def _evaluate_pull(
         claimed=claimed,
         conflict_repairs=settings.fix_conflict.mode == "on",
         conflict_ended=conflict_ended,
-        review_head=_review_head(item, pr_number),
-        fix_checks_result=(item.job_record.get(FixChecksRecordKey.RESULT) or "") if item else "",
+        review_head=review_head(item.job_record, pr_number),
+        review_gate=settings.review.mode == "on" and is_app_bot_author(author) and not claimed,
+        review_passed=review_passed(item.job_record, labels, pr_number, head_sha),
+        review_fix=review_needs_fix(item.job_record, labels, pr_number, head_sha),
+        review_fix_ended=unit_ended(
+            item.job_record,
+            pr_number,
+            head_sha,
+            REVIEW_FIX_CHECK,
+            settings.implement.continuations_per_item,
+        ),
+        review_rounds_spent=rounds_spent(item.job_record, pr_number),
         draft_cycles=watch_cycles(item.job_record, pr_number),
     )
 
     v = verdict(state)
     steps = due_steps(state)
-    if review_due(state):
+    if review_due(state) and not (is_plan and _plan_owned_by_implement(ctx.repo, item, state)):
         ctx.review_due.append(pr_number)
         ctx.review_due_details[pr_number] = ReviewDue(
             pull=pr_number, head=head_sha, item=item.number
         )
-    if DueStep.FIX_CHECKS in steps and (check := fix_checks_check(state)) is not None:
+    check = fix_checks_check(state) or (REVIEW_FIX_CHECK if state.review_fix else None)
+    if DueStep.FIX_CHECKS in steps and check is not None:
         units = item.job_record.get(FixChecksRecordKey.UNITS)
         ctx.fix_due.append(FixDue(pr_number, head_sha, check, item.number, units))
     if DueStep.FIX_CONFLICT in steps:
@@ -720,6 +727,9 @@ def _stop_unowned_draft(
     if found.verdict is PRVerdict.CONFLICT:
         klass = FailureClass.CONFLICT
         reason = texts.watch_stop_conflict.format(pull=state.pull, base=state.base_ref)
+    elif found.verdict is PRVerdict.READY:
+        klass = FailureClass.NO_CHANGE_IN_FIX
+        reason = texts.watch_stop_review.format(pull=state.pull)
     else:
         check = unrepaired_check(state)
         klass = _stop_class(state, check)
@@ -761,6 +771,8 @@ def _stop_unowned_draft(
             ImplementRecordKey.LEFT_ACTION: left.value,
             ImplementRecordKey.CHECK: check,
             ImplementRecordKey.RESULT: ImplementResult.STOPPED.value,
+            # The stop ends the rounds of the reviews: a retry of a person starts them again.
+            ReviewRecordKey.ROUNDS: None,
         },
     )
     if draft_cap_stop:

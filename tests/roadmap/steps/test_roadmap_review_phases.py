@@ -30,6 +30,7 @@ from devops_cli.roadmap.steps.review_facts import (
     ReplyEvidence,
     ReplyVerdict,
     ReviewCase,
+    Reviewer,
     ReviewReply,
 )
 from devops_cli.roadmap.steps.review_phases import (
@@ -67,9 +68,11 @@ class _SpyJudge:
     def __init__(self, reply: ReviewReply) -> None:
         self._reply = reply
         self.cases: list[ReviewCase] = []
+        self.reviewers: list[Reviewer] = []
         self.saw_app_key: list[bool] = []
 
-    def judge(self, case: ReviewCase) -> ReviewReply:
+    def judge(self, case: ReviewCase, reviewer: Reviewer) -> ReviewReply:
+        self.reviewers.append(reviewer)
         self.cases.append(case)
         self.saw_app_key.append("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY" in os.environ)
         return self._reply
@@ -273,11 +276,14 @@ def test_agent_phase_runs_judge_with_no_app_key_and_writes_verdict(
     verdict_file = folders.out / REVIEW_VERDICT_FILE
     assert report is not None
     assert verdict_file.is_file()
-    assert len(judge.cases) == 1
-    assert judge.saw_app_key == [False]
+    assert judge.reviewers == list(Reviewer)
+    assert judge.saw_app_key == [False, False]
     saved = json.loads(verdict_file.read_text(encoding="utf-8"))
     assert saved["status"] == "ok"
-    assert saved["reply"]["verdict"] == "mergeable"
+    assert {name: reply["verdict"] for name, reply in saved["replies"].items()} == {
+        "issue": "mergeable",
+        "defects": "mergeable",
+    }
 
 
 def test_agent_cli_refuses_when_app_key_is_present(
@@ -658,7 +664,7 @@ def test_agent_and_publish_handle_missing_input_errors_and_plan_mode(
         def __init__(self, exc: Exception) -> None:
             self._exc = exc
 
-        def judge(self, _case: ReviewCase) -> ReviewReply:
+        def judge(self, _case: ReviewCase, _reviewer: Reviewer) -> ReviewReply:
             raise self._exc
 
     sample_input = ReviewInput(
@@ -715,10 +721,13 @@ def test_agent_and_publish_handle_missing_input_errors_and_plan_mode(
         f_plan.make_out() / REVIEW_VERDICT_FILE,
         ReviewVerdictFile(
             status="ok",
-            reply=ReviewReply(
-                verdict=ReplyVerdict.MERGEABLE,
-                reason="Looks good.",
-                evidence=[ReplyEvidence(path=CODE, line=1, note="Clean.")],
+            replies=dict.fromkeys(
+                Reviewer,
+                ReviewReply(
+                    verdict=ReplyVerdict.MERGEABLE,
+                    reason="Looks good.",
+                    evidence=[ReplyEvidence(path=CODE, line=1, note="Clean.")],
+                ),
             ),
         ),
     )
@@ -727,6 +736,17 @@ def test_agent_and_publish_handle_missing_input_errors_and_plan_mode(
     assert plan_pub.result is ReviewResult.JUDGED
     assert plan_pub.written is False
     assert plan_pub.action.startswith("Plan: ")
+
+    # The reply of one reviewer alone gives no verdict (#5521)
+    f_one = RunFolders(tmp_path / "one").make()
+    write_json(f_one.state / CONST_ROADMAP_PHASE_STATE_FILE, base_state)
+    alone = ReviewReply(verdict=ReplyVerdict.MERGEABLE, reason="Looks good.")
+    write_json(
+        f_one.make_out() / REVIEW_VERDICT_FILE, ReviewVerdictFile(replies={Reviewer.ISSUE: alone})
+    )
+    one_pub = publish_phase(roadmap_store, REPO, pull, folders=f_one, confirm=True, mode="on")
+    assert one_pub is not None
+    assert one_pub.result is ReviewResult.FAILED
 
     # Invalid state JSON raises PhaseOutputError
     f_bad_state = RunFolders(tmp_path / "bad-state").make()

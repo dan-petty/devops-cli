@@ -5,6 +5,8 @@ Covers each verdict for a bot pull request and for a person's pull request.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from devops_cli.github.check_verdict import CheckBucket, PRCheckItem
@@ -459,48 +461,110 @@ def test_a_verdict_label_that_sends_the_work_back_holds_the_ready_step(
 
 
 @pytest.mark.parametrize(
-    ("draft", "delivery", "labels", "review_head", "fix_checks_result", "expected_review"),
+    ("draft", "labels", "review_head", "held", "expected_review"),
     [
-        (False, False, (), "", "", True),
-        (False, False, ("verdict/mergeable",), "", "", False),
-        (False, False, (), "a" * 40, "", False),
-        (False, False, ("verdict/fix-implementation",), "", "", False),
-        (True, True, (), "", "repaired", True),
-        (True, False, (), "", "", False),
+        (False, (), "", {}, True),
+        (True, (), "", {}, True),
+        (False, ("verdict/mergeable",), "", {}, False),
+        (True, (), "a" * 40, {}, False),
+        (True, ("verdict/fix-implementation",), "", {}, False),
+        (True, ("verdict/fix-implementation",), "b" * 40, {}, True),
+        (False, ("verdict/mergeable",), "b" * 40, {}, True),
+        (True, (), "b" * 40, {"review_rounds_spent": True}, False),
+        (True, (), "", {"claimed": True}, False),
+        (True, (), "", {"stopped": True}, False),
     ],
     ids=[
-        "green-bot-no-verdict",
-        "mergeable-verdict",
+        "ready",
+        "draft",
+        "label-of-another-writer",
         "head-already-judged",
-        "fix-implementation-green",
-        "repaired-delivery-draft",
-        "unrepaired-draft",
+        "needs-fix-of-another-writer",
+        "new-head-after-a-fix",
+        "new-head-after-a-pass",
+        "no-round-left",
+        "claimed",
+        "stopped",
     ],
 )
-def test_review_due_routes_bot_pull_requests_and_keeps_due_steps_unchanged(
+def test_review_due_takes_each_new_green_head(
     draft: bool,
-    delivery: bool,
     labels: tuple[str, ...],
     review_head: str,
-    fix_checks_result: str,
+    held: dict[str, bool],
     expected_review: bool,
 ) -> None:
-    """`review_due` selects green bot PRs needing review (or repaired delivery drafts), leaves
-    `verdict/mergeable`, judged heads, and `verdict/fix-implementation` quiet, and leaves
-    `due_steps` unchanged (#6011)."""
+    """A green bot pull request, a draft too, gets its reviews once for each head, while it has a
+    round left and no person or agent holds it (#6011, #5521)."""
     state = WatchState(
         pull=101,
         head_sha="a" * 40,
         checks=_passing_checks(),
         is_bot=True,
         draft=draft,
-        delivery=delivery,
         labels=labels,
         review_head=review_head,
-        fix_checks_result=fix_checks_result,
+        **held,
     )
+
     assert review_due(state) is expected_review
-    if labels == ("verdict/fix-implementation",):
-        assert fix_checks_check(state) is None
-    if not labels and not review_head:
-        assert due_steps(state) == (DueStep.READY,)
+
+
+_JUDGED: dict[str, Any] = {"review_head": "a" * 40}
+_NEEDS_FIX: dict[str, Any] = {
+    **_JUDGED,
+    "review_fix": True,
+    "labels": ("verdict/fix-implementation",),
+}
+
+
+@pytest.mark.parametrize(
+    ("facts", "expected"),
+    [
+        ({}, ()),
+        ({"review_passed": True}, (DueStep.READY,)),
+        (_NEEDS_FIX, (DueStep.FIX_CHECKS,)),
+        ({**_JUDGED, "labels": ("verdict/issue-changed",)}, (DueStep.STOP,)),
+        ({**_JUDGED, "labels": ("verdict/discard-implementation",)}, (DueStep.STOP,)),
+        ({"review_head": "b" * 40, "labels": ("verdict/issue-changed",)}, ()),
+        ({**_NEEDS_FIX, "review_fix_ended": True}, (DueStep.STOP,)),
+        ({**_NEEDS_FIX, "review_rounds_spent": True}, (DueStep.STOP,)),
+        ({**_NEEDS_FIX, "repairs": False}, (DueStep.STOP,)),
+        ({**_NEEDS_FIX, "review_rounds_spent": True, "draft": False}, ()),
+        ({**_NEEDS_FIX, "stopped": True}, ()),
+        ({"review_gate": False}, (DueStep.READY,)),
+    ],
+    ids=[
+        "not-reviewed",
+        "passed",
+        "needs-fix",
+        "issue-changed",
+        "discard",
+        "verdict-of-an-earlier-head",
+        "fix-changed-nothing",
+        "no-round-left",
+        "no-repairs",
+        "ready-with-no-round-left",
+        "stopped",
+        "no-gate",
+    ],
+)
+def test_the_gate_of_the_reviews_decides_the_step_of_a_green_head(
+    facts: dict[str, Any], expected: tuple[DueStep, ...]
+) -> None:
+    """With the gate, a green head is ready only after its reviews pass, a head that needs a fix
+    gets a fix unit, and a draft that no unit repairs stops (#5521)."""
+    state = WatchState(
+        **{
+            "pull": 101,
+            "head_sha": "a" * 40,
+            "checks": _passing_checks(),
+            "is_bot": True,
+            "draft": True,
+            "repairs": True,
+            "review_gate": True,
+            **facts,
+        }
+    )
+
+    assert due_steps(state) == expected

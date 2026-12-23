@@ -6,22 +6,22 @@ The step `devops roadmap step review` gives each open bot pull request one verdi
 ## Requirements
 
 ### Requirement: The model decides only what the facts leave open
-When no rule applies, the step SHALL ask the model of the task `ai.tasks.review`, whose code default is DeepSeek, whether the diff does what the plan and the issue ask. The step SHALL keep only evidence that names a file of the diff, and a discard with no such evidence SHALL become needs fix. A request over `roadmap.review.token_budget` SHALL send nothing and fail with the class `limit_reached`.
+When no rule applies, the step SHALL ask two reviewers. The first, with the task `ai.tasks.review`, says whether the diff does what the plan and the issue ask. The second, with the task `ai.tasks.review_defects`, says whether the diff adds a defect. The step SHALL keep only evidence that names a file of the diff, and a discard with no such evidence SHALL become needs fix. A request over `roadmap.review.token_budget` SHALL send nothing and fail with the class `limit_reached`.
 
 #### Scenario: A discard with no evidence becomes needs fix
-- **WHEN** the model answers discard and names no file of the diff
-- **THEN** the verdict is needs fix
+- **WHEN** a reviewer answers discard and names no file of the diff
+- **THEN** the verdict of that reviewer is needs fix
 
 #### Scenario: A request over the cap sends nothing
 - **WHEN** the request of the review is over `roadmap.review.token_budget`
 - **THEN** the judge raises an error that names the setting and sends no model request
 
 ### Requirement: The step writes one verdict and its next action
-With `--confirm` in the mode `on`, the step SHALL read the head again, post one COMMENT review with the verdict, reason and evidence, and set the verdict label of the kind of the pull request. Mergeable SHALL mark a draft ready with the judged head; needs fix and issue changed SHALL make a draft again of a pull request that a bot marked ready. A discard of the model alone SHALL only label and review: an agent decides the close, and a second agent checks it (`SECURITY.md`, Agent Steps).
+With `--confirm` in the mode `on`, the step SHALL read the head again, post its COMMENT reviews, and set the verdict label of the kind of the pull request. Mergeable SHALL mark a draft ready with the judged head; needs fix and issue changed SHALL make a draft again of a pull request that a bot marked ready. A discard of the model alone SHALL only label and review: an agent decides the close, and a second agent checks it (`SECURITY.md`, Agent Steps).
 
 #### Scenario: Mergeable marks the draft ready
 - **WHEN** the verdict of a draft delivery is mergeable
-- **THEN** the step labels it `verdict/mergeable`, removes its other own verdict labels, posts a COMMENT review, marks it ready, and counts one verdict
+- **THEN** the step labels it `verdict/mergeable`, removes its other own verdict labels, posts its COMMENT reviews, marks it ready, records `stage.ready` for a plan, and counts no failed round
 
 #### Scenario: A ready pull request that needs a fix becomes a draft
 - **WHEN** the verdict of a pull request that a bot marked ready for review is needs fix or issue changed
@@ -76,7 +76,7 @@ A discard of a rule SHALL write the verdict, its reason and its evidence in the 
 - **THEN** the return comment on the issue holds the reason and the evidence, and the comment of the step on the pull request holds the page of that comment and not the reason
 
 ### Requirement: The step guards its reviews and gives the cap to an agent
-The step SHALL send no request in the mode `off`, and SHALL write nothing without `--confirm` or in the mode `plan`. It SHALL skip a pull request whose head moved from `--head`, or whose item a live runner Job or stage Job holds. It SHALL stop on a pull request of a person or a claim label other than `owner/service`. It SHALL run the rules on each call and ask the model once for each head and issue text. At `roadmap.review.rounds` verdicts it SHALL leave it to an agent and a second agent.
+The step SHALL send no request in the mode `off`, and SHALL write nothing without `--confirm` or in `plan`. It SHALL skip a head that moved from `--head`, and an item that a live runner or stage Job holds. It SHALL stop on a pull request of a person or a claim label other than `owner/service`. It SHALL run the rules on each call and ask each reviewer once for a head and issue text. At `roadmap.review.rounds` failed rounds it SHALL leave it to an agent and a second agent.
 
 #### Scenario: The mode off sends no request
 - **WHEN** `roadmap.review.mode` is `off`
@@ -91,7 +91,7 @@ The step SHALL send no request in the mode `off`, and SHALL write nothing withou
 - **THEN** the step returns `skipped` with no model request and no comment
 
 #### Scenario: The cap of verdicts leaves the pull request for an agent
-- **WHEN** the pull request has 3 verdicts
+- **WHEN** the pull request has 3 failed rounds
 - **THEN** the step posts one comment that gives the next step to an agent and the check to a second agent, returns `capped`, and asks no model
 
 #### Scenario: A live stage Job skips the review
@@ -132,31 +132,16 @@ Each wait on a head whose only failed checks are of CI infrastructure SHALL log 
 - **WHEN** the same head waited on CI infrastructure for `roadmap.review.infra_wait_hours`
 - **THEN** the step returns `stopped` with one comment that gives 1 run of the failed check to an agent
 
-### Requirement: A criterion with no plan entry, spec or test needs a fix
-The step SHALL give needs fix to a delivery when an acceptance criterion of the issue has no file in the diff that names it: a Markdown file under `openspec/` or a Python file under `tests/` whose text, with white space folded and case ignored, holds the text of the criterion. The step SHALL name each unmapped criterion in the evidence, and SHALL not run this rule for a plan.
-
-#### Scenario: A criterion that no file of the diff names
-- **WHEN** the issue of a delivery holds two acceptance criteria and the diff changes a test file that holds the text of the first and no file that holds the text of the second
-- **THEN** the verdict is needs fix, the evidence names the second criterion, and the model gets no request
-
-#### Scenario: Each criterion is named
-- **WHEN** each acceptance criterion of the issue of a delivery is in the `tasks.md` or in a test file that the diff changes
-- **THEN** the criterion rule gives no verdict and the other rules and the model decide
-
-#### Scenario: A plan is not checked
-- **WHEN** the pull request is a plan and its issue holds an acceptance criterion that no file of the diff names
-- **THEN** the criterion rule gives no verdict
-
 ### Requirement: The review is a COMMENT review of the judged head and never approves
-The step SHALL post its verdict as one pull request review with the event `COMMENT` and the judged head as its commit. The step SHALL send no review with the event `APPROVE` or `REQUEST_CHANGES`, and SHALL post no second review for a head and issue text that a review of the session login already names.
+The step SHALL post a verdict of a rule as one pull request review, and a verdict of the reviewers as one review for each reviewer. Each review SHALL have the event `COMMENT` and the judged head as its commit. The step SHALL send no review with the event `APPROVE` or `REQUEST_CHANGES`, and SHALL post no second review of a rule or of one reviewer for a head and issue text that a review of the session login already names.
 
 #### Scenario: A failed check posts a COMMENT review and no approval
 - **WHEN** a check failed on the head of a delivery and the step writes the verdict
 - **THEN** the step sends one `POST` to the reviews of the pull request with the event `COMMENT` and the judged head, and sends no request with the event `APPROVE`
 
 #### Scenario: A repeated head posts no second review
-- **WHEN** the reviews of the pull request hold a review of the session login with the marker of the judged head and issue text
-- **THEN** the step posts no second review
+- **WHEN** the reviews of the pull request hold a review of the session login with the marker of the first reviewer, the judged head and the issue text
+- **THEN** the step posts the review of the second reviewer only
 
 ### Requirement: The facts of a pull request decide the verdict before a model
 The step SHALL read the facts first: the check runs of the head, the merge state, the labels, the item and its record, the files of the diff, the merged related pull requests since the merge base, the review threads and the open findings of a plan. A closed item, a changed issue text or merged work on the change folder SHALL give issue changed. A conflict, a failed check, an open finding, a thread or an incomplete change SHALL give needs fix.
@@ -264,3 +249,32 @@ The model judge of the step SHALL send the AI API key of the configuration (`ai.
 #### Scenario: A pod that holds the key gets a model verdict
 - **WHEN** an agent reads the next `review-*` pod after the release, `kubectl -n devops logs <pod> -c agent`
 - **THEN** the log ends `"result": "ok"`, and the `publish` log has `source=model`
+
+### Requirement: Two reviewers judge each head and neither sees the other
+The step SHALL ask each reviewer in a model call of its own, with its own prompt and its own task, and SHALL put no reply of one reviewer in the request of the other. The code default of the model of `ai.tasks.review_defects` SHALL not be the model of `ai.tasks.review`. The pull request SHALL get the strongest verdict of the two: issue changed, then discard, then needs fix, then mergeable. When one call fails, the step SHALL write no verdict.
+
+#### Scenario: One defect holds the pull request
+- **WHEN** the reviewer of the issue answers mergeable and the reviewer of defects answers needs fix with a place in the diff
+- **THEN** the verdict is needs fix, the step posts two COMMENT reviews, and only the second one names the defect
+
+#### Scenario: Two clean reviews
+- **WHEN** the two reviewers answer mergeable for a draft delivery
+- **THEN** the verdict is mergeable and the step marks the draft ready
+
+#### Scenario: One reply gives no verdict
+- **WHEN** the verdict file of the agent phase holds the reply of one reviewer only
+- **THEN** the step returns `failed` and writes no review and no label
+
+### Requirement: Only a verdict that is not mergeable counts a round
+The step SHALL raise `review.rounds` by one for a verdict other than mergeable, and SHALL leave it for mergeable.
+
+#### Scenario: A new head after a clean review
+- **WHEN** a pull request with no failed round gets the verdict mergeable on its head
+- **THEN** `review.rounds` is 0
+
+### Requirement: The reviewer of the issue gets the criteria that the diff does not name
+The step SHALL give the reviewers of a delivery, in `unnamed_criteria`, each acceptance criterion of the issue whose text no Markdown file under `openspec/` and no Python file under `tests/` of the diff holds, with white space folded and case ignored. A missing text alone SHALL give no verdict. The list of a plan SHALL be empty.
+
+#### Scenario: A criterion in other words
+- **WHEN** the issue of a delivery holds two criteria, and a test file of the diff holds the text of the first only
+- **THEN** the case of the reviewers names the second criterion, and no rule gives a verdict

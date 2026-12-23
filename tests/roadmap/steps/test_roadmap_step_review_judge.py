@@ -12,7 +12,7 @@ import pytest
 from devops_cli.config.settings import AIConfig
 from devops_cli.exceptions import RoadmapPullReviewLimitError
 from devops_cli.roadmap.pr_verdict import PullKind
-from devops_cli.roadmap.steps.review_facts import ReplyVerdict, ReviewCase, ReviewReply
+from devops_cli.roadmap.steps.review_facts import ReplyVerdict, ReviewCase, Reviewer, ReviewReply
 from devops_cli.roadmap.steps.review_judge import GatewayReviewJudge
 from tests.support.fakes.keyring import FakeKeyring
 from tests.support.fakes.model import ModelFake
@@ -56,6 +56,23 @@ def test_the_judge_sends_the_case_as_data_in_one_structured_call() -> None:
         CASE.diff,
         CASE.plan,
     )
+
+
+def test_each_reviewer_has_its_own_task_and_its_own_model(
+    model_fake: ModelFake, keyring_store: FakeKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reviewer of defects does not use the model that writes the changes (#5521)."""
+    monkeypatch.setenv("DEVOPS_CLI_AI_API_KEY", "sk-review-judge")
+    model_fake.answer(REPLY.model_dump_json())
+    model_fake.answer(REPLY.model_dump_json())
+    judge = GatewayReviewJudge(AIConfig(model="base"), budget=16_000_000)
+
+    for reviewer in Reviewer:
+        judge.judge(CASE, reviewer)
+
+    ai = AIConfig(model="base")
+    assert [call["task"] for call in model_fake.factory_calls] == ["review", "review_defects"]
+    assert ai.for_task("review").model != ai.for_task("review_defects").model
 
 
 def test_a_request_over_the_cap_of_new_tokens_sends_nothing() -> None:

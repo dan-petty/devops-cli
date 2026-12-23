@@ -27,6 +27,7 @@ from devops_cli.config.constants import (
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.check_verdict import CheckBucket
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
+from devops_cli.roadmap.steps.review_state import REVIEW_FIX_CHECK
 from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
     ImplementRecordKey,
@@ -675,6 +676,10 @@ def _stop_facts(store: InMemoryRoadmapStore, issue: int) -> tuple[Any, ...]:
     )
 
 
+# Whether a green draft gets its reviews, a fix unit, the ready mark or a stop.
+_FIX: Final = (False, True, False, False)
+_READY: Final = (False, False, True, False)
+_STOP: Final = (False, False, False, True)
 _NOT_STOPPED: Final = ("In Review", None, None, "drafted", 0)
 
 
@@ -871,6 +876,89 @@ def test_a_failed_test_check_of_a_delivery_draft_in_mode_on_gets_a_fix_unit_and_
         [(pr_num, HEAD_FAIL, "Tests & Coverage")],
         _NOT_STOPPED,
     )
+
+
+@pytest.mark.parametrize(
+    ("record", "labels", "due", "fixes", "ready", "stopped"),
+    [
+        ({}, (), True, False, False, False),
+        ({"verdict": "needs_fix", "rounds": "1"}, ("verdict/fix-implementation",), *_FIX),
+        ({"verdict": "needs_fix", "rounds": "3"}, ("verdict/fix-implementation",), *_STOP),
+        ({"verdict": "mergeable", "rounds": "1"}, ("verdict/mergeable",), *_READY),
+    ],
+    ids=["not-reviewed", "needs-fix", "no-round-left", "passed"],
+)
+def test_a_green_delivery_draft_goes_through_its_reviews_before_the_ready_mark(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Any,
+    record: dict[str, str],
+    labels: tuple[str, ...],
+    due: bool,
+    fixes: bool,
+    ready: bool,
+    stopped: bool,
+) -> None:
+    """In mode `on` of the reviews, a green draft of the bot is reviewed, then repaired, then
+    reviewed again, and it gets the ready mark only when its head passed. With no round left, its
+    item stops for a person, whose retry starts the rounds again (#5521)."""
+    from devops_cli.roadmap import watch_row
+    from devops_cli.roadmap.fix_checks_row import FixChecksRound
+    from devops_cli.roadmap.review_row import ReviewRound
+
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    issue, pr_num = _drafted_delivery(store)
+    item = store.item(issue)
+    assert item is not None
+    if record:
+        store.set_marks(
+            item,
+            {
+                ReviewRecordKey.PULL: str(pr_num),
+                ReviewRecordKey.KEY: f"{pr_num}:{HEAD_PASS}:abc",
+                ReviewRecordKey.VERDICT: record["verdict"],
+                ReviewRecordKey.ROUNDS: record["rounds"],
+            },
+        )
+    handed: list[str] = []
+    marked: list[int] = []
+
+    def fix_round(repo: str, due: Sequence[Any], **kwargs: Any) -> FixChecksRound:
+        handed.extend(unit.check for unit in due)
+        return FixChecksRound()
+
+    def ready_path(*args: Any, **kwargs: Any) -> bool:
+        marked.append(pr_num)
+        return True
+
+    monkeypatch.setattr(watch_row, "run_fix_checks_round", fix_round)
+    monkeypatch.setattr(watch_row, "_ready_after_fix", ready_path)
+    monkeypatch.setattr(watch_row, "run_review_round", lambda *args, **kwargs: ReviewRound())
+    node = _delivery_node(
+        pr_num,
+        issue,
+        head=HEAD_PASS,
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+        labels=labels,
+        author="devops-cli-service[bot]",
+    )
+
+    [result] = _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node])
+
+    held = store.item(issue)
+    assert held is not None
+    assert (result.review_due, handed, marked) == (
+        (pr_num,) if due else (),
+        [REVIEW_FIX_CHECK] if fixes else [],
+        [pr_num] if ready else [],
+    )
+    assert (held.status == "Blocked") is stopped
+    if stopped:
+        assert held.job_record.get(ReviewRecordKey.ROUNDS) is None
+        assert "reviews" in store.comments_on(issue)[0].body
 
 
 @pytest.mark.parametrize("staged", [False, True], ids=["delivery", "staged"])

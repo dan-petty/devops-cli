@@ -267,15 +267,15 @@ data:
       # `plan` (ending 2026-12-12 18:28 UTC); merge on or after that time sets the mode (#6043).
       fix_conflict:
         mode: "on"
-      # The step review gives a bot pull request one verdict (#5969). `off` sends no request,
-      # `plan` judges and logs the verdict and writes nothing, and `on` lets
-      # `devops roadmap step review --confirm` write the label and the comment and take the next
-      # action. A pull request gets at most `rounds` verdicts, and one review at most
-      # `token_budget` new tokens. It starts in `plan`, and a person sets `on`. The code default
-      # of the task `ai.tasks.review` is DeepSeek with a 256,000-token window, so this file does
-      # not set it.
+      # The step review asks two reviewers about each green head of a bot pull request (#5969,
+      # #5521). `off` sends no request, `plan` judges and logs the verdict and writes nothing, and
+      # `on` posts one COMMENT review for each reviewer, writes the verdict label, and lets only a
+      # head that passed get the ready mark. The owner chose `on` on 2026-12-23. When a review asks
+      # for a fix, the watch row starts a fix-checks Job, and after `rounds` failed rounds the item
+      # goes to the inbox. Each review uses at most `token_budget` new tokens. The code gives the
+      # models of the tasks `ai.tasks.review` and `ai.tasks.review_defects`, so this file does not.
       review:
-        mode: plan
+        mode: "on"
         rounds: 3
         token_budget: 16000000
       # The most model Jobs that run at once in the cluster, for all repositories together: the
