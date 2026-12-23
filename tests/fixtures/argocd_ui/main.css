@@ -38,6 +38,13 @@ a {
   cursor: pointer;
 }
 
+img {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 100%;
+  height: auto;
+}
+
 a:hover, a:focus {
   color: rgb(7.7568627451%, 40.8078431373%, 62.7294117647%);
 }
@@ -151,6 +158,13 @@ a, a:hover {
 .white-box {
   border-radius: 4px;
   box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.1);
+}
+
+.white-box__details-row .columns {
+  padding: 0;
+  vertical-align: middle;
+  line-height: 50px;
+  overflow-wrap: break-word;
 }
 
 .argo-form-row {
@@ -693,4 +707,46 @@ html {
   display: inline-block;
   min-width: var(--paginate-page-min-width, 2ch);
   text-align: center;
+}
+
+.pod-logs-viewer__settings {
+  display: flex;
+  margin-bottom: 1em;
+}
+
+.pod-logs-viewer__settings > * {
+  display: flex;
+  align-items: center;
+}
+
+.pod-logs-viewer__settings .argo-button {
+  margin-right: 5px;
+  border: 1px solid transparent;
+}
+
+.small-3 {
+  flex: 0 0 25%;
+  max-width: 25%;
+}
+
+.small-9 {
+  flex: 0 0 75%;
+  max-width: 75%;
+}
+
+.application-details .white-box {
+  padding: 4px !important;
+}
+
+.application-details .white-box__details-row .columns.small-3 {
+  overflow-wrap: unset !important;
+  overflow: scroll;
+}
+
+.application-details .white-box__details-row .columns.small-9 {
+  line-height: 1.4;
+  min-height: 50px;
+  padding-top: 15px;
+  padding-bottom: 15px;
+  padding-left: 4px;
 }

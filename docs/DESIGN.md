@@ -447,9 +447,11 @@ The theme of Argo CD is a setting of the reader: light, dark or auto. Argo CD v3
 - **Pointer on the login page.** A button under the pointer is in inverse video: `color.bg` on `color.fg`.
 - **Focus outline.** A link or a button with the keyboard focus has the focus outline on each page. The map sets it with `!important`, because upstream removes the outline with `!important`. A mouse click shows no outline.
   - The outline of a link is inside the link, because upstream cuts the overflow of most parents of a link (#11093).
-  - The outline of a button is outside, because it does not show on the ground of a filled button. This also applies to a link with the class `.argo-button` and to the links of the login page. A focused button is above the next button.
+  - The outline of a button is outside, because it does not show on the ground of a filled button. A focused button is above the next button.
+  - The outline of three kinds of link is also outside. The first is a link with the class `.argo-button`. The second is a link that holds a button or an image. The third is a link in a detail row of a white box, where the number of applications has one digit.
+  - The inside outline covers part of the first and the last letter of a text link. This is 17 % or less of a word of four letters or more. In the resources table, the outline covers up to 28 % of an application name of one letter.
   - In the resources table and in a list of more than 50 applications, the menu button of a row touches the edge. The page cuts the right side of its outline, and three sides show.
-- **Labels.** The label of a form field is `color.fg-muted`, and `color.accent` while its field has the focus. Each has 4.5:1 or more in each theme (#11093).
+- **Labels.** The label of a form field is `color.fg-muted`, and `color.accent` while its field has the focus. The fields in a source block of a new application and each revision field keep the label colors of upstream. Each label has 4.5:1 or more in each theme (#11093).
 - **Sidebar.** The icon of an item has the color of the item. Upstream has a white icon for its dark sidebar, and the light sidebar of the map is almost white.
 - **Order of the styles.** Argo CD loads the styles of the login page after the bundle. So each selector of the login page is stronger than the upstream rule.
 - **Error page.** The error page has no theme class, but the background of the last page stays in the style attribute of the body. The map sets the background of the body with `!important`, because no selector wins against that attribute.

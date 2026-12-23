@@ -365,11 +365,13 @@ button:focus-visible {
   outline-offset: calc(-1 * var(--border-width-focus)) !important;
 }
 
-/* A button has a fill, also when it is a link with `.argo-button` or is in a link of the login page.
-   So its outline is outside, and above the next button. */
+/* The outline is outside, and above the next button, where the content covers it or it covers the
+   content: a filled button or an image is in the link, or the link is a number of one digit in a
+   detail row. No upstream parent cuts it there. */
 button:focus-visible,
 .argo-button:focus-visible,
-.login a:focus-visible {
+a:has(.argo-button, img):focus-visible,
+.white-box__details-row a:focus-visible {
   outline-offset: var(--border-width-focus) !important;
   z-index: 1;
 }

@@ -6,9 +6,9 @@ The rule of #11062 puts the focus outline of each link outside the link. Argo CD
 
 ## What Changes
 
-- The outline of a focused link is inside the link, with the negative offset that upstream uses for its row links. One general rule does this, with no list of upstream parts.
-- The outline of a focused button stays outside. The same applies to a link that has the look of a button and to each link of the login page. A focused button is above the next button.
-- The label of a focused field has `color.accent` on each page. One rule replaces the rule of the login page, and it also covers a text area.
+- The outline of a focused link is inside the link, with the negative offset that upstream uses for its row links. One general rule does this, with no list of the parts that cut an outline.
+- The outline of a focused button stays outside, and a focused button is above the next button. It also stays outside for a link that has the look of a button or holds a button or an image. The same applies to a link in a detail row.
+- The label of a focused field has `color.accent` on each page. The source fields and the revision fields keep the upstream colors. One rule replaces the rule of the login page, and it also covers a text area.
 - The browser tests read the pixels of the outline, and they read the label of a focused field.
 - `docs/DESIGN.md` has the new state, and it states the effect of the limit of a filled field.
 

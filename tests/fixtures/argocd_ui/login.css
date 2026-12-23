@@ -77,6 +77,11 @@
   color: #EFF3F5;
 }
 
+.login__footer a img {
+  width: 36px;
+  filter: invert(50%);
+}
+
 .login ::after {
   content: "";
   clear: both;
