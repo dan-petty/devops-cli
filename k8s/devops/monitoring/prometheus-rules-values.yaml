@@ -791,7 +791,7 @@ serverFiles:
               severity: warning
             annotations:
               summary: '{{ $labels.fallback_model }} answered {{ printf "%.0f" $value }} calls of {{ $labels.requested_model }} in the last hour (HTTP {{ $labels.exception_status }})'
-              description: "The Claude calls failed with HTTP {{ $labels.exception_status }}, and the gateway sent them to {{ $labels.fallback_model }} with HTTP 200, so no job fails. HTTP 400 can mean that the credit of the Anthropic account ended. Read the credit in the Anthropic console. When it ended, add credit or set the task of the caller back to DeepSeek. HTTP 429 is a rate limit of Anthropic, or the cooldown of the gateway after other failures (k8s/README.md, Alerting)."
+              description: "The Claude calls failed with HTTP {{ $labels.exception_status }}, and the gateway sent them to {{ $labels.fallback_model }} with HTTP 200, so no job fails. HTTP 400 can mean that the credit of the Anthropic account ended. Read the credit in the Anthropic console. When it ended, add credit or set the task of the caller back to DeepSeek. HTTP 429 is a rate limit of Anthropic, or the cooldown of the gateway after repeated failures of any kind (k8s/README.md, Alerting)."
       # Daily OpenRouter vs gateway spend reconciliation (#6165).
       - name: openrouter-reconcile
         rules:

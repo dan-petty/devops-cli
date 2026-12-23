@@ -322,7 +322,7 @@ tests:
               exception_status: "400"
             exp_annotations:
               summary: "deepseek-v4.1-flash-1017 answered 120 calls of claude-sonnet-5-5 in the last hour (HTTP 400)"
-              description: "The Claude calls failed with HTTP 400, and the gateway sent them to deepseek-v4.1-flash-1017 with HTTP 200, so no job fails. HTTP 400 can mean that the credit of the Anthropic account ended. Read the credit in the Anthropic console. When it ended, add credit or set the task of the caller back to DeepSeek. HTTP 429 is a rate limit of Anthropic, or the cooldown of the gateway after other failures (k8s/README.md, Alerting)."
+              description: "The Claude calls failed with HTTP 400, and the gateway sent them to deepseek-v4.1-flash-1017 with HTTP 200, so no job fails. HTTP 400 can mean that the credit of the Anthropic account ended. Read the credit in the Anthropic console. When it ended, add credit or set the task of the caller back to DeepSeek. HTTP 429 is a rate limit of Anthropic, or the cooldown of the gateway after repeated failures of any kind (k8s/README.md, Alerting)."
 
   - name: The alias of Sonnet 5.6 counts, and two gateway pods add up
     interval: 5m
@@ -342,7 +342,7 @@ tests:
               exception_status: "408"
             exp_annotations:
               summary: "deepseek-v4.1-flash-1214 answered 24 calls of anthropic/claude-sonnet-5-6 in the last hour (HTTP 408)"
-              description: "The Claude calls failed with HTTP 408, and the gateway sent them to deepseek-v4.1-flash-1214 with HTTP 200, so no job fails. HTTP 400 can mean that the credit of the Anthropic account ended. Read the credit in the Anthropic console. When it ended, add credit or set the task of the caller back to DeepSeek. HTTP 429 is a rate limit of Anthropic, or the cooldown of the gateway after other failures (k8s/README.md, Alerting)."
+              description: "The Claude calls failed with HTTP 408, and the gateway sent them to deepseek-v4.1-flash-1214 with HTTP 200, so no job fails. HTTP 400 can mean that the credit of the Anthropic account ended. Read the credit in the Anthropic console. When it ended, add credit or set the task of the caller back to DeepSeek. HTTP 429 is a rate limit of Anthropic, or the cooldown of the gateway after repeated failures of any kind (k8s/README.md, Alerting)."
 
   - name: Ten calls with HTTP 429 and a DeepSeek fallback stay quiet
     interval: 5m

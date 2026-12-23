@@ -124,7 +124,7 @@ Each increase in `AiSpendTelemetryCoverageLow` SHALL use an `anchored` range, so
 - **WHEN** the promtool case holds two series of `anthropic/claude-sonnet-5-6` from two pods that rise by 12 each in 1 hour
 - **THEN** `ClaudeAnsweredByFallback` fires with 24 calls
 
-#### Scenario: A short burst of rate limits
+#### Scenario: A short burst of HTTP 429
 
 - **WHEN** the promtool case holds 10 fallbacks of a Claude model with `exception_status="429"`, and 120 fallbacks of a DeepSeek model
 - **THEN** `ClaudeAnsweredByFallback` stays quiet
