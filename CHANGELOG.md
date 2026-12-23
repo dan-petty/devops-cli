@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.419.6](https://github.com/dan-petty/devops-cli/compare/v0.419.5...v0.419.6) (2026-12-23)
+
+
+### Bug Fixes
+
+* **design:** make Argo CD link, button and menu text readable ([#11115](https://github.com/dan-petty/devops-cli/issues/11115)) ([eba098d](https://github.com/dan-petty/devops-cli/commit/eba098de8cb0152a798a1d679a576e674391c7c6)), closes [#11102](https://github.com/dan-petty/devops-cli/issues/11102)
+* **roadmap:** send the sweep success time from the sweep pod ([#11125](https://github.com/dan-petty/devops-cli/issues/11125)) ([ab4b735](https://github.com/dan-petty/devops-cli/commit/ab4b7359ead1e763919c1348f6aee8c565626e27)), closes [#11120](https://github.com/dan-petty/devops-cli/issues/11120)
+
+
+### Performance Improvements
+
+* **tests:** start Chrome one time for the browser tests ([#11131](https://github.com/dan-petty/devops-cli/issues/11131)) ([eb1a850](https://github.com/dan-petty/devops-cli/commit/eb1a850a9ea5e874bb84681f6d72420d0c882191))
+
 ## [0.419.5](https://github.com/dan-petty/devops-cli/compare/v0.419.4...v0.419.5) (2026-12-23)
 
 
