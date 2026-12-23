@@ -135,7 +135,7 @@ Where a roadmap state store is configured, a sweep SHALL read and write the file
 - **THEN** the sweep sends no GitHub request, and it reads and writes no snapshot file
 
 ### Requirement: The count of an open parent follows the read of the open issues
-The read of the open issues SHALL give the sub-issue count of each open parent at that time. A change of a sub-issue that this read shows SHALL NOT move that count again. When an open sub-issue changes after this read, or a closed one reopens, the listing SHALL move the count.
+The read of the open issues SHALL give the sub-issue count of each open parent at that time. A change of a sub-issue that this read shows SHALL NOT move that count again. When an open sub-issue changes after this read, or a sub-issue that the snapshot holds as closed reopens, the listing SHALL move the count. A sub-issue that the snapshot holds as open can close before this read and reopen after it. The completed count MAY then be one too high for one run.
 
 #### Scenario: A sub-issue closed before the read of the open issues
 - **WHEN** The read of the open issues gives the open parent #10 with `sub_issues=2` and `sub_issues_completed=1` and does not give its sub-issue #11. The read of the changes gives #11 as closed.
