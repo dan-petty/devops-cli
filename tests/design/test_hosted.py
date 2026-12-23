@@ -162,6 +162,8 @@ _LAYOUT_PAGE: Final[str] = """
         ><span>Sync</span></button
       ><button class="argo-button argo-button--base" style="margin-right: 2px" disabled
         ><span>Refresh</span></button>
+      <div class="argo-split-button"><button id="split" class="argo-split-button__primary">Rollback</button
+        ><button id="split-menu" class="argo-split-button__toggle"><i>v</i></button></div>
     </div><div class="flex-top-bar__tools"><div class="flex-top-bar__tools-right">
       <button id="log-out" class="login-logout-button">Log out</button>
     </div></div></div>
@@ -243,13 +245,16 @@ _OUTSIDE_STOPS: Final[tuple[str, ...]] = (
     "#create",
 )
 # The first links have an inside outline. Upstream gives it to the items of the sidebar and the link of a
-# row. A parent of each other link hides its overflow and cuts what is outside of the link.
+# row. A parent of each other link hides its overflow and cuts what is outside of the link. The split button
+# has an outside outline, but at its round corners a part of that outline is in the box of the button.
 _LAYOUT_STOPS: Final[tuple[str, ...]] = (
     *_SIDEBAR_ITEMS,
     ".applications-list__table-row__overlay-link",
     ".top-bar__breadcrumbs a",
     "#revision",
     ".resources-table__application-link",
+    "#split",
+    "#split-menu",
     *_OUTSIDE_STOPS,
 )
 _FORM_FIELDS: Final[tuple[str, ...]] = ("name", "notes")
@@ -268,7 +273,9 @@ _LINK_SURFACES: Final[tuple[str, ...]] = (
 # `application-node-info.tsx` and the chat link from `ui-banner.tsx`. A menu is a child of the body
 # (`dropdown.tsx` of argo-ui). Its items are from `utils.tsx` and `application-details-app-dropdown.tsx`,
 # and its label is from the filter of `application-operation-state.tsx`. No menu of v3.6.6 holds a link,
-# but an extension can give one. The last links have a color of their own that the map keeps.
+# but an extension can give one. The toggle that is on is from `toggle-button.tsx`, with its colors in the
+# style attribute. The regex button with an invalid pattern is from `applications-list.tsx`. The last
+# links have a color of their own that the map keeps.
 _STATES_PAGE: Final[str] = (
     """
 <div id="app">{theme_element}<div class="theme-{theme}"><div class="cd-layout">
@@ -287,9 +294,15 @@ _STATES_PAGE: Final[str] = (
     <button id="outlined" class="argo-button argo-button--base-o">Cancel</button>
     <button id="menu-button" class="argo-button argo-button--light">...</button>
     <a id="chat" class="argo-button argo-button--special" href="#">Chat</a>
-    <button id="split" class="argo-split-button__primary">Refresh</button
-      ><button id="split-menu" class="argo-split-button__toggle">v</button>
-    <button id="split-off" class="argo-split-button__primary" disabled>Refresh</button>
+    <button id="toggle-on" class="argo-button argo-button--base"
+      style="background-color: rgb(244, 192, 48); color: black">Aa</button>
+    <button id="regex-invalid" class="applications-list__regex-toggle argo-button argo-button--base
+      applications-list__regex-toggle--invalid">.*</button>
+    <div class="argo-split-button"><button id="split" class="argo-split-button__primary">Refresh</button
+      ><button id="split-menu" class="argo-split-button__toggle">v</button></div>
+    <div class="argo-split-button argo-split-button--disabled"
+      ><button id="split-off" class="argo-split-button__primary" disabled>Refresh</button
+      ><button id="split-menu-off" class="argo-split-button__toggle" disabled>v</button></div>
     <div class="white-box"><a id="link-button" class="argo-button argo-button--base" href="#">Docs</a>
       <button id="node-app" class="application-node-info__application-link">guestbook</button></div>
     <div class="application-node-info__application-row"
@@ -362,7 +375,7 @@ _STATE_COLORS: Final[dict[str, tuple[_Tokens | None, _Tokens, _Tokens]]] = {
         ("color-fg-muted", "color-surface"),
     ),
 }
-# These links and this disabled button have the same colors in each state.
+# These links and buttons have the same colors in each state.
 _KEPT_PARTS: Final[tuple[str, ...]] = (
     "#nav",
     "#nav-open",
@@ -371,6 +384,9 @@ _KEPT_PARTS: Final[tuple[str, ...]] = (
     "#tab",
     "#cell",
     "#split-off",
+    "#split-menu-off",
+    "#toggle-on",
+    "#regex-invalid",
 )
 # For each selector: the computed text color, and the first background with a color of the element
 # and its parents. The short transitions of argo-ui end first. The transition of 5000 s that argo-ui
@@ -433,6 +449,7 @@ _OUTLINED_BOX: Final[str] = """(selector) => {
 # element, the result has the share of the side where the outline has its full width. It also has the
 # color of the page next to the outline, inside and outside. A computed style does not show an outline
 # that a parent cuts or that another element covers. The corners do not count, because they can be round.
+# A side that is round over its full length is not in the result.
 _READ_OUTLINE: Final[str] = """async ([selector, shots, x, y, box]) => {
   const [image, bare] = await Promise.all(shots.map(async (png) => {
     const shot = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
@@ -447,15 +464,18 @@ _READ_OUTLINE: Final[str] = """async ([selector, shots, x, y, box]) => {
   const [left, top, right, bottom] =
     [box.left - x, box.top - y, box.right - x, box.bottom - y].map(Math.round);
   // 4 px of each corner do not count, and less on the side of a link with one digit.
-  const corner = Math.max(
-    Math.min(4, Math.floor(Math.min(right - left, bottom - top) / 4)),
-    Math.ceil(parseFloat(style.borderTopLeftRadius)));
+  const least = Math.min(4, Math.floor(Math.min(right - left, bottom - top) / 4));
+  const [topLeft, topRight, bottomLeft, bottomRight] =
+    ["TopLeft", "TopRight", "BottomLeft", "BottomRight"].map((corner) => {
+      const radius = parseFloat(style[`border${corner}Radius`]);
+      return Math.max(least, Math.ceil(Math.min(radius, (bottom - top) / 2)));
+    });
   // Each function gives the pixel at a place along the side and at a distance from the edge.
   const sides = {
-    top: [left, right, (place, away) => [place, top - 1 - away]],
-    right: [top, bottom, (place, away) => [right + away, place]],
-    bottom: [left, right, (place, away) => [place, bottom + away]],
-    left: [top, bottom, (place, away) => [left - 1 - away, place]],
+    top: [left + topLeft, right - topRight, (place, away) => [place, top - 1 - away]],
+    right: [top + topRight, bottom - bottomRight, (place, away) => [right + away, place]],
+    bottom: [left + bottomLeft, right - bottomRight, (place, away) => [place, bottom + away]],
+    left: [top + topLeft, bottom - bottomLeft, (place, away) => [left - 1 - away, place]],
   };
   const pixel = ([across, down], from = image) =>
     across < 0 || down < 0 || across >= from.width || down >= from.height
@@ -470,9 +490,9 @@ _READ_OUTLINE: Final[str] = """async ([selector, shots, x, y, box]) => {
     values.forEach((value) => counts.set(value, (counts.get(value) ?? 0) + 1));
     return [...counts].sort((one, other) => other[1] - one[1])[0]?.[0];
   };
-  return Object.fromEntries(Object.entries(sides).map(([side, [start, end, at]]) => {
-    const places =
-      Array.from({ length: end - start - 2 * corner }, (_, step) => start + corner + step);
+  const straight = Object.entries(sides).filter(([, [start, end]]) => end > start);
+  return Object.fromEntries(straight.map(([side, [start, end, at]]) => {
+    const places = Array.from({ length: end - start }, (_, step) => start + step);
     const full = places.filter((place) => {
       const across = Array.from({ length: width + 2 }, (_, step) => at(place, offset - 1 + step));
       return across.filter(drawn).length >= width;
@@ -1085,8 +1105,9 @@ def test_argocd_focus_outline_shows_its_four_sides_on_each_link_and_button(
     chrome_page: Page,
 ) -> None:
     """The reader sees the four sides of the focus outline on each link and button of the layout, in
-    each theme. No parent cuts the outline and no element covers it. At the width of this test,
-    an outside outline of the revision link shows no side."""
+    each theme. No parent cuts the outline and no element covers it. On the shared side of a split
+    button, the outline is on the other half, which has the same color as the outline. At the width of
+    this test, an outside outline of the revision link shows no side."""
     page = chrome_page
     page.set_viewport_size({"width": 1100, "height": 1000})
     faults: dict[str, dict[str, object]] = {}
@@ -1190,9 +1211,10 @@ def test_argocd_links_buttons_and_menu_items_are_readable_in_each_state(chrome_p
     more, in each theme. At rest, the bundle comes after the main styles, as in Argo CD. In each other
     state, also while the reader presses the part, the order of the styles has no effect.
 
-    A sidebar item, a notice, a status link, a tab, a table cell and a disabled split button keep
-    their colors in each state. The ground of a menu is the ground of the page, so a line of
-    `color.border-strong` shows the menu, and a line of `color.border` is between its items."""
+    A sidebar item, a notice, a status link, a tab and a table cell keep their colors in each state.
+    A disabled split button, a toggle that is on and a regex button with an invalid pattern do too.
+    The ground of a menu is the ground of the page. So a line of `color.border-strong` shows the menu,
+    and a line of `color.border` is between its items."""
     faults: dict[tuple[str, int], dict[str, object]] = {}
     for theme in THEME_MODES:
         for place in (0, len(_ARGOCD_STYLES)):

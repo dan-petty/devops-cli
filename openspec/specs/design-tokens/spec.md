@@ -451,6 +451,7 @@ The Argo CD map SHALL give each link and button with keyboard focus a solid outl
 
 #### Scenario: Content of a link or button with an outside outline
 - **WHEN** the browser test puts the focus on each link and button that has an outside outline, in each theme
+- **AND** it leaves out the split button, because its corners are round
 - **THEN** its box has the same pixels with the outline and with a transparent outline
 
 #### Scenario: Mouse click in the Argo CD layout
@@ -463,25 +464,48 @@ The Argo CD map SHALL give each link and button with keyboard focus a solid outl
 
 ### Requirement: Argo CD buttons are readable in each state
 
-The Argo CD map SHALL give each button `color.bg` on `color.accent` with the focus, and `color.bg` on `color.fg` under the pointer. A filled button, a split button and a clear button of the filters SHALL have `color.bg` on `color.accent` at rest. The focus and the pointer SHALL NOT change the ground of a disabled button.
+The Argo CD map SHALL give each enabled button of the class `argo-button` `color.bg` on `color.accent` with the focus. Under the pointer, it SHALL have `color.bg` on `color.fg`. A filled button and a clear button of the filters SHALL have `color.bg` on `color.accent` at rest. A toggle that is on and a regex button with an invalid pattern SHALL keep the upstream colors in each state.
 
 #### Scenario: Text of each button in each state
-- **WHEN** a browser test puts the focus on each kind of button, puts the pointer on it and presses it, in each theme, with the bundle before and after the styles of Argo CD
+- **WHEN** a browser test puts the focus on each kind of button, puts the pointer on it and presses it
+- **AND** it does this in each theme, with the bundle before and after the styles of Argo CD
 - **THEN** the text and the ground have the tokens of the state, and the contrast is 4.5:1 or more
 - **AND** at rest the same is true with the bundle after the styles of Argo CD
 - **AND** the menu button of a row and the chat link keep the upstream colors at rest
+
+#### Scenario: Buttons with upstream colors
+- **WHEN** the browser test does the same with a toggle that is on and a regex button with an invalid pattern
+- **THEN** the colors of each button are the same as at rest
+
+### Requirement: Argo CD split buttons are readable in each state
+
+An enabled split button of Argo CD SHALL have `color.bg` on `color.accent` at rest and with the focus. Under the pointer, it SHALL have `color.bg` on `color.fg`. A half with the keyboard focus SHALL have a ring of `color.bg` on each side of its outline. A disabled split button SHALL keep the upstream colors in each state.
+
+#### Scenario: Text of each half in each state
+- **WHEN** the browser test does the same with each half of an enabled split button
+- **THEN** the text and the ground have the tokens of the state, and the contrast is 4.5:1 or more
+
+#### Scenario: Disabled split button
+- **WHEN** the browser test does the same with each half of a disabled split button
+- **THEN** the colors of each half are the same as at rest
+
+#### Scenario: Focus outline between the halves
+- **WHEN** a browser test puts the focus on each half, in each theme
+- **THEN** the pixels show the outline on each side with a straight part, also on the side of the other half
+- **AND** on each of these sides, the outline has 3:1 or more against a color next to it
 
 ### Requirement: Argo CD links are readable in each state
 
 A plain link of Argo CD SHALL have `color.accent` in each state. The rule SHALL name the surfaces that hold plain links. A breadcrumb, the log out button and a link to an application SHALL have `color.accent` in each state. The items of the sidebar, the status links, the notices, the banners, the tabs and the table cells SHALL keep their colors.
 
 #### Scenario: Text of each link in each state
-- **WHEN** the browser test does the same with a link in a paragraph, a form row, a white box, a sliding panel, a table row, a tree node, the page links, an empty page and a menu, and with the other links of the requirement
+- **WHEN** the browser test does the same with a plain link in each surface that the rule names
+- **AND** it does the same with the breadcrumb, the log out button and the links to an application
 - **THEN** the text has `color.accent`, and the contrast is 4.5:1 or more
 
-#### Scenario: Parts with colors of their own
-- **WHEN** the browser test puts the focus and the pointer on two sidebar items, a notice, a status link, a tab, a table cell and a disabled split button
-- **THEN** the colors of each part are the same as at rest
+#### Scenario: Links with colors of their own
+- **WHEN** the browser test does the same with two sidebar items, a notice, a status link, a tab and a table cell
+- **THEN** the colors of each link are the same as at rest
 
 ### Requirement: Argo CD menus follow the theme
 

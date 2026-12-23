@@ -814,7 +814,8 @@ html {
 
 /* The buttons, menus and links of #11102, also compiled with Sass. From argo-ui: buttons, dropdown, split-button,
    sliding-panel, tabs and top-bar.
-   From ui/src/app: filter, application-details, application-node-info, application-notice, application-status-panel and cell-link. */
+   From ui/src/app: filter, application-details, application-node-info, application-notice, application-status-panel,
+   applications-list and cell-link. */
 
 .argo-button--base-o {
   color: #00A2B3;
@@ -910,6 +911,11 @@ html {
   background-color: #28292a;
 }
 
+.argo-split-button {
+  display: inline-flex;
+  align-items: stretch;
+}
+
 .argo-split-button__primary, .argo-split-button__toggle {
   cursor: pointer;
   display: inline-flex;
@@ -945,6 +951,11 @@ html {
 .argo-split-button--disabled .argo-split-button__toggle {
   cursor: not-allowed;
   opacity: 0.6;
+}
+
+.argo-split-button--disabled .argo-split-button__primary:hover,
+.argo-split-button--disabled .argo-split-button__toggle:hover {
+  background-color: #6D7F8B;
 }
 
 .tabs__nav a {
@@ -1068,6 +1079,18 @@ html {
 
 .application-status-panel__item-value--Succeeded a, .application-status-panel__item-value--Succeeded a:focus {
   color: #18BE94;
+}
+
+.applications-list__regex-toggle {
+  margin-left: 10px;
+  font-family: monospace;
+  font-weight: 600;
+}
+
+.applications-list__regex-toggle--invalid {
+  background-color: #E96D76 !important;
+  border-color: #E96D76 !important;
+  color: white !important;
 }
 
 .filter__header .argo-button {

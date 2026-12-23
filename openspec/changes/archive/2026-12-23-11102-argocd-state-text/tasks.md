@@ -3,7 +3,7 @@
 ## 1. Behavior
 
 - [x] 1.1 Write failing browser tests of the colors of each link, button and menu item in each state
-  - Verification: `$ uv run pytest -n 0 -m browser tests/design/test_hosted.py -k each_state`
+  - Verification: `$ uv run pytest -n 0 -m browser tests/design/test_hosted.py -k 'each_state or four_sides'`
 - [x] 1.2 Change the rules of `src/devops_cli/design/css/hosted/argocd.css`, and build the bundles
   - Verification: `$ make design-tokens && uv run pytest tests/design -q`
 

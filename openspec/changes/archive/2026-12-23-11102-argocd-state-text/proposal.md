@@ -6,8 +6,10 @@ The text of a plain link, a button or a menu item is hard to read in some states
 
 ## What Changes
 
-- A button has the colors of the login page on each page. With the focus it has `color.bg` on `color.accent`, and under the pointer `color.bg` on `color.fg`. One set of rules replaces the rules of the login page.
-- A split button and the clear buttons of the filters are filled buttons, also at rest.
+- An enabled button of the class `argo-button` has the colors of the login page on each page. With the focus it has `color.bg` on `color.accent`, and under the pointer `color.bg` on `color.fg`. One set of rules replaces the rules of the login page.
+- An enabled split button and the clear buttons of the filters are filled buttons, also at rest.
+- A ring of `color.bg` shows the focus outline of each half of a split button.
+- A toggle that is on, a regex button with an invalid pattern and a disabled split button keep the colors of `main`.
 - A plain link keeps `color.accent` with the focus and under the pointer. The rule names each surface that holds plain links.
 - A breadcrumb, the log out button and the links to an application have `color.accent` in each state.
 - A menu has `color.bg`, its items have `color.fg` and a disabled item has `color.fg-muted`.
@@ -28,11 +30,11 @@ The change fits one pull request.
 
 ## Feasibility
 
-Measured with the compiled styles of Argo CD v3.6.6 and the bundle of `main`, in Chromium 159. The sample has 24 pages at 1400 px in both themes, with 550 links, buttons and menu items in 7 states:
+Measured with the compiled styles of Argo CD v3.6.6 and the bundle of `main`, in Chromium 159. The sample has 26 pages at 1400 px in both themes, with 592 links, buttons and menu items in 7 states. It holds the log toolbar with toggles that are on. The results are:
 
 - The upstream rule `a:hover, a:focus` has the specificity (0,1,1) and wins against the rule `a` of the map.
 - The upstream rules for a button in these states have the specificity (0,4,0). The rules of the login page win with (0,5,0).
-- With the new rules, each named text has 5.21:1 or more in the light theme and 6.60:1 or more in the dark theme.
+- With the new rules, each text that the map colors has 5.21:1 or more in the light theme and 6.60:1 or more in the dark theme.
 - No text has a lower contrast than on `main`, except where both values are 4.5:1 or more.
 
 ## Existing Tool Considered
