@@ -1,4 +1,4 @@
-"""The pydantic-ai model of a call to a chat group of the LLM gateway: one retry layer (#5965).
+"""The pydantic-ai model and retry capability of a call to a chat group of the LLM gateway (#5965, #11111).
 
 The gateway owns the retries and the fallbacks of a call (`router_settings` of
 `llm/gateway/config.yaml` of the environment tree). The client sends a call again only in two
@@ -12,39 +12,35 @@ cases that no layer of the gateway retries:
 A status that the gateway answers is not sent again, because the gateway retried the call and
 tried its fallbacks already. A failure after the first event fails the call once.
 
-pydantic-ai's `FallbackModel` sends the call: it holds the chat model `ai.max_retries` + 1 times,
-and it waits for the first event of a stream before it gives the stream to the caller. The
-`WrapperModel` around it keeps the name and the profile of the chat model. One `request_timeout`
-deadline covers every send of a call and the read of the stream:
+`GatewayRetryCapability` subclasses pydantic-ai's `RetryOnModelErrors` with `initial_delay=0`:
+it owns the retry budget and keeps one `request_timeout` deadline across every attempt. For a
+non-streamed call, only `never_sent` errors retry. For a streamed call, `failed_before_first_event`
+errors retry before the first event reaches the caller. `GatewayCallModel` keeps the model's
+default settings (`request_timeout`, `max_retries=0`, optional `max_tokens`) and captures
+`served_model` and `served_backend` from response headers.
 
-- For a call that is not streamed, the agent graph starts the deadline of the chat model.
-- For a stream, pydantic-ai sets a deadline on the stream that a model gives, and that stream must
-  be unread. The `FallbackModel` read the first event already, so the call starts no deadline for
-  the graph, as a `FallbackModel` does (#9837). The call starts the deadline itself, and each send
-  pulls its events under it (#6003).
+A cascade or auto model is a `FallbackModel`: `GatewayRetryCapability` sees only its group error,
+so it does not retry a cascade model (#9843 notes that no roadmap job uses these models).
 
 The OpenAI SDK under the chat model makes no retry of its own (`ModelSettings.max_retries` 0).
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
-from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
-from dataclasses import replace
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any, Final
 
 from pydantic_ai import RunContext
+from pydantic_ai.capabilities import RetryOnModelErrors
 from pydantic_ai.exceptions import (
-    FallbackExceptionGroup,
     ModelAPIError,
     ModelConnectionError,
     ModelTimeoutError,
     UnexpectedModelBehavior,
 )
 from pydantic_ai.messages import ModelMessage, ModelResponse
-from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
-from pydantic_ai.models._request_timeout import RequestDeadline
-from pydantic_ai.models.fallback import FallbackModel
+from pydantic_ai.models import Model, ModelRequestContext, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings, merge_model_settings
 
@@ -76,37 +72,37 @@ def failed_before_first_event(error: Exception) -> bool:
     return isinstance(error, UnexpectedModelBehavior)
 
 
-@contextmanager
-def _last_error() -> Iterator[None]:
-    """Raise the error of the last send in place of the group of errors of a `FallbackModel`, so
-    the caller gets the class of the error and its cause, as for one send."""
-    try:
-        yield
-    except FallbackExceptionGroup as group:
-        last = group.exceptions[-1]
-        raise last from last.__cause__
+class GatewayRetryCapability(RetryOnModelErrors[Any]):
+    """Retry a gateway chat call through `RetryOnModelErrors` with `initial_delay=0` (#11111).
 
+    Non-streamed calls retry only `never_sent` failures. Streamed calls retry
+    `failed_before_first_event` failures before any output reaches the consumer.
+    """
 
-class _Send(WrapperModel):
-    """One send of a streamed call: the chat model under the `request_timeout` deadline of the
-    whole call."""
+    def __init__(self, *, max_retries: int) -> None:
+        super().__init__(
+            retry_on=failed_before_first_event,
+            max_attempts=max_retries + 1,
+            initial_delay=0.0,
+        )
 
-    def __init__(self, wrapped: Model, call: RequestDeadline | None) -> None:
-        super().__init__(wrapped)
-        self._call = call
-
-    def _start_request_deadline(
-        self, model_settings: ModelSettings | None, *, stream: bool
-    ) -> RequestDeadline | None:
-        own = super()._start_request_deadline(model_settings, stream=stream)
-        if own is None or self._call is None:
-            return own
-        return replace(own, timeout=self._call.timeout, deadline=self._call.deadline)
+    async def on_model_request_error(
+        self,
+        ctx: RunContext[Any],
+        *,
+        request_context: ModelRequestContext,
+        error: Exception,
+    ) -> ModelResponse:
+        if not request_context.streaming and not never_sent(error):
+            raise error
+        return await super().on_model_request_error(
+            ctx, request_context=request_context, error=error
+        )
 
 
 class GatewayCallModel(WrapperModel):
-    """The chat model of a gateway group, sent at most `max_retries` + 1 times for one call, under
-    one deadline of `request_timeout` seconds unless the run sets another."""
+    """The chat model of a gateway group: keeps default call settings and captures the served
+    model and backend headers."""
 
     def __init__(
         self,
@@ -117,8 +113,7 @@ class GatewayCallModel(WrapperModel):
         max_tokens: int | None = None,
     ) -> None:
         super().__init__(wrapped)
-        self._sends = max_retries + 1
-        self._calls = FallbackModel(*[self.wrapped] * self._sends, fallback_on=never_sent)
+        self.max_retries = max_retries
         defaults: ModelSettings = {"request_timeout": request_timeout, "max_retries": 0}
         if max_tokens is not None:
             defaults["max_tokens"] = max_tokens
@@ -126,20 +121,16 @@ class GatewayCallModel(WrapperModel):
         self.served_model: str | None = None
         self.served_backend: str | None = None
 
-    def _start_request_deadline(
-        self, model_settings: ModelSettings | None, *, stream: bool
-    ) -> RequestDeadline | None:
-        """The `request_timeout` deadline over every send of a call that is not streamed. A stream
-        gets none: `request_stream` gives it to each send, because a `FallbackModel` reads the
-        first event of the stream before the caller gets it (#9837)."""
-        if stream:
-            return None
-        return super()._start_request_deadline(model_settings, stream=False)
-
     @property
     def settings(self) -> ModelSettings | None:
         """The settings of the chat model over the deadline of a call and no SDK retries."""
         return merge_model_settings(self._defaults, self.wrapped.settings)
+
+    def _start_request_deadline(self, model_settings: ModelSettings | None, *, stream: bool) -> Any:
+        """Include `self.settings` so an outer `FallbackModel` enforces `request_timeout` (#9843)."""
+        return super()._start_request_deadline(
+            merge_model_settings(self.settings, model_settings), stream=stream
+        )
 
     async def request(
         self,
@@ -153,10 +144,7 @@ class GatewayCallModel(WrapperModel):
         self.served_backend = None
         try:
             effective_settings = merge_model_settings(self.settings, model_settings)
-            with _last_error():
-                response = await self._calls.request(
-                    messages, effective_settings, model_request_parameters
-                )
+            response = await super().request(messages, effective_settings, model_request_parameters)
             self.served_model = gateway_served_model.get()
             self.served_backend = gateway_served_backend.get()
             return response
@@ -178,20 +166,9 @@ class GatewayCallModel(WrapperModel):
         self.served_backend = None
         try:
             effective_settings = merge_model_settings(self.settings, model_settings)
-            call = super()._start_request_deadline(effective_settings, stream=False)
-            sends = FallbackModel(
-                *[_Send(self.wrapped, call)] * self._sends, fallback_on=failed_before_first_event
-            )
-            async with AsyncExitStack() as stack:
-                with _last_error():
-                    stream = await stack.enter_async_context(
-                        sends.request_stream(
-                            messages,
-                            effective_settings,
-                            model_request_parameters,
-                            run_context,
-                        )
-                    )
+            async with super().request_stream(
+                messages, effective_settings, model_request_parameters, run_context
+            ) as stream:
                 self.served_model = gateway_served_model.get()
                 self.served_backend = gateway_served_backend.get()
                 yield stream
@@ -200,4 +177,20 @@ class GatewayCallModel(WrapperModel):
             gateway_served_backend.reset(backend_token)
 
 
-__all__ = ["GatewayCallModel", "failed_before_first_event", "never_sent"]
+def gateway_retry_capability(model: Any) -> GatewayRetryCapability | None:
+    """Return `GatewayRetryCapability` when `model` wraps a `GatewayCallModel`, else None."""
+    current = model
+    while isinstance(current, WrapperModel):
+        if isinstance(current, GatewayCallModel):
+            return GatewayRetryCapability(max_retries=current.max_retries)
+        current = current.wrapped
+    return None
+
+
+__all__ = [
+    "GatewayCallModel",
+    "GatewayRetryCapability",
+    "failed_before_first_event",
+    "gateway_retry_capability",
+    "never_sent",
+]
