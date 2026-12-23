@@ -266,8 +266,15 @@ body .theme-dark .argo-form-row label,
 }
 
 .login .login__box a,
-.login .argo-button,
-.login .argo-field-container > .argo-field:focus + label.argo-label-placeholder {
+.login .argo-button {
+  color: var(--color-accent);
+}
+
+/* On each page. The selector is stronger than the upstream rule, which can come after the bundle. */
+body
+  .argo-field-container
+  > :is(.argo-field, .argo-textarea):focus
+  + label.argo-label-placeholder {
   color: var(--color-accent);
 }
 
@@ -291,10 +298,22 @@ body .theme-dark .argo-form-row label,
   color: var(--color-bg);
 }
 
-/* Upstream removes the outline of each link and button with `!important`, and gives the sidebar
-   links a negative offset (#11045, #11062). */
+/* Upstream removes the outline of each link and button with `!important`. The offset has no
+   `!important`, so the row links and the sidebar items keep the inside outline of upstream. */
 a:focus-visible,
 button:focus-visible {
   outline: var(--border-width-focus) solid var(--color-focus) !important;
-  outline-offset: var(--border-width-focus) !important;
+}
+
+/* The outline of these links is also inside. A parent hides its overflow and cuts an outline that
+   is outside, and upstream gives these links no offset (#11093). */
+.application-status-panel__item-value a:focus-visible,
+.top-bar__breadcrumbs a:focus-visible,
+.resources-table__application-link:focus-visible {
+  outline-offset: calc(-1 * var(--border-width-focus));
+}
+
+/* The next button of a toolbar covers the outline (#11093). */
+button:focus-visible {
+  z-index: 1;
 }

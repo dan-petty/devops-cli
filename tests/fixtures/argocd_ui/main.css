@@ -153,6 +153,13 @@ a, a:hover {
   box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.1);
 }
 
+.white-box__details-row .columns {
+  padding: 0;
+  vertical-align: middle;
+  line-height: 50px;
+  overflow-wrap: break-word;
+}
+
 .argo-form-row {
   position: relative;
   max-width: 100%;
@@ -332,4 +339,475 @@ a, a:hover {
 
 .sidebar__nav-item--active i {
   color: #fe733f;
+}
+
+/* The parts of a page that hold links and buttons, also compiled with Sass. From argo-ui: page, top-bar and table-list.
+   From ui/src/app: application-status-panel, applications-list, applications-table, resources-table, flex-top-bar, page and paginate. */
+
+html {
+  box-sizing: border-box;
+  font-size: 100%;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: inherit;
+}
+
+.row {
+  max-width: 100%;
+  margin-right: auto;
+  margin-left: auto;
+  display: flex;
+  flex-flow: row wrap;
+}
+
+.column,
+.columns {
+  min-width: 0;
+  flex: 1 1 0px;
+  padding-right: 0.625rem;
+  padding-left: 0.625rem;
+}
+
+.argo-table-list__row {
+  position: relative;
+  margin: 8px 0;
+  line-height: 60px;
+  font-size: 0.8125em;
+}
+
+.theme-light .argo-table-list__row {
+  background: #ffffff;
+  color: #495763;
+}
+
+.theme-dark .argo-table-list__row {
+  background: #303237;
+  color: #DEE6EB;
+}
+
+.argo-table-list__row {
+  border-radius: 4px;
+  box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.1);
+}
+
+.argo-table-list__row .columns {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.page {
+  padding-left: 60px;
+  padding-top: 50px;
+}
+
+.page__content-wrapper {
+  position: relative;
+  display: block;
+  min-height: calc(100vh - 50px);
+  margin: 0 auto;
+  overflow: hidden;
+}
+
+.page__top-bar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 60px;
+  height: 50px;
+  z-index: 9;
+}
+
+.top-bar {
+  line-height: 50px;
+}
+
+.theme-light .top-bar {
+  background: #ffffff;
+}
+
+.theme-dark .top-bar {
+  background: #303237;
+}
+
+.top-bar {
+  transition: right 0.5s;
+  border-bottom: 1px solid #EFF3F5;
+}
+
+.theme-dark .top-bar {
+  border-color: #495763;
+}
+
+.top-bar__left-side {
+  padding-left: 20px;
+  white-space: nowrap;
+}
+
+.top-bar__breadcrumbs {
+  float: left;
+  margin-left: -4px;
+  height: 50px;
+  font-weight: 500;
+  font-size: 0.8em;
+}
+
+.top-bar__breadcrumbs a {
+  display: inline-block;
+  padding: 4px;
+  line-height: 1.23;
+  font-weight: 400;
+  color: #00A2B3;
+  border-radius: 3px;
+}
+
+.top-bar__breadcrumbs-last-item {
+  display: inline-block;
+  padding: 0 4px;
+}
+
+.top-bar__sep {
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0 8px;
+  width: 0;
+  height: 24px;
+  border-left: 1px solid #CCD6DD;
+  transform: rotate(24deg);
+}
+
+.application-status-panel {
+  font-size: 0.875em;
+}
+
+.theme-light .application-status-panel {
+  background-color: #ffffff;
+  color: #495763;
+}
+
+.theme-dark .application-status-panel {
+  background-color: #303237;
+  color: #DEE6EB;
+}
+
+.application-status-panel {
+  box-shadow: 1px 1px 2px rgba(0, 0, 0, 0.1);
+  flex-wrap: nowrap;
+  flex-shrink: 1;
+  overflow-x: auto;
+  padding-bottom: 0.5em;
+}
+
+.application-status-panel__item {
+  margin-top: 5px;
+  padding: 5px 20px;
+  font-size: 0.8em;
+  line-height: 1.2;
+}
+
+.application-status-panel__item {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  flex-shrink: 0;
+  flex-grow: 0;
+}
+
+.application-status-panel__item {
+  max-width: 100%;
+  width: auto;
+}
+
+.application-status-panel__item-value {
+  display: flex;
+  align-items: baseline;
+  margin-bottom: 0.5em;
+  font-weight: 500;
+  padding: 2px 0px;
+  min-width: 0;
+}
+
+.application-status-panel__item-value {
+  font-size: 2em;
+}
+
+.application-status-panel__item-value a:focus {
+  color: #00A2B3;
+}
+
+.application-status-panel__item-value a:focus-visible {
+  text-decoration: underline;
+}
+
+.application-status-panel__item-value__revision {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25em;
+  font-size: 14px;
+  font-weight: 500;
+  padding-left: 8px;
+  margin-bottom: 2px;
+  min-width: 0;
+  max-width: 250px;
+  flex-shrink: 1;
+  overflow: hidden;
+}
+
+.application-status-panel__item-value__revision-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.application-status-panel__item-value__revision-main > a,
+.application-status-panel__item-value__revision-main > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.application-status-panel__item-value__revision-branch {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.application-status-panel__item-name,
+.application-status-panel__item-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.applications-list__table-row {
+  margin-left: -30px !important;
+}
+
+.applications-table__virtual-row > .argo-table-list__row {
+  margin: 0;
+}
+
+.applications-table .argo-table-list__row {
+  line-height: 26px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 2em;
+}
+
+.applications-table .applications-list__table-row__overlay-link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  color: inherit;
+  text-decoration: none;
+}
+
+.applications-table .applications-list__table-row__overlay-link:focus-visible {
+  outline: 2px solid #1FBDD0;
+  outline-offset: -2px;
+}
+
+.flex-top-bar {
+  position: fixed;
+  right: 0;
+  z-index: 5;
+  padding: 0 15px;
+  left: 230px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.flex-top-bar__actions {
+  display: flex;
+  align-items: center;
+  height: 50px;
+}
+
+.flex-top-bar__actions button {
+  display: block;
+}
+
+.flex-top-bar__tools {
+  display: flex;
+  flex-grow: 1;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.flex-top-bar__tools-right {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.login-logout-button {
+  border-radius: 3px;
+  padding: 3px;
+  cursor: pointer;
+}
+
+.theme-light .login-logout-button {
+  color: #006F8A;
+}
+
+.theme-dark .login-logout-button {
+  color: #1FBDD0;
+}
+
+.login-logout-button:focus {
+  color: #1FBDD0;
+  box-shadow: 0 0 0 0.1em #1FBDD0;
+}
+
+.flex-top-bar__padder {
+  height: 50px;
+}
+
+.page__top-bar .top-bar > .row {
+  flex-wrap: nowrap;
+}
+
+.page__top-bar .top-bar > .row > .top-bar__left-side {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.page__top-bar .top-bar > .row .top-bar__breadcrumbs {
+  display: flex !important;
+  align-items: center;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.page__top-bar .top-bar > .row .top-bar__breadcrumbs > * {
+  flex: none;
+}
+
+.page__top-bar .top-bar > .row .top-bar__breadcrumbs-last-item {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page {
+  padding-left: 0 !important;
+}
+
+.page__top-bar {
+  left: 230px !important;
+}
+
+.sb-page-wrapper {
+  padding-left: 230px;
+}
+
+.applications-list {
+  padding: 1em;
+}
+
+.paginate {
+  position: relative;
+}
+
+.paginate__paginator {
+  display: inline-block;
+  padding: 0;
+  margin-bottom: 0;
+  margin-left: 0;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.paginate__paginator li {
+  display: inline-block;
+  margin-right: 0.6em;
+}
+
+.paginate__page-link,
+.paginate__break-link {
+  display: inline-block;
+  min-width: var(--paginate-page-min-width, 2ch);
+  text-align: center;
+}
+
+.pod-logs-viewer__settings {
+  display: flex;
+  margin-bottom: 1em;
+}
+
+.pod-logs-viewer__settings > * {
+  display: flex;
+  align-items: center;
+}
+
+.pod-logs-viewer__settings .argo-button {
+  margin-right: 5px;
+  border: 1px solid transparent;
+}
+
+.small-3 {
+  flex: 0 0 25%;
+  max-width: 25%;
+}
+
+.small-9 {
+  flex: 0 0 75%;
+  max-width: 75%;
+}
+
+.applications-list__external-links-icon-container {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.applications-list__external-links-icon-container a {
+  display: inline-flex;
+  align-items: center;
+}
+
+.applications-list__external-links-icon-container i {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.application-details.resources-table .resources-table__col-application {
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+  overflow: hidden;
+}
+
+.application-details.resources-table .resources-table__application-link {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  line-height: inherit;
+  color: #00A2B3;
+  cursor: pointer;
+  text-align: left;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+
+.application-details.resources-table .resources-table__application-link:focus-visible {
+  color: #1FBDD0;
+  text-decoration: underline;
+}
+
+.application-details.resources-table .resources-table__application-link:focus {
+  outline: none;
 }

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import base64
+import math
 import re
 from typing import Any, Final
 
 import pytest
 from coloraide import Color
-from playwright.sync_api import Page
+from playwright.sync_api import FloatRect, Page
 
 from devops_cli.design import (
     HOSTED_UIS,
@@ -133,21 +135,87 @@ _LOGIN_STOPS: Final[tuple[str, ...]] = (
     "#sign-in",
     ".login__footer a",
 )
-# A page inside `Layout` of Argo CD v3.6.6 (`ui/src/app/shared/components/layout/layout.tsx`).
+# A page inside `Layout` of Argo CD v3.6.6 (`ui/src/app/shared/components/layout/layout.tsx`), with
+# the parts that hold links and buttons. These are the breadcrumbs of `top-bar.tsx`, the toolbar of
+# `flex-top-bar.tsx`, the log out button of `page.tsx` and SYNC STATUS of
+# `application-status-panel.tsx`. The rows are from `application-table-row.tsx` in the list of
+# react-virtualized and from `resources-table.tsx`. `paginate.tsx` gives the page link, and
+# `application-urls.tsx` the link that holds only an icon. `cluster-details.tsx` gives the number of
+# applications, and `fullscreen-button.tsx` the link that holds a button. The form has the
+# `FormField` of argo-ui.
 _LAYOUT_PAGE: Final[str] = """
 <div id="app">{theme_element}<div class="theme-{theme}"><div class="cd-layout">
   <div class="sidebar">
     <a class="sidebar__nav-item" href="#"><i>S</i>Settings</a>
     <a class="sidebar__nav-item sidebar__nav-item--active" href="#"><i>A</i>Applications</a>
   </div>
-  <div class="cd-layout__content custom-styles"><div class="page__content-wrapper">
+  <div class="cd-layout__content custom-styles"><div class="sb-page-wrapper"><div class="page">
+  <div class="page__top-bar"><div class="top-bar"><div class="row">
+    <div class="columns top-bar__left-side"><div class="top-bar__breadcrumbs">
+      <a href="#"> Applications </a><span class="top-bar__sep"></span>
+      <span class="top-bar__breadcrumbs-last-item">guestbook</span>
+    </div></div>
+  </div></div></div>
+  <div class="page__content-wrapper">
+    <div class="top-bar row flex-top-bar"><div class="flex-top-bar__actions">
+      <button id="sync" class="argo-button argo-button--base" style="margin-right: 2px"
+        ><span>Sync</span></button
+      ><button class="argo-button argo-button--base" style="margin-right: 2px" disabled
+        ><span>Refresh</span></button>
+    </div><div class="flex-top-bar__tools"><div class="flex-top-bar__tools-right">
+      <button id="log-out" class="login-logout-button">Log out</button>
+    </div></div></div>
+    <div class="flex-top-bar__padder"></div>
+    <div class="application-status-panel row"><div class="application-status-panel__item">
+      <div class="application-status-panel__item-value"><span>Synced</span>
+        <div class="application-status-panel__item-value__revision">
+          <span class="application-status-panel__item-value__revision-prefix">to</span>
+          <span class="application-status-panel__item-value__revision-main"><a id="revision" href="#"
+            ><span class="application-status-panel__item-value__revision-branch">main</span
+            ><span class="application-status-panel__item-value__revision-sha"> (1a2b3c4)</span></a>
+          </span>
+        </div>
+      </div>
+    </div></div>
+    <div class="applications-table argo-table-list argo-table-list--clickable">
+      <div class="ReactVirtualized__Grid" style="position: relative; height: 68px; overflow: hidden">
+        <div class="applications-table__virtual-row"
+          style="position: absolute; top: 0; left: 0; width: 100%; height: 68px">
+          <div class="argo-table-list__row"><div class="row applications-list__table-row">
+            <a class="applications-list__table-row__overlay-link" href="#" aria-label="guestbook"></a>
+            <div class="columns small-4">guestbook</div>
+          </div></div>
+        </div>
+      </div>
+    </div>
+    <div class="applications-list"><div class="paginate"><ul class="paginate__paginator"><li>
+      <a role="button" class="paginate__page-link" tabindex="0">2</a></li></ul></div></div>
+    <div class="application-details resources-table"><div class="argo-table-list__row"><div class="row">
+      <div class="columns small-3 resources-table__col-application">
+        <a class="resources-table__application-link" href="#">guestbook</a></div></div></div></div>
     <p id="text">Text with a <a href="#">link</a></p>
+    <div class="white-box"><div class="white-box__details">
+      <div class="row white-box__details-row"><div class="columns small-3">APPLICATIONS</div>
+        <div class="columns small-9"><div><a id="count" href="#">8</a></div></div></div>
+      <div class="row white-box__details-row"><div class="columns small-3">URLS</div>
+        <div class="columns small-9"><div class="applications-list__external-links-icon-container"
+          ><a id="icon" href="#"><i>&nearr;</i></a></div></div></div>
+    </div></div>
     <div class="white-box">
       <div class="white-box__details"><p>Details</p></div>
-      <div class="argo-form-row"><label for="name">Name</label><input id="name" class="argo-field" value="guestbook"></div>
-      <button class="argo-button argo-button--base">Create</button>
+      <div class="pod-logs-viewer__settings"><span><a id="fullscreen" href="#"
+        ><button class="argo-button argo-button--base">Full</button></a></span></div>
+      <div class="argo-form-row"><div><div class="argo-field-container">
+        <input id="name" class="argo-field argo-has-value" value="guestbook">
+        <label for="name" class="argo-label-placeholder">Name</label>
+      </div></div></div>
+      <div class="argo-form-row"><div><div class="argo-field-container">
+        <textarea id="notes" class="argo-textarea"></textarea>
+        <label for="notes" class="argo-label-placeholder">Notes</label>
+      </div></div></div>
+      <button id="create" class="argo-button argo-button--base">Create</button>
     </div>
-  </div></div>
+  </div></div></div></div>
 </div></div></div>
 """
 # Each item of the sidebar, without and with the mark of the open page. Its icon is `<item> > i`.
@@ -159,13 +227,32 @@ _LAYOUT_TEXTS: Final[tuple[str, ...]] = (
     ".white-box__details p",
     'label[for="name"]',
     "#name",
-    ".argo-button--base",
+    "#create",
 )
+# The outline is outside of each of these links and buttons, so it covers no part of them. One of them
+# has one digit, one has only an icon and one holds a button.
+_OUTSIDE_STOPS: Final[tuple[str, ...]] = (
+    "#sync",
+    "#log-out",
+    ".paginate__page-link",
+    "#text a",
+    "#count",
+    "#icon",
+    "#fullscreen",
+    "#fullscreen button",
+    "#create",
+)
+# The first links have an inside outline. Upstream gives it to the items of the sidebar and the link of a
+# row. A parent of each other link hides its overflow and cuts what is outside of the link.
 _LAYOUT_STOPS: Final[tuple[str, ...]] = (
     *_SIDEBAR_ITEMS,
-    "#text a",
-    ".argo-button--base",
+    ".applications-list__table-row__overlay-link",
+    ".top-bar__breadcrumbs a",
+    "#revision",
+    ".resources-table__application-link",
+    *_OUTSIDE_STOPS,
 )
+_FORM_FIELDS: Final[tuple[str, ...]] = ("name", "notes")
 # For each selector: the computed text color, and the first background with a color of the element
 # and its parents. The short transitions of argo-ui end first. The transition of 5000 s that argo-ui
 # gives to the ground of a filled field does not end, because the reader sees its start.
@@ -183,6 +270,78 @@ _READ_COLORS: Final[str] = """(selectors) => {
   return Object.fromEntries(selectors.map((selector) => {
     const element = document.querySelector(selector);
     return [selector, [getComputedStyle(element).color, ground(element)]];
+  }));
+}"""
+
+# The box that an outline goes around. A link with the height of one line can hold a higher button, and
+# its outline is around both.
+_OUTLINED_BOX: Final[str] = """(selector) => {
+  const element = document.querySelector(selector);
+  const boxes = [element, ...element.querySelectorAll("button")]
+    .map((part) => part.getBoundingClientRect());
+  return {
+    left: Math.min(...boxes.map((box) => box.left)),
+    top: Math.min(...boxes.map((box) => box.top)),
+    right: Math.max(...boxes.map((box) => box.right)),
+    bottom: Math.max(...boxes.map((box) => box.bottom)),
+  };
+}"""
+# The focus outline as the reader sees it. The first screenshot starts at `x` and `y` of the page. The
+# second is the same with a transparent outline. A part of the page can have the color of the
+# outline, so the outline is only where the two screenshots are different. For each side of the focused
+# element, the result has the share of the side where the outline has its full width. It also has the
+# color of the page next to the outline, inside and outside. A computed style does not show an outline
+# that a parent cuts or that another element covers. The corners do not count, because they can be round.
+_READ_OUTLINE: Final[str] = """async ([selector, shots, x, y, box]) => {
+  const [image, bare] = await Promise.all(shots.map(async (png) => {
+    const shot = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+    const canvas = new OffscreenCanvas(shot.width, shot.height).getContext("2d");
+    canvas.drawImage(shot, 0, 0);
+    return canvas.getImageData(0, 0, shot.width, shot.height);
+  }));
+  const element = document.querySelector(selector);
+  const style = getComputedStyle(element);
+  const color = style.outlineColor.match(/[0-9.]+/g).map(Number);
+  const [width, offset] = [parseFloat(style.outlineWidth), parseFloat(style.outlineOffset)];
+  const [left, top, right, bottom] =
+    [box.left - x, box.top - y, box.right - x, box.bottom - y].map(Math.round);
+  // 4 px of each corner do not count, and less on the side of a link with one digit.
+  const corner = Math.max(
+    Math.min(4, Math.floor(Math.min(right - left, bottom - top) / 4)),
+    Math.ceil(parseFloat(style.borderTopLeftRadius)));
+  // Each function gives the pixel at a place along the side and at a distance from the edge.
+  const sides = {
+    top: [left, right, (place, away) => [place, top - 1 - away]],
+    right: [top, bottom, (place, away) => [right + away, place]],
+    bottom: [left, right, (place, away) => [place, bottom + away]],
+    left: [top, bottom, (place, away) => [left - 1 - away, place]],
+  };
+  const pixel = ([across, down], from = image) =>
+    across < 0 || down < 0 || across >= from.width || down >= from.height
+    ? null : [...from.data.subarray(4 * (down * from.width + across)).subarray(0, 3)];
+  const drawn = (place) => {
+    const found = pixel(place);
+    return found !== null && `${found}` !== `${pixel(place, bare)}`
+      && found.every((value, channel) => Math.abs(value - color[channel]) < 24);
+  };
+  const most = (values) => {
+    const counts = new Map();
+    values.forEach((value) => counts.set(value, (counts.get(value) ?? 0) + 1));
+    return [...counts].sort((one, other) => other[1] - one[1])[0]?.[0];
+  };
+  return Object.fromEntries(Object.entries(sides).map(([side, [start, end, at]]) => {
+    const places =
+      Array.from({ length: end - start - 2 * corner }, (_, step) => start + corner + step);
+    const full = places.filter((place) => {
+      const across = Array.from({ length: width + 2 }, (_, step) => at(place, offset - 1 + step));
+      return across.filter(drawn).length >= width;
+    });
+    // A place out of the screen has no color, and the outline color stands for it.
+    const next = (away) => most(places.map((place) => pixel(at(place, away)))
+      .filter((found) => found !== null).map((found) => `rgb(${found})`)) ?? style.outlineColor;
+    const drawnWell = width >= 2 && style.outlineStyle === "solid";
+    return [side, [drawnWell ? full.length / places.length : 0,
+      style.outlineColor, next(offset - 2), next(offset + width + 1)]];
   }));
 }"""
 
@@ -215,15 +374,13 @@ def _low_contrast(
     }
 
 
-def _focus_outline_faults(
-    page: Page, stops: tuple[str, ...], *, check_text: bool = True
-) -> dict[str, object]:
-    """Focus stops whose outline is missing, too thin, without offset, or under 3:1 against the
-    surrounding ground."""
+def _focus_outline_faults(page: Page, stops: tuple[str, ...]) -> dict[str, object]:
+    """Focus stops whose text is under 4.5:1, or whose outline is missing, too thin, without offset,
+    or under 3:1 against the surrounding ground."""
     faults: dict[str, object] = {}
     for stop in stops:
         page.focus(stop)
-        focused = _low_contrast(_read_colors(page, (stop,))) if check_text else {}
+        focused = _low_contrast(_read_colors(page, (stop,)))
         style, width, offset, color, surround = page.evaluate(
             "(selector) => {"
             "  const el = document.querySelector(selector);"
@@ -243,6 +400,48 @@ def _focus_outline_faults(
         ratio = Color(color).contrast(_as_hex(surround), method="wcag21")
         if focused or style != "solid" or width < 2 or offset < 1 or ratio < 3:
             faults[f"focus {stop}"] = (focused, style, width, offset, color, round(ratio, 2))
+    return faults
+
+
+def _with_and_without_outline(page: Page, stop: str, clip: FloatRect) -> tuple[bytes, bytes]:
+    """A part of the page as an image, with the outline of `stop` and with a transparent outline."""
+    color = "(element, value) => element.style.setProperty('outline-color', value, 'important')"
+    with_outline = page.screenshot(clip=clip)
+    page.eval_on_selector(stop, color, "transparent")
+    without = page.screenshot(clip=clip)
+    page.eval_on_selector(stop, color, "")
+    return with_outline, without
+
+
+def _drawn_outline_faults(page: Page, stops: tuple[str, ...]) -> dict[str, object]:
+    """The sides of the focus outline that a reader does not see. Such a side has less than 90 % of
+    its length on the screen, or less than 3:1 on both colors next to it."""
+    faults: dict[str, object] = {}
+    for stop in stops:
+        page.focus(stop)
+        page.evaluate("() => document.getAnimations().forEach((animation) => animation.finish())")
+        box: dict[str, float] = page.evaluate(_OUTLINED_BOX, stop)
+        # 10 px around the box, as whole pixels of the screen.
+        left, top = (max(0, math.floor(box[side]) - 10) for side in ("left", "top"))
+        clip: FloatRect = {
+            "x": left,
+            "y": top,
+            "width": math.ceil(box["right"]) + 10 - left,
+            "height": math.ceil(box["bottom"]) + 10 - top,
+        }
+        shots = [
+            base64.b64encode(shot).decode("ascii")
+            for shot in _with_and_without_outline(page, stop, clip)
+        ]
+        sides: dict[str, tuple[float, str, str, str]] = page.evaluate(
+            _READ_OUTLINE, [stop, shots, left, top, box]
+        )
+        for side, (share, color, inside, outside) in sides.items():
+            ratio = max(
+                Color(color).contrast(next_to, method="wcag21") for next_to in (inside, outside)
+            )
+            if share < 0.9 or ratio < 3:
+                faults[f"{stop} {side}"] = (round(share, 2), round(ratio, 2))
     return faults
 
 
@@ -673,11 +872,112 @@ def test_argocd_page_follows_the_theme_class_and_not_the_system_theme(chrome_pag
             scheme = page.evaluate("() => getComputedStyle(document.body).colorScheme")
             if scheme != theme:
                 fault["color-scheme"] = scheme
-            if colors['label[for="name"]'][0] != tokens(theme)["color-fg-muted"]:
-                fault["label"] = colors['label[for="name"]']
-            fault |= _focus_outline_faults(page, _LAYOUT_STOPS, check_text=False)
             if fault:
                 faults[system, theme] = fault
+
+    assert faults == {}
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_argocd_focus_outline_shows_its_four_sides_on_each_link_and_button(
+    chrome_page: Page,
+) -> None:
+    """The reader sees the four sides of the focus outline on each link and button of the layout, in
+    each theme. No parent cuts the outline and no element covers it. At the width of this test,
+    an outside outline of the revision link shows no side."""
+    page = chrome_page
+    page.set_viewport_size({"width": 1100, "height": 1000})
+    faults: dict[str, dict[str, object]] = {}
+    for theme in THEME_MODES:
+        _open_argocd_page(page, _LAYOUT_PAGE, theme, system=theme)
+        fault = _drawn_outline_faults(page, _LAYOUT_STOPS)
+        if fault:
+            faults[theme] = fault
+
+    assert faults == {}
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_argocd_focus_outline_covers_no_part_of_a_link_or_button(chrome_page: Page) -> None:
+    """Each link and button with an outside outline looks the same inside its box with the outline and
+    without it. An inside outline covers most of an icon or of a number with one digit."""
+    page = chrome_page
+    page.set_viewport_size({"width": 1100, "height": 1000})
+    covered: list[tuple[str, str]] = []
+    for theme in THEME_MODES:
+        _open_argocd_page(page, _LAYOUT_PAGE, theme, system=theme)
+        for stop in _OUTSIDE_STOPS:
+            page.focus(stop)
+            page.evaluate(
+                "() => document.getAnimations().forEach((animation) => animation.finish())"
+            )
+            box: dict[str, float] = page.evaluate(_OUTLINED_BOX, stop)
+            clip: FloatRect = {
+                "x": box["left"],
+                "y": box["top"],
+                "width": box["right"] - box["left"],
+                "height": box["bottom"] - box["top"],
+            }
+            with_outline, without = _with_and_without_outline(page, stop, clip)
+            if with_outline != without:
+                covered.append((theme, stop))
+
+    assert covered == []
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_argocd_shows_no_focus_outline_after_a_mouse_click(chrome_page: Page) -> None:
+    """A click with the mouse puts the focus on a link or a button and shows no outline. In a link
+    that holds a button, the button gets the click and the focus."""
+    page = chrome_page
+    page.set_viewport_size({"width": 1100, "height": 1000})
+    outlines: dict[tuple[str, str], tuple[bool, str]] = {}
+    for theme in THEME_MODES:
+        _open_argocd_page(page, _LAYOUT_PAGE, theme, system=theme)
+        for stop in _LAYOUT_STOPS:
+            page.click(stop)
+            focused, style = page.evaluate(
+                "(selector) => [document.querySelector(selector).contains(document.activeElement),"
+                " getComputedStyle(document.activeElement).outlineStyle]",
+                stop,
+            )
+            outlines[theme, stop] = (focused, style)
+
+    assert {stop: seen for stop, seen in outlines.items() if seen != (True, "none")} == {}
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_argocd_form_labels_are_readable_with_and_without_the_focus(chrome_page: Page) -> None:
+    """The label of a form field has `color.fg-muted`, and `color.accent` while its field has the
+    focus. Each has 4.5:1 or more in each theme, with the bundle before, between and after the
+    styles of Argo CD."""
+    page = chrome_page
+    labels = tuple(f'label[for="{field}"]' for field in _FORM_FIELDS)
+    faults: dict[tuple[str, int], dict[str, object]] = {}
+    for theme in THEME_MODES:
+        muted, accent = (tokens(theme)[name] for name in ("color-fg-muted", "color-accent"))
+        for place in range(len(_ARGOCD_STYLES) + 1):
+            _open_argocd_page(page, _LAYOUT_PAGE, theme, system=theme, bundle_place=place)
+            at_rest = _read_colors(page, labels)
+            with_focus: dict[str, tuple[str, str]] = {}
+            for field, label in zip(_FORM_FIELDS, labels, strict=True):
+                page.focus(f"#{field}")
+                with_focus |= _read_colors(page, (label,))
+            fault: dict[str, object] = {
+                f"{state} {label}": (color, ground)
+                for state, token, colors in (
+                    ("rest", muted, at_rest),
+                    ("focus", accent, with_focus),
+                )
+                for label, (color, ground) in colors.items()
+                if color != token or label in _low_contrast(colors)
+            }
+            if fault:
+                faults[theme, place] = fault
 
     assert faults == {}
 
