@@ -58,10 +58,10 @@ def test_the_judge_sends_the_case_as_data_in_one_structured_call() -> None:
     )
 
 
-def test_each_reviewer_has_its_own_task_and_its_own_model(
+def test_each_reviewer_has_its_own_task_and_a_reasoning_effort(
     model_fake: ModelFake, keyring_store: FakeKeyring, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The reviewer of defects does not use the model that writes the changes (#5521)."""
+    """A review with no effort can spend its whole output limit on reasoning (#5521)."""
     monkeypatch.setenv("DEVOPS_CLI_AI_API_KEY", "sk-review-judge")
     model_fake.answer(REPLY.model_dump_json())
     model_fake.answer(REPLY.model_dump_json())
@@ -72,7 +72,8 @@ def test_each_reviewer_has_its_own_task_and_its_own_model(
 
     ai = AIConfig(model="base")
     assert [call["task"] for call in model_fake.factory_calls] == ["review", "review_defects"]
-    assert ai.for_task("review").model != ai.for_task("review_defects").model
+    efforts = [ai.for_task(task).reasoning_effort for task in ("review", "review_defects")]
+    assert efforts == ["medium", "medium"]
 
 
 def test_a_request_over_the_cap_of_new_tokens_sends_nothing() -> None:

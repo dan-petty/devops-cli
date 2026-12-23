@@ -81,9 +81,8 @@ from devops_cli.config.defaults import (
     DEFAULT_AI_REFERENCE_PROVIDER,
     DEFAULT_AI_REQUEST_TIMEOUT_SECONDS,
     DEFAULT_AI_REVIEW_CONTEXT_WINDOW,
-    DEFAULT_AI_REVIEW_DEFECTS_CONTEXT_WINDOW,
-    DEFAULT_AI_REVIEW_DEFECTS_MODEL,
     DEFAULT_AI_REVIEW_MODEL,
+    DEFAULT_AI_REVIEW_REASONING_EFFORT,
     DEFAULT_AI_SUPPORTS_REASONING,
     DEFAULT_AI_TEMPERATURE,
     DEFAULT_AI_TOP_P,
@@ -1003,21 +1002,16 @@ class AIReviewTaskOverride(AITaskOverride):
         gt=0,
         description="Context window of this task in tokens, in place of `ai.context_window`",
     )
-
-
-class AIReviewDefectsTaskOverride(AITaskOverride):
-    """The task of the reviewer of defects of `devops roadmap step review` (#5521). Its model is
-    not the model that writes the changes, so the two do not share the same blind spots."""
-
-    model: str | None = Field(
-        default=DEFAULT_AI_REVIEW_DEFECTS_MODEL,
-        description="AI model of this task, in place of `ai.model`",
+    reasoning_effort: AIReasoningEffort | None = Field(
+        default=DEFAULT_AI_REVIEW_REASONING_EFFORT,
+        description="Reasoning effort of this task, in place of `ai.reasoning_effort`",
     )
-    context_window: int | None = Field(
-        default=DEFAULT_AI_REVIEW_DEFECTS_CONTEXT_WINDOW,
-        gt=0,
-        description="Context window of this task in tokens, in place of `ai.context_window`",
-    )
+
+
+class AIReviewDefectsTaskOverride(AIReviewTaskOverride):
+    """The task of the reviewer of defects of `devops roadmap step review` (#5521). It has the
+    model of the first reviewer: on 14 past changes with a known defect, DeepSeek named 6 and the
+    local Qwen model named none."""
 
 
 # The fields of a task that a variable sets, such as `DEVOPS_CLI_AI_TASK_CHAT_MODEL`.

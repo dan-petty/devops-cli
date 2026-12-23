@@ -251,7 +251,7 @@ The model judge of the step SHALL send the AI API key of the configuration (`ai.
 - **THEN** the log ends `"result": "ok"`, and the `publish` log has `source=model`
 
 ### Requirement: Two reviewers judge each head and neither sees the other
-The step SHALL ask each reviewer in a model call of its own, with its own prompt and its own task, and SHALL put no reply of one reviewer in the request of the other. The code default of the model of `ai.tasks.review_defects` SHALL not be the model of `ai.tasks.review`. The pull request SHALL get the strongest verdict of the two: issue changed, then discard, then needs fix, then mergeable. When one call fails, the step SHALL write no verdict.
+The step SHALL ask each reviewer in a model call of its own, with its own prompt and its own task, and SHALL put no reply of one reviewer in the request of the other. The code default of each of the two tasks SHALL set a `reasoning_effort`. The pull request SHALL get the strongest verdict of the two: issue changed, then discard, then needs fix, then mergeable. When one call fails, the step SHALL write no verdict.
 
 #### Scenario: One defect holds the pull request
 - **WHEN** the reviewer of the issue answers mergeable and the reviewer of defects answers needs fix with a place in the diff

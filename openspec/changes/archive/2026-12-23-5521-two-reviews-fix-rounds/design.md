@@ -20,5 +20,6 @@
 - **Keep the reviews in shadow until a precision measure.** The owner decided on 2026-12-23 to post the reviews and to act on them.
 - **An APPROVE review.** GitHub refuses the approval of a pull request by its author, and the App is the author. A person merges.
 - **A new Job for the fix of the findings.** It would copy the clone, the claim check, the lease and the push of `steps/fix_checks_phases.py` (802 lines).
+- **The local model `qwen3.8:27b` for the reviewer of defects.** On 14 past changes with a known defect it named none, and DeepSeek named 6. The two reviewers have the same model and different prompts.
 - **Two Jobs, one for each reviewer.** Two Jobs need a third step that joins the results, and a second Job name, while the two calls already share no text.
 - **Repair the rule on the text of a criterion.** 7 of 8 verdicts that were read refused a delivery for its words. A rule cannot decide whether other words mean the same.

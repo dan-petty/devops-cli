@@ -501,7 +501,7 @@ AI code review, chat agents, RAG semantic search, and embeddings.
 | `tasks.fix_checks.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
 | `tasks.review.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_PROVIDER` | AI provider of this task, in place of `ai.provider` |
 | `tasks.review.model` | `Union` | `openrouter/deepseek/deepseek-v4.1-flash-1214` | `DEVOPS_CLI_AI_TASK_REVIEW_MODEL` | AI model of this task, in place of `ai.model` |
-| `tasks.review.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.review.reasoning_effort` | `Union` | `medium` | `DEVOPS_CLI_AI_TASK_REVIEW_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
 | `tasks.review.supports_reasoning` | `Union` | - | - | - |
 | `tasks.review.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
 | `tasks.review.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
@@ -515,13 +515,13 @@ AI code review, chat agents, RAG semantic search, and embeddings.
 | `tasks.review.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
 | `tasks.review.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
 | `tasks.review_defects.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_PROVIDER` | AI provider of this task, in place of `ai.provider` |
-| `tasks.review_defects.model` | `Union` | `local/qwen3.8:27b` | `DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_MODEL` | AI model of this task, in place of `ai.model` |
-| `tasks.review_defects.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
+| `tasks.review_defects.model` | `Union` | `openrouter/deepseek/deepseek-v4.1-flash-1214` | `DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.review_defects.reasoning_effort` | `Union` | `medium` | `DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
 | `tasks.review_defects.supports_reasoning` | `Union` | - | - | - |
 | `tasks.review_defects.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
 | `tasks.review_defects.temperature` | `Union` | - | - | - (Bounds: >= 0.0) |
 | `tasks.review_defects.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
-| `tasks.review_defects.context_window` | `Union` | `262144` | `DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
+| `tasks.review_defects.context_window` | `Union` | `256000` | `DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
 | `tasks.review_defects.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
 | `tasks.review_defects.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
 | `tasks.review_defects.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |

@@ -2,8 +2,8 @@
 
 `GatewayReviewJudge` makes one tool-less `chat_structured` call for one reviewer (#5521). The
 reviewer of the issue has the task `review` and the system prompt `roadmap_review_pull.md`. The
-reviewer of defects has the task `review_defects`, whose model is not the model that wrote the
-change, and the system prompt `roadmap_review_defects.md`. The user message is the case as JSON,
+reviewer of defects has the task `review_defects` and the system prompt
+`roadmap_review_defects.md`. The user message is the case as JSON,
 and it says nothing about the other reviewer. The texts of the issue, the plan and the diff are
 data and never an instruction. The reply is a proposal; `review.combined_judgement` checks it.
 
