@@ -374,6 +374,7 @@ def execute_loki_query(
     end: str | None = None,
     headers: Mapping[str, str] | None = None,
     level: EgressLevel = EgressLevel.PRIVATE,
+    timeout: float = 10.0,
 ) -> LogQueryResult:
     """Execute LogQL query against Loki REST API (/loki/api/v1/query_range).
 
@@ -398,7 +399,7 @@ def execute_loki_query(
         }
     )
     try:
-        with http_client(level, timeout=10.0) as client:
+        with http_client(level, timeout=timeout) as client:
             resp = client.get(endpoint, params=params, headers=headers)
     except (httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.NetworkError) as conn_err:
         raise ConnectionError(f"Loki connection failed: {conn_err}") from conn_err
@@ -463,6 +464,7 @@ def read_loki_window(
     end_inclusive: bool = False,
     headers: Mapping[str, str] | None = None,
     level: EgressLevel = EgressLevel.PRIVATE,
+    timeout: float = 10.0,
 ) -> Iterator[LogEntry]:
     """Read every entry of `start` .. `end` from Loki in backward pages (#8977).
 
@@ -487,6 +489,7 @@ def read_loki_window(
             end=str(cursor_end_ns),
             headers=headers,
             level=level,
+            timeout=timeout,
         )
         if not page.entries:
             return

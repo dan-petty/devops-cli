@@ -39,6 +39,8 @@ if TYPE_CHECKING:
     from devops_cli.github.session import GitHubSession
 
 _DECISION_LOGQL: Final[str] = '{namespace="devops"} |= "decision "'
+_DECISION_SLICE: Final[timedelta] = timedelta(days=1)
+_DECISION_QUERY_TIMEOUT_SECONDS: Final[float] = 30.0
 
 
 @dataclass(frozen=True)
@@ -112,20 +114,35 @@ def _extract_decision_text(raw_line: str) -> str:
 def _read_decision_records(
     loki_url: str, *, start: datetime, end: datetime
 ) -> tuple[list[tuple[int, DecisionRecord]], list[tuple[int, OutcomeRecord]]]:
-    """Read timestamped decision and outcome records from Loki across `start`..`end`."""
+    """Read timestamped decision and outcome records from Loki in 1-day slices (#11186, #4843)."""
     decisions: list[tuple[int, DecisionRecord]] = []
     outcomes: list[tuple[int, OutcomeRecord]] = []
     query = parse_logql_query(_DECISION_LOGQL)
-    for entry in read_loki_window(query, loki_url, start=start, end=end):
-        text = _extract_decision_text(entry.line)
-        if DECISION_PREFIX not in text:
-            continue
-        ts_ns = int(entry.timestamp) if entry.timestamp.isdigit() else 0
-        parsed = parse_record(text[text.index(DECISION_PREFIX) :])
-        if isinstance(parsed, DecisionRecord):
-            decisions.append((ts_ns, parsed))
-        elif isinstance(parsed, OutcomeRecord):
-            outcomes.append((ts_ns, parsed))
+    slice_start = start
+    seen: set[tuple[str, str]] = set()
+    while slice_start < end:
+        slice_end = min(slice_start + _DECISION_SLICE, end)
+        for entry in read_loki_window(
+            query,
+            loki_url,
+            start=slice_start,
+            end=slice_end,
+            timeout=_DECISION_QUERY_TIMEOUT_SECONDS,
+        ):
+            key = (entry.timestamp, entry.line)
+            if key in seen:
+                continue
+            seen.add(key)
+            text = _extract_decision_text(entry.line)
+            if DECISION_PREFIX not in text:
+                continue
+            ts_ns = int(entry.timestamp) if entry.timestamp.isdigit() else 0
+            parsed = parse_record(text[text.index(DECISION_PREFIX) :])
+            if isinstance(parsed, DecisionRecord):
+                decisions.append((ts_ns, parsed))
+            elif isinstance(parsed, OutcomeRecord):
+                outcomes.append((ts_ns, parsed))
+        slice_start = slice_end
     return decisions, outcomes
 
 

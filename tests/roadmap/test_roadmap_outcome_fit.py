@@ -864,7 +864,13 @@ def test_fetch_outcome_fit_jobs_and_helpers_read_loki_records(
         "fetch_daily_snapshots",
         lambda repo, url, now=None: {"brain": _daily_snapshots(3, attempts=40, successes=34)},
     )
-    monkeypatch.setattr(step_mod, "read_loki_window", lambda *a, **kw: entries)
+
+    def _fake_window(*_a: Any, **kw: Any) -> list[LogEntry]:
+        start_ns = int(kw["start"].timestamp() * 1e9)
+        end_ns = int(kw["end"].timestamp() * 1e9)
+        return [e for e in entries if start_ns <= int(e.timestamp) < end_ns]
+
+    monkeypatch.setattr(step_mod, "read_loki_window", _fake_window)
 
     jobs = step_mod.fetch_outcome_fit_jobs("acme/widgets", "http://loki.test:3100", now=NOW)
     assert list(jobs) == ["brain"]
@@ -928,3 +934,31 @@ def test_outcome_fit_cli_exclusive_flags_and_error_handling(
     )
     assert res_err.exit_code == 1
     assert "loki unavailable" in res_err.output
+
+
+def test_read_decision_records_chunks_by_day_with_longer_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`_read_decision_records` slices the 28-day window into 1-day Loki reads with timeout 30 s
+    so live Loki does not hit the default 10 s read timeout (#11186, #4843)."""
+    from datetime import timedelta
+
+    from devops_cli.roadmap.steps import outcome_fit as step_mod
+
+    seen: list[tuple[object, object, object]] = []
+
+    def _capture(_query: object, _url: str, **kw: object) -> list[object]:
+        seen.append((kw.get("start"), kw.get("end"), kw.get("timeout")))
+        return []
+
+    monkeypatch.setattr(step_mod, "read_loki_window", _capture)
+    start = NOW - timedelta(days=28)
+    step_mod._read_decision_records("http://loki.test:3100", start=start, end=NOW)
+
+    assert len(seen) == 28
+    assert seen[0][0] == start
+    assert seen[-1][1] == NOW
+    assert all(
+        (slice_end - slice_start) <= timedelta(days=1) and timeout == 30.0  # type: ignore[operator]
+        for slice_start, slice_end, timeout in seen
+    )
