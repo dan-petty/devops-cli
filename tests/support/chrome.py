@@ -9,7 +9,9 @@ and a skipped test never counts as a pass: the log of the job `Browser` shows th
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Final
 
 import pytest
@@ -22,11 +24,15 @@ CHROME_CHANNEL: Final[str] = "chrome"
 _CHROME_ABSENT: Final[str] = "is not found"
 
 
-def launch_chrome(playwright: Playwright) -> Browser:
+def launch_chrome(playwright: Playwright, temp_dir: Path) -> Browser:
     """Start Google Chrome with the Playwright channel `chrome`, and skip the test when Playwright
-    reports that Chrome is not found. A launch error of another kind goes up to the test."""
+    reports that Chrome is not found. A launch error of another kind goes up to the test.
+
+    Chrome puts a Unix socket below `temp_dir`, so the path of that folder must be short (#11122)."""
     try:
-        return playwright.chromium.launch(channel=CHROME_CHANNEL)
+        return playwright.chromium.launch(
+            channel=CHROME_CHANNEL, env={**os.environ, "TMPDIR": str(temp_dir)}
+        )
     except PlaywrightError as error:
         if _CHROME_ABSENT not in str(error):
             raise
@@ -34,10 +40,10 @@ def launch_chrome(playwright: Playwright) -> Browser:
 
 
 @pytest.fixture
-def chrome_page() -> Iterator[Page]:
+def chrome_page(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Page]:
     """A new page of a new context of Google Chrome, closed when the test ends."""
     with sync_playwright() as playwright:
-        browser = launch_chrome(playwright)
+        browser = launch_chrome(playwright, tmp_path_factory.getbasetemp())
         try:
             context = browser.new_context()
             try:
