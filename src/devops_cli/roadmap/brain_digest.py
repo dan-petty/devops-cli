@@ -17,7 +17,7 @@ item in the brain index of `valkey-roadmap` (`devops_cli.roadmap.brain_index`):
   of `DIGEST_KEY` as the JSON of the request writes it, one level down. An entry that does not fit
   is left out, and a later entry that fits stays.
 - **No ring and no area verdict.** The brain index holds no ring of a tool and no area check, so
-  the digest holds neither. The aggregate and improve tasks of #4693 add them to the brain.
+  the digest holds neither. No open item adds them (#7389).
 
 The check adds the digest to its one request under the key `brain`, and makes no other model call.
 A written check records the id of each entry that the digest used in `alternatives.brain_used`:
