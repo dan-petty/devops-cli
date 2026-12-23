@@ -456,6 +456,8 @@ SERVED_SERIES = frozenset(
         # (#9201).
         AI_SPEND_USD_TOTAL.name,
         "litellm_spend_metric_total",
+        # The gateway calls that another model answered after the requested one failed (#11176).
+        "litellm_deployment_successful_fallbacks_total",
         # The commands of the Valkey cache tier that it refused or that failed, by op and error
         # (#9201).
         VALKEY_CACHE_ERRORS_TOTAL.name,
