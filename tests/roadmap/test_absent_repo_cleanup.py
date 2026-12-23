@@ -305,3 +305,34 @@ def test_sweep_cmd_runs_cleanup_only_without_repo_flag(
     roadmap_jobs.sweep_cmd(repo="Acme/ActiveRepo")
 
     assert cleaned_calls == [["Acme/ActiveRepo"]]
+
+
+def test_run_absent_repo_cleanup_uses_brain_password_and_swallows_errors(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`_run_absent_repo_cleanup` builds a `brain` client from env and logs failures (#11134)."""
+    from devops_cli.commands import roadmap_jobs
+
+    seen: list[tuple[str, object]] = []
+    brain_marker = object()
+
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STATE_BRAIN_PASSWORD", "test-brain-pass")
+    monkeypatch.setattr(
+        "devops_cli.valkey.cache.roadmap_state_client_as",
+        lambda user, _pw: seen.append((user, "connected")) or brain_marker,
+    )
+
+    def _fail_cleanup(repos: object, **kw: object) -> None:
+        seen.append(("cleanup", kw.get("brain_client")))
+        raise RuntimeError(f"boom for {repos}")
+
+    monkeypatch.setattr(
+        "devops_cli.roadmap.sweep.cleanup_absent_repositories",
+        _fail_cleanup,
+    )
+
+    with caplog.at_level(logging.ERROR):
+        roadmap_jobs._run_absent_repo_cleanup(["Acme/ActiveRepo"], tmp_path)
+
+    assert seen == [("brain", "connected"), ("cleanup", brain_marker)]
+    assert "Absent repository cleanup failed after sweep" in caplog.text
