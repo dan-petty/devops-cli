@@ -5,6 +5,6 @@ public code for reference implementations and official documentation, and links 
 - `providers` holds the search providers as data: the two GitHub searches and one optional
   provider on an MCP server.
 - `candidates` holds the gates and the rank of a candidate repository.
-- `relevance` is the decision point `brain.reference_relevance`, which runs in shadow.
+- `relevance` is the decision point `brain.reference_relevance`, which is off by default.
 - `step` runs the step of one item in its bounds, and gives the verified links.
 """

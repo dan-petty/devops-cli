@@ -6,8 +6,9 @@ picks: is the candidate file off the need of the item? A probability under the `
 cut gives the band *continue*, which links the candidate. *review* leaves it out, and *flag* leaves
 it out and logs it.
 
-The point runs in `shadow` only: the chain writes the decision record and the count, and the step
-changes no link and no rank for a band. Its cuts file holds start cuts with no labelled case, and
+The point is `off` by default. The step runs in the `publish` phase, which holds no model key
+(ADR 0061), so in the cluster each request would fail (#11159). In `shadow` the chain writes the
+decision record and the count, and the step changes no link and no rank for a band. Its cuts file holds start cuts with no labelled case, and
 the fit bar refuses the mode `on` until a fit. The digest holds text of a public repository, so the
 step does not run the point for a private repository (ADR 0071 item 7).
 """

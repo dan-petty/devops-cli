@@ -57,13 +57,15 @@ logger.setLevel(logging.INFO)
 LINE_PREFIX: Final = "roadmap job result:"
 PIPELINE_VERSION: Final[int] = 1
 # The loggers of the lines of an attempt: one line for each review round and gate return, the
-# progress line of each review (`round_log`), the result line (this module), and the line of each
-# verified link of the reference step (#10261).
+# progress line of each review (`round_log`), the result line (this module), the line of each
+# verified link of the reference step (#10261), and the decision and outcome records of a decision
+# point, which hold no text of an item (ADR 0044).
 _LINE_LOGGERS: Final[tuple[str, ...]] = (
     "devops_cli.roadmap.attempt_evaluation",
     "devops_cli.roadmap.round_log",
     __name__,
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_LINKS_LOGGER,
+    "devops_cli.roadmap.decision_point",
 )
 _JOB_LINES_ACTIVE: ContextVar[bool] = ContextVar("job_lines_active", default=False)
 

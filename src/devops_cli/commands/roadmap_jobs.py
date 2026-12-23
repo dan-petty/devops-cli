@@ -458,7 +458,10 @@ def _run_alternatives_phase(
     from devops_cli.telemetry.repo_context import repo_scope
 
     if phase is StagePhase.AGENT:
-        with _exit_on_failure("Could not run alternatives agent phase"):
+        with _exit_on_failure("Could not run alternatives agent phase"), ExitStack() as stack:
+            if job_item is not None:
+                stack.enter_context(job_lines_to_stderr())
+                stack.enter_context(repo_scope(target))
             report = alt_phases.agent_alternatives(work_dir=work)
         write_stdout(report.to_json() + "\n")
         return

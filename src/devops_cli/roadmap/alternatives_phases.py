@@ -8,7 +8,8 @@ Each phase runs in its own container of `roadmap-alternatives` and exchanges fil
 - `agent` (AI key only, no App key, no GitHub token, no `state/` mount) refuses to start when its
   environment holds any GitHub credential, reads `work/input.json`, runs the investigation with no
   GitHub store or request, and writes its typed `AlternativesReply` result to `out/result.json`
-  and `out/summary.json`.
+  and `out/summary.json`. It also asks the decision point `alternatives.adr_conflict_asked`,
+  because it is the only phase with the model key.
 - `publish` (App key, `--work` and `--work/state` mounted read-only) reads `state/state.json` and
   `out/result.json` as data (`read_run_file`), validates the result against `AlternativesReply`,
   hydrates public GitHub repository facts if needed, builds typed write proposals for the item,
@@ -69,6 +70,7 @@ from devops_cli.roadmap.alternatives import (
     adr_hash_of,
     alternatives_prompt,
     alternatives_request,
+    ask_conflict_asked,
     body_hash_of,
     job_comments_fit,
     package_systems_of,
@@ -498,6 +500,7 @@ class AlternativesInput(_PhaseModel):
     adrs: tuple[SerializedAdr, ...] = ()
     comments: tuple[SerializedComment, ...] = ()
     earlier_code: str | None = None
+    adr_conflicts_mode: RowMode = DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS
 
 
 class AlternativesAgentResult(_PhaseModel):
@@ -670,6 +673,7 @@ def prepare_alternatives(
             adrs=serialized_adrs,
             comments=tuple(SerializedComment.from_comment(c) for c in comments),
             earlier_code=item.job_record.get(AlternativesRecordKey.FAILED_REASON),
+            adr_conflicts_mode=config.adr_conflicts,
         ),
     )
     return AlternativesPhaseReport("prepare", repo, item.number, "prepared")
@@ -764,15 +768,12 @@ def agent_alternatives(
             (run_idx, tuple(sorted(counts.items())))
             for run_idx, counts in sorted(tool_counts_by_run([trace]).items())
         )
+        read_item = Item(
+            number=agent_input.item, title=agent_input.title, url="", body=agent_input.body
+        )
         if isinstance(reply, InvestigationStopped):
-            fake_item = Item(
-                number=agent_input.item,
-                title=agent_input.title,
-                url="",
-                body=agent_input.body,
-            )
             stopped = _stopped_failure(
-                fake_item,
+                read_item,
                 reply,
                 moment,
                 chain,
@@ -794,6 +795,7 @@ def agent_alternatives(
                 band=stopped.band.value if stopped.band is not None else None,
             )
         else:
+            ask_conflict_asked(read_item, reply, adrs, mode=agent_input.adr_conflicts_mode)
             result = AlternativesAgentResult(
                 status="ok",
                 reply=reply,

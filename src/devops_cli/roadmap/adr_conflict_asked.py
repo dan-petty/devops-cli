@@ -6,6 +6,9 @@ the ADR. It does not check that the item asks for the rejected option: the gate 
 confirmed conflict: does the item ask for the rejected option? A probability under the
 `continue_below` cut gives the band *continue*, which keeps the conflict.
 
+The process that holds the model key asks the point: in the cluster that is the `agent` phase, not
+`publish`, which confirms and records the conflict (ADR 0061).
+
 The point runs in `shadow` only: the chain writes the decision record and the count, and the check
 records the conflict as before for each band. Its cuts file holds start cuts with no labelled case,
 and the fit bar refuses the mode `on` until a fit on 2 swapped halves of the labelled cases (#9028).
