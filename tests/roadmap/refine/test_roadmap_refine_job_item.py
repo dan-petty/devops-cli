@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+import yaml
 
 from devops_cli.ai.client.models import AIClientError
 from devops_cli.config.constants import (
@@ -23,6 +24,7 @@ from devops_cli.github.repo_ref import ServiceRow
 from devops_cli.roadmap.stores.store import ItemField
 from tests.support.fakes.model import ModelAnswer
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_job_result import stderr_result_fields
 from tests.support.roadmap_refine import (
     PLACED,
@@ -271,3 +273,41 @@ def test_job_item_without_source_reads_a_blobless_clone_of_the_repository(
         [(REPO, True)],
         True,
     ), result.output
+
+
+def test_the_commands_of_the_workflow_template_refine_the_item(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    cli: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The commands that the pod runs, read from the WorkflowTemplate, call the model and make the
+    item Ready. A pod whose commands do no refine work ends as Succeeded too (#11220)."""
+    from devops_cli.roadmap import run as run_module
+
+    store.seed_visibility(is_private=True)
+    number = seed_item(store, "New", "P1-High")
+    model_fake.answer(READY)
+    monkeypatch.setattr(run_module, "status_clone", lambda *_a, **_k: git_repo)
+    manifest = REPO_ROOT / "k8s" / "devops" / "workflowtemplate-roadmap-refine.yaml"
+    (pod,) = yaml.safe_load(manifest.read_text(encoding="utf-8"))["spec"]["templates"]
+    values = {
+        "{{workflow.parameters.repo}}": REPO,
+        "{{workflow.parameters.item}}": str(number),
+        "/run/roadmap": str(tmp_path / "run"),
+    }
+
+    results = [
+        cli([values.get(arg, arg) for arg in container["args"]])
+        for container in (*pod.get("initContainers", ()), pod["container"])
+        if container.get("command") == ["devops"]
+    ]
+
+    assert (
+        [result.exit_code for result in results],
+        _has_section(store, number),
+        require_item(store, number).status,
+        len(proposal_calls(model_fake)),
+    ) == ([0] * len(results), True, CONST_ROADMAP_STATUS_READY, 1), results[-1].output
