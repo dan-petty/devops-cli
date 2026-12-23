@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.422.0](https://github.com/dan-petty/devops-cli/compare/v0.421.0...v0.422.0) (2026-12-23)
+
+
+### Features
+
+* **roadmap:** give each Service pull request two reviews and fix rounds ([#11160](https://github.com/dan-petty/devops-cli/issues/11160)) ([9a133ef](https://github.com/dan-petty/devops-cli/commit/9a133effbd7fe19baf6fbfd3e4ad4ae7a5e6f283)), closes [#5521](https://github.com/dan-petty/devops-cli/issues/5521)
+* **roadmap:** log the search query of each reference link ([#11189](https://github.com/dan-petty/devops-cli/issues/11189)) ([fa79f82](https://github.com/dan-petty/devops-cli/commit/fa79f8275043219b2055f0be05bfb1e5b737692a)), closes [#11183](https://github.com/dan-petty/devops-cli/issues/11183)
+
+
+### Bug Fixes
+
+* **monitoring:** read the agentgateway series of each moved route ([#11180](https://github.com/dan-petty/devops-cli/issues/11180)) ([ec09261](https://github.com/dan-petty/devops-cli/commit/ec09261650cc02f2e66ccd2ea2a42a8aea94db04)), closes [#10735](https://github.com/dan-petty/devops-cli/issues/10735) [#10866](https://github.com/dan-petty/devops-cli/issues/10866)
+* **pr:** post one review record comment for each head ([#11195](https://github.com/dan-petty/devops-cli/issues/11195)) ([19ebd91](https://github.com/dan-petty/devops-cli/commit/19ebd914eed139d134f11195af7eeb6cdbe0bfd3)), closes [#11191](https://github.com/dan-petty/devops-cli/issues/11191)
+* **roadmap:** run the cleanup of removed repositories ([#11192](https://github.com/dan-petty/devops-cli/issues/11192)) ([4945e21](https://github.com/dan-petty/devops-cli/commit/4945e21f4e2c638dcf06a8078e5d66a4ab78f56e)), closes [#11134](https://github.com/dan-petty/devops-cli/issues/11134)
+
 ## [0.421.0](https://github.com/dan-petty/devops-cli/compare/v0.420.3...v0.421.0) (2026-12-23)
 
 
