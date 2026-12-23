@@ -1,7 +1,7 @@
 # ai-spend-alerts Specification
 
 ## Purpose
-The alert rules that tell an operator when the hosted AI spend of one day is high: for the model `claude-sonnet-5-5` and for all hosted models together. Without them a failed stage burst that spends about 20 USD per hour shows only when a person reads the cost page.
+The alert rules that tell an operator when the hosted AI spend of one day is high: for the Claude Sonnet models together and for all hosted models together. Without them a failed stage burst that spends about 20 USD per hour shows only when a person reads the cost page.
 
 ## Requirements
 
@@ -21,7 +21,7 @@ The rule group `ai-spend` in `k8s/devops/monitoring/prometheus-rules-values.yaml
 
 ### Requirement: A high Claude spend warns
 
-`ClaudeSpendDailyHigh` SHALL fire when the sum of the 24 hour increase of `litellm_spend_metric_total{model="claude-sonnet-5-5"}` is above 15 USD. It SHALL add the increases of every series, and it SHALL keep the spend of a series that resets to 0 in the window.
+`ClaudeSpendDailyHigh` SHALL fire when the sum of the 24 hour increase of `litellm_spend_metric_total{model=~"claude-sonnet-5-[56]"}` is above 15 USD. It SHALL add the increases of every series, and it SHALL keep the spend of a series that resets to 0 in the window.
 
 #### Scenario: The spend rises 1 USD per hour
 
@@ -43,9 +43,19 @@ The rule group `ai-spend` in `k8s/devops/monitoring/prometheus-rules-values.yaml
 - **WHEN** the promtool case holds a Claude gateway series of 5.59 USD in 24 hours and a matching devops-cli series with `provider="gateway"`
 - **THEN** `ClaudeSpendDailyHigh`, `HostedSpendDailyHigh` and `AiSpendTelemetryCoverageLow` stay quiet
 
+#### Scenario: Sonnet 5.6 spends alone
+
+- **WHEN** the promtool case holds a gateway series with `model="claude-sonnet-5-6"` that rises by 16 USD in 24 hours
+- **THEN** `ClaudeSpendDailyHigh` fires and `HostedSpendDailyHigh` stays quiet
+
+#### Scenario: Two Sonnet models add up
+
+- **WHEN** the promtool case holds a gateway series of `claude-sonnet-5-5` and one of `claude-sonnet-5-6`, of 8 USD each in 24 hours
+- **THEN** `ClaudeSpendDailyHigh` fires
+
 ### Requirement: A high hosted spend warns
 
-`HostedSpendDailyHigh` SHALL fire when the sum of the 24 hour increase of `litellm_spend_metric_total` of every model, plus the sum of the 24 hour increase of `devops_cli_ai_spend_usd_total{provider!="gateway"}`, is above 25 USD. Each sum SHALL be 0 when it has no series. A model other than `claude-sonnet-5-5` SHALL count for this alert and SHALL NOT count for `ClaudeSpendDailyHigh`.
+`HostedSpendDailyHigh` SHALL fire when the sum of the 24 hour increase of `litellm_spend_metric_total` of every model, plus the sum of the 24 hour increase of `devops_cli_ai_spend_usd_total{provider!="gateway"}`, is above 25 USD. Each sum SHALL be 0 when it has no series. A model other than `claude-sonnet-5-5` and `claude-sonnet-5-6` SHALL count for this alert and SHALL NOT count for `ClaudeSpendDailyHigh`.
 
 #### Scenario: Another hosted model spends 30 USD
 

@@ -1683,12 +1683,12 @@ def _seeded_typed_item(store: InMemoryRoadmapStore, type_label: str) -> int:
 
 
 def _set_row_filters(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Take only bug and security items in the stage row and the implement row, as the cluster
-    does (#7975, #9202)."""
-    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STAGE_FILTER", "status=ready,type=bug,type=security")
+    """Take only bug items in the stage row and the implement row, as the cluster does (#9202,
+    #11153)."""
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STAGE_FILTER", "status=ready,type=bug")
     monkeypatch.setenv(
         "DEVOPS_CLI_ROADMAP_IMPLEMENT_FILTER",
-        "status=ready,status=planned,type=bug,type=security",
+        "status=ready,status=planned,type=bug",
     )
 
 
@@ -2414,7 +2414,7 @@ def test_a_planned_feature_item_is_parked_and_not_stalled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """With bug-only row filters, a Planned feature older than the stall limit is parked, not
-    stalled: the implement row takes only bug and security items (#9202)."""
+    stalled: the implement row takes only bug items (#9202, #11153)."""
     _set_row_filters(monkeypatch)
     clock = AgesClock()
     store = InMemoryRoadmapStore(clock=clock)

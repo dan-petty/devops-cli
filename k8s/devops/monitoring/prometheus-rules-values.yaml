@@ -727,13 +727,13 @@ serverFiles:
         rules:
           - alert: ClaudeSpendDailyHigh
             expr: >-
-              sum(increase(litellm_spend_metric_total{model="claude-sonnet-5-5"}[24h])) > 15
+              sum(increase(litellm_spend_metric_total{model=~"claude-sonnet-5-[56]"}[24h])) > 15
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: 'The spend of claude-sonnet-5-5 in the last 24 hours is {{ printf "%.2f" $value }} USD'
-              description: "The hosted calls of claude-sonnet-5-5 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
+              summary: 'The spend of Claude Sonnet in the last 24 hours is {{ printf "%.2f" $value }} USD'
+              description: "The hosted calls of claude-sonnet-5-5 and claude-sonnet-5-6 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
           - alert: HostedSpendDailyHigh
             expr: >-
               (sum(increase(litellm_spend_metric_total[24h])) or vector(0))

@@ -3684,6 +3684,7 @@ CONST_AI_GATEWAY_LOCAL_GROUPS: Final[tuple[str, ...]] = (
 CONST_AI_GATEWAY_HOSTED_MODELS: Final[tuple[str, ...]] = (
     "gemini-3.8-flash",
     "claude-sonnet-5-5",
+    "claude-sonnet-5-6",
     "claude-haiku-5-5",
     "deepseek-v4.1-flash-1214",
     "deepseek-v4.1-flash",
@@ -3692,6 +3693,7 @@ CONST_AI_GATEWAY_HOSTED_MODELS: Final[tuple[str, ...]] = (
     "auto-code",
     "gemini/gemini-3.8-flash",
     "anthropic/claude-sonnet-5-5",
+    "anthropic/claude-sonnet-5-6",
     "anthropic/claude-haiku-5-5",
     "openrouter/deepseek/deepseek-v4.1-flash-1214",
     "openrouter/deepseek/deepseek-v4.1-flash",
