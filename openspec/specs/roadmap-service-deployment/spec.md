@@ -104,7 +104,7 @@ Only the pod that holds the Lease `roadmap-service-rows` (`coordination.k8s.io/v
 - **THEN** the pod stops its workers and its poll, cuts the budget, and `/healthz` fails
 
 #### Scenario: The state read blocks
-- **WHEN** the pod takes the Lease and its read of the state, with the removal of the clones of retired lanes, takes tens of seconds
+- **WHEN** the pod takes the Lease and its read of the state takes tens of seconds
 - **THEN** the read runs in a worker thread, `/healthz` and `/readyz` answer while it runs, and the workers and the poll start only after it returns
 
 ### Requirement: The ConfigMap render refuses a key that no setting declares

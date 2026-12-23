@@ -74,7 +74,7 @@ from devops_cli.roadmap.phase import (
 from devops_cli.roadmap.phase import (
     phase_age as derive_phase_age,
 )
-from devops_cli.roadmap.stage.stage import StageFilter, parse_filters
+from devops_cli.roadmap.stage.stage import STOP_THE_RUN, StageFilter, parse_filters
 from devops_cli.roadmap.stores import store as roadmap_store
 from devops_cli.roadmap.stores.store import (
     Change,
@@ -319,7 +319,7 @@ def parse_tag_datetime(date_str: str) -> datetime.datetime:
 def _git_output(root: Path, *args: str, timeout: float) -> str | None:
     """The standard output of a local read of `git` in `root`, through the process seam, or None
     when git is missing, fails or runs out of time; the warning gives the cause, and the seam's
-    error names a missing program (#1538)."""
+    error names a missing program (#1538) or a missing folder `root` (#11129)."""
     try:
         done = run_subprocess(
             [BIN_GIT, *args], cwd=root, timeout=timeout, local_read=True, quiet=True
@@ -1121,12 +1121,15 @@ def _read_item_ages(
 ) -> tuple[list[ItemAgeMetric], float | None, list[ItemPhaseMetric] | None, dict[str, int]]:
     """The item ages of one round. A failed read of the label events, or of the selection of the
     clone `source`, logs a warning and sends no age and no claim count this round, and the other
-    sections of the report stay (#2919, #4579, #5495, #10771). `label_times_record` is the record
-    of the label times of the repository, which the round keeps (#3634)."""
+    sections of the report stay (#2919, #4579, #5495, #10771). An error of `STOP_THE_RUN` is no
+    failed read: it leaves the function (#11128). `label_times_record` is the record of the label
+    times of the repository, which the round keeps (#3634)."""
     try:
         return get_item_age_metrics(
             store, repo, clock, label_times_record=label_times_record, source=source
         )
+    except STOP_THE_RUN:
+        raise
     except (GitHubOperationError, GitOperationError) as exc:
         logger.warning(
             "No item age is sent for %s this round, because its label events or its selection "
@@ -1186,11 +1189,14 @@ def _is_integration_refusal(err: Exception) -> bool:
 def _read_json(client: GhCliClient, path: str, what: str) -> Any | None:
     """The JSON that GitHub answers for `path`, or None when the path was refused before, or
     when the read fails: the failure is logged as a warning naming `what`. A refusal by the
-    token is kept, so the path is asked once."""
+    token is kept, so the path is asked once. An error of `STOP_THE_RUN`, such as a request window
+    that `valkey-roadmap` does not answer for, goes on to the caller (#11128)."""
     if path in _refused_paths:
         return None
     try:
         return json.loads(client.api(path))
+    except STOP_THE_RUN:
+        raise
     except Exception as err:  # noqa: BLE001
         if _is_integration_refusal(err):
             _refused_paths.add(path)

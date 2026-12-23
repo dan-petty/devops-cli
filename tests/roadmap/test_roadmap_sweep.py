@@ -31,7 +31,6 @@ from devops_cli.roadmap.sweep import (
     run_sweep_for_repo,
     should_skip_near_cap,
     submit_sweep_workflow,
-    sweep_clone_path,
     sweep_lock_key,
 )
 
@@ -72,12 +71,6 @@ def test_repo_tick_due_offsets_by_index_mod_five() -> None:
     assert repo_tick_due(15, 15, repo_index=3) is False
     assert repo_tick_due(3, 15, repo_index=3) is True
     assert repo_tick_due(33, 15, repo_index=3) is True
-
-
-def test_sweep_clone_path_uses_casefolded_repo_ref(tmp_path: Path) -> None:
-    """Clone path is `<data>/roadmap/repos/<owner>/<name>/clone/` built by `RepoRef.path_parts`."""
-    expected = tmp_path / "roadmap" / "repos" / "dan-petty" / "devops-cli" / "clone"
-    assert sweep_clone_path(tmp_path, "Dan-Petty/DevOps-CLI") == expected
 
 
 def test_sweep_rows_cover_no_model_rows_except_metrics_and_status_pages() -> None:
@@ -298,9 +291,7 @@ def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(
         run_mod,
         "run_due_jobs",
-        lambda repo, _store, *, batch, table, clone_dirname: ran_steps.append(
-            (repo, clone_dirname)
-        ),
+        lambda repo, _store, *, batch, table: ran_steps.append((repo, table[0].name)),
     )
 
     def _run_sweep(
@@ -313,18 +304,18 @@ def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch)
         assert remaining_ratio == pytest.approx(0.8)
         orphan_check()
         step_runner(sweep.SWEEP_ROWS[0].name)
-        return SimpleNamespace(skipped_locked=False, ran=("watch",), skipped_budget=())
+        return sweep.SweepResult(repo=repo, ran=("watch",))
 
     monkeypatch.setattr(sweep, "run_sweep_for_repo", _run_sweep)
     ok = runner.invoke(roadmap_app, ["sweep", "--repo", "example/app"])
     assert ok.exit_code == 0
-    assert "Swept example/app: ran=1 skipped_budget=0" in ok.output
-    assert ran_steps == [("example/app", "clone")]
+    assert "Swept example/app: ran=1 skipped_budget=0 failed=0" in ok.output
+    assert ran_steps == [("example/app", sweep.SWEEP_ROWS[0].name)]
 
     monkeypatch.setattr(
         sweep,
         "run_sweep_for_repo",
-        lambda *_a, **_kw: SimpleNamespace(skipped_locked=True, ran=(), skipped_budget=()),
+        lambda repo, **_kw: sweep.SweepResult(repo=repo, skipped_locked=True),
     )
     locked = runner.invoke(roadmap_app, ["sweep", "--repo", "example/app"])
     assert locked.exit_code == 0

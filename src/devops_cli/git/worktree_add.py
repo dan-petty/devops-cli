@@ -712,6 +712,22 @@ def read_remote_heads(repo_root: Path) -> str:
     return _output(run_git_network(argv, operation=_OPERATION), argv)
 
 
+def tracked_heads(repo_root: Path) -> str:
+    """The branches of `origin` that the last fetch left in the clone at `repo_root`, in the form of
+    `read_remote_heads`. It sends no request and writes no ref, so it is safe in a clone that
+    another process fetches (#11129)."""
+    prefix = f"refs/remotes/{CONST_GIT_REMOTE_ORIGIN}/"
+    tracking = _run(
+        [*_git(repo_root), "for-each-ref", "--format=%(objectname)\t%(refname)", prefix]
+    )
+    refs = (line.partition("\t") for line in tracking.splitlines())
+    return "\n".join(
+        f"{oid}\t{CONST_REFS_HEADS_PREFIX}{ref.removeprefix(prefix)}"
+        for oid, _, ref in refs
+        if ref != f"{prefix}HEAD"
+    )
+
+
 def issue_holder(
     repo_root: Path, issue: int, remote_heads: str, branch: str | None = None
 ) -> str | None:
