@@ -253,6 +253,125 @@ _LAYOUT_STOPS: Final[tuple[str, ...]] = (
     *_OUTSIDE_STOPS,
 )
 _FORM_FIELDS: Final[tuple[str, ...]] = ("name", "notes")
+# Each surface that holds a plain link. An `<a>` in `p` is the text of a page.
+_LINK_SURFACES: Final[tuple[str, ...]] = (
+    "argo-form-row",
+    "white-box",
+    "sliding-panel__body",
+    "argo-table-list__row",
+    "application-resource-tree__node",
+    "paginate",
+    "empty-state",
+)
+# The kinds of links, buttons and menu items of Argo CD v3.6.6 that change their color. The filters are
+# from `filter.tsx`, the split button from argo-ui, the application of a resource from
+# `application-node-info.tsx` and the chat link from `ui-banner.tsx`. A menu is a child of the body
+# (`dropdown.tsx` of argo-ui). Its items are from `utils.tsx` and `application-details-app-dropdown.tsx`,
+# and its label is from the filter of `application-operation-state.tsx`. No menu of v3.6.6 holds a link,
+# but an extension can give one. The last links have a color of their own that the map keeps.
+_STATES_PAGE: Final[str] = (
+    """
+<div id="app">{theme_element}<div class="theme-{theme}"><div class="cd-layout">
+  <div class="sidebar">
+    <a id="nav" class="sidebar__nav-item" href="#">Settings</a>
+    <a id="nav-open" class="sidebar__nav-item sidebar__nav-item--active" href="#">Applications</a>
+    <div class="filters-group__header"
+      ><button id="clear-all" class="argo-button argo-button--base">CLEAR ALL</button></div>
+    <div class="filter__header"
+      ><button id="clear" class="argo-button argo-button--base">CLEAR</button></div>
+  </div>
+  <div class="cd-layout__content"><div class="sb-page-wrapper">
+    <div class="top-bar"><div class="top-bar__breadcrumbs"><a id="crumb" href="#">Applications</a></div>
+      <button id="log-out" class="login-logout-button">Log out</button></div>
+    <button id="filled" class="argo-button argo-button--base">Sync</button>
+    <button id="outlined" class="argo-button argo-button--base-o">Cancel</button>
+    <button id="menu-button" class="argo-button argo-button--light">...</button>
+    <a id="chat" class="argo-button argo-button--special" href="#">Chat</a>
+    <button id="split" class="argo-split-button__primary">Refresh</button
+      ><button id="split-menu" class="argo-split-button__toggle">v</button>
+    <button id="split-off" class="argo-split-button__primary" disabled>Refresh</button>
+    <div class="white-box"><a id="link-button" class="argo-button argo-button--base" href="#">Docs</a>
+      <button id="node-app" class="application-node-info__application-link">guestbook</button></div>
+    <div class="application-node-info__application-row"
+      ><button id="node-link" class="application-node-info__application-link">guestbook</button
+      ><button id="node-icon" class="application-node-info__application-external-link">+</button></div>
+    <div class="application-details resources-table"
+      ><a id="application" class="resources-table__application-link" href="#">guestbook</a></div>
+    <p><a id="in-text" href="#">link</a></p>
+"""
+    + "".join(
+        f'<div class="{surface}"><a id="in-{surface}" href="#">link</a></div>'
+        for surface in _LINK_SURFACES
+    )
+    + """
+    <div class="application-notice application-notice--info"><div class="application-notice__content"
+      ><a id="notice" href="#">Maintenance</a></div></div>
+    <div class="application-status-panel__item-value application-status-panel__item-value--Succeeded"
+      ><a id="status" href="#">1a2b3c4</a></div>
+    <div class="sliding-panel__body"><div class="tabs__nav"><a id="tab" href="#">Events</a></div></div>
+    <div class="argo-table-list__row"><a id="cell" class="cell-link" href="#">default</a></div>
+  </div></div>
+</div></div></div>
+<div class="argo-dropdown__content is-menu opened" style="top: 10px; right: 10px">
+  <div id="menu-label">Synced</div>
+  <ul>
+    <li id="item" class="application-details__action-menu" tabindex="0">Details</li>
+    <li id="item-disabled" class="application-details__action-menu disabled" tabindex="0">Delete</li>
+    <li id="item-app" class="application-details-app-dropdown__item">guestbook</li>
+    <li><a id="in-menu" href="#">link</a></li>
+  </ul>
+</div>
+"""
+)
+# The tokens of the text and the ground: a filled button at rest and with the focus, and each button
+# under the pointer. A link is on the ground of its surface.
+type _Tokens = tuple[str, str | None]
+_FILLED: Final[_Tokens] = ("color-bg", "color-accent")
+_INVERSE: Final[_Tokens] = ("color-bg", "color-fg")
+_LINK: Final[_Tokens] = ("color-accent", None)
+_MENU: Final[_Tokens] = ("color-fg", "color-bg")
+_MENU_STATE: Final[_Tokens] = ("color-fg", "color-surface")
+# For each part of `_STATES_PAGE`: its tokens at rest, with the focus and under the pointer. Upstream
+# gives the menu button of a row and the chat link their colors at rest.
+_STATE_COLORS: Final[dict[str, tuple[_Tokens | None, _Tokens, _Tokens]]] = {
+    **dict.fromkeys(
+        ("#filled", "#link-button", "#clear", "#clear-all", "#split", "#split-menu"),
+        (_FILLED, _FILLED, _INVERSE),
+    ),
+    "#outlined": (_LINK, _FILLED, _INVERSE),
+    **dict.fromkeys(("#menu-button", "#chat"), (None, _FILLED, _INVERSE)),
+    **dict.fromkeys(
+        (
+            *("#crumb", "#log-out", "#application", "#node-link", "#node-icon", "#in-text"),
+            *(f"#in-{surface}" for surface in _LINK_SURFACES),
+        ),
+        (_LINK, _LINK, _LINK),
+    ),
+    "#in-menu": (
+        ("color-accent", "color-bg"),
+        ("color-accent", "color-bg"),
+        ("color-accent", "color-surface"),
+    ),
+    # The label and the item of the application menu do not take the focus.
+    "#menu-label": (_MENU, _MENU, _MENU),
+    "#item-app": (_MENU, _MENU, _MENU_STATE),
+    "#item": (_MENU, _MENU_STATE, _MENU_STATE),
+    "#item-disabled": (
+        ("color-fg-muted", "color-bg"),
+        ("color-fg-muted", "color-surface"),
+        ("color-fg-muted", "color-surface"),
+    ),
+}
+# These links and this disabled button have the same colors in each state.
+_KEPT_PARTS: Final[tuple[str, ...]] = (
+    "#nav",
+    "#nav-open",
+    "#notice",
+    "#status",
+    "#tab",
+    "#cell",
+    "#split-off",
+)
 # For each selector: the computed text color, and the first background with a color of the element
 # and its parents. The short transitions of argo-ui end first. The transition of 5000 s that argo-ui
 # gives to the ground of a filled field does not end, because the reader sees its start.
@@ -459,6 +578,51 @@ def _button_state_faults(page: Page, theme: ThemeMode) -> dict[str, object]:
             faults[f"hover {button}"] = hovered
         page.mouse.move(0, 0)
     return faults | _focus_outline_faults(page, _LOGIN_STOPS)
+
+
+def _state_faults(page: Page, theme: ThemeMode, *, at_rest: bool) -> dict[str, object]:
+    """The states of the parts of `_STATES_PAGE` with the wrong colors, or with less than 4.5:1."""
+    values = tokens(theme)
+    faults: dict[str, object] = {}
+    for part, (rest, focus, pointer) in _STATE_COLORS.items():
+        wanted = {
+            "rest": rest if at_rest else None,
+            "focus": focus,
+            "pointer and focus": pointer,
+            "pointer": pointer,
+            "pressed": pointer,
+        }
+        states = _read_states(page, part)
+        for state, expected in wanted.items():
+            if expected is None:
+                continue
+            text, ground = expected
+            color, behind = states[state]
+            if (
+                color != values[text]
+                or (ground and behind != values[ground])
+                or _low_contrast({part: states[state]})
+            ):
+                faults[f"{state} {part}"] = (color, behind)
+    return faults
+
+
+def _read_states(page: Page, part: str) -> dict[str, tuple[str, str]]:
+    """The text color and the ground of `part` at rest, with the focus, under the pointer and while
+    the reader presses it."""
+    states = {"rest": _read_colors(page, (part,))[part]}
+    page.focus(part)
+    states["focus"] = _read_colors(page, (part,))[part]
+    page.hover(part)
+    states["pointer and focus"] = _read_colors(page, (part,))[part]
+    page.eval_on_selector(part, "(element) => element.blur()")
+    states["pointer"] = _read_colors(page, (part,))[part]
+    page.mouse.down()
+    states["pressed"] = _read_colors(page, (part,))[part]
+    page.mouse.up()
+    page.mouse.move(0, 0)
+    page.eval_on_selector(part, "(element) => element.blur()")
+    return states
 
 
 def _open_argocd_page(
@@ -978,6 +1142,63 @@ def test_argocd_form_labels_are_readable_with_and_without_the_focus(chrome_page:
             }
             if fault:
                 faults[theme, place] = fault
+
+    assert faults == {}
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_argocd_links_buttons_and_menu_items_are_readable_in_each_state(chrome_page: Page) -> None:
+    """Each kind of link, button and menu item has the tokens of its state, and its text has 4.5:1 or
+    more, in each theme. At rest, the bundle comes after the main styles, as in Argo CD. In each other
+    state, also while the reader presses the part, the order of the styles has no effect."""
+    faults: dict[tuple[str, int], dict[str, object]] = {}
+    for theme in THEME_MODES:
+        for place in (0, len(_ARGOCD_STYLES)):
+            _open_argocd_page(chrome_page, _STATES_PAGE, theme, system=theme, bundle_place=place)
+            if fault := _state_faults(chrome_page, theme, at_rest=place > 0):
+                faults[theme, place] = fault
+
+    assert faults == {}
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_argocd_menu_has_a_line_around_it_and_between_its_items(chrome_page: Page) -> None:
+    """The ground of a menu is the ground of the page, so a line of `color.border-strong` shows the
+    menu. The line between two items has `color.border`, also below a disabled item."""
+    found: dict[ThemeMode, list[str]] = {}
+    for theme in THEME_MODES:
+        _open_argocd_page(chrome_page, _STATES_PAGE, theme, system=theme)
+        edge, *lines = chrome_page.evaluate(
+            "() => [getComputedStyle(document.querySelector('.argo-dropdown__content')).boxShadow"
+            ".replace(/ 0px 0px 0px 1px$/, ''), ...['#item', '#item-disabled'].map((item) =>"
+            " getComputedStyle(document.querySelector(item)).borderBottomColor)]"
+        )
+        found[theme] = [_as_hex(color) for color in (edge, *lines)]
+
+    assert found == {
+        theme: [
+            tokens(theme)["color-border-strong"],
+            *([tokens(theme)["color-border"]] * 2),
+        ]
+        for theme in THEME_MODES
+    }
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+def test_argocd_parts_with_colors_of_their_own_keep_them_in_each_state(chrome_page: Page) -> None:
+    """The items of the sidebar, a notice, a status link, a tab, a table cell and a disabled split
+    button have the same colors at rest, with the focus and under the pointer. The rules for plain
+    links and for buttons do not change them."""
+    faults: dict[tuple[str, str], dict[str, tuple[str, str]]] = {}
+    for theme in THEME_MODES:
+        _open_argocd_page(chrome_page, _STATES_PAGE, theme, system=theme)
+        for part in _KEPT_PARTS:
+            states = _read_states(chrome_page, part)
+            if len(set(states.values())) > 1:
+                faults[theme, part] = states
 
     assert faults == {}
 

@@ -811,3 +811,312 @@ html {
 .application-details.resources-table .resources-table__application-link:focus {
   outline: none;
 }
+
+/* The buttons, menus and links of #11102, also compiled with Sass. From argo-ui: buttons, dropdown, split-button,
+   sliding-panel, tabs and top-bar.
+   From ui/src/app: filter, application-details, application-node-info, application-notice, application-status-panel and cell-link. */
+
+.argo-button--base-o {
+  color: #00A2B3;
+  box-shadow: inset 0 0 0 1px #1FBDD0;
+}
+
+.argo-button--base-o:not(.disabled):not([disabled]):hover {
+  color: #F8FBFB;
+  background-color: #00A2B3;
+}
+
+.argo-button--base-o:not(.disabled):not([disabled]):focus {
+  color: #F8FBFB;
+  background-color: #00A2B3;
+}
+
+.argo-button--base-o.disabled, .argo-button--base-o[disabled] {
+  color: #6D7F8B;
+  box-shadow: inset 0 0 0 1px #CCD6DD;
+}
+
+.argo-button--base-o.disabled:hover, .argo-button--base-o[disabled]:hover {
+  color: #495763;
+}
+
+.argo-button--base-o.disabled:focus, .argo-button--base-o[disabled]:focus {
+  color: #495763;
+}
+
+.argo-button--special {
+  color: #fff;
+  background: #006F8A;
+}
+
+.argo-button--special:not(.disabled):hover {
+  color: #fff;
+  background: #00A2B3 !important;
+}
+
+.argo-button--special:not(.disabled):focus {
+  color: #fff;
+  background: #00A2B3 !important;
+}
+
+.argo-dropdown__content {
+  position: fixed;
+  z-index: 21;
+  padding: 1rem;
+  background-color: #ffffff;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.2);
+  transition: opacity 0.2s, transform 0.2s, visibility 0.2s;
+}
+
+.argo-dropdown__content.is-menu {
+  overflow: auto;
+  max-height: 360px;
+  padding: 0;
+  border: 0;
+}
+
+.argo-dropdown__content.is-menu ul {
+  margin: 0;
+  list-style-type: none;
+  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+  min-width: 150px;
+}
+
+.argo-dropdown__content.is-menu ul li {
+  padding: 0.5em 1em;
+  font-size: 14px;
+  border-bottom: 1px solid #EFF3F5;
+  color: #6D7F8B;
+  cursor: pointer;
+}
+
+.argo-dropdown__content.is-menu ul li:hover {
+  background-color: #F8FBFB;
+}
+
+.sliding-panel__body {
+  position: relative;
+  height: 100%;
+  overflow: auto;
+}
+
+.theme-light .sliding-panel__body {
+  background-color: #EFF3F5;
+}
+
+.theme-dark .sliding-panel__body {
+  background-color: #28292a;
+}
+
+.argo-split-button__primary, .argo-split-button__toggle {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+  color: #F8FBFB;
+  background-color: #6D7F8B;
+  border: none;
+  text-transform: uppercase;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.argo-split-button__primary:not([disabled]):hover, .argo-split-button__toggle:not([disabled]):hover {
+  background-color: #8FA4B1;
+}
+
+.argo-split-button__primary {
+  padding: 8px 14px;
+  border-radius: 24px 0 0 24px;
+  border-right: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.argo-split-button__toggle {
+  border-radius: 0 24px 24px 0;
+  padding: 8px 10px;
+}
+
+.argo-split-button--disabled .argo-split-button__primary,
+.argo-split-button--disabled .argo-split-button__toggle {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.tabs__nav a {
+  display: inline-block;
+  margin: 0 16px;
+  padding: 12px 36px;
+}
+
+.theme-light .tabs__nav a {
+  color: #6D7F8B;
+}
+
+.theme-dark .tabs__nav a {
+  color: #EFF3F5;
+}
+
+.tabs__nav a {
+  font-size: 13px;
+  font-weight: 500;
+  text-transform: uppercase;
+  transition: color 0.2s;
+}
+
+.application-details__action-menu {
+  text-transform: capitalize;
+}
+
+.application-details__action-menu.disabled {
+  cursor: default !important;
+  color: #DEE6EB !important;
+}
+
+.application-details__action-menu:focus {
+  background-color: #F8FBFB;
+  outline: none;
+}
+
+.argo-dropdown__content.is-menu {
+  margin-left: -16px;
+}
+
+.argo-dropdown__content.is-menu ul li.application-details-app-dropdown__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: 14px;
+  line-height: normal;
+  color: #6D7F8B;
+  border-bottom: none;
+}
+
+.application-node-info__application-link {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  line-height: inherit;
+  color: #00A2B3;
+  cursor: pointer;
+  text-align: left;
+}
+
+.application-node-info__application-link:hover, .application-node-info__application-link:focus-visible {
+  color: #1FBDD0;
+  text-decoration: underline;
+}
+
+.application-node-info__application-external-link {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  line-height: inherit;
+  color: #495763;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.application-node-info__application-external-link:hover, .application-node-info__application-external-link:focus-visible {
+  color: #1FBDD0;
+}
+
+.top-bar__breadcrumbs a:hover {
+  background-color: #EFF3F5;
+}
+
+.application-notice {
+  display: flex;
+  align-items: center;
+  padding: 14px 18px;
+  margin: 0 0 14px 0;
+  border-radius: 6px;
+  border-left: 6px solid #6D7F8B;
+  background: #CCD6DD;
+  color: #363C4A;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  min-height: 52px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.application-notice__content {
+  flex: 1 1 auto;
+  word-break: break-word;
+}
+
+.application-notice__content a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.application-notice--info {
+  background: rgb(85.7647058824%, 95.1764705882%, 98.7647058824%);
+  border-left-color: #0DADEA;
+  color: #004C67;
+}
+
+.application-status-panel__item-value--Succeeded a, .application-status-panel__item-value--Succeeded a:focus {
+  color: #18BE94;
+}
+
+.filter__header .argo-button {
+  flex: none;
+  margin-left: auto;
+  background: #191826;
+  font-size: 10px;
+  font-weight: bold;
+  width: 35px;
+  overflow: hidden;
+  height: 25px;
+  line-height: 25px;
+  padding: 0 2px;
+  min-width: unset;
+}
+
+.filter__header .argo-button i {
+  margin-right: 2px;
+}
+
+.filter__header .argo-button:hover {
+  padding: 0 14px;
+  width: unset;
+  background: #30303d !important;
+}
+
+.filters-group__header .argo-button {
+  margin-left: auto;
+  background: #191826;
+  font-size: 10px;
+  font-weight: bold;
+}
+
+.filters-group__header .argo-button i {
+  margin-right: 2px;
+}
+
+.filters-group__header .argo-button:hover {
+  background: #30303d !important;
+}
+
+.cell-link {
+  display: block;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.cell-link:hover, .cell-link:focus, .cell-link:visited, .cell-link:active {
+  color: inherit;
+  text-decoration: none;
+}
