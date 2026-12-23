@@ -70,6 +70,7 @@ from devops_cli.roadmap.stage.stage_verify import (
 from devops_cli.roadmap.stores.store import IssueComment, Item, JudgeVerdict, RefineRecordKey
 
 if TYPE_CHECKING:
+    from devops_cli.roadmap.git_blob import BlobReader
     from devops_cli.roadmap.refine.refine import CannotBuild, RefinementProposal
     from devops_cli.roadmap.stage.stage import StageClient
     from devops_cli.security.code_scanning import CodeScanningAlert
@@ -264,6 +265,7 @@ def judge(
     alert: CodeScanningAlert | None = None,
     replies: Sequence[IssueComment] = (),
     pull_reads: Callable[[], PullReads] | None = None,
+    files: BlobReader | None = None,
 ) -> tuple[JudgeVerdict, tuple[str, ...]]:
     """The verdict on `proposal` or `cannot_build` for `item`, and open findings (#3502, #8934)."""
     if (
@@ -292,7 +294,7 @@ def judge(
     if adr_index is None:
         from devops_cli.roadmap.refine.refine import _collect_adr_index
 
-        adr_index = _collect_adr_index(source, sha or "HEAD")
+        adr_index = _collect_adr_index(source, sha or "HEAD", files=files)
     if adr_index:
         judge_body = f"{judge_body}\n\n{adr_index}"
 
@@ -323,9 +325,9 @@ def judge(
         pull_requests=pulls,
     )
     cited_names = _cited_proposal_names(proposal)
-    files = cited_files(source, {"groups": [{"reads": cited_names}]}) if cited_names else {}
-    if files:
-        given = replace(given, files=files)
+    cited_map = cited_files(source, {"groups": [{"reads": cited_names}]}) if cited_names else {}
+    if cited_map:
+        given = replace(given, files=cited_map)
     prior = item.job_record.get(RefineRecordKey.TRIES) or ""
     round_num = (int(prior) if prior.isdecimal() else 0) + 1
     with attempt_context():
