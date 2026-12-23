@@ -1121,12 +1121,15 @@ def _read_item_ages(
 ) -> tuple[list[ItemAgeMetric], float | None, list[ItemPhaseMetric] | None, dict[str, int]]:
     """The item ages of one round. A failed read of the label events, or of the selection of the
     clone `source`, logs a warning and sends no age and no claim count this round, and the other
-    sections of the report stay (#2919, #4579, #5495, #10771). `label_times_record` is the record
-    of the label times of the repository, which the round keeps (#3634)."""
+    sections of the report stay (#2919, #4579, #5495, #10771). An error of `STOP_THE_RUN` is no
+    failed read: it leaves the function (#11128). `label_times_record` is the record of the label
+    times of the repository, which the round keeps (#3634)."""
     try:
         return get_item_age_metrics(
             store, repo, clock, label_times_record=label_times_record, source=source
         )
+    except STOP_THE_RUN:
+        raise
     except (GitHubOperationError, GitOperationError) as exc:
         logger.warning(
             "No item age is sent for %s this round, because its label events or its selection "

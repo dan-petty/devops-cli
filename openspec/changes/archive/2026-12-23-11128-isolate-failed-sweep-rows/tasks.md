@@ -10,7 +10,7 @@
   - Verification: `$ uv run pytest tests/telemetry/test_roadmap_sweep_gauges.py -q`
 - [x] 1.4 Let the two errors that end a run also end the loop over the items of a row
   - Verification: `$ uv run pytest tests/commands/test_roadmap_sweep_failures.py tests/roadmap/test_roadmap_open_row.py -q`
-- [x] 1.5 Log the part that ends the run, and let the two errors leave the inbox read and the traffic read of the metrics job
+- [x] 1.5 Log the part that ends the run, and let the two errors leave the inbox read, the traffic read and the item age read of the metrics job
   - Verification: `$ uv run pytest tests/commands/test_roadmap_sweep_failures.py tests/roadmap/test_roadmap_run_metrics.py tests/github/test_github_metrics.py -q`
 
 ## 2. Behavior: one clone folder

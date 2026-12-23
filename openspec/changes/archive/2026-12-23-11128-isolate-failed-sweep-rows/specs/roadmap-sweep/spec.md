@@ -33,10 +33,10 @@ When one of these two errors ends a run, the log SHALL name the part that ended 
 - **THEN** one log line names the row `implement` and that repository, before the command ends
 
 ### Requirement: The metrics job does not record these two errors as a failed read
-The read of the inbox and the read of the traffic of a repository SHALL raise a refused identity and `SharedStateUnavailableError`. They SHALL NOT log one of these errors as a failed read and go on.
+The read of the inbox, the read of the traffic and the read of the item ages of a repository SHALL raise a refused identity and `SharedStateUnavailableError`. They SHALL NOT log one of these errors as a failed read and go on.
 
 #### Scenario: Valkey does not answer in the metrics of a repository
-- **WHEN** the read of the inbox or of the traffic of the first repository raises `SharedStateUnavailableError`
+- **WHEN** the read of the inbox, of the traffic or of the item ages of the first repository raises `SharedStateUnavailableError`
 - **THEN** the metrics of no other repository start, and `devops roadmap metrics` ends with status 75
 
 ### Requirement: A row does not record these two errors as a failed item

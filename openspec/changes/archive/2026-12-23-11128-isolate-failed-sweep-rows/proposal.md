@@ -10,7 +10,7 @@ One failed row ends the whole sweep, so the rows and repositories after it get n
 - `repo_clone_path` in `src/devops_cli/roadmap/run.py` gives the one clone folder to `ensure_checkout`, the metrics job and the cleanup of an absent repository. The change deletes `sweep_clone_path`.
 - The metrics job runs no `git fetch` in that clone, because a sweep can fetch in it at the same time.
 - The log names the part that ended the run, and its repository.
-- `write_each` and the row `open` raise a refused identity and `SharedStateUnavailableError`, and do not record them as the failure of one item. The inbox read and the traffic read of the metrics job raise them too.
+- `write_each` and the row `open` raise a refused identity and `SharedStateUnavailableError`, and do not record them as the failure of one item. The inbox read, the traffic read and the item age read of the metrics job raise them too.
 - The metrics of a repository with no clone fail, and the error names the folder and the repository.
 - `cleanup_absent_repositories` changes nothing when `service.repos` names no repository, because its path now names a real clone.
 - The process seam names a missing working directory, and not the program, when a child cannot start in it.

@@ -2174,6 +2174,27 @@ def test_a_failed_label_read_keeps_the_item_counts_and_sends_no_age(
     ) == ([ItemCountMetric(state="open", priority="P2-Medium", count=1)], [], None, None, {}, True)
 
 
+def test_a_refused_identity_leaves_the_read_of_the_item_ages(
+    tmp_path: Path, git_fake: GitFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused identity in the read of the label events is no failed read, so the metrics job
+    gets it and can end the run (#11128)."""
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    _write_field(store, _seeded_item(store), ItemField.STATUS, "Ready")
+    error = GitHubUnauthenticatedError("HTTP 401")
+
+    def refused(issue: int) -> list[Change]:
+        raise error
+
+    monkeypatch.setattr(store, "label_changes", refused)
+
+    with pytest.raises(GitHubUnauthenticatedError) as raised:
+        _collect(tmp_path, git_fake, monkeypatch, GitHubFake(REPO), store, clock, item_ages=True)
+
+    assert raised.value is error
+
+
 def test_the_age_gauges_are_sent_with_the_item_number_and_the_labels(
     otlp: FakeCollector,
     tmp_path: Path,
