@@ -5,16 +5,18 @@ from __future__ import annotations
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import time_machine
 
 from devops_cli.config.settings import reset_settings_cache
+from devops_cli.core import process
 from devops_cli.core.repo import (
     _own_source_dir,
     create_store_file,
     install_own_source_dir,
+    list_repo_files,
     own_source_state,
     reset_own_source_dir,
     reset_repo_caches,
@@ -149,3 +151,47 @@ def test_resolve_data_path_skips_gitignore_when_data_dir_is_absolute_or_user_roo
     with reading_untrusted_trees():
         resolve_data_path(Path(".data/cache"), start_path=repo)
     assert not (isolate_user_data_root / ".data" / ".gitignore").exists()
+
+
+def test_list_repo_files_of_a_clone_starts_no_token_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The listing of a clone and of its subfolder gives the tracked and the new files, and starts
+    only `git ls-files`, so no `gh auth token` starts a keyring daemon in a job (#11116)."""
+    origin, clone = tmp_path / "origin", tmp_path / "clone"
+    (origin / "sub").mkdir(parents=True)
+    (origin / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    (origin / "sub" / ".gitignore").write_text("*.tmp\n", encoding="utf-8")
+    (origin / "app.py").write_text("x = 1\n", encoding="utf-8")
+    (origin / "sub" / "part.py").write_text("x = 2\n", encoding="utf-8")
+    author = ("-c", "user.name=example", "-c", "user.email=example@example.com")
+    for args in (
+        ("init", "-q", "-b", "main"),
+        ("add", "."),
+        (*author, "commit", "-q", "-m", "first"),
+        ("clone", "-q", str(origin), str(clone)),
+    ):
+        subprocess.run(["git", *args], cwd=origin, check=True, capture_output=True)
+    for name in ("new.py", "out.log", "sub/new.py", "sub/out.tmp"):
+        (clone / name).write_text("x = 3\n", encoding="utf-8")
+    process.reset_github_token()
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    start, started = subprocess.Popen, []
+
+    def record(argv: list[str], *args: Any, **kwargs: Any) -> subprocess.Popen[Any]:
+        started.append("ls-files" if "ls-files" in argv else " ".join(argv))
+        return start(argv, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", record)
+
+    listed = [
+        [path.relative_to(clone).as_posix() for path in list_repo_files(target)]
+        for target in (clone, clone / "sub")
+    ]
+
+    sub = ["sub/.gitignore", "sub/new.py", "sub/part.py"]
+    assert (started, listed) == (
+        ["ls-files", "ls-files"],
+        [[".gitignore", "app.py", "new.py", *sub], sub],
+    )
