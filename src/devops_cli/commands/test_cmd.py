@@ -584,10 +584,11 @@ def durations(
         _render_durations_plan(target, workflow=workflow, branch=branch, runs=runs)
         return
     from devops_cli.core.test_durations import record_durations, write_durations
-    from devops_cli.github.session import get_github_session
+    from devops_cli.github.client import GitHubClient
+    from devops_cli.github.gh_api_session import GhApiSession
 
     record = record_durations(
-        get_github_session().client,
+        GitHubClient(GhApiSession()),  # type: ignore[arg-type]
         target,
         workflow=workflow,
         branch=branch,

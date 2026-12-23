@@ -343,3 +343,46 @@ def test_github_client_rest_adapter(github_api: GitHubApiFake) -> None:
     assert len(issues) == 1
     assert issues[0].number == 8
     client.comment_on_pr(REPO, 7, "linked")
+
+
+def test_github_client_defaults_to_gh_api(github_api: GitHubApiFake, process_fake: object) -> None:
+    """The default client reads and posts via `gh api`, so no `httpx2` request is sent (#11148)."""
+    import json
+
+    from devops_cli.exceptions.git import GitHubOperationError
+    from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+
+    assert isinstance(process_fake, ProcessFake)
+
+    def _http_ok(body: object) -> str:
+        return "HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n" + json.dumps(body)
+
+    def answer(call: ProcessCall) -> ProcessAnswer:
+        endpoint = call.argv[-1]
+        if endpoint == "repos/example/devops-cli/pulls?state=open&per_page=100":
+            return ProcessAnswer(
+                stdout=_http_ok(
+                    [
+                        {
+                            "number": 7,
+                            "title": "chore(deps): bump",
+                            "html_url": "https://github.com/example/devops-cli/pull/7",
+                            "user": {"login": RENOVATE_BOT_LOGIN},
+                            "head": {"sha": "abc123"},
+                        }
+                    ]
+                )
+            )
+        if endpoint == "repos/example/devops-cli/issues/7/comments":
+            return ProcessAnswer(stdout='{"id": 1}')
+        return ProcessAnswer(returncode=1, stderr="gh: Bad Gateway (HTTP 502)")
+
+    process_fake.answer(("gh", "api"), answer)
+    client = GitHubRenovateArtifactsClient()
+    pulls = client.list_open_pulls(REPO)
+    assert len(pulls) == 1
+    assert pulls[0].number == 7
+    client.comment_on_pr(REPO, 7, "linked")
+    assert github_api.requested == []
+    with pytest.raises(GitHubOperationError, match="HTTP 502"):
+        client.list_issue_comments(REPO, 7)
