@@ -15,17 +15,17 @@ from typing import Any, cast
 import pytest
 from pydantic_ai import Agent, Tool
 from pydantic_ai._token_estimate import estimate_context_tokens
-from pydantic_ai.capabilities import AbstractCapability, CompactionThreshold, LocalWorkspace
+from pydantic_ai.capabilities import AbstractCapability, LocalWorkspace
 from pydantic_ai.capabilities import Hooks as CapabilityHooks
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
-from pydantic_ai.models import ModelRequestContext
+from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.tools import RunContext
 from pydantic_ai_harness.coder import Coder
-from pydantic_ai_harness.compaction import ClearToolResults
 
+from devops_cli.ai.models.task_window import TaskWindowModel
 from devops_cli.config.settings import RoadmapImplementConfig
 from devops_cli.core.process import build_subprocess_env
 from devops_cli.roadmap.failure import FailureClass
@@ -36,7 +36,6 @@ from devops_cli.roadmap.phases.agent import (
     _ToolLog,
     environment,
     run_agent,
-    windowed,
 )
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
@@ -598,12 +597,14 @@ def _coder_run(
     measure = _Measure()
     coder = Coder[None](instructions="Go", autonomy="max", repo_context=False, sub_agents=False)
     agent = Agent(
-        FunctionModel(script, stream_function=script.stream, profile=profile),
+        TaskWindowModel(
+            FunctionModel(script, stream_function=script.stream, profile=profile), window
+        ),
         output_type=str,
         tools=[Tool(_probe, name="probe")],
         capabilities=[
             LocalWorkspace(tmp_path),
-            cast("AbstractCapability[Any]", coder.visit_and_replace(windowed(window))),
+            coder,
             measure,
         ],
     )
@@ -651,19 +652,29 @@ def test_a_request_at_the_limit_of_the_task_is_not_cut(tmp_path: Path) -> None:
     assert _cleared_results(script.seen[6]) > 0
 
 
-def test_the_window_of_the_task_changes_only_the_threshold_of_the_clearing() -> None:
-    """The tuned `Coder` has one compaction threshold, on the window of the task and on the
-    clearing that `Coder` holds, and it keeps the one `ClearToolResults` of `Coder`."""
-    window = 150_000
-    tuned = Coder[None](instructions="Go", autonomy="max", repo_context=False, sub_agents=False)
+def test_the_implement_agent_measures_its_history_on_the_window_of_the_task(
+    tmp_path: Path,
+) -> None:
+    """The model of the agent reports the window of the task, whatever window the model has, and the
+    agent holds each part of `Coder` as `Coder` made it."""
+    script = ModelScript(say("done"))
+    agent = _build_agent(
+        FunctionModel(
+            script,
+            stream_function=script.stream,
+            profile=ModelProfile(context_window=1_000_000),
+        ),
+        tmp_path,
+        {"HOME": str(tmp_path / "home")},
+        150_000,
+        _ToolLog(),
+        "implement",
+    )
     leaves: list[Any] = []
-    cast("AbstractCapability[None]", tuned.visit_and_replace(windowed(window))).apply(leaves.append)
+    agent.root_capability.apply(leaves.append)
 
-    (clearing,) = [leaf for leaf in leaves if isinstance(leaf, ClearToolResults)]
-    (threshold,) = [leaf for leaf in leaves if isinstance(leaf, CompactionThreshold)]
-    assert threshold.context_window == window
-    assert threshold.fraction == CODER_FRACTION
-    assert threshold.capability is clearing
+    assert cast("Model", agent.model).context_window == 150_000
+    assert _implement_capability_types() <= {type(leaf) for leaf in leaves}
 
 
 def test_implement_agent_runs_a_tool_turn_on_the_gateway_model(

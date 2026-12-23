@@ -17,7 +17,7 @@ from enum import IntEnum
 from typing import Annotated, Any, Final, Literal, cast
 
 from pydantic import Field, JsonValue, create_model
-from pydantic_ai import UseEnumMemberDocstrings
+from pydantic_ai import Rubric, UseAsRubric
 from pydantic_ai.messages import StructuredContent, UserContent
 from pydantic_ai.models.decision import DecisionModel, DecisionModelSettings, DecisionQuestion
 
@@ -69,7 +69,7 @@ _COMPLEXITY_RUBRIC: Final[list[JsonValue]] = [
 ]
 
 
-class ComplexityLevel(UseEnumMemberDocstrings, IntEnum):
+class ComplexityLevel(UseAsRubric, IntEnum):
     """0-3 engineering task complexity rubric for `route_with_jev`."""
 
     TRIVIAL = 0
@@ -121,14 +121,8 @@ def choice_type(options: Mapping[str, str | None]) -> Any:
 
 
 def score_type(levels: Sequence[str]) -> Any:
-    """Build a 0..N-1 annotated rubric Union type carrying each level's description."""
-    lit_ctor: Any = Literal
-    ann_ctor: Any = Annotated
-    members = [
-        ann_ctor[lit_ctor[index], Field(description=description)]
-        for index, description in enumerate(levels)
-    ]
-    return functools.reduce(operator.or_, members)
+    """Build a 0..N-1 rubric type carrying each level's description."""
+    return Rubric(levels)
 
 
 def create_jev_model(

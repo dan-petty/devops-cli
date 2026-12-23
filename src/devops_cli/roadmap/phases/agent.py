@@ -36,15 +36,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Final, cast
+from typing import Any, Final
 from urllib.parse import urlsplit
 
 from platformdirs import user_cache_dir
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai import Agent, capture_run_messages
 from pydantic_ai.capabilities import (
-    AbstractCapability,
-    CompactionThreshold,
     Hooks,
     LocalWorkspace,
 )
@@ -58,12 +56,9 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
 
-# `Coder` adds this threshold and the package does not export it. It is the only threshold that
-# `Coder` adds, and `windowed` swaps it.
-from pydantic_ai_harness.compaction._fallback_window import FallbackWindowThreshold
-
 from devops_cli.ai.client.models import AICredentialsError
 from devops_cli.ai.client.style_request import with_style_request
+from devops_cli.ai.models.task_window import TaskWindowModel
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.commands import BIN_PRE_COMMIT
 from devops_cli.config.constants import (
@@ -231,25 +226,6 @@ class _ToolLog:
             top=top,
             error_class=min(classes, default=(0, "none"))[1],
         )
-
-
-def windowed(window: int) -> Any:
-    """The visitor that gives the context controls of `Coder` the window of the task, in place of
-    the one of a model registry. `Coder` clears old tool results when the history is over a share
-    of the window of the model, or of 200,000 tokens when the model has none. The visitor swaps
-    that threshold for one with the same share and the window of the task, for the same clearing."""
-
-    def visit(leaf: AbstractCapability[None]) -> AbstractCapability[None]:
-        if isinstance(leaf, FallbackWindowThreshold):
-            return CompactionThreshold(
-                fraction=leaf.fraction,
-                context_window=window,
-                capability=leaf.capability,
-                fallback=leaf.fallback,
-            )
-        return leaf
-
-    return visit
 
 
 def usage_limits(implement: RoadmapImplementConfig) -> UsageLimits:
@@ -513,7 +489,7 @@ def _build_agent(
     )
     deadline = load_settings().roadmap.implement.request_timeout_seconds
     return Agent(
-        model,
+        TaskWindowModel(model, window),
         name="implement_coder",
         output_type=str,
         model_settings=ModelSettings(
@@ -522,7 +498,7 @@ def _build_agent(
         ),
         capabilities=[
             LocalWorkspace(checkout, env=env),
-            cast("AbstractCapability[None]", coder.visit_and_replace(windowed(window))),
+            coder,
             Skills[None](_SKILLS_DIR, missing_directories="skip"),
             WrapUpAtLimits[None](),
             observe_tool_calls(Hooks[None](), row=row, toolset="coder", seen=log.seen),
@@ -678,5 +654,4 @@ __all__ = [
     "run_agent",
     "trusted_config",
     "usage_limits",
-    "windowed",
 ]

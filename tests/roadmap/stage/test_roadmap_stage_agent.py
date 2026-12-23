@@ -13,10 +13,10 @@ from typing import Any
 
 import pytest
 from pydantic_ai import Agent
-from pydantic_ai.capabilities import CompactionThreshold, Hooks, LocalWorkspace
+from pydantic_ai.capabilities import Hooks, LocalWorkspace
+from pydantic_ai.models import Model
 from pydantic_ai.models.test import TestModel
 from pydantic_ai_harness.coder import Coder
-from pydantic_ai_harness.compaction._fallback_window import FallbackWindowThreshold
 from pydantic_ai_harness.repo_context import RepoContext
 from pydantic_ai_harness.require_verification import RequireVerification
 from pydantic_ai_harness.shell import MAX_FOREGROUND_WAIT, Shell
@@ -72,13 +72,11 @@ def test_the_stage_agent_is_coder_on_the_clone_with_the_one_check_and_no_stage_t
     leaves = _leaves(agent)
     stock_leaves: list[Any] = []
     Coder(repo_context=False, sub_agents=False).apply(stock_leaves.append)
-    # The agent holds every part of `Coder`, but the threshold of its clearing: `windowed` swaps it
-    # for a `CompactionThreshold` on the window of the task.
-    assert {type(leaf) for leaf in stock_leaves} - {FallbackWindowThreshold} <= {
-        type(leaf) for leaf in leaves
-    }
-    assert any(isinstance(leaf, CompactionThreshold) for leaf in leaves)
-    assert not any(isinstance(leaf, FallbackWindowThreshold) for leaf in leaves)
+    # The agent holds every part of `Coder`, and its model reports the window of the task, which
+    # the threshold of the clearing reads.
+    assert {type(leaf) for leaf in stock_leaves} <= {type(leaf) for leaf in leaves}
+    assert isinstance(agent.model, Model)
+    assert agent.model.context_window == 200_000
     assert not [leaf for leaf in leaves if isinstance(leaf, RepoContext | SubAgents)]
     shells = [leaf for leaf in leaves if isinstance(leaf, Shell)]
     assert [(list(shell.tools), shell.default_timeout) for shell in shells] == [
