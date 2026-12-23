@@ -1,11 +1,12 @@
 # Proposal: #11122
 
 ## Why
-Each browser test starts its own Playwright driver and its own Chrome (#11122). The layout checks grew to 56 tests, and the job `Browser` now needs most of its limit of 2 minutes. A slow runner takes it above the limit, and GitHub then cancels the job.
+Each browser test starts its own Playwright driver and its own Chrome (#11122). Each test of the documentation site also waits 0.5 s for the stop of its file server. The layout checks grew to 56 tests, and the job `Browser` now needs most of its limit of 2 minutes. A slow runner takes it above the limit, and GitHub then cancels the job.
 
 ## What Changes
 - The new session fixture `chrome` of `tests/support/chrome.py` starts Playwright and Chrome one time for each test process.
 - `chrome_page` still gives each test a new page of a new context, and closes the context when the test ends.
+- The file server of `tests/docs/test_vue_site_layout.py` uses `POLL_INTERVAL_SECONDS` of `tests/support/waits.py`, as the other test servers do.
 
 ## Capabilities
 None. The same tests run with the same checks.
