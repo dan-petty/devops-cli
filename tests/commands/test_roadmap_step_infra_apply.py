@@ -318,3 +318,79 @@ def test_a_phase_below_the_access_level_does_nothing_and_exits_0(
     )
     assert "Agent access" in result.output or "agent access" in result.output
     assert not (tmp_path / "run").exists()
+
+
+@pytest.mark.parametrize(
+    ("target_fn", "expected_result"),
+    [
+        ("check_plan", "refused"),
+        ("_apply", "stopped"),
+    ],
+)
+def test_phased_apply_records_a_refused_or_stopped_apply_in_publish(
+    lab: Lab,
+    github_api: GitHubApiFake,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    target_fn: str,
+    expected_result: str,
+) -> None:
+    """When `apply_saved_plan` refuses or raises mid-change during the phased `agent` step,
+    `agent` writes `out/infra-apply.json` and exits 0 so `publish` posts the comment, writes the
+    audit record and `infra_apply` result line, opens the failure issue, and exits 1 (#11193)."""
+    import time
+
+    from devops_cli.exceptions.infra import InfraApplyRefusedError
+    from devops_cli.github import rate_limiter
+    from devops_cli.infra import apply as apply_mod
+
+    rate_limiter.get_github_rate_limiter().update_quota(
+        "search", remaining=30, limit=30, reset_epoch=time.time() + 600.0
+    )
+    _comment_routes(github_api)
+    github_api.serve(
+        lambda req: (
+            github_json({"total_count": 0, "incomplete_results": False, "items": []})
+            if req.method == "GET" and req.url.path == "/search/issues"
+            else (
+                github_json(
+                    {"number": 77, "html_url": f"https://github.com/{REPO}/issues/77"}, status=201
+                )
+                if req.method == "POST" and req.url.path == f"/repos/{REPO}/issues"
+                else None
+            )
+        )
+    )
+
+    def fail(*args: Any, **kwargs: Any) -> Any:
+        if target_fn == "_apply":
+            progress = args[6]
+            progress.changing = True
+            progress.changed = 2
+            raise RuntimeError("mid-apply failure")
+        raise InfraApplyRefusedError("plan refused by check_plan")
+
+    monkeypatch.setattr(apply_mod, target_fn, fail)
+    run = tmp_path / "run"
+    work = str(run)
+    lab(*_STEP, "--phase", "prepare", "--work", work)
+
+    agent = lab(*_STEP, "--phase", "agent", "--work", work)
+    assert agent.exit_code == 0, agent.output
+    out_file = run / "out" / "infra-apply.json"
+    assert out_file.is_file()
+    payload = json.loads(out_file.read_text(encoding="utf-8"))
+    assert payload["report"]["result"] == expected_result
+
+    caplog.clear()
+    publish = lab(*_STEP, "--phase", "publish", "--work", work)
+    assert publish.exit_code == 1
+    [line] = result_fields(caplog)
+    assert (line["job"], line["result"], line["repo"]) == ("infra_apply", "failed", REPO)
+    if target_fn == "_apply":
+        assert line["changed"] == "2"
+    assert any(
+        req.method == "POST" and req.url.path.endswith("/comments") for req in github_api.sent
+    )
+    assert any(req.method == "POST" and req.url.path.endswith("/issues") for req in github_api.sent)

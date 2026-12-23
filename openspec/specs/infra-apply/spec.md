@@ -353,12 +353,17 @@ The agent phase SHALL clear the dumpable flag of its process before it runs a pl
 
 ### Requirement: The infra-apply agent and publish phases apply the plan and write the line
 
-The agent phase SHALL plan and apply the plan on the clone of `prepare` with the SSH key and no GitHub request, and SHALL write the plan, the commit that it read, the apply report and its counts to `out/infra-apply.json`. `publish` SHALL read them as data with a size limit, post or update the marked comment, create or update the failure issue as one run does, and write the `infra_apply` result line.
+The agent phase SHALL plan and apply the plan on the clone of `prepare` with no GitHub request, and SHALL write the plan, commit, apply report and counts to `out/infra-apply.json`. On a refused or stopped apply, `agent` SHALL still write that report and exit 0 so `publish` runs. `publish` SHALL post the comment, write the audit record, metric and `infra_apply` line, manage the failure issue, and exit 1 on failure.
 
 #### Scenario: The three phases give the result of one run
 
 - **WHEN** `devops roadmap step infra-apply --repo example/infra --pull 1 --commit main` runs with `--phase prepare`, then `--phase agent`, then `--phase publish` on one `--work` folder, with doubled outputs of git, Ansible and `kubectl`
 - **THEN** each phase exits 0, `prepare` starts only the clone and the fetch, `publish` posts the comment and the result line of one run with no `--phase`, and the agent phase sends no GitHub request and clears the dumpable flag of its process
+
+#### Scenario: A refused or stopped apply is recorded by publish
+
+- **WHEN** `apply_saved_plan` refuses in `check_plan` or raises mid-change during the `agent` phase
+- **THEN** `agent` writes the `REFUSED` or `STOPPED` report to `out/infra-apply.json` and exits 0, and `publish` posts the comment, writes the audit record and `infra_apply` result line, opens the failure issue, and exits 1
 
 #### Scenario: Publish writes the infra_apply result line
 
