@@ -818,3 +818,19 @@ def test_a_task_on_the_local_model_sets_no_window_above_its_tier(name: str) -> N
 
     assert "alternatives" in on_local or "intake" in on_local
     assert {task: window for task, window in on_local.items() if window > _LOCAL_QWEN_WINDOW} == {}
+
+
+@pytest.mark.parametrize("name", ["configmap.yaml", "configmap-sandbox.yaml"])
+def test_every_deepseek_task_sets_a_reasoning_effort(name: str) -> None:
+    """Every DeepSeek task sets `reasoning_effort` so OpenRouter does not spend the full output
+    token limit on reasoning without writing an answer (#10902)."""
+    tasks = _committed_config(name)["ai"]["tasks"]
+
+    deepseek_tasks = {
+        task: entry.get("reasoning_effort")
+        for task, entry in tasks.items()
+        if "deepseek" in str(entry.get("model", "")).lower()
+    }
+
+    assert "refine" in deepseek_tasks
+    assert {task: effort for task, effort in deepseek_tasks.items() if not effort} == {}
