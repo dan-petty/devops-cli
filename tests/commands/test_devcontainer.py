@@ -16,10 +16,9 @@ from tests.support.fakes.docker_engine import DockerEngineFake
 from tests.support.fakes.keyring import FakeKeyring
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
-pytestmark = pytest.mark.live("git")
-
 if TYPE_CHECKING:
     from tests.support.fakes.clock import ClockFake
+    from tests.support.fakes.git import GitFake
 
 
 @pytest.fixture
@@ -60,6 +59,15 @@ def no_configured_k8s_context(isolate_devops_cli_config: Path) -> None:
         config.write('k8s:\n  context: ""\n')
     reset_settings_cache()
     reset_context_cache()
+
+
+@pytest.fixture
+def git_global_config(git_fake: GitFake) -> None:
+    """Answer each `git config --global` as a git that writes its file, and write no file.
+
+    `test_post_start_writes_the_git_defaults_in_the_global_file_the_environment_names` runs the
+    real git and reads the file."""
+    git_fake.answer(["git", "config", "--global"], ProcessAnswer())
 
 
 class TestDevcontainerCli:
@@ -218,7 +226,7 @@ class TestDevcontainerCli:
         assert (fake_home / ".zshrc").exists()
         assert "source_zsh" in (fake_home / ".zshrc").read_text(encoding="utf-8")
 
-    @pytest.mark.usefixtures("no_configured_k8s_context")
+    @pytest.mark.usefixtures("no_configured_k8s_context", "git_global_config")
     def test_post_start_command_executes_successfully(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -234,6 +242,7 @@ class TestDevcontainerCli:
         assert (fake_home / ".kube" / "config").exists()
 
     @pytest.mark.usefixtures("no_configured_k8s_context")
+    @pytest.mark.live("git")
     def test_post_start_writes_the_git_defaults_in_the_global_file_the_environment_names(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -455,7 +464,7 @@ class TestDevcontainerCli:
         result = _wait_for_docker_daemon(timeout_seconds=0)
         assert (result, len(docker_daemon.factory_params), clock.waits) == (False, 1, [])
 
-    @pytest.mark.usefixtures("no_configured_k8s_context")
+    @pytest.mark.usefixtures("no_configured_k8s_context", "git_global_config")
     def test_post_start_mcp_scaffolding_and_sync(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -856,7 +865,9 @@ class TestDevcontainerCli:
             "features" in dc_data,
         ) == ("python:3.14", True, True, False)
 
-    @pytest.mark.usefixtures("image_programs_installed", "no_configured_k8s_context")
+    @pytest.mark.usefixtures(
+        "image_programs_installed", "no_configured_k8s_context", "git_global_config"
+    )
     def test_run_lifecycle_command_executes_hooks(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1154,7 +1165,9 @@ class TestDevcontainerCli:
         assert Path("/scratch").resolve() in paths
         assert (tmp_path / ".venv").resolve() in paths
 
-    @pytest.mark.usefixtures("image_programs_installed", "no_configured_k8s_context")
+    @pytest.mark.usefixtures(
+        "image_programs_installed", "no_configured_k8s_context", "git_global_config"
+    )
     def test_setup_volume_mount_permissions_and_lifecycle(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

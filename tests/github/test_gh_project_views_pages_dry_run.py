@@ -25,8 +25,6 @@ from devops_cli.dry_run import get_dry_run_class
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
-pytestmark = pytest.mark.live("git")
-
 REQUEST_PLAN_COMMANDS = [
     ("pages_status", pages_status_cmd, ["gh", "pages", "status"]),
     ("project_link", link_project, ["gh", "project", "link", "1"]),
@@ -99,12 +97,9 @@ def test_no_external_request_commands_run_normally(
 
 
 def test_project_workflows_list_dry_run_json_output(
-    cli: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+    cli: Callable[..., Any], no_external_calls: None
 ) -> None:
     """Criterion 3: --format json or --json produces dry_run: true and requests."""
-    monkeypatch.setattr(
-        "devops_cli.core.repo.get_repo_origin_name", lambda *args, **kwargs: "dan-petty/devops-cli"
-    )
     res = cli("gh", "project", "workflows", "list", "--project-number", "5", "--dry-run", "--json")
     assert res.exit_code == 0, res.output
     data = json.loads(res.output)

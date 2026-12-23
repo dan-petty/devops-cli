@@ -217,6 +217,46 @@ def revision_failures(ws: Workspace) -> Any:
 
 
 @scenario
+def unfetched_commits(ws: Workspace) -> Any:
+    """`repo` holds one commit on `main`, and none of the two full commit names that a compare of
+    GitHub gave: a checkout that did not fetch the pull request."""
+    repo = ws.path("repo")
+    ws.git("repo", "init", "--quiet", "-b", "main")
+    ws.write("repo/mod.py", "x = 1\n")
+    _commit(ws, "repo", "base")
+    with ws.environment():
+        return [c.model_dump() for c in list_changed_files(repo, "c" * 40, "a" * 40)]
+
+
+@scenario
+def pinned_corpus(ws: Workspace) -> Any:
+    """`repo` holds `README.md` and `tests/test_app.py` at the tag `pinned`. The retrieval eval
+    reads its corpus at the tag, and at `abc123`, which names no commit."""
+    from devops_cli.ai.benchmark.retrieval_eval import EvalQuery, RetrievalEvalSet
+    from devops_cli.ai.benchmark.retrieval_eval_runner import load_pinned_corpus_documents
+    from devops_cli.commands.rag import _eval_corpus_paths
+
+    repo = ws.path("repo")
+    ws.git("repo", "init", "--quiet", "-b", "main")
+    ws.write("repo/README.md", "# Example\n")
+    ws.write("repo/tests/test_app.py", "x = 1\n")
+    _commit(ws, "repo", "corpus")
+    ws.git("repo", "tag", "pinned")
+    query = EvalQuery(qid="q1", kind="issue_fix", query="x", relevant={"docs/a.md": 1})
+    eval_set = RetrievalEvalSet(name="example", corpus_commit="pinned", queries=(query,))
+    with ws.environment():
+        return {
+            "paths": {
+                commit: _eval_corpus_paths(repo, commit, eval_set)
+                for commit in ("pinned", "abc123")
+            },
+            "documents": load_pinned_corpus_documents(
+                repo, "pinned", ["README.md", "does_not_exist.xyz"]
+            ),
+        }
+
+
+@scenario
 def renamed_files(ws: Workspace) -> Any:
     """`repo` holds `main` with `old_name.py` and `gone.py`, and `feature`, which renames the first
     file, deletes the second and adds `fresh.py`."""

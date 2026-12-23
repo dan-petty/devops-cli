@@ -28,9 +28,9 @@ from devops_cli.core.import_graph import build_import_graph
 from devops_cli.docs.adr_records import read_record_texts
 from devops_cli.docs.generator import DocGenerator, iter_settings_fields
 from devops_cli.roadmap.adr import adr_of
+from tests.support.fakes.git import GitFake
+from tests.support.git_repo import GIT_REPO_COMMIT, answer_head
 from tests.support.paths import REPO_ROOT
-
-pytestmark = pytest.mark.live("git")
 
 
 def test_command_facts_lists_each_registered_command_and_no_absent_one() -> None:
@@ -211,11 +211,14 @@ def test_the_digest_hashes_its_sections_and_names_the_commit_it_was_given(
 
 # Inspects src files directly (sees mutmut mutants in mutants/).
 @pytest.mark.mutation_skip
-def test_the_project_digest_tool_and_the_index_section_name_the_same_sections() -> None:
+def test_the_project_digest_tool_and_the_index_section_name_the_same_sections(
+    git_fake: GitFake,
+) -> None:
+    answer_head(git_fake)
     res = project_digest()
     assert isinstance(res, dict)
     assert "content_hash" in res
-    assert "commit" in res
+    assert res["commit"] == GIT_REPO_COMMIT
     assert len(res["content_hash"]) == 64
 
     tool_sections = [k for k in res if k not in ("content_hash", "commit")]

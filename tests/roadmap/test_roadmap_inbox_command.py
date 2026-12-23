@@ -18,12 +18,18 @@ from devops_cli.roadmap.stores.store import (
     with_record,
 )
 from devops_cli.roadmap.workflow_labels import WORKFLOW_LABELS
+from tests.support.fakes.git import GitFake
 from tests.support.fakes.github import API
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-
-pytestmark = pytest.mark.live("git")
+from tests.support.gh_process import answer_origin
 
 REPO = "example/roadmap"
+
+
+@pytest.fixture(autouse=True)
+def _origin_of_the_checkout(git_fake: GitFake) -> None:
+    """The working directory is a checkout of the project."""
+    answer_origin(git_fake, "dan-petty/devops-cli")
 
 
 def _plan_pull(store: InMemoryRoadmapStore) -> int:

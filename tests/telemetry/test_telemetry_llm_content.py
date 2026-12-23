@@ -27,8 +27,6 @@ from devops_cli.telemetry.tracer import (
 from tests.support.fakes.http import WebFake
 from tests.support.llm_stream_fakes import serve_llm
 
-pytestmark = pytest.mark.live("git")
-
 
 @pytest.fixture(autouse=True)
 def _clean_telemetry() -> Generator[None]:
@@ -234,7 +232,9 @@ def test_pydantic_agent_keeps_private_host_out_of_telemetry_when_capture_off(
     # context reaches each later worker thread; the originals come back at teardown.
     monkeypatch.setattr(ThreadPoolExecutor, "submit", ThreadPoolExecutor.submit)
     monkeypatch.setattr(ProcessPoolExecutor, "submit", ProcessPoolExecutor.submit)
+    # With no version, logfire starts git to read the commit of the checkout.
     logfire.configure(
+        service_version="0.0.0",
         send_to_logfire=False,
         additional_span_processors=[_CapturingSpanProcessor(captured_logfire_spans)],
         distributed_tracing=True,

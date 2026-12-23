@@ -14,8 +14,6 @@ from devops_cli.models.ai import FileAnalysisMeta
 from devops_cli.review.session import ReviewSessionStore
 from tests.support.fakes.scanners import ScannerFake
 
-pytestmark = pytest.mark.live("git")
-
 
 @pytest.fixture(autouse=True)
 def mock_rag_investigator():
@@ -23,6 +21,7 @@ def mock_rag_investigator():
         yield
 
 
+@pytest.mark.usefixtures("outside_git")
 def test_review_pipeline_stages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scanner_fake: ScannerFake
 ) -> None:

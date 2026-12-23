@@ -19,8 +19,6 @@ from devops_cli.ai.inspection import (
 from devops_cli.exceptions import DevOpsCLIError, ValidationError
 from devops_cli.main import app
 
-pytestmark = pytest.mark.live("git")
-
 runner = CliRunner()
 
 SAMPLE_HOTSPOT_PYTHON = '''"""Sample module containing classes, functions, and cyclomatic hotspots."""
@@ -708,6 +706,7 @@ def test_path_validation_and_errors(tmp_path: Path) -> None:
         assert "exceeds maximum inspection size limit" in str(exc_big.value)
 
 
+@pytest.mark.usefixtures("outside_git")
 def test_analyze_single_file_metadata_integration(tmp_path: Path) -> None:
     """Verify analyze_single_file populates semantic_outline for Stage1PreAnalysis."""
     py_file = tmp_path / "order_service.py"

@@ -1,0 +1,41 @@
+{
+ "scenario": "unfetched_commits",
+ "exchanges": [
+  {
+   "argv": [
+    "git",
+    "diff",
+    "--name-status",
+    "-z",
+    "--find-renames",
+    "cccccccccccccccccccccccccccccccccccccccc...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "--"
+   ],
+   "cwd": "{root}/repo",
+   "stdin": null,
+   "env": null,
+   "returncode": 128,
+   "stdout": "",
+   "stderr": "fatal: Invalid symmetric difference expression cccccccccccccccccccccccccccccccccccccccc...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+  },
+  {
+   "argv": [
+    "git",
+    "diff",
+    "--name-status",
+    "-z",
+    "--find-renames",
+    "cccccccccccccccccccccccccccccccccccccccc",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "--"
+   ],
+   "cwd": "{root}/repo",
+   "stdin": null,
+   "env": null,
+   "returncode": 128,
+   "stdout": "",
+   "stderr": "fatal: bad object cccccccccccccccccccccccccccccccccccccccc\n"
+  }
+ ],
+ "result": []
+}
