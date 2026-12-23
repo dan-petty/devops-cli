@@ -2361,7 +2361,8 @@ class GitHubRoadmapStore(RoadmapStore):
 
     def _every_issue(self) -> list[IssueRecord]:
         """Every issue and pull request, read the first time the store needs them: the whole
-        listing, or the store's snapshot and the issues changed since it (#4448)."""
+        listing, or the store's snapshot, the open issues and the issues changed since it
+        (#4448)."""
         if self._all is None:
             if self._incremental is None:
                 self._all = {issue.number: issue for issue in self._read_issues(FULL_LISTING)}

@@ -4,9 +4,9 @@ A full read of `state=all` costs one request for each 100 issues and a parse of 
 run is a new process, so the conditional answers of the GitHub session (#1692) are gone at its
 start; the Service sends each page again in each intake round, and a 304 answer passes the rate
 limiter too. With a snapshot, a run reads only the issues and pull requests that GitHub changed
-since the snapshot's watermark, through the `since` parameter of the REST listing, and keeps the
-parsed record of every other issue. GitHub stays the source of truth (ADR 0042): the snapshot is a
-copy of the listing that any run can drop and read again in full.
+since the snapshot's watermark, through the `since` parameter of the REST listing, and the open
+issues, and keeps the parsed record of every other issue. GitHub stays the source of truth (ADR
+0042): the snapshot is a copy of the listing that any run can drop and read again in full.
 
 A run reads the whole listing when no snapshot is kept, when the snapshot cannot be read, when
 its records have another schema than `IssueRecord` (`LISTING_SCHEMA_KEY`), when its last full read
@@ -14,11 +14,14 @@ is older than `DEFAULT_ROADMAP_INTAKE_SNAPSHOT_MAX_AGE_HOURS`, and on `--full`. 
 removes an issue that left the repository, and a change that moved no `updated_at`. A release that
 keeps the schema keeps the snapshot.
 
-An issue that left the repository, such as one that was transferred, is in no read of the changes.
-When GitHub answers a read of its number with no issue of the repository, the store tells the
-listing (`IncrementalListing.drop`), and the later reads of that listing leave the record out
-(#7331). Each lane has a listing of its own, so each lane drops the record at its own first read
-of the number, and the full read removes it for all of them.
+An issue that left the repository, deleted or transferred, is in no read of the changes. So a run
+that has a snapshot reads the open issues too, one request for each 100 (#11118). A held open issue
+that neither read gives left the repository, and its record goes out before a caller or the snapshot
+gets the listing. The read of the open issues also gives the sub-issue counts of each open parent at
+that time, and a change of a sub-issue after it moves them. A closed issue that left stays until the
+next full read. When GitHub answers a read of its number with no issue of the repository, the store
+tells the listing (`IncrementalListing.drop`), and the later reads of that listing leave the record
+out (#7331).
 
 The lanes of one process share one parsed snapshot of each repository (#8211). The process holds
 the last snapshot that a listing loaded or kept, by the name of the repository, with one lock for
@@ -31,13 +34,14 @@ for itself, and the memory that each lane thread freed stayed in its malloc aren
 killed the Service at its limit.
 
 `SnapshotStore` is the seam of the place that keeps the snapshots. `FileSnapshotStore` keeps them
-in the state directory of the roadmap: under the data directory for `devops roadmap intake`, and on
-the Service's volume for the rounds of the lane that holds `intake`.
-Each other lane of the Service has its own file beside them (`lane_listing`, #4854, #5553), so
-each file has one writer. `intake_listing` and `lane_listing` put the local file under a
-`TieredSnapshotStore` (`listing_shared`, #4668), which shares one copy of each public repository
-through the cache Valkey: a cold process starts from the newest copy, and the newest watermark
-wins. While Valkey fails, the local file is the only tier.
+in the state directory of the roadmap, under the data directory: `listing` for `devops roadmap
+intake`, and on the volume that their pods mount `listing-sweep` for `devops roadmap sweep` and
+`listing-metrics` for `devops roadmap metrics` (`lane_listing`, #4854, #11118). So each file has one
+writer: a sweep reads and writes the file of a repository only under the sweep lock of that
+repository, and the schedule of the metrics job forbids two runs at one time. `intake_listing` and
+`lane_listing` put the local file under a `TieredSnapshotStore` (`listing_shared`, #4668), which
+shares one copy of each public repository through the cache Valkey: a cold process starts from the
+newest copy, and the newest watermark wins. While Valkey fails, the local file is the only tier.
 
 The project review reads a snapshot of the listing too, and keeps its own one under
 `review-listing` (`review_listing`, #6603): the review reads the gap after its watermark and writes
@@ -72,6 +76,8 @@ logger = logging.getLogger(__name__)
 
 # The query of the whole listing: every issue and pull request, open and closed.
 FULL_LISTING: Final = "state=all"
+# The query of every open issue and pull request.
+OPEN_LISTING: Final = "state=open"
 # The query of the issues and pull requests changed at or after `since`, the newest change first.
 CHANGED_LISTING: Final = f"{FULL_LISTING}&sort=updated&direction=desc&since={{since}}"
 
@@ -93,9 +99,10 @@ _OVERLAP: Final = timedelta(seconds=DEFAULT_ROADMAP_INTAKE_SNAPSHOT_OVERLAP_SECO
 
 def changed_listing(since: datetime) -> str:
     """The query of the issues and pull requests that changed at or after `since`, the newest
-    change first. GitHub pages the listing by offset. An issue that changes during the read moves
-    to the first page, which the read has, so no issue moves out of a page the read has not
-    reached; the changed issue is read on the next run."""
+    change first. GitHub gives the place of the next page as the time and the id of the last entry
+    of a page, so an issue that leaves a page moves no other issue out of the read. An issue that
+    changes during the read moves to the first page, which the read has; it is read on the next
+    run."""
     return CHANGED_LISTING.format(since=since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
 
 
@@ -265,18 +272,18 @@ def reset_held_listings() -> None:
 @dataclass(frozen=True)
 class IncrementalListing:
     """How a store reads every issue of a repository: the snapshot that `snapshots` keeps and the
-    issues changed since its watermark, or the whole listing when `full` or when no snapshot is
-    fit to read from. Each read keeps a new snapshot, except one that changes nothing.
+    open and the changed issues (`_changed`), or the whole listing when `full` or when no snapshot
+    is fit to read from. Each read keeps a new snapshot, except one that changes nothing.
 
     The reads of one repository run one after the other, through the snapshot that the process
     holds for it (see the module text): the store is asked only when the process holds none, and
     gets a snapshot only when the listing changed.
 
-    The read of the changes does not show an issue that left the repository. So the listing keeps
-    the numbers that `drop` names, for each repository, and leaves their records out of each
+    The incremental read does not show a closed issue that left the repository. So the listing
+    keeps the numbers that `drop` names, for each repository, and leaves their records out of each
     later read and of the snapshot that the read keeps, whichever copy of the snapshot the read
-    starts from. A number stays out until GitHub lists it as changed, or until the next full
-    read, which gives only the issues that the repository holds (#7331)."""
+    starts from. A number stays out until GitHub lists it as open or changed, or until the next
+    full read, which gives only the issues that the repository holds (#7331)."""
 
     snapshots: SnapshotStore
     full: bool = False
@@ -321,10 +328,7 @@ class IncrementalListing:
                     left.clear()
                 else:
                     mode = "incremental"
-                    changed = read_issues(changed_listing(held.watermark))
-                    left.difference_update(issue.number for issue in changed)
-                    kept = [issue for issue in held.issues if issue.number not in left]
-                    listed = merged(kept, changed)
+                    listed = self._changed(held, left, read_issues)
                     full_at = held.full_at
                 self._keep(holder, repo, listed, full_at=full_at, started=started)
             span.set_attribute("mode", mode)
@@ -340,6 +344,40 @@ class IncrementalListing:
         the snapshots that they keep: GitHub answered a read of that number with no issue of the
         repository."""
         self._left.setdefault(repo.casefold(), set()).add(number)
+
+    @staticmethod
+    def _changed(
+        held: ListingSnapshot, left: set[int], read_issues: Callable[[str], list[IssueRecord]]
+    ) -> dict[int, IssueRecord]:
+        """The listing of `held` with the open issues and the issues changed since its watermark.
+
+        The open issues are read first. An issue that closes, opens or reopens between the two
+        reads is then in the read of the changes, whose record wins. An open issue of `held` that
+        neither read gives left the repository, and its record goes out (#11118). If GitHub gave
+        the close of an issue late, the next run reads it again, because its watermark is 60 s
+        back. A failed page raises, and the snapshot stays as it was.
+
+        The first merge gives the listing at the time of the open read, with the counts that this
+        read gives. A changed issue that is closed and not in the open read closed before it, so
+        those counts hold its close. The second merge moves the counts by the later changes."""
+        opened = read_issues(OPEN_LISTING)
+        changed = read_issues(changed_listing(held.watermark))
+        open_numbers = {issue.number for issue in opened}
+        fresh = open_numbers | {issue.number for issue in changed}
+        left.difference_update(fresh)
+        kept = [
+            issue
+            for issue in held.issues
+            if issue.number not in left
+            and (issue.number in fresh or issue.state is not GitHubState.OPEN)
+        ]
+        closed_before = [
+            issue
+            for issue in changed
+            if issue.number not in open_numbers and issue.state is GitHubState.CLOSED
+        ]
+        at_open_read = merged(kept, [*opened, *closed_before])
+        return merged(list(at_open_read.values()), changed)
 
     def _fit(self, held: ListingSnapshot | None, now: datetime) -> ListingSnapshot | None:
         """`held` when a run can read the changes from it: its records have this schema, and its
@@ -396,17 +434,19 @@ def snapshot_of(
 
 
 def intake_listing(state_dir: Path | None = None, *, full: bool = False) -> IncrementalListing:
-    """How intake reads every issue: the snapshot that `state_dir` keeps, see `snapshot_root`, and
-    the issues changed since its watermark, or the whole listing on `full`. `devops roadmap
-    intake` and the lane that holds `intake` in the Service read through it (#4448, #3670, #4567). The local file sits under the shared tier (#4668)."""
+    """How intake reads every issue: the snapshot that `state_dir` keeps, see `snapshot_root`, the
+    open issues and the issues changed since its watermark, or the whole listing on `full`.
+    `devops roadmap intake` reads through it (#4448, #3670). The local file sits under the shared
+    tier (#4668)."""
     return IncrementalListing(_tiered(FileSnapshotStore(snapshot_root(state_dir))), full=full)
 
 
 def lane_listing(state_dir: Path, lane: str) -> IncrementalListing:
-    """How the rounds of the Service lane `lane` read every issue: the snapshot that `state_dir`
-    keeps for the lane in `listing-<lane>`, apart from the one of intake, and the issues changed
-    since its watermark. The lane's worker is the one writer of each file of the lane (#4854). The
-    lanes of a repository share one copy in the shared tier, where the newest watermark wins (#4668)."""
+    """How the runs of the job `lane`, `sweep` or `metrics`, read every issue: the snapshot that
+    `state_dir` keeps for the job in `listing-<lane>`, apart from the one of intake, the open issues
+    and the issues changed since its watermark. One run at a time writes each file of the job
+    (#4854, #11118). The jobs of a repository share one copy in the shared tier, where the newest
+    watermark wins (#4668)."""
     return IncrementalListing(_tiered(FileSnapshotStore(state_dir / f"{_SNAPSHOT_DIRNAME}-{lane}")))
 
 
@@ -476,6 +516,7 @@ __all__ = [
     "CHANGED_LISTING",
     "FULL_LISTING",
     "LISTING_SCHEMA_KEY",
+    "OPEN_LISTING",
     "FileSnapshotStore",
     "IncrementalListing",
     "ListingSnapshot",

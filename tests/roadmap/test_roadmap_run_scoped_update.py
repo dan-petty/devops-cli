@@ -668,13 +668,15 @@ def test_a_scoped_intake_with_a_kept_snapshot_reads_only_the_issues_changed_sinc
     tmp_path: Path,
 ) -> None:
     """Test first for #3670: the intake of the Service reads every issue through the snapshot in
-    its state directory. With a snapshot of 250 items kept, the delivery of a new issue sends one
-    listing request, of the issues changed since the watermark, and no read of the whole
-    listing; the new issue is placed."""
+    its state directory. With a snapshot of 250 items kept, one of them open, the delivery of a new
+    issue sends one listing request of the open issues and one of the issues changed since the
+    watermark, and no read of the whole listing; the new issue is placed."""
     github, _ = on_github()
     for number in range(1, 251):
         changed = NOW - timedelta(days=2, minutes=number)
         github.seed_issue(number, f"feat: item {number}", labels=FINISHED, updated_at=changed)
+        if number > 1:
+            github.issues[number]["state"] = "closed"
     listing = intake_listing(service_state_dir(tmp_path))
 
     def store() -> GitHubRoadmapStore:
@@ -704,8 +706,9 @@ def test_a_scoped_intake_with_a_kept_snapshot_reads_only_the_issues_changed_sinc
     ]
     assert (listings, [label for label in github.labels(251) if "priority" in label]) == (
         [
+            f"{API}/repos/{REPO}/issues?state=open&per_page=100",
             f"{API}/repos/{REPO}/issues?state=all&sort=updated&direction=desc"
-            "&since=2026-10-02T11:58:00Z&per_page=100"
+            "&since=2026-10-02T11:58:00Z&per_page=100",
         ],
         ["priority/p2-medium"],
     )

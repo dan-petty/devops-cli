@@ -12,17 +12,19 @@ import threading
 import tracemalloc
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pytest
 
 from devops_cli.config.metadata import ProjectMetadata, load_project_metadata
+from devops_cli.exceptions.git import GitHubNotFoundError
 from devops_cli.exceptions.security import SecurityError
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.listing_snapshot import (
     FULL_LISTING,
     LISTING_SCHEMA_KEY,
+    OPEN_LISTING,
     FileSnapshotStore,
     IncrementalListing,
     ListingSnapshot,
@@ -38,6 +40,7 @@ from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 STARTED = datetime(2026, 1, 1, 10, 0, tzinfo=UTC)
 REPOSITORY_URL = f"https://api.github.com/repos/{REPO}"
 FULL = f"/repos/{REPO}/issues?state=all&per_page=100"
+OPEN = f"/repos/{REPO}/issues?state=open&per_page=100"
 
 
 def _since(at: str) -> str:
@@ -73,8 +76,11 @@ def _queries(github_api: GitHubApiFake) -> list[dict[str, str]]:
 
 
 def _first_run(github_api: GitHubApiFake, root: Path, *issues: Any) -> None:
-    """Read the whole listing of `issues` once, which keeps the first snapshot."""
+    """Read the whole listing of `issues` once, which keeps the first snapshot. The open ones stay
+    open for the next run."""
     github_api.route("GET", FULL, github_json(list(issues)))
+    still_open = [issue for issue in issues if issue["state"] == "open"]
+    github_api.route("GET", OPEN, github_json(still_open))
     _store(root).issues()
     github_api.sent.clear()
 
@@ -96,9 +102,14 @@ def test_a_run_with_no_snapshot_reads_the_whole_listing_and_keeps_it(
 def test_a_later_run_reads_only_the_issues_changed_since_the_watermark(
     github_api: GitHubApiFake, tmp_path: Path
 ) -> None:
-    """120 issues are kept; 20 of them change. The run sends one request, and each changed issue
-    replaces its record."""
-    _first_run(github_api, tmp_path, *(_issue(n) for n in range(120, 0, -1)))
+    """120 issues are kept, 100 of them closed; the 20 open ones change. The run sends one request
+    of the open issues and one of the changes, and each changed issue replaces its record."""
+    _first_run(
+        github_api,
+        tmp_path,
+        *(_issue(n, state="closed") for n in range(120, 20, -1)),
+        *(_issue(n) for n in range(20, 0, -1)),
+    )
     changed = [
         _issue(n, updated="2026-01-01T10:30:00Z", title=f"new title {n}") for n in range(20, 0, -1)
     ]
@@ -107,13 +118,14 @@ def test_a_later_run_reads_only_the_issues_changed_since_the_watermark(
     titles = {issue.number: issue.title for issue in issues}
     assert (_queries(github_api), len(issues), titles[20], titles[21] == titles[120]) == (
         [
+            {"state": "open", "per_page": "100"},
             {
                 "state": "all",
                 "sort": "updated",
                 "direction": "desc",
                 "since": "2026-01-01T08:59:00Z",
                 "per_page": "100",
-            }
+            },
         ],
         120,
         "new title 20",
@@ -124,9 +136,9 @@ def test_a_later_run_reads_only_the_issues_changed_since_the_watermark(
 def test_an_unchanged_issue_comes_from_the_snapshot_and_is_not_read_again(
     github_api: GitHubApiFake, tmp_path: Path
 ) -> None:
-    """The record of an issue that GitHub did not list as changed is the one the snapshot
+    """The record of a closed issue that GitHub did not list as changed is the one the snapshot
     holds, so its body is not parsed again."""
-    _first_run(github_api, tmp_path, _issue(2), _issue(1))
+    _first_run(github_api, tmp_path, _issue(2), _issue(1, state="closed"))
     kept = _kept(tmp_path)
     edited = kept.model_copy(
         update={"issues": tuple(i.model_copy(update={"body": "kept"}) for i in kept.issues)}
@@ -185,13 +197,14 @@ def test_a_new_package_version_with_the_same_record_schema_reads_only_the_change
     numbers = [i.number for i in _store(tmp_path, at=STARTED + timedelta(hours=1)).issues()]
     assert (_queries(github_api), numbers) == (
         [
+            {"state": "open", "per_page": "100"},
             {
                 "state": "all",
                 "sort": "updated",
                 "direction": "desc",
                 "since": "2026-01-01T08:59:00Z",
                 "per_page": "100",
-            }
+            },
         ],
         [3, 2, 1],
     )
@@ -282,14 +295,15 @@ def test_a_sub_issue_that_joins_or_leaves_a_parent_moves_the_count_of_the_parent
     github_api: GitHubApiFake, tmp_path: Path
 ) -> None:
     """GitHub does not move the `updated_at` of a parent when a sub-issue joins it, so the
-    changed sub-issue moves the count of its parent: #11 joins #10, and #13 leaves #12."""
+    changed sub-issue moves the count of its closed parent: #11 joins #10, and #13 leaves #12. The
+    read of the open issues gives the count of an open parent."""
     _first_run(
         github_api,
         tmp_path,
         _issue(13, parent_issue_url=f"{REPOSITORY_URL}/issues/12"),
-        _issue(12, sub_issues_summary={"total": 1}),
+        _issue(12, state="closed", sub_issues_summary={"total": 1}),
         _issue(11),
-        _issue(10, sub_issues_summary={"total": 2}),
+        _issue(10, state="closed", sub_issues_summary={"total": 2}),
     )
     changed = [
         _issue(13, updated="2026-01-01T10:30:00Z"),
@@ -345,8 +359,8 @@ def test_merged_moves_both_counts_when_a_closed_sub_issue_leaves_a_parent() -> N
     assert (result[10].sub_issues, result[10].sub_issues_completed) == (1, 0)
 
 
-def test_incremental_listing_read_sends_one_request_when_three_issues_change() -> None:
-    parent = _record(10, sub_issues=2, sub_issues_completed=0)
+def test_incremental_listing_read_sends_two_requests_when_three_issues_change() -> None:
+    parent = _record(10, state=GitHubState.CLOSED, sub_issues=2, sub_issues_completed=0)
     sub11 = _record(11, state=GitHubState.OPEN, parent=10)
     sub12 = _record(12, state=GitHubState.OPEN, parent=10)
     sub13 = _record(13, state=GitHubState.CLOSED, parent=None)
@@ -370,11 +384,11 @@ def test_incremental_listing_read_sends_one_request_when_three_issues_change() -
         nonlocal calls
         assert query != FULL_LISTING
         calls += 1
-        return changed
+        return changed[1:2] if query == OPEN_LISTING else changed
 
     result = _listing(store).read(REPO, read_issues)
     assert (calls, result[11].title, result[12].title, result[13].title) == (
-        1,
+        2,
         "One",
         "Two",
         "Three",
@@ -438,8 +452,8 @@ def _record(
 
 
 def _seeded(repo: str = REPO) -> CountingStore:
-    """A store that keeps a fit snapshot of the issues 2 and 1 of `repo`."""
-    listed = {2: _record(2), 1: _record(1)}
+    """A store that keeps a fit snapshot of the open issue 2 and the closed issue 1 of `repo`."""
+    listed = {2: _record(2), 1: _record(1, state=GitHubState.CLOSED)}
     return CountingStore(
         snapshot_of(repo, listed, schema_key=LISTING_SCHEMA_KEY, full_at=STARTED, started=STARTED)
     )
@@ -450,19 +464,25 @@ def _listing(store: CountingStore) -> IncrementalListing:
 
 
 def _nothing_changed(query: str) -> list[IssueRecord]:
+    """The open issues of `_seeded` as they were, and no change."""
     assert query != FULL_LISTING
-    return []
+    return [_record(2)] if query == OPEN_LISTING else []
+
+
+def _retitled(query: str) -> list[IssueRecord]:
+    """The open issue of `_seeded` with a new title, in both reads."""
+    assert query != FULL_LISTING
+    return [_record(2, title="New title")]
 
 
 def test_a_second_listing_of_the_process_starts_from_the_snapshot_that_the_first_one_held() -> None:
     """The lanes of a repository share one parsed snapshot: the store of the second listing is
-    not asked, and its records are the objects of the first read."""
+    not asked, and the record of a closed issue is the object of the first read."""
     first, second = _seeded(), _seeded()
     one = _listing(first).read(REPO, _nothing_changed)
     two = _listing(second).read(REPO, _nothing_changed)
     assert (first.loads, second.loads) == (1, 0)
-    assert all(two[number] is one[number] for number in one)
-    assert list(two) == [2, 1]
+    assert (two[1] is one[1], two == one, list(two)) == (True, True, [2, 1])
 
 
 def test_a_read_with_no_change_saves_nothing_and_a_changed_record_is_saved_once() -> None:
@@ -471,10 +491,9 @@ def test_a_read_with_no_change_saves_nothing_and_a_changed_record_is_saved_once(
     listing.read(REPO, _nothing_changed)
     listing.read(REPO, _nothing_changed)
     assert (first.loads, len(first.saves)) == (1, 0)
-    changed = _record(2, title="New title")
-    listing.read(REPO, lambda query: [changed])
+    listing.read(REPO, _retitled)
     assert len(first.saves) == 1
-    again = _listing(second).read(REPO, lambda query: [_record(2, title="New title")])
+    again = _listing(second).read(REPO, _retitled)
     assert (second.loads, len(second.saves), again[2].title) == (0, 0, "New title")
 
 
@@ -486,16 +505,133 @@ def test_a_read_with_no_change_renews_the_shared_copy_and_writes_no_file() -> No
     listing.read(REPO, _nothing_changed)
     listing.read(REPO, _nothing_changed)
     assert (store.loads, len(store.saves), len(store.refreshed)) == (1, 0, 2)
-    listing.read(REPO, lambda query: [_record(2, title="New title")])
+    listing.read(REPO, _retitled)
     assert (len(store.saves), len(store.refreshed)) == (1, 2)
+
+
+@pytest.mark.parametrize(
+    ("opened", "changed", "expected"),
+    [
+        # An open issue that neither read gives was deleted or transferred.
+        pytest.param([], [], {1: "closed"}, id="left"),
+        # An issue that closed before the reads is a change.
+        pytest.param([], [(2, "closed")], {2: "closed", 1: "closed"}, id="closed"),
+        # An issue that closes, opens or reopens between the two reads: the later read wins.
+        pytest.param([2], [(2, "closed")], {2: "closed", 1: "closed"}, id="closes-between"),
+        pytest.param([2], [(3, "open")], {3: "open", 2: "open", 1: "closed"}, id="opens-between"),
+        pytest.param([2], [(1, "open")], {2: "open", 1: "open"}, id="reopens-between"),
+    ],
+)
+def test_the_open_read_and_then_the_changes_give_the_open_issues(
+    opened: list[int], changed: list[tuple[int, str]], expected: dict[int, str]
+) -> None:
+    """The snapshot holds the open issue 2 and the closed issue 1 (#11118)."""
+    store = _seeded()
+    queries: list[str] = []
+
+    def read(query: str) -> list[IssueRecord]:
+        queries.append(query)
+        if query == OPEN_LISTING:
+            return [_record(number) for number in opened]
+        return [_record(number, state=GitHubState(state)) for number, state in changed]
+
+    listed = _listing(store).read(REPO, read)
+
+    assert store.kept is not None
+    kept = {issue.number: issue.state.value for issue in store.kept.issues}
+    assert (queries[0], queries[1].partition("&since=")[0], len(queries)) == (
+        OPEN_LISTING,
+        "state=all&sort=updated&direction=desc",
+        2,
+    )
+    assert ({n: issue.state.value for n, issue in listed.items()}, kept) == (expected, expected)
+
+
+_CLOSED_SUB: Final = _record(11, state=GitHubState.CLOSED, parent=10)
+_OPEN_SUB: Final = _record(11, parent=10)
+_ALONE: Final = _record(11)
+
+
+@pytest.mark.parametrize(
+    ("held", "opened", "changed", "at_open_read", "expected"),
+    [
+        # The open read has the change, so the count of the parent does not move again.
+        pytest.param(_OPEN_SUB, None, _CLOSED_SUB, (2, 1), (2, 1), id="closed-before"),
+        pytest.param(_ALONE, _OPEN_SUB, _OPEN_SUB, (3, 0), (3, 0), id="joined-before"),
+        # Only the read of the changes has the change, so it moves the count one time.
+        pytest.param(_OPEN_SUB, _OPEN_SUB, _CLOSED_SUB, (2, 0), (2, 1), id="closes-between"),
+        pytest.param(_CLOSED_SUB, None, _OPEN_SUB, (2, 2), (2, 1), id="reopens-between"),
+        pytest.param(None, None, _OPEN_SUB, (2, 0), (3, 0), id="opens-between"),
+        pytest.param(_ALONE, _ALONE, _OPEN_SUB, (2, 0), (3, 0), id="joins-between"),
+        pytest.param(_OPEN_SUB, _OPEN_SUB, _ALONE, (2, 0), (1, 0), id="leaves-between"),
+    ],
+)
+def test_the_count_of_an_open_parent_moves_only_by_the_changes_after_the_open_read(
+    held: IssueRecord | None,
+    opened: IssueRecord | None,
+    changed: IssueRecord,
+    at_open_read: tuple[int, int],
+    expected: tuple[int, int],
+) -> None:
+    """The open read gives the counts of the open parent 10 at that time (#11118)."""
+    total, completed = at_open_read
+    parent = _record(10, sub_issues=total, sub_issues_completed=completed)
+    listed = {issue.number: issue for issue in (held, _record(10, sub_issues=2)) if issue}
+    store = CountingStore(
+        snapshot_of(REPO, listed, schema_key=LISTING_SCHEMA_KEY, full_at=STARTED, started=STARTED)
+    )
+    still_open = [issue for issue in (opened, parent) if issue]
+
+    read = _listing(store).read(REPO, lambda q: still_open if q == OPEN_LISTING else [changed])
+
+    assert (read[10].sub_issues, read[10].sub_issues_completed) == expected
+    assert read[11] == changed
+
+
+def test_the_count_of_a_closed_parent_moves_one_time_for_a_change_in_both_reads() -> None:
+    """No read gives the closed parent 10. Issue 11 joined it before the open read, so the two
+    reads give the same change."""
+    parent = _record(10, state=GitHubState.CLOSED, sub_issues=2, sub_issues_completed=2)
+    listed = {11: _ALONE, 10: parent}
+    store = CountingStore(
+        snapshot_of(REPO, listed, schema_key=LISTING_SCHEMA_KEY, full_at=STARTED, started=STARTED)
+    )
+
+    read = _listing(store).read(REPO, lambda _: [_OPEN_SUB])
+
+    assert (read[10].sub_issues, read[10].sub_issues_completed) == (3, 2)
+
+
+@pytest.mark.parametrize("failed", [1, 2])
+def test_a_failed_page_of_the_open_read_leaves_the_snapshot_as_it_was(
+    github_api: GitHubApiFake, tmp_path: Path, failed: int
+) -> None:
+    """A page that fails ends the run with an error. The run keeps no part of the read, so no
+    issue goes out of the snapshot, and the next run reads from the same watermark."""
+    _first_run(github_api, tmp_path, _issue(2), _issue(1))
+    before = _kept(tmp_path)
+    second = f"{OPEN}&after=cursor"
+    link = {"Link": f'<https://api.github.com{second}>; rel="next"'}
+    refused = github_json({"message": "Not Found"}, status=404)
+    page = refused if failed == 1 else github_json([_issue(2)], headers=link)
+    github_api.route("GET", OPEN, page)
+    github_api.route("GET", second, refused)
+
+    with pytest.raises(GitHubNotFoundError, match="state=open"):
+        _store(tmp_path, at=STARTED + timedelta(hours=1)).issues()
+
+    github_api.route("GET", OPEN, github_json([_issue(2), _issue(1)]))
+    github_api.route("GET", _since("2026-01-01T08:59:00Z"), github_json([]))
+    numbers = [i.number for i in _store(tmp_path, at=STARTED + timedelta(hours=1)).issues()]
+    assert (_kept(tmp_path) == before, numbers) == (True, [2, 1])
 
 
 def test_a_full_read_reads_the_whole_listing_and_holds_it() -> None:
     first, second = _seeded(), _seeded()
-    whole = [_record(3), _record(1)]
+    whole = [_record(3, state=GitHubState.CLOSED), _record(1, state=GitHubState.CLOSED)]
     full = IncrementalListing(first, full=True, clock=lambda: STARTED + timedelta(minutes=5))
     full.read(REPO, lambda query: whole if query == FULL_LISTING else [])
-    listed = _listing(second).read(REPO, _nothing_changed)
+    listed = _listing(second).read(REPO, lambda query: [])
     assert (first.loads, len(first.saves), second.loads, list(listed)) == (0, 1, 0, [3, 1])
 
 

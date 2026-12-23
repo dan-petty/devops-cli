@@ -15,6 +15,7 @@ from devops_cli.roadmap.run import (
 from devops_cli.roadmap.step_metrics import ROUND_ROW, step_scope
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.listing_snapshot import (
+    OPEN_LISTING,
     FileSnapshotStore,
     IncrementalListing,
     reset_held_listings,
@@ -75,7 +76,7 @@ def test_incremental_listing_read_exports_span_attributes_and_row_scope(
     with step_scope(row=ROUND_ROW, lane="intake"):
         listing.read(_REPO, lambda _query: [issue])
     with step_scope(row="intake", lane="intake"):
-        listing.read(_REPO, lambda _query: [])
+        listing.read(_REPO, lambda query: [issue] if query == OPEN_LISTING else [])
 
     listing_spans = [s for s in otlp.spans if s.name == "roadmap.listing read"]
     assert len(listing_spans) == 2

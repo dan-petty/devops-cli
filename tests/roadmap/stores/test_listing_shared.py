@@ -50,6 +50,7 @@ if TYPE_CHECKING:
 STARTED = datetime(2026, 1, 1, 10, 0, tzinfo=UTC)
 REPOSITORY_URL = f"https://api.github.com/repos/{REPO}"
 FULL = f"/repos/{REPO}/issues?state=all&per_page=100"
+OPEN = f"/repos/{REPO}/issues?state=open&per_page=100"
 SNAPSHOT_KEY = f"valkey:roadmap:v1:snapshot:{REPO}"
 
 
@@ -229,14 +230,16 @@ def _labels_with_a_name(otlp: FakeCollector) -> list[str]:
 def test_a_cold_process_reads_the_shared_snapshot_and_at_most_two_pages(
     github_api: GitHubApiFake, tmp_path: Path, otlp: FakeCollector
 ) -> None:
-    """A process with no local snapshot starts from the shared one, reads one page of changes,
-    and counts the 3 pages of the full read that it did not send."""
-    github_api.route("GET", FULL, github_json([_issue(n) for n in range(250, 0, -1)]))
+    """A process with no local snapshot starts from the shared one, reads one page of open
+    issues and one of changes, and counts the 3 pages of the full read that it did not send."""
+    closed = [_issue(n, state="closed") for n in range(250, 3, -1)]
+    github_api.route("GET", FULL, github_json([*closed, _issue(3), _issue(2), _issue(1)]))
     _round(_tiered(tmp_path / "first"))
     _new_process()
     github_api.sent.clear()
     otlp.clear()
     changed = [_issue(n, updated="2026-01-01T10:30:00Z", title=f"new title {n}") for n in (3, 2, 1)]
+    github_api.route("GET", OPEN, github_json(changed))
     github_api.route("GET", _since("2026-01-01T08:59:00Z"), github_json(changed))
     later = STARTED + timedelta(hours=1)
 
@@ -253,7 +256,7 @@ def test_a_cold_process_reads_the_shared_snapshot_and_at_most_two_pages(
         _reads(otlp),
         _labels_with_a_name(otlp),
     ) == (
-        ["2026-01-01T08:59:00Z"],
+        [None, "2026-01-01T08:59:00Z"],
         250,
         ["new title 1", "new title 2", "new title 3"],
         250,
@@ -269,13 +272,14 @@ def test_the_newer_copy_of_the_two_tiers_gives_the_watermark(
     """The local copy has the watermark 09:00 and the shared copy 10:00: the read starts at 10:00."""
     FileSnapshotStore(tmp_path).save(_snapshot(STARTED - timedelta(hours=1), 2, 1))
     _valkey_store(shared_valkey).save(_snapshot(STARTED, 3, 2, 1))
+    github_api.route("GET", OPEN, github_json([_issue(3), _issue(2), _issue(1)]))
     github_api.route("GET", _since("2026-01-01T10:00:00Z"), github_json([]))
     later = STARTED + timedelta(hours=1)
 
     numbers = [issue.number for issue in _round(_tiered(tmp_path, at=later), at=later)]
 
     assert ([query.get("since") for query in _queries(github_api)], numbers) == (
-        ["2026-01-01T10:00:00Z"],
+        [None, "2026-01-01T10:00:00Z"],
         [3, 2, 1],
     )
 
@@ -290,11 +294,9 @@ def test_a_round_with_the_shared_tier_down_reads_the_local_file(
     """T2: the round reads the changes since the local watermark and keeps the new local file;
     one command reaches Valkey, and the round reads no visibility."""
     FileSnapshotStore(tmp_path).save(_snapshot(STARTED - timedelta(minutes=1), 2, 1))
-    github_api.route(
-        "GET",
-        _since("2026-01-01T09:59:00Z"),
-        github_json([_issue(3, updated="2026-01-01T10:30:00Z")]),
-    )
+    new = _issue(3, updated="2026-01-01T10:30:00Z")
+    github_api.route("GET", OPEN, github_json([new, _issue(2), _issue(1)]))
+    github_api.route("GET", _since("2026-01-01T09:59:00Z"), github_json([new]))
     asked: list[str] = []
 
     def visibility(repo: str) -> Visibility:
@@ -474,6 +476,7 @@ def test_a_private_repository_is_shared_only_under_the_sweep_user(
     from devops_cli.roadmap.stores.visibility import SWEEP_USER
 
     github_api.route("GET", FULL, github_json([_issue(2), _issue(1)]))
+    github_api.route("GET", OPEN, github_json([_issue(2), _issue(1)]))
     github_api.route("GET", _since("2026-01-01T08:59:00Z"), github_json([]))
     monkeypatch.setenv("DEVOPS_CLI_VALKEY_USER", SWEEP_USER)
     reset_settings_cache()
@@ -503,6 +506,7 @@ def test_a_private_repository_writes_no_shared_key_and_reads_github_under_agent_
     from devops_cli.config.settings import reset_settings_cache
 
     github_api.route("GET", FULL, github_json([_issue(2), _issue(1)]))
+    github_api.route("GET", OPEN, github_json([_issue(2), _issue(1)]))
     github_api.route("GET", _since("2026-01-01T08:59:00Z"), github_json([]))
     monkeypatch.setenv("DEVOPS_CLI_VALKEY_USER", "agent")
     reset_settings_cache()
@@ -545,6 +549,7 @@ def _round_after_a_failed_visibility_read(
     from devops_cli.roadmap.stores.listing_shared import repository_visibility
 
     github_api.route("GET", FULL, github_json([_issue(2), _issue(1)]))
+    github_api.route("GET", OPEN, github_json([_issue(2), _issue(1)]))
     github_api.route("GET", _since("2026-01-01T08:59:00Z"), github_json([]))
     _round(_tiered(tmp_path))
     change(FakeValkey(server=valkey_server))
@@ -1249,6 +1254,7 @@ def test_a_repository_that_became_private_leaves_the_shared_tier(
     from devops_cli.roadmap.stores.visibility import Visibility
 
     github_api.route("GET", FULL, github_json([_issue(2), _issue(1)]))
+    github_api.route("GET", OPEN, github_json([_issue(2), _issue(1)]))
     github_api.route("GET", _since("2026-01-01T08:59:00Z"), github_json([]))
     _round(_tiered(tmp_path))
     public_round = _keys(valkey_server)

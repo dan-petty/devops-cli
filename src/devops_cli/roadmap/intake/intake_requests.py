@@ -94,8 +94,9 @@ class _Steps:
 
     def reads(self) -> list[PlannedRequest]:
         """The reads every run makes before it decides any candidate: every issue, once, which
-        gives the candidates and the items alike. Without `full`, a run reads the issues changed
-        since the snapshot of the listing when one is fit to read from, else every issue (#4448)."""
+        gives the candidates and the items alike. Without `full`, a run reads the open issues
+        and the issues changed since the snapshot of the listing when one is fit to read from, else
+        every issue (#4448)."""
         if self.full:
             return self.step("issues", self.store.issues())
         no_snapshot = MESSAGES.roadmap.intake_request_conditions["no_snapshot"]

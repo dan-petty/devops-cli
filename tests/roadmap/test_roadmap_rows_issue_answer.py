@@ -1,7 +1,7 @@
 """A row leaves out an item that is no issue of the repository now, and goes on (#7331, #7337).
 
-The snapshot of a lane keeps the record of an issue that left the repository until the next full
-read. GitHub redirects the read of such an issue by its number, and the answer names the issue at
+An issue can leave the repository after a round read its listing, so the round still holds its
+record. GitHub redirects the read of such an issue by its number, and the answer names the issue at
 its new place. A listing below its number answers 404. The store refuses that answer, drops the
 record and logs the number one time. The row sends no write request for the item, gives it no
 failure, and works on its other items in the same round. The later rounds of the lane do not list
@@ -13,7 +13,7 @@ The rows run on the GitHub store over `GitHubFake`, the `gh` process edge.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -78,18 +78,35 @@ def github() -> GitHubFake:
 
 @pytest.fixture
 def lane(github: GitHubFake, tmp_path: Path) -> IncrementalListing:
-    """The listing of a lane whose snapshot holds #7 as an open item. After the lane kept the
-    snapshot, the issue left the repository: it is issue #12 of another repository now."""
+    """The listing of a lane whose snapshot holds #7 as an open item."""
     listing = IncrementalListing(FileSnapshotStore(tmp_path))
     assert _numbers(_round(github, listing)) == [7, 12]
-    github.move_issue(7, to=OTHER, as_number=12)
     return listing
 
 
-def _alternatives(github: GitHubFake, lane: IncrementalListing, model: Script) -> AlternativesPlan:
+def _round_that_loses(
+    github: GitHubFake, listing: IncrementalListing, moved: Mapping[int, int]
+) -> GitHubRoadmapStore:
+    """The store of a round that read its listing before the issues `moved` left the repository.
+    Each one is the issue of its value in another repository now."""
+    store = _round(github, listing)
+    assert set(moved) <= set(_numbers(store))
+    for number, place in moved.items():
+        github.move_issue(number, to=OTHER, as_number=place)
+    return store
+
+
+def _alternatives(
+    github: GitHubFake,
+    lane: IncrementalListing,
+    model: Script,
+    *,
+    moved: Mapping[int, int] | None = None,
+) -> AlternativesPlan:
     """One round of the alternatives check on the lane, as the row runs it: each check is written
-    when it is done, and the round fails when it tried items and checked none."""
-    store = _round(github, lane)
+    when it is done, and the round fails when it tried items and checked none. The issues `moved`
+    leave the repository after the round read its listing."""
+    store = _round_that_loses(github, lane, moved or {})
     plan = plan_alternatives(
         store,
         repo=REPO,
@@ -128,7 +145,7 @@ def test_an_alternatives_round_leaves_out_an_item_that_left_and_checks_the_other
     model = Script()
 
     with caplog.at_level(logging.INFO):
-        first = _alternatives(github, lane, model)
+        first = _alternatives(github, lane, model, moved={7: 12})
     second = _alternatives(github, lane, model)
 
     written = [args for args in github.writes() if f"repos/{REPO}/issues/8" in args]
@@ -153,11 +170,9 @@ def test_an_alternatives_round_leaves_out_an_item_whose_comments_answer_404(
     config(roadmap={"alternatives": {"references": "off"}})
     github.seed_issue(9, "feat(roadmap): add a check", labels=ITEM_LABELS, body="Text of 9")
     listing = IncrementalListing(FileSnapshotStore(tmp_path))
-    assert _numbers(_round(github, listing)) == [7, 9, 12]
-    github.move_issue(9, to=OTHER, as_number=13)
     model = Script()
 
-    first = _alternatives(github, listing, model)
+    first = _alternatives(github, listing, model, moved={9: 13})
     listed = _numbers(_round(github, listing))
     second = _alternatives(github, listing, model)
 
@@ -183,12 +198,9 @@ def test_an_alternatives_round_with_10_items_that_left_ends_with_success_in_one_
         fake.seed_issue(number, titles[number % 2], labels=ITEM_LABELS, body=f"Text of {number}")
     fake.issues[11]["title"] = titles[0]
     listing = IncrementalListing(FileSnapshotStore(tmp_path))
-    assert _numbers(_round(fake, listing)) == list(range(1, 12))
-    for number in range(1, 11):
-        fake.move_issue(number, to=OTHER, as_number=100 + number)
     model = Script()
 
-    plan = _alternatives(fake, listing, model)
+    plan = _alternatives(fake, listing, model, moved={n: 100 + n for n in range(1, 11)})
 
     assert (_checked(plan), _numbers(_round(fake, listing)), model.seen) == (([11], []), [11], [])
 
@@ -201,7 +213,8 @@ def test_a_status_sweep_sends_no_write_for_an_item_whose_read_answers_with_anoth
     and the next round does not list it."""
     planned = PlannedChanges("main", {7: "7-a-change"}, {})
 
-    synced = sync_statuses(_round(github, lane), repo=REPO, planned=planned)
+    first = _round_that_loses(github, lane, {7: 12})
+    synced = sync_statuses(first, repo=REPO, planned=planned)
     later = _round(github, lane)
     synced_later = sync_statuses(later, repo=REPO, planned=planned)
 
@@ -236,10 +249,8 @@ def test_the_status_passes_of_the_implement_row_leave_out_an_item_that_left_and_
         fake.seed_issue(number, f"fix(roadmap): repair {number}", **_stopped(number))
     fake.seed_issue(9, "fix(roadmap): repair 9", labels=ITEM_LABELS, body=ITEM_BODY)
     listing = IncrementalListing(FileSnapshotStore(tmp_path))
-    assert _numbers(_round(fake, listing)) == [6, 7, 8, 9]
-    fake.move_issue(7, to=OTHER, as_number=12)
     planned = PlannedChanges("main", {9: "9-a-change"}, {})
-    store = _round(fake, listing)
+    store = _round_that_loses(fake, listing, {7: 12})
 
     with caplog.at_level(logging.INFO):
         swept = sync_statuses(store, repo=REPO, planned=planned)
@@ -265,7 +276,7 @@ def test_a_write_that_fails_for_another_number_is_a_failure_of_its_item(
 ) -> None:
     """Only the error of no issue for the number of the item leaves the item out. The write of
     item #8 reads #7, which left the repository: the write of #8 failed, and the pass records it."""
-    store = _round(github, lane)
+    store = _round_that_loses(github, lane, {7: 12})
     eight = make_item(number=8, title="fix(roadmap): repair 8")
     done: list[int] = []
     failed: list[StageFailure] = []

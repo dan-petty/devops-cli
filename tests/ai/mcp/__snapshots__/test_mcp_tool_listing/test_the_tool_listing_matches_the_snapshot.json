@@ -6176,7 +6176,7 @@
         },
         "full": {
           "default": false,
-          "description": "Read the whole issue listing and replace the snapshot of it under the data directory. Without it, a run reads only the issues changed since the snapshot.",
+          "description": "Read the whole issue listing and replace the snapshot of it under the data directory. Without it, a run reads only the open issues and the issues changed since the snapshot.",
           "type": "boolean"
         },
         "issue": {

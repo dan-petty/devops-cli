@@ -627,17 +627,17 @@ def _repository() -> GitHubFake:
 def test_a_round_drops_the_record_of_an_issue_whose_read_answers_with_another_issue(
     tmp_path: Path,
 ) -> None:
-    """The snapshot of the lane holds #7 as an open item. The issue leaves the repository, which
-    the read of the changes does not show. The first read of #7 by its number takes the record
-    out of the listing of the round, and no later round of the lane lists it."""
+    """The round lists #7 as an open item, and the issue then leaves the repository. The first read
+    of #7 by its number takes the record out of the listing of the round, and no later round of the
+    lane lists it."""
     github = _repository()
     snapshots = FileSnapshotStore(tmp_path)
     listing = IncrementalListing(snapshots)
     listed_first = _numbers(_round(github, listing))
-    github.move_issue(7, to=OTHER, as_number=12)
 
     second = _round(github, listing)
     listed_before = _numbers(second)
+    github.move_issue(7, to=OTHER, as_number=12)
     read = second.item(7)
     listed_after = _numbers(second)
     listed_later = _numbers(_round(github, listing))
@@ -657,10 +657,11 @@ def test_a_round_drops_the_record_of_an_issue_whose_read_answers_with_another_is
 def test_a_dropped_record_stays_out_when_another_copy_of_the_snapshot_holds_it(
     tmp_path: Path,
 ) -> None:
-    """Another lane writes its copy of the snapshot, which still holds #7, over the shared one.
-    The lane that read #7 by its number keeps the record out until GitHub lists the number
-    again."""
+    """Another lane writes its copy of the snapshot, which still holds the closed #7, over the
+    shared one. The lane that read #7 by its number keeps the record out until GitHub lists the
+    number again."""
     github = _repository()
+    github.close(7, "completed")
     snapshots = FileSnapshotStore(tmp_path)
     listing = IncrementalListing(snapshots)
     _numbers(_round(github, listing))
@@ -687,10 +688,10 @@ def test_a_missing_issue_that_the_listing_holds_leaves_the_listing(tmp_path: Pat
     github = _repository()
     listing = IncrementalListing(FileSnapshotStore(tmp_path))
     _numbers(_round(github, listing))
-    del github.issues[7]
 
     second = _round(github, listing)
     listed_before = _numbers(second)
+    del github.issues[7]
     read = second.issue(7)
 
     assert (listed_before, read, _numbers(second), _numbers(_round(github, listing))) == (
@@ -711,10 +712,10 @@ def test_a_404_below_the_number_of_an_issue_that_left_drops_its_record(
     github = _repository()
     listing = IncrementalListing(FileSnapshotStore(tmp_path))
     _numbers(_round(github, listing))
-    github.move_issue(7, to=OTHER, as_number=12)
 
     second = _round(github, listing)
     listed_before = _numbers(second)
+    github.move_issue(7, to=OTHER, as_number=12)
     with caplog.at_level(logging.WARNING, logger=STORE_LOG):
         with pytest.raises(GitHubOperationError) as refused:
             read(second)
@@ -750,10 +751,10 @@ def test_a_redirect_that_gh_does_not_follow_drops_the_record_and_logs_it(
     github = _repository()
     listing = IncrementalListing(FileSnapshotStore(tmp_path))
     _numbers(_round(github, listing))
-    github.move_issue(7, to=OTHER, as_number=12, followed=False)
 
     second = _round(github, listing)
     listed_before = _numbers(second)
+    github.move_issue(7, to=OTHER, as_number=12, followed=False)
     with caplog.at_level(logging.WARNING, logger=STORE_LOG):
         read = second.item(7, fresh=True)
 
@@ -775,10 +776,10 @@ def test_a_410_of_the_comments_of_a_deleted_issue_drops_its_record(tmp_path: Pat
     github = _repository()
     listing = IncrementalListing(FileSnapshotStore(tmp_path))
     _numbers(_round(github, listing))
-    github.delete_issue(7)
 
     second = _round(github, listing)
     listed_before = _numbers(second)
+    github.delete_issue(7)
     with pytest.raises(GitHubOperationError) as refused:
         second.comments_on(7)
 

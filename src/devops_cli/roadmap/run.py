@@ -135,6 +135,7 @@ from devops_cli.exceptions import (
 )
 from devops_cli.exceptions.git import GitHubUnauthenticatedError
 from devops_cli.git.network import run_git_network
+from devops_cli.github.repo_ref import is_repository_name
 from devops_cli.github.request_scope import request_scope
 from devops_cli.lang import MESSAGES
 from devops_cli.models.webhooks import WebhookRelease
@@ -424,7 +425,8 @@ def _resolve_roadmap_repo_path(
     if len(parts) != 2 or not parts[0] or not parts[1]:
         raise error_cls(f"Invalid repository format (expected 'owner/name'): {repo}")
     owner, name = parts
-    if owner.startswith(("/", "\\", ".")) or name.startswith(("/", "\\", ".")):
+    # The name of a repository can start with a dot, such as `owner/.github`; an owner cannot.
+    if owner.startswith(".") or not is_repository_name(repo):
         raise error_cls(f"Invalid repository slug components: '{repo}'")
     root = (base_dir / "roadmap").resolve()
     target = safe_resolve_subpath(root, Path(owner) / name / leaf_filename, error_cls=error_cls)
