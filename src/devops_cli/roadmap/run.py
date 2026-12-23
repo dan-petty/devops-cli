@@ -435,6 +435,16 @@ def _resolve_roadmap_repo_path(
     return target
 
 
+def repo_clone_path(
+    data_dir: Path, repo: str, dirname: str = CONST_ROADMAP_RUN_CLONE_DIRNAME
+) -> Path:
+    """The folder of the clone `dirname` of `repo`: <data dir>/roadmap/<owner>/<name>/<dirname>,
+    with the owner and the name in lower case (ADR 0022). `ensure_checkout` writes it, the metrics
+    job reads it, and the cleanup of an absent repository deletes it. The cleanup knows only the
+    lower case name, so each spelling of a repository has one folder (#11129)."""
+    return _resolve_roadmap_repo_path(data_dir, repo.casefold(), dirname)
+
+
 _CONFIGURED_CLONES: set[Path] = set()
 
 
@@ -490,8 +500,7 @@ def ensure_checkout(
     *,
     blobless: bool = False,
 ) -> Path:
-    """Clone the repository to <data dir>/roadmap/<owner>/<name>/<dirname>, update it, return its
-    path. `clone` is the clone of `devops roadmap run`, `model-clone` the one of the commands of
+    """Clone the repository to its folder `repo_clone_path`, update it, return its path. `clone` is the clone of `devops roadmap run`, `model-clone` the one of the commands of
     the model rows, and `lanes/<lane>` the one of each lane of the Service, so the update of one
     never touches the checkout of another (#1532, #5553). With `blobless`, a new clone
     takes no blob of the history (`--filter=blob:none`, ADR 0049): the checkout of the
@@ -515,7 +524,7 @@ def ensure_checkout(
       reason, credentials masked. A timeout or a missing `git` binary propagates as
       `run_subprocess` raises it.
     """
-    clone_dir = _resolve_roadmap_repo_path(data_dir, repo, dirname, error_cls=GitOperationError)
+    clone_dir = repo_clone_path(data_dir, repo, dirname)
     clone_dir.parent.mkdir(parents=True, exist_ok=True)
     url = remote_url or CONST_GITHUB_CLONE_URL.format(repo=repo)
     resolved_clone = clone_dir.resolve()
@@ -1106,6 +1115,11 @@ def _run_metrics_adapter(
     )
 
     clone = _job_clone("metrics", clone_path)
+    if not (clone / ".git").exists():
+        raise GitOperationError(
+            MESSAGES.roadmap.run_metrics_clone_missing.format(repo=repo, folder=clone),
+            operation="metrics",
+        )
     at = now or datetime.now(UTC)
     report = collect_project_metrics_report(
         root=clone,

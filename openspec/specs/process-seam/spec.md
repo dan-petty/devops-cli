@@ -103,3 +103,10 @@ When the current `SIGINT` disposition is `signal.SIG_IGN`, `SigintHold.start()` 
 #### Scenario: Child inherits SIG_IGN while parent ignores SIGINT
 - **WHEN** a process with `SIGINT` set to `SIG_IGN` enters `SigintHold.start()` and starts a child via `run_subprocess`
 - **THEN** the child observes `signal.getsignal(signal.SIGINT) == signal.SIG_IGN` and the parent keeps `SIG_IGN` after `release()`
+
+### Requirement: A missing working directory
+`run_subprocess` SHALL name the working directory, and not the program, in the `stderr` of a child that cannot start because its `cwd` does not exist. The return code SHALL be 127.
+
+#### Scenario: Git in a missing folder
+- **WHEN** `run_subprocess` runs `git tag` with a `cwd` that does not exist
+- **THEN** the return code is 127, and `stderr` is `Working directory '<cwd>' not found`

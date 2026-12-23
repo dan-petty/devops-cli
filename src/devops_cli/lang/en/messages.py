@@ -5831,6 +5831,13 @@ class RoadmapMessages:
         "The roadmap {job} job reads its repository's clone and was given none: its row in the "
         "due table must set needs_clone."
     )
+    run_metrics_clone_missing: str = (
+        "The metrics of {repo} need its clone, and the folder {folder} holds none. The next sweep "
+        "with a due row that needs files makes it."
+    )
+    run_part_failed: str = "The {part} failed, and the run goes on: {error}"
+    run_parts_failed: str = "Failed in this run: {parts}"
+    cleanup_no_repositories: str = "The cleanup of absent repositories does nothing, because service.repos names no repository."
     run_lane_state_unremoved: str = (
         "The Service could not remove {path}, the state of a lane that it does not run: {error}"
     )

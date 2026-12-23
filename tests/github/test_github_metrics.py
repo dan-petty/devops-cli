@@ -175,6 +175,19 @@ def test_get_git_tag_entries_without_git_logs_the_missing_program(
     assert (entries, "Executable 'git' not found" in caplog.text) == ([], True)
 
 
+@pytest.mark.live("git")
+def test_get_git_tag_entries_of_a_missing_folder_logs_the_folder_and_not_the_program(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A missing folder gives no tags, and the warning names the folder (#11129)."""
+    folder = tmp_path / "gone"
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.github.metrics"):
+        entries = get_git_tag_entries(folder)
+
+    assert (entries, str(folder) in caplog.text, "Executable" in caplog.text) == ([], True, False)
+
+
 def test_count_bullet_commits() -> None:
     """Verify extraction of bulleted commits embedded in squash merge commit bodies."""
     body = (

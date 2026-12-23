@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import inspect
 import json
@@ -14,12 +15,14 @@ import pytest
 from fakeredis import FakeServer
 
 from devops_cli.config.constants import CONST_ROADMAP_ABSENT_REPOSITORIES
+from devops_cli.exceptions import ValidationError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap import brain_audit, brain_upkeep
+from devops_cli.roadmap.run import repo_clone_path
 from devops_cli.roadmap.sweep import (
+    _scan_unique_keys,
     absent_repo_waiting_key,
     cleanup_absent_repositories,
-    sweep_clone_path,
 )
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.valkey import valkey_client_on
@@ -41,7 +44,7 @@ def test_first_absence_records_hashed_waiting_key_and_deletes_nothing(tmp_path: 
     client = valkey_client_on(FakeServer(server_type="valkey"))
     absent_ref = RepoRef("Acme/OldRepo")
     exact_k, pref_k = _seed_repo_keys(client, absent_ref.display)
-    clone_dir = sweep_clone_path(tmp_path, absent_ref)
+    clone_dir = repo_clone_path(tmp_path, absent_ref.display)
     clone_dir.mkdir(parents=True)
     (clone_dir / "README.md").write_text("hi", encoding="utf-8")
 
@@ -74,11 +77,13 @@ def test_short_absence_keeps_keys_clone_and_waiting_key(tmp_path: Path) -> None:
             {"repo": absent_ref.key, "first_absent_at": (_NOW - timedelta(days=3)).isoformat()}
         ),
     )
-    clone_dir = sweep_clone_path(tmp_path, absent_ref)
+    clone_dir = repo_clone_path(tmp_path, absent_ref.display)
     clone_dir.mkdir(parents=True)
     (clone_dir / "data.txt").write_text("keep", encoding="utf-8")
 
-    result = cleanup_absent_repositories([], client=client, data_dir=tmp_path, now=_NOW)
+    result = cleanup_absent_repositories(
+        ["Acme/ActiveRepo"], client=client, data_dir=tmp_path, now=_NOW
+    )
 
     assert result.cleaned == ()
     assert result.waiting == (absent_ref.key,)
@@ -128,7 +133,7 @@ def test_seven_day_cleanup_unlinks_both_patterns_removes_clone_and_logs_once(
             {"repo": absent_ref.key, "first_absent_at": (_NOW - timedelta(days=7)).isoformat()}
         ),
     )
-    clone_dir = sweep_clone_path(tmp_path, absent_ref)
+    clone_dir = repo_clone_path(tmp_path, absent_ref.display)
     clone_dir.mkdir(parents=True)
     (clone_dir / "file.txt").write_text("bye", encoding="utf-8")
 
@@ -186,10 +191,35 @@ def test_duplicate_scan_entries_are_unlinked_once_and_counted_once() -> None:
             unlinked.extend(keys)
             return len(keys)
 
-    result = cleanup_absent_repositories([], client=_DupClient(), now=_NOW)  # type: ignore[arg-type]
+    result = cleanup_absent_repositories(
+        ["Acme/ActiveRepo"],
+        client=_DupClient(),  # type: ignore[arg-type]
+        now=_NOW,
+    )
 
     assert result.deleted_keys == 1
     assert unlinked == [exact_k, dup_key]
+
+
+@pytest.mark.parametrize("configured", [[], ["Acme/ActiveRepo", "not a repository"]])
+def test_an_empty_or_unreadable_list_changes_no_key_and_no_clone(
+    tmp_path: Path, configured: list[str]
+) -> None:
+    """A list that names no repository, or that holds a bad name, is a fault of the settings. The
+    wait of a repository is over, and it still keeps its keys and its clone (#11129)."""
+    client = valkey_client_on(FakeServer(server_type="valkey"))
+    absent_ref = RepoRef("Acme/OldRepo")
+    _seed_repo_keys(client, absent_ref.display)
+    record = {"repo": absent_ref.key, "first_absent_at": (_NOW - timedelta(days=8)).isoformat()}
+    client.set(absent_repo_waiting_key(absent_ref), json.dumps(record))
+    clone_dir = repo_clone_path(tmp_path, absent_ref.display)
+    clone_dir.mkdir(parents=True)
+    keys = _scan_unique_keys(client, "*")
+
+    with contextlib.suppress(ValidationError):
+        cleanup_absent_repositories(configured, client=client, data_dir=tmp_path, now=_NOW)
+
+    assert (_scan_unique_keys(client, "*"), clone_dir.is_dir()) == (keys, True)
 
 
 def test_gauge_counts_waiting_repositories() -> None:

@@ -319,7 +319,7 @@ def parse_tag_datetime(date_str: str) -> datetime.datetime:
 def _git_output(root: Path, *args: str, timeout: float) -> str | None:
     """The standard output of a local read of `git` in `root`, through the process seam, or None
     when git is missing, fails or runs out of time; the warning gives the cause, and the seam's
-    error names a missing program (#1538)."""
+    error names a missing program (#1538) or a missing folder `root` (#11129)."""
     try:
         done = run_subprocess(
             [BIN_GIT, *args], cwd=root, timeout=timeout, local_read=True, quiet=True

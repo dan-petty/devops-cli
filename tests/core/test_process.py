@@ -54,6 +54,16 @@ def test_run_subprocess_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "not found" in proc.stderr.lower()
 
 
+def test_run_subprocess_in_a_missing_folder_names_the_folder_and_not_the_program(
+    tmp_path: Path,
+) -> None:
+    """The start of a child gives the same error for a missing program and for a missing working
+    directory (#11129)."""
+    folder = tmp_path / "gone"
+    proc = run_subprocess(["git", "tag"], cwd=folder)
+    assert (proc.returncode, proc.stderr) == (127, f"Working directory '{folder}' not found")
+
+
 @pytest.mark.live("false")
 def test_run_subprocess_check_and_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify run_subprocess error handling with check=True and timeouts."""
