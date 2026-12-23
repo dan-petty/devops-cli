@@ -364,17 +364,24 @@ def collect_infra_apply(
     plan_record, read = run_plan(
         target, entry, active_settings, request, commit=held.commit, read=read
     )
-    report = None
+    report: ApplyReport | None = None
     if plan_record.status is PlanStatus.OK:
         apply_req = ApplyRequest(plan_id=plan_record.id, playbook=plan_record.playbook, item=pull)
-        report = apply_saved_plan(
-            target,
-            active_settings,
-            apply_req,
-            approve=lambda _: True,
-            record=False,
-            hold_checked=bool(held.origin_hold),
-        )
+        failed_reports: list[ApplyReport] = []
+        try:
+            report = apply_saved_plan(
+                target,
+                active_settings,
+                apply_req,
+                approve=lambda _: True,
+                record=False,
+                hold_checked=bool(held.origin_hold),
+                on_failure=failed_reports.append,
+            )
+        except Exception:  # failure report captured by on_failure for publish phase
+            if not failed_reports:
+                raise
+            report = failed_reports[0]
     output = InfraApplyOutput(repo=repo, plan=plan_record, read=read, report=report)
     write_output(folders, CONST_ROADMAP_INFRA_APPLY_OUTPUT_FILE, output)
     return output

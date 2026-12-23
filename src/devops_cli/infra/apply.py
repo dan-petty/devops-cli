@@ -382,6 +382,7 @@ def apply_saved_plan(
     approve: Callable[[InfraPlan], bool],
     record: bool = True,
     hold_checked: bool = False,
+    on_failure: Callable[[ApplyReport], None] | None = None,
 ) -> ApplyReport:
     """Apply the saved plan of `request` to the hosts of the repo, after `approve` says yes, and
     record the audit record and the metric of the apply. A refusal raises after its record; a stop
@@ -463,13 +464,16 @@ def apply_saved_plan(
         except BaseException as exc:
             kind = ApplyResult.STOPPED if progress.changing else ApplyResult.REFUSED
             reason = exc.message if isinstance(exc, DevOpsCLIError) else mask_secrets(repr(exc))
+            failed = report(kind, reason)
             if record:
                 record_apply(
-                    report(kind, reason),
+                    failed,
                     item=request.item,
                     changed=progress.changed,
                     retries=progress.retries,
                 )
+            if on_failure is not None:
+                on_failure(failed)
             raise
         done = report(*result)
         if record:
