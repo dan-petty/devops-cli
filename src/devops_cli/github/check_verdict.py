@@ -22,7 +22,7 @@ from devops_cli.config.constants import (
     CONST_MAX_ERROR_DETAIL_LENGTH,
 )
 from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
-from devops_cli.exceptions.git import GitHubOperationError
+from devops_cli.exceptions.git import GitHubOperationError, GitHubUnauthenticatedError
 from devops_cli.github.rate_limiter import run_gh
 from devops_cli.github.session import get_github_session
 
@@ -322,6 +322,8 @@ def _check_run_pages(
     try:
         listing = session or get_github_session()
         runs = list(listing.paginate(check_runs, iterable_key="check_runs"))
+    except GitHubUnauthenticatedError:
+        raise
     except GitHubOperationError as err:
         return [], f"GitHub check-runs API error: {str(err)[:CONST_MAX_ERROR_DETAIL_LENGTH]}"
     return [run for run in runs if isinstance(run, dict)], ""
