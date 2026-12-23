@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-12-23
+skip_specs: false
+retire_capabilities: true
