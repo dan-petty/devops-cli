@@ -128,7 +128,7 @@ dev = [
     "syrupy==7.0.4",
     "ast-grep-cli==0.51.4",
     "time-machine==3.6.0",
-    "fakeredis[valkey]==2.41.0",
+    "fakeredis[valkey]==2.42.0",
     "types-docker==7.2.0.20261219",
     "coloraide==8.17.4",
     # Required by complexity_fact (#6380): declaring it in dev ensures plain `uv run` test
