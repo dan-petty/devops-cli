@@ -34,7 +34,7 @@ On each push to `main` that opens or updates a release pull request, the step `E
 
 To hold a release, set the label `hold-release` on the release pull request and turn auto-merge off one time (**Disable auto-merge** in the GitHub web UI) before its checks pass. Each later push to `main` leaves auto-merge off while `hold-release` is set. To release again, remove `hold-release` and either merge the pull request by hand or wait for the next push to `main`.
 
-The job `Tests on Main` runs `devops_cli.release.release_files` from the base commit to verify that the compare diff of `main` and the head commit modifies only `.release-please-manifest.json`, `CHANGELOG.md`, `pyproject.toml` and `uv.lock`, and adds, removes or renames none of them. The job reads the files of the compare diff with `gh api` and gives them to the command as a JSON file. The command sends no request (#11144). It reads the compare diff rather than the pull request file list, because that list can hold files of `main` after the merge base moves (#5388).
+The job `Tests on Main` runs `devops_cli.release.release_files` from the base commit to verify that the compare diff of `main` and the head commit modifies only `.release-please-manifest.json`, `CHANGELOG.md`, `pyproject.toml` and `uv.lock`, and adds, removes or renames none of them. The job reads the files of the compare diff with `gh api` and gives them to the command as a JSON file. The command sends no request (#11144). The job reads the compare diff, not the file list of the pull request. That list can hold files of `main` after the merge base moves (#5388).
 
 ## What the merge publishes
 
