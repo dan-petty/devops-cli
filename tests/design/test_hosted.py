@@ -402,6 +402,13 @@ _READ_FOCUSED: Final[str] = f"""(selectors) => {{
   }});
   return Object.assign({{}}, ...found);
 }}"""
+# The color of the line around the menu, and of the line below an item and below a disabled item.
+_READ_MENU_LINES: Final[str] = """() => {
+  const style = (selector) => getComputedStyle(document.querySelector(selector));
+  const edge = style(".argo-dropdown__content").boxShadow.match(/^(rgb.*) 0px 0px 0px 1px$/);
+  return [edge ? edge[1] : "transparent",
+    ...["#item", "#item-disabled"].map((item) => style(item).borderBottomColor)];
+}"""
 _READ_CENTERS: Final[str] = """(selectors) => selectors.map((selector) => {
   const box = document.querySelector(selector).getBoundingClientRect();
   return [box.x + box.width / 2, box.y + box.height / 2];
@@ -598,10 +605,21 @@ def _button_state_faults(page: Page, theme: ThemeMode) -> dict[str, object]:
 
 
 def _state_faults(page: Page, theme: ThemeMode, *, at_rest: bool) -> dict[str, object]:
-    """The states of the parts of `_STATES_PAGE` with the wrong colors, or with less than 4.5:1."""
+    """The states of the parts of `_STATES_PAGE` with the wrong colors, or with less than 4.5:1. With
+    the bundle after the main styles, also the parts that do not keep their colors, and the wrong
+    lines of the menu."""
     values = tokens(theme)
-    states = _read_states(page, tuple(_STATE_COLORS))
+    states = _read_states(page, (*_STATE_COLORS, *_KEPT_PARTS))
     faults: dict[str, object] = {}
+    if at_rest:
+        for part in _KEPT_PARTS:
+            found = {state: colors[part] for state, colors in states.items()}
+            if len(set(found.values())) > 1:
+                faults[f"kept {part}"] = found
+        lines: list[str] = page.evaluate(_READ_MENU_LINES)
+        wanted_lines = [values[name] for name in ("color-border-strong", *["color-border"] * 2)]
+        if [_as_hex(line) for line in lines] != wanted_lines:
+            faults["menu lines"] = lines
     for part, (rest, focus, pointer) in _STATE_COLORS.items():
         wanted = {
             "rest": rest if at_rest else None,
@@ -1170,55 +1188,17 @@ def test_argocd_form_labels_are_readable_with_and_without_the_focus(chrome_page:
 def test_argocd_links_buttons_and_menu_items_are_readable_in_each_state(chrome_page: Page) -> None:
     """Each kind of link, button and menu item has the tokens of its state, and its text has 4.5:1 or
     more, in each theme. At rest, the bundle comes after the main styles, as in Argo CD. In each other
-    state, also while the reader presses the part, the order of the styles has no effect."""
+    state, also while the reader presses the part, the order of the styles has no effect.
+
+    A sidebar item, a notice, a status link, a tab, a table cell and a disabled split button keep
+    their colors in each state. The ground of a menu is the ground of the page, so a line of
+    `color.border-strong` shows the menu, and a line of `color.border` is between its items."""
     faults: dict[tuple[str, int], dict[str, object]] = {}
     for theme in THEME_MODES:
         for place in (0, len(_ARGOCD_STYLES)):
             _open_argocd_page(chrome_page, _STATES_PAGE, theme, system=theme, bundle_place=place)
             if fault := _state_faults(chrome_page, theme, at_rest=place > 0):
                 faults[theme, place] = fault
-
-    assert faults == {}
-
-
-@pytest.mark.browser
-@pytest.mark.live("google-chrome", "node")
-def test_argocd_menu_has_a_line_around_it_and_between_its_items(chrome_page: Page) -> None:
-    """The ground of a menu is the ground of the page, so a line of `color.border-strong` shows the
-    menu. The line between two items has `color.border`, also below a disabled item."""
-    found: dict[ThemeMode, list[str]] = {}
-    for theme in THEME_MODES:
-        _open_argocd_page(chrome_page, _STATES_PAGE, theme, system=theme)
-        edge, *lines = chrome_page.evaluate(
-            "() => [getComputedStyle(document.querySelector('.argo-dropdown__content')).boxShadow"
-            ".replace(/ 0px 0px 0px 1px$/, ''), ...['#item', '#item-disabled'].map((item) =>"
-            " getComputedStyle(document.querySelector(item)).borderBottomColor)]"
-        )
-        found[theme] = [_as_hex(color) for color in (edge, *lines)]
-
-    assert found == {
-        theme: [
-            tokens(theme)["color-border-strong"],
-            *([tokens(theme)["color-border"]] * 2),
-        ]
-        for theme in THEME_MODES
-    }
-
-
-@pytest.mark.browser
-@pytest.mark.live("google-chrome", "node")
-def test_argocd_parts_with_colors_of_their_own_keep_them_in_each_state(chrome_page: Page) -> None:
-    """The items of the sidebar, a notice, a status link, a tab, a table cell and a disabled split
-    button have the same colors at rest, with the focus and under the pointer. The rules for plain
-    links and for buttons do not change them."""
-    faults: dict[tuple[str, str], dict[str, tuple[str, str]]] = {}
-    for theme in THEME_MODES:
-        _open_argocd_page(chrome_page, _STATES_PAGE, theme, system=theme)
-        states = _read_states(chrome_page, _KEPT_PARTS)
-        for part in _KEPT_PARTS:
-            found = {state: colors[part] for state, colors in states.items()}
-            if len(set(found.values())) > 1:
-                faults[theme, part] = found
 
     assert faults == {}
 
