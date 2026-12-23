@@ -500,8 +500,10 @@ def ensure_checkout(
     *,
     blobless: bool = False,
 ) -> Path:
-    """Clone the repository to its folder `repo_clone_path`, update it, return its path. `clone` is the clone of `devops roadmap run`, `model-clone` the one of the commands of
-    the model rows, and `lanes/<lane>` the one of each lane of the Service, so the update of one
+    """Clone the repository to its folder `repo_clone_path`, update it, return its path.
+
+    `clone` is the clone of the sweep and of `devops roadmap run`, `model-clone` the one of the
+    commands of the model rows, and `lanes/<lane>` the one of each lane, so the update of one
     never touches the checkout of another (#1532, #5553). With `blobless`, a new clone
     takes no blob of the history (`--filter=blob:none`, ADR 0049): the checkout of the
     default branch fetches the blobs of its commit in one batch, and git fetches an older blob when

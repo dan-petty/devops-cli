@@ -333,6 +333,7 @@ class _Judge:
         planned: PlannedChanges,
         pull_status: Callable[[int], PullStatus],
         check_reader: Callable[[str, str, str], CheckVerdictSummary] = read_check_runs,
+        fetch: bool = True,
     ) -> None:
         self._store = store
         self._repo = repo
@@ -343,6 +344,7 @@ class _Judge:
         self._default_rev = f"origin/{planned.default}"
         self._pull_status = pull_status
         self._check_reader = check_reader
+        self._fetch = fetch
         self._bot = load_settings().service.github_app.bot_login
 
     def judge(self, item: Item) -> ImplementTarget | str:
@@ -521,7 +523,7 @@ class _Judge:
         )
         if held is not None:
             return held
-        authors = branch_authors(self._source, branch, operation=GIT_OPERATION)
+        authors = branch_authors(self._source, branch, operation=GIT_OPERATION, fetch=self._fetch)
         other = next((author for author in authors if author != self._bot), None)
         if other is not None:
             return texts.implement_left_foreign.format(author=other, bot=self._bot)
@@ -672,6 +674,7 @@ def plan_implement(
     probes: Collection[int] = (),
     remote_heads: str | None = None,
     check_reader: Callable[[str, str, str], CheckVerdictSummary] = read_check_runs,
+    fetch: bool = True,
 ) -> ImplementPlan:
     """Plans a run without a write to git or to GitHub: up to `limit` Staged or Planned items that
     `filters` name, and the named items that the job leaves out. `source` is the clone of the
@@ -679,7 +682,8 @@ def plan_implement(
     (the Service reads them once for a round, #2920). With `why`, the plan also lists the open
     items that the filter does not name. `probe` is the issue that `walk_named` judges also after
     the limit, and `probes` are the issues that it judges there too (#2911, #10771). `remote_heads`
-    is the heads of `origin` when the caller read them already."""
+    is the heads of `origin` when the caller read them already. Without `fetch`, the plan reads each
+    branch as the last fetch left it, for a clone that another process fetches (#11129)."""
     checkout = Path(source)
     inspect_checkout(checkout, repo)
     client = get_github_session().client
@@ -689,10 +693,13 @@ def plan_implement(
         source=checkout,
         remote_heads=read_remote_heads(checkout) if remote_heads is None else remote_heads,
         planned=(
-            read_planned_changes(checkout, operation=GIT_OPERATION) if planned is None else planned
+            read_planned_changes(checkout, operation=GIT_OPERATION, fetch=fetch)
+            if planned is None
+            else planned
         ),
         pull_status=lambda pull: client.get_pull_status(repo, pull),
         check_reader=check_reader,
+        fetch=fetch,
     )
     if item_number is not None:
         selected, left_out = _named(judge, store, item_number)

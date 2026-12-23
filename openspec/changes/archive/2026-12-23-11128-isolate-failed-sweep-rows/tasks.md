@@ -8,6 +8,8 @@
   - Verification: `$ uv run pytest tests/commands/test_roadmap_sweep_failures.py tests/roadmap/test_roadmap_sweep.py -q`
 - [x] 1.3 Send no success time for a repository with a failed row
   - Verification: `$ uv run pytest tests/telemetry/test_roadmap_sweep_gauges.py -q`
+- [x] 1.4 Let the two errors that end a run also end the loop over the items of a row
+  - Verification: `$ uv run pytest tests/commands/test_roadmap_sweep_failures.py tests/roadmap/test_roadmap_open_row.py -q`
 
 ## 2. Behavior: one clone folder
 
@@ -19,11 +21,15 @@
   - Verification: `$ uv run pytest tests/roadmap/test_absent_repo_cleanup.py -q`
 - [x] 2.4 Name the missing folder in the process seam
   - Verification: `$ uv run pytest tests/core/test_process.py tests/github/test_github_metrics.py -q`
+- [x] 2.5 Read the clone in the metrics job with no fetch
+  - Verification: `$ uv run pytest tests/roadmap/test_roadmap_throttle_wait.py tests/roadmap/test_roadmap_inbox_requests.py -q`
 
 ## 3. Documents
 
 - [x] 3.1 Record the clone path in the status history of ADR 0022, and correct the complete sweep in `docs/TELEMETRY.md` and `docs/CLUSTER.md`
   - Verification: `$ uv run devops docs check`
+- [x] 3.2 Remove the requirement and the constant of the retired lane clones
+  - Verification: `$ ! git grep -n RETIRED_CLONE_DIRNAMES -- src tests`
 
 ## Workflow follow-up
 

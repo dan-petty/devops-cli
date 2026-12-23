@@ -15,7 +15,7 @@ How one run of `devops roadmap sweep` or `devops roadmap metrics` treats a faile
 - **THEN** the run reads the Cloudflare page and collects the metrics of each repository, and the command ends with status 1
 
 ### Requirement: Two errors end a run at once
-A run of `devops roadmap sweep` or `devops roadmap metrics` SHALL start no other part after GitHub refuses the identity. After a `SharedStateUnavailableError` it SHALL start no other part and SHALL end with status 75, also when a `RoadmapRunError` holds that error.
+This requirement applies to `devops roadmap sweep` and `devops roadmap metrics`. When a part ends because GitHub refuses the identity, the run SHALL start no other part. When a part ends with `SharedStateUnavailableError`, the run SHALL start no other part and SHALL end with status 75. That is also true when a `RoadmapRunError` holds that error.
 
 #### Scenario: Valkey does not answer in a row
 - **WHEN** a row of the first repository raises `SharedStateUnavailableError` inside `run_due_jobs`
@@ -24,6 +24,13 @@ A run of `devops roadmap sweep` or `devops roadmap metrics` SHALL start no other
 #### Scenario: GitHub refuses the identity
 - **WHEN** a row raises `GitHubUnauthenticatedError`
 - **THEN** no other row of the sweep starts, and the command ends with status 1
+
+### Requirement: A row does not record these two errors as a failed item
+A row that writes its items through `write_each`, and the row `open`, SHALL end at once when GitHub refuses the identity. They SHALL also end at once with `SharedStateUnavailableError`. Such a row SHALL NOT record the error as the failure of one item.
+
+#### Scenario: Valkey does not answer in the write of one item
+- **WHEN** the Status sync of a row has two items to write, and the record lock gets no answer in the first write
+- **THEN** the second item gets no write, no other row of the sweep starts, and the command ends with status 75
 
 ### Requirement: One clone of a repository serves the sweep, the metrics job and the cleanup
 `ensure_checkout`, `devops roadmap metrics` and `cleanup_absent_repositories` SHALL get the clone folder of a repository from `repo_clone_path`: `roadmap/<owner>/<name>/clone` in the data folder, with the owner and the name in lower case.
@@ -35,6 +42,13 @@ A run of `devops roadmap sweep` or `devops roadmap metrics` SHALL start no other
 #### Scenario: The cleanup after a sweep
 - **WHEN** a sweep cloned `Example/Roadmap`, and `cleanup_absent_repositories` finds that repository absent for 8 days
 - **THEN** it deletes the clone that the sweep made, and keeps the clone of each other repository
+
+### Requirement: The metrics job writes no ref of the shared clone
+`devops roadmap metrics` SHALL run no `git fetch` in the clone of a repository, because a sweep can fetch in that clone at the same time. The check for items that wait behind the stage or implement limit SHALL read the branches that the last fetch left in the clone.
+
+#### Scenario: The branches moved since the sweep
+- **WHEN** a Staged item and a Ready item are due, `main` and the staged branch moved on `origin` since the sweep, and `devops roadmap metrics` runs
+- **THEN** `devops_cli_roadmap_stalled_items` has its points, and each ref of the clone is as the sweep left it
 
 ### Requirement: Metrics with no clone fail
 The metrics of a repository SHALL fail with an error that names the repository and the folder when the folder holds no clone. They SHALL send no gauge for that repository.

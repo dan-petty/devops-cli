@@ -28,7 +28,7 @@ from typing import Final, NamedTuple
 from devops_cli.config.constants import CONST_OPENSPEC_CONFIG_PATH
 from devops_cli.config.defaults import DEFAULT_ROADMAP_IMPLEMENT_LIMIT
 from devops_cli.config.settings import load_settings
-from devops_cli.git.worktree_add import read_remote_heads
+from devops_cli.git.worktree_add import read_remote_heads, tracked_heads
 from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
@@ -229,6 +229,10 @@ def waits_behind_throttle(
     `roadmap.stage.planned_limit`. The selection is the one that `devops roadmap explain` reports:
     `read_stage_selection` and `plan_implement` judge each due item as a probe. An item that a rule
     leaves out, and an item with no due stage or implement job, is not in the set.
+
+    `source` is a clone that its owner keeps up to date. The check reads the branches of the last
+    fetch and runs no fetch: the metrics job reads the clone while a sweep fetches in it, and two
+    fetches at one time fail on the lock of a ref (#11129).
     """
     listed = list(items)
     by_number = {item.number: item for item in listed}
@@ -253,7 +257,8 @@ def waits_behind_throttle(
     checkout = Path(source)
     stage_settings = load_settings().roadmap.stage
     reads = _Reads(
-        read_remote_heads(checkout), read_planned_changes(checkout, operation=_GIT_OPERATION)
+        tracked_heads(checkout),
+        read_planned_changes(checkout, operation=_GIT_OPERATION, fetch=False),
     )
     stage_beyond: set[int] = set()
     stage_kinds: dict[int, LeftOutKind] = {}
@@ -283,6 +288,7 @@ def waits_behind_throttle(
             probes=tuple(implement_due),
             remote_heads=reads.heads,
             planned=reads.planned,
+            fetch=False,
         )
         implement_beyond = set(plan.beyond)
     found: set[int] = set()

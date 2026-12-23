@@ -23,11 +23,16 @@ from devops_cli.exceptions.git import GitHubUnauthenticatedError
 from devops_cli.exceptions.valkey import ValkeyConnectionError
 from devops_cli.roadmap import run as run_mod
 from devops_cli.roadmap import shared_state, sweep
+from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.run import JobOutcome, JobRow
+from devops_cli.roadmap.stage.stage import raise_for_failed
+from devops_cli.roadmap.status_sync import sync_statuses
 from devops_cli.roadmap.stores import store as store_mod
+from devops_cli.roadmap.stores.store import ItemField
 from devops_cli.telemetry import service_status
 from devops_cli.telemetry.instruments import ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP
 from tests.support.fakes.otlp import FakeCollector
+from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "roadmap_store")
 
@@ -162,6 +167,44 @@ def test_a_row_that_gets_no_answer_from_valkey_ends_the_run_with_status_75(
     result = cli("roadmap", "sweep")
 
     assert (result.exit_code, started) == (75, [(FIRST, "watch"), (FIRST, "implement")])
+    assert _swept(otlp) == []
+
+
+def test_an_item_write_that_gets_no_answer_from_valkey_ends_the_run_with_status_75(
+    cli: Callable[..., Any],
+    started: list[tuple[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    roadmap_store: InMemoryRoadmapStore,
+    otlp: FakeCollector,
+) -> None:
+    """The Status sync of the row `implement` writes its items one after the other. The record lock
+    gets no answer in the first write, so no later item and no other row starts."""
+    for _ in range(2):
+        number = roadmap_store.seed_issue(
+            "fix(roadmap): sync the Status",
+            labels=("type/bug",),
+            fields={ItemField.PRIORITY: "P2-Medium", ItemField.STATUS: "Planned"},
+        )
+        item = roadmap_store.item(number)
+        assert item is not None
+        roadmap_store.set_marks(item, {ItemField.STATUS: "Planned"})
+    roadmap_store.fail_write(write="set_field", error=_unanswered())
+    before = len(roadmap_store.writes)
+
+    def sync(*, store: Any, repo: str, **_: Any) -> JobOutcome:
+        started.append((repo, "implement"))
+        synced = sync_statuses(store, repo=repo, planned=PlannedChanges("main", {}, {}))
+        raise_for_failed(synced.failed)
+        return JobOutcome()
+
+    watch, _implement, stage = sweep.SWEEP_ROWS
+    row = JobRow(name="implement", interval=timedelta(0), runner=sync, first_run_due=True)
+    monkeypatch.setattr(sweep, "SWEEP_ROWS", (watch, row, stage))
+
+    result = cli("roadmap", "sweep")
+
+    assert (result.exit_code, started) == (75, [(FIRST, "watch"), (FIRST, "implement")])
+    assert len(roadmap_store.writes) - before == 1
     assert _swept(otlp) == []
 
 

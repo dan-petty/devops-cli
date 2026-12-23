@@ -53,13 +53,6 @@ Each lane SHALL run its rows that need files in the clone `lanes/<lane>` of the 
 - **WHEN** a file of the clone of the lane `stage` changes, and the lane `refine` then runs a round
 - **THEN** the file of the clone of `stage` keeps the change
 
-### Requirement: The start removes the state of lanes that the Service does not run
-When `devops serve --service` starts, the Service SHALL remove each clone and each snapshot of a lane that it does not run: the clones under `lanes/` of each repository of `service.repos`, the clones `clone`, `model-clone` and `triage-clone`, and the directories `listing-<name>` of the state directory. It SHALL keep every other file. A path that it cannot remove SHALL go to the log as a warning, and the start SHALL go on.
-
-#### Scenario: A clone and a snapshot of a lane that the Service does not run
-- **WHEN** the repository directory holds `lanes/model`, `lanes/stage` and `model-clone`, and the state directory holds `listing-model`, `listing-stage` and `listing`, and the Service runs the default lanes
-- **THEN** the start removes `lanes/model`, `model-clone` and `listing-model`, and keeps `lanes/stage`, `listing-stage`, `listing` and `schedule.json`
-
 ### Requirement: A trigger carries an optional subject
 A trigger SHALL carry an optional subject, the number of the issue that its event is about. A batch SHALL hold the subjects of the triggers that it coalesces. The webhook consumer SHALL give the number of the issue of a delivery as the subject.
 

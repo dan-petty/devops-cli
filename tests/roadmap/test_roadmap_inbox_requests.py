@@ -87,8 +87,10 @@ def test_the_stalled_plan_reads_the_clone_and_the_selection_and_writes_nothing()
     clone = [r.argv[3:] for r in reads if r.argv[:3] == ("git", "-C", "<model-clone>")]
 
     assert writes == ()
-    assert ("fetch", "--prune", "origin") in clone
-    assert ("ls-remote", "--heads", "origin") in clone
+    assert [argv for argv in clone if argv[0] in ("fetch", "ls-remote")] == [
+        ("fetch", "--prune", "origin")
+    ]
+    assert any(argv[0] == "for-each-ref" for argv in clone)
     assert ("ls-tree", "-r", "--name-only", "-z", "origin/main") in clone
     assert any(argv[:1] == ("archive",) for argv in clone)
     assert any(r.argv[:1] == ("openspec",) for r in reads)
