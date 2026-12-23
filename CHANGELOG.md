@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.419.4](https://github.com/dan-petty/devops-cli/compare/v0.419.3...v0.419.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **design:** show the focus outline of cut Argo CD links ([#11098](https://github.com/dan-petty/devops-cli/issues/11098)) ([b966cd3](https://github.com/dan-petty/devops-cli/commit/b966cd3efba51ddaeab38ea3e2f044afe8e1e323)), closes [#11093](https://github.com/dan-petty/devops-cli/issues/11093)
+* **monitoring:** measure spend coverage without extrapolation ([#11108](https://github.com/dan-petty/devops-cli/issues/11108)) ([83f81a6](https://github.com/dan-petty/devops-cli/commit/83f81a6dc4daf40fedc21f0b7332a26d4ddb9190))
+
+
+### Code Refactoring
+
+* **deps:** move to pydantic-ai 2.83 and harness 0.83 ([#11107](https://github.com/dan-petty/devops-cli/issues/11107)) ([c5b4598](https://github.com/dan-petty/devops-cli/commit/c5b4598260cb0f5da07cf338623b3004a98f92c6))
+
 ## [0.419.3](https://github.com/dan-petty/devops-cli/compare/v0.419.2...v0.419.3) (2026-12-22)
 
 
