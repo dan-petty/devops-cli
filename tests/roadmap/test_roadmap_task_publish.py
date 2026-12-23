@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_TASK_TOKEN_PERMISSIONS,
     CONST_GITHUB_COMMENT_MAX_CHARS,
@@ -252,3 +254,50 @@ def test_run_task_publishes_a_reply_and_a_stop_writes_nothing() -> None:
     assert calls == [number]
     assert result.published is not None
     assert result.published["closed"] is True
+
+
+def test_update_issue_reads_fresh_issue_instead_of_stale_brain_copy(
+    shared_valkey: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When the brain holds a fresh cached copy of an issue whose body was edited on GitHub,
+    `update_issue` reads with `fresh=True` and keeps the GitHub edit in the new body (#11201)."""
+    from datetime import UTC, datetime
+
+    from devops_cli.github.repo_ref import RepoRef
+    from devops_cli.roadmap.stores.brain_issues import CachedIssue, remember_issue
+    from devops_cli.roadmap.stores.store import IssueRecord
+
+    del shared_valkey
+    now = datetime.now(UTC)
+    store, number = _store()
+    other = store.seed_issue("Other", body="Recent edit on GitHub.")
+    stale_record = IssueRecord(
+        number=other,
+        title="Other",
+        url=f"https://github.com/{REPO}/issues/{other}",
+        body="Stale cached body.",
+        labels=(),
+        updated_at=now,
+    )
+    remember_issue(RepoRef(REPO), CachedIssue(record=stale_record, etag='W/"1"', checked_at=now))
+
+    orig_issue = store.issue
+    seen_fresh: list[bool] = []
+
+    def cached_or_live(issue_num: int, *, fresh: bool = False) -> IssueRecord | None:
+        if issue_num == other:
+            seen_fresh.append(fresh)
+            if not fresh:
+                return stale_record
+        return orig_issue(issue_num, fresh=fresh)
+
+    monkeypatch.setattr(store, "issue", cached_or_live)
+    action = TaskAction(kind="update_issue", number=other, body="Task update.")
+    publish_task(store, REPO, number, _reply(actions=[action]), max_actions=5)
+
+    body = store.read_issue_body(other)
+    assert seen_fresh == [True]
+    assert "Recent edit on GitHub." in body
+    assert "Stale cached body." not in body
+    assert "Task update." in body

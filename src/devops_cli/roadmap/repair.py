@@ -203,7 +203,7 @@ def dry_run_repair(repo: str) -> RepairPlan:
 def _repair_one(store: RoadmapStore, stalled: Stalled, reset: list[int]) -> None:
     """Set `stalled` back. The issue is read again first: an item that a person or another lane
     changed since the listing, or whose cause is gone, is left for the next run."""
-    current = store.item(stalled.item.number)
+    current = store.item(stalled.item.number, fresh=True)
     if current is None or _stall_of(store, current) is not stalled.kind:
         return
     if stalled.kind is StallKind.FILLER_RETURN:

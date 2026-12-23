@@ -148,7 +148,7 @@ def _run_action(store: RoadmapStore, number: int, index: int, action: TaskAction
         return posted.posted
     if action.kind is ActionKind.FILE_ISSUE:
         return _file_issue(store, number, index, action)
-    target = store.issue(action.number)
+    target = store.issue(action.number, fresh=True)
     if target is None or target.pull_request:
         logger.warning("The task action %s names #%s, which is no issue.", index, action.number)
         return None

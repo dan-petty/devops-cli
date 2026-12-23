@@ -460,3 +460,23 @@ def test_a_rate_limit_stops_the_pass(store: _Store) -> None:
         apply_repair(store, plan)
 
     assert raised.value.error_code == "GITHUB_RATE_LIMIT_UNKNOWN"
+
+
+def test_repair_reads_fresh_item_before_rewriting_issue_body(
+    store: InMemoryRoadmapStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`apply_repair` re-reads each stalled item with `fresh=True` before rewriting its body so
+    it does not overwrite a recent edit from a stale brain copy (#11201)."""
+    _stub(store)
+    plan = plan_repair(store, repo=STAGE_REPO)
+    orig_item = store.item
+    seen_fresh: list[bool] = []
+
+    def tracked_item(issue_num: int, *, fresh: bool = False) -> Any:
+        seen_fresh.append(fresh)
+        return orig_item(issue_num, fresh=fresh)
+
+    monkeypatch.setattr(store, "item", tracked_item)
+    apply_repair(store, plan)
+
+    assert seen_fresh == [True]
