@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.419.7](https://github.com/dan-petty/devops-cli/compare/v0.419.6...v0.419.7) (2026-12-23)
+
+
+### Bug Fixes
+
+* **roadmap:** keep the issue snapshot in sweep and metrics jobs ([#11121](https://github.com/dan-petty/devops-cli/issues/11121)) ([f69a8e4](https://github.com/dan-petty/devops-cli/commit/f69a8e44faca400facfb36350328bf1cbeabf3f2)), closes [#11118](https://github.com/dan-petty/devops-cli/issues/11118)
+
 ## [0.419.6](https://github.com/dan-petty/devops-cli/compare/v0.419.5...v0.419.6) (2026-12-23)
 
 
