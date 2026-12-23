@@ -21,12 +21,15 @@ These texts and icons stay as on `main`, and each is under 4.5:1 in one state or
 | Revision link with no status color, focus or pointer | 3.08:1 | 4.17:1 |
 | Link of the page banner | 3.64:1 | 3.64:1 |
 | Link of the information banner of the clusters | 2.40:1 | 2.40:1 |
-| Tab | 4.15:1 | 5.65:1 or more |
+| Open tab | 2.27:1 | 5.65:1 |
+| Other tab | 4.15:1 | 4.5:1 or more |
 | Number of the open page | 11.04:1 | 1.66:1 |
 | Disabled page link | 2.59:1 | 7.06:1 |
 | Disabled filled button | 2.81:1 | 2.81:1 |
 | Disabled outlined button under the pointer | 7.43:1 | 1.73:1 |
 | Button with no style at rest, for example the menu button of a row | 3.08:1 | 4.17:1 |
+| Button for more status details, at rest | 4.15:1 | 3.09:1 |
+| Icon button of the tree, at rest | 3.99:1 or 4.15:1 | 3.09:1 or 3.99:1 |
 | Icon button of the tree under the pointer | 2.81:1 | 2.81:1 |
 | Icon button of the tree that is on, under the pointer | 2.49:1 | 2.49:1 |
 | Star of a favorite | 2.59:1 | 4.96:1 |

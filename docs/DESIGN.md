@@ -450,8 +450,8 @@ The theme of Argo CD is a setting of the reader: light, dark or auto. Argo CD v3
 - **Texts under 4.5:1 (known limit).** These parts keep the colors of upstream (#11102). The values are samples from the pages of Argo CD v3.6.6.
   - A status link has 2.38:1 to 3.04:1 in the light theme. A failed one has 4.22:1 in the dark theme. A revision link with no status color has 3.08:1 in light and 4.17:1 in dark with the focus or under the pointer.
   - The link of the page banner has 3.64:1, and the link of the clusters banner has 2.40:1.
-  - A tab has 4.15:1 in the light theme. The number of the open page has 1.66:1 in the dark theme.
-  - The menu button of a row has 3.08:1 in light and 4.17:1 in dark at rest. The icon buttons of the tree have 2.49:1 to 2.81:1 under the pointer. The star of a favorite has 2.59:1 in the light theme. The close button of a sliding panel has 2.05:1 under the pointer.
+  - In the light theme, the open tab has 2.27:1 and each other tab has 4.15:1. The number of the open page has 1.66:1 in the dark theme.
+  - The menu button of a row has 3.08:1 in light and 4.17:1 in dark at rest. The button for more status details has 3.09:1 in dark at rest. The icon buttons of the tree have 3.09:1 or more at rest, and 2.49:1 or 2.81:1 under the pointer. The star of a favorite has 2.59:1 in the light theme. The close button of a sliding panel has 2.05:1 under the pointer.
   - A disabled button or page link can also be under 4.5:1.
 - **Focus outline.** A link or a button with the keyboard focus has the focus outline on each page. The map sets it with `!important`, because upstream removes the outline with `!important`. A mouse click shows no outline.
   - The outline is outside of the link or the button, so it covers no part of it. A focused button is above the next button.
