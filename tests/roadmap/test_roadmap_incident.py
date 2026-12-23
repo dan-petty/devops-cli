@@ -1792,3 +1792,119 @@ def test_two_new_warning_objects_in_one_run_get_two_comments(web: WebFake) -> No
         (False, True),
         (True, False),
     ]
+
+
+_STORAGE_CLASS = "warning:KubePersistentVolumeFillingUp:ns=devops"
+
+
+def _storage_alert(
+    claim: str,
+    *,
+    resource: str = "space",
+    mountpoint: str | None = None,
+    minutes_ago: float = 30.0,
+) -> dict[str, Any]:
+    """A storage warning alert for `claim` in namespace `devops` (#11171)."""
+    labels = {
+        "alertname": "KubePersistentVolumeFillingUp",
+        "severity": "warning",
+        "namespace": "devops",
+        "persistentvolumeclaim": claim,
+        "resource": resource,
+    }
+    if mountpoint is not None:
+        labels["mountpoint"] = mountpoint
+    return {
+        "fingerprint": f"fp-{claim}-{resource}",
+        "startsAt": (_now() - timedelta(minutes=minutes_ago)).isoformat(),
+        "endsAt": (_now() + timedelta(hours=1)).isoformat(),
+        "status": {"state": "active", "silencedBy": [], "inhibitedBy": []},
+        "labels": labels,
+        "annotations": {"summary": "Volume is filling up"},
+    }
+
+
+def test_storage_labels_allowlist_claim_and_resource_not_mountpoint() -> None:
+    """`persistentvolumeclaim` and `resource` are allowlisted; `mountpoint` stays out because
+    `sanitize_public_text` keeps device paths (#11171)."""
+    from devops_cli.roadmap.incident import allowlisted_alert_labels
+
+    labels = {
+        "alertname": "KubePersistentVolumeFillingUp",
+        "namespace": "devops",
+        "persistentvolumeclaim": "data-0",
+        "resource": "space",
+        "mountpoint": "/var/lib/kubelet/pods/abc/volumes/pv-1",
+    }
+
+    assert allowlisted_alert_labels(labels) == {
+        "alertname": "KubePersistentVolumeFillingUp",
+        "namespace": "devops",
+        "persistentvolumeclaim": "data-0",
+        "resource": "space",
+    }
+
+
+def test_storage_label_masks_private_host_and_drops_mountpoint_device_path() -> None:
+    """Private host names are masked and device paths in `mountpoint` do not reach the output
+    (#11171)."""
+    from devops_cli.roadmap.incident import allowlisted_alert_labels
+
+    labels = {
+        "alertname": "KubePersistentVolumeFillingUp",
+        "persistentvolumeclaim": "claim-on-node-1.home.arpa",
+        "mountpoint": "/dev/sda1",
+    }
+
+    safe = allowlisted_alert_labels(labels)
+    assert "node-1.home.arpa" not in str(safe)
+    assert "/dev/sda1" not in str(safe)
+    assert "mountpoint" not in safe
+
+
+def test_two_claims_in_one_namespace_name_the_second_in_a_comment(web: WebFake) -> None:
+    """An open ticket names claim-a; claim-b gets one comment with the same class key (#11171)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    body = "Labels: {'persistentvolumeclaim': 'claim-a', 'resource': 'space'}\n"
+    cfg, alerts = _held_issue(web, assignees=["octocat"], class_key=_STORAGE_CLASS, body_text=body)
+    alerts.extend([_storage_alert("claim-a"), _storage_alert("claim-b")])
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+
+    texts = [comment["body"] for comment in _posted_comments(web)]
+    assert (result.opened, result.commented, len(texts)) == ([], [_HELD], 1)
+    assert "claim-b" in texts[0]
+    assert _STORAGE_CLASS in texts[0]
+
+
+def test_space_and_inode_alerts_of_one_claim_share_one_ticket_and_name_both(web: WebFake) -> None:
+    """Space and inode warnings for one claim open one ticket and comment the second resource
+    (#11171)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import evaluate_alertmanager_triggers, run_incident_job
+
+    cfg = RoadmapIncidentConfig.model_validate(
+        {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
+    )
+    space = _storage_alert("claim-a", resource="space", minutes_ago=60.0)
+    inodes = _storage_alert("claim-a", resource="inodes", minutes_ago=30.0)
+
+    signals = evaluate_alertmanager_triggers([space, inodes], [], cfg.triggers, now=_now())
+    assert {s.class_key for s in signals} == {_STORAGE_CLASS}
+
+    _setup_alertmanager(web, [space, inodes])
+    _setup_github_base(web)
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 521}, status=201)
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues/521/comments", {"id": 1}, status=201)
+    _gh_answer(web, "GET", f"/repos/{_REPO}/issues/521/comments", [])
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+
+    created = _created_issues(web)
+    texts = [comment["body"] for comment in _posted_comments(web)]
+    assert result.opened == [521]
+    assert len(created) == 1
+    combined = created[0]["body"] + "\n" + "\n".join(texts)
+    assert "space" in combined
+    assert "inodes" in combined
+    assert "claim-a" in combined
