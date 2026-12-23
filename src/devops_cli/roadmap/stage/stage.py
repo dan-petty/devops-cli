@@ -96,6 +96,7 @@ from devops_cli.exceptions import (
     RoadmapStageDegenerateError,
     RoadmapStageError,
     ServiceStoppingError,
+    SharedStateUnavailableError,
     ToolExecutionError,
 )
 from devops_cli.git.branch_form import branch_name, issue_of_branch
@@ -1250,7 +1251,7 @@ def _rejections(
     it. The job deletes it only while it ends at the commit judged here. The read writes nothing."""
     pushed = set(remote_branches(heads))
     staged = staged_plans(store.items(), planned, item_number)
-    read = closed_plans(store, repo, staged, stop=(*_STOP_THE_RUN, GitHubRateLimitError))
+    read = closed_plans(store, repo, staged, stop=(*STOP_THE_RUN, GitHubRateLimitError))
     tracked_paths: frozenset[str] | None = None
     found: list[Rejection] = []
     kept: list[KeptBranch] = []
@@ -1752,7 +1753,12 @@ def _reject_plan(
         )
 
 
-_STOP_THE_RUN: tuple[type[DevOpsCLIError], ...] = (GitHubUnauthenticatedError, ServiceStoppingError)
+# The errors that stop a run and not only its item: each later item would get the same error.
+STOP_THE_RUN: Final[tuple[type[DevOpsCLIError], ...]] = (
+    GitHubUnauthenticatedError,
+    ServiceStoppingError,
+    SharedStateUnavailableError,
+)
 
 
 def write_each(
@@ -1763,11 +1769,11 @@ def write_each(
     also_stop: tuple[type[DevOpsCLIError], ...] = (),
 ) -> None:
     """Run each write. A write that fails adds a `StageFailure` and the next write still runs.
-    Rejected GitHub credentials and the stop of the Service stop the run (#2753), and so does
-    each class in `also_stop`. The row `watch` runs its pull requests the same way (#2865).
+    Rejected GitHub credentials, the stop of the Service (#2753) and an outage of `valkey-roadmap`
+    (#11128) stop the run, and so does each class in `also_stop`. The row `watch` runs its pull requests the same way (#2865).
     An item that is no issue of the repository now is left out: its write is neither done nor
     failed, and the store dropped its record and logged it (#7337)."""
-    stop = (*_STOP_THE_RUN, *also_stop)
+    stop = (*STOP_THE_RUN, *also_stop)
     for item, write in writes:
         try:
             write()
@@ -1977,10 +1983,10 @@ class StageWriter:
     the round does not select (#3503): these need no model. `settle` writes the rejection of a
     selected item between its plan and its publish, then the result of the item, and reads the
     moved paths of the item just before its publish. A write that fails stops its item, and the
-    others go on; rejected GitHub credentials stop the run. Each item that failed, in the plan or
-    in a write, gets the time and the error class in its job record, and the job leaves it for
-    the wait of its failure class (#3493, #4060). The stop of the Service stops the run too, but it is
-    no failed item: the failures before it are recorded, and the run ends with the stop (#2753).
+    others go on. Each error of `STOP_THE_RUN` stops the run, and it is no failed item. Each item
+    that failed, in the plan or in a write, gets the time and the error class in its job record, and
+    the job leaves it for the wait of its failure class (#3493, #4060). When the stop of the Service
+    ends the run, the failures before it are recorded first (#2753).
     """
 
     def __init__(
@@ -2164,7 +2170,8 @@ class StageWriter:
     def _recording(self, planned: Iterable[StageFailure]) -> Iterator[None]:
         """Record the failures of the plan and the failures of the writes made in the block. The
         stop of the Service leaves its own write undone, so the failures that came before are
-        recorded first and the stop goes on (#2753). Rejected credentials record nothing."""
+        recorded first and the stop goes on (#2753). Rejected credentials
+        and an outage of `valkey-roadmap` record nothing."""
         mark = len(self._failed)
         try:
             yield

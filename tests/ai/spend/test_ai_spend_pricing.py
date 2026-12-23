@@ -857,6 +857,13 @@ def test_a_gateway_reply_that_names_a_deployment_model_and_no_backend_is_hosted(
             id="prefixed-cloud-group",
         ),
         pytest.param(
+            "",
+            None,
+            "anthropic/claude-sonnet-5-6",
+            False,
+            id="hosted-group-with-no-server",
+        ),
+        pytest.param(
             "localhost:4000",
             "gemini/gemini-3.8-flash",
             None,

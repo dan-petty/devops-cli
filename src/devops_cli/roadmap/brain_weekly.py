@@ -533,7 +533,6 @@ def run_improve(
     search_marker: Callable[[str], bool] | None = None,
     file_proposal: Callable[[PlannedWeeklyProposal], None] | None = None,
     enrich_entry: Callable[[InsightCandidate], None] | None = None,
-    check_area: Callable[[InsightCandidate], None] | None = None,
     tier: Any = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> ImproveReport:
@@ -554,12 +553,10 @@ def run_improve(
     spent = 0.0
     area_checks = 0
     budget_cut = False
-    for ins in area_queue[:max_area_checks]:
+    for _ins in area_queue[:max_area_checks]:
         if spent + area_check_cost_usd > cap_usd:
             budget_cut = True
             break
-        if check_area is not None:
-            check_area(ins)
         spent += area_check_cost_usd
         area_checks += 1
     area_checks_cut = max(0, len(area_queue) - area_checks)

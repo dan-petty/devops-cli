@@ -104,7 +104,7 @@ Only the pod that holds the Lease `roadmap-service-rows` (`coordination.k8s.io/v
 - **THEN** the pod stops its workers and its poll, cuts the budget, and `/healthz` fails
 
 #### Scenario: The state read blocks
-- **WHEN** the pod takes the Lease and its read of the state, with the removal of the clones of retired lanes, takes tens of seconds
+- **WHEN** the pod takes the Lease and its read of the state takes tens of seconds
 - **THEN** the read runs in a worker thread, `/healthz` and `/readyz` answer while it runs, and the workers and the poll start only after it returns
 
 ### Requirement: The ConfigMap render refuses a key that no setting declares
@@ -177,12 +177,12 @@ The `devops/roadmap-service-llm-key` bullet of the Cluster Secrets section of `k
 - **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `deployment/roadmap-service` and `CLUSTER_SECRETS`
 - **THEN** the deployment sets optional `DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET`, and `DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS` is absent from both
 
-### Requirement: The Service plans and builds bug and security items only
-The ConfigMap template `k8s/devops/configmap.yaml` SHALL name `type=bug` and `type=security` in `roadmap.stage.filter` and in `roadmap.implement.filter`, with `status=ready` for stage and `status=ready` and `status=planned` for implement.
+### Requirement: The Service plans and builds bug items only
+The ConfigMap template `k8s/devops/configmap.yaml` SHALL name `type=bug` and no other type in `roadmap.stage.filter` and in `roadmap.implement.filter`, with `status=ready` for stage and `status=ready` and `status=planned` for implement.
 
 #### Scenario: The template is read
 - **WHEN** the template is validated as settings
-- **THEN** both filters name the types `bug` and `security` and no other type
+- **THEN** both filters name the type `bug` and no other type
 
 ### Requirement: The job tasks of the Service template name their windows
 Each job task of `k8s/devops/configmap.yaml` except `intake` and `retitle` SHALL set `context_window` 256000. Comments in the template SHALL give the reason and the end condition of each departure. The template SHALL NOT name `claude-sonnet-5-5` for any chat slot.

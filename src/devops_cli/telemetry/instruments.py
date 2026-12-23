@@ -832,7 +832,7 @@ ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP = Instrument(
     "s",
     "Unix timestamp of the last complete reconcile sweep of a repository (#4574), by repo. The "
     "sweep pod sends it when the pass of the repository ends (#11120). A sweep that finds the lock "
-    "of the repository held, or that fails, sends nothing",
+    "of the repository held, or that has a failed row, sends nothing",
 )
 ROADMAP_RUN_LAST_PAUSED_TIMESTAMP = Instrument(
     "devops_cli_roadmap_run_last_paused_timestamp_seconds",

@@ -3684,6 +3684,7 @@ CONST_AI_GATEWAY_LOCAL_GROUPS: Final[tuple[str, ...]] = (
 CONST_AI_GATEWAY_HOSTED_MODELS: Final[tuple[str, ...]] = (
     "gemini-3.8-flash",
     "claude-sonnet-5-5",
+    "claude-sonnet-5-6",
     "claude-haiku-5-5",
     "deepseek-v4.1-flash-1214",
     "deepseek-v4.1-flash",
@@ -3692,6 +3693,7 @@ CONST_AI_GATEWAY_HOSTED_MODELS: Final[tuple[str, ...]] = (
     "auto-code",
     "gemini/gemini-3.8-flash",
     "anthropic/claude-sonnet-5-5",
+    "anthropic/claude-sonnet-5-6",
     "anthropic/claude-haiku-5-5",
     "openrouter/deepseek/deepseek-v4.1-flash-1214",
     "openrouter/deepseek/deepseek-v4.1-flash",
@@ -4533,20 +4535,13 @@ CONST_ROADMAP_SERVICE_CONTAINER: Final[str] = "service"
 CONST_ROADMAP_SERVICE_PORT: Final[int] = 8000
 CONST_ROADMAP_API_PREFIX: Final[str] = "/api/v1/roadmap"
 CONST_ROADMAP_API_OPENAPI_PATH: Final[str] = f"{CONST_ROADMAP_API_PREFIX}/openapi.json"
-# The clone of `devops roadmap run` in the repository directory.
+# The clone of the sweep and of `devops roadmap run` in the repository directory.
 CONST_ROADMAP_RUN_CLONE_DIRNAME: Final[str] = "clone"
 # The clone of the commands of the model rows when a person gives no `--source` (#2654).
 CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME: Final[str] = "model-clone"
 # The folder of the clone of each Service lane, `lanes/<lane>`, so no two lanes share a working
 # tree (#5553).
 CONST_ROADMAP_RUN_LANES_DIRNAME: Final[str] = "lanes"
-# The clones of the three lanes that the Service ran before each row had a lane of its own. The
-# Service removes them when it starts (#5553).
-CONST_ROADMAP_RUN_RETIRED_CLONE_DIRNAMES: Final[tuple[str, ...]] = (
-    "clone",
-    "model-clone",
-    "triage-clone",
-)
 CONST_ROADMAP_REFINE_DUE_STAMP: Final[str] = "refine_due"
 CONST_ROADMAP_INTAKE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "opened"),

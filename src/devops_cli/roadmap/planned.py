@@ -99,12 +99,14 @@ def planned_changes_at(source: Path, rev: str, default: str, *, operation: str) 
     )
 
 
-def read_planned_changes(source: Path, *, operation: str) -> PlannedChanges:
+def read_planned_changes(source: Path, *, operation: str, fetch: bool = True) -> PlannedChanges:
     """The plans on the default branch of the clone at `source`, after a fetch of that branch. A
     failed command raises `GitOperationError` with the reason of git, so a job never judges an
-    item on a tree it could not read."""
+    item on a tree it could not read. Without `fetch`, it reads the branch of the last fetch, so
+    it writes no ref of a clone that another process fetches (#11129)."""
     default = default_branch(source, operation=operation)
-    git(source, "fetch", "-q", "origin", default, operation=operation)
+    if fetch:
+        git(source, "fetch", "-q", "origin", default, operation=operation)
     return planned_changes_at(source, f"origin/{default}", default, operation=operation)
 
 

@@ -496,7 +496,9 @@ def _planner_tool_choice(remote_bridge: Any, web: WebFake, model: str) -> Any:
     return _planner_request(remote_bridge, web, model)["tool_choice"]
 
 
-@pytest.mark.parametrize("model", ["claude-sonnet-5-5", "claude-haiku-5-5"])
+@pytest.mark.parametrize(
+    "model", ["claude-sonnet-5-5", "anthropic/claude-sonnet-5-6", "claude-haiku-5-5"]
+)
 def test_a_claude_group_is_sent_tool_choice_auto_for_a_tool_output(
     remote_bridge: Any, web: WebFake, model: str
 ) -> None:
@@ -529,7 +531,13 @@ def test_a_claude_group_profile_allows_no_forced_tool_choice(remote_bridge: Any)
 
 
 @pytest.mark.parametrize(
-    "model", ["claude-sonnet-5-5", "anthropic/claude-sonnet-5-5", "litellm:claude-sonnet-5-5"]
+    "model",
+    [
+        "claude-sonnet-5-5",
+        "anthropic/claude-sonnet-5-5",
+        "litellm:claude-sonnet-5-5",
+        "anthropic/claude-sonnet-5-6",
+    ],
 )
 def test_each_accepted_name_of_a_claude_group_gets_the_claude_profile(
     remote_bridge: Any, model: str

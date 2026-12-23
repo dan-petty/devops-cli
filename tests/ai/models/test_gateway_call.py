@@ -96,10 +96,18 @@ async def _drain(_ctx: RunContext[None], events: AsyncIterable[Any]) -> None:
         pass
 
 
+def _agent(model: Any, capabilities: list[Any] = ()) -> Agent[None, str]:
+    from devops_cli.ai.models.gateway import gateway_retry_capability
+
+    retry_cap = gateway_retry_capability(model)
+    caps = [*([retry_cap] if retry_cap is not None else ()), *capabilities]
+    return Agent(model, capabilities=caps)
+
+
 def _stream_run(settings: Settings) -> str:
     """The output of one streamed agent run on the gateway's `devops-coder` group."""
     model = pydantic_ai_bridge.resolve_pydantic_ai_model("devops-coder", settings=settings)
-    return Agent(model).run_sync("go", event_stream_handler=_drain).output
+    return _agent(model).run_sync("go", event_stream_handler=_drain).output
 
 
 @pytest.mark.parametrize(
@@ -247,7 +255,7 @@ def test_a_stream_that_stalls_after_its_first_event_ends_at_the_call_deadline(
     model = GatewayCallModel(base_model, max_retries=1, request_timeout=0.3)
 
     with pytest.raises(ModelRequestTimeout) as raised:
-        Agent(model, capabilities=capabilities).run_sync("go", event_stream_handler=_drain)
+        _agent(model, capabilities=capabilities).run_sync("go", event_stream_handler=_drain)
 
     assert (raised.value.setting, raised.value.timeout, len(calls)) == (
         "request_timeout",
@@ -315,9 +323,11 @@ def test_one_deadline_covers_every_send_of_a_call(capabilities: list[Any]) -> No
     model = GatewayCallModel(_SlowGateway(), max_retries=1, request_timeout=0.5)
 
     with pytest.raises(ModelRequestTimeout) as raised:
-        Agent(model, capabilities=capabilities).run_sync("go", event_stream_handler=_drain)
+        _agent(model, capabilities=capabilities).run_sync("go", event_stream_handler=_drain)
 
-    assert (raised.value.timeout, len(sends)) == (0.5, 2)
+    # `RetryOnModelErrors` passes the remaining budget of the shared 0.5 s deadline to attempt 2.
+    assert 0.0 < raised.value.timeout < 0.5
+    assert len(sends) == 2
 
 
 def test_one_deadline_covers_every_send_of_a_call_that_is_not_streamed() -> None:
@@ -341,9 +351,11 @@ def test_one_deadline_covers_every_send_of_a_call_that_is_not_streamed() -> None
     model = GatewayCallModel(_SlowGateway(), max_retries=1, request_timeout=0.5)
 
     with pytest.raises(ModelRequestTimeout) as raised:
-        Agent(model).run_sync("go")
+        _agent(model).run_sync("go")
 
-    assert (raised.value.timeout, len(sends)) == (0.5, 2)
+    # `RetryOnModelErrors` passes the remaining budget of the shared 0.5 s deadline to attempt 2.
+    assert 0.0 < raised.value.timeout < 0.5
+    assert len(sends) == 2
 
 
 def test_stalled_keepalive_stream_ends_at_request_timeout_and_reports_timed_out(
@@ -394,6 +406,31 @@ def test_gateway_call_model_settings_and_defaults_hold_only_request_timeout() ->
         "request_timeout",
         "max_tokens",
     }
+
+
+def test_cascade_fallback_model_is_not_retried_by_gateway_retry_capability(web: WebFake) -> None:
+    """`GatewayRetryCapability` sees only the `FallbackExceptionGroup` of an outer `FallbackModel`,
+    so a cascade or auto model is not retried (#11111; #9843 notes no roadmap job uses them)."""
+    from pydantic_ai.exceptions import FallbackExceptionGroup
+    from pydantic_ai.models.fallback import FallbackModel
+
+    from devops_cli.ai.models.gateway import GatewayCallModel, GatewayRetryCapability
+
+    calls = _gateway(web, _refuse)
+    base_model = pydantic_ai_bridge.resolve_pydantic_ai_model(
+        "devops-coder", settings=_settings()
+    ).wrapped
+    first = GatewayCallModel(base_model, max_retries=2, request_timeout=1.0)
+    second = GatewayCallModel(base_model, max_retries=2, request_timeout=1.0)
+    cascade = FallbackModel(first, second)
+
+    with pytest.raises(FallbackExceptionGroup) as raised:
+        Agent(cascade, capabilities=[GatewayRetryCapability(max_retries=2)]).run_sync(
+            "go", event_stream_handler=_drain
+        )
+
+    assert len(raised.value.exceptions) == 2
+    assert len(calls) == 2
 
     settings = _settings()
     model = pydantic_ai_bridge.resolve_pydantic_ai_model("devops-coder", settings=settings)

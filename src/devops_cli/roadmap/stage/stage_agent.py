@@ -86,12 +86,16 @@ def build_stage_agent(
     """The stage agent, as the module says, in the clone `clone`. `env` is the environment of
     its commands, `instructions` the prompt of the task, `window` the context window of the task,
     and `log` what the hooks record."""
+    from devops_cli.ai.models.gateway import gateway_retry_capability
+
+    retry_cap = gateway_retry_capability(model)
     coder = Coder[None](instructions=instructions, repo_context=False, sub_agents=False)
     return Agent(
         TaskWindowModel(model, window),
         name="stage_plan",
         output_type=str,
         capabilities=[
+            *([retry_cap] if retry_cap is not None else ()),
             LocalWorkspace(clone, env=env),
             coder,
             RequireVerification[None](

@@ -39,7 +39,7 @@ result `verified`. `on` gives the links to the check, whose writer writes them a
 `linked`. In every mode the step itself writes nothing to GitHub.
 
 **The decision point.** With a chain of `brain.reference_relevance`, the step asks it about each
-permalink that it keeps. The point runs in shadow, so its band changes no link.
+permalink that it keeps. In shadow, its band changes no link. The point is off by default (#11159).
 """
 
 from __future__ import annotations

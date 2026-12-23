@@ -51,6 +51,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.commit_title import commit_summary
 from devops_cli.roadmap.pull_form import BODY_MAX_CHARS, build_body
+from devops_cli.roadmap.stage.stage import STOP_THE_RUN
 from devops_cli.roadmap.stage.stage_change import (
     closing_keyword_in,
     delivery_title,
@@ -232,7 +233,7 @@ def run_open_round(
     """One round of the row `open` in `mode` (#5974). `ls_remote` is the output of
     `git ls-remote --heads origin` for `source`, read when None. A failed open step of one item
     leaves the other items, and the round raises `RoadmapOpenRefusedError` that names each failed
-    item once every candidate was tried."""
+    item once every candidate was tried. An error of `STOP_THE_RUN` ends the round (#11128)."""
     result = OpenRound()
     if mode == "off":
         return result
@@ -258,6 +259,8 @@ def run_open_round(
         except GitHubNotAnIssueError as gone:
             gone.require_issue(number)
             continue
+        except STOP_THE_RUN:
+            raise
         except DevOpsCLIError as exc:
             logger.warning(texts.open_row_failed, repo, number, candidate.branch, exc)
             result.failed.append(number)

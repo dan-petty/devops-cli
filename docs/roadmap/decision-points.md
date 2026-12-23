@@ -21,7 +21,8 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Evidence.** Length-capped ADR title, rejected option, options section of the ADR, quote of the item and title of the item.
 - **Cuts file.** `src/devops_cli/roadmap/adr_conflict_asked_cuts.json`.
 - **Bands.** `continue` keeps the recorded conflict; `review` and `flag` only write the decision record, because the point runs in `shadow` and the check records the conflict for each band.
-- **Mode now.** `shadow`.
+- **Where it runs.** The `agent` phase of the alternatives job asks the question, because only that container holds the model key ([ADR 0061](../adr/0061-agent-containers-hold-no-github-credential.md)). Its pod log holds the decision record. The `publish` phase confirms and records the conflict, and asks nothing.
+- **Mode now.** `shadow`, the default of `roadmap.decisions`.
 - **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` on the conflicts that a person labels (`#9028`) before enabling `on`.
 
 ### `brain.reference_relevance`
@@ -31,7 +32,7 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Evidence.** Length-capped item need, candidate path, description, license, and matched symbols.
 - **Cuts file.** `src/devops_cli/roadmap/references/reference_relevance_cuts.json`.
 - **Bands.** `continue` links the candidate; `review` omits it; `flag` omits it and logs the case.
-- **Mode now.** `shadow`.
+- **Mode now.** `off`. The reference step runs in the `publish` phase, because it reads GitHub. That container holds no model key ([ADR 0061](../adr/0061-agent-containers-hold-no-github-credential.md)), so in the cluster each request would fail with HTTP 401 (`#11159`). ADR 0071 item 7 gives the mode `shadow`, which waits for a phase that has the model key. `#10673` fits the cuts from the logged links.
 - **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` (`CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES`, per-label minimums, and swapped-halves checks) before enabling `on` (`#4672`, `#4847`).
 
 ### `premise.verdict`

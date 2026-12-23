@@ -21,6 +21,8 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES
 from devops_cli.config.settings import RoadmapConfig
+from devops_cli.exceptions import SharedStateUnavailableError
+from devops_cli.exceptions.git import GitHubUnauthenticatedError
 from devops_cli.github.item_label_times import ITEM_LABEL_TIMES_FILE
 from devops_cli.github.session import reset_github_session
 from devops_cli.roadmap.run import (
@@ -330,6 +332,31 @@ def test_the_metrics_row_sends_no_inbox_count_when_the_inbox_cannot_be_read(
             f"read: {REPO} has no .github/labels.yml on its default branch."
         ],
     )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [SharedStateUnavailableError("no answer"), GitHubUnauthenticatedError("HTTP 401")],
+    ids=["outage", "refused-identity"],
+)
+def test_an_error_that_stops_the_run_leaves_the_inbox_count(
+    process_fake: ProcessFake,
+    seeded_store: InMemoryRoadmapStore,
+    tmp_path: Path,
+    web: WebFake,
+    otlp: FakeCollector,
+    error: Exception,
+) -> None:
+    """An outage of `valkey-roadmap` and a refused identity are no failed inbox read: the row
+    raises them, so the metrics job can end the run (#11128)."""
+    (tmp_path / "clone" / ".git").mkdir(parents=True)
+    GitHubFake(REPO).install(process_fake)
+    seeded_store.fail_read("repository_file", error)
+
+    with pytest.raises(type(error)) as raised:
+        run_metrics_adapter(store=seeded_store, repo=REPO, clone_path=tmp_path / "clone", now=NOW)
+
+    assert (raised.value, otlp.points(ROADMAP_INBOX_ITEMS.name)) == (error, [])
 
 
 def test_the_metrics_row_counts_the_failed_deliveries_of_the_hooks_of_its_repository(

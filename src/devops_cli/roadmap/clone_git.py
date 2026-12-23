@@ -71,11 +71,12 @@ def remote_head_exists(source: Path, branch: str, *, operation: str) -> bool:
     )
 
 
-def branch_authors(source: Path, branch: str, *, operation: str) -> list[str]:
+def branch_authors(source: Path, branch: str, *, operation: str, fetch: bool = True) -> list[str]:
     """The author name of each commit that `origin/<branch>` holds past the default branch, after
     a fetch of the branch, except a clean merge (#3392). The name is what `worktrees add` reads
-    when it takes a branch over."""
-    git(source, "fetch", "-q", "origin", branch, operation=operation)
+    when it takes a branch over. Without `fetch`, it reads the branch of the last fetch (#11129)."""
+    if fetch:
+        git(source, "fetch", "-q", "origin", branch, operation=operation)
     default = default_branch(source, operation=operation)
     log = git(source, "log", LOG_FORMAT, f"origin/{default}..origin/{branch}", operation=operation)
     return person_authors([CONST_GIT_CLI, "-C", str(source)], log)

@@ -216,8 +216,8 @@ def _repair_one(store: RoadmapStore, stalled: Stalled, reset: list[int]) -> None
 
 
 def apply_repair(store: RoadmapStore, plan: RepairPlan) -> Repaired:
-    """Set back each item of `plan`. An item that fails does not stop the others; a rate limit,
-    rejected credentials and the stop of the Service stop the pass."""
+    """Set back each item of `plan`. An item that fails does not stop the others; a rate limit
+    and each error of `STOP_THE_RUN` stop the pass."""
     reset: list[int] = []
     failed: list[StageFailure] = []
     writes = [(s.item, partial(_repair_one, store, s, reset)) for s in plan.stalled]

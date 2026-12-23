@@ -160,7 +160,7 @@ from devops_cli.roadmap.service_stop import service_stopping, stop_before
 
 # `stage` imports the model client, which imports pydantic_ai too: import it here for the same
 # reason (#2659).
-from devops_cli.roadmap.stage.stage import raise_for_failed
+from devops_cli.roadmap.stage.stage import STOP_THE_RUN, raise_for_failed
 from devops_cli.roadmap.stage.stage_submit import run_stage_round
 from devops_cli.roadmap.step_metrics import ROUND_ROW, observe_step, step_scope
 from devops_cli.roadmap.steps.cleanup import run_cleanup
@@ -435,6 +435,16 @@ def _resolve_roadmap_repo_path(
     return target
 
 
+def repo_clone_path(
+    data_dir: Path, repo: str, dirname: str = CONST_ROADMAP_RUN_CLONE_DIRNAME
+) -> Path:
+    """The folder of the clone `dirname` of `repo`: <data dir>/roadmap/<owner>/<name>/<dirname>,
+    with the owner and the name in lower case (ADR 0022). `ensure_checkout` writes it, the metrics
+    job reads it, and the cleanup of an absent repository deletes it. The cleanup knows only the
+    lower case name, so each spelling of a repository has one folder (#11129)."""
+    return _resolve_roadmap_repo_path(data_dir, repo.casefold(), dirname)
+
+
 _CONFIGURED_CLONES: set[Path] = set()
 
 
@@ -490,9 +500,10 @@ def ensure_checkout(
     *,
     blobless: bool = False,
 ) -> Path:
-    """Clone the repository to <data dir>/roadmap/<owner>/<name>/<dirname>, update it, return its
-    path. `clone` is the clone of `devops roadmap run`, `model-clone` the one of the commands of
-    the model rows, and `lanes/<lane>` the one of each lane of the Service, so the update of one
+    """Clone the repository to its folder `repo_clone_path`, update it, return its path.
+
+    `clone` is the clone of the sweep and of `devops roadmap run`, `model-clone` the one of the
+    commands of the model rows, and `lanes/<lane>` the one of each lane, so the update of one
     never touches the checkout of another (#1532, #5553). With `blobless`, a new clone
     takes no blob of the history (`--filter=blob:none`, ADR 0049): the checkout of the
     default branch fetches the blobs of its commit in one batch, and git fetches an older blob when
@@ -515,7 +526,7 @@ def ensure_checkout(
       reason, credentials masked. A timeout or a missing `git` binary propagates as
       `run_subprocess` raises it.
     """
-    clone_dir = _resolve_roadmap_repo_path(data_dir, repo, dirname, error_cls=GitOperationError)
+    clone_dir = repo_clone_path(data_dir, repo, dirname)
     clone_dir.parent.mkdir(parents=True, exist_ok=True)
     url = remote_url or CONST_GITHUB_CLONE_URL.format(repo=repo)
     resolved_clone = clone_dir.resolve()
@@ -1106,6 +1117,11 @@ def _run_metrics_adapter(
     )
 
     clone = _job_clone("metrics", clone_path)
+    if not (clone / ".git").exists():
+        raise GitOperationError(
+            MESSAGES.roadmap.run_metrics_clone_missing.format(repo=repo, folder=clone),
+            operation="metrics",
+        )
     at = now or datetime.now(UTC)
     report = collect_project_metrics_report(
         root=clone,
@@ -1129,7 +1145,7 @@ def _run_metrics_adapter(
 def _emit_inbox_gauges(store: RoadmapStore, repo: str, now: datetime) -> None:
     """Send the count of each counted kind of the inbox of `repo` (#2968). A read that fails logs
     a warning and sends no count this round, and the other gauges of the row stay, as a failed
-    read of the item ages does (#2919)."""
+    read of the item ages does (#2919). An error of `STOP_THE_RUN` goes on to the caller (#11128)."""
     settings = load_settings()
     try:
         inbox = read_inbox(
@@ -1140,6 +1156,8 @@ def _emit_inbox_gauges(store: RoadmapStore, repo: str, now: datetime) -> None:
             draft_days=settings.roadmap.inbox.draft_days,
             wait_days=settings.roadmap.inbox.wait_days,
         )
+    except STOP_THE_RUN:
+        raise
     except DevOpsCLIError as exc:
         logger.warning(
             "No inbox count is sent for %s this round, because its inbox could not be read: %s",

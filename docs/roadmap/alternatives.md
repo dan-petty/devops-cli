@@ -67,6 +67,8 @@ The setting `roadmap.alternatives.adr_conflicts` controls this step (`off`, `pla
 - `plan` (default): writes `alternatives.adr_conflict` to the job record and one `ADR NNNN conflict: rejected option ...` line in the block, without stopping `refine`. It moves to `on` after reviewing 30 checked items and finding zero false-positive `edit` waits.
 - `on`: also makes `refine` set `next_step` to `edit` until the body is edited and rechecked with no conflict.
 
+The decision point `alternatives.adr_conflict_asked` ([decision points](decision-points.md)) asks the decision model if the item asks for the rejected option. It runs in `shadow`, so no answer changes a record. The `agent` phase asks it for each conflict that the ADR and the item confirm, because only that phase holds the model key. The pod log of the container `agent` holds the answer in a `decision` line.
+
 ## The reference step
 
 After the verdict of an item, the reference step looks for reference implementations in public code and for official documentation (#4672). It runs for each checked item, also for an item of a skip class. The setting `roadmap.alternatives.references` is its mode:
@@ -117,7 +119,7 @@ The counter `devops_cli_brain_references_total` counts each search by `provider`
 
 In mode `plan`, each verified link is one `INFO` line of the logger `devops_cli.roadmap.references.links`: `The reference step of #<n> verified <url> (<provider>, mode plan: not written).` The Service writes it to stdout. The alternatives pod writes it to stderr inside `job_lines_to_stderr` (#10261), so the Loki query `{namespace="devops"} |= "The reference step of"` finds the links of both. No other `INFO` line of the step reaches the log of the pod, because they hold the path of a file of another repository.
 
-The decision point `brain.reference_relevance` (ADR 0071, item 7) asks the decision model one question about each permalink that the step keeps: is the candidate file off the need of the item? The point runs in `shadow` only. Its record and its count go to the log and to `devops_cli_decision_point_total`, and no band changes a link. Its cuts file holds start cuts with no labelled case, so the settings refuse the mode `on` until a fit. The point asks nothing for a private repository.
+The decision point `brain.reference_relevance` asks the decision model one question about each permalink that the step keeps: is the candidate file off the need of the item? The point is `off` by default: the step runs in the `publish` phase, which holds no model key ([ADR 0061](../adr/0061-agent-containers-hold-no-github-credential.md)), so in the cluster each request would fail (#11159). In mode `shadow`, its record and its count go to the log and to `devops_cli_decision_point_total`, and no band changes a link. Its cuts file holds start cuts with no labelled case, so the settings refuse the mode `on` until a fit. The point asks nothing for a private repository.
 
 ## What a check writes
 

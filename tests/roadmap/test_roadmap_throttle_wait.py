@@ -8,7 +8,12 @@ failed, stays stalled.
 
 from __future__ import annotations
 
+import shutil
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -16,6 +21,7 @@ from devops_cli.github.metrics import get_item_age_metrics, stalled_items
 from devops_cli.roadmap.explain import waits_behind_throttle
 from devops_cli.roadmap.implement.implement import parse_implement_filters
 from devops_cli.roadmap.phase import is_stalled
+from devops_cli.roadmap.run import repo_clone_path
 from devops_cli.roadmap.stage.stage import parse_filters
 from devops_cli.roadmap.stores.store import (
     ItemField,
@@ -23,8 +29,11 @@ from devops_cli.roadmap.stores.store import (
     encode_job_record,
     with_record,
 )
-from tests.support.roadmap_implement import TITLE, JobWorld, merge_plan
-from tests.support.roadmap_stage import STAGE_REPO
+from devops_cli.telemetry import service_status
+from devops_cli.telemetry.instruments import ROADMAP_STALLED_ITEMS
+from tests.support.fakes.otlp import FakeCollector
+from tests.support.roadmap_implement import BRANCH, TITLE, JobWorld, merge_plan
+from tests.support.roadmap_stage import STAGE_REPO, run_git
 
 pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
@@ -241,3 +250,42 @@ def test_a_planned_item_behind_the_implement_limit_is_omitted_from_the_list_and_
     assert [entry.item.number for entry in listed] == []
     planned = next(metric for metric in phases if metric.phase == "planned")
     assert planned.stalled_count == len(listed)
+
+
+def test_the_metrics_job_writes_no_ref_of_the_clone_that_a_sweep_fetches(
+    job_world: JobWorld,
+    cli: Callable[..., Any],
+    config: Callable[..., Any],
+    isolate_data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    otlp: FakeCollector,
+) -> None:
+    """A sweep can fetch while the metrics job reads the same clone, and two fetches at one time
+    fail on the lock of a ref (#11129). A Staged item is due for implement and a Ready item for
+    stage, and `main` and the staged branch moved on `origin` since the sweep. The job reads the
+    commits of the last fetch, sends its counts, and leaves each ref of the clone as it was."""
+    _seed(job_world, updated_at=datetime.now(UTC) - timedelta(hours=48))
+    config(
+        service={"repos": [STAGE_REPO], "github_app": {"token_repository": STAGE_REPO}},
+        roadmap={"stage": {"filter": list(STAGE_FILTERS)}},
+    )
+    clone = repo_clone_path(isolate_data_dir, STAGE_REPO)
+    clone.parent.mkdir(parents=True)
+    shutil.copytree(job_world.repo.clone, clone)
+    job_world.repo.push_branch(BRANCH)
+    merge_plan(job_world.repo, number=9)
+    status = SimpleNamespace(ok=True)
+    monkeypatch.setattr(service_status, "fetch_github_status", lambda: status)
+    monkeypatch.setattr(service_status, "fetch_cloudflare_status", lambda: status)
+    monkeypatch.setattr(service_status, "emit_service_status_telemetry", lambda *_: None)
+    refs = run_git(clone, "for-each-ref")
+    started = len(job_world.programs.calls)
+
+    result = cli("roadmap", "metrics")
+
+    ran = [call.argv for call in job_world.programs.calls[started:] if str(clone) in call.argv]
+    assert result.exit_code == 0, result.output
+    assert otlp.points(ROADMAP_STALLED_ITEMS.name) != []
+    assert any("log" in argv and f"origin/main..origin/{BRANCH}" in argv for argv in ran)
+    assert [argv for argv in ran if "fetch" in argv] == []
+    assert run_git(clone, "for-each-ref") == refs

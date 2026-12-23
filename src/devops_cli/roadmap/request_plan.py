@@ -1441,8 +1441,13 @@ def _stalled_selection_requests(repo: str) -> list[PlannedRequest]:
 
     return [
         git("update_clone", "fetch", "--prune", "origin", repeat=""),
-        git("remote_heads", "ls-remote", "--heads", "origin", repeat=""),
-        git("fetch_default", "fetch", "-q", "origin", "main", repeat=""),
+        git(
+            "remote_heads",
+            "for-each-ref",
+            "--format=%(objectname)\t%(refname)",
+            "refs/remotes/origin/",
+            repeat="",
+        ),
         git(
             "default_plans",
             "ls-tree",

@@ -2,6 +2,39 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.420.3](https://github.com/dan-petty/devops-cli/compare/v0.420.2...v0.420.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **github:** raise a refused login from two GitHub reads ([#11182](https://github.com/dan-petty/devops-cli/issues/11182)) ([5c867e2](https://github.com/dan-petty/devops-cli/commit/5c867e2e8287c07fa354d56d03b6264d76502bbe)), closes [#11170](https://github.com/dan-petty/devops-cli/issues/11170)
+
+
+### Code Refactoring
+
+* **ai:** use RetryOnModelErrors for gateway calls ([#11181](https://github.com/dan-petty/devops-cli/issues/11181)) ([645c477](https://github.com/dan-petty/devops-cli/commit/645c477ff655d57c5fdd3643327994ae046db52a)), closes [#11111](https://github.com/dan-petty/devops-cli/issues/11111)
+
+## [0.420.2](https://github.com/dan-petty/devops-cli/compare/v0.420.1...v0.420.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **roadmap:** isolate failed sweep rows and share one clone path ([#11146](https://github.com/dan-petty/devops-cli/issues/11146)) ([861dda8](https://github.com/dan-petty/devops-cli/commit/861dda8e224670c150167c4862ea3315fa930558)), closes [#11128](https://github.com/dan-petty/devops-cli/issues/11128) [#11129](https://github.com/dan-petty/devops-cli/issues/11129)
+* **roadmap:** name each claim and resource in storage warnings ([#11175](https://github.com/dan-petty/devops-cli/issues/11175)) ([2cec423](https://github.com/dan-petty/devops-cli/commit/2cec423c96ba4f3bd3b2b1b51baa0642ea4e6ffd)), closes [#11171](https://github.com/dan-petty/devops-cli/issues/11171)
+
+## [0.420.1](https://github.com/dan-petty/devops-cli/compare/v0.420.0...v0.420.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ai:** link the A2A span defect to its upstream issue ([#11166](https://github.com/dan-petty/devops-cli/issues/11166)) ([01307b2](https://github.com/dan-petty/devops-cli/commit/01307b289f0ab7ed0bdafdb72b56e2c598ffe13b)), closes [#9104](https://github.com/dan-petty/devops-cli/issues/9104)
+* **k8s:** give the roadmap sweep a writable home folder ([#11173](https://github.com/dan-petty/devops-cli/issues/11173)) ([7cef4d4](https://github.com/dan-petty/devops-cli/commit/7cef4d409396ffad516421564268264377d72916)), closes [#11172](https://github.com/dan-petty/devops-cli/issues/11172)
+
+
+### Code Refactoring
+
+* **roadmap:** drop the promise of tool rings in the brain digest ([#11161](https://github.com/dan-petty/devops-cli/issues/11161)) ([636b6fc](https://github.com/dan-petty/devops-cli/commit/636b6fccf1ac99e968bd357f559a7a44cc32cd31)), closes [#7389](https://github.com/dan-petty/devops-cli/issues/7389)
+
 ## [0.420.0](https://github.com/dan-petty/devops-cli/compare/v0.419.8...v0.420.0) (2026-12-23)
 
 

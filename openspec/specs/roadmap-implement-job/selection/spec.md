@@ -286,8 +286,8 @@ The selection of the implement job SHALL take the pull request that the record o
 The setting `roadmap.implement.filter` SHALL hold the label filter of the implement job, as entries `family=value`, with the default `status=ready` and `status=planned`. A run with `--filter` SHALL use the entries of the option instead.
 
 #### Scenario: A type that the setting names
-- **WHEN** the setting adds `type=bug` and `type=security`, and a Staged Ready feature and a Staged Ready security item of low effort are there
-- **THEN** the plan selects the security item, and the feature is not in the plan
+- **WHEN** the setting adds `type=bug`, and a Staged Ready security item and a Staged Ready bug item of low effort are there
+- **THEN** the plan selects the bug item, and the security item is not in the plan
 
 #### Scenario: A bad entry
 - **WHEN** the setting holds an entry of a family that the filter does not have

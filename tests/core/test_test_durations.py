@@ -1,8 +1,8 @@
 """Tests for `devops test durations`: the recorded seconds of each test module, which balance the
 test shards of CI (#5247).
 
-GitHub's API is the fake of the `github_api` fixture, and `gh run download` is the process fake,
-which writes the JUnit reports that the test gives into the folder of the download.
+GitHub's API reads and `gh run download` both run through the process fake (`gh api`, #11148),
+so no `httpx2` request leaves the process on hosted runners behind a loopback egress proxy.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ from devops_cli.core.test_durations import (
     write_durations,
 )
 from devops_cli.core.test_shards import recorded_durations
-from tests.support.fakes.github import github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 if TYPE_CHECKING:
@@ -113,28 +112,38 @@ def _report(*cases: tuple[str, float]) -> str:
     )
 
 
-def _route_runs(api: GitHubApiFake, artifacts: dict[int, list[dict[str, Any]]]) -> None:
-    """One completed run for each entry of `artifacts`, newest first, whose check ran to an end,
-    with those artifacts."""
+def _http_ok(body: object) -> str:
+    """A `gh api --include` 200 JSON reply with no next page."""
+    return "HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n" + json.dumps(body)
+
+
+def _route_runs(process_fake: ProcessFake, artifacts: dict[int, list[dict[str, Any]]]) -> None:
+    """Answer `gh api` for completed runs, newest first, whose check ran to an end."""
     runs = [{"id": run_id} for run_id in artifacts]
-    api.route("GET", _RUNS, github_json({"total_count": len(runs), "workflow_runs": runs}))
     job = {
         "name": _JOB,
         "conclusion": "success",
         "started_at": "2026-11-13T04:54:05Z",
         "completed_at": "2026-11-13T04:59:35Z",
     }
-    for run_id, listed in artifacts.items():
-        api.route(
-            "GET",
-            f"/repos/{_REPO}/actions/runs/{run_id}/jobs?per_page=100",
-            github_json({"total_count": 1, "jobs": [job]}),
-        )
-        api.route(
-            "GET",
-            f"/repos/{_REPO}/actions/runs/{run_id}/artifacts?per_page=100",
-            github_json({"total_count": len(listed), "artifacts": listed}),
-        )
+    runs_endpoint = _RUNS.lstrip("/")
+
+    def answer(call: ProcessCall) -> ProcessAnswer:
+        endpoint = call.argv[-1]
+        include = "--include" in call.argv
+        if endpoint == runs_endpoint:
+            payload = {"total_count": len(runs), "workflow_runs": runs}
+            return ProcessAnswer(stdout=_http_ok(payload) if include else json.dumps(payload))
+        for run_id, listed in artifacts.items():
+            if endpoint == f"repos/{_REPO}/actions/runs/{run_id}/jobs?per_page=100":
+                payload = {"total_count": 1, "jobs": [job]}
+                return ProcessAnswer(stdout=_http_ok(payload) if include else json.dumps(payload))
+            if endpoint == f"repos/{_REPO}/actions/runs/{run_id}/artifacts?per_page=100":
+                payload = {"total_count": len(listed), "artifacts": listed}
+                return ProcessAnswer(stdout=_http_ok(payload) if include else json.dumps(payload))
+        raise AssertionError(f"Unexpected gh api endpoint: {endpoint}")
+
+    process_fake.answer(("gh", "api"), answer)
 
 
 def _artifact(name: str, *, expired: bool = False) -> dict[str, Any]:
@@ -178,7 +187,7 @@ def test_the_command_writes_the_mean_seconds_of_the_shard_reports_of_each_run(
     nothing of it."""
     _checkout(tmp_path, monkeypatch)
     _route_runs(
-        github_api,
+        process_fake,
         {
             3: [_artifact("coverage-shard-1", expired=True), _artifact("service-image")],
             2: [_artifact("coverage-shard-1"), _artifact("coverage-shard-2")],
@@ -206,7 +215,8 @@ def test_the_command_writes_the_mean_seconds_of_the_shard_reports_of_each_run(
         json.loads((tmp_path / CONST_CI_TEST_DURATIONS_PATH).read_text(encoding="utf-8")),
         downloads,
         "2 test modules from 2 runs" in " ".join(result.output.split()),
-    ) == (0, {"tests/a/test_x.py": 4.0, "tests/test_y.py": 15.0}, ["2", "1"], True)
+        github_api.requested,
+    ) == (0, {"tests/a/test_x.py": 4.0, "tests/test_y.py": 15.0}, ["2", "1"], True, [])
 
 
 def test_the_command_exits_1_and_writes_nothing_when_no_run_holds_a_report(
@@ -218,15 +228,17 @@ def test_the_command_exits_1_and_writes_nothing_when_no_run_holds_a_report(
 ) -> None:
     """GitHub keeps the artifacts of a run for 7 days: with none left, no record is written."""
     _checkout(tmp_path, monkeypatch)
-    _route_runs(github_api, {1: [_artifact("coverage-shard-1", expired=True)]})
+    _route_runs(process_fake, {1: [_artifact("coverage-shard-1", expired=True)]})
 
     result = cli("test", "durations", "--repo", _REPO, "--runs", "1")
 
+    downloads = [call for call in process_fake.calls if call.argv[1:3] == ("run", "download")]
     assert (
         result.exit_code,
         (tmp_path / CONST_CI_TEST_DURATIONS_PATH).exists(),
-        process_fake.calls,
-    ) == (1, False, [])
+        downloads,
+        github_api.requested,
+    ) == (1, False, [], [])
 
 
 def test_a_dry_run_lists_the_reads_and_the_download_and_makes_none(

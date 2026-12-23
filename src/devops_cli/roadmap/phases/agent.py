@@ -487,6 +487,9 @@ def _build_agent(
     coder = Coder[None](
         instructions=instructions, autonomy="max", repo_context=True, sub_agents=False
     )
+    from devops_cli.ai.models.gateway import gateway_retry_capability
+
+    retry_cap = gateway_retry_capability(model)
     deadline = load_settings().roadmap.implement.request_timeout_seconds
     return Agent(
         TaskWindowModel(model, window),
@@ -497,6 +500,7 @@ def _build_agent(
             request_timeout=deadline,
         ),
         capabilities=[
+            *([retry_cap] if retry_cap is not None else ()),
             LocalWorkspace(checkout, env=env),
             coder,
             Skills[None](_SKILLS_DIR, missing_directories="skip"),

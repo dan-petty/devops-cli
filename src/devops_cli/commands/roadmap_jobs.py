@@ -66,6 +66,8 @@ from devops_cli.roadmap.stores.store import RoadmapStore
 if TYPE_CHECKING:
     from devops_cli.roadmap.run import JobRow
     from devops_cli.roadmap.stage.stage_job import StageJobRun
+    from devops_cli.roadmap.stores.listing_snapshot import IncrementalListing
+    from devops_cli.roadmap.sweep import SweepResult
 
 
 def _new_candidate(title: str | None, body_file: Path | None) -> tuple[str, str] | None:
@@ -458,7 +460,10 @@ def _run_alternatives_phase(
     from devops_cli.telemetry.repo_context import repo_scope
 
     if phase is StagePhase.AGENT:
-        with _exit_on_failure("Could not run alternatives agent phase"):
+        with _exit_on_failure("Could not run alternatives agent phase"), ExitStack() as stack:
+            if job_item is not None:
+                stack.enter_context(job_lines_to_stderr())
+                stack.enter_context(repo_scope(target))
             report = alt_phases.agent_alternatives(work_dir=work)
         write_stdout(report.to_json() + "\n")
         return
@@ -1640,59 +1645,70 @@ def sweep_cmd(
         write_stdout(f"Dry run: would sweep {len(targets)} repos: {', '.join(targets)}\n")
         return
 
-    from devops_cli.roadmap.run import run_due_jobs, service_state_dir
-    from devops_cli.roadmap.shared_state import install_shared_windows
-    from devops_cli.roadmap.stage.stage_pending import orphan_mark
-    from devops_cli.roadmap.stores.store import get_roadmap_store
-    from devops_cli.roadmap.sweep import SWEEP_ROWS, run_sweep_for_repo
+    from devops_cli.roadmap.run import service_state_dir
+    from devops_cli.roadmap.sweep import keep_going
 
     if not targets:
         write_stdout("No repositories configured for sweep.\n")
         return
 
     listing = lane_listing(service_state_dir(), "sweep")
+    failed: list[str] = []
     for target in targets:
-        windows = install_shared_windows(target, optional=True)
-        remaining_ratio: float | None = None
-        if windows is not None and windows.limit > 0:
-            remaining_ratio = max(0.0, (windows.limit - windows.spent()) / windows.limit)
-        # The store sends no request here: it reads and keeps the listing at the first read of a
-        # step, which runs under the sweep lock, so one sweep at a time writes the snapshot.
-        store = get_roadmap_store(target, listing=listing)
-
-        def _check_orphans(_store: object = store) -> None:
-            now = datetime.now(UTC)
-            for item in _store.open_items():  # type: ignore[attr-defined]
-                orphan_mark(item, now)
-
-        def _run_step(
-            name: str,
-            *,
-            _repo: str = target,
-            _store: object = store,
-        ) -> None:
-            selected = tuple(row for row in SWEEP_ROWS if row.name == name)
-            if selected:
-                run_due_jobs(
-                    _repo,
-                    _store,  # type: ignore[arg-type]
-                    batch={("poll", "", ""): 1},
-                    table=selected,
-                    clone_dirname="clone",
+        with keep_going(failed, "sweep", target):
+            result = _sweep_repository(target, listing)
+            failed.extend(result.failed)
+            if result.skipped_locked:
+                write_stdout(f"Skipped {target}: sweep lock held.\n")
+            else:
+                write_stdout(
+                    f"Swept {target}: ran={len(result.ran)} "
+                    f"skipped_budget={len(result.skipped_budget)} failed={len(result.failed)}\n"
                 )
+    _raise_for_failed_parts(failed)
 
-        result = run_sweep_for_repo(
-            target,
-            remaining_ratio=remaining_ratio,
-            orphan_check=_check_orphans,
-            step_runner=_run_step,
+
+def _sweep_repository(target: str, listing: IncrementalListing) -> SweepResult:
+    """Run the pass of one repository over the rows of `SWEEP_ROWS` that are due."""
+    from devops_cli.roadmap.run import run_due_jobs
+    from devops_cli.roadmap.shared_state import install_shared_windows
+    from devops_cli.roadmap.stage.stage_pending import orphan_mark
+    from devops_cli.roadmap.stores.store import get_roadmap_store
+    from devops_cli.roadmap.sweep import SWEEP_ROWS, run_sweep_for_repo
+
+    windows = install_shared_windows(target, optional=True)
+    remaining_ratio: float | None = None
+    if windows is not None and windows.limit > 0:
+        remaining_ratio = max(0.0, (windows.limit - windows.spent()) / windows.limit)
+    # The store sends no request here: it reads and keeps the listing at the first read of a
+    # step, which runs under the sweep lock, so one sweep at a time writes the snapshot.
+    store = get_roadmap_store(target, listing=listing)
+
+    def _check_orphans() -> None:
+        now = datetime.now(UTC)
+        for item in store.open_items():
+            orphan_mark(item, now)
+
+    def _run_step(name: str) -> None:
+        selected = tuple(row for row in SWEEP_ROWS if row.name == name)
+        if selected:
+            run_due_jobs(target, store, batch={("poll", "", ""): 1}, table=selected)
+
+    return run_sweep_for_repo(
+        target,
+        remaining_ratio=remaining_ratio,
+        orphan_check=_check_orphans,
+        step_runner=_run_step,
+    )
+
+
+def _raise_for_failed_parts(failed: Sequence[str]) -> None:
+    """Raise the error that names each failed part of a run over all repositories, after the other
+    parts did their work. The command then ends with status 1 (#11128)."""
+    if failed:
+        raise RoadmapRunError(
+            MESSAGES.roadmap.run_parts_failed.format(parts=", ".join(failed)), failed_jobs=failed
         )
-        if result.skipped_locked:
-            write_stdout(f"Skipped {target}: sweep lock held.\n")
-        else:
-            write_stdout(
-                f"Swept {target}: ran={len(result.ran)} skipped_budget={len(result.skipped_budget)}\n"
-            )
 
 
 @dry_run_class("request-plan")
@@ -1719,11 +1735,12 @@ def metrics_cmd(
         _resolve_data_dir,
         _resolve_roadmap_repo_path,
         _run_metrics_adapter,
+        repo_clone_path,
         service_state_dir,
     )
     from devops_cli.roadmap.shared_state import install_shared_windows
     from devops_cli.roadmap.stores.store import get_roadmap_store
-    from devops_cli.roadmap.sweep import run_metrics_sweep, sweep_clone_path
+    from devops_cli.roadmap.sweep import run_metrics_sweep
     from devops_cli.telemetry.service_status import (
         emit_service_status_telemetry,
         fetch_cloudflare_status,
@@ -1749,7 +1766,7 @@ def metrics_cmd(
         _run_metrics_adapter(
             store,
             repo=repo_name,
-            clone_path=sweep_clone_path(data_dir, repo_name),
+            clone_path=repo_clone_path(data_dir, repo_name),
             repo_dir=_resolve_roadmap_repo_path(data_dir, repo_name, ITEM_LABEL_TIMES_FILE).parent,
         )
 
@@ -1764,3 +1781,4 @@ def metrics_cmd(
         f"Metrics collected for {len(result.repos)} repo(s) "
         f"(github_ok={result.github_ok} cloudflare_ok={result.cloudflare_ok})\n"
     )
+    _raise_for_failed_parts(result.failed)
