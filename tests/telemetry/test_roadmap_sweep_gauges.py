@@ -65,7 +65,7 @@ def test_a_complete_sweep_sends_its_time_under_the_whole_repository_name(
 def test_a_sweep_that_another_sweep_holds_or_that_fails_sends_no_time(
     otlp: FakeCollector,
 ) -> None:
-    """A sweep that finds the lock held, and a sweep whose step raises, complete nothing. Only the
+    """A sweep that finds the lock held, and a sweep with a failed row, are not complete. Only the
     complete sweep between them sends a point."""
 
     def fail(_name: str) -> None:
@@ -73,11 +73,11 @@ def test_a_sweep_that_another_sweep_holds_or_that_fails_sends_no_time(
 
     run_sweep_for_repo("example/held", client=_valkey(free=False), due_names=("watch",))
     run_sweep_for_repo("example/app", client=_valkey(), due_names=("watch",))
-    with pytest.raises(RuntimeError, match="step failed"):
-        run_sweep_for_repo(
-            "example/broken", client=_valkey(), due_names=("watch",), step_runner=fail
-        )
+    broken = run_sweep_for_repo(
+        "example/broken", client=_valkey(), due_names=("watch",), step_runner=fail
+    )
 
+    assert broken.failed == ("row watch of example/broken",)
     sent = [attributes for attributes, _value in otlp.points(LAST_SUCCESS)]
     assert sent == [{"repo": "example/app"}]
 

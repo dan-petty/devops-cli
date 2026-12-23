@@ -243,7 +243,7 @@ def clear_stops(
 ) -> StopsCleared:
     """Clear each stop of the Service that a rule clears. `limits` defaults to the setting
     `roadmap.implement.continuations_per_item`. An item that fails does not stop the others; a rate
-    limit, rejected credentials and the stop of the Service stop the pass."""
+    limit and each error of `STOP_THE_RUN` stop the pass."""
     held = limits or ClearLimits.from_settings()
     cleared: list[int] = []
     failed: list[StageFailure] = []

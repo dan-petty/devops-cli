@@ -63,6 +63,9 @@ ALLOWED_ALERT_LABELS: Final[frozenset[str]] = frozenset(
         "node",
         "job",
         "job_name",
+        "persistentvolumeclaim",
+        "resource",
+        # `mountpoint` stays out: `sanitize_public_text` keeps device paths (#11171).
         "component",
         "env",
         "tier",

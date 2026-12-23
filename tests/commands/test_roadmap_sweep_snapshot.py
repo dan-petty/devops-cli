@@ -21,7 +21,7 @@ from devops_cli.commands.roadmap import app as roadmap_app
 from devops_cli.config.settings import Settings
 from devops_cli.github.item_label_times import ITEM_LABEL_TIMES_FILE
 from devops_cli.roadmap import sweep
-from devops_cli.roadmap.run import JobOutcome, JobRow
+from devops_cli.roadmap.run import JobOutcome, JobRow, repo_clone_path
 from devops_cli.roadmap.shared_state import SENTINEL_KEY
 from devops_cli.roadmap.stores.listing_snapshot import reset_held_listings
 from devops_cli.roadmap.stores.store import GitHubState, Item, RoadmapStore
@@ -60,6 +60,7 @@ def github(
     process_fake: ProcessFake,
     web: WebFake,
     config: Callable[..., Any],
+    isolate_data_dir: Path,
     monkeypatch: Any,
 ) -> GitHubFake:
     """The one repository of `service.repos`, `REPO` or the parameter of the test, which answers
@@ -69,6 +70,8 @@ def github(
     fake.install(process_fake)
     fake.serve_session(web)
     config(service={"repos": [repo]})
+    # The metrics job reads the clone that a sweep made before it (#11129).
+    (repo_clone_path(isolate_data_dir, repo) / ".git").mkdir(parents=True)
     status = SimpleNamespace(ok=True)
     monkeypatch.setattr(service_status, "fetch_github_status", lambda: status)
     monkeypatch.setattr(service_status, "fetch_cloudflare_status", lambda: status)

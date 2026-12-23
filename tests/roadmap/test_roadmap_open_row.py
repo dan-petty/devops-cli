@@ -10,9 +10,21 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from devops_cli.exceptions import (
+    DevOpsCLIError,
+    GitHubUnauthenticatedError,
+    SharedStateUnavailableError,
+)
 from devops_cli.github.release_title import RELEASE_CONFIG_PATH
-from devops_cli.roadmap.open_row import delivery_why, open_candidates, run_open_round
+from devops_cli.roadmap import open_row
+from devops_cli.roadmap.open_row import (
+    OpenCandidate,
+    delivery_why,
+    open_candidates,
+    run_open_round,
+)
 from devops_cli.roadmap.run import NO_MODEL_ROWS
+from devops_cli.roadmap.steps.open import OpenRequest
 from devops_cli.roadmap.stores.store import ImplementRecordKey, ItemField, StageRecordKey
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -219,6 +231,40 @@ def test_mode_on_opens_a_test_item_with_a_runtime_diff_under_a_type_that_ships(
         f"/repos/{STAGE_REPO}/pulls/900/requested_reviewers",
     ]
     assert json.loads(posts[1].content) == {"reviewers": ["example"]}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [GitHubUnauthenticatedError("HTTP 401"), SharedStateUnavailableError("no answer")],
+    ids=["identity", "valkey"],
+)
+def test_an_error_that_each_item_would_get_ends_the_round_at_the_first_item(
+    stage_repo: StageRepo,
+    github_api: GitHubApiFake,
+    monkeypatch: pytest.MonkeyPatch,
+    error: DevOpsCLIError,
+) -> None:
+    """The round raises the error itself, so the sweep sees it and not a failed item (#11128)."""
+    store = _store()
+    for branch in ("test/1-the-planned-limit", "test/2-the-planned-limit"):
+        _item(store, branch)
+        sha = _push(stage_repo, branch)
+        github_api.route(
+            "GET", f"/repos/{STAGE_REPO}/commits/{sha}/pulls?per_page=100", github_json([])
+        )
+    tried: list[str] = []
+
+    def request(*_: object, candidate: OpenCandidate, **__: object) -> OpenRequest:
+        tried.append(candidate.branch)
+        raise error
+
+    monkeypatch.setattr(open_row, "delivery_request", request)
+
+    with pytest.raises(DevOpsCLIError) as caught:
+        run_open_round(store, repo=STAGE_REPO, source=stage_repo.clone, mode="on", base="main")
+
+    assert caught.value is error
+    assert tried == ["test/1-the-planned-limit"]
 
 
 def test_the_why_falls_back_to_the_item_summary() -> None:

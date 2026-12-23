@@ -13,6 +13,8 @@ Replaces the in-process Service poll and lane workers:
 - `submit_sweep_workflow` creates a stateless `roadmap-sweep` Workflow named from the repository
   and 5-minute tick, ignoring HTTP 409 and writing no due mark or sweep mark.
 - `run_metrics_sweep` reads the GitHub and Cloudflare status pages once across all repositories.
+- `keep_going` lets a run go on after one failed row, status page or repository. A refused identity
+  and `SharedStateUnavailableError` still end the run at once (#11128).
 """
 
 from __future__ import annotations
@@ -31,17 +33,26 @@ from pathlib import Path
 from typing import Final
 
 from devops_cli.config.constants import CONST_ROADMAP_ABSENT_REPOSITORIES
+from devops_cli.exceptions import SharedStateUnavailableError
 from devops_cli.exceptions.k8s import ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.k8s.cluster_job import sweep_job_name, sweep_workflow
 from devops_cli.k8s.cluster_job_api import ClusterJobs
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.record_lock import (
     _RENEW_JOIN_TIMEOUT_SECONDS,
     _release_quietly,
     _resolve_state_client,
     run_renewal_loop,
 )
-from devops_cli.roadmap.run import INTAKE_ROWS, MODEL_ROWS, NO_MODEL_ROWS, JobRow
+from devops_cli.roadmap.run import (
+    INTAKE_ROWS,
+    MODEL_ROWS,
+    NO_MODEL_ROWS,
+    JobRow,
+    identity_refused,
+    repo_clone_path,
+)
 from devops_cli.roadmap.shared_state import _fails_closed
 from devops_cli.telemetry.instruments import ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP, emit
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
@@ -88,6 +99,7 @@ class SweepResult:
     skipped_locked: bool = False
     ran: tuple[str, ...] = ()
     skipped_budget: tuple[str, ...] = ()
+    failed: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -100,11 +112,55 @@ class SweepSubmitResult:
 
 @dataclass(frozen=True)
 class MetricsSweepResult:
-    """Outcome of one-shot metrics execution across all configured repositories."""
+    """Outcome of one-shot metrics execution: `repos` holds each repository whose metrics the run
+    collected, and `failed` each part that failed."""
 
     repos: tuple[str, ...] = field(default_factory=tuple)
     github_ok: bool = False
     cloudflare_ok: bool = False
+    failed: tuple[str, ...] = ()
+
+
+def _shared_state_outage(exc: BaseException) -> SharedStateUnavailableError | None:
+    """The `SharedStateUnavailableError` that `exc` is, or that `exc` holds as a cause or as a
+    member of a group. `run_due_jobs` puts the error of a row in the group of a `RoadmapRunError`."""
+    if isinstance(exc, SharedStateUnavailableError):
+        return exc
+    held = exc.exceptions if isinstance(exc, BaseExceptionGroup) else (exc.__cause__,)
+    outages = (_shared_state_outage(error) for error in held if error is not None)
+    return next((outage for outage in outages if outage is not None), None)
+
+
+@contextmanager
+def keep_going(failed: list[str], part: str, repo: str | None = None) -> Iterator[None]:
+    """Log an error of the block and add the name of the part to `failed`, so that the run goes on
+    with its next part (#11128). The caller ends with status 1 when `failed` holds a part.
+
+    Two errors still end the run at once. When GitHub refuses the identity, it refuses each later
+    request too. When `valkey-roadmap` does not answer, no cap or lock holds. That error leaves
+    its `RoadmapRunError`, so the exit status is 75 and the engine starts the run again. The log
+    names the part that ended the run. A row ends its repository too, so each of the two has a line.
+    """
+    try:
+        yield
+    except Exception as exc:
+        name = part if repo is None else f"{part} of {repo}"
+        extra = {} if repo is None else {"repo": repo}
+        outage = _shared_state_outage(exc)
+        if outage is not None or identity_refused(exc):
+            logger.warning(
+                MESSAGES.roadmap.run_part_ended_run.format(part=name, error=outage or exc),
+                extra=extra,
+            )
+            if outage is not None and outage is not exc:
+                raise outage from outage.__cause__
+            raise
+        failed.append(name)
+        logger.error(
+            MESSAGES.roadmap.run_part_failed.format(part=name, error=exc),
+            exc_info=True,
+            extra=extra,
+        )
 
 
 def sweep_lock_key(repo: str | RepoRef) -> str:
@@ -125,13 +181,6 @@ def repo_tick_due(now_minute: int, interval_minutes: int, *, repo_index: int) ->
     rounded = round_interval_minutes(interval_minutes)
     offset = repo_index % SWEEP_TICK_MINUTES
     return ((now_minute - offset) % rounded) == 0
-
-
-def sweep_clone_path(base_dir: Path, repo: str | RepoRef) -> Path:
-    """Return `<base_dir>/roadmap/repos/<owner>/<name>/clone` using casefolded `RepoRef`."""
-    ref = repo if isinstance(repo, RepoRef) else RepoRef(repo)
-    owner, name = ref.path_parts
-    return base_dir / "roadmap" / "repos" / owner / name / "clone"
 
 
 def should_skip_near_cap(
@@ -198,14 +247,20 @@ def run_sweep_for_repo(
     step_runner: Callable[[str], object] | None = None,
     reread_item: Callable[[str], object] | None = None,
 ) -> SweepResult:
-    """Execute one locked reconcile sweep pass for `repo` in pipeline order."""
+    """Execute one locked reconcile sweep pass for `repo` in pipeline order.
+
+    A failed row does not stop the rows after it. A pass with a failed row is not complete, so it
+    sends no success time (#11128).
+    """
     with acquire_sweep_lock(repo, client=client) as acquired:
         if not acquired:
             logger.info("Sweep skipped for %s: lock already held", repo)
             return SweepResult(repo=repo, skipped_locked=True)
 
+        failed: list[str] = []
         if orphan_check is not None:
-            orphan_check()
+            with keep_going(failed, "orphan check", repo):
+                orphan_check()
 
         names = tuple(due_names) if due_names is not None else tuple(row.name for row in SWEEP_ROWS)
         ran: list[str] = []
@@ -214,21 +269,24 @@ def run_sweep_for_repo(
             if should_skip_near_cap(name, remaining_ratio=remaining_ratio):
                 skipped_budget.append(name)
                 continue
-            if step_runner is not None:
-                step_runner(name)
-            if reread_item is not None:
-                reread_item(name)
-            ran.append(name)
-        emit(
-            ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP,
-            datetime.now(UTC).timestamp(),
-            {"repo": RepoRef(repo).key},
-        )
+            with keep_going(failed, f"row {name}", repo):
+                if step_runner is not None:
+                    step_runner(name)
+                if reread_item is not None:
+                    reread_item(name)
+                ran.append(name)
+        if not failed:
+            emit(
+                ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP,
+                datetime.now(UTC).timestamp(),
+                {"repo": RepoRef(repo).key},
+            )
         return SweepResult(
             repo=repo,
             skipped_locked=False,
             ran=tuple(ran),
             skipped_budget=tuple(skipped_budget),
+            failed=tuple(failed),
         )
 
 
@@ -328,7 +386,7 @@ def _unlink_absent_repo(
     repo_deleted = sum(int(client.unlink(key) or 0) for key in sorted(to_delete))
     removed_clone: str | None = None
     if data_dir is not None:
-        clone_dir = sweep_clone_path(data_dir, ref)
+        clone_dir = repo_clone_path(data_dir, ref.key)
         if clone_dir.exists():
             shutil.rmtree(clone_dir)
             removed_clone = str(clone_dir)
@@ -356,8 +414,10 @@ def cleanup_absent_repositories(
     - First observation of an absent repository writes `roadmap:v1:absent:<sha256>` with the
       casefolded `owner/name` and timestamp, deleting nothing.
     - After `wait_days`, collects unique keys matching both `RepoRef.valkey_patterns`, unlinks
-      each once, removes `<data_dir>/roadmap/repos/<owner>/<name>/clone/`, deletes the waiting
+      each once, removes the clone that the sweep keeps (`repo_clone_path`), deletes the waiting
       key, and logs exactly one INFO line naming the repository.
+    - An empty `configured_repos` shows a fault of the settings, so it changes nothing: no
+      repository starts to wait and none is deleted (#11129).
     - Sets gauge `roadmap_absent_repositories` to the remaining count of waiting keys.
     - Leaves `valkey-devops` untouched.
     """
@@ -369,6 +429,9 @@ def cleanup_absent_repositories(
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=UTC)
     configured = {RepoRef(r).key: RepoRef(r) for r in configured_repos}
+    if not configured:
+        logger.warning(MESSAGES.roadmap.cleanup_no_repositories)
+        return AbsentRepoCleanupResult()
     waiting_records = _load_waiting_records(active_client)
     discovered = {
         extracted
@@ -422,20 +485,28 @@ def run_metrics_sweep(
     emit_status: Callable[[str, str, str], object] | None = None,
     run_repo_metrics: Callable[[str], object] | None = None,
 ) -> MetricsSweepResult:
-    """Read each status page once across `repos`, record it, and run metrics for each repo."""
-    gh_status = fetch_github() if fetch_github is not None else None
-    cf_status = fetch_cloudflare() if fetch_cloudflare is not None else None
+    """Read each status page once across `repos`, record it, and run metrics for each repo. A failed
+    page or repository does not stop the others (#11128)."""
+    failed: list[str] = []
+    statuses: dict[str, str] = {}
+    for source, fetch in (("github", fetch_github), ("cloudflare", fetch_cloudflare)):
+        if fetch is not None:
+            with keep_going(failed, f"status page {source}"):
+                statuses[source] = fetch()
+    collected: list[str] = []
     for repo in repos:
-        if gh_status is not None and emit_status is not None:
-            emit_status(gh_status, "github", repo)
-        if cf_status is not None and emit_status is not None:
-            emit_status(cf_status, "cloudflare", repo)
-        if run_repo_metrics is not None:
-            run_repo_metrics(repo)
+        with keep_going(failed, "metrics", repo):
+            if emit_status is not None:
+                for source, status in statuses.items():
+                    emit_status(status, source, repo)
+            if run_repo_metrics is not None:
+                run_repo_metrics(repo)
+            collected.append(repo)
     return MetricsSweepResult(
-        repos=tuple(repos),
-        github_ok=gh_status is not None,
-        cloudflare_ok=cf_status is not None,
+        repos=tuple(collected),
+        github_ok="github" in statuses,
+        cloudflare_ok="cloudflare" in statuses,
+        failed=tuple(failed),
     )
 
 
@@ -454,12 +525,12 @@ __all__ = [
     "absent_repo_waiting_key",
     "acquire_sweep_lock",
     "cleanup_absent_repositories",
+    "keep_going",
     "repo_tick_due",
     "round_interval_minutes",
     "run_metrics_sweep",
     "run_sweep_for_repo",
     "should_skip_near_cap",
     "submit_sweep_workflow",
-    "sweep_clone_path",
     "sweep_lock_key",
 ]

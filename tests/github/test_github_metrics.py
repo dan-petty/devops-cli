@@ -15,8 +15,9 @@ import pytest
 
 from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
 from devops_cli.config.defaults import DEFAULT_GITHUB_TRAFFIC_CACHE_MINUTES
+from devops_cli.exceptions import SharedStateUnavailableError
 from devops_cli.exceptions.base import DevOpsCLIError
-from devops_cli.exceptions.git import GitHubOperationError
+from devops_cli.exceptions.git import GitHubOperationError, GitHubUnauthenticatedError
 from devops_cli.github.item_label_times import (
     ItemLabelTimesRecord,
     KeptItemLabelTimes,
@@ -57,6 +58,7 @@ from devops_cli.github.metrics import (
     reset_traffic_reads,
     stalled_items,
 )
+from devops_cli.github.rate_limiter import set_request_gate
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.store import (
     Change,
@@ -173,6 +175,19 @@ def test_get_git_tag_entries_without_git_logs_the_missing_program(
         entries = get_git_tag_entries(tmp_path)
 
     assert (entries, "Executable 'git' not found" in caplog.text) == ([], True)
+
+
+@pytest.mark.live("git")
+def test_get_git_tag_entries_of_a_missing_folder_logs_the_folder_and_not_the_program(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A missing folder gives no tags, and the warning names the folder (#11129)."""
+    folder = tmp_path / "gone"
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.github.metrics"):
+        entries = get_git_tag_entries(folder)
+
+    assert (entries, str(folder) in caplog.text, "Executable" in caplog.text) == ([], True, False)
 
 
 def test_count_bullet_commits() -> None:
@@ -1301,6 +1316,29 @@ def test_get_repository_traffic_metrics_falls_back_when_not_permitted(
     )
 
 
+@pytest.mark.parametrize(
+    "error",
+    [SharedStateUnavailableError("no answer"), GitHubUnauthenticatedError("HTTP 401")],
+    ids=["outage", "refused-identity"],
+)
+def test_an_error_that_stops_the_run_leaves_the_traffic_read(
+    process_fake: ProcessFake, error: DevOpsCLIError
+) -> None:
+    """The request window of `valkey-roadmap` admits each `gh api` request. Its error is no failed
+    traffic read, so the metrics job gets it and can end the run (#11128)."""
+    process_fake.answer(["gh", "api"], ProcessAnswer(stdout="{}"))
+
+    def refuse(*, content: bool) -> None:
+        raise error
+
+    set_request_gate(refuse)
+
+    with pytest.raises(type(error)) as raised:
+        get_repository_traffic_metrics("example/repo")
+
+    assert raised.value is error
+
+
 def test_get_git_tag_entries_when_git_runs_out_of_time(
     process_fake: ProcessFake, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -2134,6 +2172,27 @@ def test_a_failed_label_read_keeps_the_item_counts_and_sends_no_age(
         report.claims,
         any(REPO in record.getMessage() for record in caplog.records),
     ) == ([ItemCountMetric(state="open", priority="P2-Medium", count=1)], [], None, None, {}, True)
+
+
+def test_a_refused_identity_leaves_the_read_of_the_item_ages(
+    tmp_path: Path, git_fake: GitFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused identity in the read of the label events is no failed read, so the metrics job
+    gets it and can end the run (#11128)."""
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    _write_field(store, _seeded_item(store), ItemField.STATUS, "Ready")
+    error = GitHubUnauthenticatedError("HTTP 401")
+
+    def refused(issue: int) -> list[Change]:
+        raise error
+
+    monkeypatch.setattr(store, "label_changes", refused)
+
+    with pytest.raises(GitHubUnauthenticatedError) as raised:
+        _collect(tmp_path, git_fake, monkeypatch, GitHubFake(REPO), store, clock, item_ages=True)
+
+    assert raised.value is error
 
 
 def test_the_age_gauges_are_sent_with_the_item_number_and_the_labels(

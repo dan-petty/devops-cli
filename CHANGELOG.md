@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.420.1](https://github.com/dan-petty/devops-cli/compare/v0.420.0...v0.420.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ai:** link the A2A span defect to its upstream issue ([#11166](https://github.com/dan-petty/devops-cli/issues/11166)) ([01307b2](https://github.com/dan-petty/devops-cli/commit/01307b289f0ab7ed0bdafdb72b56e2c598ffe13b)), closes [#9104](https://github.com/dan-petty/devops-cli/issues/9104)
+* **k8s:** give the roadmap sweep a writable home folder ([#11173](https://github.com/dan-petty/devops-cli/issues/11173)) ([7cef4d4](https://github.com/dan-petty/devops-cli/commit/7cef4d409396ffad516421564268264377d72916)), closes [#11172](https://github.com/dan-petty/devops-cli/issues/11172)
+
+
+### Code Refactoring
+
+* **roadmap:** drop the promise of tool rings in the brain digest ([#11161](https://github.com/dan-petty/devops-cli/issues/11161)) ([636b6fc](https://github.com/dan-petty/devops-cli/commit/636b6fccf1ac99e968bd357f559a7a44cc32cd31)), closes [#7389](https://github.com/dan-petty/devops-cli/issues/7389)
+
 ## [0.420.0](https://github.com/dan-petty/devops-cli/compare/v0.419.8...v0.420.0) (2026-12-23)
 
 

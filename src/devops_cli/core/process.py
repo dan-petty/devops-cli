@@ -1560,7 +1560,9 @@ class DefaultProcessRunner:
                 )
             except FileNotFoundError:
                 dur = time.perf_counter() - start_time
-                span_h.set_attribute("subprocess.executable_found", False)
+                folder_missing = cwd is not None and not Path(cwd).is_dir()
+                if not folder_missing:
+                    span_h.set_attribute("subprocess.executable_found", False)
                 span_h.set_attribute("process.exit.code", CONST_EXIT_COMMAND_NOT_FOUND)
                 span_h.set_attribute("subprocess.duration_seconds", dur)
                 span_h.set_attribute("subprocess.status", "not_found")
@@ -1571,7 +1573,11 @@ class DefaultProcessRunner:
                     full_cmd,
                     returncode=CONST_EXIT_COMMAND_NOT_FOUND,
                     stdout="",
-                    stderr=f"Executable '{bin_name}' not found in PATH",
+                    stderr=(
+                        f"Working directory '{cwd}' not found"
+                        if folder_missing
+                        else f"Executable '{bin_name}' not found in PATH"
+                    ),
                 )
             except BaseException as error:
                 duration = time.perf_counter() - start_time
