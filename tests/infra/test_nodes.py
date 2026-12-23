@@ -871,3 +871,72 @@ def test_down_during_apply_gives_one_problem_line_when_a_read_fails(
     assert len(found) == 1
     assert found[0].startswith("not read: kubectl get ")
     assert kind in found[0]
+
+
+def test_every_kubectl_get_in_cluster_is_allowed_by_infra_apply_rbac() -> None:
+    """Every `kubectl get` resource that `src/devops_cli/infra/nodes.py` reads MUST be permitted
+    by `ClusterRole/devops-cli-infra-apply` in `k8s/devops/infra-apply-rbac.yaml` (#11200)."""
+    import ast
+    from pathlib import Path
+
+    import yaml
+
+    repo_root = Path(__file__).parents[2]
+    source = (repo_root / "src" / "devops_cli" / "infra" / "nodes.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+
+    # Map kubectl resource token -> (apiGroup, plural resource, required verbs).
+    # Collection reads (no resource name argument) need `list`; named reads need `get`.
+    mapping: dict[str, tuple[str, str]] = {
+        "node": ("", "nodes"),
+        "nodes": ("", "nodes"),
+        "pod": ("", "pods"),
+        "pods": ("", "pods"),
+        "pvc": ("", "persistentvolumeclaims"),
+        "pv": ("", "persistentvolumes"),
+        "runtimeclasses.node.k8s.io": ("node.k8s.io", "runtimeclasses"),
+        "clusters.postgresql.cnpg.io": ("postgresql.cnpg.io", "clusters"),
+        "application": ("argoproj.io", "applications"),
+    }
+    needed: dict[tuple[str, str], set[str]] = {}
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Tuple)
+            and len(node.elts) >= 2
+            and isinstance(node.elts[0], ast.Constant)
+            and node.elts[0].value == "get"
+            and isinstance(node.elts[1], ast.Constant)
+            and isinstance(node.elts[1].value, str)
+        ):
+            token = node.elts[1].value
+            assert token in mapping, f"unknown kubectl get resource {token!r} in infra/nodes.py"
+            is_named = len(node.elts) >= 3 and not (
+                isinstance(node.elts[2], ast.Constant)
+                and isinstance(node.elts[2].value, str)
+                and node.elts[2].value.startswith("-")
+            )
+            verb = "get" if is_named else "list"
+            needed.setdefault(mapping[token], set()).add(verb)
+
+    rbac_docs = list(
+        yaml.safe_load_all(
+            (repo_root / "k8s" / "devops" / "infra-apply-rbac.yaml").read_text(encoding="utf-8")
+        )
+    )
+    role = next(
+        doc
+        for doc in rbac_docs
+        if doc.get("kind") == "ClusterRole" and doc["metadata"]["name"] == "devops-cli-infra-apply"
+    )
+    allowed: dict[tuple[str, str], set[str]] = {}
+    for rule in role["rules"]:
+        for group in rule["apiGroups"]:
+            for resource in rule["resources"]:
+                allowed.setdefault((group, resource), set()).update(rule["verbs"])
+
+    missing = {
+        f"{group or 'core'}/{resource}": sorted(verbs - allowed.get((group, resource), set()))
+        for (group, resource), verbs in sorted(needed.items())
+        if verbs - allowed.get((group, resource), set())
+    }
+    assert missing == {}

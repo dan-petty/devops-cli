@@ -6,6 +6,7 @@
 # - nodes: get, list, patch (read node state, cordon/uncordon/drain)
 # - pods, persistentvolumeclaims, persistentvolumes: get, list (drain/volume/CNPG health checks)
 # - pods/eviction: create (drain without --force; no pod delete verb)
+# - node.k8s.io/runtimeclasses: get, list (pinned-workload node affinity check, #11200)
 # - apps/daemonsets: get (kubectl drain --ignore-daemonsets owner verification)
 # - postgresql.cnpg.io/clusters: get, list, patch (CNPG maintenance window and health wait)
 # - argoproj.io/applications: get (CNPG Argo CD selfHeal guard check)
@@ -36,6 +37,9 @@ rules:
   - apiGroups: [""]
     resources: ["pods/eviction"]
     verbs: ["create"]
+  - apiGroups: ["node.k8s.io"]
+    resources: ["runtimeclasses"]
+    verbs: ["get", "list"]
   - apiGroups: ["apps"]
     resources: ["daemonsets"]
     verbs: ["get"]
