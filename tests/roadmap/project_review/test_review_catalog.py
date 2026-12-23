@@ -1237,7 +1237,7 @@ def test_a_rows_fact_on_a_fixed_namespace_and_the_namespaces_of_the_review_loads
 
 # A fixed namespace, or a selector whose value names the namespace of the Service or a Gateway.
 FIXED_NAMESPACE = re.compile(
-    r'\bnamespace\s*=\s*"|service=~"devops-roadmap-service|gateway="[a-z0-9-]+/'
+    r'\bnamespace\s*=\s*"|route="devops/roadmap-service|gateway="[a-z0-9-]+/'
 )
 # The shipped facts on a fixed namespace that read it in every review, and why (#10853).
 ALL_REVIEWS = {

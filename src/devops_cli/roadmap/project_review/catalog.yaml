@@ -523,10 +523,10 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      sum by (code_class) (label_replace(increase(traefik_service_requests_total{
-      service=~"devops-roadmap-service.*"}[{range}]), "code_class", "${1}xx", "code", "(.).."))
+      sum by (code_class) (label_replace(increase(agentgateway_requests_total{
+      route="devops/roadmap-service"}[{range}]), "code_class", "${1}xx", "status", "(.).."))
     shape: rows
-    base: 'traefik_service_requests_total{service=~"devops-roadmap-service.*"}'
+    base: 'agentgateway_requests_total{route="devops/roadmap-service"}'
     unit: requests
     definition: SLO 5 (SRE Q6). The ingress requests of the roadmap Service by class of status code.
   - id: prometheus.service_unavailable
