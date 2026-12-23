@@ -5,9 +5,12 @@ Covers each verdict for a bot pull request and for a person's pull request.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from devops_cli.github.check_verdict import CheckBucket, PRCheckItem
+from devops_cli.roadmap.steps.review_state import ReviewNext
 from devops_cli.roadmap.steps.watch import (
     DueStep,
     PRVerdict,
@@ -459,48 +462,69 @@ def test_a_verdict_label_that_sends_the_work_back_holds_the_ready_step(
 
 
 @pytest.mark.parametrize(
-    ("draft", "delivery", "labels", "review_head", "fix_checks_result", "expected_review"),
+    ("facts", "expected"),
     [
-        (False, False, (), "", "", True),
-        (False, False, ("verdict/mergeable",), "", "", False),
-        (False, False, (), "a" * 40, "", False),
-        (False, False, ("verdict/fix-implementation",), "", "", False),
-        (True, True, (), "", "repaired", True),
-        (True, False, (), "", "", False),
+        ({}, True),
+        ({"draft": True}, True),
+        ({"labels": ("verdict/mergeable",)}, False),
+        ({"review_head": "a" * 40}, False),
+        ({"review_head": "b" * 40, "labels": ("verdict/mergeable",)}, True),
+        ({"claimed": True}, False),
+        ({"stopped": True}, False),
+        ({"review": ReviewNext.REVIEW, "labels": ("verdict/mergeable",)}, True),
+        ({"review": ReviewNext.WAIT}, False),
+        ({"review": ReviewNext.REVIEW, "stopped": True}, False),
+        ({"review": ReviewNext.REVIEW, "has_live_unit": True}, False),
     ],
     ids=[
-        "green-bot-no-verdict",
-        "mergeable-verdict",
+        "ready",
+        "draft",
+        "label-of-another-writer",
         "head-already-judged",
-        "fix-implementation-green",
-        "repaired-delivery-draft",
-        "unrepaired-draft",
+        "new-head",
+        "claimed",
+        "stopped",
+        "gate-with-a-label-and-no-record",
+        "gate-waits",
+        "gate-stopped",
+        "gate-live-unit",
     ],
 )
-def test_review_due_routes_bot_pull_requests_and_keeps_due_steps_unchanged(
-    draft: bool,
-    delivery: bool,
-    labels: tuple[str, ...],
-    review_head: str,
-    fix_checks_result: str,
-    expected_review: bool,
+def test_review_due_takes_each_new_green_head(facts: dict[str, Any], expected: bool) -> None:
+    """A green bot pull request, a draft too, gets its reviews while no Job, person or agent holds
+    it. Where the reviews gate the ready mark, `review_next` decides (#6011, #5521)."""
+    values = {"pull": 101, "head_sha": "a" * 40, "checks": _passing_checks(), "is_bot": True}
+
+    assert review_due(WatchState(**(values | facts))) is expected
+
+
+@pytest.mark.parametrize(
+    ("needs", "stopped", "expected"),
+    [
+        (None, False, (DueStep.READY,)),
+        (ReviewNext.READY, False, (DueStep.READY,)),
+        (ReviewNext.FIX, False, (DueStep.FIX_CHECKS,)),
+        (ReviewNext.STOP, False, (DueStep.STOP,)),
+        (ReviewNext.GIVE_UP, False, (DueStep.STOP,)),
+        (ReviewNext.REVIEW, False, ()),
+        (ReviewNext.WAIT, False, ()),
+        (ReviewNext.FIX, True, ()),
+        (ReviewNext.STOP, True, ()),
+    ],
+)
+def test_the_gate_of_the_reviews_decides_the_step_of_a_green_head(
+    needs: ReviewNext | None, stopped: bool, expected: tuple[DueStep, ...]
 ) -> None:
-    """`review_due` selects green bot PRs needing review (or repaired delivery drafts), leaves
-    `verdict/mergeable`, judged heads, and `verdict/fix-implementation` quiet, and leaves
-    `due_steps` unchanged (#6011)."""
+    """Each answer of `review_next` has one step, and a stopped item gets no fix and no second
+    stop (#5521)."""
     state = WatchState(
         pull=101,
         head_sha="a" * 40,
         checks=_passing_checks(),
         is_bot=True,
-        draft=draft,
-        delivery=delivery,
-        labels=labels,
-        review_head=review_head,
-        fix_checks_result=fix_checks_result,
+        draft=True,
+        stopped=stopped,
+        review=needs,
     )
-    assert review_due(state) is expected_review
-    if labels == ("verdict/fix-implementation",):
-        assert fix_checks_check(state) is None
-    if not labels and not review_head:
-        assert due_steps(state) == (DueStep.READY,)
+
+    assert due_steps(state) == expected

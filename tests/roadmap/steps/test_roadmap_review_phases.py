@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,7 @@ from devops_cli.roadmap.steps.review_facts import (
     ReplyEvidence,
     ReplyVerdict,
     ReviewCase,
+    Reviewer,
     ReviewReply,
 )
 from devops_cli.roadmap.steps.review_phases import (
@@ -67,9 +68,11 @@ class _SpyJudge:
     def __init__(self, reply: ReviewReply) -> None:
         self._reply = reply
         self.cases: list[ReviewCase] = []
+        self.reviewers: list[Reviewer] = []
         self.saw_app_key: list[bool] = []
 
-    def judge(self, case: ReviewCase) -> ReviewReply:
+    def judge(self, case: ReviewCase, reviewer: Reviewer) -> ReviewReply:
+        self.reviewers.append(reviewer)
         self.cases.append(case)
         self.saw_app_key.append("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY" in os.environ)
         return self._reply
@@ -80,6 +83,7 @@ def _seed_open_delivery(
     github_api: GitHubApiFake,
     *,
     head: str = HEAD,
+    labels: Sequence[str] = (),
 ) -> tuple[int, int]:
     """Seed one open green bot delivery PR and route all GitHub reads for `prepare` & `publish`."""
     get_github_rate_limiter().update_quota(
@@ -104,7 +108,7 @@ def _seed_open_delivery(
         "head": {"ref": branch_name, "sha": head},
         "base": {"ref": "main"},
         "user": {"login": "devops-cli[bot]"},
-        "labels": [],
+        "labels": [{"name": name} for name in labels],
     }
     github_api.route("GET", f"/repos/{REPO}/pulls/{pull}", github_json(pr_payload))
     github_api.route(
@@ -273,11 +277,14 @@ def test_agent_phase_runs_judge_with_no_app_key_and_writes_verdict(
     verdict_file = folders.out / REVIEW_VERDICT_FILE
     assert report is not None
     assert verdict_file.is_file()
-    assert len(judge.cases) == 1
-    assert judge.saw_app_key == [False]
+    assert judge.reviewers == list(Reviewer)
+    assert judge.saw_app_key == [False, False]
     saved = json.loads(verdict_file.read_text(encoding="utf-8"))
     assert saved["status"] == "ok"
-    assert saved["reply"]["verdict"] == "mergeable"
+    assert {name: reply["verdict"] for name, reply in saved["replies"].items()} == {
+        "issue": "mergeable",
+        "defects": "mergeable",
+    }
 
 
 def test_agent_cli_refuses_when_app_key_is_present(
@@ -507,14 +514,14 @@ def _open_status(item_num: int, head: str = HEAD) -> PullStatus:
     )
 
 
-def test_prepare_and_publish_cover_off_closed_guarded_waiting_holds_and_capped(
+def test_prepare_and_publish_cover_off_closed_guarded_waiting_and_holds(
     github_api: GitHubApiFake,
     roadmap_store: InMemoryRoadmapStore,
     tmp_path: Path,
 ) -> None:
-    """`prepare_phase` and `publish_phase` handle off, closed, finish_discard, guarded, waiting,
-    held verdict, and capped rounds cleanly (#7426)."""
-    item_num, pull = _seed_open_delivery(roadmap_store, github_api)
+    """`prepare_phase` and `publish_phase` handle off, closed, finish_discard, guarded, waiting and
+    held verdict cleanly (#7426)."""
+    item_num, pull = _seed_open_delivery(roadmap_store, github_api, labels=("verdict/mergeable",))
 
     # 1. mode == "off"
     f_off = RunFolders(tmp_path / "off")
@@ -551,27 +558,8 @@ def test_prepare_and_publish_cover_off_closed_guarded_waiting_holds_and_capped(
     )
     assert json.loads(holds_report.to_json())["result"] == ReviewResult.SKIPPED.value
 
-    # 4. capped (rounds >= settings.rounds)
-    roadmap_store.set_marks(
-        item,
-        {
-            ReviewRecordKey.KEY: None,
-            ReviewRecordKey.SOURCE: None,
-            ReviewRecordKey.PULL: str(pull),
-            ReviewRecordKey.ROUNDS: "99",
-        },
-    )
-    f_cap = RunFolders(tmp_path / "capped")
-    cap_prep = prepare_phase(
-        roadmap_store, REPO, pull, head=HEAD, folders=f_cap, clone=_fake_clone, mode="on"
-    )
-    assert json.loads(cap_prep.to_json())["result"] == "prepared"
-    cap_pub = publish_phase(roadmap_store, REPO, pull, folders=f_cap, confirm=False, mode="plan")
-    assert cap_pub is not None
-    assert cap_pub.result is ReviewResult.CAPPED
-
-    # 5. waiting (pending check-run)
-    roadmap_store.set_marks(item, {ReviewRecordKey.ROUNDS: None})
+    # 4. waiting (pending check-run)
+    roadmap_store.set_marks(item, {ReviewRecordKey.KEY: None, ReviewRecordKey.SOURCE: None})
     github_api.route(
         "GET",
         f"/repos/{REPO}/commits/{HEAD}/check-runs?per_page=100",
@@ -596,7 +584,7 @@ def test_prepare_and_publish_cover_off_closed_guarded_waiting_holds_and_capped(
     assert wait_pub is not None
     assert wait_pub.result is ReviewResult.WAIT
 
-    # 6. closed PR without discard mark, then with discard mark
+    # 5. closed PR without discard mark, then with discard mark
     closed_pr = {
         "number": pull,
         "state": "closed",
@@ -658,7 +646,7 @@ def test_agent_and_publish_handle_missing_input_errors_and_plan_mode(
         def __init__(self, exc: Exception) -> None:
             self._exc = exc
 
-        def judge(self, _case: ReviewCase) -> ReviewReply:
+        def judge(self, _case: ReviewCase, _reviewer: Reviewer) -> ReviewReply:
             raise self._exc
 
     sample_input = ReviewInput(
@@ -715,10 +703,13 @@ def test_agent_and_publish_handle_missing_input_errors_and_plan_mode(
         f_plan.make_out() / REVIEW_VERDICT_FILE,
         ReviewVerdictFile(
             status="ok",
-            reply=ReviewReply(
-                verdict=ReplyVerdict.MERGEABLE,
-                reason="Looks good.",
-                evidence=[ReplyEvidence(path=CODE, line=1, note="Clean.")],
+            replies=dict.fromkeys(
+                Reviewer,
+                ReviewReply(
+                    verdict=ReplyVerdict.MERGEABLE,
+                    reason="Looks good.",
+                    evidence=[ReplyEvidence(path=CODE, line=1, note="Clean.")],
+                ),
             ),
         ),
     )
@@ -727,6 +718,17 @@ def test_agent_and_publish_handle_missing_input_errors_and_plan_mode(
     assert plan_pub.result is ReviewResult.JUDGED
     assert plan_pub.written is False
     assert plan_pub.action.startswith("Plan: ")
+
+    # The reply of one reviewer alone gives no verdict (#5521)
+    f_one = RunFolders(tmp_path / "one").make()
+    write_json(f_one.state / CONST_ROADMAP_PHASE_STATE_FILE, base_state)
+    alone = ReviewReply(verdict=ReplyVerdict.MERGEABLE, reason="Looks good.")
+    write_json(
+        f_one.make_out() / REVIEW_VERDICT_FILE, ReviewVerdictFile(replies={Reviewer.ISSUE: alone})
+    )
+    one_pub = publish_phase(roadmap_store, REPO, pull, folders=f_one, confirm=True, mode="on")
+    assert one_pub is not None
+    assert one_pub.result is ReviewResult.FAILED
 
     # Invalid state JSON raises PhaseOutputError
     f_bad_state = RunFolders(tmp_path / "bad-state").make()

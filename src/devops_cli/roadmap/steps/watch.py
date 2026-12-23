@@ -28,7 +28,8 @@ from devops_cli.roadmap.failure import (
     classify_failure,
 )
 from devops_cli.roadmap.pr_verdict import VERDICT_LABEL_NAMES
-from devops_cli.roadmap.stores.store import FixChecksResult, WatchRecordKey
+from devops_cli.roadmap.steps.review_state import MERGEABLE_LABEL, ReviewNext
+from devops_cli.roadmap.stores.store import WatchRecordKey
 
 logger = logging.getLogger(__name__)
 
@@ -129,7 +130,10 @@ class WatchState:
     conflict_repairs: bool = False
     conflict_ended: bool = False
     review_head: str = ""
-    fix_checks_result: str = ""
+    # What the head needs next where the two reviews gate the ready mark (`review_next`, #5521), or
+    # None where they do not: a mode other than `on`, a claimed item, or an author that is not the
+    # App.
+    review: ReviewNext | None = None
     draft_cycles: int = 0
     required_checks: frozenset[str] | None = None
 
@@ -376,30 +380,26 @@ def verdict(state: WatchState) -> WatchVerdict | None:
     return _checks_verdict(state)
 
 
-# The verdict label that lets a green pull request be marked ready.
-_MERGEABLE_LABEL = "verdict/mergeable"
-
-
 def ready_held(labels: Sequence[str]) -> bool:
     """Whether a verdict label other than `verdict/mergeable` holds the ready mark of a green
     pull request: the review step or another check sent the work back (#6024)."""
-    return any(name in VERDICT_LABEL_NAMES and name != _MERGEABLE_LABEL for name in labels)
+    return any(name in VERDICT_LABEL_NAMES and name != MERGEABLE_LABEL for name in labels)
 
 
 def review_due(state: WatchState) -> bool:
-    """Whether the review step is due for an open bot pull request (#6011)."""
-    if state.has_live_unit or not state.bot:
+    """Whether the review step is due for an open bot pull request, a draft too (#6011, #5521).
+    Where the reviews gate the ready mark, `review_next` decides. In the mode `plan` nothing records
+    a verdict, so a verdict label on a pull request is the choice of a person or an agent."""
+    if state.has_live_unit or not state.bot or _owner_holds(state):
         return False
     v = verdict(state)
     if v is None or v.verdict is not PRVerdict.READY:
         return False
-    if state.draft and state.fix_checks_result != FixChecksResult.REPAIRED.value:
-        return False
-    if any(name in VERDICT_LABEL_NAMES for name in state.labels):
-        return False
-    if state.review_head and state.head_sha and state.review_head == state.head_sha:
-        return False
-    return True
+    if state.review is not None:
+        return state.review is ReviewNext.REVIEW
+    if state.review_head:
+        return state.review_head != state.head_sha
+    return not any(name in VERDICT_LABEL_NAMES for name in state.labels)
 
 
 def _owner_holds(state: WatchState) -> bool:
@@ -457,14 +457,33 @@ def _conflict_steps(state: WatchState) -> tuple[DueStep, ...]:
     return () if state.conflict_ended else (DueStep.FIX_CONFLICT,)
 
 
+_REVIEW_STEPS: Final[Mapping[ReviewNext, DueStep]] = {
+    ReviewNext.FIX: DueStep.FIX_CHECKS,
+    ReviewNext.STOP: DueStep.STOP,
+    ReviewNext.GIVE_UP: DueStep.STOP,
+}
+
+
+def _ready_steps(state: WatchState) -> tuple[DueStep, ...]:
+    """The due step of a green bot pull request (#6024, #5521). Where the reviews gate the ready
+    mark, `review_next` says what the head needs."""
+    if state.review is None:
+        return () if ready_held(state.labels) else (DueStep.READY,)
+    if state.review is ReviewNext.READY:
+        return (DueStep.READY,)
+    step = _REVIEW_STEPS.get(state.review)
+    return () if step is None or _owner_holds(state) else (step,)
+
+
 def due_steps(state: WatchState) -> tuple[DueStep, ...]:
     """One pure function gives the due steps for a pull request (ADR 0049; #5024).
 
     Routes:
     - Live unit active: skipped (returns ())
     - Skip-ci: no verdict (returns ())
-    - READY: `ready` step for bot PRs, unless a verdict label other than `verdict/mergeable`
-      holds it (#6024); nothing for person PRs
+    - READY: for bot PRs, `ready` unless a verdict label other than `verdict/mergeable` holds it
+      (#6024); with the gate of the reviews, `ready` only for a passed head, and `fix_checks` or
+      `stop` for a head whose reviews ask for a fix (`_ready_steps`, #5521); nothing for person PRs
     - CONFLICT: `()` for stopped items, forks, or untrusted authors; `draft` (or `stop` at cycle 3)
       for unclaimed ready bot PRs; `fix_conflict` for all other trusted same-repo PRs (including
       person PRs, claimed PRs, and delivery drafts when `conflict_repairs` holds) while
@@ -486,7 +505,7 @@ def due_steps(state: WatchState) -> tuple[DueStep, ...]:
     is_bot = state.bot
 
     if v.verdict is PRVerdict.READY:
-        return (DueStep.READY,) if is_bot and not ready_held(state.labels) else ()
+        return _ready_steps(state) if is_bot else ()
 
     if v.verdict is PRVerdict.CONFLICT:
         return _conflict_steps(state)

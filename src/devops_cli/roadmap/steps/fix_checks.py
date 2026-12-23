@@ -23,6 +23,10 @@ fix are the hooks of the repository; the checks of the pull request are the auth
 adds no commit on a rebased branch pushes the rebase alone, with the result `rebased`, so the new
 head gets new checks. A comment tells of each pushed repair.
 
+A round with the check `roadmap review` repairs the findings that the step `review` posted on a green
+head (#5521). The reviews of the App are the log of that round, and the cap of `roadmap.review.rounds`
+bounds it. In mode `on` of the reviews, the ready path marks only a head that passed them.
+
 The step writes only with `confirm` (#5971). Without it, the step returns `planned` with the action
 that it would take, and writes nothing to GitHub, to the store or to the branch. With it, the
 caller gives a `Repair`, and the round runs on the phases `prepare`, `agent` and `publish`
@@ -40,13 +44,14 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_FIX_CHECKS_COMMENT_MARKER,
     CONST_ROADMAP_OWNER_SERVICE,
+    CONST_ROADMAP_REVIEW_KEY_MARKER,
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.roadmap import RoadmapImplementError
@@ -84,6 +89,11 @@ from devops_cli.roadmap.soft_cap_points import (
 )
 from devops_cli.roadmap.status_sync import job_holds
 from devops_cli.roadmap.steps.ready import draft_readiness, mark_ready
+from devops_cli.roadmap.steps.review_state import (
+    REVIEW_FIX_CHECK,
+    review_needs_fix,
+    review_passed,
+)
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import (
@@ -348,6 +358,11 @@ def _check_failed_head(facts: FixRound, check: str) -> FixChecksReport | None:
         return facts.report(
             FixChecksResult.STOPPED, f"Exceeded maximum of {_MAX_HEADS} heads per pull request"
         )
+    return _ended_head(facts, check)
+
+
+def _ended_head(facts: FixRound, check: str) -> FixChecksReport | None:
+    """The skip of a head and check whose last round ended with no repair."""
     record = facts.item.job_record if facts.item else {}
     ended = record.get(FixChecksRecordKey.RESULT)
     if record.get(FixChecksRecordKey.KEY) == f"{facts.status.head_sha}:{check}" and ended in _ENDED:
@@ -425,14 +440,16 @@ def record_outcome(
     rounds: int | None = None,
     errors: int | None = None,
 ) -> None:
-    """Record the step outcome in the item job record."""
+    """Record the step outcome in the item job record. A round on the findings of the reviews uses
+    no place in the cap of heads with a failed check (#5521)."""
     if item is None:
         return
     marks: dict[Any, str | None] = {
         FixChecksRecordKey.KEY: f"{head_sha}:{check_name}",
         FixChecksRecordKey.RESULT: result.value,
-        FixChecksRecordKey.HEADS: ",".join(heads),
     }
+    if check_name != REVIEW_FIX_CHECK:
+        marks[FixChecksRecordKey.HEADS] = ",".join(heads)
     if rounds is not None:
         marks[FixChecksRecordKey.ROUNDS] = str(rounds)
     if errors is not None:
@@ -457,12 +474,35 @@ def shown_check(check: str) -> str:
     return sanitize_text(mask_secrets(" ".join(check.split())), set())
 
 
+def review_findings(client: Any, repo: str, pull: int, head: str) -> str:
+    """The text of the reviews that this login posted on `head`, with no marker line, or empty
+    (#5521): the newest one of each reviewer, or a newer verdict of a rule in their place. The step
+    `review` made each text safe, and a review of another login is left out."""
+    prefix = CONST_ROADMAP_REVIEW_KEY_MARKER.partition("{key}")[0]
+    login = get_github_session().login
+    newest: dict[str, str] = {}
+    for review in client.list_pull_reviews(repo, pull):
+        lines = review.body.splitlines()
+        key = next((line for line in lines if line.startswith(f"{prefix}{pull}:{head}:")), None)
+        if review.author == login and key is not None:
+            # `<pull>:<head>:<text hash>:<reviewer>`, with no reviewer for a verdict of a rule.
+            reviewer = "".join(key.removeprefix(prefix).split(" ")[0].split(":")[3:4])
+            replaced = [name for name in newest if not (name and reviewer)]
+            for name in replaced:
+                del newest[name]
+            newest[reviewer] = "\n".join(line for line in lines if not line.startswith("<!--"))
+    return "\n\n".join(newest.values())
+
+
 def repair_comment(check: str, files: Sequence[str], warnings: Sequence[str]) -> str:
     """The comment of a pushed repair: the check, the files of the repair and the warnings about
     the repository. The agent phase wrote each path and warning, so the comment masks them and
     puts them in a fenced block, where no handle pings and no link opens (#6601)."""
     shown = shown_check(check)
-    lines = [MARKER, shown, "", f"The agent repaired check {shown}."]
+    done = f"The agent repaired check {shown}."
+    if check == REVIEW_FIX_CHECK:
+        done = "The agent changed the work for the findings of the reviews. The new head gets new reviews."
+    lines = [MARKER, shown, "", done]
     listed = "\n".join(mask_secrets(" ".join(line.split())) for line in (*warnings, *files))
     if listed:
         fence = code_fence(listed)
@@ -484,6 +524,15 @@ def takes_ready_path(item: Item) -> bool:
     )
 
 
+def _awaits_reviews(facts: FixRound) -> bool:
+    """Whether the mode `on` of `roadmap.review` holds the ready mark of the draft, because its
+    head has not passed its reviews (#5521)."""
+    record = facts.item.job_record if facts.item else {}
+    return load_settings().roadmap.review.mode == "on" and not review_passed(
+        record, facts.status.labels, facts.pull, facts.status.head_sha
+    )
+
+
 def _ready_after_repair(
     store: RoadmapStore,
     client: Any,
@@ -498,6 +547,8 @@ def _ready_after_repair(
     other pull request is left to the watch row."""
     item = facts.item
     skipped = facts.report(FixChecksResult.SKIPPED, "No failed check on head")
+    if _awaits_reviews(facts):
+        return facts.report(FixChecksResult.SKIPPED, "The head has not passed its reviews")
     if not (
         facts.status.draft
         and checks.is_passing
@@ -571,6 +622,30 @@ def _settle_ended(
     )
 
 
+def _review_round(
+    store: RoadmapStore, client: Any, facts: FixRound, *, confirm: bool
+) -> FixChecksReport | FixRound:
+    """The round that repairs the findings of the reviews of a green head (#5521). The cap of
+    `roadmap.review.rounds` bounds these rounds, so the caps of the failed checks do not."""
+    record = facts.item.job_record if facts.item else {}
+    head = facts.status.head_sha
+    if not review_needs_fix(record, facts.status.labels, facts.pull, head):
+        return facts.report(FixChecksResult.SKIPPED, "The reviews of this head ask for no fix")
+    if ended := _ended_head(facts, REVIEW_FIX_CHECK):
+        return ended
+    findings = review_findings(client, facts.repo, facts.pull, head)
+    held = replace(facts, check=REVIEW_FIX_CHECK, log=findings)
+    if not findings:
+        if confirm:
+            end_round(store, held, FixChecksResult.STOPPED)
+        return held.report(FixChecksResult.STOPPED, "No review of this login is on the head")
+    if not confirm:
+        return held.report(
+            FixChecksResult.PLANNED, "Plan: repair the findings of the reviews with the agent"
+        )
+    return replace(held, comments=held_comments(store.comments_on(facts.item_num)))
+
+
 def judge_round(
     store: RoadmapStore,
     client: Any,
@@ -606,6 +681,8 @@ def judge_round(
     checks_summary = read_check_runs(owner, name, status.head_sha)
     failed_checks = [c for c in checks_summary.items if c.bucket == CheckBucket.FAIL]
     _settle_ended(store, item, None, confirm=confirm and checks_summary.is_passing)
+    if check == REVIEW_FIX_CHECK and checks_summary.is_passing and not ready_only:
+        return _review_round(store, client, facts, confirm=confirm)
     if checks_summary.is_passing or not failed_checks or ready_only:
         return _ready_path(store, client, facts, checks_summary, confirm=confirm)
     failed_check = _selected(failed_checks, check)

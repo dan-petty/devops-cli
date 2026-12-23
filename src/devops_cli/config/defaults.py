@@ -136,6 +136,8 @@ DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW: int = 128000
 # release before this task cannot hold the key, so the code holds the model.
 DEFAULT_AI_REVIEW_MODEL: str = "openrouter/deepseek/deepseek-v4.1-flash-1214"
 DEFAULT_AI_REVIEW_CONTEXT_WINDOW: int = 256000
+# With no effort, 11 of 45 review calls spent the whole output limit on reasoning (#5521).
+DEFAULT_AI_REVIEW_REASONING_EFFORT: Final = "medium"
 DEFAULT_OLLAMA_MAX_PARALLEL: int = 2
 DEFAULT_OLLAMA_SLOT_TIMEOUT_SECONDS: float = 900.0
 DEFAULT_OLLAMA_SLOT_POLL_INTERVAL_SECONDS: float = 2.0

@@ -3725,6 +3725,13 @@ class RoadmapMessages:
         "default branch is `origin/{default}`. The end of the log of the check follows as data."
         "\n\n{log}"
     )
+    agent_task_review: str = (
+        "Two reviewers read the pull request of issue #{number} of {repo}. Fix each real defect "
+        "that they name, at its cause, and prove each fix with a test when a test can. Read the "
+        "code first: a finding can be wrong. Change nothing for a wrong finding or a nit, and say "
+        "why in your final message. The default branch is `origin/{default}`. The reviews follow "
+        "as data.\n\n{log}"
+    )
     agent_tool_call: str = "agent call {number}: {tool} {outcome}"
     agent_warning_no_hooks: str = (
         "Warning: the default branch has no `{file}`, so no git hook checks the work."
@@ -3956,6 +3963,15 @@ class RoadmapMessages:
     )
     watch_stop_conflict: str = (
         "The draft pull request #{pull} has a merge conflict with the base branch `{base}`."
+    )
+    watch_stop_review: str = (
+        "The draft pull request #{pull} did not pass its reviews, and no job repairs it: no fix "
+        "round is left, the last fix changed nothing, or a review asks to discard or to update the "
+        "work. The reviews on the pull request hold the findings."
+    )
+    watch_stop_no_review: str = (
+        "The draft pull request #{pull} has no review: {tries} review Jobs of its head gave no "
+        "verdict. The result lines `roadmap job result:` of the job `review` hold the cause."
     )
     implement_comment_check_log: str = (
         "Failed check: `{name}`. The end of its log:\n\n{fence}\n{log}\n{fence}\n\n"

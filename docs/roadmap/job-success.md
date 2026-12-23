@@ -160,7 +160,7 @@ The result line of `stage` and `implement` tells only how the attempt ended. The
 
 ### Evaluating a model change for `review`
 
-`devops roadmap eval review` compares the verdict of the `review` model against `human-verdict/mergeable` and `human-verdict/reject` labels on closed pull requests (skipping `human-verdict/issue-changed` and unlabeled pull requests) and prints `agreement=<ratio> count=<n>`. A model change of `review` uses this agreement together with the `p90` `input_tokens_max` from `devops roadmap eval grades --by-model`; `judged` alone does not suffice.
+`devops roadmap eval review` compares the verdict of the first reviewer (the `review` model) against `human-verdict/mergeable` and `human-verdict/reject` labels on closed pull requests (skipping `human-verdict/issue-changed` and unlabeled pull requests) and prints `agreement=<ratio> count=<n>`. A model change of `review` uses this agreement together with the `p90` `input_tokens_max` from `devops roadmap eval grades --by-model`; `judged` alone does not suffice.
 
 ## The stage plan outcome
 

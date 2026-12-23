@@ -51,9 +51,11 @@ from devops_cli.roadmap.steps.review_facts import (
     ReplyEvidence,
     ReplyVerdict,
     ReviewCase,
+    Reviewer,
     ReviewFacts,
     ReviewReply,
 )
+from devops_cli.roadmap.steps.review_state import ReviewTries, review_passed
 from devops_cli.roadmap.stores.store import (
     ImplementRecordKey,
     ReviewRecordKey,
@@ -230,15 +232,8 @@ def test_an_incomplete_delivery_needs_a_fix() -> None:
     assert (judged.verdict, judged.reason) == (Verdict.NEEDS_FIX, "Task group 1 is not ticked.")
 
 
-def test_a_delivery_with_an_unmapped_criterion_needs_a_fix_and_names_it() -> None:
-    judged = rule_judgement(_facts(unmapped=("The unit posts a COMMENT review.",)))
-
-    assert judged is not None
-    assert not isinstance(judged, Waiting)
-    assert (judged.verdict, judged.evidence) == (
-        Verdict.NEEDS_FIX,
-        ("criterion `The unit posts a COMMENT review.`",),
-    )
+def test_a_criterion_that_no_file_names_word_for_word_is_left_to_the_reviewers() -> None:
+    assert rule_judgement(_facts(unmapped=("The unit posts a COMMENT review.",))) is None
 
 
 def test_a_green_complete_pull_request_goes_to_the_model() -> None:
@@ -314,16 +309,22 @@ def test_each_label_that_the_step_writes_reads_back_as_its_verdict(
 
 @dataclass
 class FakeJudge:
-    """A judge that gives `reply`, or raises `error`, and records each case."""
+    """A judge that gives `reply`, or raises `error`, and records each case and its reviewer. The
+    reviewer of defects gives `defects` when the test sets it."""
 
     reply: ReviewReply | None = None
     error: DevOpsCLIError | None = None
+    defects: ReviewReply | None = None
     cases: list[ReviewCase] = field(default_factory=list)
+    reviewers: list[Reviewer] = field(default_factory=list)
 
-    def judge(self, case: ReviewCase) -> ReviewReply:
+    def judge(self, case: ReviewCase, reviewer: Reviewer) -> ReviewReply:
         self.cases.append(case)
+        self.reviewers.append(reviewer)
         if self.error is not None:
             raise self.error
+        if reviewer is Reviewer.DEFECTS and self.defects is not None:
+            return self.defects
         assert self.reply is not None
         return self.reply
 
@@ -611,7 +612,7 @@ def test_without_confirm_the_step_returns_the_verdict_and_writes_nothing(world: 
         False,
     )
     assert report.action.startswith("Plan: mark the draft ready")
-    assert len(judge.cases) == 1
+    assert len(judge.cases) == 2
     assert CODE in judge.cases[0].diff
     assert "1.1 Do it" in judge.cases[0].plan
     assert (world.comments(), world.ready, world.labels(pull)) == ([], [], ())
@@ -628,7 +629,7 @@ def test_the_mode_plan_writes_nothing_also_with_confirm(world: World) -> None:
     assert (world.comments(), world.ready) == ([], [])
 
 
-def test_mergeable_marks_the_draft_ready_labels_comments_and_counts_a_round(world: World) -> None:
+def test_two_clean_reviews_mark_the_draft_ready_and_count_no_failed_round(world: World) -> None:
     item = world.item()
     pull = world.pull(item, labels=("verdict/fix-implementation",))
 
@@ -641,14 +642,18 @@ def test_mergeable_marks_the_draft_ready_labels_comments_and_counts_a_round(worl
     )
     assert world.ready == [("pr", "ready", str(pull), "--repo", REPO)]
     assert world.labels(pull) == ("verdict/mergeable",)
-    [review] = world.reviews()
+    issue, defects = world.reviews()
     assert world.comments() == []
-    assert (review["event"], review["commit_id"]) == ("COMMENT", HEAD)
-    assert "**Verdict: Mergeable** (`verdict/mergeable`), review 1 of 3" in review["body"]
+    assert [(each["event"], each["commit_id"]) for each in (issue, defects)] == [
+        ("COMMENT", HEAD),
+        ("COMMENT", HEAD),
+    ]
+    assert "**Review 1 of 2, against the issue and the plan: Mergeable**" in issue["body"]
+    assert "**Review 2 of 2, for defects: Mergeable**" in defects["body"]
     record = world.record(item)
     assert (record["review.pull"], record["review.rounds"], record["review.verdict"]) == (
         str(pull),
-        "1",
+        "0",
         "mergeable",
     )
 
@@ -676,7 +681,9 @@ def _criteria_pull(world: World, *, kind: PullKind, named: str) -> int:
     return pull
 
 
-def test_a_delivery_whose_diff_names_only_one_criterion_needs_a_fix(world: World) -> None:
+def test_the_reviewer_of_the_issue_gets_the_criterion_that_the_diff_does_not_name(
+    world: World,
+) -> None:
     pull = _criteria_pull(
         world, kind=PullKind.DELIVERY, named="A test: a head with a record gets no second review."
     )
@@ -684,14 +691,11 @@ def test_a_delivery_whose_diff_names_only_one_criterion_needs_a_fix(world: World
 
     report = world.run(pull, judge, mode="plan")
 
-    assert (report.verdict, report.evidence, judge.cases) == (
-        Verdict.NEEDS_FIX,
-        ("criterion `A test: the fourth round is refused.`",),
-        [],
-    )
+    assert report.verdict is Verdict.MERGEABLE
+    assert judge.cases[0].unnamed_criteria == ("A test: the fourth round is refused.",)
 
 
-def test_a_delivery_whose_diff_names_each_criterion_goes_on_to_the_model(world: World) -> None:
+def test_a_delivery_whose_diff_names_each_criterion_gives_the_reviewers_none(world: World) -> None:
     named = (
         "A test: a head with a record   gets no second review.\n"
         "# a TEST: the fourth round is refused."
@@ -701,7 +705,7 @@ def test_a_delivery_whose_diff_names_each_criterion_goes_on_to_the_model(world: 
 
     report = world.run(pull, judge, mode="plan")
 
-    assert (report.verdict, len(judge.cases)) == (Verdict.MERGEABLE, 1)
+    assert (report.verdict, len(judge.cases)) == (Verdict.MERGEABLE, 2)
 
 
 def test_a_plan_is_not_checked_for_the_criteria_of_its_issue(world: World) -> None:
@@ -710,23 +714,73 @@ def test_a_plan_is_not_checked_for_the_criteria_of_its_issue(world: World) -> No
 
     report = world.run(pull, judge, mode="plan")
 
-    assert (report.verdict, len(judge.cases)) == (Verdict.MERGEABLE, 1)
+    assert (report.verdict, len(judge.cases)) == (Verdict.MERGEABLE, 2)
 
 
 def test_a_head_that_holds_the_review_of_the_step_gets_no_second_review(world: World) -> None:
     """A call that ended after the review and before the record writes no second review."""
     item = world.item()
     pull = world.pull(item)
-    marker = f"<!-- devops roadmap review: {pull}:{HEAD}:{body_hashes(BODY)[0][:12]} -->"
+    key = f"{pull}:{HEAD}:{body_hashes(BODY)[0][:12]}:{Reviewer.ISSUE.value}"
+    held = f"<!-- devops roadmap review: {key} -->\nVerdict."
     world.api.route(
         "GET",
         f"/repos/{REPO}/pulls/{pull}/reviews?per_page=100",
-        github_json([{"id": 3, "body": f"{marker}\nVerdict.", "user": {"login": BOT}}]),
+        github_json([{"id": 3, "body": held, "user": {"login": BOT}}]),
     )
 
     report = world.run(pull, mode="on", confirm=True)
 
-    assert (report.result, world.reviews()) == (ReviewResult.JUDGED, [])
+    [posted] = world.reviews()
+    assert report.result is ReviewResult.JUDGED
+    assert "Review 2 of 2" in posted["body"]
+
+
+def test_a_defect_of_one_reviewer_needs_a_fix_and_posts_both_reviews(world: World) -> None:
+    """The two reviewers read the same case, and one defect holds the pull request (#5521)."""
+    item = world.item()
+    pull = world.pull(item)
+    judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE), defects=_reply(ReplyVerdict.NEEDS_FIX, CODE))
+
+    report = world.run(pull, judge, mode="on", confirm=True)
+
+    issue, defects = (each["body"] for each in world.reviews())
+    assert (judge.reviewers, judge.cases[0]) == (list(Reviewer), judge.cases[1])
+    assert (report.verdict, world.labels(pull), world.ready) == (
+        Verdict.NEEDS_FIX,
+        ("verdict/fix-implementation",),
+        [],
+    )
+    assert "plan: Mergeable**" in issue
+    assert CODE not in issue
+    assert "defects: Needs fix**" in defects
+    assert f"`{CODE}:3`" in defects
+    assert "failed round 1 of 3" in defects
+    assert world.record(item)["review.rounds"] == "1"
+
+
+def test_the_last_failed_round_says_that_no_fix_round_is_left(world: World) -> None:
+    pull = world.pull(world.item())
+    held = world.store.item(1)
+    assert held is not None
+    world.store.set_marks(held, {ReviewRecordKey.PULL: str(pull), ReviewRecordKey.ROUNDS: "2"})
+
+    report = world.run(
+        pull, FakeJudge(_reply(ReplyVerdict.NEEDS_FIX, CODE)), mode="on", confirm=True
+    )
+
+    assert "no fix round is left" in report.action
+
+
+def test_a_plan_that_passes_its_reviews_is_recorded_as_ready(world: World) -> None:
+    item = world.item()
+    pull = world.pull(item, title=f"docs(spec): plan #{item} Add the sample", kind=PullKind.PLAN)
+
+    world.run(pull, mode="on", confirm=True)
+
+    held = world.store.item(item)
+    assert held is not None
+    assert held.job_record.get(StageRecordKey.READY) == str(pull)
 
 
 def test_a_review_of_a_person_with_the_marker_does_not_stop_the_review_of_the_step(
@@ -743,12 +797,12 @@ def test_a_review_of_a_person_with_the_marker_does_not_stop_the_review_of_the_st
 
     world.run(pull, mode="on", confirm=True)
 
-    assert len(world.reviews()) == 1
+    assert len(world.reviews()) == 2
 
 
 def test_a_second_call_on_the_same_head_and_text_is_skipped(world: World) -> None:
     item = world.item()
-    pull = world.pull(item)
+    pull = world.pull(item, labels=("verdict/mergeable",))
     world.run(pull, mode="on", confirm=True)
     judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
 
@@ -850,8 +904,7 @@ def test_a_discard_of_the_model_alone_labels_and_comments_and_leaves_the_close_t
     )
     assert report.action.startswith("an agent decides the discard")
     assert (world.closed(), world.withdrawn, world.labels(pull)) == ([], [], (label,))
-    [review] = world.reviews()
-    assert "an agent decides the discard" in review["body"]
+    assert all("an agent decides the discard" in each["body"] for each in world.reviews())
     held = world.store.item(item)
     assert held is not None
     assert held.status != "New"
@@ -1055,10 +1108,10 @@ def test_a_new_fact_on_a_judged_head_gives_a_new_verdict(world: World) -> None:
         Verdict.NEEDS_FIX,
         DueFix.FIX_CHECKS,
     )
-    assert len(judge.cases) == 1
+    assert len(judge.cases) == 2
     assert world.ready[-1] == ("pr", "ready", str(pull), "--undo", "--repo", REPO)
     assert world.labels(pull) == ("verdict/fix-implementation",)
-    assert world.record(item)["review.rounds"] == "2"
+    assert world.record(item)["review.rounds"] == "1"
 
 
 def test_a_ready_pull_request_that_a_person_marked_ready_stays_ready(world: World) -> None:
@@ -1165,21 +1218,102 @@ def test_a_head_that_moves_after_the_read_writes_nothing(world: World) -> None:
     assert (world.comments(), world.ready, world.labels(pull)) == ([], [], ())
 
 
-def test_the_cap_of_rounds_leaves_the_pull_request_for_an_agent_with_no_model_call(
-    world: World,
-) -> None:
+def test_a_new_head_gets_its_reviews_when_no_fix_round_is_left(world: World) -> None:
+    """The cap ends the fixes and not the reviews, so the last fix can still pass (#5521)."""
     item = world.item()
     pull = world.pull(item)
     held = world.store.item(item)
     assert held is not None
     world.store.set_marks(held, {ReviewRecordKey.PULL: str(pull), ReviewRecordKey.ROUNDS: "3"})
-    judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
 
-    report = world.run(pull, judge, mode="on", confirm=True)
+    report = world.run(pull, mode="on", confirm=True)
 
-    assert (report.result, judge.cases) == (ReviewResult.CAPPED, [])
-    [comment] = world.comments()
-    assert "An agent decides" in comment
+    assert (report.verdict, world.labels(pull)) == (Verdict.MERGEABLE, ("verdict/mergeable",))
+
+
+def test_a_ready_mark_that_fails_leaves_the_verdict_on_record(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The watch row then reads the verdict and marks the draft ready in its next round (#5521)."""
+    item = world.item()
+    pull = world.pull(item)
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise RoadmapImplementError("The ready mark failed.")
+
+    monkeypatch.setattr("devops_cli.roadmap.steps.review.mark_ready", refuse)
+
+    with pytest.raises(RoadmapImplementError, match="ready mark failed"):
+        world.run(pull, mode="on", confirm=True)
+
+    held = world.store.item(item)
+    assert held is not None
+    assert review_passed(held.job_record, world.labels(pull), pull, HEAD)
+
+
+def test_a_head_whose_stop_was_cleared_gets_new_reviews(world: World) -> None:
+    """The two new reviews are posted next to the old ones, and the mark of the stop goes away, so
+    the head can stop once more (#5521)."""
+    item = world.item()
+    pull = world.pull(item)
+    world.run(pull, FakeJudge(_reply(ReplyVerdict.ISSUE_CHANGED)), mode="on", confirm=True)
+    held = world.store.item(item)
+    assert held is not None
+    world.store.set_marks(
+        held,
+        {
+            ReviewRecordKey.STOPPED: f"{pull}:{HEAD}",
+            ReviewRecordKey.TRIES: ReviewTries(2, 1).text(pull, HEAD),
+        },
+    )
+
+    report = world.run(pull, mode="on", confirm=True)
+
+    record = world.record(item)
+    assert (report.verdict, len(world.reviews())) == (Verdict.MERGEABLE, 4)
+    assert record["review.stopped"] is None
+    assert record["review.tries"] == ReviewTries(2, 2).text(pull, HEAD)
+
+
+def test_a_second_judgement_of_a_head_is_posted(world: World) -> None:
+    """A person took the verdict label off, or the write of the record failed, so a second Job
+    judges the head. Its reviews have keys of their own (#5521)."""
+    item = world.item()
+    pull = world.pull(item)
+    world.run(pull, FakeJudge(_reply(ReplyVerdict.NEEDS_FIX, CODE)), mode="on", confirm=True)
+    login = get_github_session().login
+    posted = [
+        {"id": number, "body": review["body"], "user": {"login": login}}
+        for number, review in enumerate(world.reviews())
+    ]
+    world.api.route("GET", f"/repos/{REPO}/pulls/{pull}/reviews?per_page=100", github_json(posted))
+    held = world.store.item(item)
+    assert held is not None
+    world.store.set_marks(
+        held,
+        {
+            ReviewRecordKey.KEY: None,
+            ReviewRecordKey.TRIES: ReviewTries(2, 1).text(pull, HEAD),
+        },
+    )
+
+    report = world.run(pull, mode="on", confirm=True)
+
+    assert (report.verdict, len(world.reviews())) == (Verdict.MERGEABLE, 4)
+
+
+def test_a_failed_round_past_the_limit_names_the_limit_and_not_a_share(world: World) -> None:
+    item = world.item()
+    pull = world.pull(item)
+    held = world.store.item(item)
+    assert held is not None
+    world.store.set_marks(held, {ReviewRecordKey.PULL: str(pull), ReviewRecordKey.ROUNDS: "3"})
+
+    world.run(pull, FakeJudge(_reply(ReplyVerdict.NEEDS_FIX, CODE)), mode="on", confirm=True)
+
+    text = "\n".join(str(review) for review in world.reviews())
+    assert "failed round 4 (the limit is 3)" in text
+    assert "4 of 3" not in text
 
 
 def test_rounds_of_another_pull_request_do_not_count(world: World) -> None:
@@ -1373,8 +1507,9 @@ def test_review_lists_non_blocking_scan_findings_in_comment_review(world: World)
 
     assert report.result is ReviewResult.JUDGED
     assert report.verdict is Verdict.MERGEABLE
-    [review_entry] = world.reviews()
-    assert "medium advisory note" in review_entry["body"]
+    issue, defects = (each["body"] for each in world.reviews())
+    assert "medium advisory note" not in issue
+    assert "medium advisory note" in defects
 
 
 def test_scan_job_unit_and_launcher_build_and_respect_pause(
@@ -1591,14 +1726,14 @@ class _UsageJudge(FakeJudge):
 
     usage: bool = True
 
-    def judge(self, case: ReviewCase) -> ReviewReply:
+    def judge(self, case: ReviewCase, reviewer: Reviewer) -> ReviewReply:
         from devops_cli.roadmap.job_result import record_attempt_ai
 
         if self.usage:
             record_attempt_ai(
                 5000, 0.0, model="local/qwen3.8:27b", route="local", input_tokens=4096
             )
-        return super().judge(case)
+        return super().judge(case, reviewer)
 
 
 @pytest.mark.parametrize("usage", [True, False], ids=["with usage", "without usage"])

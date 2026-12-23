@@ -2,8 +2,8 @@
 
 The fix steps repair a pull request, and the review step says what the pull request needs. It
 gives an open bot pull request exactly one verdict, records it as the verdict label that the grades
-of `devops roadmap eval grades` read (`pr_verdict.py`), posts one COMMENT review with the verdict,
-its reason and its evidence (never an approval, #5521), and takes the next action of the verdict.
+of `devops roadmap eval grades` read (`pr_verdict.py`), posts its COMMENT reviews with the reason and
+the evidence (never an approval, #5521), and takes the next action of the verdict.
 
 **Facts first.** `review_facts.read_facts` reads the facts that a program can decide on.
 
@@ -21,23 +21,24 @@ its reason and its evidence (never an approval, #5521), and takes the next actio
 8. An unresolved review thread: needs fix.
 9. A pull request that `draft_readiness` refuses (a delivery whose change is not found, not ticked
    or not archived; a plan text that is a placeholder): needs fix.
-10. A delivery with an acceptance criterion of the issue that no file of the diff names (a plan
-    entry or spec under `openspec/`, or a test under `tests/`): needs fix (#5521).
 
-**Model.** When no rule applies, the model of the task `ai.tasks.review` reads the diff, the plan
-and the issue (`review_facts.read_case`), and says whether the diff does what they ask (a
-delivery), or whether the plan can be built and is correct (a plan). Its reply is a proposal: the
-step keeps only evidence that names a file of the diff, and a discard with no such evidence becomes
-needs fix. `review_judge.py` holds the cap of new tokens, `roadmap.review.token_budget`.
+**Two reviewers.** When no rule applies, two models read the diff, the plan and the issue
+(`review_facts.read_case`), each in a call of its own that says nothing about the other (#5521).
+The reviewer of the issue (`ai.tasks.review`) says whether the diff does what they ask, and gets the
+criteria that no file of the diff names. The reviewer of defects (`ai.tasks.review_defects`) says
+whether the diff adds a defect. Each posts its own review, and the strongest verdict is the verdict
+of the pull request. A reply is a proposal: the step keeps only evidence that names a file of the
+diff, and a discard with no such evidence becomes needs fix. `review_judge.py` holds the cap of new
+tokens, `roadmap.review.token_budget`.
 
 **Guards.** `roadmap.review.mode` `off` sends no request. The step skips a pull request whose head
 moved from `--head`, or whose item a live Job holds (`job_holds` or `stage.job`). It stops on a pull
 request of a person and on a claim label (`claim_labels`, which leaves out `owner/service`). The
-rules run on each call, so a new fact of a judged head gives a new verdict; only the model is asked
+rules run on each call, so a new fact of a judged head gives a new verdict; only the models are asked
 once for each head and issue text (`review.key`, `review.source`). A rule verdict that the record
-and the label hold writes nothing again. A pull request with `roadmap.review.rounds` verdicts gets
-one comment that leaves it for a person, and no model call. A wait on CI infrastructure logs one
-line, and with writes it ends after `roadmap.review.infra_wait_hours` with one comment for a
+and the label hold writes nothing again. `roadmap.review.rounds` caps the fixes and not the
+reviews: each new head gets a verdict, and the watch row stops the item of a draft whose last round
+failed. A wait on CI infrastructure logs one line, and with writes it ends after `roadmap.review.infra_wait_hours` with one comment for a
 person. An Issue changed verdict answers one issue text (`review.text`), so the updated work of
 that text is judged.
 
@@ -48,7 +49,8 @@ that only this step writes. Then:
 
 - Mergeable: a draft is marked ready (`mark_ready` with the judged head). The pipeline is then done
   with the item until a person merges.
-- Needs fix: the label and the due fix stay for the watch row. A pull request that a bot marked
+- Needs fix: the label and the due fix stay for the watch row, which starts a fix-checks Job for the
+  findings of the reviews, or stops the item of a draft with no round left. A pull request that a bot marked
   ready becomes a draft again (`mark_draft`), because the fix rows take only a draft; one that a
   person marked ready stays ready. The watch row holds the ready mark while a verdict label other
   than `verdict/mergeable` is on the pull request.
@@ -91,7 +93,7 @@ from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
 from devops_cli.roadmap.implement.record_clear import DELIVERY_CLEAR_KEYS
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
-from devops_cli.roadmap.pr_verdict import PullKind, Verdict, verdict_label
+from devops_cli.roadmap.pr_verdict import VERDICT_LABEL_NAMES, PullKind, Verdict, verdict_label
 from devops_cli.roadmap.pull_labels import add_pull_labels, remove_pull_labels
 from devops_cli.roadmap.return_item import apply_return, plan_return
 from devops_cli.roadmap.status_sync import job_holds
@@ -101,6 +103,7 @@ from devops_cli.roadmap.steps.review_facts import (
     EVIDENCE_LINES,
     ReplyVerdict,
     ReviewCase,
+    Reviewer,
     ReviewFacts,
     ReviewReply,
     issue_of_path,
@@ -110,6 +113,7 @@ from devops_cli.roadmap.steps.review_facts import (
     record_number,
     safe,
 )
+from devops_cli.roadmap.steps.review_state import ReviewTries, review_rounds, stopped_head
 from devops_cli.roadmap.stores.comment_registry import (
     CommentJob,
     CommentKind,
@@ -142,7 +146,6 @@ class ReviewResult(StrEnum):
     WAIT = "wait"
     SKIPPED = "skipped"
     STOPPED = "stopped"
-    CAPPED = "capped"
     FAILED = "failed"
 
 
@@ -171,6 +174,19 @@ _VERDICT_NAMES: Final[Mapping[Verdict, str]] = {
     Verdict.DISCARD_IMPLEMENTATION: "Discard implementation",
     Verdict.ISSUE_CHANGED: "Issue changed",
 }
+# The title of the review of each reviewer.
+_REVIEWER_NAMES: Final[Mapping[Reviewer, str]] = {
+    Reviewer.ISSUE: "Review 1 of 2, against the issue and the plan",
+    Reviewer.DEFECTS: "Review 2 of 2, for defects",
+}
+# The verdicts of the reviewers from the strongest: the pull request gets the strongest one.
+_STRONGEST: Final[tuple[Verdict, ...]] = (
+    Verdict.ISSUE_CHANGED,
+    Verdict.DISCARD_PLAN,
+    Verdict.DISCARD_IMPLEMENTATION,
+    Verdict.NEEDS_FIX,
+    Verdict.MERGEABLE,
+)
 _DISCARDS: Final[frozenset[Verdict]] = frozenset(
     {Verdict.DISCARD_PLAN, Verdict.DISCARD_IMPLEMENTATION}
 )
@@ -368,7 +384,7 @@ class ClusterReviewScanner:
 @dataclass(frozen=True)
 class Judgement:
     """One verdict with its reason, its evidence and the fix it leaves. `source` is `rule` or
-    `model`."""
+    `model`. `reviews` holds the judgement of each reviewer behind a verdict of the models."""
 
     verdict: Verdict
     reason: str
@@ -376,6 +392,7 @@ class Judgement:
     due: DueFix | None = None
     source: str = "rule"
     scan_notes: tuple[str, ...] = ()
+    reviews: tuple[tuple[Reviewer, Judgement], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -389,8 +406,8 @@ class Waiting:
 class ReviewJudge(Protocol):
     """The model judge of the step. A test passes its own."""
 
-    def judge(self, case: ReviewCase) -> ReviewReply:
-        """The verdict of the model on `case`. A call that fails raises a `DevOpsCLIError`."""
+    def judge(self, case: ReviewCase, reviewer: Reviewer) -> ReviewReply:
+        """The verdict of the model of `reviewer` on `case`. A call that fails raises a `DevOpsCLIError`."""
         ...
 
 
@@ -498,8 +515,9 @@ def _check_rules(facts: ReviewFacts) -> Judgement | Waiting | None:
 
 
 def _open_work(facts: ReviewFacts) -> Judgement | None:
-    """Rules 7 to 10: open findings of a plan, unresolved threads, an incomplete pull request and an
-    acceptance criterion that no file of the diff names."""
+    """Rules 7 to 9: open findings of a plan, unresolved threads and an incomplete pull request. A
+    criterion that no file of the diff names is no rule: the reviewer of the issue gets it, because
+    a delivery can do the work in other words (#5521)."""
     if facts.kind is PullKind.PLAN and facts.findings:
         return Judgement(
             Verdict.NEEDS_FIX, "The plan has open findings.", facts.findings[:EVIDENCE_LINES]
@@ -512,13 +530,6 @@ def _open_work(facts: ReviewFacts) -> Judgement | None:
         )
     if facts.incomplete:
         return Judgement(Verdict.NEEDS_FIX, facts.incomplete)
-    if facts.unmapped:
-        return Judgement(
-            Verdict.NEEDS_FIX,
-            f"{len(facts.unmapped)} acceptance criterion(s) of the issue have no plan entry, spec "
-            "requirement or test in the diff.",
-            tuple(f"criterion `{safe(text, 300)}`" for text in facts.unmapped[:EVIDENCE_LINES]),
-        )
     return None
 
 
@@ -565,6 +576,21 @@ def model_judgement(facts: ReviewFacts, reply: ReviewReply) -> Judgement:
     return Judgement(Verdict.NEEDS_FIX, reason, evidence, source="model")
 
 
+def combined_judgement(facts: ReviewFacts, replies: Mapping[Reviewer, ReviewReply]) -> Judgement:
+    """The verdict of the pull request from the replies of all reviewers: the strongest one, so the
+    pull request is mergeable only when each reviewer says so (#5521)."""
+    reviews = tuple((each, model_judgement(facts, replies[each])) for each in Reviewer)
+    verdict = min((judged.verdict for _, judged in reviews), key=_STRONGEST.index)
+    behind = [(each, judged) for each, judged in reviews if judged.verdict is verdict]
+    return Judgement(
+        verdict,
+        " ".join(f"{_REVIEWER_NAMES[each]}: {judged.reason}" for each, judged in behind),
+        tuple(line for _, judged in behind for line in judged.evidence),
+        source="model",
+        reviews=reviews,
+    )
+
+
 # ── The call ─────────────────────────────────────────────────────────────────────────────────
 
 
@@ -605,14 +631,6 @@ class ReviewCall:
     def key(self) -> str:
         """The key of a verdict: the pull request, its head and the hash of the issue text."""
         return f"{self.pull}:{self.status.head_sha}:{self.text[:12]}"
-
-
-def _rounds(item: Item, pull: int) -> int:
-    """The verdicts that the record counts for `pull`; 0 for another pull request."""
-    if item.job_record.get(ReviewRecordKey.PULL) != str(pull):
-        return 0
-    value = item.job_record.get(ReviewRecordKey.ROUNDS) or "0"
-    return int(value) if value.isdigit() else 0
 
 
 def _live_unit(item: Item) -> str | None:
@@ -659,20 +677,22 @@ def _comment(call: ReviewCall, key: str, body: str) -> None:
     )
 
 
-def _review(call: ReviewCall, body: str) -> None:
-    """Post `body` as one COMMENT review of the judged head, unless a review of this login already
-    holds the marker of the call key: a call that ended after the review and before the record
-    then writes no second review (#5521). The review never approves."""
+def _review(call: ReviewCall, bodies: Mapping[str, str]) -> None:
+    """Post each body of `bodies` as one COMMENT review of the judged head, unless a review of this
+    login already holds the marker of its key: a call that ended after a review and before the
+    record then writes no second one (#5521). A review never approves."""
     session = get_github_session()
     client = session.client
-    marker = review_key_marker(call.key)
-    held = any(
-        marker in review.body and review.author == session.login
+    held = [
+        review.body
         for review in client.list_pull_reviews(call.repo, call.pull)
-    )
-    if not held:
-        text = f"{CONST_ROADMAP_REVIEW_COMMENT_MARKER}\n{marker}\n{body}"
-        client.review_pull(call.repo, call.pull, text, call.status.head_sha)
+        if review.author == session.login
+    ]
+    for key, body in bodies.items():
+        marker = review_key_marker(key)
+        if not any(marker in text for text in held):
+            text = f"{CONST_ROADMAP_REVIEW_COMMENT_MARKER}\n{marker}\n{body}"
+            client.review_pull(call.repo, call.pull, text, call.status.head_sha)
 
 
 def _acts(judgement: Judgement) -> bool:
@@ -722,6 +742,11 @@ def _planned(call: ReviewCall, judgement: Judgement) -> str:
                 return "mark the draft ready for review; a person merges it"
             return "none: the pull request is ready for review; a person merges it"
         case Verdict.NEEDS_FIX:
+            if judgement.due is None and call.rounds + 1 >= load_settings().roadmap.review.rounds:
+                return (
+                    f"{_back(call)}no fix round is left, so the watch row stops the item of a "
+                    "draft for a person"
+                )
             fix = judgement.due.value if judgement.due else "a fix by an agent"
             return f"{_back(call)}the watch row starts {fix}"
         case Verdict.DISCARD_PLAN | Verdict.DISCARD_IMPLEMENTATION if _acts(judgement):
@@ -729,17 +754,27 @@ def _planned(call: ReviewCall, judgement: Judgement) -> str:
         case Verdict.DISCARD_PLAN | Verdict.DISCARD_IMPLEMENTATION:
             return (
                 "an agent decides the discard: close the pull request and return the item for "
-                f"{work}, or remove the label, and a second agent checks the choice"
+                f"{work}, or set the label `verdict/mergeable` and run `devops pr ready`, and a "
+                "second agent checks the choice"
             )
         case Verdict.ISSUE_CHANGED:
             return f"{_back(call)}the work waits for an update to the issue or to the merged work"
 
 
+def _round_text(call: ReviewCall, judgement: Judgement) -> str:
+    """The count of failed rounds that `judgement` makes, or empty for mergeable."""
+    if judgement.verdict is Verdict.MERGEABLE:
+        return ""
+    count, limit = call.rounds + 1, load_settings().roadmap.review.rounds
+    return f", failed round {count} " + (
+        f"of {limit}" if count <= limit else f"(the limit is {limit})"
+    )
+
+
 def _verdict_text(call: ReviewCall, judgement: Judgement, label: str) -> str:
-    limit = load_settings().roadmap.review.rounds
     lines = [
-        f"**Verdict: {_VERDICT_NAMES[judgement.verdict]}** (`{label}`), review "
-        f"{call.rounds + 1} of {limit} of this pull request, head {call.status.head_sha[:12]}.",
+        f"**Verdict: {_VERDICT_NAMES[judgement.verdict]}** (`{label}`)"
+        f"{_round_text(call, judgement)}, head {call.status.head_sha[:12]}.",
         "",
         f"Reason: {judgement.reason}",
     ]
@@ -749,6 +784,35 @@ def _verdict_text(call: ReviewCall, judgement: Judgement, label: str) -> str:
         lines += ["", "Additional scan findings:", *(f"- {line}" for line in judgement.scan_notes)]
     lines += ["", f"Next step: {_planned(call, judgement)}."]
     return "\n".join(lines)
+
+
+def _review_bodies(call: ReviewCall, judgement: Judgement, label: str) -> dict[str, str]:
+    """The text of each review to post, by its key: one for a verdict of a rule, and one for each
+    reviewer of a verdict of the models (#5521)."""
+    # The reviews of a second Job on a head need keys of their own, or they are not posted.
+    tries = ReviewTries.read(call.item.job_record, call.pull, call.status.head_sha)
+    again = f":{tries.last}" if tries.last > 1 or _judges_again(call) else ""
+    if not judgement.reviews:
+        return {f"{call.key}{again and ':' + again}": _verdict_text(call, judgement, label)}
+    result = (
+        f"Result of the two reviews: {_VERDICT_NAMES[judgement.verdict]} (`{label}`)"
+        f"{_round_text(call, judgement)}. Next step: {_planned(call, judgement)}."
+    )
+    bodies: dict[str, str] = {}
+    for reviewer, judged in judgement.reviews:
+        lines = [
+            f"**{_REVIEWER_NAMES[reviewer]}: {_VERDICT_NAMES[judged.verdict]}**, head "
+            f"{call.status.head_sha[:12]}.",
+            "",
+            f"Reason: {judged.reason}",
+        ]
+        if judged.evidence:
+            lines += ["", "Evidence:", *(f"- {line}" for line in judged.evidence)]
+        if reviewer is Reviewer.DEFECTS and judgement.scan_notes:
+            notes = (f"- {line}" for line in judgement.scan_notes)
+            lines += ["", "Additional scan findings:", *notes]
+        bodies[f"{call.key}:{reviewer.value}{again}"] = "\n".join([*lines, "", result])
+    return bodies
 
 
 def _relabel(call: ReviewCall, label: str) -> None:
@@ -842,14 +906,20 @@ def _finish_discard(
 
 
 def _record(call: ReviewCall, judgement: Judgement) -> None:
-    """Record the verdict: its pull request and round, its key, the verdict and its source, and
-    the issue text that an Issue changed verdict answered."""
+    """Record the verdict: its pull request, its key, the verdict and its source, the count of
+    failed rounds, which mergeable does not raise, and the issue text that an Issue changed verdict
+    answered. It ends the count of the tries of the head and the mark of its stop."""
+    failed = judgement.verdict is not Verdict.MERGEABLE
+    head = call.status.head_sha
+    tries = ReviewTries.read(call.item.job_record, call.pull, head)
     marks: dict[Any, str | None] = {
         ReviewRecordKey.PULL: str(call.pull),
-        ReviewRecordKey.ROUNDS: str(call.rounds + 1),
+        ReviewRecordKey.ROUNDS: str(call.rounds + failed),
         ReviewRecordKey.KEY: call.key,
         ReviewRecordKey.VERDICT: judgement.verdict.value,
         ReviewRecordKey.SOURCE: judgement.source,
+        ReviewRecordKey.TRIES: tries.answer().text(call.pull, head),
+        ReviewRecordKey.STOPPED: None,
     }
     if judgement.verdict is Verdict.ISSUE_CHANGED:
         marks[ReviewRecordKey.TEXT] = call.text
@@ -863,7 +933,8 @@ def _log(
     names = {"kind": call.kind.value, "mode": call.mode}
     if judgement is not None:
         names |= {"verdict": judgement.verdict.value, "source": judgement.source}
-    model_calls = int(judgement.source == "model") if judgement else int(failure is not None)
+        names |= {f"{each.value}_verdict": own.verdict.value for each, own in judgement.reviews}
+    model_calls = len(judgement.reviews) if judgement else int(failure is not None)
     log_job_result(
         RoadmapJob.REVIEW,
         call.repo,
@@ -878,33 +949,22 @@ def _log(
 def _judge(
     call: ReviewCall, facts: ReviewFacts, judge: ReviewJudge | None
 ) -> Judgement | ReviewReport:
-    """The verdict of the model, or the report of a failed call."""
+    """The verdict of the two reviewers, or the report of a failed call: a pull request gets no
+    verdict from one reviewer alone."""
     if judge is None:
         from devops_cli.roadmap.steps.review_judge import GatewayReviewJudge
 
         judge = GatewayReviewJudge()
     case = read_case(call.repo, call.status, call.item, facts)
     try:
-        reply = judge.judge(case)
+        replies = {reviewer: judge.judge(case, reviewer) for reviewer in Reviewer}
     except RoadmapPullReviewLimitError as exc:
         _log(call, None, FailureClass.LIMIT_REACHED)
         return call.report(ReviewResult.FAILED, str(exc))
     except DevOpsCLIError as exc:
         _log(call, None, FailureClass.PROVIDER)
         return call.report(ReviewResult.FAILED, f"The model call failed: {mask_secrets(str(exc))}")
-    return model_judgement(facts, reply)
-
-
-def _capped(call: ReviewCall) -> ReviewReport:
-    """The report of a pull request at the cap of verdicts, and its one comment."""
-    reason = (
-        f"The pull request has {call.rounds} verdicts, the most that `roadmap.review.rounds` "
-        "allows. An agent decides what it needs now, and a second agent checks the choice in "
-        "one comment."
-    )
-    if call.writes:
-        _comment(call, "rounds", reason)
-    return call.report(ReviewResult.CAPPED, reason, written=call.writes)
+    return combined_judgement(facts, replies)
 
 
 def _wait(call: ReviewCall, waiting: Waiting, now: datetime) -> ReviewReport:
@@ -942,7 +1002,7 @@ def write_verdict(
     call: ReviewCall, judgement: Judgement, *, withdraw: Withdraw | None = None
 ) -> ReviewReport:
     """Write the verdict of `call`: read the head again, check the discard before the first write,
-    then review, label, act and record."""
+    then review, label, record and act."""
     now = get_github_session().client.get_pull_status(call.repo, call.pull)
     if now.head_sha != call.status.head_sha or now.state != "open":
         return call.report(
@@ -962,18 +1022,21 @@ def write_verdict(
         raise RoadmapImplementError(
             "The step review needs a withdraw to discard: the delete of the branch."
         )
-    verdict = _verdict_text(call, judgement, label)
-    _review(call, verdict)
+    _review(call, _review_bodies(call, judgement, label))
     _relabel(call, label)
     if acts and withdraw is not None:
-        _discard(call, withdraw, verdict)
+        _discard(call, withdraw, _verdict_text(call, judgement, label))
     else:
+        # The record comes before the ready mark: when that call fails, the watch row reads the
+        # verdict and marks the draft in its next round (#5521).
+        _record(call, judgement)
         if judgement.verdict is Verdict.MERGEABLE and call.status.draft:
             draft = read_ready_draft(call.repo, call.pull, store=call.store, status=now)
             mark_ready(call.repo, call.pull, expected_head=call.status.head_sha, draft=draft)
+            if call.kind is PullKind.PLAN:
+                call.store.set_marks(call.item, {StageRecordKey.READY: str(call.pull)})
         elif judgement.verdict in _BACK_TO_DRAFT and not call.status.draft and _may_draft(call):
             mark_draft(call.repo, call.pull, expected_head=call.status.head_sha)
-        _record(call, judgement)
     return call.report(
         ReviewResult.JUDGED,
         judgement.reason,
@@ -986,15 +1049,22 @@ def write_verdict(
     )
 
 
+def _judges_again(call: ReviewCall) -> bool:
+    """Whether this call judges a head again after a person cleared its stop."""
+    return stopped_head(call.item.job_record, call.pull, call.status.head_sha)
+
+
 def _holds(call: ReviewCall, judgement: Judgement | None) -> bool:
     """Whether the head and the issue text already have this verdict: a rule verdict that the
     record and the label hold, or a verdict of the model, which only a new head or a new text asks
-    again. The rules run on each call; only the model call is saved (#6024)."""
+    again. The rules run on each call; only the model call is saved (#6024). A head with no verdict
+    label, or one whose stop was cleared, holds no verdict (`review_next`, #5521)."""
     record = call.item.job_record
-    if record.get(ReviewRecordKey.KEY) != call.key:
+    if record.get(ReviewRecordKey.KEY) != call.key or _judges_again(call):
         return False
     if judgement is None:
-        return record.get(ReviewRecordKey.SOURCE) == "model"
+        labelled = any(name in VERDICT_LABEL_NAMES for name in call.status.labels)
+        return labelled and record.get(ReviewRecordKey.SOURCE) == "model"
     label = verdict_label(call.kind, judgement.verdict)
     return record.get(ReviewRecordKey.VERDICT) == judgement.verdict.value and (
         label in call.status.labels
@@ -1118,7 +1188,7 @@ def _run_review(
         kind=facts.kind,
         mode=mode,
         writes=writes,
-        rounds=_rounds(guarded, pull),
+        rounds=review_rounds(guarded.job_record, pull),
         ready_by=facts.ready_by,
     )
     outcome = rule_judgement(facts)
@@ -1131,8 +1201,6 @@ def _run_review(
         return call.report(
             ReviewResult.SKIPPED, "This head and this issue text hold their verdict."
         )
-    if call.rounds >= settings.rounds:
-        return _capped(call)
     judged = outcome if outcome is not None else _judge(call, facts, judge)
     if isinstance(judged, ReviewReport):
         return judged
@@ -1154,6 +1222,7 @@ __all__ = [
     "ScanStatus",
     "Waiting",
     "Withdraw",
+    "combined_judgement",
     "emit_scan_findings_line",
     "model_judgement",
     "parse_scan_findings_log",

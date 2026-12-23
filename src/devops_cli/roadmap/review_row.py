@@ -4,6 +4,7 @@ Each due review from `WatchRoundResult.review_due` starts one runner Job from Cr
 `devops-cli-runner` via `job_launcher.launch`:
 
 - Job name: `review-<pull>-<head>` (holds the pull number and the 40-char head SHA, <= 63 chars).
+  A later Job of the same head, after one that gave no verdict, has the suffix `-<n>` (#5521).
 - A 409 (`ClusterJobExistsError`) for the same head is treated as an already-started review.
 - Mode `on` adds `--confirm`, mode `plan` omits `--confirm` and records the started head in the
   watch ledger (`review_head`) so the same head starts at most one Job even after Job TTL deletion,
@@ -24,11 +25,10 @@ from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import UNIT_KEY_ANNOTATION
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION, RunnerUnit, launch
+from devops_cli.roadmap.steps.review_state import REVIEW_JOB_DEADLINE_SECONDS
 
 logger = logging.getLogger(__name__)
 
-# Bounded activeDeadlineSeconds for a review runner Job (below the 14400 s policy cap).
-REVIEW_JOB_DEADLINE_SECONDS: Final[int] = 3600
 _K8S_NAME_LIMIT: Final[int] = 63
 
 
@@ -45,6 +45,12 @@ class ReviewDue:
     pull: int
     head: str
     item: int
+    attempt: int = 1
+
+    @property
+    def job_name(self) -> str:
+        """The name of the Job of this attempt."""
+        return review_job_name(self.pull, self.head, self.attempt)
 
     @property
     def key(self) -> str:
@@ -66,9 +72,10 @@ class ReviewRound:
         return (*self.created, *self.existed)
 
 
-def review_job_name(pull: int, head: str) -> str:
-    """Deterministic review Job name `review-<pull>-<head>` (at most 63 characters)."""
-    name = f"review-{pull}-{head.lower()}"
+def review_job_name(pull: int, head: str, attempt: int = 1) -> str:
+    """Deterministic review Job name `review-<pull>-<head>` (at most 63 characters), with the
+    suffix `-<attempt>` from the second attempt on."""
+    name = f"review-{pull}-{head.lower()}" + (f"-{attempt}" if attempt > 1 else "")
     if len(name) > _K8S_NAME_LIMIT:
         return name[:_K8S_NAME_LIMIT].rstrip("-")
     return name
@@ -105,7 +112,7 @@ def review_unit(
         repo=ref,
         item=due.item,
         args=review_args(repo, due, confirm=confirm),
-        name=name or review_job_name(due.pull, due.head),
+        name=name or due.job_name,
         deadline=REVIEW_JOB_DEADLINE_SECONDS,
         annotations={
             UNIT_KEY_ANNOTATION: due.key,

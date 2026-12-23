@@ -1,9 +1,11 @@
 """The model judge of the step `review` (#5969).
 
-`GatewayReviewJudge` makes one tool-less `chat_structured` call with the client of
-`ai.for_task("review")`: the system prompt `roadmap_review_pull.md`, and the case as JSON in the
-user message. The texts of the issue, the plan and the diff are data and never an instruction. The
-reply is a proposal; `review.model_judgement` checks it.
+`GatewayReviewJudge` makes one tool-less `chat_structured` call for one reviewer (#5521). The
+reviewer of the issue has the task `review` and the system prompt `roadmap_review_pull.md`. The
+reviewer of defects has the task `review_defects` and the system prompt
+`roadmap_review_defects.md`. The user message is the case as JSON,
+and it says nothing about the other reviewer. The texts of the issue, the plan and the diff are
+data and never an instruction. The reply is a proposal; `review.combined_judgement` checks it.
 
 The request must fit the window of the task: the diff gets half of it, the plan an eighth and the
 issue a sixteenth, each cut at the end with a note. Before the call the judge counts the tokens of
@@ -15,6 +17,7 @@ sends no request.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Final, Protocol
 
@@ -24,10 +27,13 @@ from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.defaults import DEFAULT_STRUCTURED_OUTPUT_MAX_RETRIES
 from devops_cli.config.settings import AIConfig, get_ai_api_key, load_settings
 from devops_cli.exceptions import RoadmapPullReviewLimitError
-from devops_cli.roadmap.steps.review_facts import ReviewCase, ReviewReply
+from devops_cli.roadmap.steps.review_facts import ReviewCase, Reviewer, ReviewReply
 
-_TASK: Final[str] = "review"
-_PROMPT: Final[str] = "roadmap_review_pull.md"
+# The task and the system prompt of each reviewer.
+_CALLS: Final[Mapping[Reviewer, tuple[str, str]]] = {
+    Reviewer.ISSUE: ("review", "roadmap_review_pull.md"),
+    Reviewer.DEFECTS: ("review_defects", "roadmap_review_defects.md"),
+}
 _CAP_SETTING: Final[str] = "roadmap.review.token_budget"
 # The share of the window of the task that each text of the case may take.
 _DIFF_SHARE: Final[int] = 2
@@ -58,8 +64,8 @@ def review_request(case: ReviewCase, window: int) -> str:
 
 
 class GatewayReviewJudge:
-    """The judge that asks the model of the task `review` once. The client is built on first use.
-    A test passes its own `client` and `ai`."""
+    """The judge that asks the model of the task of a reviewer once for each call. A test passes
+    its own `client` and `ai`."""
 
     def __init__(
         self,
@@ -74,11 +80,12 @@ class GatewayReviewJudge:
         self._client = client
         self._budget = budget if budget is not None else settings.roadmap.review.token_budget
 
-    def judge(self, case: ReviewCase) -> ReviewReply:
-        """The verdict of the model on `case`, after the check of the cap of new tokens."""
-        config = self._ai.for_task(_TASK)
+    def judge(self, case: ReviewCase, reviewer: Reviewer = Reviewer.ISSUE) -> ReviewReply:
+        """The verdict of the model of `reviewer` on `case`, after the check of the cap of new tokens."""
+        task, prompt_file = _CALLS[reviewer]
+        config = self._ai.for_task(task)
         window = config.context_window or 0
-        system = load_task_prompt(_PROMPT)
+        system = load_task_prompt(prompt_file)
         prompt = review_request(case, window)
         attempts = DEFAULT_STRUCTURED_OUTPUT_MAX_RETRIES + 1
         tokens = (count_tokens(system) + count_tokens(prompt)) * attempts
@@ -88,16 +95,14 @@ class GatewayReviewJudge:
                 f"{attempts} attempts, above `{_CAP_SETTING}` ({self._budget}).",
                 details={"pull": case.pull, "tokens": tokens, "budget": self._budget},
             )
-        return self._built(config).chat_structured(system, prompt, ReviewReply)
+        return self._built(task, config).chat_structured(system, prompt, ReviewReply)
 
-    def _built(self, config: AIConfig) -> StructuredClient:
-        if self._client is None:
-            from devops_cli.ai.client import get_llm_client
+    def _built(self, task: str, config: AIConfig) -> StructuredClient:
+        if self._client is not None:
+            return self._client
+        from devops_cli.ai.client import get_llm_client
 
-            self._client = get_llm_client(
-                task=_TASK, config=config, api_key=get_ai_api_key(self._settings)
-            )
-        return self._client
+        return get_llm_client(task=task, config=config, api_key=get_ai_api_key(self._settings))
 
 
 __all__ = ["GatewayReviewJudge", "StructuredClient", "review_request"]

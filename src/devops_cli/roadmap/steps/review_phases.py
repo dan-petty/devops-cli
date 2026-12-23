@@ -5,11 +5,11 @@ Each phase runs in its own container of `devops-cli-runner` and exchanges files 
 - `prepare` (App key, no AI key) checks guards, reads facts (`read_facts`), evaluates rules
   (`rule_judgement`), clones the repository into `work/`, writes `state/state.json` and, when the
   model must decide, `work/input.json`, and returns one JSON result line.
-- `agent` (AI key only, no App key, no `state/` mount) reads `work/input.json`, invokes
-  `ReviewJudge`, and writes `out/verdict.json` and `out/summary.json`.
+- `agent` (AI key only, no App key, no `state/` mount) reads `work/input.json`, asks
+  `ReviewJudge` for each of the two reviewers, and writes `out/verdict.json` and `out/summary.json`.
 - `publish` (App key, `--work` and `--work/state` mounted read-only) reads `state/state.json` and
   `out/verdict.json` as data (`read_run_file`, `read_output`), reconstructs model verdicts against
-  `state.files` (`model_judgement`), writes the verdict label, COMMENT review, and next action
+  `state.files` (`combined_judgement`), writes the verdict label, COMMENT review, and next action
   (including branch delete via `withdraw` on a rule discard), and returns one JSON result line.
 """
 
@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
@@ -60,26 +60,26 @@ from devops_cli.roadmap.steps.review import (
     ReviewResult,
     Waiting,
     Withdraw,
-    _capped,
     _finish_discard,
     _guard,
     _holds,
     _log,
     _planned,
-    _rounds,
     _wait,
-    model_judgement,
+    combined_judgement,
     rule_judgement,
     write_verdict,
 )
 from devops_cli.roadmap.steps.review_facts import (
     RelatedPull,
     ReviewCase,
+    Reviewer,
     ReviewFacts,
     ReviewReply,
     read_case,
     read_facts,
 )
+from devops_cli.roadmap.steps.review_state import review_rounds
 from devops_cli.roadmap.stores.store import ReviewRecordKey, RoadmapStore
 from devops_cli.security.sanitizer import mask_secrets
 
@@ -145,7 +145,6 @@ class ReviewState(_PhaseModel):
     rule_judgement: ReviewJudgementData | None = None
     waiting_reason: str = ""
     waiting_infra: bool = False
-    capped: bool = False
 
 
 class ReviewInput(_PhaseModel):
@@ -162,6 +161,7 @@ class ReviewInput(_PhaseModel):
     diff: str
     files: tuple[str, ...]
     related: tuple[tuple[int, tuple[str, ...]], ...] = ()
+    unnamed_criteria: tuple[str, ...] = ()
     checkout: str = ""
 
     @classmethod
@@ -186,6 +186,7 @@ class ReviewInput(_PhaseModel):
             diff=case.diff,
             files=case.files,
             related=tuple((rel.number, rel.files) for rel in case.related),
+            unnamed_criteria=case.unnamed_criteria,
             checkout=checkout,
         )
 
@@ -199,14 +200,16 @@ class ReviewInput(_PhaseModel):
             diff=self.diff,
             files=self.files,
             related=tuple(RelatedPull(number, files) for number, files in self.related),
+            unnamed_criteria=self.unnamed_criteria,
         )
 
 
 class ReviewVerdictFile(_PhaseModel):
-    """`out/verdict.json`, written by `agent` and read as data by `publish`."""
+    """`out/verdict.json`, written by `agent` and read as data by `publish`: the reply of each
+    reviewer, or the error of the call that failed."""
 
     status: Literal["ok", "limit_reached", "failed"] = "ok"
-    reply: ReviewReply | None = None
+    replies: dict[Reviewer, ReviewReply] = Field(default_factory=dict)
     error: str = ""
 
 
@@ -356,7 +359,7 @@ def prepare_phase(
             return guarded
 
         facts = read_facts(store, repo, pull, status, guarded)
-        rounds = _rounds(guarded, pull)
+        rounds = review_rounds(guarded.job_record, pull)
         call = ReviewCall(
             store=store,
             repo=repo,
@@ -407,31 +410,6 @@ def prepare_phase(
                 ReviewResult.SKIPPED, "This head and this issue text hold their verdict."
             )
 
-        if rounds >= settings.rounds:
-            write_json(
-                folders.state / CONST_ROADMAP_PHASE_STATE_FILE,
-                ReviewState(
-                    repo=repo,
-                    pull=pull,
-                    item=guarded.number,
-                    head=status.head_sha,
-                    kind=facts.kind.value,
-                    mode=active_mode,
-                    rounds=rounds,
-                    ready_by=facts.ready_by,
-                    files=facts.files,
-                    status=status.model_dump(mode="json"),
-                    capped=True,
-                ),
-            )
-            return ReviewPhaseReport(
-                phase="prepare",
-                repo=repo,
-                pull=pull,
-                head=status.head_sha,
-                status="prepared",
-            )
-
         cloner = clone or open_review_clone
         checkout = cloner(repo, status, guarded.number, folders.work)
         state = ReviewState(
@@ -471,7 +449,8 @@ def agent_phase(
     *,
     judge: ReviewJudge | None = None,
 ) -> ReviewPhaseReport | None:
-    """`--phase agent`: run `ReviewJudge` on `work/input.json` and write `out/verdict.json`.
+    """`--phase agent`: ask `ReviewJudge` for each reviewer on `work/input.json`, one call after
+    the other and with no reply of one in the request of the other, and write `out/verdict.json`.
 
     Makes no GitHub call and reads no `state/` file. Returns None when `prepare` left no
     `work/input.json` (early end or rule verdict).
@@ -487,7 +466,7 @@ def agent_phase(
     limit = ""
     with tallied_run() as tally:
         try:
-            reply = judge.judge(inputs.to_case())
+            replies = {each: judge.judge(inputs.to_case(), each) for each in Reviewer}
         except RoadmapPullReviewLimitError as exc:
             verdict = ReviewVerdictFile(status="limit_reached", error=str(exc))
             limit = "token_budget"
@@ -497,7 +476,7 @@ def agent_phase(
                 error=f"The model call failed: {mask_secrets(str(exc))}",
             )
         else:
-            verdict = ReviewVerdictFile(status="ok", reply=reply)
+            verdict = ReviewVerdictFile(status="ok", replies=replies)
 
     out = folders.make_out()
     write_json(out / REVIEW_VERDICT_FILE, verdict)
@@ -524,11 +503,11 @@ def _resolve_publish_judgement(
     if verdict_file.status == "limit_reached":
         _log(call, None, FailureClass.LIMIT_REACHED)
         return call.report(ReviewResult.FAILED, verdict_file.error)
-    if verdict_file.status == "failed" or verdict_file.reply is None:
+    if verdict_file.status == "failed" or set(verdict_file.replies) != set(Reviewer):
         _log(call, None, FailureClass.PROVIDER)
         return call.report(
             ReviewResult.FAILED,
-            verdict_file.error or "The agent phase produced no verdict reply.",
+            verdict_file.error or "The agent phase gave no reply of each reviewer.",
         )
     facts = ReviewFacts(
         pull=call.pull,
@@ -537,7 +516,7 @@ def _resolve_publish_judgement(
         item_number=call.item.number,
         files=state.files,
     )
-    return model_judgement(facts, verdict_file.reply)
+    return combined_judgement(facts, verdict_file.replies)
 
 
 def publish_phase(
@@ -595,8 +574,6 @@ def publish_phase(
                 Waiting(state.waiting_reason, infra=state.waiting_infra),
                 now or datetime.now(UTC),
             )
-        if state.capped:
-            return _capped(call)
 
         judged = _resolve_publish_judgement(call, state, folders)
         if isinstance(judged, ReviewReport):
