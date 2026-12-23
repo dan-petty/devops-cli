@@ -347,9 +347,8 @@ def test_weekly_cli_commands_and_branch_coverage(monkeypatch: pytest.MonkeyPatch
     default_agg = run_aggregate(REPO)
     assert default_agg.to_dict()["task"] == "aggregate"
 
-    # Enrich/area callbacks, area budget cut, and to_dict()
+    # Enrich callback, area budget cut, and to_dict()
     enriched: list[str] = []
-    checked: list[str] = []
     imp = run_improve(
         REPO,
         insights=[
@@ -364,10 +363,10 @@ def test_weekly_cli_commands_and_branch_coverage(monkeypatch: pytest.MonkeyPatch
         area_check_cost_usd=0.35,
         cap_usd=0.50,
         enrich_entry=lambda ins: enriched.append(ins.id),
-        check_area=lambda ins: checked.append(ins.id),
     )
     assert enriched == ["a1", "a2"]
-    assert checked == ["a1"]
+    assert imp.area_checks == 1
+    assert imp.area_checks_cut == 1
     assert imp.budget_cut is True
     assert imp.to_dict()["task"] == "improve"
     assert run_weekly(REPO, confirm=False).to_dict()["task"] == "weekly"
