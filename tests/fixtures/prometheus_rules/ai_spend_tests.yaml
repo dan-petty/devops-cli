@@ -4,7 +4,7 @@
 # with the labels `api_provider`, `model` and `end_user`. The counter devops_cli_ai_spend_usd_total
 # holds the spend that devops-cli records, with the `provider` label: `gateway` for a gateway call
 # and the local providers for the rest. ClaudeSpendDailyHigh fires when the 24 hour increase of the
-# gateway series of claude-sonnet-5-5 is above 15 USD. HostedSpendDailyHigh fires when the 24 hour
+# gateway series of claude-sonnet-5-5 and claude-sonnet-5-6 is above 15 USD. HostedSpendDailyHigh fires when the 24 hour
 # increase of every gateway series plus the increase of the local devops-cli series is above 25 USD.
 # AiSpendTelemetryCoverageLow fires when the 6 hour increase of the devops-cli series of the gateway
 # calls is under 0.8 of the 6 hour increase of the gateway counter, and that increase is at least
@@ -32,8 +32,8 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "The spend of claude-sonnet-5-5 in the last 24 hours is 16.00 USD"
-              description: "The hosted calls of claude-sonnet-5-5 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
+              summary: "The spend of Claude Sonnet in the last 24 hours is 16.00 USD"
+              description: "The hosted calls of claude-sonnet-5-5 and claude-sonnet-5-6 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
       - eval_time: 24h
         alertname: HostedSpendDailyHigh
         exp_alerts: []
@@ -50,8 +50,8 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "The spend of claude-sonnet-5-5 in the last 24 hours is 24.00 USD"
-              description: "The hosted calls of claude-sonnet-5-5 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
+              summary: "The spend of Claude Sonnet in the last 24 hours is 24.00 USD"
+              description: "The hosted calls of claude-sonnet-5-5 and claude-sonnet-5-6 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
       - eval_time: 24h
         alertname: HostedSpendDailyHigh
         exp_alerts: []
@@ -70,8 +70,8 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "The spend of claude-sonnet-5-5 in the last 24 hours is 22.96 USD"
-              description: "The hosted calls of claude-sonnet-5-5 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
+              summary: "The spend of Claude Sonnet in the last 24 hours is 22.96 USD"
+              description: "The hosted calls of claude-sonnet-5-5 and claude-sonnet-5-6 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
       - eval_time: 24h
         alertname: HostedSpendDailyHigh
         exp_alerts: []
@@ -90,8 +90,43 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "The spend of claude-sonnet-5-5 in the last 24 hours is 22.00 USD"
-              description: "The hosted calls of claude-sonnet-5-5 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
+              summary: "The spend of Claude Sonnet in the last 24 hours is 22.00 USD"
+              description: "The hosted calls of claude-sonnet-5-5 and claude-sonnet-5-6 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
+
+  - name: A Sonnet 5.6 spend of 16 USD in 24 hours fires the Claude alert only
+    interval: 1h
+    input_series:
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-6", end_user="roadmap-stage"}'
+        values: '0+0.6666666667x24'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: ClaudeSpendDailyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The spend of Claude Sonnet in the last 24 hours is 16.00 USD"
+              description: "The hosted calls of claude-sonnet-5-5 and claude-sonnet-5-6 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
+      - eval_time: 24h
+        alertname: HostedSpendDailyHigh
+        exp_alerts: []
+
+  - name: Sonnet 5.5 and Sonnet 5.6 of 8 USD each add up
+    interval: 1h
+    input_series:
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-5", end_user="devops-cli"}'
+        values: '0+0.3333333333x24'
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-6", end_user="roadmap-stage"}'
+        values: '0+0.3333333333x24'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: ClaudeSpendDailyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The spend of Claude Sonnet in the last 24 hours is 16.00 USD"
+              description: "The hosted calls of claude-sonnet-5-5 and claude-sonnet-5-6 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
 
   - name: A normal day of 5.59 USD stays quiet
     interval: 1h

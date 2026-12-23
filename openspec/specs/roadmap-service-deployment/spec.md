@@ -177,12 +177,12 @@ The `devops/roadmap-service-llm-key` bullet of the Cluster Secrets section of `k
 - **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `deployment/roadmap-service` and `CLUSTER_SECRETS`
 - **THEN** the deployment sets optional `DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET`, and `DEVOPS_CLI_SERVICE_WEBHOOK_SECRETS` is absent from both
 
-### Requirement: The Service plans and builds bug and security items only
-The ConfigMap template `k8s/devops/configmap.yaml` SHALL name `type=bug` and `type=security` in `roadmap.stage.filter` and in `roadmap.implement.filter`, with `status=ready` for stage and `status=ready` and `status=planned` for implement.
+### Requirement: The Service plans and builds bug items only
+The ConfigMap template `k8s/devops/configmap.yaml` SHALL name `type=bug` and no other type in `roadmap.stage.filter` and in `roadmap.implement.filter`, with `status=ready` for stage and `status=ready` and `status=planned` for implement.
 
 #### Scenario: The template is read
 - **WHEN** the template is validated as settings
-- **THEN** both filters name the types `bug` and `security` and no other type
+- **THEN** both filters name the type `bug` and no other type
 
 ### Requirement: The job tasks of the Service template name their windows
 Each job task of `k8s/devops/configmap.yaml` except `intake` and `retitle` SHALL set `context_window` 256000. Comments in the template SHALL give the reason and the end condition of each departure. The template SHALL NOT name `claude-sonnet-5-5` for any chat slot.

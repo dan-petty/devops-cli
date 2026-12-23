@@ -295,11 +295,11 @@ def test_an_item_whose_plan_names_its_parent_tracker_is_selected(
 
 
 @pytest.fixture
-def bugs_and_security(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """The setting `roadmap.implement.filter` takes bug and security items only, for one test."""
+def bugs_only(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The setting `roadmap.implement.filter` takes bug items only, for one test."""
     monkeypatch.setenv(
         "DEVOPS_CLI_ROADMAP_IMPLEMENT_FILTER",
-        "status=ready,status=planned,type=bug,type=security",
+        "status=ready,status=planned,type=bug",
     )
     settings.reset_settings_cache()
     yield
@@ -307,15 +307,15 @@ def bugs_and_security(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     settings.reset_settings_cache()
 
 
-@pytest.mark.usefixtures("bugs_and_security")
-@pytest.mark.parametrize("taken", ["type/bug", "type/security"])
+@pytest.mark.usefixtures("bugs_only")
+@pytest.mark.parametrize("left", ["type/feature", "type/security"])
 def test_the_filter_setting_takes_a_type_that_it_names_and_leaves_another_type(
-    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, taken: str
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, left: str
 ) -> None:
-    seed_staged(store, labels=("type/feature", "effort/low"), priority="P0-Critical")
+    seed_staged(store, labels=(left, "effort/low"), priority="P0-Critical")
     push_staged_branch(staged_repo, number=2)
     route_pull_status(api, pull=6, branch=branch_of(2))
-    wanted = seed_staged(store, labels=(taken, "effort/low"), priority="P2-Medium", pull=6)
+    wanted = seed_staged(store, labels=("type/bug", "effort/low"), priority="P2-Medium", pull=6)
 
     plan = _plan(store, staged_repo)
 
