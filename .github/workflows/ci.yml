@@ -208,6 +208,7 @@ jobs:
         with:
           cache-suffix: browser
           save-uv-cache: "false"
+          compile-bytecode: "false"
 
       - name: Browser layout checks
         run: make test-browser

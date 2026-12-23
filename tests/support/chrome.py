@@ -33,16 +33,24 @@ def launch_chrome(playwright: Playwright) -> Browser:
         pytest.skip(f"Google Chrome (Playwright channel {CHROME_CHANNEL!r}) is not installed.")
 
 
-@pytest.fixture
-def chrome_page() -> Iterator[Page]:
-    """A new page of a new context of Google Chrome, closed when the test ends."""
+@pytest.fixture(scope="session")
+def chrome() -> Iterator[Browser]:
+    """One Google Chrome for all browser tests of the process. The start of Playwright and Chrome
+    takes most of the time of a short test (#11122)."""
     with sync_playwright() as playwright:
         browser = launch_chrome(playwright)
         try:
-            context = browser.new_context()
-            try:
-                yield context.new_page()
-            finally:
-                context.close()
+            yield browser
         finally:
             browser.close()
+
+
+@pytest.fixture
+def chrome_page(chrome: Browser) -> Iterator[Page]:
+    """A new page of a new context of Google Chrome, closed when the test ends. A context shares no
+    cookie, no storage and no cache with a different context."""
+    context = chrome.new_context()
+    try:
+        yield context.new_page()
+    finally:
+        context.close()

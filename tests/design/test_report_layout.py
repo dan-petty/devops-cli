@@ -3,8 +3,8 @@
 `render_report` writes the sample report of `tests/design/sample_report.py` to a file in the
 `light` and in the `dark` theme. The tests open each file at 400 px and 1280 px, and check the
 sideways scroll, the chart text size, the place of the margin notes, the console errors and the
-body background. `chrome_page` (`tests/support/chrome.py`) starts the Google Chrome of the runner
-image with the Playwright channel `chrome`; the test skips where Chrome is absent.
+body background. `chrome_page` (`tests/support/chrome.py`) opens a page in the Google Chrome of the
+runner image; the test skips where Chrome is absent.
 """
 
 from __future__ import annotations

@@ -4,8 +4,8 @@
 The first tests read `src/devops_cli/design/css/docs-site.css`. The tests with the mark `browser`
 build a site with four pages and a site with one page, serve them on the loopback interface, and
 open them at 400 px and 1280 px in the light and the dark scheme. `chrome_page`
-(`tests/support/chrome.py`) starts the Google Chrome of the runner image; the test skips where
-Chrome is absent.
+(`tests/support/chrome.py`) opens a page in the Google Chrome of the runner image; the test skips
+where Chrome is absent.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from devops_cli.docs.vue_pages import build_vue_docs_site
 from tests.support.design_tokens import package_css, style_rules
 from tests.support.docs_site import SITE_SHA
 from tests.support.fakes.process import ProcessAnswer
+from tests.support.waits import POLL_INTERVAL_SECONDS
 
 if TYPE_CHECKING:
     from tests.support.fakes.process import ProcessFake
@@ -292,7 +293,9 @@ def _write_repository(root: Path, *, pages: bool) -> Path:
 def _serve(directory: Path) -> ThreadingHTTPServer:
     handler = partial(_QuietHandler, directory=str(directory))
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    Thread(target=server.serve_forever, daemon=True).start()
+    Thread(
+        target=server.serve_forever, kwargs={"poll_interval": POLL_INTERVAL_SECONDS}, daemon=True
+    ).start()
     return server
 
 
