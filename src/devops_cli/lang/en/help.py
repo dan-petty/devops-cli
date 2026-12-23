@@ -2114,11 +2114,6 @@ class RoadmapCommandHelp:
         "excludes --item. Without --source, makes a blobless clone of the repository in the "
         "data folder to read the file tree and the commit times of the cited paths."
     )
-    refine_phase: str = (
-        "Phase of a phased refine unit (prepare, agent, read, judge, or publish). Requires "
-        "--job-item and --work."
-    )
-    refine_work: str = "Run folder shared across the phases of a phased refine unit."
     refine_limit: str = "Maximum number of items to refine in this run (default 7)."
     refine_source: str = "Path to the repository checkout (defaults to current directory)."
     refine_confirm: str = "Refine the items and write the proposed designs to GitHub. Without it, refine prints its plan only."

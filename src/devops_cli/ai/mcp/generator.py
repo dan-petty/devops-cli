@@ -352,11 +352,6 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         "allowed": frozenset({"repo", "ref", "limit", "dry_run"}),
         "required": frozenset(),
     },
-    # No `phase` or `work`: phased execution is for the cluster pod WorkflowTemplate (#10265).
-    ("roadmap", "refine"): {
-        "allowed": frozenset({"repo", "source", "item", "job_item", "limit", "dry_run", "confirm"}),
-        "required": frozenset(),
-    },
     # No `output`: the command appends to the configured feedback dataset, so a path that the
     # model gives would make it write a file (#3480).
     ("review", "export-feedback"): {
