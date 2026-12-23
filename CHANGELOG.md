@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.422.2](https://github.com/dan-petty/devops-cli/compare/v0.422.1...v0.422.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **infra:** grant infra-apply runtimeclasses read RBAC ([#11208](https://github.com/dan-petty/devops-cli/issues/11208)) ([4d84439](https://github.com/dan-petty/devops-cli/commit/4d844397351ef0292e23906f14e186ad8f3e2e2c)), closes [#11200](https://github.com/dan-petty/devops-cli/issues/11200)
+* **infra:** record a refused or stopped phased apply ([#11209](https://github.com/dan-petty/devops-cli/issues/11209)) ([86998a0](https://github.com/dan-petty/devops-cli/commit/86998a00ed3c777ed4c7b4ae998c2f5d31d7b0fc)), closes [#11193](https://github.com/dan-petty/devops-cli/issues/11193)
+* **pr:** count a repeated defects record as the latest ([#11207](https://github.com/dan-petty/devops-cli/issues/11207)) ([86c4d12](https://github.com/dan-petty/devops-cli/commit/86c4d12c3b52e04f2bb7ee461cd36f08d65fdcb4)), closes [#11197](https://github.com/dan-petty/devops-cli/issues/11197)
+* **roadmap:** let a webhook make its rows due again ([#11204](https://github.com/dan-petty/devops-cli/issues/11204)) ([0ac6f93](https://github.com/dan-petty/devops-cli/commit/0ac6f93552220f01f4f043f40ded400c6ddf41b0)), closes [#11132](https://github.com/dan-petty/devops-cli/issues/11132)
+* **roadmap:** lower review Job deadline to 3300 s ([#11214](https://github.com/dan-petty/devops-cli/issues/11214)) ([9ffd481](https://github.com/dan-petty/devops-cli/commit/9ffd48123525f92f7deae02ae0cd3ad336c3a664)), closes [#10935](https://github.com/dan-petty/devops-cli/issues/10935)
+* **roadmap:** read fresh issue before body rewrite ([#11213](https://github.com/dan-petty/devops-cli/issues/11213)) ([8e6bd04](https://github.com/dan-petty/devops-cli/commit/8e6bd0408b6145eaba1c45240a3794144910cc91)), closes [#11201](https://github.com/dan-petty/devops-cli/issues/11201)
+
+
+### Performance Improvements
+
+* **cli:** use PEP 810 lazy imports in package initializers ([#11205](https://github.com/dan-petty/devops-cli/issues/11205)) ([31617e4](https://github.com/dan-petty/devops-cli/commit/31617e49a936e101a9475e2fcfcf139509353a4f)), closes [#11112](https://github.com/dan-petty/devops-cli/issues/11112)
+* **roadmap:** share one BlobReader across a refine item ([#11215](https://github.com/dan-petty/devops-cli/issues/11215)) ([d6b761f](https://github.com/dan-petty/devops-cli/commit/d6b761f4d479919720ec01451c993801404bbcfd)), closes [#10947](https://github.com/dan-petty/devops-cli/issues/10947)
+
+
+### Code Refactoring
+
+* **lint:** replace Bandit hooks with Ruff S rules ([#11206](https://github.com/dan-petty/devops-cli/issues/11206)) ([531f70e](https://github.com/dan-petty/devops-cli/commit/531f70e15ab57434e8129ae6f00b37567a7c4152)), closes [#11113](https://github.com/dan-petty/devops-cli/issues/11113)
+
 ## [0.422.1](https://github.com/dan-petty/devops-cli/compare/v0.422.0...v0.422.1) (2026-12-23)
 
 
