@@ -164,11 +164,12 @@ serverFiles:
           # completed successfully for 15 minutes (3 consecutive 5-minute ticks). The trigger counter
           # of the Service holds a series for each repository of service.repos, so a repository that
           # left the setting gives no alert. A scheduled sweep that the maintenance pause stops sends
-          # its time, so the alert waits until 15 minutes after the last such stop (#11120).
+          # its time, so the alert waits until 15 minutes after the last such stop (#11120). The
+          # lookback of 1 day keeps the alert during a stall, because no pod sends a new success.
           - alert: RoadmapSweepStalled
             expr: >-
               (
-                time() - max by (repo) (last_over_time(devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep"}[1h])) > 900
+                time() - max by (repo) (last_over_time(devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep"}[1d])) > 900
                 and on (repo) devops_cli_service_triggers_total{job="roadmap-service"}
               )
               unless on ()

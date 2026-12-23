@@ -5,14 +5,14 @@
 
 ## What Changes
 - Capability `metric-instruments`: the sweep success time is a declared gauge, and each sweep pod sends it over OTLP. A second gauge holds the time at which the maintenance pause last stopped a scheduled run.
-- Capability `roadmap-service-alerts`: `RoadmapSweepStalled` reads only the repositories of `service.repos` and stays quiet for a maintenance pause.
+- Capability `roadmap-service-alerts`: `RoadmapSweepStalled` reads only the repositories of `service.repos`, stays quiet for a maintenance pause, and fires until a stall ends.
 - Capability `roadmap-service-webhooks`: the count of unresolved webhook deliveries, which only the sweep pod writes, goes over OTLP too.
 
 ## Capabilities
 - Modified: `metric-instruments`, `roadmap-service-alerts`, `roadmap-service-webhooks`.
 
 ## Impact
-The alert can fire for the first time. It fires for each repository whose last complete sweep is more than 15 minutes old. The change adds one series for each swept repository and pod, and fits one pull request.
+The alert can fire for the first time. It fires for each repository whose last complete sweep is more than 15 minutes and less than 1 day old. The change adds one series for each swept repository and pod, and fits one pull request.
 
 ## Feasibility
 - Prometheus held no series of the gauge in the 7 days before the change, but it held other gauges of the sweep pods with `job="roadmap-sweep"` and the full repository name in `repo`.

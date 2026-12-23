@@ -330,6 +330,31 @@ tests:
               summary: "No reconcile sweep of example/app succeeded for 41m 0s"
               description: "CronWorkflow roadmap-sweep has not recorded a successful sweep of example/app for over 15 minutes (docs/CLUSTER.md, Roadmap service)."
 
+  - name: RoadmapSweepStalled fires until the stall ends, also after more than 1 hour (#11120)
+    interval: 1m
+    input_series:
+      # The last sweep pod ends at 2m, and no pod sends a success after it.
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
+        values: '0x2 stale'
+      # The next complete sweep ends at 140m.
+      - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-2", repo="example/app"}'
+        values: '_x140 8400'
+      - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/app", source="poll"}'
+        values: '0x150'
+    alert_rule_test:
+      - eval_time: 130m
+        alertname: RoadmapSweepStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+            exp_annotations:
+              summary: "No reconcile sweep of example/app succeeded for 2h 10m 0s"
+              description: "CronWorkflow roadmap-sweep has not recorded a successful sweep of example/app for over 15 minutes (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 142m
+        alertname: RoadmapSweepStalled
+        exp_alerts: []
+
   - name: A restart of the service container fires with its last termination reason; a pod with no restart and another namespace do not
     interval: 1m
     input_series:
