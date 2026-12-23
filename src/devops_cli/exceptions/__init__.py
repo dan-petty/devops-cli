@@ -9,19 +9,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from devops_cli.exceptions.argo import (
+from devops_cli.exceptions.base import DevOpsCLIError, UnexpectedError
+lazy from devops_cli.exceptions.argo import (
     ArgoError,
     ArgoResourceNotFoundError,
     ArgoWorkflowTimeoutError,
 )
-from devops_cli.exceptions.base import DevOpsCLIError, UnexpectedError
-from devops_cli.exceptions.cloudflare import (
+lazy from devops_cli.exceptions.cloudflare import (
     CloudflareAPIError,
     CloudflareAuthError,
     CloudflareError,
 )
-from devops_cli.exceptions.config import ConfigurationError
-from devops_cli.exceptions.docker import (
+lazy from devops_cli.exceptions.config import ConfigurationError
+lazy from devops_cli.exceptions.docker import (
     CosignError,
     CosignVerificationError,
     DockerDaemonUnavailableError,
@@ -31,7 +31,7 @@ from devops_cli.exceptions.docker import (
     RegistryReadError,
     RegistryTagNotFoundError,
 )
-from devops_cli.exceptions.git import (
+lazy from devops_cli.exceptions.git import (
     BranchAlreadyExistsError,
     GitHubApiAccessRefusedError,
     GitHubFileNotFoundError,
@@ -47,12 +47,12 @@ from devops_cli.exceptions.git import (
     GitOperationError,
     InvalidBranchNameError,
 )
-from devops_cli.exceptions.gitea import (
+lazy from devops_cli.exceptions.gitea import (
     GiteaAccessBlocked,
     GiteaError,
 )
-from devops_cli.exceptions.http import ClientLifecycleError, ServiceRequestError
-from devops_cli.exceptions.k8s import (
+lazy from devops_cli.exceptions.http import ClientLifecycleError, ServiceRequestError
+lazy from devops_cli.exceptions.k8s import (
     ChaosExecutionError,
     ClusterJobError,
     ClusterSecretPushError,
@@ -63,7 +63,7 @@ from devops_cli.exceptions.k8s import (
     KubernetesLoggingError,
     LokiRouteNotConfiguredError,
 )
-from devops_cli.exceptions.roadmap import (
+lazy from devops_cli.exceptions.roadmap import (
     BrainStoreError,
     RoadmapAlternativesError,
     RoadmapClaimError,
@@ -83,54 +83,54 @@ from devops_cli.exceptions.roadmap import (
     SharedStateUnavailableError,
     ended_by_stop,
 )
-from devops_cli.exceptions.sandbox import (
+lazy from devops_cli.exceptions.sandbox import (
     SandboxError,
     SandboxNotFoundError,
     SandboxPortAllocationError,
     SandboxUnavailableError,
     SandboxValidationError,
 )
-from devops_cli.exceptions.security import (
+lazy from devops_cli.exceptions.security import (
     KeyringUnavailableError,
     SecurityError,
     SSRFBlockedError,
 )
-from devops_cli.exceptions.store import (
+lazy from devops_cli.exceptions.store import (
     StoreError,
     StoreImmutablePathError,
 )
-from devops_cli.exceptions.telemetry import (
+lazy from devops_cli.exceptions.telemetry import (
     LogfireConfigurationError,
     ServiceStatusError,
     TelemetryError,
 )
-from devops_cli.exceptions.tf import (
+lazy from devops_cli.exceptions.tf import (
     TFAccessRefusedError,
     TFBudgetError,
     TFConvergeError,
     TFError,
 )
-from devops_cli.exceptions.tools import (
+lazy from devops_cli.exceptions.tools import (
     DependencyError,
     SubprocessError,
     ToolDownloadError,
     ToolExecutionError,
 )
-from devops_cli.exceptions.validation import (
+lazy from devops_cli.exceptions.validation import (
     DocsIntrospectionError,
     DocsSiteError,
     InvalidURLError,
     ValidationError,
     ValidationTypeError,
 )
-from devops_cli.exceptions.valkey import (
+lazy from devops_cli.exceptions.valkey import (
     ValkeyAuthenticationError,
     ValkeyCommandError,
     ValkeyConnectionError,
     ValkeyError,
     ValkeyTimeoutError,
 )
-from devops_cli.exceptions.vault import (
+lazy from devops_cli.exceptions.vault import (
     VaultAuthenticationError,
     VaultConfigurationError,
     VaultError,

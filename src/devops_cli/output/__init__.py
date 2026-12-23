@@ -12,8 +12,8 @@ from rich.panel import Panel as Panel
 from rich.table import Table as Table
 from rich.text import Text as Text
 
-from devops_cli.models.vulnerability import SecurityStatus
-from devops_cli.output.console import (
+lazy from devops_cli.models.vulnerability import SecurityStatus
+lazy from devops_cli.output.console import (
     ensure_output_theme,
     escape_text,
     get_console,
@@ -46,7 +46,7 @@ from devops_cli.output.console import (
     write_stdout,
     write_stream,
 )
-from devops_cli.output.file_writer import (
+lazy from devops_cli.output.file_writer import (
     write_bytes_file,
     write_file,
     write_json_file,
@@ -54,7 +54,7 @@ from devops_cli.output.file_writer import (
     write_text_file,
     write_yaml_file,
 )
-from devops_cli.output.formatter import (
+lazy from devops_cli.output.formatter import (
     RECOMMENDATION_COLOR_MAP,
     SEV_COLOR_MAP,
     format_argo_app_status_panel,
@@ -104,7 +104,7 @@ from devops_cli.output.formatter import (
     format_yaml,
     render_table,
 )
-from devops_cli.output.models import (
+lazy from devops_cli.output.models import (
     JustifyMethod,
     KeyValuePayload,
     MarkdownPayload,
@@ -122,7 +122,7 @@ from devops_cli.output.models import (
     TableColumn,
     TablePayload,
 )
-from devops_cli.output.streaming_serializer import (
+lazy from devops_cli.output.streaming_serializer import (
     stream_json_array,
     stream_jsonl,
     stream_yaml_docs,
