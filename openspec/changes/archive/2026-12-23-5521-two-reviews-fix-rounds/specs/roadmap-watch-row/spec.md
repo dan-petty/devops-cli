@@ -22,13 +22,34 @@ For a green head whose reviews ask for a fix, the watch row SHALL start a fix-ch
 - **WHEN** a green draft holds `verdict/issue-changed` from the reviews of its head
 - **THEN** the step `stop` is due and no fix unit starts
 
+### Requirement: A head stops its item once for its reviews
+The row SHALL stop an item once for a head (`review.stopped`), and only while the item holds the pull request as its plan or its delivery. After the stop is cleared, the head SHALL get new reviews when the implement Job ended at the draft again, or at once for a plan.
+
+#### Scenario: A person answers the stop
+- **WHEN** a person returns the item, or asks for a retry whose implement Job did not start
+- **THEN** the row does not stop the item again and starts no review of that head
+
+### Requirement: A head is judged when the record and a label say so
+In the mode `on`, a head SHALL count as judged only when `review.key` names it and a verdict label is on the pull request. In the mode `plan`, a verdict label with no review SHALL also hold the review.
+
+#### Scenario: A label with no record
+- **WHEN** a green draft holds `verdict/mergeable` and its `review.key` is empty in the mode `on`
+- **THEN** its reviews are due, and the row does not mark it ready
+
+### Requirement: A review Job with no verdict gets a limited number of others
+The watch row SHALL count the review Jobs of a head in `review.tries`. It SHALL start the next Job, with a name of its own, 3600 seconds after the start of a Job that gave no verdict. After 3 Jobs with no verdict, it SHALL stop the item of a draft with a comment that says that the draft has no review.
+
+#### Scenario: Three review Jobs give no verdict
+- **WHEN** three review Jobs of the head of a green draft end with no verdict
+- **THEN** the item is Blocked with one stop comment of the class `provider`, and the row starts no fourth Job
+
 ## MODIFIED Requirements
 
 ### Requirement: Watch computes and reports review-due bot pull requests
 
-`review_due(state)` SHALL return `True` for an open bot pull request, a draft or not, whose `verdict(state)` is `PRVerdict.READY` and whose head no review judged. It SHALL return `False` when a live unit, a stop, an owner label or a verdict label with no review holds it, or when no round is left. `watch_round` SHALL report each due pull number in `WatchRoundResult.review_due`, but not a plan that `due_jobs` gives to `implement`.
+`review_due(state)` SHALL return `True` for an open bot pull request, a draft or not, whose `verdict(state)` is `PRVerdict.READY` and whose head no review judged. It SHALL return `False` when a live unit, a stop or an owner label holds it. `watch_round` SHALL report each due pull number in `WatchRoundResult.review_due`, but not a plan draft that was never ready and that `due_jobs` gives to `implement`.
 
 #### Scenario: Pure predicate and watch round identify due reviews while holding mergeable and fix-implementation PRs
 
-- **WHEN** `review_due` evaluates green bot pull requests that are ready, draft, judged on this head, judged on an earlier head, labeled with no judged head, claimed, stopped and with no round left
+- **WHEN** `review_due` evaluates green bot pull requests that are ready, draft, judged on this head, judged on an earlier head, labeled with no judged head in the mode `plan`, claimed and stopped
 - **THEN** `review_due` returns `True` only for the ready one, the draft and the ones judged on an earlier head

@@ -112,7 +112,7 @@ from devops_cli.roadmap.phases.publish import plan_workflows
 from devops_cli.roadmap.planned import active_folders, folders_by_issue
 from devops_cli.roadmap.pre_merge import read_pre_merge
 from devops_cli.roadmap.release_feed import closing_numbers
-from devops_cli.roadmap.review_row import ReviewDue, ReviewRound, review_job_name, run_review_round
+from devops_cli.roadmap.review_row import ReviewDue, ReviewRound, run_review_round
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
     facts_of,
@@ -134,11 +134,12 @@ from devops_cli.roadmap.steps.ready import (
     read_ready_draft,
 )
 from devops_cli.roadmap.steps.review_state import (
+    MAX_REVIEW_TRIES,
     REVIEW_FIX_CHECK,
+    ReviewNext,
+    ReviewTries,
     review_head,
-    review_needs_fix,
-    review_passed,
-    rounds_spent,
+    review_next,
 )
 from devops_cli.roadmap.steps.watch import (
     DueStep,
@@ -610,28 +611,24 @@ def _evaluate_pull(
         conflict_repairs=settings.fix_conflict.mode == "on",
         conflict_ended=conflict_ended,
         review_head=review_head(item.job_record, pr_number),
-        review_gate=settings.review.mode == "on" and is_app_bot_author(author) and not claimed,
-        review_passed=review_passed(item.job_record, labels, pr_number, head_sha),
-        review_fix=review_needs_fix(item.job_record, labels, pr_number, head_sha),
-        review_fix_ended=unit_ended(
-            item.job_record,
-            pr_number,
-            head_sha,
-            REVIEW_FIX_CHECK,
-            settings.implement.continuations_per_item,
-        ),
-        review_rounds_spent=rounds_spent(item.job_record, pr_number),
+        review=_review_next(ctx, item, pr_number, head_sha, labels, is_draft)
+        if settings.review.mode == "on" and is_app_bot_author(author) and not claimed
+        else None,
         draft_cycles=watch_cycles(item.job_record, pr_number),
     )
 
     v = verdict(state)
     steps = due_steps(state)
-    if review_due(state) and not (is_plan and _plan_owned_by_implement(ctx.repo, item, state)):
+    if review_due(state) and not (is_plan and _delivers_on_plan(ctx.repo, item, state)):
         ctx.review_due.append(pr_number)
         ctx.review_due_details[pr_number] = ReviewDue(
-            pull=pr_number, head=head_sha, item=item.number
+            pull=pr_number,
+            head=head_sha,
+            item=item.number,
+            attempt=ReviewTries.read(item.job_record, pr_number, head_sha).last + 1,
         )
-    check = fix_checks_check(state) or (REVIEW_FIX_CHECK if state.review_fix else None)
+    findings = state.review is ReviewNext.FIX
+    check = fix_checks_check(state) or (REVIEW_FIX_CHECK if findings else None)
     if DueStep.FIX_CHECKS in steps and check is not None:
         units = item.job_record.get(FixChecksRecordKey.UNITS)
         ctx.fix_due.append(FixDue(pr_number, head_sha, check, item.number, units))
@@ -672,6 +669,35 @@ def _evaluate_pull(
         else:
             ctx.recorded_pulls[pr_number] = previous_entry
         raise
+
+
+def _review_next(
+    ctx: _WatchContext, item: Item, pull: int, head: str, labels: Sequence[str], draft: bool
+) -> ReviewNext:
+    """What the reviews say that head `head` needs next (`review_next`, #5521)."""
+    settings = load_settings().roadmap
+    ended = unit_ended(
+        item.job_record, pull, head, REVIEW_FIX_CHECK, settings.implement.continuations_per_item
+    )
+    return review_next(
+        item.job_record,
+        labels,
+        pull,
+        head,
+        draft=draft,
+        repairs=settings.fix_checks.mode == "on" and not ended,
+        now=ctx.current_time,
+    )
+
+
+def _delivers_on_plan(repo: str, item: Item, state: WatchState) -> bool:
+    """Whether the implement Job delivers on this plan draft, so the delivery gets the reviews. A
+    plan that was ready once waits for its merge, so each new head of it gets reviews (#5521)."""
+    return (
+        state.draft
+        and not item.job_record.get(StageRecordKey.READY)
+        and _plan_owned_by_implement(repo, item, state)
+    )
 
 
 def _delivery_draft(item: Item, pull: int, labels: Sequence[str]) -> bool:
@@ -728,8 +754,10 @@ def _stop_unowned_draft(
         klass = FailureClass.CONFLICT
         reason = texts.watch_stop_conflict.format(pull=state.pull, base=state.base_ref)
     elif found.verdict is PRVerdict.READY:
-        klass = FailureClass.NO_CHANGE_IN_FIX
-        reason = texts.watch_stop_review.format(pull=state.pull)
+        unread = state.review is ReviewNext.GIVE_UP
+        klass = FailureClass.PROVIDER if unread else FailureClass.NO_CHANGE_IN_FIX
+        text = texts.watch_stop_no_review if unread else texts.watch_stop_review
+        reason = text.format(pull=state.pull, tries=MAX_REVIEW_TRIES)
     else:
         check = unrepaired_check(state)
         klass = _stop_class(state, check)
@@ -771,8 +799,7 @@ def _stop_unowned_draft(
             ImplementRecordKey.LEFT_ACTION: left.value,
             ImplementRecordKey.CHECK: check,
             ImplementRecordKey.RESULT: ImplementResult.STOPPED.value,
-            # The stop ends the rounds of the reviews: a retry of a person starts them again.
-            ReviewRecordKey.ROUNDS: None,
+            **(_review_stop_marks(held, state) if found.verdict is PRVerdict.READY else {}),
         },
     )
     if draft_cap_stop:
@@ -787,6 +814,17 @@ def _stop_unowned_draft(
         names={**WATCH_STOP, **stop_names(ImplementStep.PULL_REQUEST, None)},
         effort=item_effort(held),
     )
+
+
+def _review_stop_marks(item: Item, state: WatchState) -> dict[Any, str | None]:
+    """The marks of a stop for the reviews of a head (#5521): the head, which then stops once, and
+    a new start for the rounds and the tries, which a retry of a person needs."""
+    tries = ReviewTries.read(item.job_record, state.pull, state.head_sha)
+    return {
+        ReviewRecordKey.STOPPED: f"{state.pull}:{state.head_sha}",
+        ReviewRecordKey.ROUNDS: None,
+        ReviewRecordKey.TRIES: tries.answer().text(state.pull, state.head_sha),
+    }
 
 
 def _stop_class(state: WatchState, check: str | None) -> FailureClass:
@@ -1593,6 +1631,20 @@ def _run_conflict_round(
     return conflicts
 
 
+def _record_review_tries(
+    ctx: _WatchContext, due_reviews: Sequence[ReviewDue], reviews: ReviewRound
+) -> None:
+    """Record the start of each review Job on its item, so a Job that gives no verdict is followed
+    by a limited number of others (#5521). A Job that already exists counts too: its start was not
+    recorded."""
+    for due in due_reviews:
+        item = ctx.store.item(due.item) if due.job_name in reviews.started else None
+        if item is not None:
+            tries = ReviewTries.read(item.job_record, due.pull, due.head).start(ctx.current_time)
+            text = tries.text(due.pull, due.head)
+            ctx.store.set_marks(item, {ReviewRecordKey.TRIES: text})
+
+
 def _run_review_launcher_round(ctx: _WatchContext, ledger_path: Path) -> ReviewRound:
     """Launch due review Jobs and persist started review heads to the ledger."""
     due_reviews = tuple(
@@ -1610,13 +1662,12 @@ def _run_review_launcher_round(ctx: _WatchContext, ledger_path: Path) -> ReviewR
         return ReviewRound()
     if reviews.started:
         mode = load_settings().roadmap.review.mode
+        if mode == "on":
+            _record_review_tries(ctx, due_reviews, reviews)
         if mode == "plan":
             started_names = set(reviews.started)
             for due in due_reviews:
-                if (
-                    review_job_name(due.pull, due.head) in started_names
-                    and due.pull not in ctx.recorded_pulls
-                ):
+                if due.job_name in started_names and due.pull not in ctx.recorded_pulls:
                     ctx.recorded_pulls[due.pull] = WatchLedgerEntry(
                         head=due.head,
                         verdict=PRVerdict.READY.value,

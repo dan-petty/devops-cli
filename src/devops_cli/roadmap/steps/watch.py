@@ -28,7 +28,7 @@ from devops_cli.roadmap.failure import (
     classify_failure,
 )
 from devops_cli.roadmap.pr_verdict import VERDICT_LABEL_NAMES
-from devops_cli.roadmap.steps.review_state import MERGEABLE_LABEL
+from devops_cli.roadmap.steps.review_state import MERGEABLE_LABEL, ReviewNext
 from devops_cli.roadmap.stores.store import WatchRecordKey
 
 logger = logging.getLogger(__name__)
@@ -130,15 +130,10 @@ class WatchState:
     conflict_repairs: bool = False
     conflict_ended: bool = False
     review_head: str = ""
-    # The two reviews of a bot pull request (#5521): `review_gate` when the mode `on` of
-    # `roadmap.review` lets only a passed head get the ready mark; `review_passed` and
-    # `review_fix` for what the reviews of this head say; `review_fix_ended` when its fix unit
-    # ended with no repair; and `review_rounds_spent` at the cap of `roadmap.review.rounds`.
-    review_gate: bool = False
-    review_passed: bool = False
-    review_fix: bool = False
-    review_fix_ended: bool = False
-    review_rounds_spent: bool = False
+    # What the head needs next where the two reviews gate the ready mark (`review_next`, #5521), or
+    # None where they do not: a mode other than `on`, a claimed item, or an author that is not the
+    # App.
+    review: ReviewNext | None = None
     draft_cycles: int = 0
     required_checks: frozenset[str] | None = None
 
@@ -392,14 +387,16 @@ def ready_held(labels: Sequence[str]) -> bool:
 
 
 def review_due(state: WatchState) -> bool:
-    """Whether the review step is due for an open bot pull request, a draft too (#6011, #5521). A
-    verdict label of an earlier head holds nothing: the new head gets its own reviews. A label on a
-    pull request that no review judged is the choice of a person or an agent, and it stays."""
-    if state.has_live_unit or not state.bot or _owner_holds(state) or state.review_rounds_spent:
+    """Whether the review step is due for an open bot pull request, a draft too (#6011, #5521).
+    Where the reviews gate the ready mark, `review_next` decides. In the mode `plan` nothing records
+    a verdict, so a verdict label on a pull request is the choice of a person or an agent."""
+    if state.has_live_unit or not state.bot or _owner_holds(state):
         return False
     v = verdict(state)
     if v is None or v.verdict is not PRVerdict.READY:
         return False
+    if state.review is not None:
+        return state.review is ReviewNext.REVIEW
     if state.review_head:
         return state.review_head != state.head_sha
     return not any(name in VERDICT_LABEL_NAMES for name in state.labels)
@@ -460,22 +457,22 @@ def _conflict_steps(state: WatchState) -> tuple[DueStep, ...]:
     return () if state.conflict_ended else (DueStep.FIX_CONFLICT,)
 
 
+_REVIEW_STEPS: Final[Mapping[ReviewNext, DueStep]] = {
+    ReviewNext.FIX: DueStep.FIX_CHECKS,
+    ReviewNext.STOP: DueStep.STOP,
+    ReviewNext.GIVE_UP: DueStep.STOP,
+}
+
+
 def _ready_steps(state: WatchState) -> tuple[DueStep, ...]:
-    """The due step of a green bot pull request (#6024, #5521). With the gate of the reviews, only
-    a head that passed its reviews gets the ready mark. A head whose reviews ask for a fix goes to
-    a fix unit. A draft whose reviews held it, and that no unit repairs, stops: no round is left,
-    the last fix changed nothing, or the verdict is a discard or issue changed."""
-    if not state.review_gate:
+    """The due step of a green bot pull request (#6024, #5521). Where the reviews gate the ready
+    mark, `review_next` says what the head needs."""
+    if state.review is None:
         return () if ready_held(state.labels) else (DueStep.READY,)
-    if state.review_passed:
+    if state.review is ReviewNext.READY:
         return (DueStep.READY,)
-    judged = state.review_head == state.head_sha and ready_held(state.labels)
-    if not judged or _owner_holds(state):
-        return ()
-    fixable = state.review_fix and not state.review_fix_ended and not state.review_rounds_spent
-    if fixable and state.repairs:
-        return (DueStep.FIX_CHECKS,)
-    return (DueStep.STOP,) if state.draft else ()
+    step = _REVIEW_STEPS.get(state.review)
+    return () if step is None or _owner_holds(state) else (step,)
 
 
 def due_steps(state: WatchState) -> tuple[DueStep, ...]:

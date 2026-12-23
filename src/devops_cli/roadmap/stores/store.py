@@ -406,7 +406,9 @@ class ReviewRecordKey(StrEnum):
     `review.text` is the hash of the issue text that an Issue changed verdict answered, so the same
     text gives no second one (#6024). `review.wait` is the head and the time of the first wait on
     CI infrastructure (`<head> <time>`), and `review.discard` the pull request and the head of a
-    discard that started (`<pull>:<head>`), so a later call ends it."""
+    discard that started (`<pull>:<head>`), so a later call ends it. `review.tries` counts the
+    review Jobs of a head (`ReviewTries`), and `review.stopped` is the pull request and the head
+    that the watch row stopped for its reviews (`<pull>:<head>`), so a head stops once (#5521)."""
 
     PULL = "review.pull"
     ROUNDS = "review.rounds"
@@ -416,6 +418,8 @@ class ReviewRecordKey(StrEnum):
     TEXT = "review.text"
     WAIT = "review.wait"
     DISCARD = "review.discard"
+    TRIES = "review.tries"
+    STOPPED = "review.stopped"
 
 
 class FixChecksResult(StrEnum):

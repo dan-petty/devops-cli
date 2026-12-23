@@ -60,7 +60,6 @@ from devops_cli.roadmap.steps.review import (
     ReviewResult,
     Waiting,
     Withdraw,
-    _capped,
     _finish_discard,
     _guard,
     _holds,
@@ -146,7 +145,6 @@ class ReviewState(_PhaseModel):
     rule_judgement: ReviewJudgementData | None = None
     waiting_reason: str = ""
     waiting_infra: bool = False
-    capped: bool = False
 
 
 class ReviewInput(_PhaseModel):
@@ -412,31 +410,6 @@ def prepare_phase(
                 ReviewResult.SKIPPED, "This head and this issue text hold their verdict."
             )
 
-        if rounds >= settings.rounds:
-            write_json(
-                folders.state / CONST_ROADMAP_PHASE_STATE_FILE,
-                ReviewState(
-                    repo=repo,
-                    pull=pull,
-                    item=guarded.number,
-                    head=status.head_sha,
-                    kind=facts.kind.value,
-                    mode=active_mode,
-                    rounds=rounds,
-                    ready_by=facts.ready_by,
-                    files=facts.files,
-                    status=status.model_dump(mode="json"),
-                    capped=True,
-                ),
-            )
-            return ReviewPhaseReport(
-                phase="prepare",
-                repo=repo,
-                pull=pull,
-                head=status.head_sha,
-                status="prepared",
-            )
-
         cloner = clone or open_review_clone
         checkout = cloner(repo, status, guarded.number, folders.work)
         state = ReviewState(
@@ -601,8 +574,6 @@ def publish_phase(
                 Waiting(state.waiting_reason, infra=state.waiting_infra),
                 now or datetime.now(UTC),
             )
-        if state.capped:
-            return _capped(call)
 
         judged = _resolve_publish_judgement(call, state, folders)
         if isinstance(judged, ReviewReport):

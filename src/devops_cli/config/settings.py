@@ -2479,7 +2479,7 @@ class RoadmapReviewConfig(_EvaluateSettingsMixin):
         default=DEFAULT_ROADMAP_REVIEW_MODE,
     )
     rounds: Annotated[int, Variable()] = Field(
-        description="The most failed rounds of the step review on one pull request. A verdict other than mergeable is a failed round. A draft with this many failed rounds gets no fix and no model call, and its item stops for a person. The settings load refuses a value above 4 times the default",
+        description="The most failed rounds of the step review on one pull request. A verdict other than mergeable is a failed round. A draft with this many failed rounds gets no fix, and its item stops for a person. The settings load refuses a value above 4 times the default",
         default=DEFAULT_ROADMAP_REVIEW_ROUNDS,
         ge=1,
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_REVIEW_ROUNDS,

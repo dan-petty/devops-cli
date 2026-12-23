@@ -43,7 +43,7 @@ When no rule applies, the step SHALL ask two reviewers. The first, with the task
 - **THEN** the judge raises an error that names the setting and sends no model request
 
 ### Requirement: The step writes one verdict and its next action
-With `--confirm` in the mode `on`, the step SHALL read the head again, post its COMMENT reviews, and set the verdict label of the kind of the pull request. Mergeable SHALL mark a draft ready with the judged head; needs fix and issue changed SHALL make a draft again of a pull request that a bot marked ready. A discard of the model alone SHALL only label and review: an agent decides the close, and a second agent checks it (`SECURITY.md`, Agent Steps).
+With `--confirm` in the mode `on`, the step SHALL read the head again, post its COMMENT reviews, set the verdict label of its kind, and record the verdict before it changes the draft state. Mergeable SHALL mark a draft ready with the judged head; needs fix and issue changed SHALL make a draft again of a pull request that a bot marked ready. A discard of the model alone SHALL only label and review: agents decide the close (`SECURITY.md`, Agent Steps).
 
 #### Scenario: Mergeable marks the draft ready
 - **WHEN** the verdict of a draft delivery is mergeable
@@ -70,7 +70,7 @@ With `--confirm` in the mode `on`, the step SHALL read the head again, post its 
 - **THEN** the pull request stays ready, and the action says that a person marked it ready
 
 ### Requirement: The step guards its reviews and gives the cap to an agent
-The step SHALL send no request in the mode `off`, and SHALL write nothing without `--confirm` or in `plan`. It SHALL skip a head that moved from `--head`, and an item that a live runner or stage Job holds. It SHALL stop on a pull request of a person or a claim label other than `owner/service`. It SHALL run the rules on each call and ask each reviewer once for a head and issue text. At `roadmap.review.rounds` failed rounds it SHALL leave it to an agent and a second agent.
+The step SHALL send no request in the mode `off`, and SHALL write nothing without `--confirm` or in `plan`. It SHALL skip a head that moved from `--head`, and an item that a live runner or stage Job holds. It SHALL stop on a pull request of a person or a claim label other than `owner/service`. It SHALL run the rules on each call and ask each reviewer once for a head and issue text. It SHALL judge a new head also when `roadmap.review.rounds` failed rounds are spent.
 
 #### Scenario: The mode off sends no request
 - **WHEN** `roadmap.review.mode` is `off`
@@ -84,9 +84,9 @@ The step SHALL send no request in the mode `off`, and SHALL write nothing withou
 - **WHEN** the record of the item names an implement Job with no recorded state
 - **THEN** the step returns `skipped` with no model request and no comment
 
-#### Scenario: The cap of verdicts leaves the pull request for an agent
-- **WHEN** the pull request has 3 failed rounds
-- **THEN** the step posts one comment that gives the next step to an agent and the check to a second agent, returns `capped`, and asks no model
+#### Scenario: A new head gets a verdict when no fix round is left
+- **WHEN** the pull request has 3 failed rounds and a new head
+- **THEN** the step asks each reviewer about the new head and writes the verdict
 
 #### Scenario: A live stage Job skips the review
 - **WHEN** the record of the item names a stage Job (`stage.job`)

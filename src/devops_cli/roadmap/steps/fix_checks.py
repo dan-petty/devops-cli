@@ -440,14 +440,16 @@ def record_outcome(
     rounds: int | None = None,
     errors: int | None = None,
 ) -> None:
-    """Record the step outcome in the item job record."""
+    """Record the step outcome in the item job record. A round on the findings of the reviews uses
+    no place in the cap of heads with a failed check (#5521)."""
     if item is None:
         return
     marks: dict[Any, str | None] = {
         FixChecksRecordKey.KEY: f"{head_sha}:{check_name}",
         FixChecksRecordKey.RESULT: result.value,
-        FixChecksRecordKey.HEADS: ",".join(heads),
     }
+    if check_name != REVIEW_FIX_CHECK:
+        marks[FixChecksRecordKey.HEADS] = ",".join(heads)
     if rounds is not None:
         marks[FixChecksRecordKey.ROUNDS] = str(rounds)
     if errors is not None:
@@ -474,14 +476,20 @@ def shown_check(check: str) -> str:
 
 def review_findings(client: Any, repo: str, pull: int, head: str) -> str:
     """The text of the reviews that this login posted on `head`, with no marker line, or empty
-    (#5521). The step `review` made each text safe, and a review of another login is left out."""
-    prefix = CONST_ROADMAP_REVIEW_KEY_MARKER.partition("{key}")[0] + f"{pull}:{head}:"
+    (#5521): the newest one of each reviewer. The step `review` made each text safe, and a review of
+    another login is left out."""
+    prefix = CONST_ROADMAP_REVIEW_KEY_MARKER.partition("{key}")[0]
     login = get_github_session().login
-    return "\n\n".join(
-        "\n".join(line for line in review.body.splitlines() if not line.startswith("<!--"))
-        for review in client.list_pull_reviews(repo, pull)
-        if review.author == login and prefix in review.body
-    )
+    newest: dict[str, str] = {}
+    for review in client.list_pull_reviews(repo, pull):
+        lines = review.body.splitlines()
+        key = next((line for line in lines if line.startswith(f"{prefix}{pull}:{head}:")), None)
+        if review.author == login and key is not None:
+            # `<pull>:<head>:<text hash>:<reviewer>`, with no reviewer for a verdict of a rule.
+            reviewer = key.removeprefix(prefix).split(" ")[0].split(":")[3:4]
+            text = "\n".join(line for line in lines if not line.startswith("<!--"))
+            newest["".join(reviewer)] = text
+    return "\n\n".join(newest.values())
 
 
 def repair_comment(check: str, files: Sequence[str], warnings: Sequence[str]) -> str:

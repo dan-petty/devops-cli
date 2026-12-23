@@ -3969,6 +3969,10 @@ class RoadmapMessages:
         "round is left, the last fix changed nothing, or a review asks to discard or to update the "
         "work. The reviews on the pull request hold the findings."
     )
+    watch_stop_no_review: str = (
+        "The draft pull request #{pull} has no review: {tries} review Jobs of its head gave no "
+        "verdict. The result lines `roadmap job result:` of the job `review` hold the cause."
+    )
     implement_comment_check_log: str = (
         "Failed check: `{name}`. The end of its log:\n\n{fence}\n{log}\n{fence}\n\n"
     )

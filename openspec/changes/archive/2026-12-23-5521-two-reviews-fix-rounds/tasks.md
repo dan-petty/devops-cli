@@ -10,7 +10,7 @@
 ## 2. The gate and the fix rounds
 
 - [x] 2.1 Add the tests of the review of a draft, the gate, the fix unit and the stop, and change the watch row
-  - Verification: `$ uv run pytest tests/roadmap/steps/test_roadmap_due_steps.py tests/roadmap/test_roadmap_watch_row.py -q`
+  - Verification: `$ uv run pytest tests/roadmap/steps/test_roadmap_review_state.py tests/roadmap/steps/test_roadmap_due_steps.py tests/roadmap/test_roadmap_watch_row.py -q`
 - [x] 2.2 Add the tests of a fix round for the findings, and change the step `fix-checks`
   - Verification: `$ uv run pytest tests/roadmap/steps/test_roadmap_step_fix_checks.py -q`
 

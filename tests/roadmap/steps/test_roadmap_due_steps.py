@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from devops_cli.github.check_verdict import CheckBucket, PRCheckItem
+from devops_cli.roadmap.steps.review_state import ReviewNext
 from devops_cli.roadmap.steps.watch import (
     DueStep,
     PRVerdict,
@@ -461,110 +462,69 @@ def test_a_verdict_label_that_sends_the_work_back_holds_the_ready_step(
 
 
 @pytest.mark.parametrize(
-    ("draft", "labels", "review_head", "held", "expected_review"),
+    ("facts", "expected"),
     [
-        (False, (), "", {}, True),
-        (True, (), "", {}, True),
-        (False, ("verdict/mergeable",), "", {}, False),
-        (True, (), "a" * 40, {}, False),
-        (True, ("verdict/fix-implementation",), "", {}, False),
-        (True, ("verdict/fix-implementation",), "b" * 40, {}, True),
-        (False, ("verdict/mergeable",), "b" * 40, {}, True),
-        (True, (), "b" * 40, {"review_rounds_spent": True}, False),
-        (True, (), "", {"claimed": True}, False),
-        (True, (), "", {"stopped": True}, False),
+        ({}, True),
+        ({"draft": True}, True),
+        ({"labels": ("verdict/mergeable",)}, False),
+        ({"review_head": "a" * 40}, False),
+        ({"review_head": "b" * 40, "labels": ("verdict/mergeable",)}, True),
+        ({"claimed": True}, False),
+        ({"stopped": True}, False),
+        ({"review": ReviewNext.REVIEW, "labels": ("verdict/mergeable",)}, True),
+        ({"review": ReviewNext.WAIT}, False),
+        ({"review": ReviewNext.REVIEW, "stopped": True}, False),
+        ({"review": ReviewNext.REVIEW, "has_live_unit": True}, False),
     ],
     ids=[
         "ready",
         "draft",
         "label-of-another-writer",
         "head-already-judged",
-        "needs-fix-of-another-writer",
-        "new-head-after-a-fix",
-        "new-head-after-a-pass",
-        "no-round-left",
+        "new-head",
         "claimed",
         "stopped",
+        "gate-with-a-label-and-no-record",
+        "gate-waits",
+        "gate-stopped",
+        "gate-live-unit",
     ],
 )
-def test_review_due_takes_each_new_green_head(
-    draft: bool,
-    labels: tuple[str, ...],
-    review_head: str,
-    held: dict[str, bool],
-    expected_review: bool,
+def test_review_due_takes_each_new_green_head(facts: dict[str, Any], expected: bool) -> None:
+    """A green bot pull request, a draft too, gets its reviews while no Job, person or agent holds
+    it. Where the reviews gate the ready mark, `review_next` decides (#6011, #5521)."""
+    values = {"pull": 101, "head_sha": "a" * 40, "checks": _passing_checks(), "is_bot": True}
+
+    assert review_due(WatchState(**(values | facts))) is expected
+
+
+@pytest.mark.parametrize(
+    ("needs", "stopped", "expected"),
+    [
+        (None, False, (DueStep.READY,)),
+        (ReviewNext.READY, False, (DueStep.READY,)),
+        (ReviewNext.FIX, False, (DueStep.FIX_CHECKS,)),
+        (ReviewNext.STOP, False, (DueStep.STOP,)),
+        (ReviewNext.GIVE_UP, False, (DueStep.STOP,)),
+        (ReviewNext.REVIEW, False, ()),
+        (ReviewNext.WAIT, False, ()),
+        (ReviewNext.FIX, True, ()),
+        (ReviewNext.STOP, True, ()),
+    ],
+)
+def test_the_gate_of_the_reviews_decides_the_step_of_a_green_head(
+    needs: ReviewNext | None, stopped: bool, expected: tuple[DueStep, ...]
 ) -> None:
-    """A green bot pull request, a draft too, gets its reviews once for each head, while it has a
-    round left and no person or agent holds it (#6011, #5521)."""
+    """Each answer of `review_next` has one step, and a stopped item gets no fix and no second
+    stop (#5521)."""
     state = WatchState(
         pull=101,
         head_sha="a" * 40,
         checks=_passing_checks(),
         is_bot=True,
-        draft=draft,
-        labels=labels,
-        review_head=review_head,
-        **held,
-    )
-
-    assert review_due(state) is expected_review
-
-
-_JUDGED: dict[str, Any] = {"review_head": "a" * 40}
-_NEEDS_FIX: dict[str, Any] = {
-    **_JUDGED,
-    "review_fix": True,
-    "labels": ("verdict/fix-implementation",),
-}
-
-
-@pytest.mark.parametrize(
-    ("facts", "expected"),
-    [
-        ({}, ()),
-        ({"review_passed": True}, (DueStep.READY,)),
-        (_NEEDS_FIX, (DueStep.FIX_CHECKS,)),
-        ({**_JUDGED, "labels": ("verdict/issue-changed",)}, (DueStep.STOP,)),
-        ({**_JUDGED, "labels": ("verdict/discard-implementation",)}, (DueStep.STOP,)),
-        ({"review_head": "b" * 40, "labels": ("verdict/issue-changed",)}, ()),
-        ({**_NEEDS_FIX, "review_fix_ended": True}, (DueStep.STOP,)),
-        ({**_NEEDS_FIX, "review_rounds_spent": True}, (DueStep.STOP,)),
-        ({**_NEEDS_FIX, "repairs": False}, (DueStep.STOP,)),
-        ({**_NEEDS_FIX, "review_rounds_spent": True, "draft": False}, ()),
-        ({**_NEEDS_FIX, "stopped": True}, ()),
-        ({"review_gate": False}, (DueStep.READY,)),
-    ],
-    ids=[
-        "not-reviewed",
-        "passed",
-        "needs-fix",
-        "issue-changed",
-        "discard",
-        "verdict-of-an-earlier-head",
-        "fix-changed-nothing",
-        "no-round-left",
-        "no-repairs",
-        "ready-with-no-round-left",
-        "stopped",
-        "no-gate",
-    ],
-)
-def test_the_gate_of_the_reviews_decides_the_step_of_a_green_head(
-    facts: dict[str, Any], expected: tuple[DueStep, ...]
-) -> None:
-    """With the gate, a green head is ready only after its reviews pass, a head that needs a fix
-    gets a fix unit, and a draft that no unit repairs stops (#5521)."""
-    state = WatchState(
-        **{
-            "pull": 101,
-            "head_sha": "a" * 40,
-            "checks": _passing_checks(),
-            "is_bot": True,
-            "draft": True,
-            "repairs": True,
-            "review_gate": True,
-            **facts,
-        }
+        draft=True,
+        stopped=stopped,
+        review=needs,
     )
 
     assert due_steps(state) == expected

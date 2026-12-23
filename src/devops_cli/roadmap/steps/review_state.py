@@ -2,22 +2,89 @@
 
 The step `review` writes the state: the key of the judged head, the verdict and the verdict label.
 The watch row and the step `fix-checks` read it with these functions, so each one gives the same
-answer to two questions: did this head pass its reviews, and do its reviews ask for a fix.
+answer. `review_next` is the one place that says what a green head needs next: its reviews, a fix,
+the ready mark, a stop, or nothing.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Final
+from datetime import datetime
+from enum import StrEnum
+from typing import Final, NamedTuple, Self
 
 from devops_cli.config.settings import load_settings
 from devops_cli.roadmap.pr_verdict import VERDICT_LABEL_NAMES, Verdict
-from devops_cli.roadmap.stores.store import JobRecord, ReviewRecordKey
+from devops_cli.roadmap.stores.store import (
+    ImplementRecordKey,
+    ImplementResult,
+    JobRecord,
+    ReviewRecordKey,
+    StageRecordKey,
+)
 
 # The unit name of a fix of the findings of the reviews, where a fix unit names its failed check.
 REVIEW_FIX_CHECK: Final[str] = "roadmap review"
 MERGEABLE_LABEL: Final[str] = "verdict/mergeable"
 NEEDS_FIX_LABEL: Final[str] = "verdict/fix-implementation"
+# The review Jobs of one head that may end with no verdict before the item stops.
+MAX_REVIEW_TRIES: Final[int] = 3
+# The time after which a review Job with no verdict has ended: its `activeDeadlineSeconds`.
+REVIEW_JOB_DEADLINE_SECONDS: Final[int] = 3600
+
+
+class ReviewNext(StrEnum):
+    """What a green head needs next, where the reviews gate the ready mark."""
+
+    READY = "ready"
+    REVIEW = "review"
+    FIX = "fix"
+    # The reviews held the head and no unit repairs it.
+    STOP = "stop"
+    # No review Job of the head gave a verdict.
+    GIVE_UP = "give_up"
+    WAIT = "wait"
+
+
+class ReviewTries(NamedTuple):
+    """The review Jobs of one head, as `review.tries` holds them:
+    `<pull>:<head> <last> <answered> <time>`. `last` is the number of the last Job, and it never
+    goes down, because it names the Job.
+    `answered` is that number at the last verdict or stop, and `started` is the start of a Job (epoch
+    seconds) that has no verdict yet, or 0."""
+
+    last: int = 0
+    answered: int = 0
+    started: int = 0
+
+    @classmethod
+    def read(cls, record: JobRecord, pull: int, head: str) -> Self:
+        """The tries of `head`; none for a record of another head or an unreadable one."""
+        mark, *counts = (record.get(ReviewRecordKey.TRIES) or "").split(" ")
+        if mark != f"{pull}:{head}" or len(counts) != 3 or not all(c.isdigit() for c in counts):
+            return cls()
+        return cls(*(int(count) for count in counts))
+
+    def text(self, pull: int, head: str) -> str:
+        """The value of `review.tries`."""
+        return f"{pull}:{head} {self.last} {self.answered} {self.started}"
+
+    def start(self, now: datetime) -> Self:
+        """The tries with one more Job, which starts at `now`."""
+        return self._replace(last=self.last + 1, started=int(now.timestamp()))
+
+    def answer(self) -> Self:
+        """The tries after a verdict or a stop: the next Job of the head starts a new count."""
+        return self._replace(answered=self.last, started=0)
+
+    @property
+    def spent(self) -> bool:
+        """Whether the head had all its Jobs since the last verdict or stop."""
+        return self.last - self.answered >= MAX_REVIEW_TRIES
+
+    def runs(self, now: datetime) -> bool:
+        """Whether the last Job can still give its verdict."""
+        return self.started > 0 and now.timestamp() < self.started + REVIEW_JOB_DEADLINE_SECONDS
 
 
 def review_head(record: JobRecord, pull: int) -> str:
@@ -56,13 +123,82 @@ def review_needs_fix(record: JobRecord, labels: Sequence[str], pull: int, head: 
     )
 
 
+def stopped_head(record: JobRecord, pull: int, head: str) -> bool:
+    """Whether the watch row stopped the item for the reviews of this head."""
+    return bool(head) and record.get(ReviewRecordKey.STOPPED) == f"{pull}:{head}"
+
+
+def _resumed(record: JobRecord, pull: int) -> bool:
+    """Whether the work on `pull` goes on after the stop of a head was cleared. For a delivery, the
+    implement Job ran again and ended at the draft. For a plan, the clear is enough, because no Job
+    works on it."""
+    if record.get(ImplementRecordKey.STOPPED):
+        return False
+    if record.get(ImplementRecordKey.PR) == str(pull):
+        return record.get(ImplementRecordKey.RESULT) == ImplementResult.DRAFTED.value
+    return record.get(StageRecordKey.PR) == str(pull)
+
+
+def _owned(record: JobRecord, pull: int) -> bool:
+    """Whether the item still has `pull` as its plan or its delivery. A return clears it."""
+    return str(pull) in (record.get(ImplementRecordKey.PR), record.get(StageRecordKey.PR))
+
+
+def review_next(
+    record: JobRecord,
+    labels: Sequence[str],
+    pull: int,
+    head: str,
+    *,
+    draft: bool,
+    repairs: bool,
+    now: datetime,
+) -> ReviewNext:
+    """What the green head `head` of `pull` needs next. `repairs` says whether a fix unit can still
+    work on the findings of this head.
+
+    - A judged head has a verdict in the record and a verdict label. A head with one of the two is
+      judged again: a write failed between them, or a person took the label off.
+    - The cap `roadmap.review.rounds` ends the fixes and not the reviews: a new head always gets
+      its reviews, and a failed one with no round left stops.
+    - A head stops once. After the stop is cleared, it waits for the implement Job, or gets new
+      reviews when no Job works on it.
+    - Only a draft that the item still owns stops the item."""
+    if review_passed(record, labels, pull, head):
+        return ReviewNext.READY
+    stops = draft and _owned(record, pull)
+    resumed = False
+    if stopped_head(record, pull, head):
+        resumed = _resumed(record, pull)
+        if not resumed:
+            return ReviewNext.WAIT
+    labelled = any(name in VERDICT_LABEL_NAMES for name in labels)
+    if labelled and not resumed and review_head(record, pull) == head:
+        fix = review_needs_fix(record, labels, pull, head)
+        if fix and repairs and not rounds_spent(record, pull):
+            return ReviewNext.FIX
+        return ReviewNext.STOP if stops else ReviewNext.WAIT
+    tries = ReviewTries.read(record, pull, head)
+    if tries.runs(now):
+        return ReviewNext.WAIT
+    if tries.spent:
+        return ReviewNext.GIVE_UP if stops else ReviewNext.WAIT
+    return ReviewNext.REVIEW
+
+
 __all__ = [
+    "MAX_REVIEW_TRIES",
     "MERGEABLE_LABEL",
     "NEEDS_FIX_LABEL",
     "REVIEW_FIX_CHECK",
+    "REVIEW_JOB_DEADLINE_SECONDS",
+    "ReviewNext",
+    "ReviewTries",
     "review_head",
     "review_needs_fix",
+    "review_next",
     "review_passed",
     "review_rounds",
     "rounds_spent",
+    "stopped_head",
 ]

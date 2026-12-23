@@ -961,6 +961,131 @@ def test_a_green_delivery_draft_goes_through_its_reviews_before_the_ready_mark(
         assert "reviews" in store.comments_on(issue)[0].body
 
 
+def _green_node(pr_num: int, issue: int, *labels: str) -> dict[str, Any]:
+    """The node of a green draft of the App with the verdict labels `labels`."""
+    return _delivery_node(
+        pr_num,
+        issue,
+        head=HEAD_PASS,
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+        labels=labels,
+        author="devops-cli-service[bot]",
+    )
+
+
+@pytest.mark.parametrize("answer", ["return", "retry"])
+def test_the_row_does_not_undo_the_answer_to_a_stop_of_the_reviews(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    answer: str,
+) -> None:
+    """The reviews stop the item once. A return, or a retry whose implement Job waits for a model
+    place, leaves the old draft with its label, and the row does not stop the item again (#5521)."""
+    from devops_cli.roadmap.return_item import apply_return, plan_return
+
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    issue, pr_num = _drafted_delivery(store)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            ReviewRecordKey.PULL: str(pr_num),
+            ReviewRecordKey.KEY: f"{pr_num}:{HEAD_PASS}:abc",
+            ReviewRecordKey.VERDICT: "issue_changed",
+            ReviewRecordKey.ROUNDS: "1",
+        },
+    )
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    node = _green_node(pr_num, issue, "verdict/issue-changed")
+    _rounds(store, github_api, ledger, [node])
+    held = store.item(issue)
+    assert held is not None
+    assert held.status == "Blocked"
+    if answer == "return":
+        apply_return(store, plan_return(store, issue, "Evidence: the issue changed.", REPO))
+    else:
+        store.set_field(held, ItemField.STATUS, "Planned", marks={ImplementRecordKey.STOPPED: None})
+    before = (store.item(issue), len(store.comments_on(issue)))
+
+    results = _rounds(store, github_api, ledger, [node] * 3, (93, 124, 155))
+
+    after = store.item(issue)
+    assert before[0] is not None
+    assert after is not None
+    assert (after.status, len(store.comments_on(issue))) == (before[0].status, before[1])
+    assert [result.review_due for result in results] == [(), (), ()]
+
+
+def test_a_draft_whose_review_jobs_give_no_verdict_stops_after_three(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Any,
+) -> None:
+    """Each Job has a name of its own and starts after the deadline of the last one. After three,
+    the item stops with a comment that says that there is no review (#5521)."""
+    from devops_cli.roadmap import watch_row
+    from devops_cli.roadmap.review_row import ReviewRound
+
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    issue, pr_num = _drafted_delivery(store)
+    started: list[str] = []
+
+    def start(repo: str, due: Sequence[Any], **kwargs: Any) -> ReviewRound:
+        names = tuple(unit.job_name for unit in due)
+        started.extend(names)
+        return ReviewRound(created=names)
+
+    monkeypatch.setattr(watch_row, "run_review_round", start)
+
+    _rounds(
+        store,
+        github_api,
+        tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME,
+        [_green_node(pr_num, issue)] * 7,
+        (0, 31, 62, 93, 124, 155, 186),
+    )
+
+    name = f"review-{pr_num}-{HEAD_PASS}"
+    assert started == [name, f"{name}-2", f"{name}-3"]
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "provider", "stopped", 1)
+    assert "3 review Jobs" in store.comments_on(issue)[0].body
+
+
+@pytest.mark.parametrize("draft", [True, False], ids=["draft", "ready"])
+def test_a_plan_that_was_ready_once_gets_reviews_on_its_new_head(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Any,
+    draft: bool,
+) -> None:
+    """The plan waits for its merge and not for the implement Job, so the row reviews it (#5521)."""
+    from devops_cli.roadmap import watch_row
+    from devops_cli.roadmap.review_row import ReviewRound
+
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    monkeypatch.setattr(watch_row, "run_review_round", lambda *args, **kwargs: ReviewRound())
+    monkeypatch.setattr(watch_row, "plan_workflows", lambda *args, **kwargs: ())
+    issue = store.seed_issue("Issue 1", fields={ItemField.PRIORITY: "P1-High"})
+    branch = f"docs/{issue}-plan"
+    pr_num = store.seed_pull(f"docs(spec): plan #{issue} x", head_ref=branch, draft=draft)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(item, {key: str(pr_num) for key in (StageRecordKey.PR, StageRecordKey.READY)})
+    node = _green_node(pr_num, issue) | {"isDraft": draft, "headRefName": branch}
+
+    [result] = _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node])
+
+    assert result.review_due == (pr_num,)
+
+
 @pytest.mark.parametrize("staged", [False, True], ids=["delivery", "staged"])
 @pytest.mark.parametrize("claim", ["item", "pull"])
 def test_a_claimed_delivery_draft_gets_no_stop_and_no_ready_mark(

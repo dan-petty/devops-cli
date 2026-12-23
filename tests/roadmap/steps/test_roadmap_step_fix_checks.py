@@ -445,7 +445,7 @@ def test_a_review_fix_gives_the_agent_the_findings_and_pushes_the_repair(
     world: PullWorld, tmp_path: Path
 ) -> None:
     """The agent gets the reviews of this login on the judged head only. The caps of the failed
-    checks do not stop the round, and the round does not count for them."""
+    checks do not stop the round, and neither the round nor its head counts for them."""
     pull = _reviewed(world)
     repair = FakeRepair(tmp_path)
 
@@ -456,9 +456,34 @@ def test_a_review_fix_gives_the_agent_the_findings_and_pushes_the_repair(
     assert FINDING in request.task
     assert ("Delete the tests." in request.task, "Old." in request.task) == (False, False)
     assert repair.messages == [f"fix: repair the findings of the reviews (#{pull})"]
-    assert world.record(pull)[FixChecksRecordKey.ROUNDS] == "5"
+    record = world.record(pull)
+    assert (record[FixChecksRecordKey.ROUNDS], record[FixChecksRecordKey.HEADS]) == (
+        "5",
+        "h1,h2,h3",
+    )
     [comment] = world.comments()
     assert "The new head gets new reviews." in comment
+
+
+def test_a_review_fix_gets_the_newest_review_of_each_reviewer(
+    world: PullWorld, tmp_path: Path
+) -> None:
+    """A head that was reviewed again after a retry holds two reviews of each reviewer."""
+    pull = _reviewed(world)
+    marker = f"<!-- devops roadmap review: {pull}:{HEAD_SHA}:abc"
+    texts = {"defects": "First.", "issue": "The issue holds.", "defects:2": "Second."}
+    reviews = [
+        {"id": number, "body": f"{marker}:{key} -->\n{text}", "user": {"login": BOT_USER}}
+        for number, (key, text) in enumerate(texts.items())
+    ]
+    world.api.route("GET", f"/repos/{REPO}/pulls/{pull}/reviews?per_page=100", github_json(reviews))
+    repair = FakeRepair(tmp_path)
+
+    world.run(pull, check=REVIEW_FIX_CHECK, confirm=True, repair=repair.build())
+
+    [request] = repair.requests
+    found = [text in request.task for text in ("First.", "The issue holds.", "Second.")]
+    assert found == [False, True, True]
 
 
 def test_a_review_fix_that_changes_nothing_ends_its_unit(world: PullWorld, tmp_path: Path) -> None:

@@ -55,6 +55,7 @@ from devops_cli.roadmap.steps.review_facts import (
     ReviewFacts,
     ReviewReply,
 )
+from devops_cli.roadmap.steps.review_state import ReviewTries, review_passed
 from devops_cli.roadmap.stores.store import (
     ImplementRecordKey,
     ReviewRecordKey,
@@ -801,7 +802,7 @@ def test_a_review_of_a_person_with_the_marker_does_not_stop_the_review_of_the_st
 
 def test_a_second_call_on_the_same_head_and_text_is_skipped(world: World) -> None:
     item = world.item()
-    pull = world.pull(item)
+    pull = world.pull(item, labels=("verdict/mergeable",))
     world.run(pull, mode="on", confirm=True)
     judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
 
@@ -1217,21 +1218,61 @@ def test_a_head_that_moves_after_the_read_writes_nothing(world: World) -> None:
     assert (world.comments(), world.ready, world.labels(pull)) == ([], [], ())
 
 
-def test_the_cap_of_rounds_leaves_the_pull_request_for_an_agent_with_no_model_call(
-    world: World,
-) -> None:
+def test_a_new_head_gets_its_reviews_when_no_fix_round_is_left(world: World) -> None:
+    """The cap ends the fixes and not the reviews, so the last fix can still pass (#5521)."""
     item = world.item()
     pull = world.pull(item)
     held = world.store.item(item)
     assert held is not None
     world.store.set_marks(held, {ReviewRecordKey.PULL: str(pull), ReviewRecordKey.ROUNDS: "3"})
-    judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
 
-    report = world.run(pull, judge, mode="on", confirm=True)
+    report = world.run(pull, mode="on", confirm=True)
 
-    assert (report.result, judge.cases) == (ReviewResult.CAPPED, [])
-    [comment] = world.comments()
-    assert "An agent decides" in comment
+    assert (report.verdict, world.labels(pull)) == (Verdict.MERGEABLE, ("verdict/mergeable",))
+
+
+def test_a_ready_mark_that_fails_leaves_the_verdict_on_record(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The watch row then reads the verdict and marks the draft ready in its next round (#5521)."""
+    item = world.item()
+    pull = world.pull(item)
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise RoadmapImplementError("The ready mark failed.")
+
+    monkeypatch.setattr("devops_cli.roadmap.steps.review.mark_ready", refuse)
+
+    with pytest.raises(RoadmapImplementError, match="ready mark failed"):
+        world.run(pull, mode="on", confirm=True)
+
+    held = world.store.item(item)
+    assert held is not None
+    assert review_passed(held.job_record, world.labels(pull), pull, HEAD)
+
+
+def test_a_head_whose_stop_was_cleared_gets_new_reviews(world: World) -> None:
+    """The two new reviews are posted next to the old ones, and the mark of the stop goes away, so
+    the head can stop once more (#5521)."""
+    item = world.item()
+    pull = world.pull(item)
+    world.run(pull, FakeJudge(_reply(ReplyVerdict.ISSUE_CHANGED)), mode="on", confirm=True)
+    held = world.store.item(item)
+    assert held is not None
+    world.store.set_marks(
+        held,
+        {
+            ReviewRecordKey.STOPPED: f"{pull}:{HEAD}",
+            ReviewRecordKey.TRIES: ReviewTries(2, 1).text(pull, HEAD),
+        },
+    )
+
+    report = world.run(pull, mode="on", confirm=True)
+
+    record = world.record(item)
+    assert (report.verdict, len(world.reviews())) == (Verdict.MERGEABLE, 4)
+    assert record["review.stopped"] is None
+    assert record["review.tries"] == ReviewTries(2, 2).text(pull, HEAD)
 
 
 def test_rounds_of_another_pull_request_do_not_count(world: World) -> None:

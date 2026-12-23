@@ -6,9 +6,13 @@
 - **The strongest verdict wins.** `combined_judgement` gives the pull request the strongest verdict of the two, so one defect holds it.
 - **The fix-checks Job repairs the findings.** The unit has the check name `roadmap review`. It uses the clone, the agent, the lease and the push of the fix-checks Job, and `publish` reads the state of GitHub again.
 - **The findings come from GitHub.** The fix phase reads the reviews of its own login on the judged head, so a comment of another person never becomes a task of the agent.
-- **One state module.** `steps/review_state.py` answers whether a head passed and whether it needs a fix. The watch row and the step `fix-checks` use the same functions.
+- **One state module.** `review_next` in `steps/review_state.py` says what a green head needs next: its reviews, a fix, the ready mark, a stop or nothing. The watch row acts on that one answer, so no two rules can disagree about a head.
+- **A head is judged when the record and a label say so.** The step writes the label, then the record, then the ready mark. A write that fails between them gives new reviews or a later ready mark, and not a draft that no actor takes.
+- **The cap ends the fixes and not the reviews.** The last fix can pass, so its head gets reviews too.
+- **A head stops its item once.** A return or a retry of a person stays, because the row does not stop the item again for a head that it stopped.
+- **A review Job can fail.** The gate depends on the verdict, so the row starts at most three Jobs for a head and then stops the item.
 - **Only failed rounds count.** A new head after a clean review, such as an update from the base branch, spends no round.
-- **An agent can overrule a finding.** `verdict/mergeable` in place of `verdict/fix-implementation` on a judged head lets the row mark it ready.
+- **An agent can overrule a finding.** `verdict/mergeable` in place of the other verdict label on a judged head lets the row mark it ready. After a stop, the agent also runs `devops pr ready`, because the row leaves the pull request of a stopped item alone.
 - **Claimed pull requests keep their path.** The step refuses a pull request with an owner label, so the gate does not hold it.
 
 ## Rejected alternatives
