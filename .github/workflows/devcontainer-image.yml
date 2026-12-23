@@ -73,7 +73,7 @@ jobs:
 
       - name: Build and Push DevContainer Image by Digest
         id: image
-        uses: ./.github/actions/devcontainer-image
+        uses: $/.github/actions/devcontainer-image
         with:
           image: localhost:5000/devcontainer
           labels: ${{ steps.meta.outputs.labels }}
@@ -84,13 +84,13 @@ jobs:
 
       - name: Start the DevContainer Image as Its Remote User
         timeout-minutes: 10
-        uses: ./.github/actions/devcontainer-smoke
+        uses: $/.github/actions/devcontainer-smoke
         with:
           image-ref: localhost:5000/devcontainer@${{ steps.image.outputs.digest }}
 
       - name: Scan the DevContainer Image for Vulnerabilities
         timeout-minutes: 4
-        uses: ./.github/actions/image-scan
+        uses: $/.github/actions/image-scan
         with:
           image-ref: localhost:5000/devcontainer@${{ steps.image.outputs.digest }}
           category: trivy-image-devcontainer

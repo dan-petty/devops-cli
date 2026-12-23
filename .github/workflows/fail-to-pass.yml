@@ -54,7 +54,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up uv toolchain
-        uses: ./.github/actions/setup-toolchain
+        uses: $/.github/actions/setup-toolchain
         with:
           cache-suffix: fail-to-pass
 
@@ -65,7 +65,7 @@ jobs:
       # the directory of promtool first on PATH for the steps after it.
       - name: Copy promtool from the devtools image
         id: devtools
-        uses: ./.github/actions/devtools-commands
+        uses: $/.github/actions/devtools-commands
         with:
           commands: promtool
 

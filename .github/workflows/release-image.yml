@@ -183,7 +183,7 @@ jobs:
           exit 1
 
       - name: Run Image Smoke Checks
-        uses: ./.github/actions/image-smoke
+        uses: $/.github/actions/image-smoke
         with:
           target: ${{ inputs.image }}
           image-ref: ghcr.io/${{ github.repository }}/${{ inputs.image }}@${{ needs.build.outputs.digest }}
@@ -194,7 +194,7 @@ jobs:
       # gate.
       - name: Scan the Image for Vulnerabilities
         timeout-minutes: 4
-        uses: ./.github/actions/image-scan
+        uses: $/.github/actions/image-scan
         with:
           image-ref: ghcr.io/${{ github.repository }}/${{ inputs.image }}@${{ needs.build.outputs.digest }}
           category: ${{ inputs.category }}
