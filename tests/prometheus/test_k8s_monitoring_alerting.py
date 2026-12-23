@@ -312,6 +312,7 @@ SERVED_SERIES = frozenset(
         "up",
         "scrape_samples_scraped",
         # kube-state-metrics, deployed and scraped by k8s-monitoring.
+        "kube_daemonset_annotations",
         "kube_node_status_condition",
         "kube_persistentvolumeclaim_info",
         "kube_persistentvolumeclaim_resource_requests_storage_bytes",

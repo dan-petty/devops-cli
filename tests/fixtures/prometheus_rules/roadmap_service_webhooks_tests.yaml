@@ -100,6 +100,30 @@ tests:
         alertname: RoadmapServiceWebhookDeliveriesFailed
         exp_alerts: []
 
+  - name: A kured lock suppresses RoadmapServiceWebhookDeliveriesFailed during and 15m after reboot
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-service", repo="example/app", code="502"}'
+        values: '8x40'
+      - series: 'kube_daemonset_annotations{daemonset="kured", namespace="kube-system", annotation_weave_works_kured_node_lock="{\"nodeID\":\"node-a\"}"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RoadmapServiceWebhookDeliveriesFailed
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: RoadmapServiceWebhookDeliveriesFailed
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: RoadmapServiceWebhookDeliveriesFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+            exp_annotations:
+              summary: "GitHub could not deliver 8 webhook deliveries of example/app since the last read"
+              description: "More than 5 unresolved App webhook deliveries of example/app got no 2xx answer since the last read of the metrics row, as GitHub records them. A delivery that a later 2xx attempt of the same guid resolved does not count, and the redeliver row retries failed App deliveries (#4560). A 403 with the header Server: cloudflare comes from the Cloudflare edge, so the route does not see the delivery. Check Advanced > Recent Deliveries in the GitHub App settings (docs/CLUSTER.md, Roadmap service)."
+
   # RoadmapServiceWebhookEventMissing (#8441). Fires when no non-rejected `issues` delivery
   # arrives in 6 hours or when no matching `issues` series exists.
   - name: Six hours of only check_suite deliveries fire RoadmapServiceWebhookEventMissing
