@@ -183,21 +183,6 @@ A delivery draft is the draft of `implement.pr` that the ready path takes, with 
 - **WHEN** the rollup holds a cancelled run of a check and a newer passing run of the same check
 - **THEN** the row stops nothing and runs the ready path
 
-### Requirement: A scoped watch round reads only the delivered pull requests
-`watch_round` SHALL take the pull request numbers of a delivery. With numbers it SHALL read a number over REST only when the store records it as the `stage.pr` of an open item or the watch ledger holds it, SHALL skip the GraphQL listing of the open pull requests, and SHALL send no request for a number that neither source names. With no numbers it SHALL read the open pull requests as the poll round does.
-
-#### Scenario: A scoped round reads the delivered pull request
-- **WHEN** the store holds open staged drafts 42 and 43, and `watch_round` is called with the pull numbers (42,)
-- **THEN** the round reads pull request 42 and sends no request for pull request 43
-
-#### Scenario: A scoped round for an unknown pull request sends no request
-- **WHEN** `watch_round` is called with the pull numbers (99,), and neither the store nor the watch ledger names pull request 99
-- **THEN** the round sends no request and returns the empty round result
-
-#### Scenario: A round with no numbers reads the listing
-- **WHEN** `watch_round` is called with no pull numbers
-- **THEN** it reads the open pull requests with one GraphQL query, as the poll does
-
 ### Requirement: REST fallback tests backoff before reading check runs
 In the REST fallback path (`_process_rest_pulls`), `watch` SHALL test whether the pull request head and base match an active failed-head backoff entry in the watch ledger before calling `read_check_runs`, skipping check-run requests and recording the pull request in `failed_heads` while counting it in `watched`.
 
@@ -221,7 +206,7 @@ The watch row SHALL take a pull request as the plan of an item only when the rec
 - **THEN** only the second item gets `stage.ready`
 
 ### Requirement: Each round of the watch row reads the head branch before it takes a plan
-The GraphQL query of the watch row SHALL read the head branch of each open pull request (`headRefName`). The REST round and the scoped round SHALL read the pull request before they take the item of a record. The read of the plans that are no more open SHALL compare the head branch before it records `stage.ready` or sets a Status.
+The GraphQL query of the watch row SHALL read the head branch of each open pull request (`headRefName`). The REST round SHALL read the pull request before it takes the item of a record. The read of the plans that are no more open SHALL compare the head branch before it records `stage.ready` or sets a Status.
 
 #### Scenario: The REST round reads a draft on the recorded branch
 - **WHEN** the GraphQL quota is on hold, and the record of an open item names a green draft of the bot and its head branch
@@ -229,7 +214,7 @@ The GraphQL query of the watch row SHALL read the head branch of each open pull 
 
 #### Scenario: A merged pull request on another branch
 - **WHEN** the record of an open item names a pull request that merged and whose head branch is not the recorded branch
-- **THEN** the round records no `stage.ready` for the item and sets no Status, in a reconciling round and in a scoped round
+- **THEN** the round records no `stage.ready` for the item and sets no Status, over GraphQL and over REST
 
 #### Scenario: A merged pull request on the recorded branch
 - **WHEN** the record of an open item names a pull request that merged and whose head branch is the recorded branch

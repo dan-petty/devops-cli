@@ -69,6 +69,8 @@ MANAGED_BY_LABEL_VALUE = "devops-cli"
 OWNER_LABEL = "roadmap.devops-cli/owner"
 REPO_LABEL = "roadmap.devops-cli/repo"
 ITEM_LABEL = "roadmap.devops-cli/item"
+# The name of the webhook event of a sweep, from the fixed list `SWEEP_EVENTS`, or empty (#11132).
+EVENT_LABEL = "roadmap.devops-cli/event"
 REPOSITORY_ANNOTATION = "roadmap.devops-cli/repository"
 # The branch of the item and the clone path of the round that submits the Job (#4621). They are
 # annotations, not labels: a branch holds characters that a label value refuses, and the
@@ -455,20 +457,24 @@ def intake_workflow(repo: RepoRef, name: str, *, item: int | None = None) -> dic
     }
 
 
-def sweep_job_name(repo: RepoRef, now: datetime) -> str:
-    """Deterministic `roadmap-sweep` Workflow name for `repo` in the 5-minute UTC tick of `now`.
+def sweep_job_name(repo: RepoRef, now: datetime, *, event: str = "", delivery: str = "") -> str:
+    """Deterministic `roadmap-sweep` Workflow name for `repo`.
 
-    Two wake hints in the same 5-minute tick share one name, so the second create gets HTTP 409
-    and no due mark or sweep mark is written (#4574, ADR 0049).
+    With no `event`, the name is that of the 5-minute UTC tick of `now`: two wake hints in the same
+    tick share one name, so the second create gets HTTP 409 and no due mark or sweep mark is
+    written (#4574, ADR 0049). With an `event`, the name is that of the event and of its
+    `delivery` id: a repeated delivery gets HTTP 409, and a second event in the tick has a name of
+    its own (#11132). `unit_name` puts both in a hash, so the name holds no text of the delivery
+    and has at most 63 characters. A delivery with no id shares the name of its tick.
     """
     utc = now.astimezone(UTC)
     bucket_minute = (utc.minute // 5) * 5
     tick = f"{utc.strftime('%Y%m%d%H')}{bucket_minute:02d}"
-    return repo.unit_name(ServiceRow.SWEEP, tick)
+    return repo.unit_name(ServiceRow.SWEEP, f"{event}\0{delivery or tick}" if event else tick)
 
 
 def sweep_job_labels(repo: RepoRef) -> dict[str, str]:
-    """The ADR 0022 labels of the sweep Workflow for `repo` (#4574)."""
+    """The ADR 0022 labels of the sweep Workflows for `repo` (#4574)."""
     return {
         COMPONENT_LABEL: SWEEP_COMPONENT,
         PART_OF_LABEL: PART_OF_LABEL_VALUE,
@@ -478,9 +484,10 @@ def sweep_job_labels(repo: RepoRef) -> dict[str, str]:
     }
 
 
-def sweep_workflow(repo: RepoRef, name: str) -> dict[str, Any]:
+def sweep_workflow(repo: RepoRef, name: str, *, event: str = "") -> dict[str, Any]:
     """Build the `roadmap-sweep` Workflow `name` with only `workflowTemplateRef` and `arguments`
-    (admission policy `roadmap-service-workflows`, #4574)."""
+    (admission policy `roadmap-service-workflows`, #4574). `event` is a name of `SWEEP_EVENTS`, or
+    empty for a sweep of the rows that are due by their interval (#11132)."""
     return {
         "apiVersion": "argoproj.io/v1alpha1",
         "kind": "Workflow",
@@ -490,12 +497,19 @@ def sweep_workflow(repo: RepoRef, name: str) -> dict[str, Any]:
             "labels": {
                 JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE,
                 **sweep_job_labels(repo),
+                EVENT_LABEL: event,
             },
             "annotations": {REPOSITORY_ANNOTATION: repo.key},
         },
         "spec": {
             "workflowTemplateRef": {"name": SWEEP_WORKFLOW_TEMPLATE},
-            "arguments": {"parameters": [{"name": "repo", "value": repo.key}]},
+            "arguments": {
+                "parameters": [
+                    {"name": "repo", "value": repo.key},
+                    {"name": "lock", "value": ".".join(repo.path_parts)},
+                    {"name": "event", "value": event},
+                ]
+            },
         },
     }
 

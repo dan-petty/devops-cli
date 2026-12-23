@@ -255,21 +255,18 @@ def test_a_row_that_succeeded_after_a_probe_round_starts_its_count_again(tmp_pat
 # ── New input (new_input) ─────────────────────────────────────────────────────────────────
 
 
-def test_a_new_input_runs_a_suspended_row_at_once_before_its_retry_after_time(
-    tmp_path: Path,
-) -> None:
-    """A webhook is new input: the time of the round is in the digest. The row runs at once, and a
-    failure on the new input restarts the count at 1 with no retry time."""
+def test_a_webhook_is_no_new_input_for_a_suspended_row(tmp_path: Path) -> None:
+    """The row waits for its retry time, and its record does not change (#11132)."""
     world = _World(tmp_path)
     world.suspend()
+    before = world.entries()
 
-    ran = world.round(timedelta(minutes=5), WEBHOOK)
-    kept = world.entries()[0]
-
-    assert (ran, kept[2], kept[5]) == (True, 1, None)
+    assert (world.round(timedelta(minutes=5), WEBHOOK), world.entries()) == (False, before)
 
 
 def test_a_comment_of_a_person_is_new_input_before_the_retry_after_time(tmp_path: Path) -> None:
+    """The row runs at once, and a failure on the new input restarts the count at 1 with no retry
+    time."""
     world = _World(tmp_path)
     world.suspend()
     world.now += timedelta(minutes=5)
@@ -277,7 +274,10 @@ def test_a_comment_of_a_person_is_new_input_before_the_retry_after_time(tmp_path
         world.issue, "An answer", author_login="alice", author_association="OWNER"
     )
 
-    assert world.round(timedelta(minutes=5)) is True
+    ran = world.round(timedelta(minutes=5))
+    kept = world.entries()[0]
+
+    assert (ran, kept[2], kept[5]) == (True, 1, None)
 
 
 def test_a_new_input_after_the_limit_restarts_the_row_on_the_ledger_alone() -> None:

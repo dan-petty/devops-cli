@@ -20,7 +20,7 @@ from devops_cli.k8s.cluster_job import (
     refine_job_name,
 )
 from devops_cli.roadmap import refine_submit
-from devops_cli.roadmap.run import WebhookDelivery, _refine_one, _run_refine_adapter
+from devops_cli.roadmap.run import _run_refine_adapter
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_refine import REPO, seed_item
 
@@ -248,42 +248,6 @@ def test_the_row_keeps_the_queue_of_the_selection(
     outcome = _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
 
     assert (len(_creates(cluster)), outcome.queue) == (7, 9)
-
-
-def test_a_scoped_refine_of_a_comment_creates_the_unit_of_its_item_and_calls_no_model(
-    store: InMemoryRoadmapStore, cluster: FakeCluster, model_fake: ModelFake
-) -> None:
-    number = seed_item(store, "New", "P1-High")
-    other = seed_item(store, "New", "P1-High")
-    delivery = WebhookDelivery(event="issue_comment", action="created", repo=REPO, number=number)
-
-    outcome = _refine_one(store, delivery, clone_path=None)
-
-    created = _creates(cluster)
-    assert (
-        [_argument(body, "item") for body in created],
-        str(other) in [_argument(body, "item") for body in created],
-        model_fake.calls,
-        outcome.queue,
-    ) == ([str(number)], False, [], None)
-    assert created[0]["metadata"]["name"] == _name_of(store, number)
-
-
-def test_a_scoped_refine_of_a_delivery_with_no_issue_creates_no_unit(
-    store: InMemoryRoadmapStore, cluster: FakeCluster
-) -> None:
-    seed_item(store, "New", "P1-High")
-    delivery = WebhookDelivery(event="issue_comment", action="created", repo=REPO, number=None)
-
-    _refine_one(store, delivery, clone_path=None)
-
-    assert _creates(cluster) == []
-
-
-def test_the_scoped_refine_needs_no_clone() -> None:
-    from devops_cli.roadmap.run import _SCOPED_REFINE
-
-    assert _SCOPED_REFINE.needs_clone is False
 
 
 def test_refine_job_name_is_deterministic_and_fits_a_resource_name() -> None:

@@ -112,21 +112,6 @@ The row SHALL fail with `RoadmapRunError` for each registry status other than HT
 - **WHEN** a round reads the `service` tag of a release and the registry answers HTTP 500
 - **THEN** the row raises `RoadmapRunError` that names the release
 
-### Requirement: A published release delivery comments at once
-A `release` `published` delivery SHALL run the update scoped to it on the lane of the `release_comments` row before the next round of the row. The update SHALL build its release from the delivery, post `Released in <tag>` once on each closed issue of the release, and set the `released` flag of the tag in the ledger `release_comments.json`. It SHALL post no `Live since <time>` comment.
-
-#### Scenario: The scoped update comments the closed issue
-- **WHEN** a test runs the scoped `release` update with a fake store, the release tag `v1.2.3` and a release body that names issue 123
-- **THEN** issue 123 holds one comment whose first line is the `released` marker of `v1.2.3`, and the ledger `release_comments.json` holds `released` true for `v1.2.3`
-
-#### Scenario: A second delivery posts no comment
-- **WHEN** a test runs the scoped `release` update twice for the tag `v1.2.3` with a fake store
-- **THEN** issue 123 holds one comment whose first line is the `released` marker, and the ledger `release_comments.json` holds `released` true for `v1.2.3`
-
-#### Scenario: The scoped update posts only the released marker
-- **WHEN** a test runs the scoped `release` update for a published release
-- **THEN** the fake store holds no comment whose first line is the `live` marker
-
 ### Requirement: The release_comments row checks cluster images only for their repository
 `_run_release_comments_adapter` SHALL check cluster Deployment and CronJob digests and query the OCI registry for `Live since <time>` comments only when the repository matches the repository named in `CONST_ROADMAP_RELEASE_IMAGE_PREFIX` (`dan-petty/devops-cli`). For every other repository, the round SHALL call `comment_releases` with `roll=None` and `client=None` so it posts `Released in <tag>` comments and updates `release_comments.json` with no cluster or registry request.
 
@@ -137,3 +122,10 @@ A `release` `published` delivery SHALL run the update scoped to it on the lane o
 #### Scenario: The image repository keeps cluster and registry digest checks
 - **WHEN** `run_release_comments_adapter` runs for `dan-petty/devops-cli` with matching cluster Deployment and CronJob digests and matching `RegistryFake` manifests
 - **THEN** the closed issue referenced by the release receives both its `Released in <tag>` and `Live since <time>` comments
+
+### Requirement: A published release delivery makes the release_comments row due
+A signed `release` `published` delivery SHALL make the row `release_comments` due in the sweep that it creates, with no wait for the interval of the row. The row SHALL read the releases from GitHub, and SHALL read no field of the delivery.
+
+#### Scenario: The row is fresh by its interval
+- **WHEN** each row is fresh by its interval, a signed `release` `published` delivery arrives, and its sweep runs
+- **THEN** the sweep runs the row `release_comments` and no other row

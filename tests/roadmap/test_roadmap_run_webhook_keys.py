@@ -1,5 +1,4 @@
-"""The rows that each webhook key makes due, and the wake of the model lane after a scoped
-update (#4412, #4414)."""
+"""The rows that each webhook key makes due (#4412, #4414)."""
 
 from __future__ import annotations
 
@@ -18,7 +17,6 @@ from devops_cli.roadmap.run import (
     JobOutcome,
     build_stub_table,
     run_due_jobs,
-    scoped_update_wakes_lanes,
 )
 from devops_cli.server.service import TriggerBatch
 from tests.support.fakes.clock import ClockFake
@@ -28,7 +26,6 @@ from tests.support.roadmap_run import (
     poll_round,
     recorded,
     stamp_successes,
-    webhook_delivery,
 )
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -81,21 +78,6 @@ def test_a_closed_plan_pull_request_makes_the_stage_implement_and_cleanup_rows_d
         {"stage", "implement", "cleanup"},
         {"stage", "implement", "cleanup"},
     )
-
-
-@pytest.mark.parametrize("action", ["edited", "opened", "reopened", "labeled"])
-def test_a_scoped_update_of_an_issue_action_wakes_no_other_lane(action: str) -> None:
-    """An edit of an issue wakes no lane: its delivery creates the intake unit (#4567). A placement
-    of a P0 or a P1 item wakes the alternatives lane with an internal key and after a delay, not
-    with this key (#4412, #5553, #9817)."""
-    assert scoped_update_wakes_lanes(webhook_delivery(action, 7)) is False
-
-
-def test_a_closed_plan_pull_request_wakes_the_lanes_of_its_rows() -> None:
-    """A closed plan pull request wakes the lanes of the rows that it makes due, with no edit; a
-    closed issue wakes no other lane (#4414)."""
-    assert scoped_update_wakes_lanes(webhook_delivery("closed", 42, event="pull_request")) is True
-    assert scoped_update_wakes_lanes(webhook_delivery("closed", 42)) is False
 
 
 def test_stale_refine_due_stamp_in_schedule_does_not_make_refine_due(

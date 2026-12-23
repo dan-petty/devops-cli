@@ -34,7 +34,7 @@ from devops_cli.roadmap.refine.refine import (
     RefineWriter,
     select_refine_round,
 )
-from devops_cli.roadmap.stores.store import GitHubState, Item, RoadmapStore
+from devops_cli.roadmap.stores.store import Item, RoadmapStore
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -141,31 +141,8 @@ def run_refine_round(
     )
 
 
-def submit_refine_unit(
-    store: RoadmapStore,
-    *,
-    repo: str,
-    item_number: int,
-    jobs: ClusterJobs | None = None,
-) -> RefineSubmitResult:
-    """Create the `roadmap-refine` Workflow of the item that a trusted comment names, with no
-    model call, no clone and no wait (#4568). The pod judges the item with the rules of a round, so
-    this reads nothing of the item beyond what the name needs: a missing or closed item gets no
-    unit, and no unit is created while the maintenance pause holds."""
-    item = store.item(item_number)
-    if item is None or item.state is GitHubState.CLOSED or is_service_poll_paused():
-        return RefineSubmitResult()
-    api = jobs or ClusterJobs()
-    ref = RepoRef(repo)
-    created, existed, deleted = _submit(api, ref, [item], held=_held(api, ref))
-    return RefineSubmitResult(
-        created=tuple(created), existed=tuple(existed), deleted=tuple(deleted)
-    )
-
-
 __all__ = [
     "RefineSubmitResult",
     "refine_unit_name",
     "run_refine_round",
-    "submit_refine_unit",
 ]

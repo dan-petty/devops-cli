@@ -332,7 +332,7 @@ the job row of the Service whose work sent the model request, as on
 `devops_cli_github_requests_total`. In the Service, the rows intake, refine, retitle,
 stage and alternatives send model requests. The runner Job of an item sends
 implement. A request outside a row, such as one of a command line, sends other.
-The scoped update of an `issues` webhook delivery sends intake, the row of its job.
+The scoped intake of an `issues` webhook delivery sends intake.
 The three counters of a request also carry `request_type`: the kind of call, such as
 `chat_structured`, `agent_run` or `judge`, so a row splits the tokens of its writer, its
 investigation and its judge. The answer count carries `served`: the deployment model

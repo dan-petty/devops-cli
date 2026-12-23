@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Run each refine item as a unit of its own: one Argo Workflow of WorkflowTemplate `roadmap-refine` for each item that the refine selection takes, created by the Service row or by the scoped refine of a comment, so a Service rollout stops no model round (#4568, ADR 0049, ADR 0052).
+Run each refine item as a unit of its own: one Argo Workflow of WorkflowTemplate `roadmap-refine` for each item that the refine selection takes, created by the refine row, so a Service rollout stops no model round (#4568, ADR 0049, ADR 0052).
 
 ## Requirements
 
@@ -62,13 +62,6 @@ The name of a refine unit SHALL come from the repository, the row, the item and 
 #### Scenario: Same body, ended unit and edited body
 - **WHEN** the row creates the unit of item 42 twice for one body, then finds an ended unit of that name, then runs after a body edit
 - **THEN** the second create reports an existing unit, the ended unit is deleted before the new create, and the edited body gives a different name
-
-### Requirement: The scoped refine of a comment submits the unit of its item
-The scoped refine of a trusted comment SHALL create one `roadmap-refine` Workflow for the item that the comment names. It SHALL make no model call, SHALL read no clone and SHALL NOT wait. A delivery that names no issue SHALL create no unit.
-
-#### Scenario: A reply on item 42
-- **WHEN** a test delivers a trusted comment on item 42 to the scoped refine
-- **THEN** the fake cluster records one create for item 42 and no model call happens
 
 ### Requirement: Refine job-item refines one item when the rules of a round take it
 `devops roadmap refine --job-item <n>` SHALL run the rules of a refine round for item `n` alone, and SHALL refine the item only when they take it. When they make the item wait, the command SHALL refine nothing, SHALL write what the selection owes that item, and SHALL exit 0. The option SHALL exclude `--item`. The command SHALL exit 0 when it is done, 1 for a typed stop and 75 when a coordination key does not answer.

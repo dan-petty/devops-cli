@@ -219,6 +219,7 @@ devops roadmap sweep [OPTIONS]
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--repo` | `string` | `` | Repository owner/name, or empty for all. |
+| `--event` | `string` | `` | Webhook event whose rows are due in this pass, as event.action, such as issues.labeled. The pass runs these rows first and waits for the lock of another sweep. Default: none. *(Env: `ROADMAP_SWEEP_EVENT`)* |
 | `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 | `--dry-run` | `boolean` | - | Print planned sweep repositories without running. |
 

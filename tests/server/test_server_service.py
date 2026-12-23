@@ -82,7 +82,7 @@ def _stub_sweep_submit(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     submitted: list[str] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: submitted.append(repo),
+        lambda repo, **_: submitted.append(repo),
     )
     return submitted
 
@@ -1031,13 +1031,9 @@ def _github_post(
 
 
 def _lanes_settled(app: FastAPI) -> bool:
-    """Whether every worker has run what was enqueued for it. A scoped update enqueues its wake
-    on other workers while its own worker is active, so a worker that the first pass found idle
-    can get a trigger after it: the second pass waits for those triggers too (#5553)."""
+    """Whether every worker has run what was enqueued for it."""
     workers = app.state.service_manager.workers.values()
-    return all(
-        worker.wait_active(THREAD_HANDOFF_BOUND_SECONDS) for _ in range(2) for worker in workers
-    )
+    return all(worker.wait_active(THREAD_HANDOFF_BOUND_SECONDS) for worker in workers)
 
 
 def _webhook_keys(lanes: _Lanes) -> dict[str, list[tuple[str, str, str]]]:
@@ -1103,7 +1099,7 @@ def test_an_event_no_consumer_subscribes_to_gets_no_subscriber_and_starts_no_rou
 
 
 @pytest.mark.parametrize("action", ["opened", "edited", "reopened"])
-def test_a_subscribed_issues_delivery_runs_its_scoped_update_and_queues_no_full_round(
+def test_a_subscribed_issues_delivery_creates_its_intake_unit_and_queues_no_full_round(
     action: str, cluster: Any
 ) -> None:
     """A delivery of `issues` opened, edited or reopened with an issue number submits a

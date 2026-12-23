@@ -1,12 +1,9 @@
-"""The roadmap consumer routes a pull request, review or check suite delivery to the `watch` row,
-scoped to the pull requests that the delivery names (#4413). A delivery of the App's own bot starts
-nothing, and an event with no scoped update keeps a whole-round hint.
+"""The roadmap consumer creates a sweep for a pull request, review or check suite delivery (#4413).
 
 Verifies:
-1. A signed pull request delivery runs the scoped watch update on the status lane.
+1. A signed pull request or check suite delivery creates a sweep.
 2. An unsigned delivery is refused.
-3. A delivery of the App's own bot runs no scoped update.
-4. An unscopeable check suite event keeps a whole-round hint.
+3. A delivery of the App's own bot creates no sweep.
 """
 
 from __future__ import annotations
@@ -14,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -30,6 +27,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
     CONST_SERVICE_STATUS_OWN_WRITE,
 )
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
 from devops_cli.server.routes.webhooks import (
@@ -68,44 +66,21 @@ class _ServiceConfig:
 
 @dataclass
 class _Lanes:
-    """The lanes of the Service, as the roadmap consumer and the webhook route reach them: a
-    scoped update runs at once on the worker of its lane, as an idle worker runs it, and each
-    whole-round trigger is recorded. The repository, its secret and the delivery cache are here
-    too, so a delivery is routed as the Service routes it."""
+    """The Service, as the roadmap consumer and the webhook route reach it: the lanes, the
+    repository, its secret and the delivery cache."""
 
     state_dir: Path
     bot_login: str | None = None
     webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
+    configured_repos: frozenset[RepoRef] = frozenset({RepoRef(REPO)})
     jobs: Mapping[str, str] = field(default_factory=lambda: {STATUS_LANE: "watch"})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
-    scoped: list[tuple[str, str]] = field(default_factory=list)
-    triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)
 
     def is_draining(self) -> bool:
         """Whether the Service drains: it does not, so the route reads the body."""
         return False
-
-    def enqueue_scoped(self, repo: str, lane: str, scoped: Callable[[], None]) -> bool:
-        """Run the scoped update at once on the worker of `lane`, and record its lane."""
-        self.scoped.append((repo, lane))
-        scoped()
-        return True
-
-    def enqueue_trigger(
-        self,
-        repo: str,
-        source: str,
-        event: str,
-        action: str,
-        *,
-        lane: str | None = None,
-        subject: int | None = None,
-    ) -> bool:
-        """Record a whole-round trigger of `repo`, which the fake Service runs nowhere."""
-        self.triggers.append((repo, event, action, subject))
-        return True
 
 
 @pytest.fixture
@@ -200,7 +175,7 @@ def _requests_for(api: GitHubApiFake, pull: int) -> list[str]:
     return [request for request in api.requested if f"/pulls/{pull}" in request]
 
 
-def test_a_signed_pull_request_delivery_runs_the_scoped_update(
+def test_a_signed_pull_request_delivery_creates_a_sweep(
     roadmap_store: InMemoryRoadmapStore,
     github_api: GitHubApiFake,
     tmp_path: Path,
@@ -211,7 +186,7 @@ def test_a_signed_pull_request_delivery_runs_the_scoped_update(
     sweeps: list[str] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: sweeps.append(repo),
+        lambda repo, **_: sweeps.append(repo),
     )
     _staged_draft(roadmap_store, 42)
     _staged_draft(roadmap_store, 43)

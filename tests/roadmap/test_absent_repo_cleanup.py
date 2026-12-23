@@ -293,7 +293,7 @@ def test_sweep_cmd_runs_cleanup_only_without_repo_flag(
     monkeypatch.setattr(
         roadmap_jobs,
         "_sweep_repository",
-        lambda target, _listing: SweepResult(repo=target, ran=("watch",)),
+        lambda target, _listing, _event: SweepResult(repo=target, ran=("watch",)),
     )
     monkeypatch.setattr("devops_cli.roadmap.run.service_state_dir", lambda: tmp_path)
     monkeypatch.setattr(

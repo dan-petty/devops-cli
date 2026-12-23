@@ -67,3 +67,4 @@ Chosen option: "One router with a route for each provider, which creates the uni
 
 2026-12-16: Living detail moved to openspec/changes/archive/2026-12-16-4567-roadmap-intake-pods/ (#4567).
 2026-12-22: Fact out of date: the reconcile sweep runs on a cluster schedule instead of the Service poll (#4574).
+2026-12-23: Fact out of date: `SCOPED_UPDATES` and `scoped_update_of` are gone. An event other than the intake actions of `issues` creates a sweep that gets the event and runs the rows that declare its key (#11132).

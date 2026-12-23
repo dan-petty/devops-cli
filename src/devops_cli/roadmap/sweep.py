@@ -2,16 +2,19 @@
 
 Replaces the in-process Service poll and lane workers:
 - `acquire_sweep_lock` serializes sweeps of one repository on
-  `roadmap:v1:lock:sweep:<owner>/<name>` (non-blocking, renewed while running, fails closed with
-  `SharedStateUnavailableError` / exit 75 when Valkey is unreachable).
+  `roadmap:v1:lock:sweep:<owner>/<name>` (renewed while running, fails closed with
+  `SharedStateUnavailableError` / exit 75 when Valkey is unreachable). A sweep with no event does
+  not wait for it.
 - `SWEEP_ROWS` holds every deterministic row of `NO_MODEL_ROWS` except `metrics`, `github_status`
   and `cloudflare_status`, plus the unit-submit rows (`intake`, `refine`, `alternatives`, `task`).
 - `round_interval_minutes` and `repo_tick_due` round intervals up to 5-minute ticks with a
   per-repository `index % 5` minute offset.
 - `should_skip_near_cap` skips non-urgent rows (`metrics` and status pages first) near the shared
   GitHub request cap without waiting; `implement` and `recover` still run.
-- `submit_sweep_workflow` creates a stateless `roadmap-sweep` Workflow named from the repository
-  and 5-minute tick, ignoring HTTP 409 and writing no due mark or sweep mark.
+- `submit_sweep_workflow` creates a stateless `roadmap-sweep` Workflow, ignoring HTTP 409 and
+  writing no due mark or sweep mark. A delivery that makes rows due gives its event to the
+  Workflow, as a name of the fixed list `SWEEP_EVENTS` (#11132). The sweep then runs the rows of
+  that event first, and it waits a bounded time for the lock.
 - `run_metrics_sweep` reads the GitHub and Cloudflare status pages once across all repositories.
 - `keep_going` lets a run go on after one failed row, status page or repository. A refused identity
   and `SharedStateUnavailableError` still end the run at once (#11128).
@@ -25,20 +28,34 @@ import logging
 import math
 import shutil
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import Final
 
-from devops_cli.config.constants import CONST_ROADMAP_ABSENT_REPOSITORIES
+from devops_cli.config.constants import (
+    CONST_ROADMAP_ABSENT_REPOSITORIES,
+    CONST_ROADMAP_COMMENT_REPLY_KEY,
+    CONST_ROADMAP_COMMENT_RETRY_KEY,
+    CONST_ROADMAP_COMMENT_WEBHOOK_EVENTS,
+    CONST_SERVICE_SOURCE_POLL,
+    CONST_SERVICE_SOURCE_WEBHOOK,
+)
 from devops_cli.exceptions import SharedStateUnavailableError
 from devops_cli.exceptions.k8s import ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef
-from devops_cli.k8s.cluster_job import sweep_job_name, sweep_workflow
-from devops_cli.k8s.cluster_job_api import ClusterJobs
+from devops_cli.k8s.cluster_job import (
+    EVENT_LABEL,
+    sweep_job_labels,
+    sweep_job_name,
+    sweep_workflow,
+)
+from devops_cli.k8s.cluster_job_api import ClusterJobs, JobState
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.implement.implement import comment_asks_retry
 from devops_cli.roadmap.record_lock import (
     _RENEW_JOIN_TIMEOUT_SECONDS,
     _release_quietly,
@@ -66,6 +83,10 @@ ABSENT_REPO_WAIT_DAYS: Final[int] = 7
 SWEEP_TICK_MINUTES: Final[int] = 5
 SWEEP_LOCK_TIMEOUT_SECONDS: Final[int] = 300
 SWEEP_LOCK_RENEW_INTERVAL_SECONDS: Final[float] = 60.0
+# How long the sweep of an event waits for the lock of another sweep: the time that a stopped sweep
+# keeps its lock. It is half of the `activeDeadlineSeconds` of the WorkflowTemplate (#11132).
+SWEEP_EVENT_LOCK_WAIT_SECONDS: Final[float] = 300.0
+SWEEP_EVENT_LOCK_POLL_SECONDS: Final[float] = 1.0
 SWEEP_NEAR_CAP_RATIO: Final[float] = 0.15
 
 SWEEP_EXCLUDED_ROWS: Final[frozenset[str]] = frozenset(
@@ -76,6 +97,20 @@ SWEEP_ROWS: Final[tuple[JobRow, ...]] = (
     *INTAKE_ROWS,
     *MODEL_ROWS,
 )
+
+type BatchKey = tuple[str, str, str]
+
+SWEEP_EVENTS: Final[Mapping[str, BatchKey]] = MappingProxyType(
+    {
+        f"{event}.{action}": (source, event, action)
+        for row in SWEEP_ROWS
+        for source, event, action in row.batch_keys
+        if source == CONST_SERVICE_SOURCE_WEBHOOK
+    }
+)
+"""Each event that a Workflow can name, and the batch key that it stands for: the webhook keys that
+the rows of the sweep declare. A Workflow holds one of these names or an empty text, and no text of
+a payload (#11132)."""
 
 # Priority order of non-urgent rows skipped near the shared request cap (metrics first).
 _LOW_PRIORITY_ROWS: Final[frozenset[str]] = frozenset(
@@ -104,10 +139,12 @@ class SweepResult:
 
 @dataclass(frozen=True)
 class SweepSubmitResult:
-    """Outcome of a stateless router wake-hint create of a `roadmap-sweep` Workflow."""
+    """Outcome of a stateless router wake-hint create of a `roadmap-sweep` Workflow. `joined` names
+    the Workflow with no pod that does the work of this delivery too (#11132)."""
 
     created: str | None = None
     existed: str | None = None
+    joined: str | None = None
 
 
 @dataclass(frozen=True)
@@ -202,10 +239,12 @@ def acquire_sweep_lock(
     client: ValkeyClient | None = None,
     timeout: int = SWEEP_LOCK_TIMEOUT_SECONDS,
     renew_interval: float = SWEEP_LOCK_RENEW_INTERVAL_SECONDS,
+    wait: float = 0.0,
 ) -> Iterator[bool]:
-    """Acquire the non-blocking Valkey lock for `repo`, failing closed on Valkey errors.
+    """Acquire the Valkey lock for `repo`, failing closed on Valkey errors.
 
-    Yields `True` when this sweep owns the lock, or `False` when another sweep already holds it.
+    Yields `True` when this sweep owns the lock, or `False` when another sweep holds it. The
+    acquire is non-blocking, or waits at most `wait` seconds for the other sweep (#11132).
     """
     active_client = _resolve_state_client(client)
     if active_client is None:
@@ -213,9 +252,15 @@ def acquire_sweep_lock(
         return
 
     key = sweep_lock_key(repo)
-    lock = active_client.lock(key, timeout=timeout, thread_local=False)
+    lock = active_client.lock(
+        key, timeout=timeout, sleep=SWEEP_EVENT_LOCK_POLL_SECONDS, thread_local=False
+    )
     with _fails_closed(f"the sweep lock {key}"):
-        acquired = bool(lock.acquire(blocking=False))
+        acquired = bool(
+            lock.acquire(blocking=True, blocking_timeout=wait)
+            if wait
+            else lock.acquire(blocking=False)
+        )
     if not acquired:
         yield False
         return
@@ -242,21 +287,39 @@ def run_sweep_for_repo(
     *,
     client: ValkeyClient | None = None,
     due_names: Sequence[str] | None = None,
-    remaining_ratio: float | None = None,
+    remaining_ratio: Callable[[], float | None] | None = None,
     orphan_check: Callable[[], object] | None = None,
     step_runner: Callable[[str], object] | None = None,
     reread_item: Callable[[str], object] | None = None,
+    event: str = "",
 ) -> SweepResult:
     """Execute one locked reconcile sweep pass for `repo` in pipeline order.
+
+    A pass of an `event` waits `SWEEP_EVENT_LOCK_WAIT_SECONDS` for the lock, because no later
+    sweep knows the event. A pass with no event leaves at once: the next one does its work
+    (#11132).
+
+    `remaining_ratio` gives the free part of the request limit. The pass calls it after it has the
+    lock, because the other sweep spends requests during the wait.
 
     A failed row does not stop the rows after it. A pass with a failed row is not complete, so it
     sends no success time (#11128).
     """
-    with acquire_sweep_lock(repo, client=client) as acquired:
+    wait = SWEEP_EVENT_LOCK_WAIT_SECONDS if event else 0.0
+    with acquire_sweep_lock(repo, client=client, wait=wait) as acquired:
         if not acquired:
-            logger.info("Sweep skipped for %s: lock already held", repo)
+            if event:
+                logger.warning(
+                    MESSAGES.roadmap.sweep_event_lock_held.format(
+                        event=event, repo=repo, seconds=f"{wait:g}"
+                    ),
+                    extra={"repo": repo},
+                )
+            else:
+                logger.info("Sweep skipped for %s: lock already held", repo)
             return SweepResult(repo=repo, skipped_locked=True)
 
+        free_ratio = remaining_ratio() if remaining_ratio is not None else None
         failed: list[str] = []
         if orphan_check is not None:
             with keep_going(failed, "orphan check", repo):
@@ -266,7 +329,7 @@ def run_sweep_for_repo(
         ran: list[str] = []
         skipped_budget: list[str] = []
         for name in names:
-            if should_skip_near_cap(name, remaining_ratio=remaining_ratio):
+            if should_skip_near_cap(name, remaining_ratio=free_ratio):
                 skipped_budget.append(name)
                 continue
             with keep_going(failed, f"row {name}", repo):
@@ -290,22 +353,86 @@ def run_sweep_for_repo(
         )
 
 
+def sweep_event(event: str, action: str, *, comment: str | None = None) -> str:
+    """The name in `SWEEP_EVENTS` of a delivery, or an empty text when it makes no row due. The
+    text of a comment on an issue gives one of two names: a retry command or a reply (#11132)."""
+    if comment is not None and event in CONST_ROADMAP_COMMENT_WEBHOOK_EVENTS:
+        _, event, action = (
+            CONST_ROADMAP_COMMENT_RETRY_KEY
+            if comment_asks_retry(comment)
+            else CONST_ROADMAP_COMMENT_REPLY_KEY
+        )
+    name = f"{event}.{action}"
+    return name if name in SWEEP_EVENTS else ""
+
+
+def known_sweep_event(event: str) -> str:
+    """`event` when `SWEEP_EVENTS` holds it, else an empty text and a warning. A Service of another
+    version can name an event that this image does not know, and the sweep still runs (#11132)."""
+    if event and event not in SWEEP_EVENTS:
+        logger.warning(MESSAGES.roadmap.sweep_event_unknown.format(event=event))
+        return ""
+    return event
+
+
+def rows_of_event_first(event: str) -> tuple[str, ...]:
+    """The names of the rows of a sweep, with the rows that `event` makes due before the others,
+    because no later sweep knows the event. When the deadline ends the sweep before such a row, the
+    row runs at its interval (#11132)."""
+    key = SWEEP_EVENTS.get(event)
+    return tuple(row.name for row in sorted(SWEEP_ROWS, key=lambda row: key not in row.batch_keys))
+
+
+def row_batch(row: JobRow, event: str) -> dict[BatchKey, int]:
+    """The batch of `row` in a sweep of `event`: the key of the event for a row that declares it,
+    else the poll key (#11132)."""
+    key = SWEEP_EVENTS.get(event)
+    if key is not None and key in row.batch_keys:
+        return {key: 1}
+    return {(CONST_SERVICE_SOURCE_POLL, "", ""): 1}
+
+
+def _sweep_with_no_pod(ref: RepoRef, event: str, api: ClusterJobs) -> str | None:
+    """The name of a sweep of `ref` that has no pod yet and does the work of a delivery of `event`,
+    or None. The controller sets the start time of a Workflow when it leaves the queue of the
+    mutex, so such a sweep reads GitHub after this delivery. Each sweep does the work of a delivery
+    with no event."""
+    labels = sweep_job_labels(ref)
+    if event:
+        labels[EVENT_LABEL] = event
+    return next(
+        (
+            job.name
+            for job in api.list_workflows(labels)
+            if job.state is JobState.RUNNING and job.started is None
+        ),
+        None,
+    )
+
+
 def submit_sweep_workflow(
     repo: str,
     *,
+    event: str = "",
+    delivery: str = "",
     now: datetime | None = None,
     jobs: ClusterJobs | None = None,
 ) -> SweepSubmitResult:
-    """Create one stateless `roadmap-sweep` Workflow for `repo` and the current 5-minute tick.
+    """Create one stateless `roadmap-sweep` Workflow for `repo`, and write no due mark or sweep
+    mark (#4574, ADR 0049).
 
-    Ignores HTTP 409 so duplicate events in the same tick coalesce without writing any due mark
-    or sweep mark (#4574, ADR 0049).
+    A delivery with no `event` creates at most one Workflow for each 5-minute tick. A delivery of
+    an `event` of `SWEEP_EVENTS` creates one of its own, named from its `delivery` id. A delivery
+    joins a sweep that has no pod yet and does the same work, so a burst makes one sweep that runs
+    and one that waits. HTTP 409 means that the Workflow of this delivery exists (#11132).
     """
     ref = RepoRef(repo)
-    name = sweep_job_name(ref, now or datetime.now(UTC))
+    name = sweep_job_name(ref, now or datetime.now(UTC), event=event, delivery=delivery)
     api = jobs or ClusterJobs()
+    if (waiting := _sweep_with_no_pod(ref, event, api)) is not None:
+        return SweepSubmitResult(joined=waiting)
     try:
-        api.create_workflow(sweep_workflow(ref, name))
+        api.create_workflow(sweep_workflow(ref, name, event=event))
     except ClusterJobExistsError:
         return SweepSubmitResult(existed=name)
     return SweepSubmitResult(created=name)
@@ -533,6 +660,7 @@ def run_metrics_sweep(
 __all__ = [
     "ABSENT_REPO_PREFIX",
     "ABSENT_REPO_WAIT_DAYS",
+    "SWEEP_EVENTS",
     "SWEEP_EXCLUDED_ROWS",
     "SWEEP_LOCK_KIND",
     "SWEEP_NEAR_CAP_RATIO",
@@ -546,11 +674,15 @@ __all__ = [
     "acquire_sweep_lock",
     "cleanup_absent_repositories",
     "keep_going",
+    "known_sweep_event",
     "repo_tick_due",
     "round_interval_minutes",
+    "row_batch",
+    "rows_of_event_first",
     "run_metrics_sweep",
     "run_sweep_for_repo",
     "should_skip_near_cap",
     "submit_sweep_workflow",
+    "sweep_event",
     "sweep_lock_key",
 ]

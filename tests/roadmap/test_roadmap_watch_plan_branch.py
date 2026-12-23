@@ -11,8 +11,8 @@ that are no more open.
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -235,13 +235,13 @@ def test_the_rest_round_marks_the_draft_on_the_recorded_branch_ready(
     assert result.marked_ready == (pull,)
 
 
-@pytest.mark.parametrize("scoped", [False, True], ids=["poll", "scoped"])
+@pytest.mark.parametrize("read", [nullcontext, graphql_on_hold], ids=["graphql", "rest"])
 def test_a_merged_pull_request_on_another_branch_is_not_the_merged_plan_of_the_item(
     store: InMemoryRoadmapStore,
     github_api: GitHubApiFake,
     process: ProcessFake,
     tmp_path: Path,
-    scoped: bool,
+    read: Callable[[], AbstractContextManager[None]],
 ) -> None:
     """The recorded number names a merged pull request of another branch: the round sends no
     write for the item."""
@@ -250,26 +250,27 @@ def test_a_merged_pull_request_on_another_branch_is_not_the_merged_plan_of_the_i
     _route_graphql(github_api)
     _route_pull(github_api, pull, OTHER_BRANCH, state="closed", merged=True)
 
-    watch_round(
-        store,
-        repo=REPO,
-        ledger_path=_ledger(tmp_path),
-        now=NOW,
-        pull_numbers=(pull,) if scoped else (),
-    )
+    with read():
+        watch_round(store, repo=REPO, ledger_path=_ledger(tmp_path), now=NOW)
 
     sent, commands, writes = _writes(github_api, process, store)
     assert (sent, commands, writes[before:]) == ([], [], [])
 
 
+@pytest.mark.parametrize("read", [nullcontext, graphql_on_hold], ids=["graphql", "rest"])
 def test_a_merged_pull_request_on_the_recorded_branch_settles_the_plan(
-    store: InMemoryRoadmapStore, github_api: GitHubApiFake, process: ProcessFake, tmp_path: Path
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    process: ProcessFake,
+    tmp_path: Path,
+    read: Callable[[], AbstractContextManager[None]],
 ) -> None:
     issue, pull, branch = _staged(store)
     _route_graphql(github_api)
     _route_pull(github_api, pull, branch, state="closed", merged=True)
 
-    watch_round(store, repo=REPO, ledger_path=_ledger(tmp_path), now=NOW)
+    with read():
+        watch_round(store, repo=REPO, ledger_path=_ledger(tmp_path), now=NOW)
 
     item = store.item(issue)
     assert item is not None

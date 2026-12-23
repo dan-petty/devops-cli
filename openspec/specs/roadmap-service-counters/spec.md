@@ -35,7 +35,7 @@ The Service SHALL create the one series of `devops_cli_service_budget_holds_tota
 - **THEN** the budget hold counter exists at 0 with no label
 
 ### Requirement: The job counter carries the row of the job
-The Service SHALL add 1 to `devops_cli_service_jobs_total` with the labels `repo`, `lane`, `row` and `result` for each row of a lane that ends in the roadmap run. A scoped update SHALL add 1 with the name of its job as the label `row`. The Service SHALL NOT count a lane batch as one job. The label `result` SHALL be `success`, `error`, `stopped` or `held`. A row or a scoped update that the stop of the Service ends SHALL count under `stopped`, and not under `error`.
+The run of a round SHALL add 1 to `devops_cli_service_jobs_total` with the labels `repo`, `lane`, `row` and `result` for each row that ends. It SHALL NOT count a lane batch as one job. The label `result` SHALL be `success`, `error`, `stopped` or `held`. A row that the stop of the Service ends SHALL count under `stopped`, and not under `error`.
 
 #### Scenario: A row that succeeds
 - **WHEN** `NO_MODEL_ROWS` runs the row `metrics` for `example/app` and the row succeeds
@@ -150,7 +150,7 @@ The Service SHALL create each bounded label set of its implement pipeline counte
 - **THEN** Each new counter exposes a zero series for each known label set before any runner Job is reported.
 
 ### Requirement: The round failure counter counts a round that fails before its rows
-The Service SHALL add 1 to `devops_cli_service_round_failures_total` with the labels `repo` and `lane` each time a round of a lane or a scoped update ends with an error that is not the stop of the Service. The Service SHALL create each `repo` and `lane` label set of the counter at zero when it starts. The Service SHALL NOT count a round that the stop of the Service ends.
+The Service SHALL add 1 to `devops_cli_service_round_failures_total` with the labels `repo` and `lane` each time a round of a lane ends with an error that is not the stop of the Service. The Service SHALL create each `repo` and `lane` label set of the counter at zero when it starts. The Service SHALL NOT count a round that the stop of the Service ends.
 
 #### Scenario: A round that fails before its first row
 - **WHEN** `NO_MODEL_ROWS` runs a round for `example/app` and the job of the round raises an error before any row runs

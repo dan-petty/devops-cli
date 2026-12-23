@@ -30,6 +30,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_CONSOLIDATE_MAX_LIMIT,
     CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN,
     CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD,
+    CONST_ROADMAP_SWEEP_EVENT_VARIABLE,
 )
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_LIMIT,
@@ -1630,13 +1631,19 @@ def sweep_cmd(
     repo: Annotated[
         str, typer.Option("--repo", help="Repository owner/name, or empty for all.")
     ] = "",
+    event: Annotated[
+        str,
+        typer.Option(
+            "--event", envvar=CONST_ROADMAP_SWEEP_EVENT_VARIABLE, help=HELP.roadmap.sweep_event
+        ),
+    ] = "",
     skip_if_paused: SkipIfPausedOption = False,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Print planned sweep repositories without running.")
     ] = False,
 ) -> None:
     """Run one locked reconcile sweep pass over due deterministic rows and unit submissions (#4574)."""
-    _skip_scheduled_run_if_paused(skip_if_paused)
+    _skip_scheduled_run_if_paused(skip_if_paused, event)
     from devops_cli.config.settings import load_settings
 
     settings = load_settings()
@@ -1646,17 +1653,18 @@ def sweep_cmd(
         return
 
     from devops_cli.roadmap.run import service_state_dir
-    from devops_cli.roadmap.sweep import keep_going
+    from devops_cli.roadmap.sweep import keep_going, known_sweep_event
 
     if not targets:
         write_stdout("No repositories configured for sweep.\n")
         return
 
+    event = known_sweep_event(event)
     listing = lane_listing(service_state_dir(), "sweep")
     failed: list[str] = []
     for target in targets:
         with keep_going(failed, "sweep", target):
-            result = _sweep_repository(target, listing)
+            result = _sweep_repository(target, listing, event)
             failed.extend(result.failed)
             if result.skipped_locked:
                 write_stdout(f"Skipped {target}: sweep lock held.\n")
@@ -1697,21 +1705,29 @@ def _run_absent_repo_cleanup(configured_repos: Sequence[str], data_dir: Path) ->
         logging.getLogger(__name__).exception("Absent repository cleanup failed after sweep")
 
 
-def _sweep_repository(target: str, listing: IncrementalListing) -> SweepResult:
-    """Run the pass of one repository over the rows of `SWEEP_ROWS` that are due."""
+def _sweep_repository(target: str, listing: IncrementalListing, event: str) -> SweepResult:
+    """Run the pass of one repository over the rows of `SWEEP_ROWS` that are due by `event`, a name
+    of `SWEEP_EVENTS` or an empty text, or by their interval (#11132)."""
     from devops_cli.roadmap.run import run_due_jobs
     from devops_cli.roadmap.shared_state import install_shared_windows
     from devops_cli.roadmap.stage.stage_pending import orphan_mark
     from devops_cli.roadmap.stores.store import get_roadmap_store
-    from devops_cli.roadmap.sweep import SWEEP_ROWS, run_sweep_for_repo
+    from devops_cli.roadmap.sweep import (
+        SWEEP_ROWS,
+        row_batch,
+        rows_of_event_first,
+        run_sweep_for_repo,
+    )
 
     windows = install_shared_windows(target, optional=True)
-    remaining_ratio: float | None = None
-    if windows is not None and windows.limit > 0:
-        remaining_ratio = max(0.0, (windows.limit - windows.spent()) / windows.limit)
     # The store sends no request here: it reads and keeps the listing at the first read of a
     # step, which runs under the sweep lock, so one sweep at a time writes the snapshot.
     store = get_roadmap_store(target, listing=listing)
+
+    def _remaining_ratio() -> float | None:
+        if windows is None or windows.limit <= 0:
+            return None
+        return max(0.0, (windows.limit - windows.spent()) / windows.limit)
 
     def _check_orphans() -> None:
         now = datetime.now(UTC)
@@ -1721,13 +1737,15 @@ def _sweep_repository(target: str, listing: IncrementalListing) -> SweepResult:
     def _run_step(name: str) -> None:
         selected = tuple(row for row in SWEEP_ROWS if row.name == name)
         if selected:
-            run_due_jobs(target, store, batch={("poll", "", ""): 1}, table=selected)
+            run_due_jobs(target, store, batch=row_batch(selected[0], event), table=selected)
 
     return run_sweep_for_repo(
         target,
-        remaining_ratio=remaining_ratio,
+        due_names=rows_of_event_first(event),
+        remaining_ratio=_remaining_ratio,
         orphan_check=_check_orphans,
         step_runner=_run_step,
+        event=event,
     )
 
 

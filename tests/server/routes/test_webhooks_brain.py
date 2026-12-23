@@ -1,7 +1,7 @@
 """The project-brain cache of GitHub issues written by webhook delivery (#6013, #7292).
 
 The roadmap consumer writes the issue of each delivery of a public repository to the shared tier
-before it wakes the lanes, so a row that runs for that delivery reads the new state with no
+before it creates a Workflow, so a row that runs for that delivery reads the new state with no
 request. The visibility comes from the delivery (`repository.private`), else from the answer that
 the process holds, and never from a GitHub read of the route. The issue of a private repository
 reaches the shared tier only when the process sends the `sweep` ACL user.
@@ -29,6 +29,7 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
 )
+from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.roadmap.stores.brain_issues import cached_issue
 from devops_cli.server.routes.webhooks import (
@@ -61,6 +62,7 @@ class _Service:
     bot_login: str | None = "service-bot[bot]"
     webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
+    configured_repos: frozenset[RepoRef] = frozenset({RepoRef(REPO)})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     jobs: tuple[str, ...] = ("model",)
     delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
@@ -86,9 +88,6 @@ class _Service:
         self.triggers.append((repo, event, action, subject))
         return True
 
-    def enqueue_scoped(self, repo: str, lane: str, scoped: Callable[[], None]) -> bool:
-        return False
-
 
 def _app(service: _Service) -> FastAPI:
     app = FastAPI()
@@ -110,7 +109,7 @@ def test_a_labeled_issue_event_writes_the_entry_before_the_wake(
     sweeps: list[tuple[str, Any]] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: sweeps.append((repo, cached_issue(repo, 42, private=False))),
+        lambda repo, **_: sweeps.append((repo, cached_issue(repo, 42, private=False))),
     )
 
     updated_at_str = "2026-11-23T22:18:00Z"
@@ -247,10 +246,10 @@ def test_a_comment_event_with_int_repair_rounds_and_malformed_field_decodes_clea
     assert entry.record.job_record == {"implement.repair_rounds": "2"}
 
 
-def test_newer_own_write_issue_webhook_updates_cache_without_waking_lane(
+def test_newer_own_write_issue_webhook_updates_cache_and_creates_no_workflow(
     shared_valkey: ValkeyCacheTier, valkey_server: FakeServer
 ) -> None:
-    """A newer App-bot `issues` webhook refreshes `brain-issue` without waking a lane (#7063)."""
+    """A newer App-bot `issues` webhook refreshes `brain-issue` and creates no Workflow (#7063)."""
     from devops_cli.config.constants import CONST_SERVICE_STATUS_OWN_WRITE
     from devops_cli.roadmap.stores.brain_issues import CachedIssue, remember_issue
     from devops_cli.roadmap.stores.store import IssueRecord
@@ -449,7 +448,7 @@ def test_a_delivery_of_a_private_repository_writes_no_key(
     sweeps: list[str] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: sweeps.append(repo),
+        lambda repo, **_: sweeps.append(repo),
     )
     service = _Service(reads_at_wake=False)
 
@@ -505,7 +504,7 @@ def test_a_delivery_with_no_visibility_uses_the_answer_that_the_process_holds(
 
 
 @pytest.mark.parametrize("action", ["transferred", "deleted"])
-def test_a_delivery_of_an_issue_that_left_removes_its_entry_and_wakes_each_lane(
+def test_a_delivery_of_an_issue_that_left_removes_its_entry_and_creates_a_sweep(
     shared_valkey: ValkeyCacheTier, action: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An `issues` delivery with `transferred` or `deleted` removes the cached entry before
@@ -513,7 +512,7 @@ def test_a_delivery_of_an_issue_that_left_removes_its_entry_and_wakes_each_lane(
     sweeps: list[tuple[str, Any]] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
-        lambda repo: sweeps.append((repo, cached_issue(repo, 42, private=False))),
+        lambda repo, **_: sweeps.append((repo, cached_issue(repo, 42, private=False))),
     )
     service = _Service()
     public = {"full_name": REPO, "private": False}
@@ -535,7 +534,7 @@ def test_a_delivery_of_the_app_for_an_issue_that_left_writes_no_entry(
     """The route refuses a delivery whose sender is the bot of the App, and it brings the entry
     of the issue up to date from such a payload. For the action `transferred` or `deleted` the
     issue is no issue of the repository now: the route writes no entry from the payload, removes
-    the entry that the tier holds, and wakes no lane."""
+    the entry that the tier holds, and creates no Workflow."""
     public = {"full_name": REPO, "private": False}
     own = _Service()
     bot = own.bot_login or ""

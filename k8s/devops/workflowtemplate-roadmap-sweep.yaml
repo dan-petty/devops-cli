@@ -1,8 +1,11 @@
 # Reconcile sweep WorkflowTemplate (#4574, ADR 0049, ADR 0052).
 # Runs on a 5-minute CronWorkflow schedule (`cronworkflow-roadmap-sweep.yaml`) and from stateless
-# router wake hints (deterministic Workflow name per repo and 5-minute tick, so duplicates get 409).
+# router wake hints (deterministic Workflow name, so duplicates get 409).
 # Acquires the per-repository Valkey lock `roadmap:v1:lock:sweep:<owner>/<name>` as ACL user `sweep`
 # and uses `brain` for `brain-sync`. Retries exit 75 only.
+# The mutex lets one webhook sweep of a repository have a pod. The other webhook sweeps of that
+# repository wait for the mutex with no pod, and the wait does not use `activeDeadlineSeconds`
+# (#11132). The scheduled sweep covers all repositories, so the Valkey lock keeps it apart.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -20,6 +23,16 @@ spec:
       # Optional casefolded `<owner>/<name>` repository to sweep; empty string sweeps all `service.repos`.
       - name: repo
         value: ""
+      # Casefolded `<owner>.<name>` for the mutex name (ADR 0022); empty when `repo` is empty.
+      - name: lock
+        value: ""
+      # The webhook event whose rows are due, such as `issues.labeled`. The Service takes it from a
+      # fixed list (`SWEEP_EVENTS`). An empty string gives the rows that are due by their interval.
+      - name: event
+        value: ""
+  synchronization:
+    mutexes:
+      - name: "sweep-{{workflow.parameters.lock}}"
   serviceAccountName: roadmap-service
   automountServiceAccountToken: false
   executor:
@@ -74,6 +87,10 @@ spec:
             drop:
               - ALL
         env:
+          # A variable, not an argument: an image that does not know the event ignores a variable,
+          # and an option that it does not know stops it.
+          - name: ROADMAP_SWEEP_EVENT
+            value: "{{workflow.parameters.event}}"
           - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
             valueFrom:
               secretKeyRef:

@@ -117,7 +117,6 @@ from devops_cli.roadmap.status_sync import (
     StatusFacts,
     facts_of,
     job_holds,
-    owns_sync_status,
     sync_status,
     write_status,
 )
@@ -1330,41 +1329,8 @@ def _process_graphql_nodes(
             continue
 
 
-def _delivered_candidates(
-    store: RoadmapStore,
-    pull_numbers: tuple[int, ...],
-    recorded_pulls: Mapping[int, WatchLedgerEntry],
-) -> dict[int, tuple[Item | None, bool]]:
-    """The candidates of a scoped round: the delivered pull requests that an open Item records as
-    its plan (`recorded_plan`), or that the watch ledger holds. A delivered number that neither
-    source names sends no request (#4413). The item of a candidate is a hint: the round reads the
-    pull request, and takes the item only when the head branch is the recorded branch."""
-    wanted = frozenset(pull_numbers)
-    candidates: dict[int, tuple[Item | None, bool]] = {}
-    for item in store.items():
-        plan = recorded_plan(item)
-        if (
-            item.state is GitHubState.OPEN
-            and plan is not None
-            and plan.pull in wanted
-            and item.job_record.get(StageRecordKey.READY) != str(plan.pull)
-        ):
-            candidates[plan.pull] = (item, True)
-    for number in pull_numbers:
-        if number not in candidates and number in recorded_pulls:
-            candidates[number] = (None, False)
-    return candidates
-
-
-def _collect_rest_candidates(
-    store: RoadmapStore,
-    pull_numbers: tuple[int, ...] = (),
-    recorded_pulls: Mapping[int, WatchLedgerEntry] | None = None,
-) -> dict[int, tuple[Item | None, bool]]:
-    """Gather candidate pull requests for REST processing. With `pull_numbers`, the candidates are
-    the delivered pull requests only (#4413)."""
-    if pull_numbers:
-        return _delivered_candidates(store, pull_numbers, recorded_pulls or {})
+def _collect_rest_candidates(store: RoadmapStore) -> dict[int, tuple[Item | None, bool]]:
+    """Gather candidate pull requests for REST processing."""
     candidates: dict[int, tuple[Item | None, bool]] = {}
     for item in store.items():
         plan = recorded_plan(item)
@@ -1414,42 +1380,12 @@ def _record_closed_plan_rest(
         ctx.recorded_pulls.pop(pr_number, None)
 
 
-def _sync_closed_delivery_rest(
-    ctx: _WatchContext,
-    pr_number: int,
-    pull_status: PullStatus,
-    default_branch: str,
-) -> None:
-    """Sync Status for an unmerged closed delivery pull request during REST handling (#8937)."""
-    if pull_status.merged:
-        return
-    delivery_item = _delivers_an_item(
-        ctx.store, pull_status.body, pull_status.base_ref, default_branch
-    )
-    if delivery_item is None or not owns_sync_status(delivery_item):
-        ctx.recorded_pulls.pop(pr_number, None)
-        return
-    try:
-        pull_open = _has_open_pull(ctx.store, delivery_item.number)
-        merged = _delivery_plan_merged(ctx.store, delivery_item)
-        sync_status(
-            ctx.store,
-            delivery_item,
-            facts_of(delivery_item, plan_merged=merged, pull_open=pull_open),
-        )
-    except GitHubNotAnIssueError as gone:
-        gone.require_issue(delivery_item.number)
-    ctx.recorded_pulls.pop(pr_number, None)
-
-
-def _process_rest_pulls(
-    ctx: _WatchContext, default_branch: str, pull_numbers: tuple[int, ...] = ()
-) -> None:
-    """Process roadmap pull requests via REST fallback. With `pull_numbers`, read the delivered
-    pull requests of the scoped round only (#4413)."""
+def _process_rest_pulls(ctx: _WatchContext, default_branch: str) -> None:
+    """Process roadmap pull requests via REST fallback. The row `stage` sets the Status of an item
+    whose delivery pull request closed (`sync_statuses`)."""
     client = get_github_session().client
     owner, name = ctx.repo.split("/", 1)
-    candidate_prs = _collect_rest_candidates(ctx.store, pull_numbers, ctx.recorded_pulls)
+    candidate_prs = _collect_rest_candidates(ctx.store)
 
     for pr_number, (known_item, is_plan_hint) in candidate_prs.items():
         pull_status: PullStatus = client.get_pull_status(ctx.repo, pr_number)
@@ -1461,7 +1397,7 @@ def _process_rest_pulls(
             if known_item is not None and is_plan_hint:
                 _record_closed_plan_rest(ctx, pr_number, pull_status, known_item, is_plan_hint)
             else:
-                _sync_closed_delivery_rest(ctx, pr_number, pull_status, default_branch)
+                ctx.recorded_pulls.pop(pr_number, None)
             continue
 
         resolved = _resolve_rest_item(
@@ -1519,19 +1455,16 @@ def _process_rest_pulls(
             continue
 
 
-def _check_closed_stage_plans(ctx: _WatchContext, pull_numbers: tuple[int, ...] = ()) -> None:
-    """Check recorded stage plan drafts that are no longer open. With `pull_numbers`, read the
-    delivered plan pull requests of the scoped round only (#4413). A pull request whose head
-    branch is not the recorded branch is not the plan of the item, and the row sends no write
-    for it (#7347)."""
+def _check_closed_stage_plans(ctx: _WatchContext) -> None:
+    """Check recorded stage plan drafts that are no longer open. A pull request whose head branch
+    is not the recorded branch is not the plan of the item, and the row sends no write for it
+    (#7347)."""
     client = get_github_session().client
     for item in ctx.store.items():
         plan = recorded_plan(item)
         if plan is None or item.job_record.get(StageRecordKey.READY) == str(plan.pull):
             continue
         plan_pr = plan.pull
-        if pull_numbers and plan_pr not in pull_numbers:
-            continue
         try:
             plan_status = client.get_pull_status(ctx.repo, plan_pr)
         except (GitHubOperationError, GitHubRateLimitError, GitHubNotFoundError, OSError) as exc:
@@ -1550,7 +1483,7 @@ def _check_closed_stage_plans(ctx: _WatchContext, pull_numbers: tuple[int, ...] 
             ctx.recorded_pulls.pop(plan_pr, None)
 
 
-def _collect_closed_discard_reviews(ctx: _WatchContext, pull_numbers: tuple[int, ...] = ()) -> None:
+def _collect_closed_discard_reviews(ctx: _WatchContext) -> None:
     """Collect closed (unmerged) pull requests whose item holds `review.discard` for their head
     so the review launcher finishes the discard (#9129)."""
     client = get_github_session().client
@@ -1562,7 +1495,7 @@ def _collect_closed_discard_reviews(ctx: _WatchContext, pull_numbers: tuple[int,
         if not sep or not pull_text.isdecimal() or not head:
             continue
         pr_number = int(pull_text)
-        if (pull_numbers and pr_number not in pull_numbers) or pr_number in ctx.review_due_details:
+        if pr_number in ctx.review_due_details:
             continue
         try:
             status = client.get_pull_status(ctx.repo, pr_number)
@@ -1693,15 +1626,13 @@ def watch_round(
     repo_dir: Path | None = None,
     now: datetime | None = None,
     dry_run: bool = False,
-    pull_numbers: tuple[int, ...] = (),
     dry_run_states: Sequence[WatchState] = (),
 ) -> WatchRoundResult:
     """Run one tick of the watch row (ADR 0049; #5024, #5505).
 
     Reads open roadmap pull requests using GraphQL (or REST with ETag during hold),
     tracks state in watch.json with 30-minute failed head backoff, and routes
-    steps via due_steps(state). With `pull_numbers`, a scoped round reads the delivered pull
-    requests only, over REST, and sends no request for another pull request (#4413).
+    steps via due_steps(state).
     """
     if dry_run:
         planned = tuple(state.pull for state in dry_run_states if DueStep.DRAFT in due_steps(state))
@@ -1726,12 +1657,7 @@ def watch_round(
     )
 
     try:
-        if pull_numbers:
-            _process_rest_pulls(ctx, default_branch, pull_numbers)
-            _check_closed_stage_plans(ctx, pull_numbers)
-            _collect_closed_discard_reviews(ctx, pull_numbers)
-        else:
-            _process_poll(ctx, owner, name, default_branch)
+        _process_poll(ctx, owner, name, default_branch)
     finally:
         WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
 

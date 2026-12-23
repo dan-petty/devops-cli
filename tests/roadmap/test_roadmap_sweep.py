@@ -160,7 +160,7 @@ def test_run_sweep_runs_orphan_rule_before_stage_and_skips_near_cap() -> None:
     result = run_sweep_for_repo(
         "example/app",
         client=client,
-        remaining_ratio=0.05,
+        remaining_ratio=lambda: 0.05,
         orphan_check=lambda: order.append("orphan"),
         step_runner=lambda name: order.append(name),
     )
@@ -172,6 +172,36 @@ def test_run_sweep_runs_orphan_rule_before_stage_and_skips_near_cap() -> None:
     assert order.index("orphan") < order.index("stage") if "stage" in order else True
     assert "metrics" not in result.ran
     assert "onboard" in result.skipped_budget
+
+
+@pytest.mark.parametrize(("before", "after", "runs"), [(0.8, 0.02, False), (0.02, 0.8, True)])
+def test_the_request_budget_is_read_after_the_wait_for_the_lock(
+    before: float, after: float, runs: bool
+) -> None:
+    """The other sweep spends requests while the sweep of an event waits, so the budget from before
+    the wait does not decide."""
+    budget = [before]
+    lock = MagicMock()
+
+    def _acquire(**_kwargs: Any) -> bool:
+        budget[0] = after
+        return True
+
+    lock.acquire.side_effect = _acquire
+    client = MagicMock()
+    client.lock.return_value = lock
+
+    result = run_sweep_for_repo(
+        "example/app",
+        client=client,
+        due_names=("release_comments",),
+        remaining_ratio=lambda: budget[0],
+        step_runner=lambda _name: None,
+        event="release.published",
+    )
+
+    assert result.ran == (("release_comments",) if runs else ())
+    assert result.skipped_budget == (() if runs else ("release_comments",))
 
 
 def test_two_events_in_one_tick_produce_one_create_and_one_409() -> None:
@@ -187,6 +217,7 @@ def test_two_events_in_one_tick_produce_one_create_and_one_409() -> None:
     assert wf["spec"]["workflowTemplateRef"] == {"name": SWEEP_WORKFLOW_TEMPLATE}
 
     jobs = MagicMock()
+    jobs.list_workflows.return_value = ()
     jobs.create_workflow.side_effect = [None, ClusterJobExistsError("exists")]
 
     first = submit_sweep_workflow("dan-petty/devops-cli", now=t1, jobs=jobs)
@@ -267,7 +298,7 @@ def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch)
     fake_settings = SimpleNamespace(service=SimpleNamespace(repos=["example/app"]))
     monkeypatch.setattr("devops_cli.config.settings.load_settings", lambda: fake_settings)
     monkeypatch.setattr(
-        "devops_cli.commands.roadmap_jobs._skip_scheduled_run_if_paused", lambda _s: None
+        "devops_cli.commands.roadmap_jobs._skip_scheduled_run_if_paused", lambda *_: None
     )
 
     dry = runner.invoke(roadmap_app, ["sweep", "--dry-run"])
@@ -297,11 +328,14 @@ def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch)
     def _run_sweep(
         repo: str,
         *,
-        remaining_ratio: float | None = None,
+        remaining_ratio: Any = None,
         orphan_check: Any = None,
         step_runner: Any = None,
+        due_names: tuple[str, ...] = (),
+        event: str = "unset",
     ) -> Any:
-        assert remaining_ratio == pytest.approx(0.8)
+        assert (due_names, event) == (tuple(row.name for row in sweep.SWEEP_ROWS), "")
+        assert remaining_ratio() == pytest.approx(0.8)
         orphan_check()
         step_runner(sweep.SWEEP_ROWS[0].name)
         return sweep.SweepResult(repo=repo, ran=("watch",))
@@ -340,7 +374,7 @@ def test_metrics_cmd_dry_run_empty_and_collect(
     fake_settings = SimpleNamespace(service=SimpleNamespace(repos=["example/a", "example/b"]))
     monkeypatch.setattr("devops_cli.config.settings.load_settings", lambda: fake_settings)
     monkeypatch.setattr(
-        "devops_cli.commands.roadmap_jobs._skip_scheduled_run_if_paused", lambda _s: None
+        "devops_cli.commands.roadmap_jobs._skip_scheduled_run_if_paused", lambda *_: None
     )
 
     dry = runner.invoke(roadmap_app, ["metrics", "--dry-run"])

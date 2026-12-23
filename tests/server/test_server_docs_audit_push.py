@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -65,9 +65,6 @@ class _FakeServiceManager:
 
     def is_draining(self) -> bool:
         return False
-
-    def enqueue_scoped(self, repo: str, lane: str, scoped: Callable[[], None]) -> bool:
-        return True
 
     def enqueue_trigger(self, *args: Any, **kwargs: Any) -> bool:
         return True

@@ -455,11 +455,9 @@ def test_a_job_that_failed_its_limit_of_rounds_does_not_run_until_its_input_chan
     round_of(_POLL, START + timedelta(minutes=15))
     assert len(calls) == DEFAULT_SERVICE_MAX_FAILED_ROUNDS
 
-    # A webhook is new input, so the job runs again, and fails once more.
-    with pytest.raises(RoadmapRunError) as raised:
-        round_of(_WEBHOOK, START + timedelta(minutes=20))
-    assert raised.value.error_code == "DEVOPS_CLI_ERROR"
-    assert len(calls) == DEFAULT_SERVICE_MAX_FAILED_ROUNDS + 1
+    # A webhook brings no new input either (#11132).
+    round_of(_WEBHOOK, START + timedelta(minutes=20))
+    assert len(calls) == DEFAULT_SERVICE_MAX_FAILED_ROUNDS
 
 
 def test_the_ledger_takes_its_limit_of_failed_rounds_from_the_setting(

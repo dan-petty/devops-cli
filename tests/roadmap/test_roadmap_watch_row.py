@@ -42,6 +42,7 @@ from devops_cli.roadmap.watch_row import (
     _latest_contexts,
     watch_round,
 )
+from devops_cli.telemetry.instruments import ROADMAP_PERSON_CAUSE_INFLOW_TOTAL
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.github import (
     GitHubApiFake,
@@ -50,6 +51,7 @@ from tests.support.fakes.github import (
     route_file,
 )
 from tests.support.fakes.kubernetes import FakeCluster
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
@@ -2942,83 +2944,20 @@ def test_the_row_holds_a_pull_request_whose_tasks_md_cannot_be_read(
     assert (_PRE_MERGE_PATH in comments[0], "500" in comments[0]) == (True, True)
 
 
-@pytest.mark.parametrize("status", ["In Progress", "In Review"])
-def test_watch_row_syncs_closed_unmerged_delivery_pr_status(
-    store: InMemoryRoadmapStore,
-    github_api: GitHubApiFake,
-    tmp_path: Path,
-    status: str,
+def test_a_watch_round_starts_its_inflow_series(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path, otlp: FakeCollector
 ) -> None:
-    """When a delivery pull request closes unmerged, watch syncs job-recorded In Progress /
-    In Review back to Ready (or Planned when its plan is on the default branch), leaving manual,
-    owner-claimed, Job-held, and multi-PR items alone (#8937)."""
-    from devops_cli.config.constants import CONST_OPENSPEC_CHANGES_DIR
-
-    ready_num = store.seed_issue("Delivery Ready", fields={ItemField.PRIORITY: "P1-High"})
-    store.set_field(store.item(ready_num), ItemField.STATUS, status)  # type: ignore[arg-type]
-
-    planned_num = store.seed_issue("Delivery Planned", fields={ItemField.PRIORITY: "P1-High"})
-    store.set_field(store.item(planned_num), ItemField.STATUS, status)  # type: ignore[arg-type]
-    store.seed_file(f"{CONST_OPENSPEC_CHANGES_DIR}/{planned_num}-sample/proposal.md", "plan")
-
-    claimed_num = store.seed_issue("Delivery Claimed", fields={ItemField.PRIORITY: "P1-High"})
-    store.set_field(store.item(claimed_num), ItemField.STATUS, status)  # type: ignore[arg-type]
-    store.add_label(claimed_num, "owner/agent")
-
-    open_pr_num = store.seed_issue("Delivery Other PR", fields={ItemField.PRIORITY: "P1-High"})
-    store.set_field(store.item(open_pr_num), ItemField.STATUS, status)  # type: ignore[arg-type]
-    store.seed_pull("still open", head_ref=f"feat/{open_pr_num}-still-open")
-
-    manual_num = store.seed_issue("Delivery Manual", fields={ItemField.PRIORITY: "P1-High"})
-    store.add_label(manual_num, f"status/{status.lower().replace(' ', '-')}")
-
-    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
-    pulls_to_close = (
-        (101, ready_num, f"feat/{ready_num}-a"),
-        (102, planned_num, f"feat/{planned_num}-b"),
-        (103, claimed_num, f"feat/{claimed_num}-c"),
-        (104, open_pr_num, f"feat/{open_pr_num}-d"),
-        (105, manual_num, f"feat/{manual_num}-e"),
-    )
-    ledger = WatchLedger(
-        pulls={
-            pr: WatchLedgerEntry(head=HEAD_PASS, verdict="mergeable") for pr, _, _ in pulls_to_close
-        }
-    )
-    ledger.write(ledger_path)
-
-    for pr, item_num, branch in pulls_to_close:
-        github_api.route(
-            "GET",
-            f"/repos/{REPO}/pulls/{pr}",
-            github_json(
-                {
-                    "number": pr,
-                    "state": "closed",
-                    "merged": False,
-                    "draft": False,
-                    "body": f"Closes #{item_num}",
-                    "head": {"sha": HEAD_PASS, "ref": branch},
-                    "base": {"ref": "main", "repo": {"default_branch": "main"}},
-                }
-            ),
-        )
+    """The watch round starts a zero person cause inflow series for its repository and the cause
+    `watch_cycles` before the first item (#9153)."""
+    _route_graphql(github_api, [])
 
     watch_round(
-        store,
-        repo=REPO,
-        ledger_path=ledger_path,
-        now=NOW,
-        pull_numbers=tuple(pr for pr, _, _ in pulls_to_close),
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
     )
 
-    assert (
-        store.item(ready_num).status,  # type: ignore[union-attr]
-        store.item(planned_num).status,  # type: ignore[union-attr]
-        store.item(claimed_num).status,  # type: ignore[union-attr]
-        store.item(open_pr_num).status,  # type: ignore[union-attr]
-        store.item(manual_num).status,  # type: ignore[union-attr]
-    ) == ("Ready", "Planned", status, status, status)
+    assert otlp.points(ROADMAP_PERSON_CAUSE_INFLOW_TOTAL.name) == [
+        ({"repo": REPO, "cause": "watch_cycles"}, 0.0)
+    ]
 
 
 def test_watch_round_collects_closed_pr_with_review_discard_mark(
@@ -3083,16 +3022,13 @@ def test_watch_round_skips_invalid_unmatched_or_unreadable_discard_marks(
     github_api: GitHubApiFake,
     tmp_path: Path,
 ) -> None:
-    """`_collect_closed_discard_reviews` ignores malformed discard marks, PRs outside a scoped
-    pull_numbers filter, unreadable PRs (404), and merged/open/mismatched-head PRs (#9129)."""
+    """`_collect_closed_discard_reviews` ignores malformed discard marks, unreadable PRs (404), and
+    merged/open/mismatched-head PRs (#9129)."""
     from devops_cli.roadmap.stores.store import ReviewRecordKey
 
     store = InMemoryRoadmapStore(repo=REPO)
     bad = store.seed_issue("Bad mark", fields={ItemField.PRIORITY: "P2-Medium"})
     store.set_marks(store.item(bad), {ReviewRecordKey.DISCARD: "not-a-pr-spec"})  # type: ignore[arg-type]
-
-    unscoped = store.seed_issue("Outside scope", fields={ItemField.PRIORITY: "P2-Medium"})
-    store.set_marks(store.item(unscoped), {ReviewRecordKey.DISCARD: f"701:{HEAD_PASS}"})  # type: ignore[arg-type]
 
     missing = store.seed_issue("Missing PR", fields={ItemField.PRIORITY: "P2-Medium"})
     store.set_marks(store.item(missing), {ReviewRecordKey.DISCARD: f"702:{HEAD_PASS}"})  # type: ignore[arg-type]
@@ -3100,6 +3036,7 @@ def test_watch_round_skips_invalid_unmatched_or_unreadable_discard_marks(
     merged = store.seed_issue("Merged PR", fields={ItemField.PRIORITY: "P2-Medium"})
     store.set_marks(store.item(merged), {ReviewRecordKey.DISCARD: f"703:{HEAD_PASS}"})  # type: ignore[arg-type]
 
+    _route_graphql(github_api, [])
     github_api.route(
         "GET",
         f"/repos/{REPO}/pulls/702",
@@ -3126,7 +3063,6 @@ def test_watch_round_skips_invalid_unmatched_or_unreadable_discard_marks(
         repo=REPO,
         ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME,
         now=NOW,
-        pull_numbers=(702, 703),
     )
 
     assert result.review_due == ()

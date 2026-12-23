@@ -26,9 +26,9 @@ reopened, or a fresh candidate its last round left (`IntakeRecord`, kept beside 
 A batch `roadmap-intake` unit decides at most `DEFAULT_ROADMAP_INTAKE_LIMIT` candidates. The
 intake row of a round only submits that unit, when its due rule says so, and takes no model slot
 (#4567). Refine is due every 7 minutes by default, on a first run (#1515), and by the internal key
-that the lane of `alternatives` sends after it wrote the check of a P0 or a P1 item (#9817). With
-the check on, a refine round waits for the check of the item with no model call (#9646). Stage is due every 37 minutes by default
-and on a first run; no due mark is written between rows (#4565, ADR 0049).
+of the check of a P0 or a P1 item (#9817), which no code sends now (#11199). With the check on, a
+refine round waits for the check of the item with no model call (#9646). Stage is due every 37
+minutes by default and on a first run; no due mark is written between rows (#4565, ADR 0049).
 The rows intake, stage, refine and alternatives read their interval at each round from
 `roadmap.<row>.interval_minutes`, and use `roadmap.<row>.backlog_interval_minutes` while the queue
 that their last round counted holds `roadmap.<row>.backlog_threshold` or more items (#5470). Each
@@ -40,18 +40,14 @@ The alternatives row is due every 239 minutes by default, or every
 `roadmap.alternatives.backlog_interval_minutes` while an item has no check, and on a first run.
 It checks at most `roadmap.alternatives.first_pass_limit` items while an item has no check, the
 highest priority first and with no recheck, else `roadmap.alternatives.limit` items after (#2652,
-#9817). A scoped update that reports a placed P0 or P1 item makes the row due 10 minutes later
-through an internal key: that round is the fast lane, at most 4 unchecked P0 or P1 items whose
-Priority settled. Every clone tracks origin's default branch.
+#9817). An internal key, which no code sends now (#11199), makes the row due for the fast lane: at
+most 4 unchecked P0 or P1 items whose Priority settled. Every clone tracks origin's default branch.
 
-A subscribed webhook event runs the update scoped to it at once (`run_scoped_update`, ADR 0077):
-`pull_request`, `check_suite`, `issue_comment` and `release` events run their rows on the lane of
-the row. An `issues` opened, edited or reopened delivery creates the `roadmap-intake` unit of its
-issue instead (#4567). A scoped update writes no job's last success, so the poll still judges every change since then; it
-records the issue it decided in `IntakeRecord`, so the poll does not decide it again. A trusted
-comment of a person runs the row that its text wakes, scoped to its issue: the `implement` row for
-the retry command, whose own rule clears the stop, and the `refine` row for any other reply
-(#4415).
+A webhook delivery makes due the rows whose `batch_keys` hold its event (#11132). The Service
+gives the event to the sweep Workflow that it creates (`sweep.submit_sweep_workflow`). An `issues`
+opened, edited or reopened delivery creates the `roadmap-intake` unit of its issue instead (#4567).
+A trusted comment of a person makes the row due that its text wakes: the `implement` row for the
+retry command, whose own rule clears the stop, and the `refine` row for any other reply (#4415).
 """
 
 from __future__ import annotations
@@ -72,7 +68,6 @@ from functools import cache
 from itertools import islice
 from operator import attrgetter
 from pathlib import Path
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from pydantic import TypeAdapter
@@ -83,15 +78,16 @@ from devops_cli.config.constants import (
     CONST_GITHUB_CLONE_URL,
     CONST_ROADMAP_ALTERNATIVES_BATCH_KEYS,
     CONST_ROADMAP_CLEANUP_BATCH_KEYS,
+    CONST_ROADMAP_IMPLEMENT_BATCH_KEYS,
     CONST_ROADMAP_INHERIT_BATCH_KEYS,
     CONST_ROADMAP_INTAKE_BATCH_KEYS,
     CONST_ROADMAP_INTAKE_RECORD_FILENAME,
     CONST_ROADMAP_REDELIVER_LEDGER_FILENAME,
     CONST_ROADMAP_REFINE_BATCH_KEYS,
+    CONST_ROADMAP_RELEASE_COMMENTS_BATCH_KEYS,
     CONST_ROADMAP_RETITLE_BATCH_KEYS,
     CONST_ROADMAP_ROW_QUEUES_FILENAME,
     CONST_ROADMAP_RUN_CLONE_DIRNAME,
-    CONST_ROADMAP_RUN_LANES_DIRNAME,
     CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME,
     CONST_ROADMAP_RUN_STATE_FILENAME,
     CONST_ROADMAP_STAGE_BATCH_KEYS,
@@ -103,7 +99,6 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
     CONST_SERVICE_METRIC_JOB_SUSPENDED,
     CONST_SERVICE_METRIC_JOBS,
-    CONST_SERVICE_SOURCE_POLL,
 )
 from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
@@ -138,13 +133,11 @@ from devops_cli.git.network import run_git_network
 from devops_cli.github.repo_ref import is_repository_name
 from devops_cli.github.request_scope import request_scope
 from devops_cli.lang import MESSAGES
-from devops_cli.models.webhooks import WebhookRelease
 
 # `alternatives_submit` imports `alternatives` (and `pydantic_ai`): import at module level (#2535).
 from devops_cli.roadmap.alternatives_submit import run_alternatives_round
 from devops_cli.roadmap.clone_git import default_branch
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
-from devops_cli.roadmap.implement.implement import comment_asks_retry
 from devops_cli.roadmap.implement.implement_submit import run_implement_round
 from devops_cli.roadmap.inbox import emit_inbox_counts, read_inbox
 from devops_cli.roadmap.open_row import run_open_round
@@ -152,9 +145,9 @@ from devops_cli.roadmap.open_row import run_open_round
 # `refine_submit` imports `refine` (and `pydantic_ai`). The Python 3.14 import lock deadlocks when
 # two worker threads import it for the first time together, so import it at module level, in the
 # Service's main thread, before any worker starts (#2535).
-from devops_cli.roadmap.refine_submit import run_refine_round, submit_refine_unit
-from devops_cli.roadmap.release_comments import comment_one_release, comment_releases
-from devops_cli.roadmap.release_feed import GitHubReleaseFeed, ReleaseInfo
+from devops_cli.roadmap.refine_submit import run_refine_round
+from devops_cli.roadmap.release_comments import comment_releases
+from devops_cli.roadmap.release_feed import GitHubReleaseFeed
 from devops_cli.roadmap.release_roll import cluster_digests, publishes_release_images
 from devops_cli.roadmap.service_stop import service_stopping, stop_before
 
@@ -197,7 +190,6 @@ from devops_cli.telemetry.tracer import trace_span
 if TYPE_CHECKING:
     from devops_cli.config.settings import RoadmapConfig, RowIntervalConfig
     from devops_cli.k8s.cluster_job_api import ClusterJobs
-    from devops_cli.roadmap.intake.intake_model import IntakeModel
     from devops_cli.valkey.client import ValkeyClient
 
 logger = logging.getLogger(__name__)
@@ -706,132 +698,6 @@ def _run_intake_adapter(
     return JobOutcome()
 
 
-@dataclass(frozen=True)
-class WebhookDelivery:
-    """What a webhook delivery of a subscribed event carries that its scoped update reads: the
-    repository, the event, its action, the number of the issue it is about and the numbers of the
-    pull requests it names (ADR 0077). A delivery that names no issue number carries None, and one
-    that names no pull request carries no number (#4413). A delivery of a comment carries its text
-    and the time it was written, and the row that the text wakes reads them (#4415). A delivery of
-    a release carries its release, and a release names no issue number (#4416)."""
-
-    repo: str
-    event: str
-    action: str
-    number: int | None = None
-    pull_numbers: tuple[int, ...] = ()
-    comment: str | None = None
-    comment_at: datetime | None = None
-    release: WebhookRelease | None = None
-
-
-def _watch_one(
-    store: RoadmapStore,
-    delivery: WebhookDelivery,
-    *,
-    repo_dir: Path,
-    now: datetime,
-    model: IntakeModel | None = None,
-    **_: Any,
-) -> JobOutcome:
-    """Run the `watch` row scoped to the pull requests that `delivery` names (#4413). The ledger
-    `watch.json` lies beside `schedule.json`, as the round of the row writes it, and a number that
-    neither the store nor the ledger holds sends no request. The round writes no job's last
-    success, so the poll of the row still judges every change since it."""
-    repo_dir.mkdir(parents=True, exist_ok=True)
-    watch_round(
-        store,
-        repo=delivery.repo,
-        ledger_path=repo_dir / CONST_ROADMAP_WATCH_LEDGER_FILENAME,
-        repo_dir=repo_dir,
-        now=now,
-        pull_numbers=delivery.pull_numbers,
-    )
-    return JobOutcome()
-
-
-def _release_one(
-    store: RoadmapStore,
-    delivery: WebhookDelivery,
-    *,
-    repo_dir: Path,
-    now: datetime,
-    **_: Any,
-) -> JobOutcome:
-    """Comment the version of the release that `delivery` carries on each closed issue of that
-    release at once, with the ledger, the marker and the body of the `release_comments` row
-    (#4416). The row keeps its round, which posts `Live since` once the images of the release run
-    in the cluster and reconciles a delivery that never came. A delivery that carries no release
-    comments nothing."""
-    from devops_cli.config.constants import CONST_ROADMAP_RELEASE_LEDGER_FILENAME
-
-    release = delivery.release
-    if release is None:
-        return JobOutcome()
-    repo_dir.mkdir(parents=True, exist_ok=True)
-    comment_one_release(
-        store,
-        GitHubReleaseFeed(delivery.repo),
-        ReleaseInfo(
-            tag=release.tag_name,
-            url=release.html_url,
-            published_at=release.published_at or now,
-            draft=release.draft,
-            prerelease=release.prerelease,
-            body=release.body or "",
-        ),
-        ledger_path=repo_dir / CONST_ROADMAP_RELEASE_LEDGER_FILENAME,
-        repo=delivery.repo,
-        now=now,
-    )
-    return JobOutcome()
-
-
-def _scoped_clone(repo: str, data_dir: Path, lane: str) -> Path:
-    """The checkout of `lane` that a scoped runner reads, cloned or updated as the round of the lane
-    does, so a comment runs on the working tree of its own lane (#5553, #4415)."""
-    return ensure_checkout(repo, data_dir, dirname=lane_clone_dirname(lane))
-
-
-def _refine_one(
-    store: RoadmapStore,
-    delivery: WebhookDelivery,
-    **_: Any,
-) -> JobOutcome:
-    """Create the `roadmap-refine` unit of the one issue that `delivery` names (#4415, #4568). A
-    person's reply is what the unit reads: the pod judges the item with the rules of a round
-    (`--job-item`), so the Service reads no clone and runs no model call. A delivery that names no
-    issue number creates no unit."""
-    if delivery.number is None:
-        return JobOutcome()
-    submit_refine_unit(store, repo=delivery.repo, item_number=delivery.number)
-    return JobOutcome()
-
-
-def _implement_one(
-    store: RoadmapStore,
-    delivery: WebhookDelivery,
-    *,
-    clone_path: Path | None = None,
-    **_: Any,
-) -> JobOutcome:
-    """Run the `implement` row in the checkout of its lane, as a comment that a person wrote wakes
-    it (#4415). The row keeps its own decisions: the rule `retry` of `clear_stops` clears the stop
-    of an `implement: retry` comment, and the round submits the runner Job of an item that the
-    comment made takeable."""
-    return _run_implement_adapter(store, repo=delivery.repo, clone_path=clone_path)
-
-
-def scoped_update_of(delivery: WebhookDelivery) -> ScopedUpdate | None:
-    """The update that `delivery` runs at once (ADR 0077): the row of its event and action, or, for
-    a delivery that carries a comment, the `implement` row when the comment asks for a retry and the
-    `refine` row for any other comment (#4415). An event and action with no update keeps its
-    delivery a hint that makes a whole round due."""
-    if delivery.comment is not None:
-        return _SCOPED_IMPLEMENT if comment_asks_retry(delivery.comment) else _SCOPED_REFINE
-    return SCOPED_UPDATES.get((delivery.event, delivery.action))
-
-
 def _job_clone(job: str, clone_path: Path | None) -> Path:
     """The clone `job` reads its repository in. A row that gives it none is a due-table error,
     never a reason to read the working directory instead (#1358)."""
@@ -1313,7 +1179,7 @@ NO_MODEL_ROWS: tuple[JobRow, ...] = (
     JobRow(
         name="implement",
         cadence=attrgetter("implement"),
-        batch_keys=CONST_ROADMAP_STAGE_BATCH_KEYS,
+        batch_keys=CONST_ROADMAP_IMPLEMENT_BATCH_KEYS,
         runner=_run_implement_adapter,
         needs_clone=True,
         first_run_due=True,
@@ -1357,6 +1223,7 @@ NO_MODEL_ROWS: tuple[JobRow, ...] = (
     JobRow(
         name="release_comments",
         interval=timedelta(minutes=DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES),
+        batch_keys=CONST_ROADMAP_RELEASE_COMMENTS_BATCH_KEYS,
         runner=_run_release_comments_adapter,
         first_run_due=True,
     ),
@@ -1457,152 +1324,6 @@ Workflows since #4573). A stage Job plans in a pod of its own, so stage holds no
 DEFAULT_DUE_TABLE: tuple[JobRow, ...] = (*NO_MODEL_ROWS, *INTAKE_ROWS, *MODEL_ROWS)
 """Every row, the rows that call no model first: what `devops roadmap run` runs in one round. In
 the Service, each row runs in a lane of its own by default (`service_lanes`, #5553)."""
-
-
-def lane_clone_dirname(lane: str) -> str:
-    """The clone of the Service lane `lane` in the repository directory, `lanes/<lane>`, so no two
-    lanes share a working tree (#5553)."""
-    return f"{CONST_ROADMAP_RUN_LANES_DIRNAME}/{lane}"
-
-
-@dataclass(frozen=True)
-class ScopedUpdate:
-    """The update that one subscribed event runs at once, scoped to its delivery: the job whose
-    decision code it narrows, and its runner (ADR 0077). It runs on the lane of its job
-    (`lane_of_row`), and `needs_clone` says that its runner reads the checkout of that lane, which
-    `run_scoped_update` makes (#4415)."""
-
-    job: str
-    runner: Callable[..., JobOutcome]
-    needs_clone: bool = False
-
-
-# The rows that a trusted comment wakes (#4415): the `implement` row for a retry command, whose own
-# rule clears the stop, and the `refine` row for any other comment, which reads the reply. The
-# `implement` update reads the checkout of its lane. The `refine` update creates the unit of the
-# item and reads no clone (#4568).
-_SCOPED_REFINE = ScopedUpdate(job="refine", runner=_refine_one)
-
-_SCOPED_IMPLEMENT = ScopedUpdate(job="implement", runner=_implement_one, needs_clone=True)
-
-# The actions of a pull request, a pull request review and a check suite that change the state or
-# the checks of a staged draft. The watch row reads the checks and the label of each draft itself,
-# so a scoped round carries no policy of the checks (#4413).
-_SCOPED_WATCH_ACTIONS: tuple[tuple[str, str], ...] = (
-    ("pull_request", "opened"),
-    ("pull_request", "reopened"),
-    ("pull_request", "synchronize"),
-    ("pull_request", "closed"),
-    ("pull_request", "labeled"),
-    ("pull_request", "unlabeled"),
-    ("pull_request", "ready_for_review"),
-    ("pull_request_review", "submitted"),
-    ("check_suite", "completed"),
-)
-
-_SCOPED_WATCH = ScopedUpdate(job="watch", runner=_watch_one)
-
-# The row that comments the version of a release on its closed issues (#4416). It calls no model
-# and needs no clone, and its round keeps the `Live since` pass.
-_SCOPED_RELEASE = ScopedUpdate(job="release_comments", runner=_release_one)
-
-SCOPED_UPDATES: Mapping[tuple[str, str], ScopedUpdate] = MappingProxyType(
-    {
-        **{key: _SCOPED_WATCH for key in _SCOPED_WATCH_ACTIONS},
-        ("release", "published"): _SCOPED_RELEASE,
-    }
-)
-"""The scoped update of each event and action that has one (ADR 0077). An event or action that
-is not here keeps its delivery a hint that makes a whole round due."""
-
-
-# The delivery that wakes the lanes of the two rows that a closed plan pull request makes due
-# (#4414): the `implement` row sets `status/planned` and submits the runner Job of a merged plan,
-# and the `stage` row records the rejection of an unmerged one and returns the item to New.
-_CLOSED_PLAN: tuple[str, str] = ("pull_request", "closed")
-
-
-def scoped_update_wakes_lanes(delivery: WebhookDelivery) -> bool:
-    """Whether the lanes of `lanes_to_wake` run a round after the scoped update of
-    `delivery` (#4412, #5553): after a closed plan pull request, which makes the `stage` and
-    `implement` rows due in their lanes (#4414). An edit of an issue wakes no lane: its delivery
-    creates the intake unit, and refine and retitle find the edit at the next poll (#4567). A
-    placement of a P0 or a P1 item wakes no lane with the key of its delivery: the Service wakes
-    the alternatives lane with an internal key after the settle time (#9817). A lane whose rows
-    the trigger does not make due runs a round that sends no request."""
-    return (delivery.event, delivery.action) == _CLOSED_PLAN
-
-
-# Due stamps written by scoped or in-round jobs and consumed by downstream rows (#4412, #5555).
-_DUE_STAMP_TARGETS: Mapping[str, frozenset[str]] = MappingProxyType(
-    {
-        "watch": frozenset({"stage"}),
-        "refine": frozenset({"stage"}),
-    }
-)
-
-
-def run_scoped_update(
-    delivery: WebhookDelivery,
-    store: RoadmapStore,
-    *,
-    data_dir: Path | str | None = None,
-    now: datetime | None = None,
-    model: IntakeModel | None = None,
-    lane: str | None = None,
-) -> JobOutcome | None:
-    """Run the update scoped to `delivery` on `store`, the roadmap of its repository, or return
-    None when its event and action have none (ADR 0077).
-
-    The update reads the repository's intake record beside its `schedule.json` in `data_dir`,
-    and writes no job's last success: the reconciling poll still judges every change made since
-    each job's last round, so a scoped update never hides a change it did not handle. Its model
-    and GitHub requests name its job as their row, as the job counter does (#4522). The counter
-    names `lane`, the lane it runs on, or the default lane of its job. A runner that reads a
-    checkout gets the clone of that lane, cloned or updated as its round does (#4415)."""
-    update = scoped_update_of(delivery)
-    if update is None:
-        return None
-    counted_lane = lane or update.job
-    resolved = _resolve_data_dir(data_dir)
-    schedule_path = _resolve_roadmap_repo_path(
-        resolved,
-        delivery.repo,
-        CONST_ROADMAP_RUN_STATE_FILENAME,
-        error_cls=GitOperationError,
-    )
-    try:
-        clone_path = (
-            _scoped_clone(delivery.repo, resolved, counted_lane) if update.needs_clone else None
-        )
-        with request_scope(row=update.job), counted_warnings() as warned_of:
-            outcome = update.runner(
-                store,
-                delivery,
-                repo_dir=schedule_path.parent,
-                now=now or datetime.now(UTC),
-                model=model,
-                clone_path=clone_path,
-            )
-            warnings = warned_of()
-    except Exception as exc:
-        _count_job(
-            delivery.repo,
-            counted_lane,
-            update.job,
-            failed_result(exc),
-            failed_severity(exc),
-            failed_class(exc),
-        )
-        raise
-    _count_job(
-        delivery.repo,
-        counted_lane,
-        update.job,
-        CONST_SERVICE_JOB_RESULT_SUCCESS,
-        run_severity(warnings=warnings),
-    )
-    return outcome
 
 
 def build_stub_table(
@@ -1832,12 +1553,12 @@ class FailureLedger:
 
     A job that fails `limit` rounds in a row does not run until its input is not the one it
     failed on, or until its retry time (#4065). Without a `limit`, the ledger reads the setting
-    `service.max_failed_rounds` (#4802). New input is a webhook trigger, a change to an
-    item the job reads, or a comment of a person (#2754). The retry time is the time of the last
-    failed round plus `RETRY_AFTER` of the failure class of that round: after it, the job runs one
-    probe round. A failed probe round sets a new retry time, and a success clears the job's
-    record. A poll alone brings no new input, so a failing job costs one round for each wait and
-    not one for each round. With a `record`, the ledger is kept in that file at each change and
+    `service.max_failed_rounds` (#4802). New input is a change to an item the job reads, or a
+    comment of a person (#2754). The retry time is the time of the last failed round plus
+    `RETRY_AFTER` of the failure class of that round: after it, the job runs one probe round. A
+    failed probe round sets a new retry time, and a success clears the job's record. A poll or a
+    webhook alone brings no new input, so a failing job costs one round for each wait and not one
+    for each round (#11132). With a `record`, the ledger is kept in that file at each change and
     read back when the ledger is made, so a restart of the Service keeps it (#2474). The Service's
     /metrics shows each job that failed its limit of rounds in a row, with the class of its last
     failure (#2475).
@@ -2103,26 +1824,15 @@ def service_state_dir(data_dir: Path | str | None = None) -> Path:
     return _resolve_data_dir(data_dir) / "roadmap"
 
 
-def _has_push(batch: Mapping[tuple[str, str, str], int]) -> bool:
-    """Whether the batch holds a trigger other than a poll, such as a webhook delivery."""
-    return any(key[0] != CONST_SERVICE_SOURCE_POLL for key in batch)
-
-
-def _round_input(
-    changes: Sequence[Change],
-    batch: Mapping[tuple[str, str, str], int],
-    at: datetime,
-    comment_at: datetime | None = None,
-) -> str:
+def _round_input(changes: Sequence[Change], comment_at: datetime | None = None) -> str:
     """What the round's jobs read, as one digest a ledger record can keep: the changes since the
-    oldest last success and, when the batch holds a trigger other than a poll, the time of the
-    round, so such a trigger is new input to every job. A poll alone brings no new input: a
-    suspended row runs one probe round at its retry time, which `FailureLedger` keeps (#4065), and
-    not each hour (#9203). A row that failed a round also holds `comment_at`, when the newest
-    comment of a person was made, so that person's answer is new input for it (#2754). A row with
-    no such comment has the digest it had before."""
+    oldest last success. A trigger alone, a poll or a webhook, brings no new input: a suspended
+    row runs one probe round at its retry time, which `FailureLedger` keeps (#4065), and not each
+    hour (#9203). A row that failed a round also holds `comment_at`, when the newest comment of a
+    person was made, so that person's answer is new input for it (#2754). A row with no such
+    comment has the digest it had before."""
     seen = [(change.kind.value, change.number, change.at.isoformat()) for change in changes]
-    parts: list[Any] = [seen, at.isoformat() if _has_push(batch) else None]
+    parts: list[Any] = [seen]
     if comment_at is not None:
         parts.append(comment_at.isoformat())
     return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()
@@ -2131,15 +1841,11 @@ def _round_input(
 def _row_inputs(
     rows: Sequence[JobRow],
     changes: Sequence[Change],
-    batch: Mapping[tuple[str, str, str], int],
-    at: datetime,
     comment_stamps: Mapping[str, datetime],
 ) -> dict[str, str]:
     """The input of each row in the round: the input of the round, and for a row in
     `comment_stamps` also the time of that comment of a person (#2754)."""
-    return {
-        row.name: _round_input(changes, batch, at, comment_stamps.get(row.name)) for row in rows
-    }
+    return {row.name: _round_input(changes, comment_stamps.get(row.name)) for row in rows}
 
 
 _COMMENT_WINDOW = DEFAULT_GH_REST_PER_PAGE
@@ -2152,7 +1858,6 @@ def _person_comment_stamps(
     initially_due: Mapping[str, bool],
     schedule: Mapping[str, datetime],
     failures: FailureLedger,
-    batch: Mapping[tuple[str, str, str], int],
     repo: str,
     store: RoadmapStore,
 ) -> dict[str, datetime]:
@@ -2168,11 +1873,8 @@ def _person_comment_stamps(
     input for it, so what a row holds never depends on the other rows that set the start of the
     read.
 
-    The round reads nothing when a webhook started it, since the time of such a round is already
-    new input for every row, and when no row that may run failed a round. A read that fails
-    raises, as the read of the changes does."""
-    if _has_push(batch):
-        return {}
+    The round reads nothing when no row that may run failed a round. A read that fails raises, as
+    the read of the changes does."""
     failed = [
         row.name
         for row in rows
@@ -2362,7 +2064,7 @@ def _execute_due_rows(
     clone_jobs: list[str] = []
     error_entries: list[tuple[list[str], Exception]] = []
     stop: ServiceStoppingError | None = None
-    inputs = _row_inputs(rows, changes, active_batch, current_time, comment_stamps)
+    inputs = _row_inputs(rows, changes, comment_stamps)
     ordered_rows = (
         tuple(sorted(rows, key=lambda r: not _batch_matches(active_batch, r))) if subjects else rows
     )
@@ -2494,9 +2196,8 @@ def run_due_jobs(
     With no trigger in the batch, rows are judged on no changes, which reads nothing; a round
     whose rows are all not due reads no more than its changes and the newest issue (#4540).
     Each row is judged by `schedule.json` as the round found it, and each success is written as
-    it happens. When a row that may run failed a round before, a round that only polls reads the
-    newest comments of the repository once, for a comment of a person is new input for such a
-    row (#2754).
+    it happens. When a row that may run failed a round before, the round reads the newest comments
+    of the repository once, for a comment of a person is new input for such a row (#2754).
     """
     from devops_cli.roadmap.state_stores import ScheduleStore
 
@@ -2547,7 +2248,7 @@ def run_due_jobs(
         ledger = failures or FailureLedger()
         with _round_step(repo, lane, StepName.COMMENT_STAMPS):
             comment_stamps = _person_comment_stamps(
-                rows, initially_due, schedule, ledger, active_batch, repo, store
+                rows, initially_due, schedule, ledger, repo, store
             )
         return _execute_due_rows(
             rows,
@@ -2595,21 +2296,14 @@ __all__ = [
     "INTAKE_ROWS",
     "MODEL_ROWS",
     "NO_MODEL_ROWS",
-    "SCOPED_UPDATES",
     "FailureLedger",
     "JobOutcome",
     "JobRow",
-    "ScopedUpdate",
-    "WebhookDelivery",
     "build_stub_table",
     "ensure_checkout",
     "identity_refused",
-    "lane_clone_dirname",
     "model_clone",
     "parse_due_tuple",
     "run_due_jobs",
-    "run_scoped_update",
-    "scoped_update_of",
-    "scoped_update_wakes_lanes",
     "service_state_dir",
 ]
