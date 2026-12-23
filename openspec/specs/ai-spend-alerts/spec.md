@@ -90,3 +90,12 @@ The rule group `ai-spend` in `k8s/devops/monitoring/prometheus-rules-values.yaml
 
 - **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py::test_promtool_accepts_every_alert_rule` runs the promtool case of 1 USD in the gateway counter and 0.9 USD in the `devops_cli_ai_spend_usd_total` series with `job="roadmap-stage"` and `provider="gateway"` over 6 hours
 - **THEN** `AiSpendTelemetryCoverageLow` stays quiet at the 3rd hour
+
+### Requirement: The spend coverage counts what a short Job spent
+
+Each increase in `AiSpendTelemetryCoverageLow` SHALL use an `anchored` range, so the series of a short Job counts what the Job spent and no extrapolated value.
+
+#### Scenario: Short jobs count 70 percent of the gateway spend
+
+- **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py::test_promtool_accepts_every_alert_rule` runs the promtool case of three Job series of two samples each, which together hold 70 percent of the gateway spend
+- **THEN** `AiSpendTelemetryCoverageLow` fires at the 3rd hour
