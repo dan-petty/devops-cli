@@ -471,7 +471,8 @@ def test_no_prompt_and_cli_modes(
     cli: Callable[..., Any],
     github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
 ) -> None:
-    """Stub called with no confirm argument; CLI without confirm or with dry-run runs none."""
+    """Stub called with no confirm argument; CLI without confirm or with dry-run runs none.
+    The confirm run gives the watch row its clone."""
     api, gh = github_api_and_gh
     api.route("GET", "/user", github_json({"login": "test-bot"}))
     api.route("GET", "/users/test-bot", github_json({"id": 4242, "login": "test-bot"}))
