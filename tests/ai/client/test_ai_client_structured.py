@@ -788,6 +788,25 @@ def test_run_structured_output_asks_again_after_a_reply_the_limit_cut() -> None:
     assert (report.title, report.score, fake.call_count) == ("done", 7, 2)
 
 
+def test_run_structured_output_keeps_a_complete_reply_that_ends_at_the_limit() -> None:
+    """A reply can hold its whole answer and still end with `length`. A new reply could be worse,
+    so the call keeps the first (#10902)."""
+    from devops_cli.ai.client.structured import run_structured_output
+
+    fake = ModelFake()
+    fake.answer(ModelAnswer(content='{"title": "done", "score": 7}  ', finish_reason="length"))
+
+    report, _raw, _finish = run_structured_output(
+        fake,
+        config=AIConfig(model="fake-model"),
+        system="sys",
+        messages=[ChatMessage(role="user", content="hello")],
+        schema=DemoReport,
+    )
+
+    assert (report.title, report.score, fake.call_count) == ("done", 7, 1)
+
+
 # ── Every key of a structured reply schema is required (#9198) ────────────────────────────────
 
 # The reply models of the issue table and the models nested in them. `_reply_classes` collects the

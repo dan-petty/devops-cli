@@ -20,4 +20,4 @@ A reply that has no end stops at about half its present cost. A job fails only w
 The messages of 3 failed refine items (#9695, #11060, #11066) went to the model again, with reasoning on and a cap of 48,000 tokens. In the last series, 5 of 36 replies ran to the cap and 31 gave an answer, so the fault is random. With that rate, 2 replies in sequence have no end in about 2% of the calls. From 2026-12-17 to 2026-12-21, 99% of the good replies had fewer than 65,536 tokens, and the largest had about 84,800. The cap cuts the few larger replies, and the second attempt can answer them.
 
 ## Existing Tool Considered
-pydantic-ai has the capability `RetryOnModelErrors`, which sends a cut reply again when `retry_on` names `OutputTokenLimitExceeded`. This change uses it. The gateway can repeat a failed request, but a cut reply is a request that succeeded.
+pydantic-ai has the capability `RetryOnModelErrors`, but it does not fit: `design.md` gives the causes. This change uses the signal `RetryModelRequest` of the same library. The gateway can repeat a failed request, but a cut reply is a request that succeeded.

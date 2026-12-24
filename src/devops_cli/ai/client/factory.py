@@ -216,14 +216,16 @@ def task_model_for_item(
 
 
 def spend_capability(request_type: str, stage: str | None) -> Any:
-    """The pydantic-ai hooks that write one spend record for each model request. The before hook
-    keeps the monotonic start time of the request in a context variable, and the after hook
+    """The pydantic-ai hooks that write one spend record for each model request. The prepare hook
+    keeps the monotonic start time of each attempt in a context variable, and the after hook
     writes the seconds since then (#4504). A request that raises runs no after hook, so it writes
     no record."""
     from pydantic_ai import RunContext
     from pydantic_ai.capabilities import CapabilityOrdering, Hooks, RetryOnModelErrors
     from pydantic_ai.messages import ModelResponse
     from pydantic_ai.models import ModelRequestContext
+
+    from devops_cli.ai.models.gateway import CutReplyRetry
 
     request_started: ContextVar[float | None] = ContextVar("request_started", default=None)
 
@@ -300,9 +302,11 @@ def spend_capability(request_type: str, stage: str | None) -> Any:
     # A retry of a cut reply raises in its after hook, so the hooks outside it do not see that reply.
     # Inside it, the spend hook records each attempt (#10902).
     return Hooks(
-        before_model_request=_start_hook,
+        prepare_model_request=_start_hook,
         after_model_request=_spend_hook,
-        ordering=CapabilityOrdering(position="innermost", wrapped_by=(RetryOnModelErrors,)),
+        ordering=CapabilityOrdering(
+            position="innermost", wrapped_by=(RetryOnModelErrors, CutReplyRetry)
+        ),
     )
 
 

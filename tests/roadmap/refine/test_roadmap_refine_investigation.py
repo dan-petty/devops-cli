@@ -13,6 +13,7 @@ import logging
 import sqlite3
 import subprocess
 from collections.abc import AsyncIterator, Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -1261,6 +1262,15 @@ def test_a_reply_cut_by_the_output_token_limit_is_asked_for_again(git_repo: Path
     script = Script(cut, _SETTLED, reports_input=True)
 
     assert (_run(git_repo, script), len(script.seen)) == (_SETTLED, CONST_AI_OUTPUT_LIMIT_ATTEMPTS)
+
+
+def test_a_complete_reply_that_ends_at_the_output_token_limit_is_kept(git_repo: Path) -> None:
+    """A complete call of the output tool is the answer of the run, also with the finish reason
+    `length` (#10902)."""
+    whole = call("final_result", **_SETTLED.model_dump(mode="json"))
+    script = Script(replace(whole, finish_reason="length"), reports_input=True)
+
+    assert (_run(git_repo, script), len(script.seen)) == (_SETTLED, 1)
 
 
 def test_a_stop_that_is_not_the_output_token_limit_does_not_set_the_flag(

@@ -27,21 +27,28 @@ The OpenAI SDK under the chat model makes no retry of its own (`ModelSettings.ma
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import replace
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from pydantic_ai import RunContext
-from pydantic_ai.capabilities import RetryOnModelErrors
+from pydantic_ai.capabilities import AbstractCapability, RetryOnModelErrors
 from pydantic_ai.exceptions import (
     ModelAPIError,
     ModelConnectionError,
     ModelTimeoutError,
-    OutputTokenLimitExceeded,
+    RetryModelRequest,
     UnexpectedModelBehavior,
 )
-from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.messages import (
+    INVALID_JSON_KEY,
+    ModelMessage,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+)
 from pydantic_ai.models import Model, ModelRequestContext, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings, merge_model_settings
@@ -103,21 +110,35 @@ class GatewayRetryCapability(RetryOnModelErrors[Any]):
         )
 
 
-class CutReplyRetry(RetryOnModelErrors[Any]):
-    """Send a request again when the output token limit cut its reply, at most
-    `CONST_AI_OUTPUT_LIMIT_ATTEMPTS` attempts in all, which share the request timeout (#10902).
+def _holds_an_answer(response: ModelResponse) -> bool:
+    """Whether `response` holds tool calls with complete arguments, or a complete JSON text."""
+    calls = [part for part in response.parts if isinstance(part, ToolCallPart)]
+    if calls:
+        return all(INVALID_JSON_KEY not in call.args_as_dict() for call in calls)
+    try:
+        json.loads("".join(part.content for part in response.parts if isinstance(part, TextPart)))
+    except ValueError:
+        return False
+    return True
 
-    pydantic-ai does not judge a streamed reply, because its consumer has the reply by then. The
-    event handler of a run (`drain_events`) only reads the stream to its end, so this class judges
-    that reply too. Do not use it with `run_stream()`, which cannot take a second stream.
+
+@dataclass
+class CutReplyRetry(AbstractCapability[Any]):
+    """Send a request again when the output token limit cut its reply before the reply held an
+    answer, at most `CONST_AI_OUTPUT_LIMIT_ATTEMPTS` replies for each step (#10902).
+
+    `RetryOnModelErrors` can do this too, but it judges no streamed reply, and it sets
+    `max_retries` to 0, so an Ollama model loses the retries of its SDK. The event handler of a run
+    (`drain_events`) reads the stream to its end, so a streamed reply can go again here. Do not use
+    this class with `run_stream()`, which cannot take a second stream.
     """
 
-    def __init__(self) -> None:
-        super().__init__(
-            retry_on=(OutputTokenLimitExceeded,),
-            max_attempts=CONST_AI_OUTPUT_LIMIT_ATTEMPTS,
-            initial_delay=0.0,
-        )
+    _step: int | None = field(default=None, init=False, repr=False)
+    _cut: int = field(default=0, init=False, repr=False)
+
+    async def for_run(self, ctx: RunContext[Any]) -> CutReplyRetry:
+        """A copy for each run, so runs at the same time do not share a count."""
+        return CutReplyRetry()
 
     async def after_model_request(
         self,
@@ -126,9 +147,13 @@ class CutReplyRetry(RetryOnModelErrors[Any]):
         request_context: ModelRequestContext,
         response: ModelResponse,
     ) -> ModelResponse:
-        return await super().after_model_request(
-            ctx, request_context=replace(request_context, streaming=False), response=response
-        )
+        if response.finish_reason != "length" or _holds_an_answer(response):
+            return response
+        self._cut = self._cut + 1 if self._step == ctx.run_step else 1
+        self._step = ctx.run_step
+        if self._cut >= CONST_AI_OUTPUT_LIMIT_ATTEMPTS:
+            return response
+        raise RetryModelRequest
 
 
 class GatewayCallModel(WrapperModel):

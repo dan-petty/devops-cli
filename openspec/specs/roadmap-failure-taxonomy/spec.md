@@ -138,11 +138,22 @@ The module `failure.py` SHALL hold the tuple `CLASS_BY_EXCEPTION` of (exception 
 - **THEN** it raises `OutputTokenLimitError` with the output token limit of the call and the output tokens of the last reply, `failure_class_of` gives `output_cap`, and `output_cap` is not in `INFRA_CLASSES`
 
 ### Requirement: A cut reply is asked for again
-When the output token limit cuts the reply of a model request of `run_structured_output` or of `investigate`, streamed or not, the capability `CutReplyRetry` SHALL send the same request again. It SHALL make at most `CONST_AI_OUTPUT_LIMIT_ATTEMPTS` attempts, which is 2, and SHALL keep the messages and the tool results of the run. Each attempt SHALL write its own spend record. When the limit cuts the last attempt, `run_structured_output` and the refine judge SHALL raise `OutputTokenLimitError`.
+When the output token limit cuts a reply in a run of `run_structured_output` or `investigate`, streamed or not, the capability `CutReplyRetry` SHALL send the same request again. It SHALL take at most `CONST_AI_OUTPUT_LIMIT_ATTEMPTS` cut replies for each step, which is 2, and SHALL keep the messages and tool results of the run. A reply that holds a complete JSON text or complete tool calls SHALL stay.
 
 #### Scenario: The second reply is complete
 - **WHEN** the limit cuts the first reply and the second reply is valid
-- **THEN** the run returns the second reply after 2 model requests, and the spend ledger holds 2 records
+- **THEN** the run returns the second reply after 2 model requests
+
+#### Scenario: A complete reply ends at the limit
+- **WHEN** the first reply holds a valid answer and has the finish reason `length`
+- **THEN** the run returns that reply after 1 model request
+
+### Requirement: A cut reply has a record and an error class
+Each cut reply SHALL write its own spend record. When the limit cuts the last reply, `run_structured_output` and the refine judge SHALL raise `OutputTokenLimitError`.
+
+#### Scenario: The ledger holds each reply
+- **WHEN** the limit cuts the first reply and the second reply is valid
+- **THEN** the spend ledger holds 2 records, each with the tokens and the seconds of its own request
 
 #### Scenario: The limit cuts each reply
 - **WHEN** the limit cuts the first reply and the second reply
