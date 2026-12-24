@@ -8,8 +8,19 @@
 - **THEN** `redeliver` is in `SweepResult.skipped_budget` and its step sends no request
 
 ### Requirement: A sweep row that waits too long is deferred
-A sweep row SHALL wait at most 60 seconds in total for shared request windows, across each request that the row sends. A row whose requests wait that long SHALL end as deferred: `SweepResult.deferred` SHALL name the row, the sweep SHALL run the rows after it, and the result line of `devops roadmap sweep` SHALL name each deferred row. A deferred row SHALL NOT be a failed row of the sweep and SHALL NOT count as a failed round of its job.
+A sweep row, and the orphan check before the first row, SHALL each wait at most 60 seconds in total for shared request windows. A row whose requests wait that long SHALL end as deferred: `SweepResult.deferred` SHALL name the row, the sweep SHALL run the rows after it, and the result line of `devops roadmap sweep` SHALL name each deferred row. A deferred row SHALL NOT be a failed row of the sweep and SHALL NOT count as a failed round of its job.
 
 #### Scenario: Two waiting requests of one row pass the row limit and defer the row
 - **WHEN** a test gives a sweep a full hourly window of the write requests and the due rows `refine` then `watch`, where the step of `refine` sends two write requests that each must wait 40 seconds, so each request waits less than 60 seconds but the row passes 60 seconds in total, and the step of `watch` sends only a read request
 - **THEN** `refine` is in `SweepResult.deferred`, `watch` is in `SweepResult.ran`, and the result line of the sweep names the deferred row `refine`
+
+#### Scenario: A full window holds the orphan check
+- **WHEN** a test fills the hourly window of all requests, and the orphan check of a sweep sends one request that must wait longer than 60 seconds
+- **THEN** `orphan_check` is in `SweepResult.deferred` after at most 60 seconds of the fake clock, and the sweep starts its first row
+
+### Requirement: The wait limit ends a row and not one item
+A row that writes its items through `write_each`, and the row `open`, SHALL end at the first `RequestWindowWaitTimeout`. Such a row SHALL NOT record the timeout as the failure of one item, and SHALL NOT try its next item.
+
+#### Scenario: The write of one item passes the wait limit
+- **WHEN** the Status sync of the row `implement` has two items to write, and the first write raises `RequestWindowWaitTimeout`
+- **THEN** the second item gets no write, `implement` is in `SweepResult.deferred`, no row is in `SweepResult.failed`, the next row runs, and the command ends with status 0

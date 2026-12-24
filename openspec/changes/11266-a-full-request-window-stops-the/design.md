@@ -6,6 +6,7 @@ See `proposal.md` - Why. The pieces that the change joins:
 - `RequestWindows.admit` is the process-wide GitHub request gate that `install_shared_windows` sets with `set_request_gate(windows.admit)` (`src/devops_cli/roadmap/shared_state.py:449`). It takes no arguments that name the caller, so the caller's row and its wait limit must reach it through the request scope that `admit` already reads at `src/devops_cli/roadmap/shared_state.py:322`.
 - `_take` reads the window statistics once per pass and gives the seconds until each full window has room (`src/devops_cli/roadmap/shared_state.py:264`). The full window and its reset time are therefore known at the moment that `admit` starts to wait.
 - `run_due_jobs` catches the error of each row and raises a `RoadmapRunError` whose cause is an `ExceptionGroup` (`src/devops_cli/roadmap/run.py:2173`). `run_sweep_for_repo` sees that wrapped error inside `keep_going` (`src/devops_cli/roadmap/sweep.py:335`).
+- The rows that write items (`implement`, `stage`, `cleanup`) do it through `write_each` (`src/devops_cli/roadmap/stage/stage.py:1764`), and the row `open` has a loop of its own (`src/devops_cli/roadmap/open_row.py:262`). Each of them records a `DevOpsCLIError` as the failure of one item and goes on, but raises an error of `STOP_THE_RUN` (`src/devops_cli/roadmap/stage/stage.py:1757`).
 - The near-cap skip of the sweep reads one number that the caller gives (`should_skip_near_cap`, `src/devops_cli/roadmap/sweep.py:223`). Today the caller reads the window of all requests only (`src/devops_cli/commands/roadmap_jobs.py:1629`).
 
 ## Goals / Non-Goals
@@ -23,6 +24,8 @@ Add `RequestWaitBudget` to `src/devops_cli/github/request_scope.py`. It is a sma
 
 `run_sweep_for_repo` opens `request_scope(row=name, wait_limit_seconds=CONST_ROADMAP_SWEEP_ROW_WAIT_SECONDS)` around the runner and the reread of each row, so one budget serves the whole row. The inner `request_scope(row=row.name)` of `run_due_jobs` (`src/devops_cli/roadmap/run.py:2106`) keeps the budget object, because `request_scope` uses `replace` (`src/devops_cli/github/request_scope.py:49`) and its budget field is not set, so each request of the row charges the same total. The context copy of an anyio worker thread holds the same budget object, so requests that a row sends from several threads charge the same total.
 
+The orphan check runs before the first row and does the first read of the open items (`_check_orphans`, `src/devops_cli/commands/roadmap_jobs.py:1631`). It gets a `request_scope` with the same limit and a budget of its own, so a full window of all requests cannot hold the sweep there until the deadline. The scope names the row `orphan_check`, so the wait line names it too. That is one new value of the `row` label, and the set of its values stays bounded.
+
 The constant `CONST_ROADMAP_SWEEP_ROW_WAIT_SECONDS` (60.0 s) goes in `src/devops_cli/config/constants.py` next to `CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS`.
 
 Rejected: store only the float limit in the scope. A float gives each `admit` call no shared total, so the call keeps its own count, and a row with two waiting requests can wait 60 seconds for each request and pass the 60-second limit of the row (the case of the spec scenario with two 40-second waits). The shared budget counts the total of the row.
@@ -37,7 +40,9 @@ When a window holds no room between the read and the take, `_take` gives the sam
 Rejected: read the window statistics again inside `admit` to name the window. It adds store commands for each wait and can name a window that another pod has filled after the take.
 
 ### One log line at the start of the wait
-`admit` keeps a local flag. On the first pass that must wait, it logs `MESSAGES.serve.window_wait` at the info level once, with the window, the row from `request_labels()["row"]`, the installation and the expected seconds rounded to whole seconds. Each later pass of the same wait logs nothing. The wait ends when the windows have room, when a stop ends it, or when the limit of the scope ends it.
+`admit` keeps a local flag. On the first pass that must wait, it logs `MESSAGES.serve.window_wait` at the warning level once, with the window, the row from `request_labels()["row"]`, the installation and the expected seconds rounded to whole seconds. Each later pass of the same wait logs nothing. The wait ends when the windows have room, when a stop ends it, or when the limit of the scope ends it.
+
+Rejected: log at the info level. The root logger of a sweep pod has the level WARNING, and the OTLP handler sends an INFO record only for the loggers of `_INFO_EVENT_LOGGERS` (`src/devops_cli/telemetry/logging_bridge.py:207`). The line would reach neither the pod log nor Loki. A new entry in that set would also send each other INFO record of the module.
 
 Rejected: log each sleep slice. A wait of 40 seconds writes 40 lines, and the reader cannot find the start of the wait.
 
@@ -48,14 +53,25 @@ Rejected: keep the total in `admit`, one local total for each request. A row wit
 
 `RequestWindowWaitTimeout` is a `RoadmapRunError` in `src/devops_cli/exceptions/roadmap.py` with `error_code = "REQUEST_WINDOW_WAIT_TIMEOUT"`, exported from `src/devops_cli/exceptions/__init__.py`. It is not a `ServiceStoppingError`: a stop ends a run, and a deferral only ends a row.
 
-A deferred row is not at fault, so it is no failed round of its job: `_count_failure` (`src/devops_cli/roadmap/run.py:1903`) returns before it counts the round, as it does for a stop, and `failed_result` (`src/devops_cli/roadmap/work_span.py:30`) gives `CONST_SERVICE_JOB_RESULT_HELD`, so `failed_class` gives `none` (`src/devops_cli/roadmap/work_span.py:54`). A helper `deferred_by_window(exc)` in `src/devops_cli/exceptions/roadmap.py` holds that test, and the sweep uses the same helper.
+A deferred row is not at fault, so it is no failed round of its job: `_count_failure` (`src/devops_cli/roadmap/run.py:1903`) returns before it counts the round, as it does for a stop, and `failed_result` (`src/devops_cli/roadmap/work_span.py:30`) gives `CONST_SERVICE_JOB_RESULT_HELD`, so `failed_class` gives `none` (`src/devops_cli/roadmap/work_span.py:54`). A helper `deferred_by_window(exc)` in `src/devops_cli/exceptions/roadmap.py` holds that test, and the sweep uses the same helper. It has the form of `ended_by_stop` (`src/devops_cli/exceptions/roadmap.py:87`): it follows the cause of an error, and a group is a deferral only when each member is one. A group that also holds a real failure is a failure.
 
 Rejected: return `False` from `admit`. The gate callback `set_request_gate(windows.admit)` and each call site expect no return value, so a request could not tell a refused admit from a granted one.
 
-### `keep_going` hands the deferral to the sweep
-`keep_going` in `src/devops_cli/roadmap/sweep.py:172` gains the keyword `deferred: list[str] | None = None`. When the caught error holds a `RequestWindowWaitTimeout` through its cause or its group and `deferred` is given, `keep_going` appends the row name to `deferred` and logs one warning line from the new `MESSAGES.roadmap.sweep_row_deferred`, and does not add the part to `failed`. Without `deferred` the error is a failed part as any other, because no caller outside the sweep row loop can get it: only a sweep row sets a wait limit.
+### The timeout ends the row and not one item
+Add `RequestWindowWaitTimeout` to `STOP_THE_RUN` in `src/devops_cli/roadmap/stage/stage.py:1757`. The budget of the row is spent, so each later item would get the same error. `write_each`, the row `open` and the other readers of the tuple then raise the timeout, `run_due_jobs` puts it in its group, and the sweep defers the row.
 
-`run_sweep_for_repo` passes `deferred` for each row, so a deferred row leaves `ran`, skips the line that the tick adds to `failed`, and the loop goes on with the next row. The success time of `ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP` is sent when `failed` is empty (`src/devops_cli/roadmap/sweep.py:341`), so a sweep with a deferred row and no failed part still sends it: a deferred row did its part, and the next sweep runs it again when it is due.
+`StageWriter._recording` (`src/devops_cli/roadmap/stage/stage.py:2170`) stays as it is and records nothing at a timeout, as it does for an outage of `valkey-roadmap`. A record is a write of its own, and it would wait for the same full window.
+
+Two more handlers record an error for one item: `RefineWriter._apply_or_record` (`src/devops_cli/roadmap/refine/refine.py:7844`) and `_record_failed_check_in` (`src/devops_cli/roadmap/intake/intake.py:1935`). They run in the Jobs of `refine` and `intake`, which have no wait limit. The two rows of the sweep only submit these Jobs, so the handlers do not change.
+
+Rejected: give `write_each` the timeout through `also_stop` at each call. There are 12 calls, and a new call that misses the argument would make a deferred row a failed one again.
+
+### `deferred_on_wait` hands the deferral to the sweep
+Add the context manager `deferred_on_wait(deferred, name, repo)` to `src/devops_cli/roadmap/sweep.py`. When `deferred_by_window` is true for the error of its block, it appends `name` to `deferred`, logs one warning line from the new `MESSAGES.roadmap.sweep_row_deferred`, and ends the error. Each other error goes on. `run_sweep_for_repo` puts it inside `keep_going` for each row, with the name of the row, and for the orphan check, with the name `orphan_check`. `keep_going` does not change.
+
+A deferred row leaves `ran`, adds nothing to `failed`, and the loop goes on with the next row. The success time of `ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP` is sent when `failed` is empty (`src/devops_cli/roadmap/sweep.py:341`), so a sweep with a deferred row and no failed part still sends it: a deferred row did its part, and the next sweep runs it again when it is due.
+
+Rejected: a keyword `deferred` of `keep_going`. Its callers outside the sweep would get a second result that they never use, and its part name `row implement` is not the name that the result line needs.
 
 Rejected: catch the raw `RequestWindowWaitTimeout` in `run_sweep_for_repo`. `run_due_jobs` raises the `RoadmapRunError` before the sweep sees the row, so the sweep gets the wrapped error and not the timeout.
 
@@ -65,13 +81,15 @@ Rejected: catch the raw `RequestWindowWaitTimeout` in `run_sweep_for_repo`. `run
 Rejected: reuse `skipped_budget`. It hides whether the row never started or started and waited, and an operator reads the two differently.
 
 ### The smaller free part of the two hourly windows
-`RequestWindows.remaining_ratio()` in `src/devops_cli/roadmap/shared_state.py` reads the hourly window of all requests and the hourly window of the content requests with `spent()` and `spent(content=True)` and gives the smaller of `(limit - spent) / limit`. `_remaining_ratio` in `src/devops_cli/commands/roadmap_jobs.py:1626` becomes `windows.remaining_ratio()`. `should_skip_near_cap` keeps its signature and its threshold of `SWEEP_NEAR_CAP_RATIO`.
+`RequestWindows.remaining_ratio()` in `src/devops_cli/roadmap/shared_state.py` reads the hourly window of all requests and the hourly window of the content requests with `spent()` and `spent(content=True)` and gives the smaller of `(limit - spent) / limit`. The closure `_remaining_ratio` in `src/devops_cli/commands/roadmap_jobs.py:1626` goes: the command gives `windows.remaining_ratio`, and `None` when `install_shared_windows` gives no windows (a local run with no `roadmap.state.url`). `should_skip_near_cap` keeps its signature and its threshold of `SWEEP_NEAR_CAP_RATIO`.
 
 Rejected: change `should_skip_near_cap` to take two ratios. It puts the knowledge of the window names and the limits of `limits` into the sweep, and each caller would still have to give both numbers.
 
 ## Risks / Trade-offs
 - [A row deferred when the window is full sends its requests again at its next interval, so the sweep of a full write window can repeat the same work] → The deferral is a bounded loss, which is better than a stopped sweep that holds the lock and runs no later row. The volume of `redeliver` stays the open issue #11242.
 - [A deferred row's row runner may have written a partial result before it waited] → The request that times out raises inside the row, and the row records no success: `run_due_jobs` keeps the row out of `succeeded_jobs` (`src/devops_cli/roadmap/run.py:2120`), so the next round runs the row again on its due schedule.
+- [The limit is one budget for each row, so many rows that wait add up: the orphan check and the 12 rows that are not low priority could wait 780 seconds in total, which is more than the deadline of 600 seconds] → The window moves, so it gets room while the first rows wait. The longest wait of one request in a day of measurement was 197 seconds, which is 4 rows. The log now names each wait, so a sweep that still ends at the deadline shows the cause.
+- [A full window writes one WARNING line for each request that waits, also in a stage Job or a router round] → The hourly windows cap the count of these lines at the count of requests, and each line is a real wait.
 - [The 60-second limit is a constant and not a setting] → The issue puts the limits in the config out of scope; the constant sits beside the other wait constants of the window.
 
 ## Open Questions
