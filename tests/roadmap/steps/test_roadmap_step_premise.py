@@ -35,6 +35,7 @@ from devops_cli.roadmap.steps.premise import (
 from devops_cli.roadmap.stores.store import (
     CloseReason,
     GitHubState,
+    Item,
     PremiseRecordKey,
 )
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -293,6 +294,44 @@ def test_one_repair_clears_fixable_reject_and_prevents_premise_reject() -> None:
     assert item.job_record.get(PremiseRecordKey.REPAIRED) == "true"
     assert PremiseRecordKey.CAUSE not in item.job_record
     assert has_person_cause(item) is False
+
+
+@pytest.mark.parametrize("change", ["edited", "closed"])
+def test_a_pass_reads_each_due_item_again_before_its_verdict(
+    change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The listing of a store with a snapshot is as old as the start of the pass, and the model
+    calls of intake run after it. A verdict or a repair from that record would write the old text
+    over the edit of a person, or write to an issue that closed (#11348)."""
+    store = InMemoryRoadmapStore()
+    num = _seed_triage_item(store, body="placeholder")
+    store.write_issue_body(num, f"Old text.\n\n### Dependencies\n\n- #{num}\n")
+    listed = store.open_items()
+    monkeypatch.setattr(store, "open_items", lambda: listed)
+    read, fresh_reads = store.item, []
+
+    def _item(number: int, *, fresh: bool = False) -> Item | None:
+        fresh_reads.append((number, fresh))
+        return read(number, fresh=fresh)
+
+    monkeypatch.setattr(store, "item", _item)
+    if change == "edited":
+        store.write_issue_body(num, f"New text.\n\n### Dependencies\n\n- #{num}\n")
+    else:
+        store.close_by_hand(num, CloseReason.COMPLETED)
+    before = store.issue(num)
+
+    summary = run_premise(store, repo=REPO, mode="on", now=NOW)
+
+    after = store.issue(num)
+    assert before is not None
+    assert after is not None
+    if change == "edited":
+        assert ("New text." in after.body, "Old text." in after.body) == (True, False)
+        assert [line.repaired for line in summary.lines] == [True]
+    else:
+        assert (summary.lines, after) == ((), before)
+    assert (num, True) in fresh_reads
 
 
 def test_unfixed_reject_in_on_mode_writes_premise_reject_without_closing() -> None:
