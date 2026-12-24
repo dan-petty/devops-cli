@@ -27,6 +27,7 @@ from devops_cli.output.serialization import TableJsonFormat
 from devops_cli.roadmap import brain_upkeep, brain_weekly
 from devops_cli.roadmap.brain_audit import prime_brain_task_series, record_task_metrics
 from devops_cli.roadmap.brain_store import OWNER_SCOPE
+from devops_cli.roadmap.job_result import job_lines_to_stderr
 from devops_cli.roadmap.request_plan import render_dry_run
 
 if TYPE_CHECKING:
@@ -171,21 +172,22 @@ def _execute_brain_daily(
     results: list[BrainRunResult] = []
     failed = 0
     try:
-        for repo in repos:
-            consolidate_store, edges = _consolidate_inputs("daily", repo, mode)
-            res = brain_upkeep.run_daily(
-                repo,
-                mode=mode,
-                tier=brain_tier,
-                devops_tier=devops_tier,
-                consolidate_store=consolidate_store,
-                edges=edges,
-            )
-            results.append(res)
-            if res.exit_code != 0 and failed == 0:
-                failed = res.exit_code
-        proposals = brain_upkeep.run_proposals(OWNER_SCOPE, mode=mode, tier=brain_tier)
-        results.append(proposals)
+        with job_lines_to_stderr():
+            for repo in repos:
+                consolidate_store, edges = _consolidate_inputs("daily", repo, mode)
+                res = brain_upkeep.run_daily(
+                    repo,
+                    mode=mode,
+                    tier=brain_tier,
+                    devops_tier=devops_tier,
+                    consolidate_store=consolidate_store,
+                    edges=edges,
+                )
+                results.append(res)
+                if res.exit_code != 0 and failed == 0:
+                    failed = res.exit_code
+            proposals = brain_upkeep.run_proposals(OWNER_SCOPE, mode=mode, tier=brain_tier)
+            results.append(proposals)
     except Exception:
         record_task_metrics("daily", "tempfail")
         raise

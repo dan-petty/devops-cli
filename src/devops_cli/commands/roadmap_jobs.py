@@ -1551,6 +1551,7 @@ def sweep_cmd(
         write_stdout(f"Dry run: would sweep {len(targets)} repos: {', '.join(targets)}\n")
         return
 
+    from devops_cli.roadmap.job_result import job_lines_to_stderr
     from devops_cli.roadmap.run import service_state_dir
     from devops_cli.roadmap.sweep import keep_going, known_sweep_event
 
@@ -1561,17 +1562,19 @@ def sweep_cmd(
     event = known_sweep_event(event)
     listing = lane_listing(service_state_dir(), "sweep")
     failed: list[str] = []
-    for target in targets:
-        with keep_going(failed, "sweep", target):
-            result = _sweep_repository(target, listing, event)
-            failed.extend(result.failed)
-            if result.skipped_locked:
-                write_stdout(f"Skipped {target}: sweep lock held.\n")
-            else:
-                write_stdout(
-                    f"Swept {target}: ran={len(result.ran)} "
-                    f"skipped_budget={len(result.skipped_budget)} failed={len(result.failed)}\n"
-                )
+    # The rows run in this process, and the job grades read the log of its container (#11250).
+    with job_lines_to_stderr():
+        for target in targets:
+            with keep_going(failed, "sweep", target):
+                result = _sweep_repository(target, listing, event)
+                failed.extend(result.failed)
+                if result.skipped_locked:
+                    write_stdout(f"Skipped {target}: sweep lock held.\n")
+                else:
+                    write_stdout(
+                        f"Swept {target}: ran={len(result.ran)} "
+                        f"skipped_budget={len(result.skipped_budget)} failed={len(result.failed)}\n"
+                    )
     if not repo.strip():
         _run_absent_repo_cleanup(targets, service_state_dir().parent)
     _raise_for_failed_parts(failed)

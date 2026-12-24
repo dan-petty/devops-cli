@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +31,7 @@ from devops_cli.roadmap.stores.store import ItemField
 from tests.support.fakes.model import deterministic_embedding
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.roadmap_job_result import stderr_result_fields
 
 runner = CliRunner()
 
@@ -204,6 +205,23 @@ def test_brain_daily_all_scopes_runs_each_repo_and_owner_proposals(
     assert result.exit_code == 0, result.output
     assert daily == ["acme/one", "acme/two"]
     assert proposals == [OWNER_SCOPE]
+
+
+def test_brain_daily_writes_the_result_line_of_each_repository_to_stderr(
+    cli: Callable[..., Any],
+    brain_tier: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The log of the container `main` holds the stderr of the command, and the job grades read
+    that log. A line that only the OpenTelemetry handler takes is in no container log (#11250)."""
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps(["acme/one", "acme/two"]))
+
+    result = cli("roadmap", "brain", "daily", "--all-scopes", "--skip-if-paused")
+
+    assert result.exit_code == 0, result.output
+    assert [
+        (line["job"], line["repo"], line["result"]) for line in stderr_result_fields(result.stderr)
+    ] == [("brain_daily", "acme/one", "planned"), ("brain_daily", "acme/two", "planned")]
 
 
 def test_brain_daily_all_scopes_exits_75_when_one_repo_fails(

@@ -34,7 +34,7 @@ from tests.support.infra import (
     in_export,
     recorded_read,
 )
-from tests.support.roadmap_job_result import result_fields
+from tests.support.roadmap_job_result import stderr_result_fields
 
 REPO = "example-org/infra"
 PLAYBOOK = "ansible/playbooks/03_k3s.yaml"
@@ -239,19 +239,20 @@ def test_the_three_phases_on_one_run_folder_give_the_report_of_one_run(
 
 
 def test_publish_writes_the_infra_apply_line_that_the_selector_reads(
-    lab: Lab, github_api: GitHubApiFake, caplog: pytest.LogCaptureFixture, tmp_path: Path
+    lab: Lab, github_api: GitHubApiFake, tmp_path: Path
 ) -> None:
-    """The `infra_apply` line comes from `publish`, the container that `RESULT_LINE_SELECTOR`
-    reads, and the selector matches it (#9286)."""
+    """The `infra_apply` line is on stderr of `publish`, the container that `RESULT_LINE_SELECTOR`
+    reads, and the selector matches it (#9286). A line that only the OpenTelemetry handler takes
+    is in no container log (#11212). `prepare` and `agent` write no line."""
     _comment_routes(github_api)
     work = str(tmp_path / "run")
-    lab(*_STEP, "--phase", "prepare", "--work", work)
-    lab(*_STEP, "--phase", "agent", "--work", work)
-    caplog.clear()
+    prepared = lab(*_STEP, "--phase", "prepare", "--work", work)
+    applied = lab(*_STEP, "--phase", "agent", "--work", work)
 
-    lab(*_STEP, "--phase", "publish", "--work", work)
+    published = lab(*_STEP, "--phase", "publish", "--work", work)
 
-    [line] = result_fields(caplog)
+    [line] = stderr_result_fields(published.stderr)
+    assert (stderr_result_fields(prepared.stderr), stderr_result_fields(applied.stderr)) == ([], [])
     container = "publish"
     selector = re.search(r'container=~"([^"]+)"', RESULT_LINE_SELECTOR)
     assert selector is not None
@@ -330,7 +331,6 @@ def test_a_phase_below_the_access_level_does_nothing_and_exits_0(
 def test_phased_apply_records_a_refused_or_stopped_apply_in_publish(
     lab: Lab,
     github_api: GitHubApiFake,
-    caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     target_fn: str,
@@ -383,10 +383,9 @@ def test_phased_apply_records_a_refused_or_stopped_apply_in_publish(
     payload = json.loads(out_file.read_text(encoding="utf-8"))
     assert payload["report"]["result"] == expected_result
 
-    caplog.clear()
     publish = lab(*_STEP, "--phase", "publish", "--work", work)
     assert publish.exit_code == 1
-    [line] = result_fields(caplog)
+    [line] = stderr_result_fields(publish.stderr)
     assert (line["job"], line["result"], line["repo"]) == ("infra_apply", "failed", REPO)
     if target_fn == "_apply":
         assert line["changed"] == "2"
