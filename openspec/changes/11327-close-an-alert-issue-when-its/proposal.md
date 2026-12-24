@@ -7,10 +7,10 @@ The incident step keeps alert issues open that it must close. `close_quiet_alert
 ## What Changes
 
 - The quiet query of each alert issue matches `alertname` and `alertstate="firing"`.
-- For a class `warning:<alertname>:ns=<namespace>:node=<node>`, the query also matches the `namespace` and the `node` that the class names. A node can hold a port (`host:port`).
+- For a class `warning:<alertname>:ns=<namespace>:node=<node>`, the query also matches the `namespace` and the `node` that the class names. A node can be a host with a port or a URL.
 - A namespace or a node that holds the mask `<masked-host>` gives no matcher. The other matchers stay.
 - For each other class, such as the class `alert:` of a critical alert, the query matches no other label.
-- A class value with a character that can change the query closes nothing, and the step sends no query for it.
+- An unsafe class value, such as a value with a double quote, closes nothing, and the step sends no query for it.
 - The comment of the close names the full query. The query for `Watchdog` stays as the check of the read.
 - `docs/ROADMAP_WORKFLOW.md` gives the same rule.
 

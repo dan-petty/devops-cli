@@ -32,6 +32,10 @@ The quiet query SHALL read `ALERTS` of the last 24 hours and SHALL match `alertn
 - **WHEN** the class is `warning:TargetDown:node=metrics.example.com:8080`
 - **THEN** the query holds `node="metrics.example.com:8080"` and no matcher `namespace`
 
+#### Scenario: A node with a URL
+- **WHEN** the class is `warning:TargetDown:ns=monitoring:node=https://grafana.example.com/`
+- **THEN** the query holds `namespace="monitoring"` and `node="https://grafana.example.com/"`
+
 #### Scenario: A masked node
 - **WHEN** the class is `warning:TargetDown:ns=web:node=<masked-host>:8443`
 - **THEN** the query holds `namespace="web"` and no matcher `node`
@@ -49,10 +53,10 @@ The quiet query SHALL read `ALERTS` of the last 24 hours and SHALL match `alertn
 - **THEN** the query holds only the matchers `alertname` and `alertstate="firing"`
 
 ### Requirement: An unsafe class value closes nothing
-The incident step SHALL send no quiet query and SHALL keep the issue open when the body has no alert name, or when the alert name, the `ns=` value or the `node=` value is unsafe. An alert name SHALL be safe with only letters, digits and `_`. A namespace SHALL also be safe with `.`, `-` and the mask `<masked-host>`, and a node with these and `:`. Each other character, such as a quote or a backslash, SHALL make a value unsafe.
+The incident step SHALL send no quiet query and SHALL keep the issue open when the body has no alert name, or when the alert name, the `ns=` value or the `node=` value is unsafe. An alert name SHALL be safe with only letters, digits and `_`. A namespace SHALL also be safe with `.`, `-` and the mask `<masked-host>`. A node SHALL be unsafe only when it holds a double quote, a backslash or white space.
 
-#### Scenario: A quote or a backslash
-- **WHEN** the alert name, the namespace or the node holds a quote or a backslash
+#### Scenario: A double quote, a backslash or white space
+- **WHEN** the alert name, the namespace or the node holds a double quote, a backslash or white space
 - **THEN** the step sends no quiet query for the issue and the issue stays open
 
 #### Scenario: The body has no alert name
