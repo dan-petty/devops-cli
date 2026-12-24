@@ -1220,12 +1220,12 @@ class AIConfig(BaseModel):
         default=False, description="Permit private-IP network targets"
     )
     max_retries: Annotated[int, Variable()] = Field(
-        description="Maximum retry count for AI requests upon response validation failure. A call to the LLM gateway is also sent at most this many times again, and only when it did not reach the gateway, or when its stream failed before its first event: the gateway retries every other failure",
+        description="Maximum retry count for AI requests upon response validation failure. A call to the LLM gateway is also sent at most this many times again, and only when it did not reach the gateway, or when its stream failed before its first event: the gateway retries every other failure. This count does not apply to HTTP 429: the call waits for `retry-after` and goes again, with a limit of its own",
         default=DEFAULT_AI_MAX_RETRIES,
         ge=0,
     )
     request_timeout_seconds: Annotated[int, Variable()] = Field(
-        description="The seconds that one pydantic-ai call to a chat group of the LLM gateway may take: every send of the call and the read of its stream. A call past it raises ModelRequestTimeout and is not sent again. Keep it above the router timeout of the gateway, so the gateway can retry a stuck attempt or fall back first. The implement step uses `roadmap.implement.request_timeout_seconds`",
+        description="The seconds that one pydantic-ai call to a chat group of the LLM gateway may take: every send of the call and the read of its stream. A call past it raises ModelRequestTimeout and is not sent again. Keep it above the router timeout of the gateway, so the gateway can retry a stuck attempt or fall back first. The implement step uses `roadmap.implement.request_timeout_seconds`. A structured call with a time limit of its own, such as `roadmap.intake.call_timeout_s`, uses that limit",
         default=DEFAULT_AI_REQUEST_TIMEOUT_SECONDS,
         ge=1,
     )

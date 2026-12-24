@@ -43,8 +43,7 @@ from pydantic_ai.exceptions import (
 )
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.usage import UsageLimits
-from pydantic_ai_harness.coder import FILE_TOOL_NAMES
-from pydantic_ai_harness.shell import SHELL_TOOL_NAMES
+from pydantic_ai.workspaces import WorkspaceError
 
 from devops_cli.ai.client.models import AIClientError, AICredentialsError, spend_limit_error
 from devops_cli.ai.task_loader import load_task_prompt
@@ -79,7 +78,7 @@ from devops_cli.exceptions.tools import DependencyError, ToolExecutionError
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
-from devops_cli.roadmap.agent_run import RunTrace, ensure_agent_run_context
+from devops_cli.roadmap.agent_run import RunTrace, bounded_text, ensure_agent_run_context
 from devops_cli.roadmap.attempt_evaluation import PhaseFact, RunFacts, build_run_facts
 from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, kill_of, sigterm_raises
 from devops_cli.roadmap.body_hash import body_hashes
@@ -167,6 +166,7 @@ from devops_cli.roadmap.stage.stage_rejected import reasons_of
 from devops_cli.roadmap.stage.stage_validate import validate_change
 from devops_cli.roadmap.stores.store import Item, PremiseRecordKey, RoadmapStore, StageRecordKey
 from devops_cli.roadmap.time_budget import TimeBudget
+from devops_cli.roadmap.workspace_timeouts import WORKSPACE_TOOL_NAMES
 from devops_cli.security.sanitizer import find_secret, mask_secrets
 
 _GIT_OPERATION: Final[str] = "roadmap.stage.phases"
@@ -636,9 +636,6 @@ def prepare_stage_job(
         return None if run is None else ended(run)
 
 
-_CODER_TOOL_NAMES: Final[frozenset[str]] = frozenset({*FILE_TOOL_NAMES, *SHELL_TOOL_NAMES})
-
-
 class StageOutcome(_Model):
     """`out/outcome.json` of the agent phase (#6705): the end and fixed counts of the run. It
     holds no text of the model."""
@@ -755,7 +752,7 @@ def _ready_workspace(
     return env, warnings
 
 
-def _end_of(error: AgentRunError | DevOpsCLIError) -> StageEnd:
+def _end_of(error: Exception) -> StageEnd:
     """The end of a run that `error` stopped."""
     if isinstance(error, RunTimedOut):
         return StageEnd.TIMEOUT
@@ -766,10 +763,14 @@ def _end_of(error: AgentRunError | DevOpsCLIError) -> StageEnd:
     return StageEnd.CI_INFRA
 
 
-def _log_stop(end: StageEnd, error: AgentRunError | DevOpsCLIError) -> None:
+def _log_stop(end: StageEnd, error: Exception) -> None:
     """Write one line for the error that stopped the agent: the end, the type of the error and its
     HTTP status. The line holds no text of the model and no text of the body of the answer, so a
-    person finds the cause of a failed model call in the log of the Job (#8205)."""
+    person finds the cause of a failed model call in the log of the Job (#8205). An error of the
+    workspace also gives its own text, as no other record of the run holds it (#11240)."""
+    name = type(error).__name__
+    if not isinstance(error, AgentRunError | DevOpsCLIError):
+        name = bounded_text(f"{name}: {error}")
     status = (
         error.status_code
         if isinstance(error, ModelHTTPError)
@@ -779,7 +780,7 @@ def _log_stop(end: StageEnd, error: AgentRunError | DevOpsCLIError) -> None:
     )
     print_muted(
         MESSAGES.roadmap.stage_agent_stopped.format(
-            end=end.value, error=type(error).__name__, status="none" if status is None else status
+            end=end.value, error=name, status="none" if status is None else status
         ),
         safe=True,
     )
@@ -897,7 +898,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
                     )
             except AttemptKilled as killed:
                 raise AttemptKilled(kill_of(time_budget, killed)) from None
-            except (AgentRunError, DevOpsCLIError) as error:
+            except (AgentRunError, DevOpsCLIError, WorkspaceError, OSError) as error:
                 end = _end_of(error) if ready else StageEnd.SETUP
                 _log_stop(end, error)
     finally:
@@ -910,7 +911,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
     facts: RunFacts | None = None
     if ready and inputs.engine is StageEngine.CODER and messages:
         trace = RunTrace(row="stage")
-        trace.absorb(messages, tools=_CODER_TOOL_NAMES)
+        trace.absorb(messages, tools=WORKSPACE_TOOL_NAMES)
         facts = build_run_facts(
             traces=[trace],
             phases=[PhaseFact(name="agent", seconds=float(elapsed_seconds))],

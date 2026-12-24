@@ -12,8 +12,9 @@ The agent is one pydantic-ai `Agent` on the model of the task `stage`:
 - `RequireVerification` with no exempt path, so an edit of a plan file counts, and the pattern of
   the one check: `openspec validate <change> --strict`. It sends a run back to its check;
   `publish` runs its own checks again as the gate.
-- `Hooks` with a listener of `CompletionUnverifiedEvent` and the count of each tool call
-  (`observe_tool_calls`). The run timeout (`Agent.run_sync(timeout=...)`) enforces the time budget.
+- `Hooks` with a listener of `CompletionUnverifiedEvent`, the count of each tool call
+  (`observe_tool_calls`) and the failed call for a command that does not start in time
+  (`fail_timed_out_calls`). The run timeout (`Agent.run_sync(timeout=...)`) enforces the time budget.
 
 The agent has no tool of its own. The shell is no security boundary: the agent phase holds no
 GitHub credential.
@@ -39,6 +40,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
 from devops_cli.roadmap.agent_run import ToolErrorClass, ToolOutcome
 from devops_cli.roadmap.tool_metrics import observe_tool_calls
+from devops_cli.roadmap.workspace_timeouts import fail_timed_out_calls
 from devops_cli.security.sanitizer import mask_secrets
 
 # The check of the stage agent, as `RequireVerification` matches it at the start of a step of a
@@ -64,14 +66,16 @@ class StageRunLog:
 
 
 def _hooks(log: StageRunLog) -> Hooks[None]:
-    """The listener of the unverified end and tool error telemetry."""
+    """The listener of the unverified end, the failed call of a timeout and tool error telemetry."""
     hooks = Hooks[None]()
 
     @hooks.on.event(CompletionUnverifiedEvent)
     async def unverified(_ctx: RunContext[None], event: CompletionUnverifiedEvent) -> None:
         log.unverified = event
 
-    return observe_tool_calls(hooks, row="stage", toolset="coder", seen=log.seen)
+    return observe_tool_calls(
+        fail_timed_out_calls(hooks), row="stage", toolset="coder", seen=log.seen
+    )
 
 
 def build_stage_agent(
@@ -86,16 +90,15 @@ def build_stage_agent(
     """The stage agent, as the module says, in the clone `clone`. `env` is the environment of
     its commands, `instructions` the prompt of the task, `window` the context window of the task,
     and `log` what the hooks record."""
-    from devops_cli.ai.models.gateway import gateway_retry_capability
+    from devops_cli.ai.models.gateway import gateway_retry_capabilities
 
-    retry_cap = gateway_retry_capability(model)
     coder = Coder[None](instructions=instructions, repo_context=False, sub_agents=False)
     return Agent(
         TaskWindowModel(model, window),
         name="stage_plan",
         output_type=str,
         capabilities=[
-            *([retry_cap] if retry_cap is not None else ()),
+            *gateway_retry_capabilities(model),
             LocalWorkspace(clone, env=env),
             coder,
             RequireVerification[None](

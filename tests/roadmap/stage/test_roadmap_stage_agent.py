@@ -24,6 +24,7 @@ from pydantic_ai_harness.sub_agents import SubAgents
 
 from devops_cli.ai.spend.ledger import SpendLedger
 from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
+from tests.support.fakes.clock import ClockFake
 from tests.support.model_script import ModelScript, say
 
 CHANGE = "1-the-job-drops-a-comment"
@@ -169,13 +170,17 @@ def test_build_stage_agent_records_spend_for_each_model_request(
     assert rows == [("agent_run", "stage", "test"), ("agent_run", "stage", "test")]
 
 
+@pytest.mark.parametrize("refused", [(), (2,)], ids=["answered", "rate-limited"])
 def test_stage_agent_runs_a_tool_turn_on_the_gateway_model(
     tmp_path: Path,
     web: Any,
+    clock: ClockFake,
     monkeypatch: pytest.MonkeyPatch,
+    refused: tuple[int, ...],
 ) -> None:
     """`build_stage_agent` completes a tool call and reply on `get_task_model('stage')` against
-    a fake HTTP gateway (#9853)."""
+    a fake HTTP gateway (#9853). An HTTP 429 of the request limit after the tool call makes the
+    run wait, and its work stays (#11247)."""
     import json
 
     import httpx2
@@ -234,13 +239,16 @@ def test_stage_agent_runs_a_tool_turn_on_the_gateway_model(
         },
     ]
     calls: list[httpx2.Request] = []
+    bodies = iter(replies)
 
     def serve(request: httpx2.Request) -> httpx2.Response | None:
         if not request.url.path.endswith("/chat/completions"):
             return None
         calls.append(request)
-        body = replies[min(len(calls) - 1, len(replies) - 1)]
-        return as_requested(request, httpx2.Response(200, json=body))
+        if len(calls) in refused:
+            error = {"error": {"message": "Limit type: requests. Current limit: 120"}}
+            return httpx2.Response(429, headers={"retry-after": "60"}, json=error)
+        return as_requested(request, httpx2.Response(200, json=next(bodies)))
 
     web.serve(serve)
 
@@ -254,6 +262,8 @@ def test_stage_agent_runs_a_tool_turn_on_the_gateway_model(
         log=StageRunLog(),
     )
 
-    result = agent.run_sync("Read note.txt and reply done.")
+    with Agent.using_sleep(clock.sleep_async):
+        result = agent.run_sync("Read note.txt and reply done.")
 
-    assert (result.output, len(calls)) == ("done", 2)
+    assert (result.output, len(calls)) == ("done", 2 + len(refused))
+    assert clock.waits == [60.0] * len(refused)

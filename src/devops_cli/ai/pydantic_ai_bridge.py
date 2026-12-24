@@ -316,7 +316,8 @@ def _resolve_ollama_model(model_str: str, active_settings: Settings) -> Any:
 def _gateway_call_model(model_obj: Any, ai_cfg: AIConfig) -> Any:
     """The chat model of a gateway group with the one retry layer of a gateway call (#5965): it
     goes to the gateway at most `ai.max_retries` + 1 times, under one deadline of
-    `ai.request_timeout_seconds`. The gateway retries every other failure."""
+    `ai.request_timeout_seconds`. The gateway retries every other failure, except a call over the
+    request limit of the key, which `RateLimitWait` sends again after a wait (#11247)."""
     from devops_cli.ai.models.gateway import GatewayCallModel
 
     return GatewayCallModel(

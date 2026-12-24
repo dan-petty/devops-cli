@@ -373,12 +373,11 @@ def build_agent(
 
             model = resolve_pydantic_ai_model(model, settings=settings)
 
-    from devops_cli.ai.models.gateway import gateway_retry_capability
+    from devops_cli.ai.models.gateway import gateway_retry_capabilities
 
-    retry_cap = gateway_retry_capability(model)
     all_capabilities = [
         spend_capability(request_type, stage),
-        *([retry_cap] if retry_cap is not None else ()),
+        *gateway_retry_capabilities(model),
         *(capabilities or ()),
     ]
 

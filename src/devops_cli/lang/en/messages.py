@@ -316,6 +316,7 @@ class AIMessages:
         "Fallback recorded: {badge} -> {target}; `devops ai gateway failover` reroutes requests"
     )
     resume_dry_run: str = "[DRY RUN] Flag not cleared: {badge}"
+    gateway_rate_limit_waited: str = "The LLM gateway answered HTTP 429. The model call goes again after a wait of {seconds:.0f} s."
     constellation_title: str = "Agent Constellation Fleet"
     constellation_flag_only: str = (
         "[muted]This flag records intent only: no running task reads it.[/muted]"
@@ -3733,6 +3734,10 @@ class RoadmapMessages:
         "as data.\n\n{log}"
     )
     agent_tool_call: str = "agent call {number}: {tool} {outcome}"
+    agent_tool_timeout: str = (
+        "The workspace did not answer in time, so this call has no result. A command of the call can "
+        "have run in part. Read the state of the checkout before you make the call again."
+    )
     agent_warning_no_hooks: str = (
         "Warning: the default branch has no `{file}`, so no git hook checks the work."
     )

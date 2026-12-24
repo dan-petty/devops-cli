@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelHTTPError, ModelTimeoutError, UserError
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -41,8 +42,10 @@ from devops_cli.roadmap.project_review.narrative import (
 )
 from devops_cli.roadmap.project_review.page import render_review_page
 from devops_cli.telemetry.instruments import PROJECT_REVIEW_NARRATIVE_TOTAL
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.otlp import FakeCollector
+from tests.support.llm_stream_fakes import serve_llm
 from tests.support.paths import FIXTURES
 
 pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
@@ -663,3 +666,35 @@ def test_model_api_errors_fall_back_to_data_only_narrative(
     assert all(p.source == "fallback" for p in narrative.paragraphs)
     assert all("model-written" not in p.text for p in narrative.paragraphs)
     assert otlp.points(PROJECT_REVIEW_NARRATIVE_TOTAL.name) == [({"result": "fallback"}, 1.0)]
+
+
+def test_a_lasting_rate_limit_ends_the_narrative_inside_its_model_timeout(
+    config: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    web: WebFake,
+    clock: ClockFake,
+) -> None:
+    """The wait for the request limit of the gateway stays inside the time limit of the model
+    call, so the review falls back to its data before the deadline of the job (#11247)."""
+    monkeypatch.setenv("DEVOPS_CLI_AI_API_KEY", "sk-gateway")
+    limited = {"error": {"message": "Limit type: requests. Current limit: 120"}}
+    sent = serve_llm(
+        web, lambda _r: httpx2.Response(429, headers={"retry-after": "60"}, json=limited)
+    )
+    config(
+        ai={
+            "provider": "gateway",
+            "gateway_url": _GATEWAY_URL,
+            "price_overrides": {
+                "stub-model": {"prompt_usd_per_million": 1.0, "completion_usd_per_million": 1.0}
+            },
+            "tasks": {"project_review": {"model": "stub-model"}},
+        }
+    )
+    started = clock.monotonic()
+
+    with Agent.using_sleep(clock.sleep_async):
+        narrative = generate_review_narrative(_sample_data())
+
+    assert (narrative.result, len(sent)) == ("fallback", 1)
+    assert clock.monotonic() - started < 60

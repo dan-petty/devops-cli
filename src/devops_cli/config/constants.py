@@ -3842,6 +3842,13 @@ CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS: Final[int] = 32_000
 # The attempts of one model request when the output token limit cuts each reply (#10902). A DeepSeek reply that runs to the limit is random: on 2026-12-24, 5 of 36 calls with
 # the messages of 3 failed refine items ran to it, and 31 gave an answer.
 CONST_AI_OUTPUT_LIMIT_ATTEMPTS: Final[int] = 2
+# The window of a request limit of the LLM gateway, which LiteLLM sends as `retry-after`
+# (`rate_limit_window_size`), and the attempts of one model call that gets HTTP 429 (#11247).
+# Each job of the cluster shares the limit of one key. The largest burst that was measured, 329
+# embedding batches at 120 requests each minute (#11229), fills 3 windows in sequence, so a call
+# gets 4 waits.
+CONST_AI_RATE_LIMIT_WINDOW_SECONDS: Final[float] = 60.0
+CONST_AI_RATE_LIMIT_ATTEMPTS: Final[int] = 5
 # The loopback host name (RFC 6761). With the loopback addresses, which `ipaddress` recognises,
 # it names the workstation itself, so a configured service URL may use it without
 # `ai.allow_private_network` (`configured_level`).
