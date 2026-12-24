@@ -251,3 +251,10 @@ Public and private repositories share the one collection. One access filter in `
 
 ### 8. tool adapters
 Tool-specific code stays behind one adapter, so a replacement changes that adapter and the configuration, not the callers. A decision record that picks a tool says how to replace it (`## Leaving the Tool`, [docs/adr/README.md](docs/adr/README.md)).
+
+### 9. local workstation model
+- **Timeouts**: High timeouts support local LLM inference (Ollama on a CPU or a GPU) and corporate proxies. The defaults are 3600 s for an LLM request (`DEFAULT_HTTP_TIMEOUT_SECONDS`), 1200 s for a review request (`DEFAULT_REVIEW_TIMEOUT_SECONDS`) and 1800 s for a subprocess (`DEFAULT_SUBPROCESS_TIMEOUT_SECONDS`). `ai.timeout` or `ai.tasks.<task>.timeout` sets another value for the first two.
+- **SSH keys**: The dev container bind-mounts `${localEnv:HOME}/.ssh` by design, for the local generation of SSH keys and their rotation after 90 days.
+- **Workspace boundary**: Path traversal checks (`_is_safe_workspace_path`) keep file commands inside the repository.
+- **One source of tools**: The [devtools image](https://github.com/dan-petty/devtools) installs each command-line tool, and the dev container and the runner image build from it. devops-cli is no package manager: it finds each tool on `PATH` and reads the version that the installed tool states. It holds no tool version, digest or checksum (#4363). On another host, such as macOS, run `mise install` with the `mise.toml` of the devtools repository. OpenSpec and Style Dictionary are devDependencies of the root `package.json`, and `npm ci --ignore-scripts` installs them.
+- **Design justification**: An inline comment `# NOTE (Design Justification - <REF>): ...` above a code construct gives the reason of an intentional trade-off, with its reference.

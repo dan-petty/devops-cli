@@ -53,7 +53,7 @@ scope_descriptions:
     release: The release-please workflow, the changelog and the published artifacts
     repos: The devops repos commands and worktrees
     research: 'The research agent: the pins of the project and the news about them'
-    review: Multi-persona code review engine, verification, and findings
+    review: Code review engine, verification, and findings
     roadmap: 'The roadmap jobs: intake, refine, stage, implement and the Service that
         runs them'
     sandbox: The bubblewrap sandbox and its egress rules

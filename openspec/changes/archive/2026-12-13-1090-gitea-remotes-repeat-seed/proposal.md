@@ -36,7 +36,7 @@ Read on 2026-12-13 with git 2.55.0 and Gitea 28.4.0 (`GET /api/v1/version`):
 - `git config --add` twice on the same key gives 4 values. `git config --replace-all <key> ""` then `git config --add <key> '!devops repos gitea credential'` gives 2 values, also on a key that holds 4. `git config --unset-all` of a key that is not set exits with 5.
 - A pre-push hook that prints `HOOK-RAN` and exits 1 runs also when `git push` has nothing to push, and the push exits 1.
 - A failed hook leaves only `error: failed to push some refs to '<url>'` in standard error. A refusal by the remote adds a `To <url>` line and a `! [remote rejected]` line. A missing source ref prints `error: src refspec ... does not match any`.
-- The live run of `devops repos remotes` over 13 clones: 10 show `current`. `homelab` shows the output of `ansible-lint` (standard output of the hook) and `devops-cli` shows the `branch-current` hook. `gdot-local-dev` has no `origin` remote, so `refs/remotes/origin/main` does not exist.
+- The live run of `devops repos remotes` over 13 clones: 10 show `current`. `homelab` shows the output of `ansible-lint` (standard output of the hook) and `devops-cli` shows the `branch-current` hook. One clone has no `origin` remote, so `refs/remotes/origin/main` does not exist.
 - The reopen comment of #1090 says that a seed must not run the hooks. Git has one way to skip a hook on a push, `--no-verify`, which AGENTS.md rule 5 forbids and ADR 0043 bounds. This change does not take that owner decision (#9763).
 
 ## Existing Tool Considered
