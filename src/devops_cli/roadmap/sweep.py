@@ -46,7 +46,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.exceptions import SharedStateUnavailableError
 from devops_cli.exceptions.k8s import ClusterJobExistsError
-from devops_cli.github.repo_ref import RepoRef
+from devops_cli.github.repo_ref import RepoRef, repo_ref_or_none
 from devops_cli.k8s.cluster_job import (
     EVENT_LABEL,
     sweep_job_labels,
@@ -481,10 +481,8 @@ def _extract_repo_key(valkey_key: str) -> str | None:
     parts = valkey_key.split(":")
     if len(parts) < 4 or parts[0] != "roadmap" or parts[1] != "v1":
         return None
-    candidate = parts[3]
-    if "/" not in candidate:
-        return None
-    return candidate.casefold()
+    ref = repo_ref_or_none(parts[3])
+    return None if ref is None else ref.key
 
 
 def _load_waiting_records(client: ValkeyClient) -> dict[str, tuple[str, datetime]]:
