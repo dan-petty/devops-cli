@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
 from typer.testing import CliRunner
 
 from devops_cli.design import docs_site_css
@@ -273,26 +274,134 @@ def test_the_home_page_is_the_first_entry_of_the_default_navigation(
     assert '<a class="md-nav__link docs-site__nav-link" href="./" aria-current="page">' in home_html
 
 
-def test_the_title_of_a_page_holds_its_first_heading_before_the_site_title(
+def _build_one_page(tmp_path: Path, readme: str, *, settings: str = "", site_title: str) -> str:
+    """The HTML of `docs/guide/index.html` for a page `docs/guide.md` with the text `readme`, in a
+    repository whose `zensical.toml` holds `settings`."""
+    repo = tmp_path / "frame-demo"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "docs" / "guide.md").write_text(readme, encoding="utf-8")
+    (repo / "zensical.toml").write_text(f"[project]\n{settings}", encoding="utf-8")
+    out_dir = tmp_path / "built-site"
+    build_vue_docs_site(
+        repo, output_dir=out_dir, strict=True, built_at=_BUILT_AT, site_title=site_title
+    )
+    return (out_dir / "docs" / "guide" / "index.html").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("heading", "title"),
+    [
+        pytest.param("Install guide", "Install guide — demo", id="no-site-name"),
+        pytest.param("demo", "demo", id="equal"),
+        pytest.param("demo — a small tool", "demo — a small tool", id="starts-with-it"),
+        pytest.param("Architecture — demo", "Architecture — demo", id="ends-with-it"),
+        pytest.param("demonstration", "demonstration — demo", id="longer-first-word"),
+        pytest.param("The best-demo", "The best-demo — demo", id="longer-last-word"),
+    ],
+)
+def test_the_title_of_a_page_adds_the_site_title_once(
+    tmp_path: Path, process_fake: ProcessFake, heading: str, title: str
+) -> None:
+    """The first heading comes before the site title (#10937). A heading that starts or ends with
+    the site title already names the site, so the title does not name it again (#11280)."""
+    _stub_git(process_fake)
+
+    page_html = _build_one_page(tmp_path, f"# {heading}\n", site_title="demo")
+
+    assert re.findall(r"<title>(.*?)</title>", page_html) == [title]
+
+
+def _link_tags(page_html: str) -> dict[str, str]:
+    """The tags of the head that a search engine and a link preview read, with their values."""
+    tags = re.findall(r'<meta (?:name|property)="([^"]*)" content="([^"]*)">', page_html)
+    return {
+        name: html.unescape(value)
+        for name, value in tags
+        if name == "description" or name.startswith(("og:", "twitter:"))
+    }
+
+
+def test_the_head_of_each_page_describes_the_site_for_a_shared_link(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
-    """The home page too (#10937). A heading equal to the site title is not written two times."""
+    """The text comes from `site_description` and `site_url` of `zensical.toml`. With no image in
+    the settings, the head names no image (#11280)."""
+    _stub_git(process_fake)
+
+    page_html = _build_one_page(
+        tmp_path,
+        "# Install guide\n",
+        settings='site_description = "A <b> & \\"Co\\" tool"\nsite_url = "https://example.com/demo"\n',
+        site_title="demo",
+    )
+
+    assert _link_tags(page_html) == {
+        "description": 'A <b> & "Co" tool',
+        "og:type": "website",
+        "og:title": "Install guide — demo",
+        "og:description": 'A <b> & "Co" tool',
+        "og:url": "https://example.com/demo/docs/guide/",
+        "twitter:card": "summary",
+    }
+    assert "<b>" not in page_html
+
+
+def test_the_head_names_the_image_of_the_settings(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """With an image, a link preview shows the large card."""
+    _stub_git(process_fake)
+    image = "https://example.com/preview.png"
+
+    tags = _link_tags(
+        _build_one_page(
+            tmp_path,
+            "# Install guide\n",
+            settings=f'extra.og_image = "{image}"\n',
+            site_title="demo",
+        )
+    )
+
+    assert (tags["og:image"], tags["twitter:card"]) == (image, "summary_large_image")
+
+
+def test_the_head_holds_no_empty_tag_without_the_site_settings(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """A repository with no `zensical.toml` gives a page with a title and no empty description."""
     _stub_git(process_fake)
     repo = _write_docs_repository(tmp_path / "frame-demo")
-    named = tmp_path / "named"
-    equal = tmp_path / "equal"
+    out_dir = tmp_path / "built-site"
 
-    build_vue_docs_site(repo, output_dir=named, built_at=_BUILT_AT, site_title="Demo")
-    build_vue_docs_site(repo, output_dir=equal, built_at=_BUILT_AT, site_title="Frame Demo")
+    build_vue_docs_site(repo, output_dir=out_dir, built_at=_BUILT_AT, site_title="demo")
 
-    assert [
-        re.findall(r"<title>(.*?)</title>", path.read_text(encoding="utf-8"))
-        for path in (
-            named / "index.html",
-            named / "docs" / "guide" / "index.html",
-            equal / "index.html",
-        )
-    ] == [["Frame Demo — Demo"], ["Install guide — Demo"], ["Frame Demo"]]
+    assert _link_tags((out_dir / "index.html").read_text(encoding="utf-8")) == {
+        "og:type": "website",
+        "og:title": "Frame Demo — demo",
+        "twitter:card": "summary",
+    }
+
+
+def test_a_github_alert_is_a_callout_and_a_quotation_stays_a_quotation(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The marker of the alert is the title of the callout and is not in the text (#11280)."""
+    _stub_git(process_fake)
+
+    page_html = _build_one_page(
+        tmp_path,
+        "# Install guide\n\n> [!TIP]\n> Read `it`.\n\n> A quotation.\n",
+        site_title="demo",
+    )
+
+    assert (
+        '<div class="markdown-alert markdown-alert-tip">\n'
+        '<p class="markdown-alert-title">Tip</p>\n'
+        "<p>Read <code>it</code>.</p>\n"
+        "</div>\n"
+        "<blockquote>\n<p>A quotation.</p>\n</blockquote>"
+    ) in page_html
+    assert "[!TIP]" not in page_html
 
 
 def test_a_site_with_one_page_has_no_navigation_and_no_search(
@@ -457,8 +566,6 @@ def test_vue_docs_site_fallbacks_and_empty_repo_error(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
     """Repos without git or README fall back to package.json/first doc; empty repos raise DocsSiteError."""
-    import pytest
-
     from devops_cli.exceptions.validation import DocsSiteError
 
     process_fake.answer(
@@ -500,8 +607,6 @@ def test_strict_vue_build_fails_on_a_div_block_and_names_the_page_and_line(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
     """With `--strict`, a `<div>` block in a page fails the Vue build and names the page and line."""
-    import pytest
-
     from devops_cli.exceptions.validation import DocsSiteError
 
     _stub_git(process_fake)
@@ -567,6 +672,21 @@ def test_vue_build_reports_inline_html_tag_line_after_markdown_and_code_span(
     assert report.defects is not None
     assert [(item.page, item.line, item.tag) for item in report.defects.raw_html] == [
         ("docs/guide.md", 6, "<span>")
+    ]
+
+
+def test_vue_build_reports_the_line_of_a_tag_inside_an_alert(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """The check of the raw HTML tags reads an alert as the renderer does (#11280)."""
+    _stub_git(process_fake)
+    repo = _write_div_repository(tmp_path, "# Alert\n\n> [!NOTE]\n> Text\n> with <span> here.\n")
+
+    report = build_vue_docs_site(repo, output_dir=tmp_path / "out", built_at=_BUILT_AT)
+
+    assert report.defects is not None
+    assert [(item.page, item.line, item.tag) for item in report.defects.raw_html] == [
+        ("docs/guide.md", 5, "<span>")
     ]
 
 

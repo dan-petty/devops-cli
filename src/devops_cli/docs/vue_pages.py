@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
 from typing import Any, Final
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import yaml
 from markdown_it import MarkdownIt
@@ -98,6 +98,9 @@ _TABLE_CLOSE: Final = "</table></div>"
 # The id of the main part of a page, the target of the skip link. The id of a heading holds no
 # period (`_slugify`), so no heading has this id.
 _MAIN_ID: Final = "docs-site.main"
+# The renderer and the check of the raw HTML tags read a page with the same options, except `html`.
+# `alerts` makes a callout of a GitHub alert such as `> [!TIP]` (#11280).
+_MARKDOWN_OPTIONS: Final = {"linkify": False, "typographer": False, "alerts": True}
 
 
 @dataclass(frozen=True)
@@ -110,6 +113,17 @@ class _DocPage:
     excerpt: str
 
 
+@dataclass(frozen=True)
+class _LinkPreview:
+    """The settings of `zensical.toml` that a search engine and a link preview show: the text
+    `site_description`, the address `site_url` and the absolute URL `extra.og_image`. A setting
+    that is absent is an empty text."""
+
+    description: str
+    site_url: str
+    image: str
+
+
 def _normalize_repo_url(raw: str) -> str:
     text = raw.strip()
     if text.startswith("git@github.com:"):
@@ -119,12 +133,18 @@ def _normalize_repo_url(raw: str) -> str:
 
 def _infer_repo_metadata(
     repo_root: Path, *, built_at: datetime, site_title: str | None, repo_url: str | None
-) -> tuple[str, str, BuildData]:
+) -> tuple[str, str, _LinkPreview, BuildData]:
     zensical_path = repo_root / CONST_DOCS_SITE_CONFIG_FILE
     zensical: dict[str, Any] = {}
     if zensical_path.is_file():
         raw = tomllib.loads(zensical_path.read_text(encoding="utf-8"))
         zensical = dict(raw.get("project", raw))
+
+    preview = _LinkPreview(
+        description=str(zensical.get("site_description") or ""),
+        site_url=str(zensical.get("site_url") or ""),
+        image=str((zensical.get("extra") or {}).get("og_image") or ""),
+    )
 
     resolved_url = (repo_url or str(zensical.get("repo_url") or "")).strip()
     if not resolved_url:
@@ -168,7 +188,7 @@ def _infer_repo_metadata(
         commit_date=commit_date,
         built_at=built_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     )
-    return resolved_title, resolved_url, build
+    return resolved_title, resolved_url, preview, build
 
 
 def _discover_markdown_files(repo_root: Path) -> list[str]:
@@ -480,11 +500,42 @@ def _render_footer_html(*, repo_url: str, build: BuildData) -> str:
     )
 
 
+def _full_title(title: str, site_title: str) -> str:
+    """The title of a page and then the site title. A title that is the site title, or that starts
+    or ends with it as a word, already names the site and stays as it is (#11280)."""
+    names_the_site = (
+        title == site_title
+        or title.startswith(f"{site_title} ")
+        or title.endswith(f" {site_title}")
+    )
+    return title if names_the_site else f"{title} — {site_title}"
+
+
+def _render_preview_tags(*, full_title: str, url_key: str, preview: _LinkPreview) -> str:
+    """The description of a page and its Open Graph tags. A tag with no value is left out."""
+    page_url = f"{preview.site_url.rstrip('/')}/{quote(url_key)}" if preview.site_url else ""
+    tags = (
+        ("name", "description", preview.description),
+        ("property", "og:type", "website"),
+        ("property", "og:title", full_title),
+        ("property", "og:description", preview.description),
+        ("property", "og:url", page_url),
+        ("property", "og:image", preview.image),
+        ("name", "twitter:card", "summary_large_image" if preview.image else "summary"),
+    )
+    return "".join(
+        f'  <meta {attribute}="{name}" content="{html.escape(value)}">\n'
+        for attribute, name, value in tags
+        if value
+    )
+
+
 def _render_page_html(
     page: _DocPage,
     *,
     site_title: str,
     repo_url: str,
+    preview: _LinkPreview,
     build: BuildData,
     nav_tree: Sequence[Mapping[str, Any]],
 ) -> str:
@@ -497,11 +548,7 @@ def _render_page_html(
     js_src = html.escape(f"{root_prefix}assets/{UI_JS_REL_PATH}")
     search_url = html.escape(f"{root_prefix}search-index.json")
     home_href = html.escape(root_prefix or "./")
-    # The first heading of the page comes before the site title. A heading that is the site
-    # title, or a home page with no heading, gives the site title only.
-    page_title = html.escape(
-        site_title if page.title == site_title else f"{page.title} — {site_title}"
-    )
+    full_title = _full_title(page.title, site_title)
     with_navigation = _has_navigation(nav_tree)
     search_slot = (
         f'          <li class="docs-site__search"><div id="devops-docs-search" '
@@ -527,7 +574,8 @@ def _render_page_html(
         '  <meta name="color-scheme" content="light dark">\n'
         f'  <meta name="{BUILD_COMMIT_META}" content="{html.escape(build.commit)}">\n'
         f'  <link rel="icon" type="image/svg+xml" href="{icon_href}">\n'
-        f"  <title>{page_title}</title>\n"
+        f"  <title>{html.escape(full_title)}</title>\n"
+        f"{_render_preview_tags(full_title=full_title, url_key=page.url_key, preview=preview)}"
         f'  <link rel="stylesheet" href="{fonts_href}">\n'
         f'  <link rel="stylesheet" href="{css_href}">\n'
         f'  <link rel="stylesheet" href="{design_href}">\n'
@@ -562,6 +610,7 @@ def _write_site_outputs(
     *,
     site_title: str,
     repo_url: str,
+    preview: _LinkPreview,
     build: BuildData,
     nav_tree: Sequence[Mapping[str, Any]],
 ) -> None:
@@ -602,6 +651,7 @@ def _write_site_outputs(
                 page,
                 site_title=site_title,
                 repo_url=repo_url,
+                preview=preview,
                 build=build,
                 nav_tree=nav_tree,
             ),
@@ -636,6 +686,7 @@ def _write_site_outputs(
                 ),
                 site_title=site_title,
                 repo_url=repo_url,
+                preview=preview,
                 build=build,
                 nav_tree=nav_tree,
             ),
@@ -728,7 +779,7 @@ def _raw_html_tags(pages_dir: Path, md_files: Sequence[str]) -> list[RawHtmlTag]
     The tokenizer is the parser of the renderer with `html: True`, so the tags are those that
     `html: False` escapes. A tag in a code span or a code block gives no finding (#10979).
     """
-    tokenizer = MarkdownIt("gfm-like", {"html": True, "linkify": False, "typographer": False})
+    tokenizer = MarkdownIt("gfm-like", {**_MARKDOWN_OPTIONS, "html": True})
     findings: list[RawHtmlTag] = []
     for rel_md in md_files:
         text = (pages_dir / rel_md).read_text(encoding="utf-8")
@@ -752,7 +803,7 @@ def _render_markdown_pages(
     pages_dir: Path, md_files: Sequence[str], *, site_title: str
 ) -> dict[str, _DocPage]:
     md_to_key = {rel_md: _md_to_url_key(rel_md) for rel_md in md_files}
-    renderer = MarkdownIt("gfm-like", {"html": False, "linkify": False, "typographer": False})
+    renderer = MarkdownIt("gfm-like", {**_MARKDOWN_OPTIONS, "html": False})
     pages_by_md: dict[str, _DocPage] = {}
     for rel_md in md_files:
         src_text = (pages_dir / rel_md).read_text(encoding="utf-8")
@@ -794,7 +845,7 @@ def build_vue_docs_site(
 ) -> SiteBuildReport:
     """Build a static Vue 3 + Hummingbird + OpenUI GitHub Pages site for any repository."""
     now = built_at or datetime.now(UTC)
-    resolved_title, resolved_url, build = _infer_repo_metadata(
+    resolved_title, resolved_url, preview, build = _infer_repo_metadata(
         repo_root, built_at=now, site_title=site_title, repo_url=repo_url
     )
     md_files = _discover_markdown_files(repo_root)
@@ -836,6 +887,7 @@ def build_vue_docs_site(
         pages_by_md,
         site_title=resolved_title,
         repo_url=resolved_url,
+        preview=preview,
         build=build,
         nav_tree=nav_tree,
     )
