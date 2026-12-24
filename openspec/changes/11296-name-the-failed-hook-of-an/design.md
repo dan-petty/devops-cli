@@ -52,17 +52,24 @@ The installed package writes `- hook id:` before `- exit code:` in each failed h
 ### D1. Pair `- hook id:` and `- exit code:` lines from the hook output
 
 Add `_failed_hooks(output: str) -> tuple[tuple[str, int], ...]` to
-`src/devops_cli/roadmap/phases/agent.py`. It scans `output.splitlines()` in order. Each stripped
-line that starts with `- hook id:` sets a pending hook id to the remaining text. Each stripped line
-that starts with `- exit code:` with a pending id parses the remaining text as an integer; when that
-succeeds, it appends `(hook_id, code)` and clears the pending id. A new `- hook id:` replaces the
-pending id. Other lines leave the pending id in place, so `- duration:` between the two lines
-(`pre_commit/commands/run.py:218-224`) does not break the pair. A malformed exit code is ignored.
+`src/devops_cli/roadmap/phases/agent.py`. It scans `output.splitlines()` in order and holds at most
+one pending hook id. Each stripped line that starts with `- hook id:` sets the pending hook id to
+the remaining text. Each stripped line that starts with `- duration:` leaves the pending id in
+place, because `pre-commit` writes `- duration:` between `- hook id:` and `- exit code:` when it
+prints durations (`pre_commit/commands/run.py:218-224`). Each stripped line that starts with
+`- exit code:` with a pending id parses the remaining text as an integer; when that succeeds, it
+appends `(hook_id, code)`. It clears the pending id in every case, also when the integer parse
+fails. Any other stripped line clears the pending id, because the metadata block holds only the
+`- duration:` line between `- hook id:` and `- exit code:`.
 
-A pair needs both lines. A verbose passed hook prints `- hook id:` with no `- exit code:`, so it
-gives no pair. A hook that fails only because it modified files also prints no `- exit code:` line
-(`pre_commit/commands/run.py:215-227`), so it gives no pair; this matches the issue definition,
-which takes names and codes from those two lines.
+Hook output cannot pair with a pending id. A hook that fails only because it modified files prints
+`- hook id:` and `- files were modified by this hook`, with no `- exit code:` line
+(`pre_commit/commands/run.py:215-227`). The `- files were modified by this hook` line or the
+following empty line clears the pending id before the output of the hook starts. A line
+`- exit code:` inside that output therefore gives no pair. A verbose passed hook also prints
+`- hook id:` with no `- exit code:`, and its following `- duration:` line or the next hook line
+clears or replaces the pending id. These cases match the issue definition, which takes names and
+codes from the two lines of one failed hook block.
 
 ### D2. Put the hook list in a suffix of the existing message
 
@@ -110,9 +117,10 @@ every repair round reaches the agent with them and no new call site is needed.
   hook for that case; the agent still gets the full output in the repair request. This follows the
   `- hook id:` and `- exit code:` definition in #11296.
 - Hook output is data and can print lines that look like `- hook id:` or `- exit code:`. The parser
-  limits a name to the rest of one stripped line and a code to an integer, and the line keeps no
-  other output text. The displayed name still comes from the default branch hook configuration in
-  the normal case.
+  clears a pending id at the first line outside the hook metadata block, so such output gives no
+  wrong pair with a preceding modified-files hook. It limits a name to the rest of one stripped
+  line and a code to an integer, and the log line keeps no other output text. The displayed name
+  still comes from the default branch hook configuration in the normal case.
 
 ## Migration Plan
 

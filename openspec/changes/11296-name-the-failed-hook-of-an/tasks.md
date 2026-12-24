@@ -18,6 +18,11 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/phases/agent.py`,
   `agent: the hooks of the stage pre-push exited 0`; it also asserts that `_failed_hooks` returns no
   pair for a verbose passed hook output that holds `- hook id: hook-pass` and no `- exit code:`
   line. On the base, the failed line has no hook list and `_failed_hooks` does not exist.
+  `test_a_modified_files_hook_does_not_take_an_exit_code_from_hook_output` gives `_failed_hooks`
+  the output of a modified-files hook (`- hook id: hook-modified`,
+  `- files were modified by this hook`, an empty line, then hook output that starts with
+  `- exit code: 2`) and asserts that it returns no pair. It also checks that a `- duration:` line
+  between `- hook id:` and `- exit code:` still gives the pair.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py`
 - [ ] 1.2 Implement design D1 and D2. Add `_failed_hooks()` to
   `src/devops_cli/roadmap/phases/agent.py`, compute the suffix in `_hooks_failure()` at line 353,
