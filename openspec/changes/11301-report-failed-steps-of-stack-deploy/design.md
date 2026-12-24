@@ -2,78 +2,82 @@
 
 ## Context
 
-See `proposal.md` for the motivation. The source at commit `8fcdf6b51` has these ignored results:
+See [proposal.md](proposal.md) for the ignored results. These facts shape the change. Each path without a file name is in `src/devops_cli/commands/k8s/stack_lifecycle.py`.
 
-- `_apply_single_manifest` passes `check=False` to `kubectl apply` for a rendered manifest (`stack_lifecycle.py:786-790`) and a manifest file (`:792`) and discards the result.
-- `_install_single_release` prints the error of `helm upgrade --install` (`:897-900`) and returns, so `deploy_stack` continues to its success line (`:2063-2072`, `:2080`).
-- `_delete_rendered_configmaps` discards the result of each ConfigMap delete (`:2131-2140`).
-- `_teardown_namespaces` discards the result of the stack kustomization delete (`:2148-2152`) and each namespace delete (`:2164-2167`).
-- The teardown manifest loop (`:2268-2278`) and Helm uninstall loop (`:2286-2291`) discard their results, and the success line at `:2296` runs unconditionally.
-
-`runtime._run_cmd` defaults to `check=True`, and the listed calls pass `check=False`. With the default `capture=False`, `DefaultProcessRunner.run` calls `_run_child` without pipes (`src/devops_cli/core/process.py:889-890`) and returns `stdout` and `stderr` as `None` (`:914`). A failed call cannot carry its error text unless it sets `capture=True`, as `_install_single_release` and `_apply_build` already do (`stack_lifecycle.py:834`, `:897`).
-
-The build apply (`_apply_build`, `:818-842`), product-base apply (`_apply_product_base`, `:1419-1442`), kustomization apply (`_apply_kustomizations`, `:1184-1190`, which keeps the default `check=True`), product-base delete (`_delete_product_base`, `:1469-1485`) and post-Helm path delete (`_delete_post_helm_paths`, `:1295-1315`, `check=True`) are outside the issue table and keep their current behavior.
+- `runtime._run_cmd` returns no error text when the call does not pass `capture=True`: `_run_child` opens pipes only then (`src/devops_cli/core/process.py:889-890`).
+- The console reads a message as Rich markup unless the call passes `safe=True` (`src/devops_cli/output/console.py:353`). With the error text `refused: [/spec/ports] is not valid`, the present line of a failed install (`:900`) raises `MarkupError` and stops the deploy.
+- `deploy_stack` and `teardown_stack` have a complexity of 10, the cap of [Quality limits](../../../CONTRIBUTING.md#quality-limits). One more `if` in them fails `ruff-check`.
+- The process fake of the tests returns the error text also to a call that does not capture it (`tests/support/fakes/process.py:657-664`).
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- Collect every failed call of the eight rows of the issue table with a step name and the error text of `kubectl` or `helm`.
-- Continue with the remaining deploy and teardown steps after one of those calls fails.
-- Print each failed step, omit the success line, and exit 1 when the collector is not empty.
-- Treat exit code 0 of a `kubectl delete --ignore-not-found` call as no failure.
+- The output holds each failed step that the command passes over today, with its error text. This is also true when a later step stops the command.
+- After such a step, the command prints no success line and exits 1.
+- A second teardown exits 0 when the first one removed the releases and the objects of the stack.
 
 **Non-Goals:**
 
-- No change to the fail-fast build apply, product-base apply or delete, kustomization apply, post-Helm path delete, Helm repository add or update, Secret push, or post-deploy networking and credentials behavior.
-- No new command, option, exit-code value other than 1, dependency, or manifest.
-- No change to the success messages of individual Helm releases or ConfigMaps.
+- A step that stops the deploy today still stops it. These steps are a refused build, a refused product base, a refused kustomization and a failed Helm recovery. A failed delete of a post-Helm path (`:1295-1315`) still stops the teardown.
+- A kind of a post-Helm manifest that the cluster does not serve stays a warning and no failed step, as the requirement "Post-Helm custom resource CRD verification" says.
+- A call that runs past its time limit still stops the command.
+- The steps after the success line of the deploy (networking, credentials, config writes) keep their behavior.
 
 ## Decisions
 
-### Pass one explicit failure collector through the helpers
+### Print a failure when it occurs, and hold only that one occurred
 
-Add a small `_StepFailures` class in `stack_lifecycle.py`. Its `record(step, result)` method returns when `result.returncode == 0`; on a non-zero code it appends one message with `(result.stderr or result.stdout or "").strip()`, or `exit code <code>` when both streams are empty. The message has the form `Failed to <step>: <error>`. The class holds no I/O, so every helper records a failure and continues.
+`_StepFailures` is a dataclass with the field `failed: bool = False` and two methods:
 
-Pass the collector as a required parameter to `_apply_single_manifest`, `_apply_manifest_files`, `_deploy_native_manifests`, `_apply_post_helm_paths`, `_install_single_release`, `_delete_rendered_configmaps` and `_teardown_namespaces`. Record failures at these call sites with these step names:
+- `record(step, result)` does nothing for exit code 0. For another exit code it sets `failed` and prints `Failed to <step>: <error>` with `print_error(..., prefix=False, safe=True)`. The error is the text of `stderr`, else of `stdout`, else `exit code <n>`.
+- `exit_if_failed()` raises `typer.Exit(1)` when `failed` is true.
 
-| Call | Step name |
-| --- | --- |
-| Manifest apply through `kubectl apply -f -` or `kubectl apply -f <path>` | `apply manifest <name>` |
-| Helm install through `helm upgrade --install` | `install <release>` |
-| Rendered ConfigMap delete | `delete ConfigMap devops/<name>` |
-| Stack kustomization delete with `-k <root>` | `delete stack kustomization <root>` |
-| Namespace delete | `delete namespace <namespace>` |
-| Teardown manifest delete | `delete manifest <name>` |
-| Helm uninstall | `uninstall <release>` |
+The failure is on the output before the next step starts. So a later step that stops the command removes no failure, and the code needs no `try`/`finally`.
 
-`_install_single_release` records a failed install with `failures.record` and keeps `print_success(f"{release['name']} installed")` only when `result.returncode == 0`, so a failed release prints no success message. `_apply_post_helm_paths` passes its collector to `_apply_manifest_files` for a file path and keeps `_apply_kustomizations` unchanged for a directory. `deploy_stack` creates one collector before the kustomize base and passes it through steps 4 to 9b. `teardown_stack` creates one collector before step 1 and passes it to the manifest loop, the rendered ConfigMap delete, the Helm uninstall loop and `_teardown_namespaces`.
+`deploy_stack` and `teardown_stack` each make one `_StepFailures` and give it to their helpers as a required parameter:
 
-A top-level `_report_step_failures(failures)` prints each message with `print_error(message, prefix=False)` and raises `typer.Exit(1)` when the collector is not empty. When it is empty it does nothing.
+| Helper | Step | Line on the output |
+| --- | --- | --- |
+| `_apply_single_manifest`, both applies | manifest file, also a post-Helm one | `Failed to apply manifest <name>: <error>` |
+| `_install_single_release` | Helm install | the present line, `Failed to install <release>: <error>` |
+| `_delete_product_base` | product base | the present warning, `Could not delete the product base: <error>` |
+| `_delete_build` | build of a path source | the present warning, `Could not delete the build of Application <name> (<path>): <error>` |
+| `teardown_stack` | manifest path | `Failed to delete manifest <name>: <error>` |
+| `_delete_rendered_configmaps` | rendered ConfigMap | `Failed to delete ConfigMap devops/<name>: <error>` |
+| `teardown_stack` | Helm uninstall | `Failed to uninstall <release>: <error>` |
+| `_teardown_namespaces` | namespace | `Failed to delete namespace <name>: <error>` |
+| `_teardown_namespaces` | root kustomization | `Failed to delete the root kustomization: <error>` |
 
-`deploy_stack` keeps the current order: if the collector is empty it prints the `deployed` success line and blank lines at `:2079-2081`; it then runs the existing networking, credential and config-write steps, and calls `_report_step_failures(failures)` at the end. A failed step therefore stops none of the other steps, and the command ends with exit 1 and no success line. `teardown_stack` calls `_report_step_failures(failures)` after `_teardown_namespaces` and prints the `torn down` success line only when that call returns.
+The three helpers with a present line keep it, add `safe=True` to it and set `failures.failed = True`. Each other call adds `capture=True` and gives its result to `record`. `_apply_manifest_files`, `_apply_post_helm_paths` and `_deploy_native_manifests` only pass the parameter on.
 
-### Capture the output of the listed calls
+### The success line and the exit code go in helpers
 
-Add `capture=True` to the listed `runtime._run_cmd` calls: the two `kubectl apply` calls in `_apply_single_manifest`, both deletes in `_delete_rendered_configmaps`, the `-k` and namespace deletes in `_teardown_namespaces`, the teardown manifest delete and the Helm uninstall. The Helm install already captures its output (`:897`). This is necessary because `DefaultProcessRunner` returns no streams with `capture=False` (`core/process.py:889-890`, `:914`). The `print_info` line before each step still shows progress, and a failure prints the captured error.
+The complexity cap leaves no room for an `if` in the two commands:
 
-### Choose one collector over exceptions or per-helper printing
+- `_report_deployed(stack, failures)` takes the lines `:2079-2081` of the deploy. It prints the `deployed` line only when no step failed. `deploy_stack` then runs the same steps as today and calls `failures.exit_if_failed()` last.
+- `teardown_stack` calls `failures.exit_if_failed()` after `_teardown_namespaces` and before the `torn down` line.
 
-Rejected: raise an exception from each helper and catch it at the top level. `_apply_manifest_files` loops over several manifests in one call (`stack_lifecycle.py:812-815`), so the first exception would stop the remaining manifests and the caller could record only one failed file. The issue requires continuation after a failed apply.
+### The teardown of a stack that is gone has no failed step
 
-Rejected: let each helper print its own error and return a boolean. `_install_single_release` already prints its error (`:898-900`), but the top level then knows only that a step failed, not the full list required by the issue. The collector gives the top level the step names and errors for one report and one exit decision.
+The table of [proposal.md](proposal.md#feasibility) gives the exit codes behind these two rules. Without them, such a teardown can never exit 0.
 
-Rejected: use `check=True` and let the CLI error wrapper report the first failure. `_run_cmd` raises on the first non-zero exit when `check=True` (`core/process.py:1587-1590`), which stops the remaining manifests, deletes and uninstalls.
+- `helm uninstall` of `teardown_stack` gets `--ignore-not-found`. The `helm uninstall` of a Helm recovery in the deploy does not change.
+- `kubectl` exits 1 for a kind that the cluster does not serve. On a cluster without the chart, `deploy-stack --stack devops` skips the objects of a chart kind of the product base and exits 0 (`:1445-1466`). The requirement "The objects of a chart kind go after the Helm step" of `k8s-environment-root` says so. The teardown of that cluster skips the same objects, with the present message `MESSAGES.k8s.post_helm_delete_skipped`. The new helper `_served_documents(documents, kubectl_ctx, warning)` takes the check out of `_apply_product_base_after_helm`, and both commands use it.
 
-Rejected: detect an absent object by reading the text of `kubectl` output. The deletes already pass `--ignore-not-found` (`stack_lifecycle.py:2137`, `:2149`, `:2165`, `:2275`); `kubectl` exits 0 for an absent object with that flag. Exit code 0 is the rule, and text matching is unnecessary.
+### The callers of the deploy stop after exit code 1
+
+- `devops k8s bootstrap` calls `deploy_stack` and then `net.configure_urls` (`src/devops_cli/commands/k8s/bootstrap.py:71-72`). When `deploy_stack` exits 1 after a failed step, `bootstrap` exits 1 too and does not write the service URLs. It does so today after a refused build. The person corrects the step and runs `bootstrap` again.
+- The onboarding of a Service repository runs `devops k8s deploy-stack` as a child and already raises an error for an exit code other than 0 (`src/devops_cli/github/onboard/service_rows.py:407-408`).
+
+## Rejected alternatives
+
+- **Collect the failures and print them at the end.** A step that stops the command loses them. In stack `chat`, a failed install of `mattermost-operator` leaves its CRD absent. Then `kubectl apply -k <tree>/mattermost` raises `CalledProcessError` before the end (`:1187-1190`, `check=True` by default).
+- **Raise an exception in each helper.** `_apply_manifest_files` applies the manifests of a stack in one loop (`:812-813`), so the first exception stops the others.
+- **Read the text `not found` in the error of `helm`.** The flag `--ignore-not-found` gives the same result from Helm itself.
 
 ## Risks / Trade-offs
 
-- [Capturing output hides live `kubectl` and `helm` progress for the listed calls.] → Each step already prints its own `print_info` line before the call, and `_install_single_release` already captures its Helm output (`stack_lifecycle.py:895-897`). A failure shows the captured error in the report.
-- [Existing tests that call the helpers directly need the new parameter.] → Update `test_apply_single_manifest_renders_domain_template` in `tests/commands/k8s/test_k8s_devops_stack.py` and the direct calls to `_apply_post_helm_paths` and `_teardown_namespaces` in `tests/commands/k8s/test_k8s.py`; the monkeypatched `_run_cmd` in the trivy table test must return a `CompletedProcess` with exit code 0.
-- [A failed deploy still runs the post-deploy networking, credential and config-write steps, as it does today.] → This keeps the acceptance rule that one failed step does not stop the other steps. The command omits the `deployed` success line and exits 1, so the outcome is still failure.
-- [A failure with no `stderr` or `stdout` text.] → The collector records `exit code <code>`, so the failed step is still named.
-
-## Open Questions
-
-None.
+- [A captured call shows no output while it runs, and the command drops the output of a successful call. This includes a warning of the API server, such as one for a deprecated API.] → The line before each step shows the progress. The Helm install and the build apply already work this way (`:897`, `:834`).
+- [A build can hold a kind of an operator that is not on the cluster. `kubectl` then deletes the other objects of the build and exits 1. So the teardown exits 1, also the next time.] → The line names the build and the kind. `deploy-stack` stops at the same build on that cluster, so the stack was never deployed as a whole.
+- [`_cluster_serves_kind` also answers that a kind is not served when `kubectl api-resources` fails.] → The teardown then prints the warning that names the kind it skipped. The post-Helm paths use the same check today.

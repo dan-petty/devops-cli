@@ -2,68 +2,59 @@
 
 ## ADDED Requirements
 
-### Requirement: deploy-stack reports a failed manifest apply
-`devops k8s deploy-stack` SHALL record each `kubectl apply` of a manifest file that exits non-zero with the manifest name and the error text, SHALL continue with the other steps, SHALL omit the `deployed` success line, and SHALL exit 1 when any step failed.
+### Requirement: deploy-stack names a failed manifest file or Helm install and goes on
+`devops k8s deploy-stack` SHALL go on after a failed `kubectl apply` of a manifest file and after a failed `helm upgrade --install` of a release. It SHALL print the name of the file or of the release and the error text before the next step starts. It SHALL then print no `deployed` line and SHALL exit 1. A refused build, a refused product base, a refused kustomization and a failed Helm recovery SHALL stop the deploy.
 
-#### Scenario: A manifest apply fails
-- **WHEN** a process double answers exit code 1 with stderr `admission denied` for `kubectl apply -f <manifest>` of a stack manifest during `devops k8s deploy-stack`
-- **THEN** the output names the manifest and `admission denied`, omits `Kubernetes stack (...) deployed.`, and the command exits 1
+#### Scenario: A manifest file is refused
+- **WHEN** `kubectl apply -f <tree>/llm/networkpolicy.yaml` exits 1 with `refused: [/spec/ports] is not valid`, and `devops k8s deploy-stack --stack llm --k8s-dir <tree> --no-push-secrets` runs on a cluster without Argo CD
+- **THEN** the command prints `Failed to apply manifest networkpolicy.yaml: refused: [/spec/ports] is not valid`, applies `<tree>/llm/valkey-devops.yaml`, starts the Helm installs, prints no `deployed` line and exits 1
 
-#### Scenario: A rendered manifest apply fails
-- **WHEN** a domain template renders a stack manifest, the process double answers exit code 1 with stderr `invalid template` for `kubectl apply -f -` with the rendered text during `devops k8s deploy-stack`
-- **THEN** the output names the manifest and `invalid template`, omits `Kubernetes stack (...) deployed.`, and the command exits 1
+#### Scenario: A rendered manifest file is refused
+- **WHEN** `<tree>/llm/networkpolicy.yaml` holds `${DOMAIN}`, the same command runs with `--domain example.com`, and `kubectl apply -f -` of the rendered text exits 1 with that error
+- **THEN** the output, the later steps and the exit code are those of the scenario above
 
-### Requirement: deploy-stack reports a failed Helm release install
-`devops k8s deploy-stack` SHALL record each `helm upgrade --install` that exits non-zero with the release name and the error text, SHALL continue with the remaining releases and steps, SHALL omit the `deployed` success line, and SHALL exit 1 when any step failed.
+#### Scenario: A Helm install fails
+- **WHEN** `helm upgrade --install` of release `open-webui` exits 1 with `refused: [/spec/ports] is not valid`, and `devops k8s deploy-stack --stack llm --k8s-dir <tree> --no-push-secrets` runs on a cluster without Argo CD
+- **THEN** the command prints `Failed to install open-webui: refused: [/spec/ports] is not valid`, installs release `qdrant`, prints no `deployed` line and exits 1
 
-#### Scenario: A Helm release install fails
-- **WHEN** a process double answers exit code 1 with stderr `release failed` for `helm upgrade --install` of release `loki` during `devops k8s deploy-stack`
-- **THEN** the output names `loki` and `release failed`, omits `loki installed` and `Kubernetes stack (...) deployed.`, and the command exits 1
+#### Scenario: A later step stops the deploy
+- **WHEN** `helm upgrade --install` of release `mattermost-operator` exits 1 with `chart pull refused`, `kubectl apply -k <tree>/mattermost` exits 1, and `devops k8s deploy-stack --stack chat --k8s-dir <tree> --no-push-secrets` runs on a cluster without Argo CD
+- **THEN** the command exits 1, and its output holds `Failed to install mattermost-operator: chart pull refused`
 
-### Requirement: teardown-stack reports failed deletes
-`devops k8s teardown-stack` SHALL record each `kubectl delete` of a rendered ConfigMap, the stack kustomization, a namespace, or a manifest that exits non-zero with the step and error text, SHALL continue with the remaining steps, SHALL omit the `torn down` success line, and SHALL exit 1 when any step failed.
+### Requirement: teardown-stack names a failed delete or uninstall and goes on
+`devops k8s teardown-stack` SHALL go on after a failed `helm uninstall` and after a failed delete of the product base, of a build, of a path of `MANIFESTS_BY_STACK`, of a rendered ConfigMap, of a namespace or of the root kustomization. It SHALL print the step and the error text before the next step starts. It SHALL then print no `torn down` line and SHALL exit 1.
 
-#### Scenario: A rendered ConfigMap delete fails
-- **WHEN** a process double answers exit code 1 with stderr `configmap locked` for `kubectl delete configmap devops/devops-cli-config --ignore-not-found` during `devops k8s teardown-stack --stack devops`
-- **THEN** the output names `ConfigMap devops/devops-cli-config` and `configmap locked`, omits `Kubernetes stack (devops) torn down.`, and the command exits 1
+#### Scenario: A manifest delete is refused
+- **WHEN** `kubectl delete -f <tree>/ingress/open-webui-origins.yaml` exits 1 with `refused: [/spec/ports] is not valid`, and `devops k8s teardown-stack --stack llm --k8s-dir <tree>` runs
+- **THEN** the command prints `Failed to delete manifest open-webui-origins.yaml: refused: [/spec/ports] is not valid`, deletes `<tree>/llm/networkpolicy.yaml`, prints no `torn down` line and exits 1
 
-#### Scenario: The stack kustomization delete fails
-- **WHEN** a process double answers exit code 1 with stderr `kustomization locked` for `kubectl delete -k <root>` during `devops k8s teardown-stack --stack all`
-- **THEN** the output names the stack kustomization and `kustomization locked`, omits `Kubernetes stack (all) torn down.`, and the command exits 1
+#### Scenario: A ConfigMap delete is refused
+- **WHEN** `kubectl delete configmap devops-cli-config -n devops --ignore-not-found` exits 1 with an error text, and `devops k8s teardown-stack --stack devops --k8s-dir <tree>` runs
+- **THEN** the command prints `Failed to delete ConfigMap devops/devops-cli-config: <error>`, deletes ConfigMap `devops-cli-config-sandbox`, prints no `torn down` line and exits 1
 
-#### Scenario: A namespace delete fails
-- **WHEN** a process double answers exit code 1 with stderr `namespace locked` for `kubectl delete namespace argocd --ignore-not-found` during `devops k8s teardown-stack --stack infra`
-- **THEN** the output names `namespace argocd` and `namespace locked`, omits `Kubernetes stack (infra) torn down.`, and the command exits 1
+#### Scenario: A Helm uninstall fails
+- **WHEN** `helm uninstall qdrant` exits 1, one time with an error text and one time with no text, and `devops k8s teardown-stack --stack llm --k8s-dir <tree>` runs
+- **THEN** the command prints `Failed to uninstall qdrant: ` and the error text, or `exit code 1`, uninstalls release `open-webui`, prints no `torn down` line and exits 1
 
-#### Scenario: A manifest delete fails
-- **WHEN** a process double answers exit code 1 with stderr `manifest locked` for `kubectl delete -f <manifest>` of a stack manifest during `devops k8s teardown-stack`
-- **THEN** the output names the manifest and `manifest locked`, omits `Kubernetes stack (...) torn down.`, and the command exits 1
+#### Scenario: A namespace delete is refused
+- **WHEN** `kubectl delete namespace argocd --ignore-not-found` exits 1 with an error text, and `devops k8s teardown-stack --stack infra --k8s-dir <tree>` runs
+- **THEN** the command prints `Failed to delete namespace argocd: <error>`, deletes namespace `otel`, prints no `torn down` line and exits 1
 
-### Requirement: teardown-stack reports a failed Helm release uninstall
-`devops k8s teardown-stack` SHALL record each `helm uninstall` that exits non-zero with the release name and the error text, SHALL continue with the remaining releases and deletes, SHALL omit the `torn down` success line, and SHALL exit 1 when any step failed.
+#### Scenario: The delete of the root kustomization is refused
+- **WHEN** `kubectl delete -k <tree> --ignore-not-found` exits 1 with an error text, and `devops k8s teardown-stack --stack all --k8s-dir <tree>` runs
+- **THEN** the command prints `Failed to delete the root kustomization: <error>`, prints no `torn down` line and exits 1
 
-#### Scenario: A Helm release uninstall fails
-- **WHEN** a process double answers exit code 1 with stderr `uninstall refused` for `helm uninstall loki` during `devops k8s teardown-stack --stack logging`
-- **THEN** the output names `loki` and `uninstall refused`, omits `Kubernetes stack (logging) torn down.`, and the command exits 1
+#### Scenario: The deletes of a build and of the product base are refused
+- **WHEN** `kubectl delete -f - --ignore-not-found` exits 1 with an error text, and `devops k8s teardown-stack --stack devops --k8s-dir <tree>` runs
+- **THEN** the command prints `Could not delete the build of Application agents` and `Could not delete the product base: <error>`, prints no `torn down` line and exits 1
 
-### Requirement: A failed stack step does not stop later steps
-`devops k8s deploy-stack` and `devops k8s teardown-stack` SHALL continue with the remaining manifest applies, Helm installs, deletes and Helm uninstalls after a step exits non-zero, and SHALL collect every failed step of the run.
+### Requirement: The teardown of an absent release, object or chart kind has no failed step
+`devops k8s teardown-stack` SHALL give `--ignore-not-found` to each `helm uninstall`, as to each `kubectl delete`, so an absent release or object is no failed step. The teardown SHALL skip an object of the product base that `deploy-stack` applies after the Helm step when the cluster does not serve its kind. It SHALL print a warning that names the kind.
 
-#### Scenario: A failed manifest apply does not stop the next manifest apply
-- **WHEN** a process double answers exit code 1 for a first manifest apply and exit code 0 for a second manifest apply in one `devops k8s deploy-stack` run
-- **THEN** the command runs the second manifest apply and names only the first apply as failed
+#### Scenario: The stack is gone
+- **WHEN** no release and no object of stack `logging` exists, `helm uninstall` and `kubectl delete` exit 0 only with `--ignore-not-found`, and `devops k8s teardown-stack --stack logging --k8s-dir <tree>` runs
+- **THEN** the command prints no failed step, prints `Kubernetes stack (logging) torn down.` and exits 0
 
-#### Scenario: A failed delete does not stop the later teardown steps
-- **WHEN** a process double answers exit code 1 for a rendered ConfigMap delete in one `devops k8s teardown-stack` run
-- **THEN** the command still runs the remaining manifest deletes, Helm uninstalls and namespace deletes
-
-#### Scenario: A failed uninstall does not stop the next uninstall
-- **WHEN** a process double answers exit code 1 for the first `helm uninstall` and exit code 0 for the next `helm uninstall` in one `devops k8s teardown-stack` run
-- **THEN** the command runs the next uninstall and names only the first release as failed
-
-### Requirement: An ignore-not-found delete of an absent object is no failure
-`devops k8s teardown-stack` SHALL treat exit code 0 from a `kubectl delete --ignore-not-found` of an absent object as no failure.
-
-#### Scenario: A delete with ignore-not-found finds no object
-- **WHEN** a process double answers exit code 0 for each `kubectl delete --ignore-not-found` step during `devops k8s teardown-stack` and no other step fails
-- **THEN** the output holds no failure line, holds `Kubernetes stack (...) torn down.`, and the command exits 0
+#### Scenario: The cluster has no chart of the kind
+- **WHEN** the product base holds a WorkflowTemplate and a ConfigMap, the cluster serves no `argoproj.io` kind, and `devops k8s teardown-stack --stack devops --k8s-dir <tree> --product-dir <product>` runs
+- **THEN** the command warns that the cluster does not serve kind `WorkflowTemplate`, starts no delete of it, deletes the ConfigMap and exits 0
