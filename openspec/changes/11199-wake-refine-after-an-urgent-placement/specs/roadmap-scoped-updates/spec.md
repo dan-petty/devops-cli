@@ -11,7 +11,7 @@
 ## ADDED Requirements
 
 ### Requirement: A settled urgent placement makes alternatives due
-A round SHALL give the row `alternatives` the key `("internal", "roadmap", "urgent_placed")` when an open P0 or P1 item has no check, is not in the retry delay, and became eligible since the row's last success, while the alternatives check is on. Another Priority SHALL wake no row.
+While the alternatives check is on, a round SHALL give the row `alternatives` the key `("internal", "roadmap", "urgent_placed")` when an open P0 or P1 item that the check can take became eligible since the row's last success. The check can take a New or Ready item of a trusted author that has no claim and no check, is no tracker and no task, and is not in the retry delay. Another item SHALL NOT give the key.
 
 #### Scenario: A P1 item that intake placed
 - **WHEN** the `roadmap-intake` unit placed a P1 item with no check at a time T, every row is fresh by its interval, and a round runs at T plus 5 minutes and again at T plus 10 minutes
@@ -19,6 +19,10 @@ A round SHALL give the row `alternatives` the key `("internal", "roadmap", "urge
 
 #### Scenario: A check of a P1 item already exists
 - **WHEN** the open P1 item holds a check, its last Priority label event is 11 minutes old, and every row is fresh by its interval
+- **THEN** the row `alternatives` is not due by the key
+
+#### Scenario: A P1 item that the check cannot take
+- **WHEN** an open P1 item has no check and the status In Review, its last Priority label event is 11 minutes old, and every row is fresh by its interval
 - **THEN** the row `alternatives` is not due by the key
 
 #### Scenario: A P2 item placed by intake
@@ -47,6 +51,21 @@ An item SHALL become eligible at the later of its last Priority label event plus
 #### Scenario: A new Priority after the retry delay
 - **WHEN** the check of an open item failed, its retry delay ended, the row `alternatives` succeeded after that, the item then got the P1 label at a time L, and a round runs at L plus 10 minutes
 - **THEN** the row `alternatives` is due with the key
+
+### Requirement: An item with no time or a malformed record wakes no row
+An item with no Priority label event, no failed check and no creation time SHALL wake no row. An item whose job record holds a malformed time or a malformed result of the check SHALL wake no row. Such an item SHALL NOT end the round, and the round SHALL judge the other items.
+
+#### Scenario: An item with no time
+- **WHEN** an open P1 item with the status New has no check, no Priority label event, no failed check and no creation time, the row `alternatives` has no last success, and a round runs
+- **THEN** the batch of the row `alternatives` does not hold the key `("internal", "roadmap", "urgent_placed")`
+
+#### Scenario: A malformed result of the check
+- **WHEN** an open P1 item holds a check time, a malformed result of the check and no read time of refine, every row is fresh by its interval, and a round runs
+- **THEN** the round does not fail, and the row `refine` is not due
+
+#### Scenario: A malformed record next to an unread check
+- **WHEN** one open P1 item holds a malformed result of the check, another open P1 item holds a check that refine has not read and that was written after the last success of the row `refine`, and a round runs
+- **THEN** the row `refine` is due with the key `("internal", "roadmap", "urgent_checked")` in its batch
 
 ### Requirement: An unread urgent check makes refine due
 A round SHALL give the row `refine` the internal key `("internal", "roadmap", "urgent_checked")` when the roadmap store holds an open P0 or P1 item whose alternatives check was written after the read time that refine recorded on the item, or that has no read time, and the check was written after the last success of the row, or the row has none. A check that refine read, and a check of another Priority, SHALL wake no row.
