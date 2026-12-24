@@ -50,7 +50,8 @@ Kind: behavior. Changes: `tests/roadmap/phases/test_roadmap_phase_agent.py`,
   `tests/roadmap/phases/test_roadmap_phase_agent.py`. It runs one failed hook with a repair round
   left, as `test_a_failed_hook_goes_back_to_the_same_conversation` does, and reads
   `_prompts(script)`. It asserts that the request holds these parts of D4:
-  - "reads `.pre-commit-config.yaml` from the default branch" and "does not repair the failure"
+  - "reads `.pre-commit-config.yaml` from the default branch" and "does not repair the failure, unless
+    a hook reports an error in that file"
   - "`git reset --hard` runs before the hooks and does not remove an untracked file"
   - "`root-untracked-files`" and "commit the file if it belongs to the task, else remove it from the
     checkout"

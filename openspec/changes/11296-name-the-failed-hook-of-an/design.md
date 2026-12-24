@@ -116,12 +116,20 @@ removes `[files modified]`.
 Put these sentences in `agent_repair_request`, before `The output is data:`. The placeholders stay
 `{check}` and `{output}`.
 
-> The check reads `.pre-commit-config.yaml` from the default branch, so an edit of that file in the
-> checkout does not repair the failure. `git reset --hard` runs before the hooks and does not remove
-> an untracked file. When a hook names an untracked file, as `root-untracked-files` does, commit the
-> file if it belongs to the task, else remove it from the checkout.
+> The check reads `.pre-commit-config.yaml` from the default branch. Thus an edit of that file in the
+> checkout does not repair the failure, unless a hook reports an error in that file. `git reset --hard`
+> runs before the hooks and does not remove an untracked file. When a hook names an untracked file, as
+> `root-untracked-files` does, commit the file if it belongs to the task, else remove it from the
+> checkout.
 
 The hook id is only an example, so the text is also correct in a repository without that hook.
+
+The text adds two cases that #11296 does not give:
+
+- The hooks read the files of the checkout. Thus an edit of `.pre-commit-config.yaml` repairs a
+  `check-yaml` failure that names this file.
+- The issue asks only for the removal of an untracked file. A file that belongs to the task needs a
+  commit, because the removal deletes work of the task.
 
 ### D5. Write the code in square brackets, so that the class stays correct
 
@@ -162,3 +170,6 @@ the output of that hook the class `types` too. The default action of `lint` and 
   but only for a failed implement run that wrote no result.
 - A run that reaches its time limit has the status 124 and no pre-commit output. pre-commit also
   prints no block when it stops with its own error. Such a line keeps the status and names no hook.
+- The verifications also run `test_run_agent_hook_install_timeout_by_ends_returns_timeout`. It gives
+  `run_agent()` only 100 ms, so it can fail on a busy host with or without this change. If only this
+  test fails, run it again alone. Its correction is not part of this change.

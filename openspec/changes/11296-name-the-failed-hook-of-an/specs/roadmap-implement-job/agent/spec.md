@@ -40,11 +40,11 @@ The failure classifier SHALL give the log line of a failed `check-merge-conflict
 - **THEN** the class is `types`
 
 ### Requirement: The repair request names the default branch hook configuration
-The repair request SHALL state that the gate reads `.pre-commit-config.yaml` from the default branch, so an edit in the checkout does not repair a failure.
+The repair request SHALL state that the gate reads `.pre-commit-config.yaml` from the default branch. It SHALL state that an edit of that file in the checkout does not repair the failure, unless a hook reports an error in that file.
 
 #### Scenario: Repair request names default branch configuration
 - **WHEN** a hook fails and the agent gets a repair request
-- **THEN** the request names `.pre-commit-config.yaml` and the default branch, and states that an edit of the file does not repair the failure
+- **THEN** the request names `.pre-commit-config.yaml` and the default branch, and states that an edit of the file does not repair the failure, unless a hook reports an error in that file
 
 ### Requirement: The repair request names the untracked file cause
 The repair request SHALL state that `git reset --hard` does not remove an untracked file. It SHALL name `root-untracked-files`. When a hook names an untracked file, it SHALL tell the agent to commit the file if it belongs to the task, else to remove it.
