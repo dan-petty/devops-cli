@@ -58,3 +58,14 @@ A round SHALL give the row `refine` the internal key `("internal", "roadmap", "u
 #### Scenario: A P2 check
 - **WHEN** an open P2 item holds an alternatives check and no read time of refine, and every row is fresh by its interval
 - **THEN** the row `refine` is not due
+
+### Requirement: The refine wake fires once for each rise
+A round SHALL give the row `refine` the key of an unread urgent check only when the check time is later than the last success of the row, or the row has none. A round that succeeded at or after the check time SHALL NOT wake the row again before refine writes its read time.
+
+#### Scenario: The refine unit of the check is in flight
+- **WHEN** an open P1 item holds an alternatives check written at a time T and no read time of refine, the row `refine` last succeeded at T, every row is fresh by its interval, and a round runs at T plus 5 minutes
+- **THEN** the row `refine` is not due by the key
+
+#### Scenario: A check after the last round of refine
+- **WHEN** an open P1 item holds an alternatives check written at a time T and no read time of refine, the row `refine` last succeeded at T minus 1 hour, and every row is fresh by its interval
+- **THEN** the row `refine` is due with the key `("internal", "roadmap", "urgent_checked")` in its batch
