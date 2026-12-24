@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A cut reply is asked for again
-When the output token limit cuts a reply in a run of `run_structured_output` or `investigate`, streamed or not, the capability `CutReplyRetry` SHALL send the same request again. It SHALL take at most `CONST_AI_OUTPUT_LIMIT_ATTEMPTS` cut replies for each step, which is 2, and SHALL keep the messages and tool results of the run. A reply that holds a complete JSON text or complete tool calls SHALL stay.
+When the output token limit cuts a reply in a run of `run_structured_output` or `investigate`, streamed or not, the capability `CutReplyRetry` SHALL send the same request again. It SHALL take at most `CONST_AI_OUTPUT_LIMIT_ATTEMPTS` cut replies for each step, which is 2, and SHALL keep the messages and tool results of the run. A reply that holds a complete JSON object, or tool calls that all have complete arguments, SHALL stay.
 
 #### Scenario: The second reply is complete
 - **WHEN** the limit cuts the first reply and the second reply is valid

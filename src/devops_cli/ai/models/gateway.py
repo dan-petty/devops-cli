@@ -27,7 +27,6 @@ The OpenAI SDK under the chat model makes no retry of its own (`ModelSettings.ma
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -43,7 +42,6 @@ from pydantic_ai.exceptions import (
     UnexpectedModelBehavior,
 )
 from pydantic_ai.messages import (
-    INVALID_JSON_KEY,
     ModelMessage,
     ModelResponse,
     TextPart,
@@ -52,6 +50,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import Model, ModelRequestContext, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings, merge_model_settings
+from pydantic_core import from_json
 
 from devops_cli.ai.client.network import gateway_served_backend, gateway_served_model
 from devops_cli.config.constants import CONST_AI_OUTPUT_LIMIT_ATTEMPTS
@@ -111,12 +110,17 @@ class GatewayRetryCapability(RetryOnModelErrors[Any]):
 
 
 def _holds_an_answer(response: ModelResponse) -> bool:
-    """Whether `response` holds tool calls with complete arguments, or a complete JSON text."""
-    calls = [part for part in response.parts if isinstance(part, ToolCallPart)]
-    if calls:
-        return all(INVALID_JSON_KEY not in call.args_as_dict() for call in calls)
+    """Whether `response` holds tool calls that all have complete arguments, or a complete JSON
+    object, also in a Markdown fence. As in pydantic-ai, a call with no arguments is cut: the
+    limit can end a reply after the name of the tool."""
+    calls = [part.args for part in response.parts if isinstance(part, ToolCallPart)]
+    text = "".join(part.content for part in response.parts if isinstance(part, TextPart))
     try:
-        json.loads("".join(part.content for part in response.parts if isinstance(part, TextPart)))
+        for args in calls or [text[text.find("{") : text.rfind("}") + 1]]:
+            if not args:
+                return False
+            if isinstance(args, str):
+                from_json(args)
     except ValueError:
         return False
     return True
