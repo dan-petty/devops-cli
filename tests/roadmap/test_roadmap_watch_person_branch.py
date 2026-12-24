@@ -16,6 +16,8 @@ import pytest
 
 from devops_cli.config.constants import CONST_ROADMAP_WATCH_LEDGER_FILENAME
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
+from devops_cli.roadmap.planned import PlannedChanges
+from devops_cli.roadmap.stop_clear import clear_stops
 from devops_cli.roadmap.stores.store import ImplementRecordKey, ItemField
 from devops_cli.roadmap.watch_row import watch_round
 from tests.support.fakes.github import (
@@ -392,3 +394,47 @@ def test_an_app_only_branch_gets_no_comment(
     )
 
     assert _writes(gh_api) == []
+
+
+def test_after_a_retry_a_person_branch_gets_one_comment_and_no_job_and_no_stop(
+    store: InMemoryRoadmapStore,
+    gh_api: GitHubApiFake,
+    stage_repo: StageRepo,
+    cluster: FakeCluster,
+    config: Callable[..., object],
+    tmp_path: Path,
+) -> None:
+    """After `implement: retry`, the row owns the draft with the failed check again, but a branch
+    with a commit by a person gets no fix Job. The one comment on the pull request says why, and the
+    item stays Ready with no new stop in the later rounds (#11284, #11293)."""
+    slug = {"github_app": {"slug": "devops-roadmap"}}
+    config(service=slug, roadmap={"fix_checks": {"mode": "on"}})
+    issue, pull = _seed_bot_pull(store, PERSON_BRANCH)
+    stage_repo.push_branch(PERSON_BRANCH, author="Person")
+    held = store.item(issue)
+    assert held is not None
+    stop = {
+        ImplementRecordKey.PR: str(pull),
+        ImplementRecordKey.STOPPED: "pull request",
+        ImplementRecordKey.RESULT: "stopped",
+    }
+    store.set_field(held, ItemField.STATUS, "Blocked", marks=stop)
+    store.as_actor("owner").comment(issue, "implement: retry")
+    assert clear_stops(store, planned=PlannedChanges("main", {}, {})).cleared == (issue,)
+    gh_api.serve(_Comments(pull).answer)
+    gh_api.route("GET", "/user", github_json({"login": "octocat"}))
+    _route_graphql(gh_api, [_node(pull, HEAD_FAIL, PERSON_BRANCH, issue=issue)])
+    _route_fix_reads(gh_api, pull, HEAD_FAIL, PERSON_BRANCH)
+
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    for minute in (0, 31, 62):
+        now = NOW + timedelta(minutes=minute)
+        watch_round(store, repo=REPO, ledger_path=ledger, clone=stage_repo.clone, now=now)
+
+    held = store.item(issue)
+    assert held is not None
+    stopped = held.job_record.get(ImplementRecordKey.STOPPED)
+    created = cluster.custom_objects.objects.get(("batch", "v1", "jobs"), [])
+    [(method, _path, body)] = _writes(gh_api)
+    assert (held.status, stopped, created, method) == ("Ready", None, [], "POST")
+    assert body.startswith("<!-- devops roadmap watch person-branch -->")
