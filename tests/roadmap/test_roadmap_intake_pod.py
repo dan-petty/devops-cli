@@ -414,6 +414,40 @@ def test_router_creates_the_unit_off_the_event_loop(
     assert (reply.status_code, created_on != [] and created_on[0] != loop_ident) == (202, True)
 
 
+@pytest.mark.parametrize("scope", [(), ("--item", "1")], ids=["batch", "scoped"])
+def test_intake_step_reads_through_the_snapshot_of_the_listing(
+    scope: tuple[str, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pod has no local snapshot, so `devops roadmap step intake` opens its store with
+    `intake_listing()`, which starts from the shared copy. With no listing the store reads every
+    issue of the repository from GitHub in each run (#11348)."""
+    from devops_cli.roadmap.steps import intake as intake_step_mod
+    from devops_cli.roadmap.stores.listing_snapshot import IncrementalListing, intake_listing
+
+    store = InMemoryRoadmapStore(repo=REPO)
+    store.seed_file(
+        ".github/labels.yml",
+        "- name: type/feature\n  color: a2eeef\n  description: Feature\n",
+    )
+    store.seed_issue("feat(cli): test the listing", body="Test body.")
+    listings: list[IncrementalListing | None] = []
+
+    def _open(
+        _repo: str, *, listing: IncrementalListing | None = None, **_: Any
+    ) -> InMemoryRoadmapStore:
+        listings.append(listing)
+        return store
+
+    install_roadmap_store(_open)
+    monkeypatch.setattr(intake_step_mod, "build_intake_model", lambda: IntakeModel())
+    monkeypatch.setattr(intake_step_mod, "_premise_mode", lambda: "off")
+    monkeypatch.setattr(intake_step_mod, "_default_repo_dir", lambda _r: tmp_path)
+
+    result = CliRunner().invoke(roadmap_app, ["step", "intake", "--repo", REPO, *scope])
+
+    assert (result.exit_code, listings) == (0, [intake_listing()]), result.output
+
+
 def test_intake_step_cli_executes_and_maps_exit_codes_and_batch_guards(
     cluster: FakeCluster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
