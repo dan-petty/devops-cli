@@ -23,9 +23,11 @@
 # reads no exit code of `main`, and the stage row records the end `evicted`.
 #
 # The mutex `item-<owner>.<name>-shard-<k>` (ADR 0022 section 4) holds one unit for each item,
-# with `<k>` the item number modulo 16, so the lock set stays bounded. The
-# semaphore `agent` of ConfigMap `roadmap-limits` keeps the count of the units that run a model
-# at 2. The labels and the annotations of the pod are in the metadata of the template, which
+# with `<k>` the item number modulo 16, so the lock set stays bounded. The semaphore `agent` of
+# ConfigMap `roadmap-limits` runs one stage Workflow at one time, beside the one implement
+# Workflow of the semaphore `implement` (#11248).
+#
+# The labels and the annotations of the pod are in the metadata of the template, which
 # Argo fills from the parameters. The workflow-level `podMetadata` holds only the fixed ones. The
 # NetworkPolicies select the pod by `app.kubernetes.io/name: devops-cli-job`,
 # `app.kubernetes.io/component: roadmap-stage` and the label `workflows.argoproj.io/workflow`,
@@ -392,18 +394,20 @@ spec:
                 mountPath: /config
                 readOnly: true
             resources:
-              # The four values of `agent`. The memory is 21Gi request and limit from the 7-day peak
-              # of 13.52 GiB plus 50 % rounded up to a whole GiB, keeping the peak at most 80 % of
-              # the limit and the limit equal to the request (#9828). At a limit of 1 CPU, the
+              # The four values of `agent`. The memory is the highest peak since 2026-12-11, 7.85 GiB
+              # over 231 pods, plus 50 %, rounded up to a whole GiB. The peak is at most 80 % of the
+              # limit and the limit equals the request (#9828, #11248). The older peak of 13.52 GiB
+              # came from a test run with one worker for each CPU of the node, which
+              # `PYTEST_XDIST_AUTO_NUM_WORKERS` stops since #9223. At a limit of 1 CPU, the
               # median pod had 46 % of its CFS periods throttled over 3 days, above the 25 % of T3
               # in docs/guidelines/kubernetes.md, so the CPU is 2, with the limit equal to the
               # request (#10225).
               requests:
                 cpu: "2"
-                memory: 21Gi
+                memory: 12Gi
               limits:
                 cpu: "2"
-                memory: 21Gi
+                memory: 12Gi
           - name: main
             dependencies: [agent]
             image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment

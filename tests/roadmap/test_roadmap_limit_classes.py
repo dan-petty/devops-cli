@@ -854,7 +854,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "DEFAULT_ROADMAP_MODEL_JOBS": (
         "setting",
-        "new (#5027); the model Jobs of every row together, the semaphore agent of ADR 0049",
+        "new (#5027); the model Jobs of every row together; the semaphores implement and agent hold 1 each (#11248)",
     ),
     "DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES": (
         "setting",

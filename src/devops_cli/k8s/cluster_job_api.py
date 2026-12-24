@@ -42,9 +42,13 @@ from devops_cli.k8s.api import (
     described_call_error,
 )
 from devops_cli.k8s.cluster_job import (
+    COMPONENT_LABEL,
     DEFAULT_TEMPLATE,
+    JOB_NAME_LABEL,
+    JOB_NAME_LABEL_VALUE,
     JOB_NAMESPACE,
     JOB_POD_SELECTOR_LABEL,
+    LARGE_MODEL_COMPONENTS,
     WORKFLOW_POD_SELECTOR_LABEL,
     JobTemplate,
     build_job,
@@ -74,6 +78,8 @@ _END_CONDITIONS = frozenset({"Complete", "Failed"})
 # The phases of a Workflow that ended, and the node type of a Workflow that is a pod.
 _WORKFLOW_ENDED = {"Succeeded": "succeeded", "Failed": "failed", "Error": "failed"}
 _POD_NODE = "Pod"
+# The phases of a pod that has not ended: it holds its memory request when it has a node.
+_LIVE_POD_PHASES = frozenset({"Pending", "Running"})
 # The containers that Argo adds to the pod of a Workflow. The log and the end of a unit are those of
 # the containers of its template.
 _ARGO_CONTAINERS = frozenset({"init", "wait"})
@@ -163,11 +169,13 @@ class PodEnd:
 class JobPodSnapshot:
     """Status snapshot of one pod belonging to a Job (#5524). `unschedulable_since` is the time
     that the condition `PodScheduled` became False with the reason `Unschedulable`, and None for a
-    pod that the scheduler placed or has not judged (#10615)."""
+    pod that the scheduler placed or has not judged (#10615). `node` is the node that the scheduler
+    placed the pod on, and empty for a pod that has none (#11248)."""
 
     phase: str = ""
     end: PodEnd = field(default_factory=PodEnd)
     unschedulable_since: datetime | None = None
+    node: str = ""
 
 
 def _started(job: Mapping[str, Any]) -> datetime | None:
@@ -209,10 +217,16 @@ def _unschedulable_since(status: Any) -> datetime | None:
     return None
 
 
+def _node_of(pod_obj: Any) -> str:
+    """The node that the scheduler placed the pod on, or "" for a pod that has none."""
+    return str(getattr(getattr(pod_obj, "spec", None), "node_name", None) or "")
+
+
 def _pod_snapshot(pod_obj: Any) -> JobPodSnapshot:
     """Extract phase and termination details from one Kubernetes pod object."""
     status = getattr(pod_obj, "status", None)
     waiting = _unschedulable_since(status)
+    node = _node_of(pod_obj)
     phase = str(getattr(status, "phase", None) or "")
     reason = str(getattr(status, "reason", None) or "")
     message = str(getattr(status, "message", None) or "")
@@ -222,12 +236,14 @@ def _pod_snapshot(pod_obj: Any) -> JobPodSnapshot:
             phase=phase,
             end=PodEnd(reason=reason, message=message),
             unschedulable_since=waiting,
+            node=node,
         )
     _, code, ended_reason = ended
     return JobPodSnapshot(
         phase=phase,
         end=PodEnd(code, ended_reason, reason, message),
         unschedulable_since=waiting,
+        node=node,
     )
 
 
@@ -884,6 +900,29 @@ class ClusterJobs:
         except api_error_type() as error:
             raise self._refused("read the status of a Job pod", error) from error
         return tuple(_pod_snapshot(p) for p in pods.items if _matches_job_pod(p, name))
+
+    @_one_error
+    def large_model_pod_nodes(self) -> frozenset[str]:
+        """The nodes that hold a pod of an implement, stage or fix-checks unit that has not ended
+        (`LARGE_MODEL_COMPONENTS`, #11248).
+
+        Raises ClusterJobError when the API refuses the read.
+        """
+        try:
+            pods = self._core().list_namespaced_pod(
+                JOB_NAMESPACE,
+                label_selector=f"{JOB_NAME_LABEL}={JOB_NAME_LABEL_VALUE}",
+                _request_timeout=_REQUEST_TIMEOUT,
+            )
+        except api_error_type() as error:
+            raise self._refused("list the pods of the model Jobs", error) from error
+        return frozenset(
+            node
+            for item in pods.items
+            if (item.metadata.labels or {}).get(COMPONENT_LABEL) in LARGE_MODEL_COMPONENTS
+            and item.status.phase in _LIVE_POD_PHASES
+            and (node := _node_of(item))
+        )
 
     @_one_error
     def pod_end(self, name: str, *, workflow: bool = False) -> PodEnd:

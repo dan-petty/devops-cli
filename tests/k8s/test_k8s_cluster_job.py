@@ -6,12 +6,14 @@ of a committed manifest.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 import yaml
 
+from devops_cli.config import constants
 from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
@@ -463,7 +465,7 @@ def test_implement_workflow_builds_minimal_spec_with_required_labels() -> None:
 def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
     """`workflowtemplate-roadmap-implement.yaml` splits prepare, agent and publish into three
     ordered step pods sharing one PVC with OnWorkflowCompletion GC, strict secret split, exit-75
-    retries, item mutex and agent semaphore (#3105)."""
+    retries and item mutex (#3105)."""
     import yaml
 
     from tests.support.paths import REPO_ROOT
@@ -489,10 +491,6 @@ def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
             "name": "item-{{workflow.parameters.lock}}-shard-{{=asInt(workflow.parameters.item) % 16}}"
         }
     ]
-    assert spec["synchronization"]["semaphores"] == [
-        {"configMapKeyRef": {"name": "roadmap-limits", "key": "agent"}}
-    ]
-
     templates = {t["name"]: t for t in spec["templates"]}
     step_order = [[s["name"] for s in group] for group in templates["implement"]["steps"]]
     assert step_order == [["prepare"], ["agent"], ["publish"]]
@@ -541,8 +539,67 @@ def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
     )
     stage_set = stage_doc["spec"]["templates"][0]["containerSet"]
     stage_agent = next(c for c in stage_set["containers"] if c["name"] == "agent")
-    assert stage_agent["resources"]["requests"]["memory"] == "21Gi"
-    assert stage_agent["resources"]["limits"]["memory"] == "21Gi"
+    assert stage_agent["resources"]["requests"]["memory"] == "12Gi"
+    assert stage_agent["resources"]["limits"]["memory"] == "12Gi"
+
+
+def _devops_documents() -> list[dict[str, Any]]:
+    """Each committed document of `k8s/devops` that is no Helm values file."""
+    return [
+        doc
+        for path in sorted((REPO_ROOT / "k8s" / "devops").glob("*.yaml"))
+        for doc in yaml.safe_load_all(path.read_text(encoding="utf-8"))
+        if isinstance(doc, dict) and "kind" in doc
+    ]
+
+
+def test_the_implement_and_the_stage_workflows_each_queue_in_a_lane_of_one() -> None:
+    """The largest node has too little room for two implement pods. Argo queues the second unit of
+    a lane before it makes a pod, so the unit does not wait as an unschedulable pod (#11248)."""
+    documents = _devops_documents()
+    limits = next(
+        doc["data"]
+        for doc in documents
+        if doc["kind"] == "ConfigMap" and doc["metadata"]["name"] == "roadmap-limits"
+    )
+    lanes = {
+        doc["metadata"]["name"]: [
+            semaphore["configMapKeyRef"]["key"]
+            for semaphore in doc["spec"].get("synchronization", {}).get("semaphores", [])
+        ]
+        for doc in documents
+        if doc["kind"] == "WorkflowTemplate"
+    }
+
+    assert (lanes["roadmap-implement"], limits["implement"]) == (["implement"], "1")
+    assert (lanes["roadmap-stage"], limits["agent"]) == (["agent"], "1")
+    # Argo blocks each Workflow that wants one key of a Workflow that waits for two keys.
+    assert {name for name, keys in lanes.items() if len(keys) > 1} == set()
+    assert {key for keys in lanes.values() for key in keys} == set(limits)
+
+
+def test_the_workflow_policy_names_each_annotation_that_the_deadline_code_writes() -> None:
+    """The policy names the annotations in both directions of its rule and in its message. A name
+    that the code writes and the policy does not hold refuses the whole patch (#11248)."""
+    written = {
+        value
+        for name, value in vars(constants).items()
+        if name.startswith("CONST_ROADMAP_IMPLEMENT_ANNOTATION_")
+    }
+    policy = next(
+        doc
+        for doc in yaml.safe_load_all(
+            (
+                REPO_ROOT / "k8s" / "devops" / "roadmap-service" / "admissionpolicy-workflows.yaml"
+            ).read_text(encoding="utf-8")
+        )
+        if doc["kind"] == "ValidatingAdmissionPolicy"
+    )
+    (rule,) = [v for v in policy["spec"]["validations"] if "annotations" in v["message"]]
+    lists = re.findall(r"k in \[([^\]]*)\]", rule["expression"])
+
+    assert [set(re.findall(r'"([^"]+)"', names)) for names in lists] == [written, written]
+    assert set(re.findall(r"roadmap\.devops-cli/[a-z]+(?:-[a-z]+)*", rule["message"])) == written
 
 
 def test_admissionpolicy_workflows_cel_admits_valid_create_and_update_and_denies_mutations() -> (
@@ -604,6 +661,10 @@ def test_admissionpolicy_workflows_cel_admits_valid_create_and_update_and_denies
     terminate_update["spec"]["shutdown"] = "Terminate"
     terminate_update["metadata"]["annotations"]["roadmap.devops-cli/stalled"] = "true"
     assert _evaluate("UPDATE", terminate_update, wf) is True
+
+    unschedulable_update = copy.deepcopy(terminate_update)
+    unschedulable_update["metadata"]["annotations"]["roadmap.devops-cli/unschedulable"] = "true"
+    assert _evaluate("UPDATE", unschedulable_update, wf) is True
 
     over_deadline = copy.deepcopy(wf)
     over_deadline["spec"]["activeDeadlineSeconds"] = 14401
