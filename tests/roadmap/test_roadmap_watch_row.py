@@ -22,15 +22,30 @@ import pytest
 
 from devops_cli.config.constants import (
     CONST_FAIL_TO_PASS_CHECK_NAME,
+    CONST_ROADMAP_IMPLEMENT_JOB_STEP,
     CONST_ROADMAP_WATCH_LEDGER_FILENAME,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
 )
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.check_verdict import CheckBucket
-from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
+from devops_cli.k8s.cluster_job import (
+    COMPONENT_LABEL,
+    JOB_NAME_LABEL,
+    JOB_NAME_LABEL_VALUE,
+    MANAGED_BY_LABEL,
+    MANAGED_BY_LABEL_VALUE,
+    RUNNER_TEMPLATE,
+    UNIT_KEY_ANNOTATION,
+)
+from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.fix_checks_row import is_lost
+from devops_cli.roadmap.planned import PlannedChanges
+from devops_cli.roadmap.steps.fix_checks import record_outcome
 from devops_cli.roadmap.steps.review_state import REVIEW_FIX_CHECK
+from devops_cli.roadmap.stop_clear import clear_stops
 from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
+    FixChecksResult,
     ImplementRecordKey,
     ItemField,
     ReviewRecordKey,
@@ -51,7 +66,7 @@ from tests.support.fakes.github import (
     route_compare_files,
     route_file,
 )
-from tests.support.fakes.kubernetes import FakeCluster
+from tests.support.fakes.kubernetes import FakeCluster, pod
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -977,6 +992,455 @@ def _green_node(pr_num: int, issue: int, *labels: str) -> dict[str, Any]:
     )
 
 
+def _fix_case(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, review: bool
+) -> tuple[int, int, dict[str, Any]]:
+    """A delivery draft that a fix unit can repair: a green head whose reviews ask for a fix, or a
+    head with a failed test check. Gives the item, the draft and its GraphQL node."""
+    issue, pr_num = _drafted_delivery(store)
+    head = HEAD_PASS if review else HEAD_FAIL
+    if review:
+        _needs_fix(store, issue, pr_num)
+    _route_head(github_api, pr_num, issue, head)
+    if review:
+        return issue, pr_num, _green_node(pr_num, issue, "verdict/fix-implementation")
+    return issue, pr_num, _delivery_node(pr_num, issue)
+
+
+def _route_head(github_api: GitHubApiFake, pr_num: int, issue: int, head: str) -> None:
+    """GitHub answers a read of the draft `pr_num` with `head`."""
+    status = {"state": "open", "draft": True, "head": {"ref": f"feat/{issue}-deliv", "sha": head}}
+    github_api.route("GET", f"/repos/{REPO}/pulls/{pr_num}", github_json(status))
+
+
+def _needs_fix(store: InMemoryRoadmapStore, issue: int, pr_num: int) -> None:
+    """The marks of the step `review` for a verdict that asks for a fix of `HEAD_PASS`."""
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(
+        held,
+        {
+            ReviewRecordKey.PULL: str(pr_num),
+            ReviewRecordKey.KEY: f"{pr_num}:{HEAD_PASS}:abc",
+            ReviewRecordKey.VERDICT: "needs_fix",
+            ReviewRecordKey.ROUNDS: "1",
+            ReviewRecordKey.STOPPED: None,
+        },
+    )
+
+
+def _fix_jobs(cluster: FakeCluster) -> list[dict[str, Any]]:
+    return cluster.custom_objects.objects.get(("batch", "v1", "jobs"), [])
+
+
+def _record_round(
+    store: InMemoryRoadmapStore,
+    issue: int,
+    cluster: FakeCluster,
+    result: FixChecksResult,
+    failure: FailureClass | None,
+) -> None:
+    """The step of the last fix Job records the end of its round, but not of a lost one."""
+    if not is_lost(result, failure):
+        key = _fix_jobs(cluster)[-1]["metadata"]["annotations"][UNIT_KEY_ANNOTATION]
+        _pull, head, check = key.split(":", 2)
+        record_outcome(store, store.item(issue), head, check, result, (), failure=failure)
+
+
+def _end_fix_job(
+    cluster: FakeCluster,
+    tick: int,
+    result: FixChecksResult = FixChecksResult.FAILED,
+    failure: FailureClass | None = FailureClass.PROVIDER,
+) -> None:
+    """The last fix Job ends at minute `tick`. By default its line says that the model call
+    failed."""
+    job = _fix_jobs(cluster)[-1]
+    at = (NOW + timedelta(minutes=tick)).isoformat()
+    job["status"] = {"conditions": [{"type": "Complete", "status": "True"}]}
+    job["status"]["conditions"][0]["lastTransitionTime"] = at
+    line = {"job": "fix_checks", "result": result, "class": failure, "tokens": 0}
+    cluster.core.answers["list_namespaced_pod"] = [pod(f"{job['metadata']['name']}-x1", "devops")]
+    cluster.core.answers["read_namespaced_pod_log"] = f"{json.dumps(line)}\n"
+
+
+def _retry(store: InMemoryRoadmapStore, issue: int) -> None:
+    """The owner comments `implement: retry`, and the Service clears the stop."""
+    store.as_actor("owner").comment(issue, "implement: retry")
+    assert clear_stops(store, planned=PlannedChanges("main", {}, {})).cleared == (issue,)
+
+
+def _after_retry(store: InMemoryRoadmapStore, issue: int, marks: dict[Any, str | None]) -> None:
+    """The item after a retry cleared the stop of its draft, with `marks` on top."""
+    held = store.item(issue)
+    assert held is not None
+    store.set_field(
+        held, ItemField.STATUS, "Ready", marks={ImplementRecordKey.RESULT: "stopped"} | marks
+    )
+
+
+@pytest.mark.parametrize("review", [True, False], ids=["review", "check"])
+def test_a_fix_round_that_the_model_gateway_ended_is_tried_again_before_a_stop_and_after_a_retry(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Any,
+    cluster: FakeCluster,
+    review: bool,
+) -> None:
+    """The item gets no stop while an attempt is left. After the last attempt, the stop names the
+    class of the last round, and not `no_change_in_fix`. After `implement: retry`, the same head
+    gets a new fix round, also while the cluster still keeps the ended Jobs (#11284). For the
+    reviews, that is after the next end of the implement Job, which takes a draft whose checks
+    pass."""
+    from devops_cli.roadmap import watch_row
+    from devops_cli.roadmap.review_row import ReviewRound
+
+    config(
+        roadmap={
+            "fix_checks": {"mode": "on"},
+            "review": {"mode": "on"},
+            "implement": {"continuations_per_item": 1},
+        }
+    )
+    monkeypatch.setattr(watch_row, "run_review_round", lambda *args, **kwargs: ReviewRound())
+    templates = [cronjob_template(RUNNER_TEMPLATE)]
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = templates
+    issue, pr_num, node = _fix_case(store, github_api, review)
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    def tick(minute: int) -> tuple[int, bool]:
+        _rounds(store, github_api, ledger, [node], (minute,))
+        held = store.item(issue)
+        assert held is not None
+        return len(_fix_jobs(cluster)), held.status == "Blocked"
+
+    seen = [tick(0)]
+    _end_fix_job(cluster, 5)
+    seen += [tick(31), tick(62)]
+    _end_fix_job(cluster, 65)
+    seen += [tick(93)]
+    assert seen == [(1, False), (1, False), (2, False), (2, False)]
+
+    assert tick(124) == (2, True)
+    [stop] = store.comments_on(issue)
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "provider", "stopped", 1)
+    assert "ended with the failure class `provider`" in stop.body
+    assert "changed nothing" not in stop.body
+
+    _retry(store, issue)
+    if review:
+        held = store.item(issue)
+        assert held is not None
+        drafted = {ImplementRecordKey.RESULT: "drafted"}
+        store.set_field(held, ItemField.STATUS, "In Review", marks=drafted)
+        _needs_fix(store, issue, pr_num)
+
+    assert tick(155) == (3, False)
+
+
+def test_each_retry_of_a_failed_check_gives_new_fix_rounds_and_then_a_new_stop(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+) -> None:
+    """No implement Job takes a draft with a failed check, so after `implement: retry` the row owns
+    the draft: the restarted unit has all its attempts, and its end stops the item again with the
+    class of the last round and a comment. A second retry does the same (#11284)."""
+    on = {"mode": "on"}
+    config(roadmap={"fix_checks": on, "implement": {"continuations_per_item": 1}})
+    templates = [cronjob_template(RUNNER_TEMPLATE)]
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = templates
+    issue, _pull, node = _fix_case(store, github_api, review=False)
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    seen = []
+    for start in (0, 155, 310):
+        if start:
+            _retry(store, issue)
+        for minute in range(start, start + 125, 31):
+            _rounds(store, github_api, ledger, [node], (minute,))
+            if not _fix_jobs(cluster)[-1].get("status"):
+                _end_fix_job(cluster, minute + 5)
+        seen.append((len(_fix_jobs(cluster)), *_stop_facts(store, issue)))
+
+    stop = ("Blocked", "pull request", "provider", "stopped")
+    assert seen == [(2, *stop, 1), (4, *stop, 4), (6, *stop, 7)]
+
+
+@pytest.mark.parametrize("pushed_by", ["person", "repair"])
+@pytest.mark.parametrize(
+    ("failure", "klass", "rounds"),
+    [
+        (FailureClass.PROVIDER, "provider", 2),
+        (FailureClass.LIMIT_REACHED, "limit_reached", 1),
+        (None, "test", 1),
+    ],
+    ids=["provider", "limit", "no-class"],
+)
+def test_a_new_head_after_a_retry_gets_its_fix_rounds_and_then_a_new_stop(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+    pushed_by: str,
+    failure: FailureClass | None,
+    klass: str,
+    rounds: int,
+) -> None:
+    """The row owns the draft also on a head that comes after the retry: one that a person pushed,
+    or one that the restarted unit pushed. The end of its unit stops the item again with the class
+    of the last round and a comment (#11284)."""
+    on = {"mode": "on"}
+    config(roadmap={"fix_checks": on, "implement": {"continuations_per_item": 1}})
+    templates = [cronjob_template(RUNNER_TEMPLATE)]
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = templates
+    issue, pr_num, node = _fix_case(store, github_api, review=False)
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    def tick(minute: int, result: FixChecksResult, failure: FailureClass | None) -> None:
+        """One round of the row. A fix Job that it starts ends 5 minutes later."""
+        _rounds(store, github_api, ledger, [node], (minute,))
+        if not _fix_jobs(cluster)[-1].get("status"):
+            _record_round(store, issue, cluster, result, failure)
+            _end_fix_job(cluster, minute + 5, result, failure)
+
+    tick(0, FixChecksResult.FAILED, None)
+    tick(31, FixChecksResult.FAILED, None)
+    _retry(store, issue)
+    if pushed_by == "repair":
+        tick(62, FixChecksResult.REPAIRED, None)
+    before = len(_fix_jobs(cluster))
+    _route_head(github_api, pr_num, issue, HEAD_NEW)
+    node = _delivery_node(pr_num, issue, head=HEAD_NEW)
+    for minute in range(93, 218, 31):
+        tick(minute, FixChecksResult.FAILED, failure)
+
+    stop = ("Blocked", "pull request", klass, "stopped", 4)
+    assert (len(_fix_jobs(cluster)) - before, *_stop_facts(store, issue)) == (rounds, *stop)
+
+
+@pytest.mark.parametrize("result", [None, "skipped"], ids=["no-result", "skipped"])
+def test_a_red_head_after_a_retry_of_a_stop_of_the_job_gets_its_fix_rounds_and_then_a_new_stop(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+    result: str | None,
+) -> None:
+    """The Service stopped the item because its implement Job left no result, so the record holds
+    no `stopped`: `implement.result` is empty, or `skipped` when the Job left its item out. After
+    `implement: retry`, the row owns the red draft, and the end of its last fix round stops the item
+    again with the class of that round and one comment (#11284)."""
+    on = {"mode": "on"}
+    config(roadmap={"fix_checks": on, "implement": {"continuations_per_item": 1}})
+    templates = [cronjob_template(RUNNER_TEMPLATE)]
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = templates
+    issue, _pull, node = _fix_case(store, github_api, review=False)
+    held = store.item(issue)
+    assert held is not None
+    stop_of_job = {
+        ImplementRecordKey.JOB_STATE: "failed",
+        ImplementRecordKey.RESULT: result,
+        ImplementRecordKey.STOPPED: CONST_ROADMAP_IMPLEMENT_JOB_STEP,
+        ImplementRecordKey.FAILURE: "oom",
+    }
+    store.set_field(held, ItemField.STATUS, "Blocked", marks=stop_of_job)
+    _retry(store, issue)
+    before = len(store.comments_on(issue))
+
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    for minute in range(0, 249, 31):
+        _rounds(store, github_api, ledger, [node], (minute,))
+        if not _fix_jobs(cluster)[-1].get("status"):
+            _end_fix_job(cluster, minute + 5)
+
+    stop = ("Blocked", "pull request", "provider", "stopped", before + 1)
+    assert (len(_fix_jobs(cluster)), *_stop_facts(store, issue)) == (2, *stop)
+
+
+def test_a_retry_before_the_report_of_the_last_job_ends_in_a_new_stop(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+) -> None:
+    """The step records the end of its round before its Job ends, so the stop and a retry can come
+    before the row reports the Job. The later report ends the unit. The item gets no stop while the
+    Job still runs, and then a new one (#11284)."""
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    templates = [cronjob_template(RUNNER_TEMPLATE)]
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = templates
+    issue, _pull, node = _fix_case(store, github_api, review=False)
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    seen = []
+    for minute in (0, 31, 62, 93, 124):
+        _rounds(store, github_api, ledger, [node], (minute,))
+        seen.append(_stop_facts(store, issue)[0])
+        if minute == 0:
+            _record_round(store, issue, cluster, FixChecksResult.FAILED, None)
+        elif minute == 31:
+            _retry(store, issue)
+        elif minute == 62:
+            _end_fix_job(cluster, 65, FixChecksResult.FAILED, None)
+
+    assert seen == ["In Review", "Blocked", "Ready", "Ready", "Blocked"]
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "test", "stopped", 4)
+
+
+@pytest.mark.parametrize("waits", [False, True], ids=["runs", "waits"])
+def test_after_a_retry_the_row_stops_no_item_whose_fix_job_runs_or_waits(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+    waits: bool,
+) -> None:
+    """After a retry `implement.result` still says `stopped`. The fix Job of the head owns the
+    check while it runs, and while it waits for a model place (#11284)."""
+    config(service={"repos": [REPO]}, roadmap={"fix_checks": {"mode": "on"}, "model_jobs": 1})
+    templates = [cronjob_template(RUNNER_TEMPLATE)]
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = templates
+    if waits:
+        labels = {
+            JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE,
+            MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE,
+            COMPONENT_LABEL: "roadmap-stage",
+        }
+        other = {"name": "devops-cli-stage-project-9-abc123", "namespace": "devops"}
+        other_job = {"metadata": other | {"labels": labels}, "spec": {}}
+        cluster.custom_objects.objects[("batch", "v1", "jobs")] = [other_job]
+    issue, _pull, node = _fix_case(store, github_api, review=False)
+    _after_retry(store, issue, {})
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node] * 3)
+
+    fix_jobs = [job for job in _fix_jobs(cluster) if "-fix-checks-" in job["metadata"]["name"]]
+    assert [job["spec"].get("suspend", False) for job in fix_jobs] == [waits]
+    assert _stop_facts(store, issue) == ("Ready", None, None, "stopped", 0)
+
+
+@pytest.mark.parametrize(
+    ("node", "marks", "stop"),
+    [
+        ({"check_conclusion": "CANCELLED"}, {}, ("Blocked", "pull request", "ci_infra", 1)),
+        ({"check_name": "Semantic PR title"}, {}, ("Blocked", "pull request", "ci_infra", 1)),
+        (
+            {"check_conclusion": "SUCCESS", "mergeable": "CONFLICTING"},
+            {},
+            ("Ready", None, None, 0),
+        ),
+        (
+            {"check_conclusion": "CANCELLED"},
+            {ImplementRecordKey.RESULT: "yielded"},
+            ("Ready", None, None, 0),
+        ),
+        (
+            {"check_conclusion": "CANCELLED"},
+            {ImplementRecordKey.JOB_STATE: None, ImplementRecordKey.RESULT: None},
+            ("Ready", None, None, 0),
+        ),
+        (
+            {"check_conclusion": "CANCELLED"},
+            {ImplementRecordKey.JOB_STATE: None, ImplementRecordKey.RESULT: "skipped"},
+            ("Ready", None, None, 0),
+        ),
+        (
+            {"check_conclusion": "CANCELLED"},
+            {ImplementRecordKey.PR: "999"},
+            ("Ready", None, None, 0),
+        ),
+    ],
+    ids=[
+        "cancelled",
+        "no-unit",
+        "green-with-a-conflict",
+        "left-to-an-agent",
+        "implement-job-runs-or-waits",
+        "implement-job-not-reported",
+        "another-pull-request",
+    ],
+)
+def test_after_a_retry_the_row_owns_only_a_draft_that_the_implement_job_leaves_out(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    node: dict[str, Any],
+    marks: dict[Any, str | None],
+    stop: tuple[Any, ...],
+) -> None:
+    """The row does not undo the retry of a draft whose checks pass, also with a conflict: the
+    implement Job takes such a draft when its branch holds only commits of the App. The Job leaves
+    out a draft with a failed or cancelled check, so the row stops that item at once when no unit
+    takes the check. It does not stop it while an implement Job runs, waits or has no report, after
+    an implement Job left the item to an agent, or for another pull request of the item
+    (#11284)."""
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    issue, pr_num = _drafted_delivery(store)
+    _after_retry(store, issue, marks)
+
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    _rounds(store, github_api, ledger, [_delivery_node(pr_num, issue, **node)] * 3)
+
+    status, step, klass, _result, comments = _stop_facts(store, issue)
+    assert (status, step, klass, comments) == stop
+
+
+@pytest.mark.parametrize(
+    ("review", "conclusion", "failure", "klass", "text"),
+    [
+        (True, "SUCCESS", None, "no_change_in_fix", "the last fix changed nothing"),
+        (True, "SUCCESS", "limit_reached", "limit_reached", "failure class `limit_reached`"),
+        (False, "FAILURE", None, "test", "no fix-checks Job repairs it"),
+        (False, "FAILURE", "limit_reached", "limit_reached", "failure class `limit_reached`"),
+        (False, "CANCELLED", "limit_reached", "ci_infra", "no fix-checks Job repairs it"),
+    ],
+    ids=["review-no-change", "review-limit", "check-no-change", "check-limit", "cancelled"],
+)
+def test_the_stop_after_a_round_that_judged_the_work_names_the_class_of_the_round(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    review: bool,
+    conclusion: str,
+    failure: str | None,
+    klass: str,
+    text: str,
+) -> None:
+    """A round whose agent answered and changed nothing has no class, and one whose agent used its
+    limit has one. Both end their unit after one attempt, and the stop comes from the end that the
+    step recorded, before the row reports the Job. A cancelled check is no result of that round, so
+    its stop keeps the class `ci_infra` (#11284)."""
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    issue, pr_num, node = _fix_case(store, github_api, review)
+    if not review:
+        node = _delivery_node(pr_num, issue, check_conclusion=conclusion)
+    held = store.item(issue)
+    assert held is not None
+    key = f"{HEAD_PASS}:{REVIEW_FIX_CHECK}" if review else f"{HEAD_FAIL}:Tests & Coverage"
+    store.set_marks(
+        held,
+        {
+            FixChecksRecordKey.KEY: key,
+            FixChecksRecordKey.RESULT: "failed",
+            FixChecksRecordKey.FAILURE: failure,
+        },
+    )
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node])
+
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", klass, "stopped", 1)
+    assert text in store.comments_on(issue)[0].body
+
+
 @pytest.mark.parametrize("answer", ["return", "retry"])
 def test_the_row_does_not_undo_the_answer_to_a_stop_of_the_reviews(
     store: InMemoryRoadmapStore,
@@ -1136,7 +1600,7 @@ def test_a_plan_of_another_author_gets_no_review_job(
     assert (started, [result.review_due for result in results]) == ([], [(), (), ()])
 
 
-@pytest.mark.parametrize("staged", [False, True], ids=["delivery", "staged"])
+@pytest.mark.parametrize("draft", ["delivery", "staged", "retried"])
 @pytest.mark.parametrize("claim", ["item", "pull"])
 def test_a_claimed_delivery_draft_gets_no_stop_and_no_ready_mark(
     store: InMemoryRoadmapStore,
@@ -1145,18 +1609,20 @@ def test_a_claimed_delivery_draft_gets_no_stop_and_no_ready_mark(
     monkeypatch: pytest.MonkeyPatch,
     config: Any,
     claim: str,
-    staged: bool,
+    draft: str,
 ) -> None:
     """An owner label on the item or on its pull request claims the draft, as the step
     `fix-checks` reads it, so the row leaves a cancelled check of a claimed draft to the claimant,
     and gives the green draft no ready mark, also when a Staged item delivers on its plan pull
-    request (#6559)."""
+    request (#6559), and after a retry of a stop whose Job left no result (#11284)."""
     from devops_cli.roadmap import watch_row
     from devops_cli.roadmap.steps.fix_checks import FixChecksReport
     from devops_cli.roadmap.stores.store import FixChecksResult
 
     config(roadmap={"fix_checks": {"mode": "on"}})
-    issue, pr_num = _drafted_delivery(store, staged=staged)
+    issue, pr_num = _drafted_delivery(store, staged=draft == "staged")
+    if draft == "retried":
+        _after_retry(store, issue, {ImplementRecordKey.RESULT: None})
     if claim == "item":
         store.add_label(issue, "owner/human")
     labels = ("owner/agent",) if claim == "pull" else ()
@@ -1185,8 +1651,9 @@ def test_a_claimed_delivery_draft_gets_no_stop_and_no_ready_mark(
 
     results = _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, nodes)
 
+    result = None if draft == "retried" else "drafted"
     assert (_stop_facts(store, issue)[1:], results[-1].marked_ready, reads) == (
-        _NOT_STOPPED[1:],
+        (None, None, result, 0),
         (),
         [],
     )

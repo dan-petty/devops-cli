@@ -4397,8 +4397,8 @@ CONST_ROADMAP_IMPLEMENT_DEADLINE_CAP_SECONDS: Final[int] = 14400
 # limit of the step. ADR 0048 asks at least 300 s.
 CONST_ROADMAP_FIX_CHECKS_JOB_MARGIN_SECONDS: Final[int] = 1800
 CONST_ROADMAP_FIX_CHECKS_JOB_MIN_MARGIN_SECONDS: Final[int] = 300
-# The wait before the next attempt of a fix unit whose Job left no result line doubles from the
-# first value at each attempt, up to the second (#5027).
+# The wait before the next attempt of a fix unit whose last round was lost (`is_lost`, #11284)
+# doubles from the first value at each attempt, up to the second (#5027).
 CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS: Final[int] = 1800
 CONST_ROADMAP_FIX_CHECKS_RETRY_CAP_SECONDS: Final[int] = 7200
 # The run folder of a phased roadmap step (#6601): `prepare` writes the state file in `state/`,
