@@ -17,7 +17,12 @@
 - [x] 3.1 Add the test of a round in which the API refuses the patch of one of 2 Workflows, which fails on the base. Then log the refused patch as a warning of its item
   - Verification: `$ uv run pytest tests/roadmap/implement/test_roadmap_implement_deadline.py -q`
 
-## 4. Documents
+## 4. The wait for another job
 
-- [x] 4.1 Write the lanes, the size and the refused patch in the documents
+- [x] 4.1 Add the tests of an unschedulable pod beside a stage, a fix-checks and an implement pod, which fail on the base. Add the tests of the moment after the other pod ended, of a pod with no such pod on its node, and of the bound. Then count the wait as progress up to the stall time
+  - Verification: `$ uv run pytest tests/roadmap/implement/test_roadmap_implement_deadline.py -q`
+
+## 5. Documents
+
+- [x] 5.1 Write the lanes, the size, the wait and the refused patch in the documents, and add the dated line to the Status History of ADR 0049
   - Verification: `$ uv run devops docs check`

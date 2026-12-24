@@ -423,7 +423,7 @@ The end line of a stage Job SHALL say that the request count is the requests of 
 - **WHEN** a stage Job ends and the hourly window of the installation holds 3558 requests of a budget of 4000
 - **THEN** the end line reads `The installation sent 3558 GitHub requests in the last hour, of a budget of 4000.` and holds no word `pod` for the count
 
-### Requirement: The stage agent fits beside an implement pod
+### Requirement: The stage agent asks for 12Gi of memory
 The `agent` container of `WorkflowTemplate` `roadmap-stage` (`k8s/devops/workflowtemplate-stage.yaml`) SHALL set a 12Gi memory request and a 12Gi memory limit, keeping the limit equal to the request. The size is the highest peak since the bound of the test workers, 7.85 GiB, plus 50 %, rounded up to a whole GiB.
 
 #### Scenario: Stage WorkflowTemplate memory equals 12Gi

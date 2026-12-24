@@ -465,7 +465,7 @@ def test_implement_workflow_builds_minimal_spec_with_required_labels() -> None:
 def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
     """`workflowtemplate-roadmap-implement.yaml` splits prepare, agent and publish into three
     ordered step pods sharing one PVC with OnWorkflowCompletion GC, strict secret split, exit-75
-    retries, item mutex and agent semaphore (#3105)."""
+    retries and item mutex (#3105)."""
     import yaml
 
     from tests.support.paths import REPO_ROOT
@@ -554,9 +554,8 @@ def _devops_documents() -> list[dict[str, Any]]:
 
 
 def test_the_implement_and_the_stage_workflows_each_queue_in_a_lane_of_one() -> None:
-    """The largest node holds one implement pod beside one stage pod, and not two implement pods.
-    Argo queues the second unit of a lane before it makes a pod, so the unit does not wait as an
-    unschedulable pod (#11248)."""
+    """The largest node has too little room for two implement pods. Argo queues the second unit of
+    a lane before it makes a pod, so the unit does not wait as an unschedulable pod (#11248)."""
     documents = _devops_documents()
     limits = next(
         doc["data"]

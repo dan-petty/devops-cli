@@ -50,7 +50,8 @@ rules:
     resources: ["workflows"]
     verbs: ["create", "delete", "get", "list", "patch"]
   # The Job controller gives a pod a random name, so the Service lists the pods to find the one
-  # whose log it reads.
+  # whose log it reads. It also lists them to see whether a pod of another roadmap job is on the
+  # node of an implement Workflow whose pod waits for memory (#11248).
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["list"]

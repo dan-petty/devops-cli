@@ -143,6 +143,9 @@ MODEL_COMPONENTS = frozenset(
         REVIEW_COMPONENT,
     }
 )
+# The model components whose pod takes a large part of the memory of a node, so another pod of the
+# same node waits for its end (#11248).
+LARGE_MODEL_COMPONENTS = frozenset({RUNNER_COMPONENT, STAGE_COMPONENT, FIX_CHECKS_COMPONENT})
 # The rows that reach the cluster nodes over SSH with the infra key (#9286): only their `agent`
 # container mounts Secret `infra-ssh-key`, and only their pod carries the SSH egress label. The key
 # stays out of the shared CronJob, so the `agent` of every other row never holds it.
