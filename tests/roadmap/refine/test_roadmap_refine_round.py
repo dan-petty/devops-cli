@@ -226,7 +226,8 @@ def test_a_refine_run_of_the_command_line_keeps_each_item_in_its_trace(
     git_repo: Path, model_fake: ModelFake, otlp: FakeCollector
 ) -> None:
     """A refine with no `item_traces`, as the command `devops roadmap refine` runs it, starts no
-    `service.item refine` span, so the trace of the command holds the work of each item (#9266)."""
+    `service.item refine` span, so the trace of the command holds the work of each item (#9266).
+    The library spans are off here: the steps of an investigation go in linked traces (#11236)."""
     from devops_cli.telemetry import trace_span
 
     store = InMemoryRoadmapStore(repo=REPO)

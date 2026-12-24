@@ -3842,6 +3842,11 @@ CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS: Final[int] = 32_000
 # The attempts of one model request when the output token limit cuts each reply (#10902). A DeepSeek reply that runs to the limit is random: on 2026-12-24, 5 of 36 calls with
 # the messages of 3 failed refine items ran to it, and 31 gave an answer.
 CONST_AI_OUTPUT_LIMIT_ATTEMPTS: Final[int] = 2
+# The model requests of an agent run that share one trace (#11236). Tempo refuses the spans of a
+# trace past `max_bytes_per_trace`, which is 1 MB in the homelab. In 18 agent traces of 2026-12-24,
+# one request with its tool calls and its gateway spans took 24 KB on average, and the largest
+# group of 20 took 593 KB.
+CONST_AI_TRACE_MODEL_REQUESTS: Final[int] = 20
 # The window of a request limit of the LLM gateway, which LiteLLM sends as `retry-after`
 # (`rate_limit_window_size`), and the attempts of one model call that gets HTTP 429 (#11247).
 # Each job of the cluster shares the limit of one key. The largest burst that was measured, 329
