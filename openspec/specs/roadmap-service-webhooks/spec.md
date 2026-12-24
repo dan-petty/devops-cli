@@ -149,11 +149,15 @@ The Service SHALL declare `service.github_app.webhook_secret` (`DEVOPS_CLI_SERVI
 - **THEN** it returns the configured secret and refuses missing values naming `service.github_app.webhook_secret`
 
 ### Requirement: Managed repository only
-When a validly signed GitHub delivery carries `payload.repository`, the webhook route SHALL accept it only when `payload.repository.full_name` is in `service_manager.managed_repos`, and MUST refuse any other repository with HTTP 403 before starting any worker round.
+When a validly signed GitHub delivery carries `payload.repository`, the webhook route SHALL accept it only when `payload.repository.full_name` is in `service_manager.managed_repos`. For any other repository, the route SHALL answer HTTP 200 with `{"status": "unmanaged_repository"}`, SHALL count the outcome `rejected`, and MUST NOT start a worker round. GitHub keeps an answer that is not 2xx as a failed delivery, so a refusal would make the row `redeliver` ask for the same event again.
 
 #### Scenario: Unmanaged repository event
 - **WHEN** a validly signed delivery carries `repository.full_name` outside `service_manager.managed_repos`
-- **THEN** the route answers HTTP 403 and starts no round
+- **THEN** the route answers HTTP 200 with `{"status": "unmanaged_repository"}`, counts the outcome `rejected`, and no consumer gets the event
+
+#### Scenario: Unmanaged repository event with a wrong signature
+- **WHEN** the same delivery has a signature of another secret
+- **THEN** the route answers HTTP 401
 
 ### Requirement: Repository-less App event and optional repository field
 `GitHubWebhookPayload.repository` SHALL be optional so validly signed App-level events without a top-level `repository` validate cleanly. The route SHALL answer a validly signed repository-less `ping` delivery with HTTP 200 and `{"status": "pong"}`, and any other validly signed repository-less unsubscribed App delivery with HTTP 200 and `{"status": "no_subscriber"}`.

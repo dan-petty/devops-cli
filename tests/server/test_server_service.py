@@ -145,7 +145,7 @@ def test_hmac_sha256_verifier_checks_the_header_digest_against_the_app_secret() 
 
 
 def test_webhook_authentication_rejections(caplog: pytest.LogCaptureFixture) -> None:
-    """Test 401 signature rejections, 403 unmanaged repository refusal, and empty secret refusal."""
+    """Test 401 signature rejections and empty secret refusal."""
     settings = _make_settings(repos=["example-org/repo1", "example-org/repo2"])
 
     app = create_service_app(settings=settings, webhook_secret="secret-1")
@@ -173,20 +173,6 @@ def test_webhook_authentication_rejections(caplog: pytest.LogCaptureFixture) -> 
             base_headers, **{CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(payload, "secret-2")}
         )
         res_other = client.post("/webhooks/github", content=payload, headers=h_other)
-        # 4. Validly signed unmanaged repo payload -> 403
-        payload_unmanaged = json.dumps(
-            {
-                "repository": {"full_name": "example-org/unmanaged"},
-                "action": "opened",
-            }
-        ).encode("utf-8")
-        h_unmanaged = dict(
-            base_headers,
-            **{CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(payload_unmanaged, "secret-1")},
-        )
-        res_unmanaged = client.post(
-            "/webhooks/github", content=payload_unmanaged, headers=h_unmanaged
-        )
 
     with caplog.at_level(logging.WARNING):
         unconfigured = create_service_app(settings=settings, webhook_secret="")
@@ -200,10 +186,35 @@ def test_webhook_authentication_rejections(caplog: pytest.LogCaptureFixture) -> 
         res_missing.status_code,
         res_wrong.status_code,
         res_other.status_code,
-        res_unmanaged.status_code,
         res_nosecret.status_code,
         any("webhook secret" in rec.message.lower() for rec in caplog.records),
-    ) == (401, 401, 401, 403, 401, True)
+    ) == (401, 401, 401, 401, True)
+
+
+def test_an_event_of_an_unmanaged_repository_is_acknowledged_and_starts_nothing() -> None:
+    """GitHub keeps an answer that is not 2xx as a failed delivery, and the row `redeliver` then
+    asks for the same event again (#11242). The event counts as rejected, so the alert
+    `RoadmapServiceWebhookEventMissing` does not take it for an event of a managed repository."""
+    received: list[tuple[str, str, str]] = []
+    app = create_service_app(
+        settings=_make_settings(repos=[REPO_A]),
+        webhook_secret="secret-1",
+        consumers=[_recording_consumer(frozenset({"issues"}), received)],
+    )
+    unmanaged = _event_payload() | {"repository": {"full_name": "example-org/unmanaged"}}
+
+    with TestClient(app) as client:
+        signed = _github_post(client, "issues", unmanaged, "unmanaged-1")
+        counted = _delivery_series(client)
+        forged = _github_post(client, "issues", unmanaged, "unmanaged-2", secret="secret-2")
+
+    assert (signed.status_code, signed.json(), received) == (
+        200,
+        {"status": "unmanaged_repository"},
+        [],
+    )
+    assert counted == {("github", "issues", "rejected"): 1.0}
+    assert forged.status_code == 401
 
 
 def test_app_level_webhook_events_without_repository() -> None:

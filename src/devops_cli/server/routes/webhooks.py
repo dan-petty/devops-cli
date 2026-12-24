@@ -662,7 +662,10 @@ def _authenticated_payload(
 ) -> GitHubWebhookPayload | _Reply:
     """The body's typed payload once its signature matches the App webhook secret, its
     installation (when present) is configured, and its repository (when present) is managed,
-    or 401/400/403."""
+    or 401/400/403. A signed event of a repository that the Service does not manage gets HTTP 200
+    and starts nothing: GitHub keeps an answer that is not 2xx as a failed delivery, and the row
+    `redeliver` then asks for the same event again (#11242). It counts as rejected, so it does not
+    hide that no event of a managed repository comes (`RoadmapServiceWebhookEventMissing`)."""
     verifier = provider.verifier
     payload_model = cast(type[GitHubWebhookPayload], provider.payload_model)
     signature = request.headers.get(verifier.header)
@@ -678,7 +681,7 @@ def _authenticated_payload(
         payload.repository is not None
         and payload.repository.full_name not in service_manager.managed_repos
     ):
-        return _rejected(403, "unmanaged repository")
+        return _acknowledged("unmanaged_repository", CONST_SERVICE_OUTCOME_REJECTED)
     return payload
 
 
