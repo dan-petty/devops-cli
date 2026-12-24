@@ -174,7 +174,6 @@ repos:
         language: unsupported
         files: ^(src|tests|docs/assets/css/site|web/src)/
         types_or: [python, css]
-        require_serial: true
         stages: [pre-commit, pre-push, manual]
 
       - id: ast-grep-test
