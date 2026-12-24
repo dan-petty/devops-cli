@@ -12,12 +12,13 @@ from devops_cli.ai.client.unified import LLMClient
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.job_grade import GradeWindow
 from devops_cli.roadmap.job_grade_report import (
+    RESULT_LINE_SELECTOR,
     GradeQueryKind,
     build_grade_report,
     plan_grade_queries,
     render_grade_report,
 )
-from devops_cli.roadmap.job_result import RoadmapJob
+from devops_cli.roadmap.job_result import LINE_PREFIX, RoadmapJob
 from devops_cli.roadmap.plan_outcome import (
     ImplementAttemptLine,
     PlanFailureReason,
@@ -31,7 +32,8 @@ from devops_cli.roadmap.plan_outcome import (
 )
 from devops_cli.roadmap.pr_verdict import BotPull, PullKind, PullState, Verdict
 from tests.support.fakes.http import WebFake
-from tests.support.roadmap_job_grades import GRADES_REPO, LOKI_URL
+from tests.support.fakes.loki import LokiFake
+from tests.support.roadmap_job_grades import ARGO_STEP_STREAM, GRADES_REPO, LOKI_URL
 
 _T0 = datetime(2026, 11, 14, 0, 0, tzinfo=UTC)
 
@@ -276,6 +278,23 @@ def test_stage_plan_query_captures_plan_and_groups_by_plan() -> None:
 
     scoped = stage_plan_query(GradeWindow.D7, repo=RepoRef(GRADES_REPO))
     assert f"repo=~`(?i){GRADES_REPO}`" in scoped
+
+
+def test_the_plan_reads_take_the_lines_of_the_container_main(web: WebFake) -> None:
+    """The stage Workflow and the sweep write their lines in the container `main`, so both reads
+    of the plan funnel take the selector of the job grades (#11250)."""
+    line = f"{LINE_PREFIX} job=stage repo={GRADES_REPO} item=#4 result=staged plan=77 version=1"
+    loki = LokiFake()
+    loki.push(ARGO_STEP_STREAM, json.dumps({"message": line}))
+    empty = {"status": "success", "data": {"resultType": "streams", "result": []}}
+    web.serve(lambda _request: httpx2.Response(200, json=empty))
+
+    read_plan_attempt_lines(GradeWindow.D7, None, LOKI_URL, end=_T0)
+
+    counts = loki.query(stage_plan_query(GradeWindow.D7))
+    assert [(row["metric"], row["value"][1]) for row in counts] == [({"plan": "77"}, "1")]
+    [request] = web.sent
+    assert request.url.params["query"].startswith(RESULT_LINE_SELECTOR)
 
 
 def test_plan_outcomes_by_repo_and_read_plan_attempt_lines(web: WebFake) -> None:
