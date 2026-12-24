@@ -2598,6 +2598,10 @@ class RoadmapIncidentConfig(RowCadenceConfig):
         description="Environment tree repository (`owner/name`) whose `k8s/` commits feed incident timelines",
         default=None,
     )
+    issue_repo: Annotated[str | None, Variable()] = Field(
+        description="The repository (`owner/name`) in which `devops roadmap step incident` files the issues of cluster alerts. `service.repos` must hold it, because the Service has write access to its managed repositories only; else the step stops with an error. An alert that has an open issue in the first repository of `service.repos` keeps that issue and gets no second one. The issue of a `CIJobTimeOverBudget` alert and the triggers of a repository stay in their own repository. Unset, the first repository of `service.repos` gets each issue (#11281)",
+        default=None,
+    )
     triggers: RoadmapIncidentJobTriggersConfig = Field(
         description="Incident trigger thresholds with SRE guideline defaults",
         default_factory=RoadmapIncidentJobTriggersConfig,
@@ -2606,6 +2610,14 @@ class RoadmapIncidentConfig(RowCadenceConfig):
         description="The GitHub login of the incident commander (docs/guidelines/sre.md, Incident response). A new incident issue gets this login as its assignee, so GitHub notifies the commander. When a page of a class finds an open incident issue with no assignee, the job adds this login to it. GitHub refuses a new issue with HTTP 422 when it cannot assign the login in the repository, so the job checks the login first. When GitHub cannot assign it, the job adds no assignee and logs a warning, and a new issue opens with no assignee. Unset, the job assigns nobody (#9469, #9613)",
         default=None,
     )
+
+    @field_validator("issue_repo")
+    @classmethod
+    def _issue_repo_is_a_repository(cls, value: str | None) -> str | None:
+        """The value is `owner/name` (`RepoRef`)."""
+        if value is not None:
+            _check_repository_names([value], "roadmap.incident.issue_repo")
+        return value
 
     @field_validator("commander")
     @classmethod

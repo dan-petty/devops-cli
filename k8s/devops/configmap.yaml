@@ -348,6 +348,9 @@ data:
       incident:
         alertmanager_url: http://prometheus-alertmanager.monitoring.svc.cluster.local:9093
         env_tree_repo: dan-petty/homelab
+        # `issue_repo`, the repository of the issues of cluster alerts, is a value of the
+        # environment: ConfigMap devops-cli-config-overrides sets it next to `service.repos`,
+        # which must hold it (#11281).
         mode: "on"
         # The incident commander, the owner, is the assignee of each new incident issue (#9469).
         commander: dan-petty

@@ -15,6 +15,7 @@ import typer
 
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import print_error, write_stdout
 
@@ -43,6 +44,7 @@ def incident_cmd(
     from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap.request_plan import render_dry_run
     from devops_cli.roadmap.steps.incident import (
+        alert_issue_repository,
         dry_run_incident_step,
         incident_repository,
         run_incident_step,
@@ -52,14 +54,21 @@ def incident_cmd(
     if not target or "/" not in target:
         print_error("Cannot resolve the repository; pass --repo owner/name or set service.repos.")
         raise typer.Exit(1)
+    try:
+        issue_repo = alert_issue_repository(repo)
+    except ConfigurationError as exc:
+        print_error(str(exc), safe=True)
+        raise typer.Exit(1) from exc
     if dry_run or is_dry_run():
-        planned = dry_run_incident_step(target)
+        planned = dry_run_incident_step(target, issue_repo=issue_repo)
         render_dry_run("incident", target, planned.requests, planned.write_requests)
         return
 
     try:
         with request_scope(repo=target, row="incident"):
-            result = run_incident_step(target, confirm=confirm, slo_dir=slo_dir)
+            result = run_incident_step(
+                target, issue_repo=issue_repo, confirm=confirm, slo_dir=slo_dir
+            )
     except (DevOpsCLIError, httpx2.HTTPError) as exc:
         print_error(f"Could not evaluate the incident triggers: {exc}", safe=True)
         raise typer.Exit(1) from exc

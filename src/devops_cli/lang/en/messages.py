@@ -4208,6 +4208,11 @@ class RoadmapMessages:
         "for `Watchdog` gave a series, so the read works. The incident job closes this issue. "
         "It files a new issue when the alert fires again."
     )
+    incident_issue_repo_not_managed: str = (
+        "roadmap.incident.issue_repo names {repo}, which service.repos does not hold. The Service "
+        "has write access to its managed repositories only. Add {repo} to service.repos, or change "
+        "roadmap.incident.issue_repo."
+    )
     incident_closed_quiet_alert_log: str = "incident closed a quiet alert issue: item=#%d alert=%s"
     stage_closed_quiet_alert_log: str = (
         "stage closed a quiet alert issue: item=#%d alert=%s changes=%d"

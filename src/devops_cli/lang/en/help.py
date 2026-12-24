@@ -1952,8 +1952,8 @@ class RoadmapCommandHelp:
         "issues, outside the rounds of the Service (#9469)."
     )
     step_incident_repo: str = (
-        "Repository of the incident issues, as owner/name (default: the first repository of "
-        "service.repos)."
+        "Repository of the incident issues, as owner/name (default: roadmap.incident.issue_repo, "
+        "else the first repository of service.repos)."
     )
     step_incident_confirm: str = "Open and comment on incident issues when roadmap.incident.mode is on. Without it, the step prints the signals and writes nothing."
     step_incident_dry_run: str = "Make no network request and write nothing."

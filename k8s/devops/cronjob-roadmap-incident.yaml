@@ -1,8 +1,9 @@
 # The incident responder of the cluster, outside the rounds of the roadmap Service (#9469,
 # ADR 0069). Every 10 minutes one pod runs `devops roadmap step incident --confirm`: it reads the
 # active alerts and the silences of Alertmanager, and opens or comments on the incident issue of
-# each signal in the first repository of `service.repos`. `roadmap.incident.mode` decides whether
-# it writes, and `--confirm` only lets mode `on` write.
+# each signal in the first repository of `service.repos`, or in `roadmap.incident.issue_repo`
+# (#11281). `roadmap.incident.mode` decides whether it writes, and `--confirm` only lets mode `on`
+# write.
 #
 # A Sloth page alert files an incident only when the events of its SLO window reach `min_events`
 # and its error query counts 2 or more over `burn_rate_hours` (#10320). The step counts them in
