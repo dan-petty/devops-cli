@@ -1,6 +1,10 @@
 # Concurrency limits of the roadmap Workflows, one semaphore key for each lane (#4809, #6592, ADR
-# 0049): `agent` and `refine` run 2 Workflows at one time, and `research`, `task`, `triage` and
-# `steward` run 1 (#4568).
+# 0049): `refine` runs 2 Workflows at one time (#4568), and each other lane runs 1. `implement` is
+# the lane of the implement Workflows and `agent` is the lane of the stage Workflows. The largest
+# node holds one implement pod (23 Gi) beside one stage pod (12.6 Gi), and not two implement pods.
+# So Argo queues the second Workflow of a lane before it makes a pod (#11248). Give a Workflow one
+# key only: while a Workflow waits for two keys, Argo stops each other Workflow that needs one of
+# them.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -9,7 +13,8 @@ metadata:
   labels:
     app.kubernetes.io/part-of: devops-cli-stack
 data:
-  agent: "2"
+  agent: "1"
+  implement: "1"
   refine: "2"
   research: "1"
   steward: "1"

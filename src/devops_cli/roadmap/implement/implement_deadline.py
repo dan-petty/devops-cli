@@ -26,9 +26,15 @@ it keeps its deadline. A restart of the Service loses nothing.
 
 **Unschedulable.** A Workflow whose pod has had the condition `PodScheduled=False` with the reason
 `Unschedulable` for more than `CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS` ends as for a stall:
-the pod holds a slot of the lane `agent` and writes no log. The report counts the run like a stall,
-so a new attempt follows (#10615). The Workflow also gets the annotation `unschedulable`, so the
-report gives the run the class `unschedulable`, not `timeout` (#10639).
+the pod holds the slot of the lane `implement` and writes no log. The report counts the run like a
+stall, so a new attempt follows (#10615). The Workflow also gets the annotation `unschedulable`, so
+the report gives the run the class `unschedulable`, not `timeout` (#10639). A Workflow that waits
+for another implement Workflow has no pod: the semaphore `implement` queues it, so this rule does
+not end it (#11248).
+
+**Refused patch.** ValidatingAdmissionPolicy `roadmap-service-workflows` names each annotation of
+this module. When the API refuses the patch of one Job, the Service logs a warning with the item
+and goes on with the next Job. The next round tries the patch again (#11248).
 
 Each change of the deadline is a span `implement.deadline` and a log line.
 """
@@ -52,6 +58,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import RoadmapImplementConfig, load_settings
 from devops_cli.exceptions.k8s import ClusterJobError
+from devops_cli.k8s.cluster_job import ITEM_LABEL
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState
 from devops_cli.lang import MESSAGES
 from devops_cli.telemetry.tracer import get_tracer
@@ -232,7 +239,9 @@ def manage_deadlines(
     alone (#3105). A `Pending` step pod writes no log, so it stalls too (#10051). Return the
     changes of the deadline.
 
-    Raises ClusterJobError when the API refuses a patch.
+    A patch that the API refuses is a warning that names the item, and the other Jobs still get
+    their patch. An error here would count as a failed round of the row, and the row stops for each
+    item of the repository after `service.max_failed_rounds` of them (#11248).
     """
     moment = (now or datetime.now(UTC)).timestamp()
     default_deadline = load_settings().roadmap.implement.deadline_extension_seconds
@@ -246,13 +255,23 @@ def manage_deadlines(
             else (default_deadline if job.workflow else None)
         )
         if (
-            job.state is JobState.RUNNING
-            and is_managed(job)
-            and CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED not in job.annotations
-            and job.started is not None
-            and effective_deadline is not None
-            and (change := _watch(api, job, effective_deadline, job.started, moment))
+            job.state is not JobState.RUNNING
+            or not is_managed(job)
+            or CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED in job.annotations
+            or job.started is None
+            or effective_deadline is None
         ):
+            continue
+        try:
+            change = _watch(api, job, effective_deadline, job.started, moment)
+        except ClusterJobError as error:
+            logger.warning(
+                MESSAGES.roadmap.implement_deadline_refused.format(
+                    job=job.name, number=job.labels.get(ITEM_LABEL, "?"), error=error
+                )
+            )
+            continue
+        if change is not None:
             changes.append(change)
     return tuple(changes)
 

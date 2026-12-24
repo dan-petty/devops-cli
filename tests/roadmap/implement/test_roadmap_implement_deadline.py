@@ -8,6 +8,7 @@ none.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -17,7 +18,7 @@ from kubernetes import client
 from kubernetes.client.rest import ApiException
 
 from devops_cli.config.env import setting_variables
-from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE, repository_label
+from devops_cli.k8s.cluster_job import ITEM_LABEL, RUNNER_TEMPLATE, repository_label
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.implement.implement_deadline import manage_deadlines
@@ -722,6 +723,51 @@ def test_an_unschedulable_pod_ends_its_workflow_after_ten_minutes(
         STALLED in wf["metadata"]["annotations"],
         UNSCHEDULABLE in wf["metadata"]["annotations"],
     ) == (("Terminate" if stops else None), stops, stops)
+
+
+def test_a_refused_patch_of_one_workflow_does_not_stop_the_round_for_the_others(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The API refuses the patch that ends the first Workflow, as an admission policy does. The
+    round ends the second one and does not fail, because a row that fails its limit of rounds
+    stops for each item of the repository. The warning names the item that failed (#11248)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    _pending_pod(kube, _unschedulable_pod(START))
+    refused = _created(kube)
+    other = copy.deepcopy(refused)
+    other["metadata"]["name"] = "devops-cli-implement-other"
+    other["metadata"]["labels"][ITEM_LABEL] = "99"
+    kube.custom_objects.objects[WORKFLOWS].append(other)
+    patch = kube.custom_objects.patch_namespaced_custom_object
+
+    def _refuse_the_first(*args: Any, **kwargs: Any) -> Any:
+        if refused["metadata"]["name"] in args:
+            raise ApiException(status=403, reason="Forbidden")
+        return patch(*args, **kwargs)
+
+    monkeypatch.setattr(kube.custom_objects, "patch_namespaced_custom_object", _refuse_the_first)
+    now.shift(11 * 60)
+
+    _round(store, staged_repo)
+
+    held = kube.custom_objects.objects[WORKFLOWS]
+    (warning,) = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert [workflow["spec"].get("shutdown") for workflow in held] == [None, "Terminate"]
+    assert all(
+        text in warning
+        for text in (
+            f"#{refused['metadata']['labels'][ITEM_LABEL]}",
+            held[0]["metadata"]["name"],
+            "403",
+        )
+    )
 
 
 @pytest.mark.parametrize(
