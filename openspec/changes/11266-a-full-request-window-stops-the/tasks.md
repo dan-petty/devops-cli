@@ -2,20 +2,20 @@
 
 ## 1. Behavior: the wait line and the wait limit of a request scope
 
-- [ ] 1.1 Write the tests of the wait log line, the wait limit of a request scope, the wait with no limit in `tests/roadmap/test_shared_state.py`, and the test that a deferred round counts in no failure ledger in `tests/roadmap/test_due_jobs.py`, and see them fail
+- [ ] 1.1 Write the tests of the wait log line, the wait limit of a request scope, the shared limit of two requests in one scope, the wait with no limit in `tests/roadmap/test_shared_state.py`, and the test that a deferred round counts in no failure ledger in `tests/roadmap/test_due_jobs.py`, and see them fail
   - Verification: `$ uv run pytest tests/roadmap/test_shared_state.py tests/roadmap/test_due_jobs.py -q`
-- [ ] 1.2 Add `wait_limit_seconds` and `request_wait_limit()` to `src/devops_cli/github/request_scope.py`, and `CONST_ROADMAP_SWEEP_ROW_WAIT_SECONDS` (60.0) to `src/devops_cli/config/constants.py`
+- [ ] 1.2 Add `RequestWaitBudget`, the `wait_budget` field, the `wait_limit_seconds` keyword and `request_wait_budget()` to `src/devops_cli/github/request_scope.py`, and `CONST_ROADMAP_SWEEP_ROW_WAIT_SECONDS` (60.0) to `src/devops_cli/config/constants.py`
   - Verification: `$ uv run pytest tests/roadmap/test_shared_state.py -q`
 - [ ] 1.3 Add `RequestWindowWaitTimeout` and `deferred_by_window` to `src/devops_cli/exceptions/roadmap.py`, export them from `src/devops_cli/exceptions/__init__.py`, and add the messages `serve.window_wait`, `serve.window_wait_timeout` to `src/devops_cli/lang/en/messages.py`
   - Verification: `$ uv run pytest tests/roadmap/test_shared_state.py -q`
-- [ ] 1.4 Make `_take` in `src/devops_cli/roadmap/shared_state.py` give the full window name with the wait, add `RequestWindows.remaining_ratio()`, write the one wait line at the start of a wait, and raise `RequestWindowWaitTimeout` when the waited seconds pass the limit of the request scope
+- [ ] 1.4 Make `_take` in `src/devops_cli/roadmap/shared_state.py` give the full window name with the wait, add `RequestWindows.remaining_ratio()`, write the one wait line at the start of a wait, reserve each wait slice in the shared budget of the request scope, and raise `RequestWindowWaitTimeout` when the reserve would pass the limit of the budget
   - Verification: `$ uv run pytest tests/roadmap/test_shared_state.py -q`
 - [ ] 1.5 Let a deferred row be no failed round of its job: `_count_failure` in `src/devops_cli/roadmap/run.py` returns before it counts the round, and `failed_result` in `src/devops_cli/roadmap/work_span.py` gives `held`
   - Verification: `$ uv run pytest tests/roadmap/test_shared_state.py tests/roadmap/test_due_jobs.py tests/roadmap/stage/test_roadmap_stage_failure_class.py -q`
 
 ## 2. Behavior: the smaller window and the deferred row of the sweep
 
-- [ ] 2.1 Write the tests of the near-cap skip with a full write window, of the deferred row with a full write window, and of the read-only row that still runs, in `tests/roadmap/test_roadmap_sweep.py`, and see them fail
+- [ ] 2.1 Write the tests of the near-cap skip with a full write window, of the deferred row whose two waiting requests pass 60 seconds in total, and of the read-only row that still runs, in `tests/roadmap/test_roadmap_sweep.py`, and see them fail
   - Verification: `$ uv run pytest tests/roadmap/test_roadmap_sweep.py -q`
 - [ ] 2.2 Give `keep_going` the keyword `deferred` and the line `messages.roadmap.sweep_row_deferred`, add `SweepResult.deferred`, and run each row of `run_sweep_for_repo` inside a `request_scope` of its name and `CONST_ROADMAP_SWEEP_ROW_WAIT_SECONDS`, in `src/devops_cli/roadmap/sweep.py`
   - Verification: `$ uv run pytest tests/roadmap/test_roadmap_sweep.py -q`

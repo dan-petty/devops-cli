@@ -9,19 +9,23 @@ See `proposal.md` - Why. The pieces that the change joins:
 - The near-cap skip of the sweep reads one number that the caller gives (`should_skip_near_cap`, `src/devops_cli/roadmap/sweep.py:223`). Today the caller reads the window of all requests only (`src/devops_cli/commands/roadmap_jobs.py:1629`).
 
 ## Goals / Non-Goals
-- Goal: a full shared window names itself in the log, and a sweep row stops waiting after 60 seconds, becomes deferred, and lets the sweep go on.
+- Goal: a full shared window names itself in the log, and a sweep row stops waiting after 60 seconds in total, becomes deferred, and lets the sweep go on.
 - Goal: the near-cap skip sees a full write-request window.
 - Non-goal: a change of a configured limit, or of the number of requests that `redeliver` sends (#11242).
 - Non-goal: a wait limit outside a sweep row. A stage Job, a router round and a webhook delivery keep the wait with no limit.
 
 ## Decisions
 
-### The wait limit travels in the request scope
-Add `wait_limit_seconds: float | None = None` to `RequestScope` (`src/devops_cli/github/request_scope.py:29`) and a `wait_limit_seconds` keyword to `request_scope`. Add `request_wait_limit()` next to `request_labels()`. `request_labels()` keeps giving the two metric labels only, because the label sets of the metrics are bounded (`src/devops_cli/github/request_scope.py:60`).
+### The wait limit travels in the request scope as one shared budget
+Add `RequestWaitBudget` to `src/devops_cli/github/request_scope.py`. It is a small mutable object that holds `limit_seconds`, the total `waited_seconds` that its requests charged, and a lock. Its `reserve(seconds)` method adds the slice to `waited_seconds` and returns `True`, or returns `False` when the addition would pass `limit_seconds`. `RequestScope` (`src/devops_cli/github/request_scope.py:29`) gains `wait_budget: RequestWaitBudget | None = None`, with `compare=False`, because the budget is mutable state and not part of the scope's value.
 
-`run_sweep_for_repo` opens `request_scope(row=name, wait_limit_seconds=CONST_ROADMAP_SWEEP_ROW_WAIT_SECONDS)` around the runner and the reread of each row. The inner `request_scope(row=row.name)` of `run_due_jobs` (`src/devops_cli/roadmap/run.py:2106`) keeps every field that it does not set, because `request_scope` uses `replace` (`src/devops_cli/github/request_scope.py:49`), so the limit stays for each request of the row.
+`request_scope` gains the keyword `wait_limit_seconds: float | None = None`. When the caller gives it, the block gets a new `RequestWaitBudget` of that limit. When the caller does not give it, the block keeps the budget of the enclosing scope. Add `request_wait_budget()` next to `request_labels()`. `request_labels()` keeps giving the two metric labels only, because the label sets of the metrics are bounded (`src/devops_cli/github/request_scope.py:60`).
+
+`run_sweep_for_repo` opens `request_scope(row=name, wait_limit_seconds=CONST_ROADMAP_SWEEP_ROW_WAIT_SECONDS)` around the runner and the reread of each row, so one budget serves the whole row. The inner `request_scope(row=row.name)` of `run_due_jobs` (`src/devops_cli/roadmap/run.py:2106`) keeps the budget object, because `request_scope` uses `replace` (`src/devops_cli/github/request_scope.py:49`) and its budget field is not set, so each request of the row charges the same total. The context copy of an anyio worker thread holds the same budget object, so requests that a row sends from several threads charge the same total.
 
 The constant `CONST_ROADMAP_SWEEP_ROW_WAIT_SECONDS` (60.0 s) goes in `src/devops_cli/config/constants.py` next to `CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS`.
+
+Rejected: store only the float limit in the scope. A float gives each `admit` call no shared total, so the call keeps its own count, and a row with two waiting requests can wait 60 seconds for each request and pass the 60-second limit of the row (the case of the spec scenario with two 40-second waits). The shared budget counts the total of the row.
 
 Rejected: add a wait-limit argument to each GitHub call. It changes each call site of the session and of `gh`, and a call that misses the argument would wait with no limit while it runs inside a sweep.
 
@@ -37,8 +41,10 @@ Rejected: read the window statistics again inside `admit` to name the window. It
 
 Rejected: log each sleep slice. A wait of 40 seconds writes 40 lines, and the reader cannot find the start of the wait.
 
-### The limit counts the time that the request waited
-`admit` adds the seconds of each wait slice to a local total. Before it sleeps a slice, it raises `RequestWindowWaitTimeout` when the slice would take the total past the limit of the scope, so a sweep row waits at most 60 seconds and not one slice more. Counting the slices that the request asked to wait for makes the limit the same under a faked clock (`tests/support/fakes/clock.py`, `ClockFake.sleep`) as under the real one.
+### The limit counts the time that the row waited
+`admit` reads `request_wait_budget()`. Before it sleeps each wait slice of `seconds`, it calls `budget.reserve(seconds)`. When the call returns `False`, the total waited seconds of the budget plus the slice would pass the limit, so `admit` raises `RequestWindowWaitTimeout` before it sleeps, and the row waited at most 60 seconds and not one slice more. When the call returns `True`, `admit` sleeps the slice. A later waiting request of the same row starts with the seconds that the earlier requests left in the budget, so the sum of the waits of each request of the row is at most 60 seconds. A scope with no budget keeps the wait with no limit. Counting the slices that the requests of the row asked to wait for makes the limit the same under a faked clock (`tests/support/fakes/clock.py`, `ClockFake.sleep`) as under the real one.
+
+Rejected: keep the total in `admit`, one local total for each request. A row with two waiting requests can wait 60 seconds in the first request and again in the second request, so the row passes its limit and the sweep deadline still stops the sweep.
 
 `RequestWindowWaitTimeout` is a `RoadmapRunError` in `src/devops_cli/exceptions/roadmap.py` with `error_code = "REQUEST_WINDOW_WAIT_TIMEOUT"`, exported from `src/devops_cli/exceptions/__init__.py`. It is not a `ServiceStoppingError`: a stop ends a run, and a deferral only ends a row.
 

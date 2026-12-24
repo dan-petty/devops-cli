@@ -5,9 +5,9 @@ A sweep of the roadmap Service waits in silence when a shared GitHub request win
 
 ## What Changes
 - `RequestWindows.remaining_ratio()` in `src/devops_cli/roadmap/shared_state.py` gives the smaller free part of the hourly window of all requests and the hourly window of the write (content) requests. The sweep reads that one number as its remaining ratio, so the near-cap skip of the 7 rows of `_LOW_PRIORITY_ROWS` (`src/devops_cli/roadmap/sweep.py:116`) also sees a full write window.
-- `RequestScope` in `src/devops_cli/github/request_scope.py` carries an optional `wait_limit_seconds`, and `request_scope(...)` sets it. `run_sweep_for_repo` opens a scope of `CONST_ROADMAP_SWEEP_ROW_WAIT_SECONDS` (60 s) for each row, so each GitHub request of a sweep row carries the limit through the existing context, and no GitHub call gains an argument.
+- `RequestScope` in `src/devops_cli/github/request_scope.py` carries an optional wait budget, and `request_scope(...)` takes `wait_limit_seconds` and puts a new budget in the scope. `run_sweep_for_repo` opens one scope of `CONST_ROADMAP_SWEEP_ROW_WAIT_SECONDS` (60 s) for each row, so each GitHub request of a sweep row shares the budget of the row through the existing context, and no GitHub call gains an argument.
 - `RequestWindows.admit` writes one INFO log line when a wait for a shared window starts. The line names the full window, the row and the expected seconds, and comes from the window that `_take` already found full. `_take` gives the full window name together with the seconds until it has room.
-- `RequestWindows.admit` raises the new `RequestWindowWaitTimeout` (`src/devops_cli/exceptions/roadmap.py`) when the seconds that a request has waited for a window pass the limit of its scope. A request with no limit, which is each request that no sweep row sends, keeps the present wait with no limit.
+- `RequestWindows.admit` raises the new `RequestWindowWaitTimeout` (`src/devops_cli/exceptions/roadmap.py`) when the next wait slice would take the total seconds that the requests of the scope waited past the limit of its budget. Each request of the row charges the one budget of the row, so a row with two waiting requests waits at most 60 seconds in total. A scope with no wait limit, which is each scope that no sweep row opens, keeps the present wait with no limit.
 - `run_sweep_for_repo` catches `RequestWindowWaitTimeout` through the `RoadmapRunError` and its `ExceptionGroup` that `run_due_jobs` raises, records the row in the new `SweepResult.deferred` tuple, logs the deferral, and runs the rows after it. The deferred row is no failed row of the sweep and no failed round of its job.
 - The result line of `devops roadmap sweep` in `src/devops_cli/commands/roadmap_jobs.py` names each deferred row.
 - `MESSAGES.serve` gains the message of the wait line and of the timeout, and the command documentation is generated again.
@@ -22,7 +22,7 @@ The change fits one pull request.
 - Modified: `roadmap-sweep` (the smaller of the two shared windows, and the deferred row).
 
 ## Impact
-A sweep row that would wait more than 60 seconds for a shared GitHub request window now ends as deferred and the sweep goes on with the rows after it. A sweep near the cap of the write-request window now skips the low-priority rows, which it ran before. The wait of a job that is no sweep row, such as a stage Job, a router round or a webhook delivery, does not change. No manifest, time limit or setting changes.
+A sweep row whose requests would wait more than 60 seconds in total for a shared GitHub request window now ends as deferred and the sweep goes on with the rows after it. A sweep near the cap of the write-request window now skips the low-priority rows, which it ran before. The wait of a job that is no sweep row, such as a stage Job, a router round or a webhook delivery, does not change. No manifest, time limit or setting changes.
 
 ## Feasibility
 - `admit` waits with no limit today: the loop of `src/devops_cli/roadmap/shared_state.py:300` breaks only on a stop or on room in each window, and writes no log line.
