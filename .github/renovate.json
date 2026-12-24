@@ -78,25 +78,16 @@
       "groupName": "python runtime",
       "commitMessagePrefix": "fix(deps):",
       "separateMultipleMinor": true,
-      "allowedVersions": "<3.15.0",
+      "allowedVersions": "<3.16.0",
       "prBodyNotes": [
         "A new Python minor is a migration: change the other `python3.<minor>` paths (`git grep -n 'python3\\.'`) in this pull request, then run the full gate."
       ]
     },
     {
-      "description": "The ruff dev dependency and the ruff-pre-commit hook.",
-      "matchPackageNames": ["ruff", "astral-sh/ruff-pre-commit"],
-      "groupName": "ruff"
-    },
-    {
-      "description": "The rumdl dev dependency and the rumdl-pre-commit hook.",
-      "matchPackageNames": ["rumdl", "rvben/rumdl-pre-commit"],
-      "groupName": "rumdl"
-    },
-    {
-      "description": "pydantic-ai, its slim and harness packages move in one pull request, because pydantic-ai-harness pins pydantic-ai-slim (#8173). fastmcp is not in the group: pydantic-ai-slim caps fastmcp-slim, a group is one branch, and the pull request of a branch that uv cannot lock does not open (#9574), so an unlockable fastmcp would hold pydantic-ai too (#9587). fastmcp has its own branch and opens when uv can lock it.",
+      "description": "pydantic-ai, its slim and harness packages move in one pull request, because pydantic-ai-harness pins pydantic-ai-slim (#8173). fastmcp is not in the group: pydantic-ai-slim caps fastmcp-slim, a group is one branch, and the pull request of a branch that uv cannot lock does not open (#9574), so an unlockable fastmcp would hold pydantic-ai too (#9587). fastmcp has its own branch. When uv could not lock it, Renovate tries again only with a new version, after a conflict, or when a person deletes the branch. A major version stays in the group: Renovate puts it into a branch of its own by default, and uv can lock neither branch then (#11421).",
       "matchPackageNames": ["pydantic-ai", "pydantic-ai-slim", "pydantic-ai-harness"],
-      "groupName": "pydantic-ai"
+      "groupName": "pydantic-ai",
+      "separateMajorMinor": false
     },
     {
       "description": "logfire, logfire-sdk and opentelemetry packages move in one pull request, because logfire-sdk caps opentelemetry-api, opentelemetry-sdk, opentelemetry-semantic-conventions and opentelemetry-instrumentation (#8844).",
@@ -132,14 +123,6 @@
         "zod"
       ],
       "commitMessagePrefix": "fix(deps):"
-    },
-    {
-      "description": "A feature update writes the devcontainer lockfile again with the Dev Containers CLI of the devtools image.",
-      "matchManagers": ["devcontainer"],
-      "matchDatasources": ["docker"],
-      "prBodyNotes": [
-        "Before the merge, run `devcontainer upgrade --workspace-folder . --config .devcontainer/image/devcontainer.json` in the devcontainer on this branch and push `.devcontainer/image/devcontainer-lock.json`; Renovate runs no upgrade task until #6020."
-      ]
     },
     {
       "description": "opentelemetry-semantic-conventions and opentelemetry-instrumentation-httpx publish 0.x beta releases alongside opentelemetry 1.x (#8844). Allow beta minor bumps so they move with 1.x releases.",
