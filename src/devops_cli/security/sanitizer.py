@@ -312,11 +312,12 @@ _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
     + _JSON_STRING_END
     + r""")))
       (?P<open>(?(key_escape)\\|\\?)(?P<mark>["']))(?!<masked-)
-      (?(key_quote)|(?!,?\s|,["{\[]|[}\]]+(?:[,\s]|\Z)))
+      (?(key_quote)|(?!,?\s|,(?:["{\[]|(?:-?\d[\d.eE+-]*|true|false|null)[,}\]])|[}\]]+(?:[,\s]|\Z)))
       (?:
         # The first `"` of a value in `'` can be the end of the outer JSON string. Then an apostrophe
-        # further on does not end the value.
-        (?:(?<=")|(?!(?>(?:\\[^\r\n]|[^"'\\\r\n])*)"""
+        # further on does not end the value. The check ends at the end of the value, so it reads
+        # each part of a line once.
+        (?:(?<=")|(?!(?>(?:(?!(?P=open))(?:\\[^\r\n]|[^"'\\\r\n]))*)"""
     + _JSON_STRING_END
     + r"""))
         (?P<quoted>(?>(?:\\\\\\[^\r\n]|''|'\\''|(?!(?P=open))
@@ -328,8 +329,8 @@ _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
       )
       |(?P<unclosed>(?(key_escape)\\|\\?)["'])?(?!<masked-)
       # A bracket ends a bare value after a key in quote marks, as in `{"password": 12345678}`. The
-      # next parameter of a query ends each bare value.
-      (?P<bare>(?:(?!&[\w.-]{1,40}=)(?:(?(key_quote)[^\s"',;\\()\[\]{}]|"""
+      # next parameter of a query ends each bare value. In JSON text, the next line with a name does.
+      (?P<bare>(?:(?!&[\w.-]{1,40}=|\\{1,2}[nrt][\w.-]{1,40}[:=])(?:(?(key_quote)[^\s"',;\\()\[\]{}]|"""
     + _VALUE_CHAR
     + r""")))+)
     )""",
@@ -567,7 +568,8 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
         ),
         (
             re.compile(
-                r"\b(?:gcloud[- ]?auth[- ]?token|google[-\s]?service[-\s]?account|gcp_[A-Za-z0-9_]{20,})"
+                _at_word_start("g")
+                + r"(?:cloud[- ]?auth[- ]?token|oogle[-\s]?service[-\s]?account|cp_[A-Za-z0-9_]{20,})"
             ),
             "<masked-gcp-service-account>",
         ),

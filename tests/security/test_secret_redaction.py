@@ -1431,6 +1431,69 @@ def test_text_after_an_empty_value_and_a_windows_path_stay(text: str, syntax: st
     assert redact_text(text, syntax=syntax) == text
 
 
+@pytest.mark.parametrize("name", ["token", "access_token", "password", "db_password"])
+@pytest.mark.parametrize("items", [[1735000000, "user"], [-1.5e3, True, "x"], [None, False, "x"]])
+def test_a_json_string_that_ends_with_a_name_leaves_the_next_items_alone(
+    name: str, items: list[object]
+) -> None:
+    """The mark that ends the string opens no value, also before a number, `true` or `null`."""
+    text = json.dumps([f"{name}=", *items], separators=(",", ":"))
+
+    assert redact_text(text) == text
+
+
+@pytest.mark.parametrize("start", [",5", ",true", ",null-"])
+def test_a_value_that_starts_like_a_json_item_is_masked(start: str) -> None:
+    """A comma and a digit are the start of a password when no JSON item ends there."""
+    assert redact_text(f'DB_PASSWORD="{start}{_VALUE}"') == 'DB_PASSWORD="<masked-password>"'
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "VAULT_TOKEN=$(vault-login)",
+        "API_KEY=${API_KEY:?missing}",
+        "API_KEY=get_key(x)",
+        "vault_token: $(vault-login)",
+    ],
+)
+@pytest.mark.parametrize("line", ["DB_PASSWORD={}", "db_password: {}"])
+@pytest.mark.parametrize("depth", [1, 2])
+def test_a_reference_on_the_line_before_hides_no_credential_in_a_json_string(
+    before: str, line: str, depth: int
+) -> None:
+    """In JSON text, a bare value ends at the escape of a line break with a name after it."""
+
+    def document(value: str) -> str:
+        text = f"{before}\n{line.format(value)}\nstatus=ok"
+        for _ in range(depth):
+            text = json.dumps({"env": text})
+        return text
+
+    assert redact_text(document(_VALUE)) == document("<masked-password>")
+
+
+def test_a_gcp_key_after_a_line_break_in_a_json_string_is_masked() -> None:
+    """The `n` of the escape is no letter of the word after it."""
+    text = json.dumps({"log": "started\ngcp_abcdefghij0123456789XY"})
+
+    assert json.loads(redact_text(text)) == {"log": "started\n<masked-gcp-service-account>"}
+
+
+@pytest.mark.parametrize("mark", ["'", '"', "\\'", '\\"'])
+def test_a_long_line_of_credentials_is_masked_whole(mark: str) -> None:
+    """The time grows with the length of the text. With a faster growth, this test hangs.
+
+    `sanitize_diff_output` accepts a text of this length.
+    """
+    unit = f"{mark}db_password{mark}: {mark}{{}}{mark}, "
+    count = 400_000 // len(unit)
+
+    assert redact_text(unit.format("hunter2hunter2") * count) == (
+        unit.format("<masked-password>") * count
+    )
+
+
 def test_a_hexadecimal_key_after_a_tab_in_a_json_string_is_masked() -> None:
     """Only short words with hyphens are read as a folder."""
     text = json.dumps({"log": "key\t" + "sk-" + "0a1b2c3d" * 4})

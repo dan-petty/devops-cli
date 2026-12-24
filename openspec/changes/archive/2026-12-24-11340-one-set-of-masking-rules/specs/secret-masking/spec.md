@@ -53,6 +53,17 @@ The secret masking system SHALL apply the rule above to a key in quote marks, al
 - **WHEN** secret masking processes `{"password": 1234567890}`
 - **THEN** the result is `{"password": "<masked-password>"}`
 
+### Requirement: A bare value in JSON text ends at the end of its line
+In JSON text, the secret masking system SHALL end a value with no quote marks at the escape of a line break with a name and a separator after it. The mark that ends a JSON string SHALL open no value.
+
+#### Scenario: A reference on the line before a password in a JSON string
+- **WHEN** secret masking processes `{"env": "VAULT_TOKEN=$(vault-login)\nDB_PASSWORD=hunter2hunter2"}`
+- **THEN** the result is `{"env": "VAULT_TOKEN=$(vault-login)\nDB_PASSWORD=<masked-password>"}`
+
+#### Scenario: A JSON string that ends with a name
+- **WHEN** secret masking processes `["token=",1735000000,"user"]`
+- **THEN** the text comes back unchanged
+
 ### Requirement: A reference stays after a credential name
 The secret masking system SHALL leave the value of a credential name as written when it is a variable, a template, the output of a command, a placeholder, the mask of another tool, a path in lower case, or a call of a function. It SHALL leave an unquoted number after a `token` word. `==` SHALL be no separator.
 
@@ -65,7 +76,7 @@ The secret masking system SHALL leave the value of a credential name as written 
 - **THEN** the text comes back unchanged
 
 ### Requirement: The name of a Kubernetes Secret stays after a credential name
-The secret masking system SHALL leave words of letters with hyphens between them as written after a `secret` or `key` word and a colon, and in the label `secret="..."` of a metric. After an equals sign that is no label, and after a key in quote marks, it SHALL mask such a value.
+The secret masking system SHALL leave words of letters with hyphens between them as written after a `secret` or `key` word and a colon, and in the label `secret="..."` of a metric, which follows a `{` or a comma. After an equals sign that is no label, and after a key in quote marks, it SHALL mask such a value.
 
 #### Scenario: A Kubernetes Secret
 - **WHEN** secret masking processes `kube_secret_info{secret="devops-cli"}` or `secretKey: "admin-password"`
