@@ -13,16 +13,16 @@ See [proposal.md](proposal.md) for the ignored results. These facts shape the ch
 
 **Goals:**
 
-- The output holds each failed step that the command passes over today, with its error text. This is also true when a later step stops the command.
+- The output holds each failed step before the success line that the command passes over today, with its error text. This is also true when a later step stops the command.
 - After such a step, the command prints no success line and exits 1.
-- A second teardown exits 0 when the first one removed the releases and the objects of the stack.
+- A second teardown exits 0 when the first one removed the releases and the objects of the stack. The cluster must still serve the kinds of the builds and of the post-Helm kustomizations. A chart kind of the product base can be absent.
 
 **Non-Goals:**
 
 - A step that stops the deploy today still stops it. These steps are a refused build, a refused product base, a refused kustomization and a failed Helm recovery. A failed delete of a post-Helm path (`:1295-1315`) still stops the teardown.
 - A kind of a post-Helm manifest that the cluster does not serve stays a warning and no failed step, as the requirement "Post-Helm custom resource CRD verification" says.
 - A call that runs past its time limit still stops the command.
-- The steps after the success line of the deploy (networking, credentials, config writes) keep their behavior.
+- The steps after the success line of the deploy keep their behavior, because the stack is then up. These steps are the networking, the credentials, the restart of `roadmap-service` (`:985-988`) and the config writes.
 
 ## Decisions
 
@@ -39,6 +39,7 @@ The failure is on the output before the next step starts. So a later step that s
 
 | Helper | Step | Line on the output |
 | --- | --- | --- |
+| `_deploy_helm_repos` | `helm repo add` | `Failed to add Helm repository <name>: <error>` |
 | `_apply_single_manifest`, both applies | manifest file, also a post-Helm one | `Failed to apply manifest <name>: <error>` |
 | `_install_single_release` | Helm install | the present line, `Failed to install <release>: <error>` |
 | `_delete_product_base` | product base | the present warning, `Could not delete the product base: <error>` |
@@ -58,12 +59,18 @@ The complexity cap leaves no room for an `if` in the two commands:
 - `_report_deployed(stack, failures)` takes the lines `:2079-2081` of the deploy. It prints the `deployed` line only when no step failed. `deploy_stack` then runs the same steps as today and calls `failures.exit_if_failed()` last.
 - `teardown_stack` calls `failures.exit_if_failed()` after `_teardown_namespaces` and before the `torn down` line.
 
-### The teardown of a stack that is gone has no failed step
+### An absent release or chart kind of the product base is no failed step
 
-The table of [proposal.md](proposal.md#feasibility) gives the exit codes behind these two rules. Without them, such a teardown can never exit 0.
+The table of [proposal.md](proposal.md#feasibility) gives the exit codes behind these two rules. Without them, the teardown of a stack that is gone can never exit 0.
 
 - `helm uninstall` of `teardown_stack` gets `--ignore-not-found`. The `helm uninstall` of a Helm recovery in the deploy does not change.
 - `kubectl` exits 1 for a kind that the cluster does not serve. On a cluster without the chart, `deploy-stack --stack devops` skips the objects of a chart kind of the product base and exits 0 (`:1445-1466`). The requirement "The objects of a chart kind go after the Helm step" of `k8s-environment-root` says so. The teardown of that cluster skips the same objects, with the present message `MESSAGES.k8s.post_helm_delete_skipped`. The new helper `_served_documents(documents, kubectl_ctx, warning)` takes the check out of `_apply_product_base_after_helm`, and both commands use it.
+
+### A failed read of the served kinds skips no object
+
+`kubectl api-resources` exits 1 when one API group is down, also a group that the kind does not need. `_cluster_serves_kind` then answers `False` (`:1229-1230`). With the new skip of the teardown, the command would leave the CronWorkflows, print `torn down` and exit 0. Today it deletes them.
+
+So `_cluster_serves_kind` reads the rows for each exit code. When no row has the kind, it returns `res.returncode != 0`. An unknown kind goes to `kubectl`, and the step handles a refusal as each other failure. The deploy and the post-Helm files use the same function, so the rule holds for each skip.
 
 ### The callers of the deploy stop after exit code 1
 
@@ -80,4 +87,4 @@ The table of [proposal.md](proposal.md#feasibility) gives the exit codes behind 
 
 - [A captured call shows no output while it runs, and the command drops the output of a successful call. This includes a warning of the API server, such as one for a deprecated API.] → The line before each step shows the progress. The Helm install and the build apply already work this way (`:897`, `:834`).
 - [A build can hold a kind of an operator that is not on the cluster. `kubectl` then deletes the other objects of the build and exits 1. So the teardown exits 1, also the next time.] → The line names the build and the kind. `deploy-stack` stops at the same build on that cluster, so the stack was never deployed as a whole.
-- [`_cluster_serves_kind` also answers that a kind is not served when `kubectl api-resources` fails.] → The teardown then prints the warning that names the kind it skipped. The post-Helm paths use the same check today.
+- [On a cluster without the chart, `kubectl` refuses the object while an unrelated API group is down. The command then exits 1, and a post-Helm file stops the teardown before the first uninstall. Today it skips the object.] → The error names the kind, and the next run skips the object when the group answers again.

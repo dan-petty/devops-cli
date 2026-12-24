@@ -2,8 +2,12 @@
 
 ## ADDED Requirements
 
-### Requirement: deploy-stack names a failed manifest file or Helm install and goes on
-`devops k8s deploy-stack` SHALL go on after a failed `kubectl apply` of a manifest file and after a failed `helm upgrade --install` of a release. It SHALL print the name of the file or of the release and the error text before the next step starts. It SHALL then print no `deployed` line and SHALL exit 1. A refused build, a refused product base, a refused kustomization and a failed Helm recovery SHALL stop the deploy.
+### Requirement: deploy-stack names a failed Helm repository, manifest file or Helm install and goes on
+`devops k8s deploy-stack` SHALL go on after a failed `helm repo add`, after a failed `kubectl apply` of a manifest file and after a failed `helm upgrade --install` of a release. It SHALL print the name of the repository, of the file or of the release and the error text before the next step starts. It SHALL then print no `deployed` line and SHALL exit 1. A refused build, a refused product base, a refused kustomization and a failed Helm recovery SHALL stop the deploy.
+
+#### Scenario: The name of a Helm repository has another URL
+- **WHEN** `helm repo add qdrant <url>` exits 1 with `Error: repository name (qdrant) already exists, please specify a different name`, and `devops k8s deploy-stack --stack llm --k8s-dir <tree> --no-push-secrets` runs on a cluster without Argo CD
+- **THEN** the command prints `Failed to add Helm repository qdrant: ` and that error, runs `helm repo update`, installs release `open-webui`, prints no `deployed` line and exits 1
 
 #### Scenario: A manifest file is refused
 - **WHEN** `kubectl apply -f <tree>/llm/networkpolicy.yaml` exits 1 with `refused: [/spec/ports] is not valid`, and `devops k8s deploy-stack --stack llm --k8s-dir <tree> --no-push-secrets` runs on a cluster without Argo CD
@@ -48,13 +52,20 @@
 - **WHEN** `kubectl delete -f - --ignore-not-found` exits 1 with an error text, and `devops k8s teardown-stack --stack devops --k8s-dir <tree>` runs
 - **THEN** the command prints `Could not delete the build of Application agents` and `Could not delete the product base: <error>`, prints no `torn down` line and exits 1
 
-### Requirement: The teardown of an absent release, object or chart kind has no failed step
-`devops k8s teardown-stack` SHALL give `--ignore-not-found` to each `helm uninstall`, as to each `kubectl delete`, so an absent release or object is no failed step. The teardown SHALL skip an object of the product base that `deploy-stack` applies after the Helm step when the cluster does not serve its kind. It SHALL print a warning that names the kind.
+### Requirement: The teardown of an absent release or object has no failed step
+`devops k8s teardown-stack` SHALL give `--ignore-not-found` to each `helm uninstall`, as to each `kubectl delete`, so an absent release or object is no failed step.
 
 #### Scenario: The stack is gone
 - **WHEN** no release and no object of stack `logging` exists, `helm uninstall` and `kubectl delete` exit 0 only with `--ignore-not-found`, and `devops k8s teardown-stack --stack logging --k8s-dir <tree>` runs
 - **THEN** the command prints no failed step, prints `Kubernetes stack (logging) torn down.` and exits 0
 
-#### Scenario: The cluster has no chart of the kind
-- **WHEN** the product base holds a WorkflowTemplate and a ConfigMap, the cluster serves no `argoproj.io` kind, and `devops k8s teardown-stack --stack devops --k8s-dir <tree> --product-dir <product>` runs
-- **THEN** the command warns that the cluster does not serve kind `WorkflowTemplate`, starts no delete of it, deletes the ConfigMap and exits 0
+### Requirement: A failed read of the served kinds skips no object
+`devops k8s deploy-stack` and `devops k8s teardown-stack` SHALL skip an object for its kind only when `kubectl api-resources` exits 0 and lists no row of the kind. After a failed read, the command SHALL give the object to `kubectl apply` or `kubectl delete`.
+
+#### Scenario: The read fails in the teardown
+- **WHEN** the product base holds a WorkflowTemplate, `kubectl api-resources` exits 1, one time with the row of the kind and one time with no row, and `devops k8s teardown-stack --stack devops --k8s-dir <tree> --product-dir <product>` runs
+- **THEN** the command deletes the WorkflowTemplate with `kubectl delete -f - --ignore-not-found`, prints no warning that the cluster does not serve the kind, and exits 0
+
+#### Scenario: The read fails in the deploy
+- **WHEN** `kubectl api-resources` exits 1 with no row, `kubectl apply -f <tree>/llm/gateway-db.yaml` exits 1 with `no matches for kind`, and `devops k8s deploy-stack --stack llm --k8s-dir <tree> --no-push-secrets` runs on a cluster without Argo CD
+- **THEN** the command prints `Failed to apply manifest gateway-db.yaml: no matches for kind`, prints no `deployed` line and exits 1
