@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.423.7](https://github.com/dan-petty/devops-cli/compare/v0.423.6...v0.423.7) (2026-12-24)
+
+
+### Bug Fixes
+
+* **roadmap:** wake refine after an urgent placement ([#11362](https://github.com/dan-petty/devops-cli/issues/11362)) ([35a9edc](https://github.com/dan-petty/devops-cli/commit/35a9edc35328889cae0209eda765a3183be397ae))
+
 ## [0.423.6](https://github.com/dan-petty/devops-cli/compare/v0.423.5...v0.423.6) (2026-12-24)
 
 
