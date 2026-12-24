@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.423.3](https://github.com/dan-petty/devops-cli/compare/v0.423.2...v0.423.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **roadmap:** start no fix round on a branch with a person's ([#11322](https://github.com/dan-petty/devops-cli/issues/11322)) ([71d4c95](https://github.com/dan-petty/devops-cli/commit/71d4c95436641b28015339dbcea10ec17c5c3aa6))
+
 ## [0.423.2](https://github.com/dan-petty/devops-cli/compare/v0.423.1...v0.423.2) (2026-12-24)
 
 
