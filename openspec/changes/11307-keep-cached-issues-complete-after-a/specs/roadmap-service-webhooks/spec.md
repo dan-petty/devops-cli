@@ -62,11 +62,11 @@ Workflow.
 ## MODIFIED Requirements
 
 ### Requirement: A delivery gives the visibility of its repository
-The model `WebhookRepository` SHALL parse the optional field `private` of the repository of a
-delivery. The roadmap consumer SHALL take the visibility of the repository from that field, else
-from the answer of the visibility check that the process holds, and SHALL take it as unknown when it
-has neither. It SHALL remove the cached issue entry of a private repository only when the process
-sends the ACL user `sweep`, and SHALL send no GitHub request and count no result for the delivery.
+The model `WebhookRepository` SHALL parse the optional `private` field of the delivery repository.
+The roadmap consumer SHALL take the visibility from that field, else from the held answer of the
+visibility check, and as unknown when it has neither. It SHALL remove the cached issue entry only
+for a public repository or a private one under the ACL user `sweep`, SHALL remove nothing for an
+unknown visibility, and SHALL send no GitHub request and count no result.
 
 #### Scenario: A delivery of a private repository writes no key
 - **WHEN** the roadmap consumer receives a signed `issues` delivery whose payload holds
@@ -87,6 +87,6 @@ sends the ACL user `sweep`, and SHALL send no GitHub request and count no result
 - **WHEN** a signed `issues` delivery whose payload holds no `private` arrives for an issue, first in
   a process that holds no visibility answer and then after a public answer of the visibility check
   that holds an entry of the issue
-- **THEN** each delivery is answered with HTTP 202, the fake holds no key of the issue after the
-  first delivery, and no sample of `devops_cli_brain_writes_total{store="issue"}` with the result
-  `unknown` rises
+- **THEN** each delivery is answered with HTTP 202, the fake keeps the key of the issue after the
+  first delivery and holds no key of the issue after the second delivery, and no sample of
+  `devops_cli_brain_writes_total{store="issue"}` with the result `unknown` rises

@@ -81,7 +81,7 @@ None.
 - Documents: `docs/CLUSTER.md` step 25.
 - No new dependency, no new setting, no new message, no manifest and no cluster change. The cache
   takes public repositories only, and the visibility rule of `forget_issue` sends no entry command
-  for a private or unknown repository, unless the process sends the `sweep` ACL user.
+  for an unknown repository, or for a private one unless the process sends the `sweep` ACL user.
 
 ## Feasibility
 
