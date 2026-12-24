@@ -313,7 +313,10 @@ spec:
       container:
         image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
         imagePullPolicy: IfNotPresent
-        command: [devops]
+        # PID 1 of an Argo step is `argoexec emissary`, which collects one ended process each second.
+        # A test run leaves an orphan of git for each commit, so the pod reached its process limit.
+        # `tini -s` is a subreaper: it collects the orphans although it is not PID 1.
+        command: [tini, -s, --, devops]
         args:
           - roadmap
           - implement
