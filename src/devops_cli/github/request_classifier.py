@@ -3,7 +3,8 @@
 GitHub asks for at least a second between mutative requests, whichever API they use, so the rate
 limiter paces a write with `mutation_min_interval`. The classifier reads a `GitHubRequest`: its
 method, endpoint and, for GraphQL, its document and operation name. `run_gh` builds one from gh's
-argv with `describe_gh_api_request`; a caller that builds its own request classifies it directly.
+argv with `describe_gh_api_request`, and the GitHub session builds one from the path and the body
+that it sends with `describe_session_request`.
 
 A request that can't be read counts as a write: a false write costs one interval, while a false
 read sends an unpaced write toward GitHub's secondary limit and its minutes-long backoff.
@@ -169,6 +170,21 @@ def describe_gh_api_request(
     return GitHubRequest(
         method=args.method,
         endpoint=args.endpoint,
+        document=params.get(CONST_GRAPHQL_QUERY_KEY),
+        operation_name=params.get(CONST_GRAPHQL_OPERATION_NAME_KEY),
+    )
+
+
+def describe_session_request(method: str, path: str, body: bytes = b"") -> GitHubRequest:
+    """The request that the GitHub session sends to `path` of the API, with the document and the
+    operation name that the JSON `body` of a GraphQL request holds."""
+    endpoint = path.strip("/")
+    if endpoint != CONST_GH_API_GRAPHQL_ENDPOINT:
+        return GitHubRequest(method=method, endpoint=path)
+    params = _body_params(body.decode(errors="replace"))
+    return GitHubRequest(
+        method=method,
+        endpoint=endpoint,
         document=params.get(CONST_GRAPHQL_QUERY_KEY),
         operation_name=params.get(CONST_GRAPHQL_OPERATION_NAME_KEY),
     )
