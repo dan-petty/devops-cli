@@ -4532,6 +4532,9 @@ CONST_ROADMAP_WATCH_MAX_DRAFT_CYCLES: int = 3
 CONST_ROADMAP_REDELIVER_LEDGER_FILENAME: Final[str] = "redeliver.json"
 # Marker on comments posted by the watch row (ADR 0049; #5024).
 CONST_ROADMAP_WATCH_MARKER: Final[str] = "<!-- devops roadmap watch -->"
+# Marker on the comment that says why no fix round runs on a branch with a commit by a person
+# (#11293).
+CONST_ROADMAP_WATCH_PERSON_BRANCH_MARKER: Final[str] = "<!-- devops roadmap watch person-branch -->"
 # The releases that the release_comments row comments on: those published within this many hours
 # of a round, out of the newest `CONST_ROADMAP_RELEASE_COMMENTS_LIST` (#2917).
 CONST_ROADMAP_RELEASE_COMMENTS_WINDOW_HOURS: Final[int] = 12

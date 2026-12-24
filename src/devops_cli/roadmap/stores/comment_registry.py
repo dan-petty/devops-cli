@@ -51,6 +51,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_REJECTED_MARKER,
     CONST_ROADMAP_TASK_COMMENT_MARKER,
     CONST_ROADMAP_WATCH_MARKER,
+    CONST_ROADMAP_WATCH_PERSON_BRANCH_MARKER,
 )
 
 
@@ -72,6 +73,7 @@ class CommentJob(StrEnum):
     PR_CONFLICTS = "pr_conflicts"
     PRE_MERGE = "pre_merge"
     DRAFT_READINESS = "draft_readiness"
+    WATCH_PERSON_BRANCH = "watch_person_branch"
     WATCH = "watch"
     RELEASE = "release"
     REVIEW = "review"
@@ -180,6 +182,7 @@ _SPECS: Final[tuple[CommentSpec, ...]] = (
     CommentSpec(CommentJob.PR_CONFLICTS, CONST_ROADMAP_PR_CONFLICTS_MARKER, "watch"),
     CommentSpec(CommentJob.PRE_MERGE, CONST_ROADMAP_PRE_MERGE_MARKER, "watch"),
     CommentSpec(CommentJob.DRAFT_READINESS, CONST_ROADMAP_DRAFT_READINESS_MARKER, "watch"),
+    CommentSpec(CommentJob.WATCH_PERSON_BRANCH, CONST_ROADMAP_WATCH_PERSON_BRANCH_MARKER, "watch"),
     CommentSpec(CommentJob.WATCH, CONST_ROADMAP_WATCH_MARKER, "watch"),
     CommentSpec(
         CommentJob.RELEASE,

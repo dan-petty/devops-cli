@@ -141,7 +141,7 @@ def test_the_label_follows_the_item_from_staging_to_the_close(
 
     # Staged: the plan pull request is a green draft, and the Service marks it ready.
     _draft_with_green_checks(api)
-    WATCH_ROW.runner(store=store, repo=STAGE_REPO)
+    WATCH_ROW.runner(store=store, repo=STAGE_REPO, clone_path=stage_repo.clone)
     seen["staged"] = _labels(store, number)
 
     # The plan merges: its change folder is on the default branch. The item has high effort, so
@@ -206,6 +206,7 @@ def test_a_person_who_moves_the_label_keeps_it_through_every_round(
 
 def test_the_row_watch_sets_planned_for_a_plan_pull_request_that_merged(
     store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
     github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
 ) -> None:
     api, _gh = github_api_and_gh
@@ -219,7 +220,7 @@ def test_the_row_watch_sets_planned_for_a_plan_pull_request_that_merged(
     }
     api.route("GET", f"/repos/{STAGE_REPO}/pulls/{PULL}", github_json(payload))
 
-    WATCH_ROW.runner(store=store, repo=STAGE_REPO)
+    WATCH_ROW.runner(store=store, repo=STAGE_REPO, clone_path=stage_repo.clone)
 
     assert _labels(store, number) == ["status/planned"]
 

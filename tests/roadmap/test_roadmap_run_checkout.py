@@ -52,6 +52,7 @@ pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
 
 
 run_refine_adapter = due_job_runner("refine")
+run_watch_adapter = due_job_runner("watch")
 
 
 def _advance_bare_remote(bare: Path, branch: str, *, onto: str = "main") -> str:
@@ -344,12 +345,13 @@ def test_ensure_checkout_rejects_path_escape_and_malformed_repo_slugs(tmp_path: 
     [
         ("metrics", run_metrics_adapter),
         ("refine", run_refine_adapter),
+        ("watch", run_watch_adapter),
     ],
 )
 def test_a_job_that_reads_the_clone_fails_without_one_rather_than_reading_the_cwd(
     seeded_store: InMemoryRoadmapStore, job: str, runner: Callable[..., JobOutcome]
 ) -> None:
-    """A row that runs metrics or refine without `needs_clone` is a table error, not a run
+    """A row that runs metrics, refine or watch without `needs_clone` is a table error, not a run
     over the working directory, which in the Service is no git repository (#1358)."""
     with pytest.raises(GitOperationError) as raised:
         runner(store=seeded_store, repo=REPO, clone_path=None)

@@ -1,7 +1,9 @@
 """The git commands that the roadmap jobs run in a clone or in a worktree of it (#2654, #2665).
 
 Each runs through the process runner in the process of the job, never in the shell of an agent,
-so a job's credential (the helper of its git configuration) is the job's alone.
+so a job's credential (the helper of its git configuration) is the job's alone. `branch_person_author`
+reads the authors of a branch and picks the author that is not the App with the one predicate
+`other_author` (#11293).
 """
 
 from __future__ import annotations
@@ -9,9 +11,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from devops_cli.config.constants import CONST_GIT_CLI
+from devops_cli.config.settings import load_settings
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import GitOperationError
-from devops_cli.git.branch_authors import LOG_FORMAT, person_authors
+from devops_cli.git.branch_authors import LOG_FORMAT, other_author, person_authors
 from devops_cli.git.network import run_git_network
 from devops_cli.git.worktree_inventory import git_message
 from devops_cli.lang import MESSAGES
@@ -80,3 +83,14 @@ def branch_authors(source: Path, branch: str, *, operation: str, fetch: bool = T
     default = default_branch(source, operation=operation)
     log = git(source, "log", LOG_FORMAT, f"origin/{default}..origin/{branch}", operation=operation)
     return person_authors([CONST_GIT_CLI, "-C", str(source)], log)
+
+
+def branch_person_author(
+    source: Path, branch: str, *, operation: str, fetch: bool = True
+) -> str | None:
+    """The author of the first commit that `origin/<branch>` holds past the default branch and
+    that is not the App's, or None when the App wrote every one (#11293). A clean merge by a
+    person is no such commit. The watch row and the guard of the fix Jobs both read `branch_authors`
+    and pick the author with `other_author`."""
+    authors = branch_authors(source, branch, operation=operation, fetch=fetch)
+    return other_author(authors, load_settings().service.github_app.bot_login)

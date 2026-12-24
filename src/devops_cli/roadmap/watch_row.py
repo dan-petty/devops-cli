@@ -26,7 +26,10 @@ as the delivery, so a task that is not ticked keeps it a draft; the row judges a
 A pull request is the plan of an item only when the record of the item names its number and its
 head branch (`recorded_plan`, #7347). The GraphQL read gives the head branch of each open pull
 request. The REST round and the read of the plans that are no more open read the pull request
-first, and write for the item only when the head branch is the recorded branch.
+first, and write for the item only when the head branch is the recorded branch. When a fix unit
+would be due, the row reads the authors of the head branch in its clone, by the rule of the guard
+of the fix Jobs, and starts no fix Job for a branch with a commit by a person. It then posts one
+comment that says why no fix round runs (#11293).
 """
 
 from __future__ import annotations
@@ -62,6 +65,7 @@ from devops_cli.exceptions import (
     GitHubNotFoundError,
     GitHubOperationError,
     GitHubRateLimitError,
+    GitOperationError,
     RoadmapRunError,
 )
 from devops_cli.exceptions.k8s import KubernetesError
@@ -81,6 +85,7 @@ from devops_cli.github.merge_readiness import merge_conflict, read_changed_files
 from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION, get_github_rate_limiter
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.clone_git import branch_person_author
 from devops_cli.roadmap.due import DueSubject, Job, due_jobs
 from devops_cli.roadmap.failure import (
     FailureClass,
@@ -184,6 +189,9 @@ from devops_cli.telemetry.instruments import (
 )
 
 logger = logging.getLogger(__name__)
+
+# The operation name of the git reads that the row runs in its clone (#11293).
+_OPERATION: Final[str] = "roadmap.watch"
 
 _HEAD_CHARS = 12
 
@@ -467,6 +475,7 @@ class _WatchContext:
     recorded_pulls: dict[int, WatchLedgerEntry]
     marked_ready: list[int]
     failed_heads: list[int]
+    clone: Path | None = None
     marked_draft: list[int] = field(default_factory=list[int])
     fix_due: list[FixDue] = field(default_factory=list[FixDue])
     conflict_due: list[FixConflictDue] = field(default_factory=list[FixConflictDue])
@@ -548,6 +557,7 @@ def _evaluate_pull(
     mergeable_state: str,
     author: str,
     checks: CheckVerdictSummary,
+    head_ref: str,
     author_association: str = "",
     is_cross_repository: bool = False,
     commit_message: str | None = None,
@@ -559,7 +569,9 @@ def _evaluate_pull(
     """Evaluate one roadmap pull request and apply lifecycle steps. `labels` are the labels of the
     pull request: a verdict label other than `verdict/mergeable` holds the ready mark (#6024).
     `node_id`, `auto_merge` and `title` are the GraphQL node id, whether auto-merge is armed and the
-    title of the pull request, which the hold of the steps before the merge reads (#8585, #11210)."""
+    title of the pull request, which the hold of the steps before the merge reads (#8585, #11210).
+    `head_ref` is the head branch of the pull request, which the read of a person's commit uses
+    (#11293)."""
     if _failed_head_in_backoff(ctx, pr_number, head_sha, base_ref):
         return
 
@@ -619,6 +631,14 @@ def _evaluate_pull(
 
     v = verdict(state)
     steps = due_steps(state)
+    state, steps = _skip_person_branch_steps(
+        ctx,
+        state,
+        steps,
+        pull=pr_number,
+        head_ref=head_ref,
+        is_cross_repository=is_cross_repository,
+    )
     # The Job refuses an author that is not the App. In the mode `on` its name changes with each try,
     # so a Job for such a pull request would start in each round (#5521).
     reviewed = settings.review.mode != "on" or state.review is not None
@@ -844,6 +864,68 @@ def _stop_class(state: WatchState, check: str | None) -> FailureClass:
     if cancelled or check is None:
         return FailureClass.CI_INFRA
     return classify_failure(FailureEvidence(check=check))
+
+
+def _person_branch_author(
+    ctx: _WatchContext, head_ref: str, is_cross_repository: bool
+) -> str | None:
+    """The first author of the head branch that is not the App, or None when the branch has no
+    such commit, when the row has no clone or the head branch, or when the pull request comes from
+    a fork (#11293). A failed read logs a WARNING and gives None: the unit stays and the guard of
+    the Job's `prepare` container refuses the branch."""
+    if ctx.clone is None or not head_ref or is_cross_repository:
+        return None
+    try:
+        return branch_person_author(ctx.clone, head_ref, operation=_OPERATION)
+    except GitOperationError as error:
+        logger.warning(
+            "Could not read the authors of branch %s of %s: %s",
+            head_ref,
+            ctx.repo,
+            error,
+            exc_info=True,
+        )
+        return None
+
+
+def _skip_person_branch_steps(
+    ctx: _WatchContext,
+    state: WatchState,
+    steps: tuple[DueStep, ...],
+    *,
+    pull: int,
+    head_ref: str,
+    is_cross_repository: bool,
+) -> tuple[WatchState, tuple[DueStep, ...]]:
+    """`state` with the commit of a person on its head branch and its due steps again, and the one
+    comment that says why no fix round runs (#11293). With no fix step or no person's commit, it
+    gives `state` and `steps` unchanged."""
+    if DueStep.FIX_CHECKS not in steps and DueStep.FIX_CONFLICT not in steps:
+        return state, steps
+    author = _person_branch_author(ctx, head_ref, is_cross_repository)
+    if author is None:
+        return state, steps
+    state = replace(state, branch_author=author)
+    _post_person_branch_comment(ctx, pull, head_ref, author)
+    return state, due_steps(state)
+
+
+def _post_person_branch_comment(ctx: _WatchContext, pull: int, branch: str, author: str) -> None:
+    """Post or update the marked comment that says why no fix round runs on a branch with a commit
+    by a person (#11293)."""
+    post_client_job_comment(
+        ctx.repo,
+        pull,
+        JobComment(
+            job=CommentJob.WATCH_PERSON_BRANCH,
+            key="person_branch",
+            kind=CommentKind.STATE,
+            body=MESSAGES.roadmap.watch_person_branch_comment.format(
+                number=pull, branch=branch, author=author
+            ),
+        ),
+        client=get_github_session().client,
+    )
 
 
 def _post_draft_readiness_comment(ctx: _WatchContext, pull: int, readiness: Readiness) -> None:
@@ -1098,11 +1180,13 @@ def _evaluate_non_roadmap_conflict(
     mergeable: bool | None,
     mergeable_state: str,
     author: str,
+    head_ref: str,
     author_association: str = "",
     is_cross_repository: bool = False,
     commit_message: str | None = None,
 ) -> None:
-    """Queue `fix-conflict` for a conflicting open same-repo pull request that has no roadmap item."""
+    """Queue `fix-conflict` for a conflicting open same-repo pull request that has no roadmap item.
+    A branch with a commit by a person queues no unit and gets one comment (#11293)."""
     if base_ref != default_branch or not merge_conflict(mergeable, mergeable_state):
         return
     settings = load_settings().roadmap
@@ -1129,7 +1213,16 @@ def _evaluate_non_roadmap_conflict(
         conflict_repairs=settings.fix_conflict.mode == "on",
         conflict_ended=conflict_ended,
     )
-    if DueStep.FIX_CONFLICT not in due_steps(state):
+    steps = due_steps(state)
+    state, steps = _skip_person_branch_steps(
+        ctx,
+        state,
+        steps,
+        pull=pr_number,
+        head_ref=head_ref,
+        is_cross_repository=is_cross_repository,
+    )
+    if DueStep.FIX_CONFLICT not in steps:
         return
     ctx.conflict_due.append(FixConflictDue(pr_number, base_ref, head_sha, None, units_text))
     ctx.recorded_pulls[pr_number] = WatchLedgerEntry(
@@ -1269,8 +1362,9 @@ def _process_graphql_nodes(
         commit_node = commit_nodes[0].get("commit") if commit_nodes else {}
         commit_message = commit_node.get("message") if commit_node else None
         mergeable, mergeable_state = _parse_mergeable(node.get("mergeable"))
+        head_ref = str(node.get("headRefName") or "")
 
-        plan_item = _find_plan_item(ctx.store, pr_number, node.get("headRefName"))
+        plan_item = _find_plan_item(ctx.store, pr_number, head_ref)
         delivery_item = _delivers_an_item(ctx.store, body, base_ref, default_branch)
 
         if plan_item is not None:
@@ -1290,6 +1384,7 @@ def _process_graphql_nodes(
                 mergeable=mergeable,
                 mergeable_state=mergeable_state,
                 author=author_login,
+                head_ref=head_ref,
                 author_association=author_association,
                 is_cross_repository=is_cross_repository,
                 commit_message=commit_message,
@@ -1319,6 +1414,7 @@ def _process_graphql_nodes(
                 mergeable=mergeable,
                 mergeable_state=mergeable_state,
                 author=author_login,
+                head_ref=head_ref,
                 author_association=author_association,
                 is_cross_repository=is_cross_repository,
                 checks=checks,
@@ -1419,6 +1515,7 @@ def _process_rest_pulls(ctx: _WatchContext, default_branch: str) -> None:
                 mergeable=pull_status.mergeable,
                 mergeable_state=pull_status.mergeable_state,
                 author=pull_author,
+                head_ref=pull_status.head_ref,
                 author_association=pull_status.author_association,
                 is_cross_repository=pull_status.is_cross_repository,
             )
@@ -1447,6 +1544,7 @@ def _process_rest_pulls(ctx: _WatchContext, default_branch: str) -> None:
                 mergeable=pull_status.mergeable,
                 mergeable_state=pull_status.mergeable_state,
                 author=pull_author,
+                head_ref=pull_status.head_ref,
                 author_association=pull_status.author_association,
                 is_cross_repository=pull_status.is_cross_repository,
                 checks=checks,
@@ -1628,6 +1726,7 @@ def watch_round(
     *,
     repo: str,
     ledger_path: Path,
+    clone: Path | None = None,
     repo_dir: Path | None = None,
     now: datetime | None = None,
     dry_run: bool = False,
@@ -1637,7 +1736,9 @@ def watch_round(
 
     Reads open roadmap pull requests using GraphQL (or REST with ETag during hold),
     tracks state in watch.json with 30-minute failed head backoff, and routes
-    steps via due_steps(state).
+    steps via due_steps(state). With a `clone`, it reads the authors of a head branch
+    when a fix unit would be due, and starts no fix Job for a branch with a commit by a
+    person (#11293).
     """
     if dry_run:
         planned = tuple(state.pull for state in dry_run_states if DueStep.DRAFT in due_steps(state))
@@ -1659,6 +1760,7 @@ def watch_round(
         recorded_pulls=dict(ledger.pulls),
         marked_ready=[],
         failed_heads=[],
+        clone=clone,
     )
 
     try:
