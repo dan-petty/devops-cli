@@ -40,4 +40,4 @@ Two new commands. No other command changes. The archive holds private notes, so 
 - Claude Code documents `claude purge` to delete the state of a project. It documents no export.
 - Kilo documents no export of its memory.
 
-The change builds one module of about 330 lines on the standard `tarfile` module, two commands and their tests. The cost is about 150,000 tokens and two hours, and a new rule for a folder name when a tool changes its rule. The change deletes no code.
+The change builds one module of 371 lines on the standard `tarfile` module, two commands and their tests. The build took about 70,000 output tokens and one hour. The cost to keep it is one changed function when a tool changes the name of its folders. The change deletes no code.
