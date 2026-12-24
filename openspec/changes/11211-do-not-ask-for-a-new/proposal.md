@@ -9,24 +9,25 @@ The fix of the same fault in the readiness path (#10974, closed; pull request #1
 ## What Changes
 
 - `devops pr ready` on an already ready pull request reads the checks of the head before it reads the code scanning blockers. While a check of the head is pending, it prints `A check runs: <name>.` and exits 8, also when another check of the head failed, and it prints no code scanning blocker and no instruction to push a new head.
+- When the read of the checks fails, it prints the reason of the failed read and exits 1, as the draft path does, and it prints no instruction to push a new head: a check can still run.
 - A head that reports no check keeps the code scanning answer: the pending stand-in `no checks reported` of `gh pr checks` (`CheckVerdictSummary.reports_nothing`, `src/devops_cli/github/check_verdict.py:132-135`) is not a running check.
 - The pending-check message and the choice of the check name come from one function: the pending branch of `_judge_checks` (`src/devops_cli/roadmap/implement/implement_pull.py:240-252`) becomes the public function `running_check_text`, and `_judge_checks` and the new ready-path helper call it, so the draft path and the ready path report the same text.
 - A merged pull request reads no check, because nothing waits for it. `code_scanning_blockers` already returns no blocker for one.
-- The docstring of `devops pr ready` states the behavior for an already ready pull request, and `uv run devops docs generate` rewrites `docs/commands/pr.md` and `docs/MCP_TOOLS.md`.
-- A test in `tests/commands/test_pr.py` covers an already ready pull request with a `code_scanning` rule for CodeQL and a running check, the same head with one more check that failed, a head that reports no check, and a merged pull request with a running check.
-- The message and the exit code of `devops pr ready` on an already ready pull request change, which a consumer observes, so the change carries a spec delta on `pr-merge-readiness`, which also limits the exit 1 of the present requirement to a head with no running check. It fits one pull request.
+- The docstring of `devops pr ready` states the behavior for an already ready pull request, and `uv run devops docs generate` rewrites `docs/commands/pr.md`, `docs/commands/gh.md` and `docs/MCP_TOOLS.md`. The snapshot of the MCP tool listing (`tests/ai/mcp/__snapshots__/test_mcp_tool_listing/test_the_tool_listing_matches_the_snapshot.json`) holds the same text and changes with it.
+- A test in `tests/commands/test_pr.py` covers an already ready pull request with a `code_scanning` rule for CodeQL and a running check, the same head with one more check that failed, a head whose checks cannot be read, a head that reports no check, and a merged pull request with a running check.
+- The message and the exit code of `devops pr ready` on an already ready pull request change, which a consumer observes, so the change carries a spec delta on `pr-merge-readiness`, which also limits the exit 1 of `pr ready names an absent code scanning result` to a head with no running check, and limits the exit codes of `The monitor and pr ready map the verdict to their exit codes` to a draft for `devops pr ready`. It fits one pull request.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `pr-merge-readiness`: `devops pr ready` on an already ready pull request reads the check state of the head before the code scanning blockers and exits 8 while a check runs.
+- `pr-merge-readiness`: `devops pr ready` on an already ready pull request reads the check state of the head before the code scanning blockers, exits 8 while a check runs and exits 1 when it cannot read the checks.
 
 ## Impact
 
 - Source: `src/devops_cli/commands/pr.py`, `src/devops_cli/roadmap/implement/implement_pull.py`.
-- Tests: `tests/commands/test_pr.py`.
-- Documents: `docs/commands/pr.md` and `docs/MCP_TOOLS.md`, which `devops docs generate` writes from the command tree.
+- Tests: `tests/commands/test_pr.py`, and the snapshot `tests/ai/mcp/__snapshots__/test_mcp_tool_listing/test_the_tool_listing_matches_the_snapshot.json`.
+- Documents: `docs/commands/pr.md`, `docs/commands/gh.md` and `docs/MCP_TOOLS.md`, which `devops docs generate` writes from the command tree.
 - No command, option, setting, manifest, workflow or dependency changes. An already ready pull request makes one more `gh pr checks` request.
 
 ## Feasibility
@@ -44,4 +45,4 @@ Confirmed on `origin/main` `01c0cf355` of this checkout, Python 3.15.3 (`uv 0.13
 
 ## Existing Tool Considered
 
-The alternatives check of 2026-12-23 in the issue body records verdict `none` and names no tool. The need is a fix in the project's own CLI, and the pieces exist: `read_pr_checks` reads the check state of the head through `gh pr checks` (`src/devops_cli/github/check_verdict.py:511-539`), and `_judge_checks` already turns a pending check into the message (`src/devops_cli/roadmap/implement/implement_pull.py:240-252`). The change uses both and adds no dependency. Cost to build, keep and fix: about 1,000-2,000 tokens and under 1 hour, for one helper of about 10 lines, one function that moves out of `_judge_checks`, and four tests. Internal code deleted: none.
+The alternatives check of 2026-12-23 in the issue body records verdict `none` and names no tool. The need is a fix in the project's own CLI, and the pieces exist: `read_pr_checks` reads the check state of the head through `gh pr checks` (`src/devops_cli/github/check_verdict.py:511-539`), and `_judge_checks` already turns a pending check into the message (`src/devops_cli/roadmap/implement/implement_pull.py:240-252`). The change uses both and adds no dependency. Cost to build, keep and fix: about 1,000-2,000 tokens and under 1 hour, for one helper of about 10 lines, one function that moves out of `_judge_checks`, and five tests. Internal code deleted: none.
