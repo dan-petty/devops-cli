@@ -49,11 +49,15 @@ The OPA policy parser SHALL mark a rule result as `fail` only when the rule name
 - **THEN** the first result is a `deny` rule with status `fail` and the second is a `deny` rule with status `pass`
 
 ### Requirement: OPA eval query names the deny rule
-`build_opa_eval_cmd` SHALL query the `deny` rule instead of the whole `data` document. For a Rego policy file with a `package` declaration, the query SHALL use the package path of that declaration.
+`build_opa_eval_cmd` SHALL query the `deny` rule instead of the whole `data` document. For a Rego policy file with a `package` declaration, the query SHALL use the package path of that declaration. For a policy directory, the query SHALL use the package path of each `package` declaration of the `.rego` files below the directory.
 
 #### Scenario: OPA query for a packaged policy
 - **WHEN** a test runs `devops k8s validate-policy --engine opa --policy <file>` where the Rego file declares `package k8s`
 - **THEN** the `opa eval` arguments end with the query `data.k8s.deny`
+
+#### Scenario: OPA query for a packaged policy directory
+- **WHEN** a test runs `devops k8s validate-policy --engine opa --policy <dir>` where `a.rego` declares `package k8s` and `b.rego` declares `package k8s.pod`
+- **THEN** one `opa eval` call ends with the query `data.k8s.deny` and one ends with `data.k8s.pod.deny`, and the report holds the results of both queries
 
 #### Scenario: Default OPA query
 - **WHEN** a test calls `build_opa_eval_cmd` with a data path and no query

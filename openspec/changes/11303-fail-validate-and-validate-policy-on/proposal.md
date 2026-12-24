@@ -11,7 +11,7 @@
 - `build_kyverno_validate_cmd` asks for a Kyverno policy report with `--policy-report` and `--output-format json`. It does not pass `--output json`, which names an output file or folder for generated resources.
 - `parse_kyverno_output` reads the result entries of a real Kyverno policy report, where `policy` and `rule` are strings and the checked resources are in `resources`. It accepts multiple JSON documents separated by `---`, which Kyverno writes before a namespaced report.
 - An empty or unreadable report from either policy engine is a `KubernetesError`, not a pass with 0 rules. When the engine exits non-zero, the error keeps the stderr text of the engine.
-- The OPA path queries the `deny` rule of the policy package and fails only when `deny` is true or non-empty. A true `allow` or other rule passes.
+- The OPA path queries the `deny` rule of each policy package in the policy file or directory and fails only when `deny` is true or non-empty. A true `allow` or other rule passes.
 
 ## Capabilities
 
@@ -28,7 +28,7 @@ None.
 
 - Code: `src/devops_cli/security/kubeconform.py`, `src/devops_cli/commands/k8s/security_audit.py`, `src/devops_cli/config/commands.py`, `src/devops_cli/k8s/policy.py`.
 - Tests: `tests/commands/test_k8s_validate.py`, `tests/security/test_security_kubeconform.py`, `tests/config/test_command_builders.py`, `tests/k8s/test_k8s_policy.py`.
-- Fixtures: `tests/fixtures/kyverno/policy-report.json`, `tests/fixtures/opa/eval-output.json`.
+- Fixtures: `tests/fixtures/kyverno/policy.yaml`, `tests/fixtures/kyverno/manifest.yaml`, `tests/fixtures/kyverno/policy-report.json`, `tests/fixtures/opa/eval-output.json`.
 - Behavior: both commands change their exit code on bad input, and the Kyverno and OPA output parsers change their accepted input. No command option or dependency changes.
 - Documents: the command help text and options do not change; the generated command documents stay current.
 
