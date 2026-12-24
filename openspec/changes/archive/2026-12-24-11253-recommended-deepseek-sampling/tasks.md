@@ -2,7 +2,7 @@
 
 ## 1. Set the sampling
 
-- [x] 1.1 Add the two tests to `tests/k8s/test_k8s_configmap.py`. They fail before task 1.2.
+- [x] 1.1 Add the two tests to `tests/k8s/test_k8s_configmap.py`. The DeepSeek test fails before task 1.2. The local-model test guards the present values: it fails when `alternatives` and `intake` do not set their own sampling.
 - [x] 1.2 Set `ai.temperature` and `ai.top_p` in both ConfigMaps, set the present values for `alternatives` and `intake`, and correct the comments.
   Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_configmap.py`
 

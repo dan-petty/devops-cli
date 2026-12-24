@@ -855,8 +855,8 @@ def test_every_deepseek_task_gets_the_sampling_of_its_publisher(name: str) -> No
 
 @pytest.mark.parametrize("name", ["configmap.yaml", "configmap-sandbox.yaml"])
 def test_the_tasks_on_the_local_model_keep_their_sampling(name: str) -> None:
-    """The trial of the local model runs with the defaults of the code, so the sampling of
-    DeepSeek does not reach its tasks (#11253, #10683)."""
+    """The sampling of DeepSeek does not reach the tasks of the local model (#11253, #10683).
+    Only `intake` sends these values: the alternatives check is an agent run, which sends none."""
     ai = Settings.model_validate(_committed_config(name)).ai
 
     assert {

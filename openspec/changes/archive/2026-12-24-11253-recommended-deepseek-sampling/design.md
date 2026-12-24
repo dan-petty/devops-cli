@@ -10,7 +10,7 @@
 
 - **Change `DEFAULT_AI_TEMPERATURE` and `DEFAULT_AI_TOP_P`.** Rejected: the defaults also serve the local models of a workstation, which have other recommended values.
 - **Set `use_model_sampling: true`.** Rejected: the request then holds no sampling, and the provider selects it.
-- **Set the effort to `low`.** Rejected: it also gave 0 cut replies, but its replies were not shorter or cheaper than with `medium`.
+- **Set the effort to `low`.** Rejected: it also gave 0 cut replies, but on the same 20 calls its replies were not shorter or cheaper than with `medium`.
 
 ## Risks / Trade-offs
 
