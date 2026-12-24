@@ -383,6 +383,10 @@ body.docs-site {
   max-width: 100%;
   height: auto;
 }
+/* The images of one paragraph, such as badges, stand in a row. The UI bundle makes each a block. */
+.docs-site__prose p img {
+  display: inline-block;
+}
 .docs-site__prose hr {
   margin: var(--space-8) 0;
   border: 0;
@@ -395,6 +399,24 @@ body.docs-site {
   color: var(--color-fg-muted);
 }
 .docs-site__prose blockquote > :last-child {
+  margin-bottom: 0;
+}
+/* A GitHub alert: a callout with its name as the title. markdown-it-py gives the class names. */
+.docs-site__prose .markdown-alert {
+  max-width: var(--size-measure);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-left: var(--border-width-focus) solid var(--color-phosphor);
+  background-color: var(--color-surface);
+}
+.docs-site__prose .markdown-alert-title {
+  margin-bottom: var(--space-1);
+  color: var(--color-phosphor);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+.docs-site__prose .markdown-alert > :last-child {
   margin-bottom: 0;
 }
 
