@@ -35,6 +35,7 @@ None.
 ## Impact
 
 - `src/devops_cli/roadmap/phases/agent.py`, `src/devops_cli/lang/en/messages.py`.
+- `src/devops_cli/config/constants.py`: one comment, and no value.
 - `tests/roadmap/phases/test_roadmap_phase_agent.py`.
 - No dependency change.
 
@@ -46,8 +47,8 @@ Confirmed on 2026-12-24 with pre-commit 4.7.0:
 
 - `agent_hooks_ran` in `src/devops_cli/lang/en/messages.py` holds only `{stage}` and `{status}`.
   `agent_repair_request` names no default branch and no untracked file.
-- Loki holds 59 lines of the stage `pre-commit` for 7 days. 16 of them have the status 1, and none
-  names a hook.
+- Loki holds 59 lines of the stage `pre-commit` from the container `agent` for 7 days. 16 of them have
+  the status 1, and none names a hook.
 - A scratch copy of the default branch with D1, D2 and D3 of the design ran the real pre-commit. The
   line named each of the six failed hooks. One hook printed 2000 lines, one only changed files, and
   one ended by a signal. The same output cut to 3000 characters did not name the first two hooks.

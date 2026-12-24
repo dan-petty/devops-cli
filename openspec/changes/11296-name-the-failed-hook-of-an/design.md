@@ -67,6 +67,14 @@ and then cuts the text of `_HookFailure` to its last `CONST_ROADMAP_IMPLEMENT_HO
 characters. The three other calls stay as they are: the hook install in `run_agent()`, and the two
 calls in `_ready_workspace()` of `src/devops_cli/roadmap/stage/stage_job_phases.py`.
 
+Correct two texts that do not agree with this decision:
+
+- The docstring of `pre_commit()` says that it returns `the masked end of its output`. Say that
+  `cut=False` returns the full masked output.
+- The comment above `CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS` in `src/devops_cli/config/constants.py`
+  says that pre-commit prints the failed hooks at the end of the output. Say that the output keeps its
+  end, and that the cut can remove the block of a failed hook.
+
 ### D2. Match the block of a failed hook with one pattern
 
 Add `_failed_hooks(output: str) -> str`. It joins the entries of all matches of this pattern with
