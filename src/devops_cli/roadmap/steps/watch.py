@@ -118,10 +118,10 @@ class WatchState:
     has_live_unit: bool = False
     labels: tuple[str, ...] = ()
     # The hand-off of a delivery draft (#6559): the pull request is the draft of `implement.pr`
-    # that the ready path takes (`takes_ready_path`), with no owner label; mode `on` lets a
-    # fix-checks unit repair; the checks of the head whose unit ended with no repair; and the
-    # pull request is the `implement.pr` of an item that holds a stop, which a person owns until
-    # `implement: retry`.
+    # that the ready path takes (`takes_ready_path`) or whose fix unit a retry started again
+    # (#11284), with no owner label; mode `on` lets a fix-checks unit repair; the checks of the
+    # head whose unit ended with no repair; and the pull request is the `implement.pr` of an item
+    # that holds a stop, which a person owns until `implement: retry`.
     delivery: bool = False
     repairs: bool = False
     ended_checks: frozenset[str] = frozenset()

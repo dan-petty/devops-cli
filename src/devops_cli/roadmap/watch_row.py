@@ -17,7 +17,9 @@ repair owner stops its item, once, through the stop flow of the implement Job: S
 check or the conflict (#6559). A unit owns a failed check only in mode `on`, for a class in
 FIX_CHECK_CLASSES, while the unit of the head and the check has not ended with no repair. A unit
 whose last round was lost, as by the model gateway, keeps the check while an attempt is left, and
-the stop after the last attempt names the class of the last round (#11284). The row
+the stop after the last attempt names the class of the last round (#11284). After
+`implement: retry`, the row owns a draft with a failed check again (`_retried_draft`), so the end of
+the unit that the retry started again stops the item again. The row
 judges the latest run of each check name (#5383), keeping a passed run of a check when a newer run
 of that check is skipped (#8159). A green plan draft is marked ready only
 when `draft_readiness` answers ready for the draft that `read_ready_draft` reads. The record can
@@ -133,6 +135,7 @@ from devops_cli.roadmap.steps.fix_checks import (
     run_fix_checks,
     takes_ready_path,
     unit_ended,
+    unit_restarted,
 )
 from devops_cli.roadmap.steps.ready import (
     draft_readiness,
@@ -586,7 +589,7 @@ def _evaluate_pull(
         ctx.total_conflicted += 1
 
     is_bot = is_plan or is_app_bot_author(author)
-    delivery = is_draft and _delivery_draft(item, pr_number, labels)
+    delivery = is_draft and _delivery_draft(item, pr_number, head_sha, labels, checks)
     stopped = _stopped_delivery(item, pr_number)
     claimed = has_owner_label(labels) or has_owner_label(item.labels)
     settings = load_settings().roadmap
@@ -730,18 +733,33 @@ def _delivers_on_plan(repo: str, item: Item, state: WatchState) -> bool:
     )
 
 
-def _delivery_draft(item: Item, pull: int, labels: Sequence[str]) -> bool:
+def _delivery_draft(
+    item: Item, pull: int, head: str, labels: Sequence[str], checks: CheckVerdictSummary
+) -> bool:
     """Whether the draft `pull` is the delivery draft of `item` that the row hands off (#6559):
     the record names it as `implement.pr`, the ready path takes it (`takes_ready_path`: its
-    implement Job ended at the draft or a fix Job repaired it, and no stop holds the item), and no
-    owner label on the pull request or the item claims it, as the step `fix-checks` reads a claim.
-    The record decides, not the kind of the pull request: a Staged item can deliver on its plan
-    pull request."""
+    implement Job ended at the draft or a fix Job repaired it, and no stop holds the item) or a
+    retry gave it back to the row (`_retried_draft`), and no owner label on the pull request or the
+    item claims it, as the step `fix-checks` reads a claim. The record decides, not the kind of the
+    pull request: a Staged item can deliver on its plan pull request."""
     return (
         item.job_record.get(ImplementRecordKey.PR) == str(pull)
-        and takes_ready_path(item)
+        and (takes_ready_path(item) or _retried_draft(item, pull, head, checks))
         and not has_owner_label(labels)
         and not has_owner_label(item.labels)
+    )
+
+
+def _retried_draft(item: Item, pull: int, head: str, checks: CheckVerdictSummary) -> bool:
+    """Whether `implement: retry` gave the draft `pull` back to the row (#11284): no stop holds the
+    item, the retry started a fix unit of the head again, and a check of the head failed or was
+    cancelled. The implement row leaves out an item with such a check, so no implement Job ends at
+    the draft, and only the row can stop the item when the unit ends. The implement row takes a
+    draft whose checks pass, also one with a conflict, so the row leaves that draft to it."""
+    return (
+        not item.job_record.get(ImplementRecordKey.STOPPED)
+        and checks.fail_count + checks.cancel_count > 0
+        and unit_restarted(item.job_record, pull, head)
     )
 
 

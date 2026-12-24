@@ -18,7 +18,8 @@ A stop of the implement job sets the Status Blocked and records `implement.stopp
 
 A `retry` also gives the same head of a pull request a new fix round (`restart_marks`, #11284): the
 end of the last round goes, and each ended fix-checks unit of the item starts its count of attempts
-again. A `continue` does not, because the Service itself clears that stop.
+again. The caps on the repair rounds and on the failed heads of the pull request stay. A `continue`
+starts no unit again, because the Service itself clears that stop.
 
 A clear removes `implement.stopped`, sets the Status that `derive_status` gives (Ready, or Planned
 when the plan is on the default branch) through the one Status writer (`write_status`), and

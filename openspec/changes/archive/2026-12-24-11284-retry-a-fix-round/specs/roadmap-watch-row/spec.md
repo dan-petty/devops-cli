@@ -15,6 +15,21 @@ When the last round of the fix-checks unit of the head had a failure class, the 
 - **WHEN** the fix round of a head whose reviews ask for a fix ends `failed` with no class
 - **THEN** the item gets one stop with the class `no_change_in_fix`
 
+### Requirement: A retry gives a draft with a failed check back to the watch row
+After `implement: retry` clears the stop of an item, its draft of `implement.pr` with no owner label SHALL also be a delivery draft while the head has a failed or cancelled check and a fix-checks unit that the retry started again. The implement Job leaves out such a draft, so the end of the unit SHALL stop the item again.
+
+#### Scenario: The unit ends again after a retry
+- **WHEN** `implement: retry` cleared the stop for a failed check, and each new attempt of the unit of the head and the check ends `failed` with the class `provider`
+- **THEN** the item is Blocked again with the class `provider` and a new stop comment, and the next `implement: retry` starts the unit again
+
+#### Scenario: A cancelled check after a retry
+- **WHEN** `implement: retry` started a fix-checks unit of the head again, and the check is cancelled
+- **THEN** the item is Blocked with the class `ci_infra`
+
+#### Scenario: A green draft with a conflict after a retry
+- **WHEN** `implement: retry` started a fix-checks unit of the head again, the checks of the head pass, and the draft has a conflict with its base
+- **THEN** the row does not stop the item, because the implement Job takes that draft
+
 ## MODIFIED Requirements
 
 ### Requirement: The watch row stops the item of a delivery draft that no actor takes
