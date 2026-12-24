@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.423.2](https://github.com/dan-petty/devops-cli/compare/v0.423.1...v0.423.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **roadmap:** count a refused Valkey command as fallback ([#11312](https://github.com/dan-petty/devops-cli/issues/11312)) ([d0986c2](https://github.com/dan-petty/devops-cli/commit/d0986c2de03dfe891193fb054e780bc563593b02)), closes [#11305](https://github.com/dan-petty/devops-cli/issues/11305)
+* **telemetry:** send the steps of an agent run in linked traces ([#11318](https://github.com/dan-petty/devops-cli/issues/11318)) ([24e0e43](https://github.com/dan-petty/devops-cli/commit/24e0e430ab358943b9fa39de528af4a13080a7c5)), closes [#11236](https://github.com/dan-petty/devops-cli/issues/11236)
+
 ## [0.423.1](https://github.com/dan-petty/devops-cli/compare/v0.423.0...v0.423.1) (2026-12-24)
 
 
