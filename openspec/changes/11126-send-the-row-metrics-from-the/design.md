@@ -40,6 +40,9 @@ name in Prometheus, as `devops_cli_ai_requests_total` shows: it is a counter of 
   process both write them (`shared_state.py:251`, `:278`, `:281`, `:287`; `job_launcher.py:150`,
   `:156`, and `job_probe.py:178`, `:194` in the Service), the Service keeps its own series, and
   the alerts on them read the Service series. They stay in `SERVICE_SERIES_NAMES`.
+  `RoadmapServiceGitHubThrottled` keeps its selector `job=~"roadmap-service|roadmap-stage"` and
+  `RoadmapServiceGitHubRequestsHigh` keeps `job="roadmap-service"`; the issue asks for no change
+  to them.
 - No compatibility: the `lane` label and the recorded series name go.
 
 ## Decisions
@@ -126,7 +129,8 @@ The gauges read this way are `devops_cli_service_job_suspended`,
 `devops_cli_service_implement_consecutive_failures`,
 `devops_cli_service_webhook_delivery_failures`, and the recording rule
 `repo_row_class:devops_cli_service_job_suspended:max` that reads the first
-(`prometheus-rules-values.yaml:41-43`).
+(`prometheus-rules-values.yaml:41-43`). The recording rule selects `job="roadmap-sweep"`, the job
+of the sweep pods that write the gauge.
 
 ### The job label of each alert and panel is the job of the pods that send the series
 

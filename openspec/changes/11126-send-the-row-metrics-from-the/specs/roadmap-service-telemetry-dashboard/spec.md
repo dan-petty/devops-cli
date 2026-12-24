@@ -26,7 +26,11 @@ The `Roadmap Service` row of `k8s/devops/dashboards/roadmap-service-telemetry.js
 - **THEN** `queried == declared` holds with an empty list of excluded names, because `CONST_SERVICE_METRIC_JOB_SECONDS` goes with its series
 
 ### Requirement: Shared recording rules keep their selector
-The recording rules of the group `roadmap-service-recording` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL keep `job=~"roadmap-service|roadmap-.+"` for the suspended gauge and the budget ratio, and the ratio MUST also exclude the Jobs `roadmap-stage`, `roadmap-implement`, `roadmap-fix-checks` and `roadmap-fix-conflict`. The job rule SHALL be `repo_row:devops_cli_service_jobs_total:increase1h`, over `job=~"roadmap-sweep|roadmap-metrics"`.
+In `prometheus-rules-values.yaml`, the rule `repo_row_class:devops_cli_service_job_suspended:max`
+SHALL select `job="roadmap-sweep"` and read the newest pod. The budget ratio rule SHALL keep
+`job=~"roadmap-service|roadmap-.+"` and exclude `roadmap-stage`, `roadmap-implement`,
+`roadmap-fix-checks` and `roadmap-fix-conflict`. The job rule SHALL be
+`repo_row:devops_cli_service_jobs_total:increase1h` over `job=~"roadmap-sweep|roadmap-metrics"`.
 
 #### Scenario: A row pod feeds the shared recording rule and alert
 - **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs `promtool test rules` with a `roadmap-sweep` row pod series
@@ -39,3 +43,7 @@ The recording rules of the group `roadmap-service-recording` in `k8s/devops/moni
 #### Scenario: The rule names of the group
 - **WHEN** `promtool check rules` runs over the recording rules of the group `roadmap-service-recording`
 - **THEN** `repo_lane_row:devops_cli_service_jobs_total:increase1h` is absent and `repo_row:devops_cli_service_jobs_total:increase1h` is present, and `RoadmapServiceJobsFailing` keeps its alert name and its `for` of 30 minutes
+
+#### Scenario: The suspended rule selects the sweep pods
+- **WHEN** `promtool check rules` runs over the recording rule `repo_row_class:devops_cli_service_job_suspended:max`
+- **THEN** its selector is `job="roadmap-sweep"` and its expression holds the newest-pod read

@@ -24,17 +24,17 @@ more.
 Each selector of a `devops_cli_` series in the group SHALL name the job of the pods that send it:
 `job="roadmap-service"` for a Service series, `job="roadmap-sweep"` for a series of the sweep pods
 and `job="roadmap-metrics"` for `devops_cli_service_webhook_delivery_failures`.
-`RoadmapServiceGitHubThrottled` SHALL also select `job="roadmap-stage"`.
+`RoadmapServiceGitHubThrottled` keeps its selector `job=~"roadmap-service|roadmap-stage"`.
 
 #### Scenario: The selectors of the group
 
 - **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
 - **THEN** each `devops_cli_` selector uses `job="roadmap-service"`, `job="roadmap-sweep"` or, for
-  `RoadmapServiceWebhookDeliveriesFailed`, `job="roadmap-metrics"`, and for
-  `RoadmapServiceGitHubThrottled`, `job=~"roadmap-service|roadmap-stage"`, each `kube_` selector
-  uses `namespace="devops"` and `deployment="roadmap-service"` or `pod=~"roadmap-service-.+"`, and
-  each `container_` selector uses `namespace="devops"`, and only `DevopsPodProcessesNearLimit`
-  selects each pod of the namespace
+  `RoadmapServiceWebhookDeliveriesFailed`, `job="roadmap-metrics"`, and `RoadmapServiceGitHubThrottled`
+  keeps `job=~"roadmap-service|roadmap-stage"`, each `kube_` selector uses `namespace="devops"`
+  and `deployment="roadmap-service"` or `pod=~"roadmap-service-.+"`, and each `container_` selector
+  uses `namespace="devops"`, and only `DevopsPodProcessesNearLimit` selects each pod of the
+  namespace
 
 #### Scenario: A workstation's series
 
@@ -182,7 +182,9 @@ The rule group `roadmap-service-webhooks` SHALL hold the warning alert `RoadmapS
 
 `RoadmapServiceGitHubThrottled` SHALL fire with warning severity after 10 minutes while the
 remaining GitHub budget of the resources `core` and `graphql` is under 0.1, and it SHALL NOT fire
-on a throttle wait. It SHALL read each budget gauge with `last_over_time` over 30 minutes.
+on a throttle wait. It SHALL read each budget gauge with `last_over_time` over 30 minutes, so that
+samples that are more than 5 minutes apart still hold the condition for the 10 minutes. The rule
+and its selector stay as they are: the issue changes no budget alert.
 
 #### Scenario: One throttle
 
@@ -225,5 +227,5 @@ window of the series of several pods. The read SHALL be the expression of the de
 ## REMOVED Requirements
 
 ### Requirement: A refused identity is critical and a low GitHub budget warns
-**Reason**: The alert `RoadmapServiceIdentityRefused` reads `devops_cli_service_identity_refused_total`, whose only writer is a method of `RoundPause` that no module of `src/` calls (#11126). The throttle half of the requirement moves to the requirement `A low GitHub budget warns`.
-**Migration**: None. The alert goes from the group, from the row of `k8s/README.md` and from `docs/CLUSTER.md`; the row pods check no identity refusal until the follow-up issue of the tasks is worked.
+**Reason**: The alert `RoadmapServiceIdentityRefused` reads `devops_cli_service_identity_refused_total`, whose only writer is a method of `RoundPause` that no module of `src/` calls (#11126). The identity half of the requirement goes with the alert. The throttle half is unchanged, and it returns as the requirement `A low GitHub budget warns` because OpenSpec refuses a MODIFIED requirement that drops a scenario.
+**Migration**: None. `RoadmapServiceIdentityRefused` goes from the group, from the row of `k8s/README.md` and from `docs/CLUSTER.md`; `RoadmapServiceGitHubThrottled` keeps its rule and its selector; the row pods check no identity refusal until the follow-up issue of the tasks is worked.

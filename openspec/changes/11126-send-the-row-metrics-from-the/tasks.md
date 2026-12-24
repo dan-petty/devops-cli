@@ -109,31 +109,40 @@
   `job="roadmap-metrics"` in `RoadmapServiceWebhookDeliveriesFailed`.
   - Verification: `$ promtool check rules k8s/devops/monitoring/prometheus-rules-values.yaml`
 - [ ] 7.2 Read each gauge of a short-lived pod with the value of the newest pod: the recorded series
-  `repo_row_class:devops_cli_service_job_suspended:max` and the expressions of
-  `RoadmapServiceRowSuspended`, `RoadmapProviderKeySpendLimit`,
-  `RoadmapServiceImplementConsecutiveFailures` and `RoadmapServiceWebhookDeliveriesFailed` use the
-  expression of the design (`max_over_time(timestamp(<gauge>)[1h:1m])` compared with the group
-  maximum).
+  `repo_row_class:devops_cli_service_job_suspended:max` selects `job="roadmap-sweep"`, and the
+  recording rule and the expressions of `RoadmapServiceRowSuspended`,
+  `RoadmapProviderKeySpendLimit`, `RoadmapServiceImplementConsecutiveFailures` and
+  `RoadmapServiceWebhookDeliveriesFailed` use the expression of the design
+  (`max_over_time(timestamp(<gauge>)[1h:1m])` compared with the group maximum).
   - Verification: `$ uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py -q`
 - [ ] 7.3 Add the promtool cases to `tests/fixtures/prometheus_rules/roadmap_service_tests.yaml`
   and its recording case file: one case for each of the six alerts above with the job label of the
   pods that send its series, and one case where a later pod sends a gauge reset to 0 and the
   expression returns 0 while `max by (...) (last_over_time(...[1h]))` returns 1.
   - Verification: `$ promtool test rules tests/fixtures/prometheus_rules/roadmap_service_tests.yaml`
-- [ ] 7.4 Update the panel queries of `k8s/devops/dashboards/roadmap-service-telemetry.json` and
+- [ ] 7.4 Assert that `RoadmapServiceGitHubThrottled` keeps its expression, its selector
+  `job=~"roadmap-service|roadmap-stage"` and its `for: 10m`, and that its promtool cases pass
+  unchanged: the requirement `A low GitHub budget warns` carries the throttle half of the removed
+  requirement, and the issue changes no budget alert.
+  - Verification: `$ promtool test rules tests/fixtures/prometheus_rules/roadmap_service_tests.yaml`
+
+- [ ] 7.5 Update the panel queries of `k8s/devops/dashboards/roadmap-service-telemetry.json` and
   `k8s/devops/dashboards/devops-cli.json` that read these series: drop `lane` from the grouping,
-  set `job=~"roadmap-sweep|roadmap-metrics"` where a panel hardcodes the matcher, read a gauge with
-  the newest pod, and mirror each query in `tests/fixtures/dashboard_queries/`.
+  set the job of the pods that send the series where a panel hardcodes the matcher
+  (`job="roadmap-sweep"` for the sweep pod gauges and `job=~"roadmap-sweep|roadmap-metrics"` for the
+  job counter), read a gauge with the newest pod, and mirror each query in
+  `tests/fixtures/dashboard_queries/`.
   - Verification: `$ uv run pytest tests/prometheus/test_dashboard_queries.py tests/grafana/test_grafana_dashboards.py -q`
 
 ## 8. The SLO records of the rows read the row pods
 
-- [ ] 8.1 Change the 11 queries of `src/devops_cli/roadmap/project_review/catalog.yaml` and the
-  templates of `src/devops_cli/roadmap/project_review/sre_signals.py` that select
+- [ ] 8.1 Change the 11 queries and their `base` of
+  `src/devops_cli/roadmap/project_review/catalog.yaml` and the templates of
+  `src/devops_cli/roadmap/project_review/sre_signals.py` that select
   `job="roadmap-service", container="service"` for `devops_cli_service_jobs_total`,
   `devops_cli_service_stage_jobs_total` and `devops_cli_roadmap_row_seconds` to
-  `job=~"roadmap-sweep|roadmap-metrics"`, and update their expected queries in the tests of
-  `tests/roadmap/project_review/`.
+  `job=~"roadmap-sweep|roadmap-metrics"` and drop the `container="service"` matcher, and update
+  their expected queries in the tests of `tests/roadmap/project_review/`.
   - Verification: `$ uv run pytest tests/roadmap/project_review -q`
 
 ## 9. The documents follow the series

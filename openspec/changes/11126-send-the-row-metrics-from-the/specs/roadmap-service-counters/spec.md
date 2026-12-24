@@ -125,6 +125,30 @@ by no `lane`.
   "Severity: runs per hour by severity"
 - **THEN** its query selects `job=~"roadmap-sweep|roadmap-metrics"` and carries no `lane`
 
+## ADDED Requirements
+
+### Requirement: The SLO queries of the rows read the row pods
+
+Each query and each `base` of `src/devops_cli/roadmap/project_review/catalog.yaml` and each template
+of `src/devops_cli/roadmap/project_review/sre_signals.py` that reads
+`devops_cli_service_jobs_total`, `devops_cli_service_stage_jobs_total` or
+`devops_cli_roadmap_row_seconds` SHALL select `job=~"roadmap-sweep|roadmap-metrics"` and SHALL NOT
+select `container="service"`.
+
+#### Scenario: The catalog queries name the row pods
+
+- **WHEN** `uv run pytest tests/roadmap/project_review -q` runs over the filled query and the `base`
+  of each fact that reads one of the three series
+- **THEN** each query and each `base` selects `job=~"roadmap-sweep|roadmap-metrics"` and holds no
+  `container` matcher
+
+#### Scenario: The SRE templates name the row pods
+
+- **WHEN** `uv run pytest tests/roadmap/project_review -q` runs over the latency, traffic, errors and
+  saturation templates of `sre_signals.py`
+- **THEN** each filled query selects `job=~"roadmap-sweep|roadmap-metrics"` and holds no `container`
+  matcher
+
 ## REMOVED Requirements
 
 ### Requirement: The Service starts the implement Job counters at zero
