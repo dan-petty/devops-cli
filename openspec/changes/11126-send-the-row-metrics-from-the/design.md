@@ -17,7 +17,7 @@ An `Instrument` goes out over OTLP in these pods already (#11120, closed).
 - Prometheus holds the 11 series of the issue with the job of the pod that sends them.
 - Each alert, panel and SLO query of these series reads that job, and it gives the value of the
   newest pod for a gauge.
-- Each panel and each review fact shows the true count of a counter.
+- Each panel, each review fact and each event count of an SLO shows the true count of a counter.
 - One sweep pod adds at most 150 series of the 11 names.
 - `SERVICE_SERIES_NAMES` holds only names that the Service process writes.
 
@@ -78,12 +78,34 @@ and N:
 | A ratio (panels 4, 6, 61 and 75, `prometheus.service_slo1`) | the same | the same | the same |
 | One pod that counts 3, then a new pod that counts 2 | 5.03 | 5 | 5 |
 
-A ratio uses the form too, so that one test holds one rule. The rules and the SLO keep the bare range:
-an alert compares the value with 0, and the SLO is a ratio.
+A ratio uses the form too, so that one test holds one rule. The rules and the recorded series of the SLO
+keep the bare range: an alert compares the value with 0, and Prometheus records the SLO as a ratio.
 
 An `anchored` range takes the start value from a sample less than 5 minutes before the window. The
 present cases of panels 36 and 69 hold one sample each 15 minutes, which no row pod sends, so their
 values change (372 becomes 348.75). Their new cases hold the samples of a pod.
+
+### A Python reader counts the events of an SLO with an `anchored` range
+
+Three readers fill `{{.window}}` of the SLO queries and read the result as a count, not as a ratio:
+
+- `roadmap/project_review/sre.py`: the events and the bad events of the review. It gives `low sample`
+  below 20 events.
+- `roadmap/error_budget.py`: the events of the budget state, from the rows of `sre.py`.
+- `roadmap/incident.py`: the events (20 or more) and the failed events (2 or more) of a page alert.
+
+For the rounds SLO and 14 sweep pods that count 1 run each, `promtool` 3.17.0 gives 21 events with the
+bare range and 14 with the `anchored` range. One failed run gives 1.5 and 1, and 1.5 rounds to 2. So a
+bare range can open an incident for 14 events with 1 failure.
+
+The spec files stay bare, because `sloth generate` v0.16.0 refuses `anchored`. The new function
+`event_count_query(template, window)` of `prometheus/slo_specs.py` fills the window and makes each
+`increase()` range `anchored`. `_render_sloth_query` and `_EventReads.count` call it. It keeps the
+`last_over_time()` ranges of `runner-jobs-duration.yaml`, because Prometheus refuses the modifier there.
+
+The function applies to each SLO. `promtool` reads the filled queries of the 6 spec files. On the live
+Prometheus of 2026-12-24, the 28-day counts of the two gateway SLOs differ by about 0.1 % or less (8,363
+and 8,356 slow requests). The two brain MCP totals have no series yet.
 
 ### Series of one sweep pod
 
@@ -177,6 +199,7 @@ implement Job ends, so its alert stops 1 hour after the third stop, and the next
 | `RoadmapServiceWebhookDeliveriesFailed` | `job="roadmap-metrics"`, newest-pod read by `repo`; the `kured` condition stays |
 | `slos/roadmap-service-rounds.yaml` | `job=~"roadmap-sweep\|roadmap-metrics"` in both queries and the zero fill, then a new render |
 | 10 facts of `catalog.yaml`, 3 templates of `sre_signals.py` | the same selector for the job and stage counters, no `container="service"`, and an `anchored` range |
+| `sre.py`, `error_budget.py` and `incident.py` | the selector of the SLO file, and an `anchored` range from `event_count_query` |
 | `prometheus.implement_runner_jobs`, `prometheus.implement_failures`, `prometheus.implement_jobs_failed` | an `anchored` range; they select no job |
 | Panels 36, 37, 47, 61, 67 to 71 and 75 of `roadmap-service-telemetry.json`, panels 4 to 6 of `roadmap-pipeline.json` | an `anchored` range |
 
@@ -198,8 +221,8 @@ names, their constants, the recorded series and the SLO series gave these reader
 | --- | --- | --- |
 | `repo_lane_row:...:increase1h`, `RoadmapServiceJobsFailing` | no recorded series: with no error the alert is quiet, and with errors and no success it fires | none |
 | `RoadmapFixChecksJobWithoutResult`, `RoadmapProviderKeySpendLimit` | no series, so `> 0` is quiet | none |
-| `slos/roadmap-service-rounds.yaml`: its records and alert, panels 103 to 107 of `roadmap-pipeline.json`, `project_review/sre.py` | a row with no failed run has no error ratio, so a mean over hours holds only the hours with a failure | **zero fill** of the error query |
-| `roadmap/incident.py` (error query of the SLO) | the sum of no series is 0 | none |
+| `slos/roadmap-service-rounds.yaml`: its records and alert, panels 103 to 107 of `roadmap-pipeline.json`, `project_review/sre.py`, `roadmap/error_budget.py` | a row with no failed run has no error ratio, so a mean over hours holds only the hours with a failure | **zero fill** of the error query |
+| `roadmap/incident.py` (error query of the SLO) | the sum of no series is 0 | none for the zero case |
 | Variables `repo` and `insight_repo` of `roadmap-pipeline.json` | a repository with no Job in the range is not in the list | **read `devops_cli_roadmap_row_seconds` too** |
 | Variable `job` of `roadmap-pipeline.json` | the row `metrics` and the sweep rows give both jobs | none |
 | Variable `repo` of `roadmap-service-telemetry.json` | it reads `devops_cli_roadmap_row_seconds` already | none |

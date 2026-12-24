@@ -56,8 +56,9 @@
   class of the old entry to `_report_locked` in `succeeded` and in `failed`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_run_failure_ledger.py tests/roadmap/test_roadmap_ledger_retry_after.py -q`
 - [ ] 3.4 In `report_delivery_failures`, send each code that the read finds, or 0 with the code `none` when
-  it finds none. Delete `_set_codes`.
-  - Verification: `$ uv run pytest -n 4 tests/github/test_hook_deliveries.py -q`
+  it finds none. Delete `_set_codes`. Keep its reset function for `_read_at` and `_listings`, with the name
+  `reset_delivery_reads` in `__all__`, `tests/conftest.py` and `tests/github/test_hook_deliveries.py`.
+  - Verification: `$ ! git grep -n "set_codes" -- src tests && uv run pytest -n 4 tests/github/test_hook_deliveries.py -q`
 
 ## 4. The Service starts only its own counters, and the series with no writer go
 
@@ -163,6 +164,16 @@
   `prometheus.implement_runner_jobs` and `prometheus.stage_jobs` as the design table says, each with a
   `base_reason`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/project_review/test_review_catalog.py tests/roadmap/project_review/test_review_sre.py tests/roadmap/project_review/test_review_dispatch.py tests/telemetry/test_row_pod_series.py -q`
+- [ ] 8.3 In `tests/prometheus/test_k8s_monitoring_alerting.py`, write the failing test
+  `test_an_event_count_query_counts_each_pod_once` with the shipped specs: each `increase()` range is
+  `anchored`, each `last_over_time()` range is bare, and the rounds queries give 14 events and 1 failed
+  event for 14 sweep pods that each send 0 and 1. In `tests/roadmap/project_review/test_review_sre.py`,
+  write a failing test that each SLO query of `evaluate_sre` is `anchored`. Change the two expected queries
+  of `tests/commands/test_roadmap_step_incident.py`. Then add `event_count_query` to
+  `src/devops_cli/prometheus/slo_specs.py`, call it in `_render_sloth_query` (`sre.py`) and in
+  `_EventReads.count` (`incident.py`), and correct the comment on the extrapolation in
+  `_sloth_page_signal`.
+  - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py tests/roadmap/project_review/test_review_sre.py tests/roadmap/test_roadmap_error_budget.py tests/commands/test_roadmap_step_incident.py -q`
 
 ## 9. The documents follow the series
 
@@ -173,10 +184,18 @@
   table and the section `valkey-roadmap`: it names the removed alerts, the removed gauges and the query
   of `devops_cli_service_halted`. Change also the text on the label `lane` (step 17), the check that
   selects each series with `job="roadmap-service"`, and the step on the suspension of the App
-  installation, which points to `RoadmapServiceIdentityRefused`. In `k8s/README.md`, change the SLO row,
-  the alert table, the paragraph on the recording rules (the round failure counter) and the text on
-  `--init-sentinel`, which points to the removed row `ValkeyRoadmapSentinelMissing`.
-  - Verification: `$ uv run devops docs generate && uv run devops docs check && ! git grep -nE "devops_cli_service_(job_seconds_total|round_failures_total|job_start_timestamp_seconds|identity_refused_total|halted|shared_state_sentinel_missing|clock_skew_seconds)|roadmap_absent_repositories|RoadmapServiceIdentityRefused|RoadmapServiceRoundsFailing|ValkeyRoadmapSentinelMissing" -- docs/CLUSTER.md docs/TELEMETRY.md k8s/README.md`
+  installation, which points to `RoadmapServiceIdentityRefused`. In the item on the Sloth page alerts, say
+  that the step counts with an `anchored` range. In `k8s/README.md`, change the SLO row, the alert table, the
+  paragraph on the recording rules (the round failure counter) and the text on `--init-sentinel`, which
+  points to the removed row `ValkeyRoadmapSentinelMissing`. In its section "Roadmap Service metrics", say
+  that the row pods send their series over OTLP, and that `/metrics` holds only the series of the Service.
+  - Verification: `$ uv run devops docs generate && uv run devops docs check && ! git grep -nE "devops_cli_service_(job_seconds_total|round_failures_total|job_start_timestamp_seconds|identity_refused_total|halted|shared_state_sentinel_missing|clock_skew_seconds)|roadmap_absent_repositories|RoadmapServiceIdentityRefused|RoadmapServiceRoundsFailing|ValkeyRoadmapSentinelMissing" -- docs/CLUSTER.md docs/TELEMETRY.md k8s/README.md && grep -A4 "^## Roadmap Service metrics" k8s/README.md | grep -q OTLP`
+- [ ] 9.2 At the end of the `Status History` of
+  `docs/adr/0068-releases-of-the-roadmap-service-wait-for-the-store-sentinel.md`, add one line of the form
+  `YYYY-MM-DD: Fact out of date: ... (#11126).` It says that the alert `ValkeyRoadmapSentinelMissing` went,
+  and that no alert tells of a missing sentinel. The body does not change (`body-hash`). ADR 0069 names the
+  alert only as a past event, so it does not change.
+  - Verification: `$ grep -qE "^20[0-9]{2}-.*Fact out of date: .*ValkeyRoadmapSentinelMissing.*#11126" docs/adr/0068-*.md && uv run pytest -n 0 tests/invariants/test_adr_records.py -q`
 
 ## Workflow follow-up
 
@@ -195,8 +214,9 @@
   native histogram and no series of these names.
 - Pending an agent: file one issue for the bare `increase()` of two other counters of short pods: target A
   of panel 69 in `devops-cli.json` (`devops_cli_command_total`; the census of `job-counter-panels` prints
-  `12 1` and not `11 0`) and `prometheus.stage_item_results` (`devops_cli_roadmap_stage_total`; 1.44 times
-  the `anchored` sum in the 24 hours to 2026-12-24T12:00Z).
+  `12 1` and not `11 0`), and `prometheus.stage_item_results` with the two stage templates of `sre.py`
+  (`devops_cli_roadmap_stage_total`; 1.44 times the `anchored` sum in the 24 hours to
+  2026-12-24T12:00Z).
 - Pending an agent: file one issue for the time of the last good read of the failed deliveries. It is in
   the memory of one process, so a metrics pod always reads the last 15 minutes.
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

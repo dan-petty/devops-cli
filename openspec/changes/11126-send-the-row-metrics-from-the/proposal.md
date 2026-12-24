@@ -31,6 +31,8 @@ each name in one of three groups:
   They read a gauge as the value of the newest pod.
 - The 14 panels, 13 review facts and 3 review templates of the 7 counters read an `anchored` range.
   A bare `increase()` gives up to 1.5 times the count of a short pod.
+- The project review, the error budget and the incident step count the events of an SLO with an
+  `anchored` range too. The SLO files keep the bare range, because Sloth refuses the modifier.
 - With no prime in the Service, a result that no pod counted has no series. The rounds SLO, 2 ratio
   facts, the base of 3 facts and 2 dashboard variables change, so that they still show 0, no rows or
   each repository (design, "Each reader of a moved counter and its zero case").
@@ -48,7 +50,7 @@ the pod counts, because the full prime breaks the series budget (design, "Series
 - `telemetry-series-budget`: the primed counters of the Service and the limit for a sweep pod.
 - `roadmap-service-counters`: the start at zero, the labels of the job counter, the SLO queries, the
   zero of a missing series and the true total.
-- `job-counter-panels`: the `anchored` range of the 7 counters.
+- `job-counter-panels`: the `anchored` range of the 7 counters and of the event count of an SLO.
 - `grafana-design-colors`: the title of the rounds panel names the row.
 - `roadmap-service-alerts`: the job selectors, the newest-pod read and the alerts that go.
 - `roadmap-service-limits`: a refused identity gives an error line and no count.
@@ -67,6 +69,7 @@ the pod counts, because the full prime breaks the series budget (design, "Series
   `roadmap/stage/stage_submit.py`, `roadmap/fix_checks_row.py`,
   `roadmap/implement/implement_submit.py`, `roadmap/implement/consecutive_failures.py`,
   `roadmap/project_review/catalog.yaml`, `roadmap/project_review/sre_signals.py`,
+  `roadmap/project_review/sre.py`, `roadmap/incident.py`, `prometheus/slo_specs.py`,
   `github/hook_deliveries.py`, `server/counter_series.py`, `server/service.py`, `docs/generator.py`
   and `main.py`, all under `src/devops_cli/`.
 - Manifests: the product rules, the SLO `roadmap-service-rounds` and three dashboards.
