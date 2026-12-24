@@ -25,14 +25,14 @@ When the read of the checks of an already ready pull request fails, `devops pr r
 - **THEN** the output holds `HTTP 502: Bad Gateway`, the command exits 1, and the output holds no `Push a new head`
 
 ### Requirement: pr ready waits for no check of a merged pull request
-For a merged pull request, `devops pr ready` SHALL read no check of the head and SHALL exit 0.
+For a merged pull request that is not a draft, `devops pr ready` SHALL read no check of the head and SHALL exit 0.
 
 #### Scenario: The ready command on a merged pull request with a running check
 - **WHEN** the pull request is merged, `gh pr checks` reports a check with the bucket `pending`, and a test calls `devops pr ready <n>`
 - **THEN** the command exits 0 and names no running check
 
 ### Requirement: The verdict gives the exit codes of the monitor and of pr ready on a draft
-`devops pr monitor` SHALL judge a pull request through the merge-readiness verdict, and `devops pr ready` SHALL judge a draft through it. For a draft, `devops pr ready` SHALL exit 1 when a check failed or could not be read. It SHALL exit 8 while a check runs, or when the only blocker is a mergeability that GitHub still computes. It SHALL exit 1 for each other blocker, but the GitHub state `blocked` SHALL only be a warning.
+`devops pr monitor` SHALL judge a pull request through the merge-readiness verdict. For a draft, `devops pr ready` SHALL ask `draft_readiness` first and then read the verdict, and the first answer SHALL end the command: exit 1 for a refusal, such as a failed or an unread check, exit 8 while a check runs, then exit 1 for the blockers of the verdict. When the only blocker is a mergeability that GitHub still computes, it SHALL exit 8. The GitHub state `blocked` SHALL only be a warning.
 
 #### Scenario: The exit codes
 - **WHEN** the pull request is ready, has a running check, a failed check, unread checks, an unresolved review thread, or is a draft, and `pr ready` reads it as a draft
@@ -48,7 +48,7 @@ For a merged pull request, `devops pr ready` SHALL read no check of the head and
 
 ### Requirement: An unfinished step before the merge blocks the merge and pr ready
 
-`devops pr check-readiness` SHALL add one `BlockerKind.PRE_MERGE` blocker for each change folder of the pull request whose `tasks.md` holds an unfinished step in a section whose heading names a step before the merge, and the blocker SHALL name each such step. A plan pull request SHALL get none. For a draft, `devops pr ready` SHALL name each such blocker, exit 1 and keep the draft, and `devops pr monitor` SHALL exit 2 with it.
+`devops pr check-readiness` SHALL add one `BlockerKind.PRE_MERGE` blocker for each change folder of the pull request whose `tasks.md` holds an unfinished step in a section whose heading names a step before the merge, and the blocker SHALL name each such step. A plan pull request SHALL get none. For a draft with no earlier answer, such as a running check, `devops pr ready` SHALL name each such blocker, exit 1 and keep the draft, and `devops pr monitor` SHALL exit 2 with it.
 
 #### Scenario: An unticked task before the merge
 
@@ -72,7 +72,7 @@ For a merged pull request, `devops pr ready` SHALL read no check of the head and
 
 #### Scenario: pr ready names the step and keeps the draft
 
-- **WHEN** `devops pr ready` runs on a draft whose change holds an unfinished step before the merge, with passing checks
+- **WHEN** `devops pr ready` runs on a draft that is not the delivery of an implement Job, whose change holds an unfinished step before the merge, with passing checks
 - **THEN** the command names the step, exits 1, and the pull request stays a draft
 
 #### Scenario: The monitor exits 2
@@ -96,7 +96,7 @@ For a merged pull request, `devops pr ready` SHALL read no check of the head and
 When no earlier answer ends the command, such as a running check or a check read that fails, `devops pr ready` SHALL name each required code scanning tool that has no result on the head as a blocker, SHALL exit 1 and SHALL NOT mark a draft ready. The rule is the same for a pull request that is already ready.
 
 #### Scenario: The ready command on a draft with no result of a required code scanning tool
-- **WHEN** the rules of the base branch hold a `code_scanning` rule for the tool CodeQL, the check runs of the head hold no `CodeQL` check run of the app `github-advanced-security`, no check of the head has the bucket `pending`, the pull request is a draft, and a test calls `devops pr ready <n>`
+- **WHEN** the rules of the base branch hold a `code_scanning` rule for the tool CodeQL, the check runs of the head hold no `CodeQL` check run of the app `github-advanced-security`, each check of the head passed, the pull request is a draft, and a test calls `devops pr ready <n>`
 - **THEN** the output names the absent result of CodeQL as a blocker and gives the same fix as the monitor, and the pull request stays a draft
 
 #### Scenario: The ready command on a pull request that is already ready
@@ -126,24 +126,24 @@ When gh answers `no checks reported` for the pull request, and the rules of its 
 no `required_status_checks` rule, the merge readiness verdict SHALL add no pending-check blocker
 and SHALL name the missing CI in an INFO advisory. GitHub merges such a pull request with no
 check. For a draft, `devops pr ready` SHALL say so, SHALL NOT judge the checks or warn of them, and SHALL mark
-the pull request ready with no `--force`.
+the pull request ready with no `--force` when nothing else blocks.
 
 #### Scenario: A repository with no CI
 
-- **WHEN** the pull request is a draft, gh answers `no checks reported` and the rules of `main` hold no
+- **WHEN** the pull request is a draft with no other blocker, gh answers `no checks reported` and the rules of `main` hold no
   `required_status_checks` rule
 - **THEN** `pr ready` names the repository, says that the rules of `main` require no check,
   marks the pull request ready, and exits 0 with no warning about "no checks reported"
 
 #### Scenario: A push-only workflow
 
-- **WHEN** the pull request is a draft, the only workflow of the repository has `push` and `workflow_dispatch` triggers, so gh
+- **WHEN** the pull request is a draft with no other blocker, the only workflow of the repository has `push` and `workflow_dispatch` triggers, so gh
   answers `no checks reported`, and the rules of `main` require no check
 - **THEN** `pr ready` marks the pull request ready and exits 0
 
 #### Scenario: A path filter that skips every changed file
 
-- **WHEN** the pull request is a draft, the `paths` filter of the `pull_request` workflow skips every changed file, so gh
+- **WHEN** the pull request is a draft with no other blocker, the `paths` filter of the `pull_request` workflow skips every changed file, so gh
   answers `no checks reported`, and the rules of `main` require no check
 - **THEN** `pr ready` marks the pull request ready and exits 0
 
@@ -159,7 +159,7 @@ the pull request ready with no `--force`.
 - **THEN** the command exits 8, 1 and 1
 
 #### Scenario: A branch with no item
-- **WHEN** the head branch names no issue and the checks pass
+- **WHEN** the head branch names no issue, the checks pass and nothing else blocks
 - **THEN** the command marks the pull request ready as before
 
 #### Scenario: The record cannot be read
@@ -172,7 +172,7 @@ the pull request ready with no `--force`.
 
 ### Requirement: Readiness refuses a Refs footer line
 
-`devops pr check-readiness` SHALL add one `BlockerKind.GROUNDING` blocker for each line of the final paragraph of the body of a plan or a delivery pull request that `refs_footer_problems` names, and the exit status SHALL be 1. For a draft, `devops pr ready` SHALL name each such blocker, exit 1 and keep the draft, and `devops pr monitor` SHALL exit 2 with it.
+`devops pr check-readiness` SHALL add one `BlockerKind.GROUNDING` blocker for each line of the final paragraph of the body of a plan or a delivery pull request that `refs_footer_problems` names, and the exit status SHALL be 1. For a draft with no earlier answer, such as a running check, `devops pr ready` SHALL name each such blocker, exit 1 and keep the draft, and `devops pr monitor` SHALL exit 2 with it.
 
 #### Scenario: A delivery whose body ends with a Refs footer
 
