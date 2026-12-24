@@ -751,13 +751,16 @@ def _delivery_draft(
 
 def _retried_draft(item: Item, checks: CheckVerdictSummary) -> bool:
     """Whether `implement: retry` gave the draft of `item` back to the row (#11284): the retry
-    cleared the stop, `implement.result` still says `stopped`, and a check of the head failed or was
-    cancelled. The implement row leaves out an item with such a check, so no implement Job changes
-    that result, and only the row can stop the item, on this head and on each later one. The
-    implement row takes a draft whose checks pass, also one with a conflict, so the row leaves that
-    draft to it. A stop on record still holds the draft (`WatchState.stopped`)."""
+    cleared the stop, and a check of the head failed or was cancelled. The implement row leaves out
+    an item with such a check, so only the row can stop the item, on this head and on each later
+    one. `implement.result` then says `stopped`, or it is empty or `skipped` after a stop of a Job
+    that left no result. `yielded` says that the Job left the item to an agent or a person. The
+    implement row takes a draft whose checks pass, also one with a conflict, when its branch holds
+    only commits of the App, so the row does not stop a draft whose checks pass. A stop on record
+    (`WatchState.stopped`) and a Job that no round reported (`has_live_unit`) still hold the
+    draft."""
     return (
-        item.job_record.get(ImplementRecordKey.RESULT) == ImplementResult.STOPPED
+        item.job_record.get(ImplementRecordKey.RESULT) != ImplementResult.YIELDED
         and checks.fail_count + checks.cancel_count > 0
     )
 

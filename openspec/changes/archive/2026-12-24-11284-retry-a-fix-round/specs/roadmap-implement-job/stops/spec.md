@@ -4,7 +4,7 @@
 When a comment `implement: retry` clears a stop, the clear SHALL remove the end of the last fix-checks round from the item record, and it SHALL start the count of attempts again for each fix-checks unit of the item that pushed no repair. A continuation, which the Service starts itself, SHALL change no fix-checks key.
 
 #### Scenario: A retry of a stop for a failed check
-- **WHEN** the fix-checks unit of a failed check of the head of a draft ended with no repair, the watch row stopped the item, and the owner comments `implement: retry`
+- **WHEN** the fix-checks unit of a failed check of the head of a draft ended with no repair, its branch holds only commits of the App, the watch row stopped the item, and the owner comments `implement: retry`
 - **THEN** the next round of the watch row creates the next attempt of that unit, with no implement Job before it and also while the cluster keeps the ended Jobs, and the row makes no second stop before the unit ends
 
 #### Scenario: A retry of a stop for the reviews

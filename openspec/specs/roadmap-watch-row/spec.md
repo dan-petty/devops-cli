@@ -595,7 +595,7 @@ When the last round of the fix-checks unit of the head had a failure class, the 
 - **THEN** the item gets one stop with the class `ci_infra`
 
 ### Requirement: A retry gives a draft with a failed check back to the watch row
-After `implement: retry` clears the stop of an item, its draft of `implement.pr` with no owner label SHALL also be a delivery draft while `implement.result` still says `stopped` and a check of the head failed or was cancelled. This holds for each later head too. The implement Job leaves out such a draft, so the row SHALL stop the item again when no unit repairs the check.
+When no stop and no runner Job holds an item, its draft of `implement.pr` with no owner label SHALL also be a delivery draft while a check of the head failed or was cancelled, but not when `implement.result` is `yielded`. Thus `implement: retry` gives the draft back to the row, for each later head too. The implement Job leaves out such a draft, so the row SHALL stop the item again when no unit repairs the check.
 
 #### Scenario: The unit ends again after a retry
 - **WHEN** `implement: retry` cleared the stop for a failed check, and each new attempt of the unit of the head and the check ends `failed` with the class `provider`
@@ -605,8 +605,16 @@ After `implement: retry` clears the stop of an item, its draft of `implement.pr`
 - **WHEN** a person or the restarted unit pushes a new head after `implement: retry`, its `Tests & Coverage` check fails, and its last fix round ends `failed`
 - **THEN** the item is Blocked again with a new stop comment, and with the class of that round, or `test` for a round with no class
 
+#### Scenario: A retry of a stop whose Job left no result
+- **WHEN** `implement: retry` cleared a stop of the kind `job`, so `implement.result` is empty or `skipped`, and each fix round of the failed `Tests & Coverage` check ends `failed` with the class `provider`
+- **THEN** the item is Blocked again with the class `provider` and one new stop comment
+
+#### Scenario: A branch with a commit by a person after a retry
+- **WHEN** `implement: retry` cleared the stop, the `Tests & Coverage` check of the head fails, and the head branch holds a commit by a person
+- **THEN** the row creates no fix Job and does not stop the item, and the one comment on the pull request says why no fix round runs
+
 #### Scenario: A Job runs or waits after a retry
-- **WHEN** after `implement: retry` the fix-checks Job of the failed check runs or waits for a model place, or an implement Job of the item runs
+- **WHEN** after `implement: retry` the fix-checks Job of the failed check runs or waits for a model place, or an implement Job of the item runs, waits or has no report
 - **THEN** the row does not stop the item
 
 #### Scenario: A retry before the report of the last Job
@@ -619,4 +627,4 @@ After `implement: retry` clears the stop of an item, its draft of `implement.pr`
 
 #### Scenario: A green draft with a conflict after a retry
 - **WHEN** `implement: retry` cleared the stop, the checks of the head pass, and the draft has a conflict with its base
-- **THEN** the row does not stop the item, because the implement Job takes that draft
+- **THEN** the row does not stop the item, and the implement Job takes that draft when its branch holds only commits of the App

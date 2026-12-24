@@ -22,6 +22,7 @@ import pytest
 
 from devops_cli.config.constants import (
     CONST_FAIL_TO_PASS_CHECK_NAME,
+    CONST_ROADMAP_IMPLEMENT_JOB_STEP,
     CONST_ROADMAP_WATCH_LEDGER_FILENAME,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
 )
@@ -1222,6 +1223,46 @@ def test_a_new_head_after_a_retry_gets_its_fix_rounds_and_then_a_new_stop(
     assert (len(_fix_jobs(cluster)) - before, *_stop_facts(store, issue)) == (rounds, *stop)
 
 
+@pytest.mark.parametrize("result", [None, "skipped"], ids=["no-result", "skipped"])
+def test_a_red_head_after_a_retry_of_a_stop_of_the_job_gets_its_fix_rounds_and_then_a_new_stop(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+    result: str | None,
+) -> None:
+    """The Service stopped the item because its implement Job left no result, so the record holds
+    no `stopped`: `implement.result` is empty, or `skipped` when the Job left its item out. After
+    `implement: retry`, the row owns the red draft, and the end of its last fix round stops the item
+    again with the class of that round and one comment (#11284)."""
+    on = {"mode": "on"}
+    config(roadmap={"fix_checks": on, "implement": {"continuations_per_item": 1}})
+    templates = [cronjob_template(RUNNER_TEMPLATE)]
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = templates
+    issue, _pull, node = _fix_case(store, github_api, review=False)
+    held = store.item(issue)
+    assert held is not None
+    stop_of_job = {
+        ImplementRecordKey.JOB_STATE: "failed",
+        ImplementRecordKey.RESULT: result,
+        ImplementRecordKey.STOPPED: CONST_ROADMAP_IMPLEMENT_JOB_STEP,
+        ImplementRecordKey.FAILURE: "oom",
+    }
+    store.set_field(held, ItemField.STATUS, "Blocked", marks=stop_of_job)
+    _retry(store, issue)
+    before = len(store.comments_on(issue))
+
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    for minute in range(0, 249, 31):
+        _rounds(store, github_api, ledger, [node], (minute,))
+        if not _fix_jobs(cluster)[-1].get("status"):
+            _end_fix_job(cluster, minute + 5)
+
+    stop = ("Blocked", "pull request", "provider", "stopped", before + 1)
+    assert (len(_fix_jobs(cluster)), *_stop_facts(store, issue)) == (2, *stop)
+
+
 def test_a_retry_before_the_report_of_the_last_job_ends_in_a_new_stop(
     store: InMemoryRoadmapStore,
     github_api: GitHubApiFake,
@@ -1302,7 +1343,12 @@ def test_after_a_retry_the_row_stops_no_item_whose_fix_job_runs_or_waits(
         ),
         (
             {"check_conclusion": "CANCELLED"},
-            {ImplementRecordKey.JOB_STATE: None},
+            {ImplementRecordKey.JOB_STATE: None, ImplementRecordKey.RESULT: None},
+            ("Ready", None, None, 0),
+        ),
+        (
+            {"check_conclusion": "CANCELLED"},
+            {ImplementRecordKey.JOB_STATE: None, ImplementRecordKey.RESULT: "skipped"},
             ("Ready", None, None, 0),
         ),
         (
@@ -1316,7 +1362,8 @@ def test_after_a_retry_the_row_stops_no_item_whose_fix_job_runs_or_waits(
         "no-unit",
         "green-with-a-conflict",
         "left-to-an-agent",
-        "implement-job-runs",
+        "implement-job-runs-or-waits",
+        "implement-job-not-reported",
         "another-pull-request",
     ],
 )
@@ -1329,10 +1376,12 @@ def test_after_a_retry_the_row_owns_only_a_draft_that_the_implement_job_leaves_o
     marks: dict[Any, str | None],
     stop: tuple[Any, ...],
 ) -> None:
-    """The implement Job takes a draft whose checks pass, also with a conflict, so the row does not
-    undo the retry there. It leaves out a draft with a failed or cancelled check, so the row stops
-    that item at once when no unit takes the check, but not while an implement Job runs, not after an
-    implement Job left the item to an agent, and not for another pull request of the item (#11284)."""
+    """The row does not undo the retry of a draft whose checks pass, also with a conflict: the
+    implement Job takes such a draft when its branch holds only commits of the App. The Job leaves
+    out a draft with a failed or cancelled check, so the row stops that item at once when no unit
+    takes the check. It does not stop it while an implement Job runs, waits or has no report, after
+    an implement Job left the item to an agent, or for another pull request of the item
+    (#11284)."""
     config(roadmap={"fix_checks": {"mode": "on"}})
     issue, pr_num = _drafted_delivery(store)
     _after_retry(store, issue, marks)
@@ -1551,7 +1600,7 @@ def test_a_plan_of_another_author_gets_no_review_job(
     assert (started, [result.review_due for result in results]) == ([], [(), (), ()])
 
 
-@pytest.mark.parametrize("staged", [False, True], ids=["delivery", "staged"])
+@pytest.mark.parametrize("draft", ["delivery", "staged", "retried"])
 @pytest.mark.parametrize("claim", ["item", "pull"])
 def test_a_claimed_delivery_draft_gets_no_stop_and_no_ready_mark(
     store: InMemoryRoadmapStore,
@@ -1560,18 +1609,20 @@ def test_a_claimed_delivery_draft_gets_no_stop_and_no_ready_mark(
     monkeypatch: pytest.MonkeyPatch,
     config: Any,
     claim: str,
-    staged: bool,
+    draft: str,
 ) -> None:
     """An owner label on the item or on its pull request claims the draft, as the step
     `fix-checks` reads it, so the row leaves a cancelled check of a claimed draft to the claimant,
     and gives the green draft no ready mark, also when a Staged item delivers on its plan pull
-    request (#6559)."""
+    request (#6559), and after a retry of a stop whose Job left no result (#11284)."""
     from devops_cli.roadmap import watch_row
     from devops_cli.roadmap.steps.fix_checks import FixChecksReport
     from devops_cli.roadmap.stores.store import FixChecksResult
 
     config(roadmap={"fix_checks": {"mode": "on"}})
-    issue, pr_num = _drafted_delivery(store, staged=staged)
+    issue, pr_num = _drafted_delivery(store, staged=draft == "staged")
+    if draft == "retried":
+        _after_retry(store, issue, {ImplementRecordKey.RESULT: None})
     if claim == "item":
         store.add_label(issue, "owner/human")
     labels = ("owner/agent",) if claim == "pull" else ()
@@ -1600,8 +1651,9 @@ def test_a_claimed_delivery_draft_gets_no_stop_and_no_ready_mark(
 
     results = _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, nodes)
 
+    result = None if draft == "retried" else "drafted"
     assert (_stop_facts(store, issue)[1:], results[-1].marked_ready, reads) == (
-        _NOT_STOPPED[1:],
+        (None, None, result, 0),
         (),
         [],
     )
