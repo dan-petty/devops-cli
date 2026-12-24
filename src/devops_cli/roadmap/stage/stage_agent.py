@@ -34,6 +34,7 @@ from pydantic_ai_harness.require_verification import (
     RequireVerification,
 )
 
+from devops_cli.ai.agents.step_traces import StepTraces
 from devops_cli.ai.client.factory import spend_capability
 from devops_cli.ai.models.task_window import TaskWindowModel
 from devops_cli.lang import MESSAGES
@@ -98,6 +99,7 @@ def build_stage_agent(
         name="stage_plan",
         output_type=str,
         capabilities=[
+            StepTraces(),
             *gateway_retry_capabilities(model),
             LocalWorkspace(clone, env=env),
             coder,

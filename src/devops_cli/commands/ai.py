@@ -1296,6 +1296,7 @@ def chat(
         render_request_plan(f"Plan for AI chat with persona '{planned_persona}'", planned)
         return
 
+    from devops_cli.ai.agents.step_traces import StepTraces
     from devops_cli.ai.client import (
         RequestPriority,
         current_request_priority,
@@ -1342,6 +1343,7 @@ def chat(
         model=model,
         system_prompt=system,
         tools=agent_tools,
+        capabilities=[StepTraces()],
         settings=settings,
         name="chat",
     )

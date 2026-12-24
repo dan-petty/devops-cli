@@ -1627,11 +1627,6 @@ def _sweep_repository(target: str, listing: IncrementalListing, event: str) -> S
     # step, which runs under the sweep lock, so one sweep at a time writes the snapshot.
     store = get_roadmap_store(target, listing=listing)
 
-    def _remaining_ratio() -> float | None:
-        if windows is None or windows.limit <= 0:
-            return None
-        return max(0.0, (windows.limit - windows.spent()) / windows.limit)
-
     def _check_orphans() -> None:
         now = datetime.now(UTC)
         for item in store.open_items():
@@ -1645,7 +1640,7 @@ def _sweep_repository(target: str, listing: IncrementalListing, event: str) -> S
     return run_sweep_for_repo(
         target,
         due_names=rows_of_event_first(event),
-        remaining_ratio=_remaining_ratio,
+        remaining_ratio=None if windows is None else windows.remaining_ratio,
         orphan_check=_check_orphans,
         step_runner=_run_step,
         event=event,

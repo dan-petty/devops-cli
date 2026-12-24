@@ -76,6 +76,7 @@ from devops_cli.config.defaults import DEFAULT_ROADMAP_IMPLEMENT_LIMIT
 from devops_cli.config.settings import load_settings
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions import GitHubNotAnIssueError, GitHubNotFoundError, GitOperationError
+from devops_cli.git.branch_authors import other_author
 from devops_cli.git.branch_form import BranchParts, branch_name, parse_branch
 from devops_cli.git.worktree_add import (
     issue_holder,
@@ -524,7 +525,7 @@ class _Judge:
         if held is not None:
             return held
         authors = branch_authors(self._source, branch, operation=GIT_OPERATION, fetch=self._fetch)
-        other = next((author for author in authors if author != self._bot), None)
+        other = other_author(authors, self._bot)
         if other is not None:
             return texts.implement_left_foreign.format(author=other, bot=self._bot)
         return stray_branch_reason(self._source, branch, self._heads)

@@ -9,6 +9,7 @@ process. The `clock` fixture moves the clock of the caller, of `limits` and of t
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -17,6 +18,7 @@ import pytest
 from fakeredis import FakeServer
 
 from devops_cli.exceptions import SharedStateUnavailableError
+from devops_cli.github.request_scope import request_scope
 from devops_cli.roadmap.shared_state import (
     SENTINEL_KEY,
     WINDOW_KEY_PREFIX,
@@ -25,6 +27,7 @@ from devops_cli.roadmap.shared_state import (
     RequestWindows,
     SharedState,
 )
+from devops_cli.roadmap.sweep import should_skip_near_cap
 from devops_cli.valkey.cache import ValkeyCacheTier
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.valkey import valkey_client_on
@@ -172,6 +175,84 @@ def test_a_delivery_mark_falls_back_to_the_process_when_the_store_does_not_answe
         True,
         False,
     )
+
+
+@pytest.mark.parametrize(
+    ("limits", "content", "window"),
+    [
+        (RequestLimits(3, 2, 4), False, "all/hour"),
+        (RequestLimits(3, 2, 4), True, "content/minute"),
+        (RequestLimits(100, 2, 2), True, "content/hour"),
+    ],
+    ids=["all", "content", "two-full-windows"],
+)
+def test_a_long_wait_writes_one_line_that_names_the_full_window(
+    limits: RequestLimits,
+    content: bool,
+    window: str,
+    server: FakeServer,
+    clock: ClockFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A sweep that waited for a full window ended at its deadline, and its log named no cause. The
+    line comes once for a wait, after 10 seconds. When two windows are full, it names the one that
+    has room last (#11266)."""
+    windows = RequestWindows(valkey_client_on(server), _INSTALLATION, limits, sleep=clock.sleep)
+    for _ in range(limits.content_per_minute if content else limits.per_hour):
+        windows.admit(content=content)
+    clock.after_each_sleep(lambda: clock.shift(3600) if len(clock.waits) == 20 else None)
+
+    with request_scope(row="redeliver"), caplog.at_level(logging.WARNING):
+        windows.admit(content=content)
+
+    lines = [record.getMessage() for record in caplog.records if "is full" in record.getMessage()]
+    assert (len(clock.waits), len(lines)) == (20, 1)
+    assert all(part in lines[0] for part in (window, "redeliver", _INSTALLATION, "10 s"))
+
+
+def test_a_short_wait_writes_no_line(
+    server: FakeServer, clock: ClockFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Near a full window most requests wait for a second or two. Such a wait is no finding, and a
+    line for each would hide the long ones (#11266)."""
+    windows = _windows(server, clock)
+    for _ in range(_LIMITS.per_hour):
+        windows.admit()
+    clock.shift(3595)
+
+    with caplog.at_level(logging.WARNING):
+        windows.admit()
+
+    assert (0 < len(clock.waits) < 10, caplog.records) == (True, [])
+
+
+@pytest.mark.parametrize(
+    ("reads", "writes", "free"), [(0, 0, 1.0), (2, 0, 1 / 3), (0, 2, 1 / 3), (0, 1, 2 / 3)]
+)
+def test_the_free_part_is_the_one_of_the_fuller_hourly_window(
+    reads: int, writes: int, free: float, server: FakeServer
+) -> None:
+    """The free part is the smaller one of the two hourly windows (#11266)."""
+    windows = _windows(server)
+    for _ in range(reads):
+        windows.admit()
+    for _ in range(writes):
+        windows.admit(content=True)
+
+    assert windows.remaining_ratio() == pytest.approx(free)
+
+
+def test_a_full_write_window_leaves_no_free_part(server: FakeServer) -> None:
+    """The window of all requests has room, and the hourly window of the requests that make content
+    is full. The sweep then skips its low-priority rows (#11266)."""
+    limits = RequestLimits(per_hour=100, content_per_minute=10, content_per_hour=2)
+    windows = RequestWindows(valkey_client_on(server), _INSTALLATION, limits)
+    for _ in range(2):
+        windows.admit(content=True)
+
+    ratio = windows.remaining_ratio()
+
+    assert (ratio, should_skip_near_cap("redeliver", remaining_ratio=ratio)) == (0.0, True)
 
 
 def test_clear_deletes_each_window_of_the_installation_and_no_other(server: FakeServer) -> None:

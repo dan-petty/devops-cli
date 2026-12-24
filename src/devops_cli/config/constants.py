@@ -3842,6 +3842,11 @@ CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS: Final[int] = 32_000
 # The attempts of one model request when the output token limit cuts each reply (#10902). A DeepSeek reply that runs to the limit is random: on 2026-12-24, 5 of 36 calls with
 # the messages of 3 failed refine items ran to it, and 31 gave an answer.
 CONST_AI_OUTPUT_LIMIT_ATTEMPTS: Final[int] = 2
+# The model requests of an agent run that share one trace (#11236). Tempo refuses the spans of a
+# trace past `max_bytes_per_trace`, which is 1 MB in the homelab. In 18 agent traces of 2026-12-24,
+# one request with its tool calls and its gateway spans took 24 KB on average, and the largest
+# group of 20 took 593 KB.
+CONST_AI_TRACE_MODEL_REQUESTS: Final[int] = 20
 # The window of a request limit of the LLM gateway, which LiteLLM sends as `retry-after`
 # (`rate_limit_window_size`), and the attempts of one model call that gets HTTP 429 (#11247).
 # Each job of the cluster shares the limit of one key. The largest burst that was measured, 329
@@ -4392,8 +4397,8 @@ CONST_ROADMAP_IMPLEMENT_DEADLINE_CAP_SECONDS: Final[int] = 14400
 # limit of the step. ADR 0048 asks at least 300 s.
 CONST_ROADMAP_FIX_CHECKS_JOB_MARGIN_SECONDS: Final[int] = 1800
 CONST_ROADMAP_FIX_CHECKS_JOB_MIN_MARGIN_SECONDS: Final[int] = 300
-# The wait before the next attempt of a fix unit whose Job left no result line doubles from the
-# first value at each attempt, up to the second (#5027).
+# The wait before the next attempt of a fix unit whose last round was lost (`is_lost`, #11284)
+# doubles from the first value at each attempt, up to the second (#5027).
 CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS: Final[int] = 1800
 CONST_ROADMAP_FIX_CHECKS_RETRY_CAP_SECONDS: Final[int] = 7200
 # The run folder of a phased roadmap step (#6601): `prepare` writes the state file in `state/`,
@@ -4527,6 +4532,9 @@ CONST_ROADMAP_WATCH_MAX_DRAFT_CYCLES: int = 3
 CONST_ROADMAP_REDELIVER_LEDGER_FILENAME: Final[str] = "redeliver.json"
 # Marker on comments posted by the watch row (ADR 0049; #5024).
 CONST_ROADMAP_WATCH_MARKER: Final[str] = "<!-- devops roadmap watch -->"
+# Marker on the comment that says why no fix round runs on a branch with a commit by a person
+# (#11293).
+CONST_ROADMAP_WATCH_PERSON_BRANCH_MARKER: Final[str] = "<!-- devops roadmap watch person-branch -->"
 # The releases that the release_comments row comments on: those published within this many hours
 # of a round, out of the newest `CONST_ROADMAP_RELEASE_COMMENTS_LIST` (#2917).
 CONST_ROADMAP_RELEASE_COMMENTS_WINDOW_HOURS: Final[int] = 12
@@ -4833,6 +4841,9 @@ CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS: Final[float] = 1.0
 # The shortest wait for a full shared request window. A window holds its oldest entry up to
 # and with its reset time, so a wait of 0 would read the full window again at once (#4563).
 CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS: Final[float] = 0.05
+# The wait of one GitHub request for a full shared request window after which the log gets its one
+# line. Near a full window most requests wait for a second or two, which is no finding (#11266).
+CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS: Final[float] = 10.0
 # The marker of every roadmap job's comment, derived from `CommentJob` (#6200).
 CONST_ROADMAP_FIX_CHECKS_COMMENT_MARKER: Final[str] = "<!-- devops roadmap fix-checks -->"
 CONST_ROADMAP_PR_CONFLICTS_MARKER: Final[str] = "<!-- devops roadmap pr_conflicts -->"

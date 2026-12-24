@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from pydantic.fields import FieldInfo
 
 from devops_cli.config.constants import (
+    CONST_AI_TRACE_MODEL_REQUESTS,
     CONST_CONFIG_BACKUP_INFIX,
     CONST_CONFIG_BACKUPS_KEPT,
     CONST_DEVTOOLS_IMAGE,
@@ -1620,7 +1621,15 @@ class DocGenerator:
             "take the egress-checked client and are not sent in a dry run. The own spans and "
             "the library spans share the OpenTelemetry context: an agent span nests under the "
             "span that was open when the agent ran, and an own span in a tool nests under the "
-            "`execute_tool` span. Only the gateway client puts `traceparent` and `baggage` "
+            "`execute_tool` span. The agents of implement, fix-checks and stage, each "
+            "investigation, the research judge and `devops ai chat` call tools in a loop, and one "
+            "such run can fill the size limit of a trace in Tempo. So the model requests and the tool calls of these runs go in "
+            "`agent_step` spans outside the trace of the job, with a new trace for every "
+            f"{CONST_AI_TRACE_MODEL_REQUESTS} model requests (#11236). The root span of each of "
+            "these traces has one span link to the `invoke_agent` span, which stays in the trace "
+            "of the job. To find the steps of a run, search Tempo for "
+            '`{ link:traceID = "<trace id>" }` with the id of the trace that holds the '
+            "`invoke_agent` span. Only the gateway client puts `traceparent` and `baggage` "
             "headers on its requests for these spans. The global propagator of the "
             "OpenTelemetry API injects nothing, so an MCP request carries no `traceparent` or "
             "`baggage` in its `_meta`, and an MCP server span starts its own trace. The process "

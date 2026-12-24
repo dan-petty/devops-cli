@@ -79,12 +79,6 @@ def count_write(store: BrainStore, result: BrainWrite) -> None:
     emit(BRAIN_WRITES_TOTAL, 1, {"store": store.value, "result": result.value})
 
 
-def shared_tier_down() -> bool:
-    """Whether the shared tier of the process failed to build or its breaker is open."""
-    tier = shared_cache_tier()
-    return shared_cache_tier_failed() if tier is None else tier.is_open
-
-
 def _monotonic() -> float:
     """The clock of the memory tier: the clock seam, which the `clock` fixture of the tests moves."""
     return clock.monotonic()
@@ -159,7 +153,8 @@ class TieredMapping[V](MutableMapping[str, V]):
             self._fill(key, found[0], remaining)
             count_read(self.store, BrainRead.SHARED)
             return found[0]
-        count_read(self.store, BrainRead.FALLBACK if shared_tier_down() else BrainRead.SOURCE)
+        down = shared_cache_tier_failed() if tier is None else tier.is_open
+        count_read(self.store, BrainRead.FALLBACK if down else BrainRead.SOURCE)
         raise KeyError(key)
 
     def __setitem__(self, key: str, value: V) -> None:

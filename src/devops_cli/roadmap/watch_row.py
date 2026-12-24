@@ -15,7 +15,11 @@ stopped. A delivery draft (`_delivery_draft`) whose failed or cancelled check, o
 repair owner stops its item, once, through the stop flow of the implement Job: Status Blocked,
 `implement.stopped`, the class, `implement.result` stopped, and one stop comment that names the
 check or the conflict (#6559). A unit owns a failed check only in mode `on`, for a class in
-FIX_CHECK_CLASSES, while the unit of the head and the check has not ended with no repair. The row
+FIX_CHECK_CLASSES, while the unit of the head and the check has not ended with no repair. A unit
+whose last round was lost, as by the model gateway, keeps the check while an attempt is left, and
+the stop after the last attempt names the class of the last round (#11284). After
+`implement: retry`, the row owns a draft with a failed check again (`_retried_draft`), on the same
+head and on each new one, so the end of its last unit stops the item again. The row
 judges the latest run of each check name (#5383), keeping a passed run of a check when a newer run
 of that check is skipped (#8159). A green plan draft is marked ready only
 when `draft_readiness` answers ready for the draft that `read_ready_draft` reads. The record can
@@ -26,7 +30,10 @@ as the delivery, so a task that is not ticked keeps it a draft; the row judges a
 A pull request is the plan of an item only when the record of the item names its number and its
 head branch (`recorded_plan`, #7347). The GraphQL read gives the head branch of each open pull
 request. The REST round and the read of the plans that are no more open read the pull request
-first, and write for the item only when the head branch is the recorded branch.
+first, and write for the item only when the head branch is the recorded branch. When a fix unit
+would be due, the row reads the authors of the head branch in its clone, by the rule of the guard
+of the fix Jobs, and starts no fix Job for a branch with a commit by a person. It then posts one
+comment that says why no fix round runs (#11293).
 """
 
 from __future__ import annotations
@@ -62,6 +69,7 @@ from devops_cli.exceptions import (
     GitHubNotFoundError,
     GitHubOperationError,
     GitHubRateLimitError,
+    GitOperationError,
     RoadmapRunError,
 )
 from devops_cli.exceptions.k8s import KubernetesError
@@ -81,6 +89,7 @@ from devops_cli.github.merge_readiness import merge_conflict, read_changed_files
 from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION, get_github_rate_limiter
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.clone_git import branch_person_author
 from devops_cli.roadmap.due import DueSubject, Job, due_jobs
 from devops_cli.roadmap.failure import (
     FailureClass,
@@ -122,6 +131,7 @@ from devops_cli.roadmap.status_sync import (
 )
 from devops_cli.roadmap.steps.fix_checks import (
     has_owner_label,
+    last_failure,
     run_fix_checks,
     takes_ready_path,
     unit_ended,
@@ -184,6 +194,9 @@ from devops_cli.telemetry.instruments import (
 )
 
 logger = logging.getLogger(__name__)
+
+# The operation name of the git reads that the row runs in its clone (#11293).
+_OPERATION: Final[str] = "roadmap.watch"
 
 _HEAD_CHARS = 12
 
@@ -467,6 +480,7 @@ class _WatchContext:
     recorded_pulls: dict[int, WatchLedgerEntry]
     marked_ready: list[int]
     failed_heads: list[int]
+    clone: Path | None = None
     marked_draft: list[int] = field(default_factory=list[int])
     fix_due: list[FixDue] = field(default_factory=list[FixDue])
     conflict_due: list[FixConflictDue] = field(default_factory=list[FixConflictDue])
@@ -548,6 +562,7 @@ def _evaluate_pull(
     mergeable_state: str,
     author: str,
     checks: CheckVerdictSummary,
+    head_ref: str,
     author_association: str = "",
     is_cross_repository: bool = False,
     commit_message: str | None = None,
@@ -559,7 +574,9 @@ def _evaluate_pull(
     """Evaluate one roadmap pull request and apply lifecycle steps. `labels` are the labels of the
     pull request: a verdict label other than `verdict/mergeable` holds the ready mark (#6024).
     `node_id`, `auto_merge` and `title` are the GraphQL node id, whether auto-merge is armed and the
-    title of the pull request, which the hold of the steps before the merge reads (#8585, #11210)."""
+    title of the pull request, which the hold of the steps before the merge reads (#8585, #11210).
+    `head_ref` is the head branch of the pull request, which the read of a person's commit uses
+    (#11293)."""
     if _failed_head_in_backoff(ctx, pr_number, head_sha, base_ref):
         return
 
@@ -571,7 +588,7 @@ def _evaluate_pull(
         ctx.total_conflicted += 1
 
     is_bot = is_plan or is_app_bot_author(author)
-    delivery = is_draft and _delivery_draft(item, pr_number, labels)
+    delivery = is_draft and _delivery_draft(item, pr_number, labels, checks)
     stopped = _stopped_delivery(item, pr_number)
     claimed = has_owner_label(labels) or has_owner_label(item.labels)
     settings = load_settings().roadmap
@@ -619,6 +636,14 @@ def _evaluate_pull(
 
     v = verdict(state)
     steps = due_steps(state)
+    state, steps = _skip_person_branch_steps(
+        ctx,
+        state,
+        steps,
+        pull=pr_number,
+        head_ref=head_ref,
+        is_cross_repository=is_cross_repository,
+    )
     # The Job refuses an author that is not the App. In the mode `on` its name changes with each try,
     # so a Job for such a pull request would start in each round (#5521).
     reviewed = settings.review.mode != "on" or state.review is not None
@@ -707,18 +732,36 @@ def _delivers_on_plan(repo: str, item: Item, state: WatchState) -> bool:
     )
 
 
-def _delivery_draft(item: Item, pull: int, labels: Sequence[str]) -> bool:
+def _delivery_draft(
+    item: Item, pull: int, labels: Sequence[str], checks: CheckVerdictSummary
+) -> bool:
     """Whether the draft `pull` is the delivery draft of `item` that the row hands off (#6559):
     the record names it as `implement.pr`, the ready path takes it (`takes_ready_path`: its
-    implement Job ended at the draft or a fix Job repaired it, and no stop holds the item), and no
-    owner label on the pull request or the item claims it, as the step `fix-checks` reads a claim.
-    The record decides, not the kind of the pull request: a Staged item can deliver on its plan
-    pull request."""
+    implement Job ended at the draft or a fix Job repaired it, and no stop holds the item) or a
+    retry gave it back to the row (`_retried_draft`), and no owner label on the pull request or the
+    item claims it, as the step `fix-checks` reads a claim. The record decides, not the kind of the
+    pull request: a Staged item can deliver on its plan pull request."""
     return (
         item.job_record.get(ImplementRecordKey.PR) == str(pull)
-        and takes_ready_path(item)
+        and (takes_ready_path(item) or _retried_draft(item, checks))
         and not has_owner_label(labels)
         and not has_owner_label(item.labels)
+    )
+
+
+def _retried_draft(item: Item, checks: CheckVerdictSummary) -> bool:
+    """Whether `implement: retry` gave the draft of `item` back to the row (#11284): the retry
+    cleared the stop, and a check of the head failed or was cancelled. The implement row leaves out
+    an item with such a check, so only the row can stop the item, on this head and on each later
+    one. `implement.result` then says `stopped`, or it is empty or `skipped` after a stop of a Job
+    that left no result. `yielded` says that the Job left the item to an agent or a person. The
+    implement row takes a draft whose checks pass, also one with a conflict, when its branch holds
+    only commits of the App, so the row does not stop a draft whose checks pass. A stop on record
+    (`WatchState.stopped`) and a Job that no round reported (`has_live_unit`) still hold the
+    draft."""
+    return (
+        item.job_record.get(ImplementRecordKey.RESULT) != ImplementResult.YIELDED
+        and checks.fail_count + checks.cancel_count > 0
     )
 
 
@@ -756,19 +799,7 @@ def _stop_unowned_draft(
     implement with its class, the draft in `pull` and the name of `WATCH_STOP`, because the last
     line of the Job says `drafted` (#8183)."""
     texts = MESSAGES.roadmap
-    check: str | None = None
-    if found.verdict is PRVerdict.CONFLICT:
-        klass = FailureClass.CONFLICT
-        reason = texts.watch_stop_conflict.format(pull=state.pull, base=state.base_ref)
-    elif found.verdict is PRVerdict.READY:
-        unread = state.review is ReviewNext.GIVE_UP
-        klass = FailureClass.PROVIDER if unread else FailureClass.NO_CHANGE_IN_FIX
-        text = texts.watch_stop_no_review if unread else texts.watch_stop_review
-        reason = text.format(pull=state.pull, tries=MAX_REVIEW_TRIES)
-    else:
-        check = unrepaired_check(state)
-        klass = _stop_class(state, check)
-        reason = texts.watch_stop_check.format(pull=state.pull, check=check)
+    check, klass, reason = _stop_cause(item, state, found)
     draft_cap_stop = not state.draft
     if draft_cap_stop:
         klass = FailureClass.NO_CHANGE_IN_FIX
@@ -823,6 +854,37 @@ def _stop_unowned_draft(
     )
 
 
+def _stop_cause(
+    item: Item, state: WatchState, found: WatchVerdict
+) -> tuple[str | None, FailureClass, str]:
+    """The failed check, the class and the reason of a stop of the row. A fix round that had a
+    failure class gives the class of the stop, and the reason names it (`last_failure`, #11284):
+    the default classes say that the code failed or that the fix changed nothing, which is not true
+    for a round that, for example, got no answer of the model. A cancelled check has no fix round
+    (`fix_checks_check`), so it keeps the class of `_stop_class`."""
+    texts = MESSAGES.roadmap
+    if found.verdict is PRVerdict.CONFLICT:
+        reason = texts.watch_stop_conflict.format(pull=state.pull, base=state.base_ref)
+        return None, FailureClass.CONFLICT, reason
+    reviewed = found.verdict is PRVerdict.READY
+    if reviewed and state.review is ReviewNext.GIVE_UP:
+        reason = texts.watch_stop_no_review.format(pull=state.pull, tries=MAX_REVIEW_TRIES)
+        return None, FailureClass.PROVIDER, reason
+    check = None if reviewed else unrepaired_check(state)
+    unit = REVIEW_FIX_CHECK if reviewed else fix_checks_check(state) or ""
+    last = last_failure(item.job_record, state.pull, state.head_sha, unit)
+    if reviewed:
+        klass = FailureClass.NO_CHANGE_IN_FIX
+        text = texts.watch_stop_unfixed if last else texts.watch_stop_review
+        reason = text.format(pull=state.pull)
+    else:
+        klass = _stop_class(state, check)
+        reason = texts.watch_stop_check.format(pull=state.pull, check=check)
+    if last is None:
+        return check, klass, reason
+    return check, last, reason + texts.watch_stop_last_round.format(failure_class=last.value)
+
+
 def _review_stop_marks(item: Item, state: WatchState) -> dict[Any, str | None]:
     """The marks of a stop for the reviews of a head (#5521): the head, which then stops once, and
     a new start for the rounds and the tries, which a retry of a person needs."""
@@ -844,6 +906,68 @@ def _stop_class(state: WatchState, check: str | None) -> FailureClass:
     if cancelled or check is None:
         return FailureClass.CI_INFRA
     return classify_failure(FailureEvidence(check=check))
+
+
+def _person_branch_author(
+    ctx: _WatchContext, head_ref: str, is_cross_repository: bool
+) -> str | None:
+    """The first author of the head branch that is not the App, or None when the branch has no
+    such commit, when the row has no clone or the head branch, or when the pull request comes from
+    a fork (#11293). A failed read logs a WARNING and gives None: the unit stays and the guard of
+    the Job's `prepare` container refuses the branch."""
+    if ctx.clone is None or not head_ref or is_cross_repository:
+        return None
+    try:
+        return branch_person_author(ctx.clone, head_ref, operation=_OPERATION)
+    except GitOperationError as error:
+        logger.warning(
+            "Could not read the authors of branch %s of %s: %s",
+            head_ref,
+            ctx.repo,
+            error,
+            exc_info=True,
+        )
+        return None
+
+
+def _skip_person_branch_steps(
+    ctx: _WatchContext,
+    state: WatchState,
+    steps: tuple[DueStep, ...],
+    *,
+    pull: int,
+    head_ref: str,
+    is_cross_repository: bool,
+) -> tuple[WatchState, tuple[DueStep, ...]]:
+    """`state` with the commit of a person on its head branch and its due steps again, and the one
+    comment that says why no fix round runs (#11293). With no fix step or no person's commit, it
+    gives `state` and `steps` unchanged."""
+    if DueStep.FIX_CHECKS not in steps and DueStep.FIX_CONFLICT not in steps:
+        return state, steps
+    author = _person_branch_author(ctx, head_ref, is_cross_repository)
+    if author is None:
+        return state, steps
+    state = replace(state, branch_author=author)
+    _post_person_branch_comment(ctx, pull, head_ref, author)
+    return state, due_steps(state)
+
+
+def _post_person_branch_comment(ctx: _WatchContext, pull: int, branch: str, author: str) -> None:
+    """Post or update the marked comment that says why no fix round runs on a branch with a commit
+    by a person (#11293)."""
+    post_client_job_comment(
+        ctx.repo,
+        pull,
+        JobComment(
+            job=CommentJob.WATCH_PERSON_BRANCH,
+            key="person_branch",
+            kind=CommentKind.STATE,
+            body=MESSAGES.roadmap.watch_person_branch_comment.format(
+                number=pull, branch=branch, author=author
+            ),
+        ),
+        client=get_github_session().client,
+    )
 
 
 def _post_draft_readiness_comment(ctx: _WatchContext, pull: int, readiness: Readiness) -> None:
@@ -1098,11 +1222,13 @@ def _evaluate_non_roadmap_conflict(
     mergeable: bool | None,
     mergeable_state: str,
     author: str,
+    head_ref: str,
     author_association: str = "",
     is_cross_repository: bool = False,
     commit_message: str | None = None,
 ) -> None:
-    """Queue `fix-conflict` for a conflicting open same-repo pull request that has no roadmap item."""
+    """Queue `fix-conflict` for a conflicting open same-repo pull request that has no roadmap item.
+    A branch with a commit by a person queues no unit and gets one comment (#11293)."""
     if base_ref != default_branch or not merge_conflict(mergeable, mergeable_state):
         return
     settings = load_settings().roadmap
@@ -1129,7 +1255,16 @@ def _evaluate_non_roadmap_conflict(
         conflict_repairs=settings.fix_conflict.mode == "on",
         conflict_ended=conflict_ended,
     )
-    if DueStep.FIX_CONFLICT not in due_steps(state):
+    steps = due_steps(state)
+    state, steps = _skip_person_branch_steps(
+        ctx,
+        state,
+        steps,
+        pull=pr_number,
+        head_ref=head_ref,
+        is_cross_repository=is_cross_repository,
+    )
+    if DueStep.FIX_CONFLICT not in steps:
         return
     ctx.conflict_due.append(FixConflictDue(pr_number, base_ref, head_sha, None, units_text))
     ctx.recorded_pulls[pr_number] = WatchLedgerEntry(
@@ -1269,8 +1404,9 @@ def _process_graphql_nodes(
         commit_node = commit_nodes[0].get("commit") if commit_nodes else {}
         commit_message = commit_node.get("message") if commit_node else None
         mergeable, mergeable_state = _parse_mergeable(node.get("mergeable"))
+        head_ref = str(node.get("headRefName") or "")
 
-        plan_item = _find_plan_item(ctx.store, pr_number, node.get("headRefName"))
+        plan_item = _find_plan_item(ctx.store, pr_number, head_ref)
         delivery_item = _delivers_an_item(ctx.store, body, base_ref, default_branch)
 
         if plan_item is not None:
@@ -1290,6 +1426,7 @@ def _process_graphql_nodes(
                 mergeable=mergeable,
                 mergeable_state=mergeable_state,
                 author=author_login,
+                head_ref=head_ref,
                 author_association=author_association,
                 is_cross_repository=is_cross_repository,
                 commit_message=commit_message,
@@ -1319,6 +1456,7 @@ def _process_graphql_nodes(
                 mergeable=mergeable,
                 mergeable_state=mergeable_state,
                 author=author_login,
+                head_ref=head_ref,
                 author_association=author_association,
                 is_cross_repository=is_cross_repository,
                 checks=checks,
@@ -1419,6 +1557,7 @@ def _process_rest_pulls(ctx: _WatchContext, default_branch: str) -> None:
                 mergeable=pull_status.mergeable,
                 mergeable_state=pull_status.mergeable_state,
                 author=pull_author,
+                head_ref=pull_status.head_ref,
                 author_association=pull_status.author_association,
                 is_cross_repository=pull_status.is_cross_repository,
             )
@@ -1447,6 +1586,7 @@ def _process_rest_pulls(ctx: _WatchContext, default_branch: str) -> None:
                 mergeable=pull_status.mergeable,
                 mergeable_state=pull_status.mergeable_state,
                 author=pull_author,
+                head_ref=pull_status.head_ref,
                 author_association=pull_status.author_association,
                 is_cross_repository=pull_status.is_cross_repository,
                 checks=checks,
@@ -1628,6 +1768,7 @@ def watch_round(
     *,
     repo: str,
     ledger_path: Path,
+    clone: Path | None = None,
     repo_dir: Path | None = None,
     now: datetime | None = None,
     dry_run: bool = False,
@@ -1637,7 +1778,9 @@ def watch_round(
 
     Reads open roadmap pull requests using GraphQL (or REST with ETag during hold),
     tracks state in watch.json with 30-minute failed head backoff, and routes
-    steps via due_steps(state).
+    steps via due_steps(state). With a `clone`, it reads the authors of a head branch
+    when a fix unit would be due, and starts no fix Job for a branch with a commit by a
+    person (#11293).
     """
     if dry_run:
         planned = tuple(state.pull for state in dry_run_states if DueStep.DRAFT in due_steps(state))
@@ -1659,6 +1802,7 @@ def watch_round(
         recorded_pulls=dict(ledger.pulls),
         marked_ready=[],
         failed_heads=[],
+        clone=clone,
     )
 
     try:

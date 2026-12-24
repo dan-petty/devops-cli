@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from pydantic import BaseModel, Field
 
+from devops_cli.ai.agents.step_traces import StepTraces
 from devops_cli.ai.client.factory import build_agent
 from devops_cli.ai.client.structured import StructuredReply, structured_output_type
 from devops_cli.ai.tools import Tool
@@ -156,6 +157,7 @@ def build_judge_agent(model: Any, corpus: ReadOnlyCorpus) -> Any:
         output_type=structured_output_type(JudgeFinding),
         instructions=JUDGE_INSTRUCTIONS,
         toolsets=[build_judge_toolset(corpus)],
+        capabilities=[StepTraces()],
         name="research_judge",
     )
 

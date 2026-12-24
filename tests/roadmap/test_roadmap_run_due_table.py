@@ -34,7 +34,7 @@ from devops_cli.roadmap.stores.store import (
     GitHubState,
 )
 from tests.support.fakes.github import GitHubApiFake, github_json
-from tests.support.fakes.process import ProcessFake
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import (
     NOW,
@@ -471,8 +471,12 @@ def test_no_prompt_and_cli_modes(
     cli: Callable[..., Any],
     github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
 ) -> None:
-    """Stub called with no confirm argument; CLI without confirm or with dry-run runs none."""
-    api, _ = github_api_and_gh
+    """Stub called with no confirm argument; CLI without confirm or with dry-run runs none.
+    The confirm run gives the watch row its clone."""
+    api, gh = github_api_and_gh
+    api.route("GET", "/user", github_json({"login": "test-bot"}))
+    api.route("GET", "/users/test-bot", github_json({"id": 4242, "login": "test-bot"}))
+    gh.answer(["git", "symbolic-ref"], ProcessAnswer(stdout="refs/remotes/origin/main\n"))
     api.route(
         "POST",
         "/graphql",

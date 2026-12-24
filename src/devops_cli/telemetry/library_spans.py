@@ -14,8 +14,10 @@ exporters, which `OTEL_EXPORTER_OTLP_ENDPOINT` turns on in Logfire, bypass all t
 the provider of a dropped tracer still holds reaches that closed tracer, which sends nothing, and
 never the tracer of a later command or test (#8495).
 
-The own spans put their ids in the API context (`tracer.py`), so a model or tool span nests under
-the own span that was open when the agent ran, and an own span in a tool nests under the tool span.
+The own spans put their ids in the API context (`tracer.py`), so an agent span nests under the own
+span that was open when the agent ran, and an own span in a tool nests under the tool span. The
+model and tool spans of an agent that calls tools in a loop go in linked traces of their own
+(`ai/agents/step_traces.py`, #11236).
 
 - pydantic-ai: `Agent.instrument_all`, so every agent of the process makes `invoke_agent`, `chat`
   and `execute_tool` spans with their token use. Prompt, reply and tool text follow

@@ -67,6 +67,7 @@ from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness.compaction import ClearToolResults, SummarizingCompaction, TieredCompaction
 from typer._click.exceptions import UsageError
 
+from devops_cli.ai.agents.step_traces import StepTraces
 from devops_cli.ai.client.factory import build_agent
 from devops_cli.ai.client.models import AIClientError
 from devops_cli.ai.client.structured import StructuredReply
@@ -1073,6 +1074,7 @@ def investigate[T: StructuredReply](
             "output": output_retries_used,
         },
         capabilities=[
+            StepTraces(),
             PrepareTools(_offering(window, offered, limits_hit)),
             _tool_error_hooks(active_trace),
             CutReplyRetry(),

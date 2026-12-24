@@ -218,6 +218,33 @@ def test_no_visibility_read_while_the_shared_tier_does_not_answer(
     )
 
 
+def test_a_command_that_valkey_refuses_counts_fallback(
+    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, otlp: FakeCollector
+) -> None:
+    """While Valkey answers each command with an error reply, such as a refusal of its ACL, the
+    breaker stays closed. The read of an entry still counts `fallback`, so the alert
+    BrainValkeyFallback sees the error, and no read of the visibility goes to GitHub."""
+    visibility_reads: list[Any] = []
+
+    def is_private() -> bool:
+        visibility_reads.append(REPO)
+        return False
+
+    # A list at the key prefix gives the reply WRONGTYPE for the `GET` before the visibility read.
+    FakeValkey(server=valkey_server).lpush("valkey:roadmap:v1:issue", "x")
+    found = cached_issue(REPO, 6013, is_private=is_private)
+    remember_issue(REPO, _entry(REPO), is_private=is_private)
+
+    assert (found, visibility_reads, _reads(otlp), _writes(otlp), _errors(otlp)) == (
+        None,
+        [],
+        {("issue", "fallback"): 1.0},
+        {("issue", "skipped"): 1.0},
+        {("get", "reply"): 2.0},
+    )
+    assert shared_valkey.is_open is False
+
+
 def test_a_process_with_no_shared_tier_counts_source(
     shared_valkey: ValkeyCacheTier, otlp: FakeCollector
 ) -> None:

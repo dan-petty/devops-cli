@@ -849,6 +849,7 @@ def _run_watch_adapter(
     store: RoadmapStore,
     *,
     repo: str,
+    clone_path: Path | None = None,
     repo_dir: Path | None = None,
     now: datetime | None = None,
     dry_run: bool = False,
@@ -856,7 +857,8 @@ def _run_watch_adapter(
     **_: Any,
 ) -> JobOutcome:
     """Watch open plan and delivery pull requests with single-query GraphQL batching, back off
-    failed heads for 30 minutes, and route lifecycle steps (ADR 0049; #5024)."""
+    failed heads for 30 minutes, and route lifecycle steps (ADR 0049; #5024). The row reads the
+    authors of a head branch in its clone when a fix unit would be due (#11293)."""
     target_dir = repo_dir or (
         data_dir / repo.replace("/", "-")
         if data_dir
@@ -871,6 +873,7 @@ def _run_watch_adapter(
         repo_dir=target_dir,
         now=current_time,
         dry_run=dry_run,
+        clone=None if dry_run else _job_clone("watch", clone_path),
     )
     return JobOutcome()
 
@@ -1188,6 +1191,7 @@ NO_MODEL_ROWS: tuple[JobRow, ...] = (
         name="watch",
         interval=timedelta(minutes=DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES),
         runner=_run_watch_adapter,
+        needs_clone=True,
         first_run_due=True,
     ),
     JobRow(
@@ -1268,7 +1272,8 @@ NO_MODEL_ROWS: tuple[JobRow, ...] = (
 )
 """The rows that call no model: the one that refreshes the metrics, the one that submits the
 implement Job, which only talks to the Kubernetes API and GitHub, the one that checks plan drift,
-the one that watches open roadmap pull requests with single-query GraphQL batching and routes lifecycle steps (#5024),
+the one that watches open roadmap pull requests with single-query GraphQL batching and routes
+lifecycle steps, which reads the clone to judge the authors of a head branch (#5024, #11293),
 the one that submits the stage Jobs, which talks to the Kubernetes API and GitHub and reads the clone (#4559),
 the one that deletes the orphan, rejected and App-only branches (#5026),
 the one that opens the pull request of a pushed delivery branch that has none (#5974),

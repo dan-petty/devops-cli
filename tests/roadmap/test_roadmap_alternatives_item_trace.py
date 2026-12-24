@@ -29,6 +29,7 @@ from devops_cli.roadmap.alternatives import (
 from devops_cli.roadmap.run import _row_span
 from devops_cli.roadmap.stores.store import ItemField
 from devops_cli.telemetry import trace_span
+from devops_cli.telemetry.library_spans import install_library_spans
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.scripted_model import Script, call
 
@@ -187,16 +188,21 @@ def test_a_check_of_the_command_line_keeps_each_item_in_its_trace(
     monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
 ) -> None:
     """A plan with no `item_traces`, as the command `devops roadmap alternatives` runs it, starts
-    no `service.item alternatives` span, so the trace of the command holds each item's work."""
+    no `service.item alternatives` span. The trace of the command holds each item's work, and the
+    steps of each investigation are in a trace that links to it (#11236)."""
     store, numbers = _two_items()
     model = _Model(monkeypatch, [FITS, FITS])
+    install_library_spans()
 
     with trace_span("cli.alternatives"):
         plan_alternatives(store, repo=REPO)
 
     (command,) = [span for span in otlp.spans if span.name == "cli.alternatives"]
+    steps = [span for span in otlp.spans if span.trace_id != command.trace_id]
+    roots = [span for span in steps if span.parent_span_id is None]
     assert (
         [span.name for span in otlp.spans if span.name.startswith("service.")],
-        {span.trace_id for span in otlp.spans},
+        [(root.name, [trace_id for trace_id, _ in root.links]) for root in roots],
+        {root.trace_id for root in roots} == {step.trace_id for step in steps},
         model.asked,
-    ) == ([], {command.trace_id}, numbers)
+    ) == ([], [("agent_step", [command.trace_id])] * 2, True, numbers)

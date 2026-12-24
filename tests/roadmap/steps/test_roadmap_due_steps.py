@@ -216,6 +216,102 @@ def test_the_draft_of_a_stopped_item_gets_no_fix_unit() -> None:
     assert due_steps(state) == ()
 
 
+@pytest.mark.parametrize(
+    ("author", "expected_steps"),
+    [
+        ("Person", ()),
+        (None, (DueStep.FIX_CHECKS,)),
+    ],
+    ids=["person-commit", "app-only"],
+)
+def test_a_failed_check_on_a_person_branch_gets_no_fix_unit(
+    author: str | None, expected_steps: tuple[DueStep, ...]
+) -> None:
+    """A branch with a commit by a person gets no `fix_checks` step (#11293)."""
+    state = WatchState(
+        pull=111,
+        head_sha="7" * 40,
+        checks=_failing_checks("Tests & Coverage"),
+        draft=True,
+        is_bot=True,
+        branch_author=author,
+    )
+    assert due_steps(state) == expected_steps
+
+
+@pytest.mark.parametrize(
+    ("author", "expected_steps"),
+    [
+        ("Person", ()),
+        (None, (DueStep.FIX_CONFLICT,)),
+    ],
+    ids=["person-commit", "app-only"],
+)
+def test_a_conflict_on_a_person_branch_gets_no_fix_unit(
+    author: str | None, expected_steps: tuple[DueStep, ...]
+) -> None:
+    """A trusted same-repo branch with a commit by a person gets no `fix_conflict` step (#11293)."""
+    state = WatchState(
+        pull=112,
+        head_sha="8" * 40,
+        mergeable=False,
+        mergeable_state="dirty",
+        author="alice",
+        author_association="MEMBER",
+        branch_author=author,
+    )
+    assert due_steps(state) == expected_steps
+
+
+@pytest.mark.parametrize(
+    ("author", "expected_steps"),
+    [
+        ("Person", ()),
+        (None, (DueStep.FIX_CHECKS,)),
+    ],
+    ids=["person-commit", "app-only"],
+)
+def test_a_delivery_draft_on_a_person_branch_gets_no_fix_unit(
+    author: str | None, expected_steps: tuple[DueStep, ...]
+) -> None:
+    """A delivery draft whose failed check a unit would own gets no `fix_checks` step on a branch
+    with a commit by a person (#11293)."""
+    state = WatchState(
+        pull=113,
+        head_sha="9" * 40,
+        checks=_failing_checks("Tests & Coverage"),
+        draft=True,
+        is_bot=True,
+        delivery=True,
+        repairs=True,
+        branch_author=author,
+    )
+    assert due_steps(state) == expected_steps
+
+
+def test_a_ready_person_branch_and_a_conflicting_non_bot_pull_request_keep_their_steps() -> None:
+    """The skip removes only `fix_checks` and `fix_conflict`: a READY state keeps `ready`, and a
+    conflicting non-bot trusted pull request gets no `fix_conflict` step (#11293)."""
+    ready = WatchState(
+        pull=114,
+        head_sha="a" * 40,
+        checks=_passing_checks(),
+        is_bot=True,
+        branch_author="Person",
+    )
+    person_conflict = WatchState(
+        pull=115,
+        head_sha="b" * 40,
+        mergeable=False,
+        mergeable_state="dirty",
+        is_bot=False,
+        author_association="OWNER",
+        branch_author="Person",
+    )
+
+    assert (due_steps(ready), due_steps(person_conflict)) == ((DueStep.READY,), ())
+
+
 @pytest.mark.parametrize("draft", [True, False], ids=["draft", "ready"])
 @pytest.mark.parametrize(
     ("claimed", "labels", "expected_draft", "expected_ready"),

@@ -70,7 +70,6 @@ resources:
 - networkpolicy-roadmap-brain-prometheus.yaml
 - networkpolicy-roadmap-incident.yaml
 - networkpolicy-branch-gate.yaml
-- networkpolicy-runner-devpi.yaml
 - workflowtemplate-rag-ingest.yaml
 - cronworkflow-rag-ingest.yaml
 - workflowtemplate-review-data.yaml

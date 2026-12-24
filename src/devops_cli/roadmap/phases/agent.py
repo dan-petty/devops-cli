@@ -37,7 +37,6 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
-from urllib.parse import urlsplit
 
 from platformdirs import user_cache_dir
 from pydantic import BaseModel, ConfigDict
@@ -57,6 +56,7 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
 from pydantic_ai.workspaces import WorkspaceError
 
+from devops_cli.ai.agents.step_traces import StepTraces
 from devops_cli.ai.client.models import AICredentialsError
 from devops_cli.ai.client.style_request import with_style_request
 from devops_cli.ai.models.task_window import TaskWindowModel
@@ -259,8 +259,9 @@ def environment(checkout: Path, home: Path) -> dict[str, str]:
     """The variables of the shell of the agent and of the hooks: a scratch `home`, so no git
     configuration, credential helper or key of the user reaches them, no system git configuration,
     no prompt for a password, the cache of the hook environments, the cache of `uv` where the user
-    keeps it, any shared Python index URL, and first on PATH the folders in which a setup command
-    puts the tools of the checkout."""
+    keeps it, and first on PATH the folders in which a setup command puts the tools of the
+    checkout. It sets no package index: another index makes `uv sync` resolve `uv.lock` again and
+    write the address of that index into it."""
     settings = load_settings()
     cache = resolve_data_path(settings.data.cache_dir)
     tools = (checkout / "node_modules" / ".bin", checkout / ".venv" / "bin")
@@ -275,12 +276,6 @@ def environment(checkout: Path, home: Path) -> dict[str, str]:
         "AI_AGENT": "devops-implement",
     }
     env.update({name: os.environ[name] for name in _PASSED_VARIABLES if os.environ.get(name)})
-    if settings.roadmap.implement.python_index_url:
-        index_url = settings.roadmap.implement.python_index_url
-        env["UV_INDEX_URL"] = index_url
-        parsed = urlsplit(index_url)
-        if parsed.scheme == "http" and parsed.hostname:
-            env["UV_INSECURE_HOST"] = parsed.hostname
     return env
 
 
@@ -504,6 +499,7 @@ def _build_agent(
             request_timeout=deadline,
         ),
         capabilities=[
+            StepTraces(),
             *gateway_retry_capabilities(model),
             LocalWorkspace(checkout, env=env),
             coder,
