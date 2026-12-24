@@ -301,8 +301,9 @@ data:
       # `on` posts one COMMENT review for each reviewer, writes the verdict label, and lets only a
       # head that passed get the ready mark. The owner chose `on` on 2026-12-23. When a review asks
       # for a fix, the watch row starts a fix-checks Job, and after `rounds` failed rounds the item
-      # goes to the inbox. Each review uses at most `token_budget` new tokens. The code gives the
-      # models of the tasks `ai.tasks.review` and `ai.tasks.review_defects`.
+      # goes to the inbox. For a plan, a search and a confirm run with read tools follow the two
+      # reviewers. Each reviewer and each run uses at most `token_budget` tokens. The code gives
+      # the models of the tasks `ai.tasks.review` and `ai.tasks.review_defects`.
       review:
         mode: "on"
         rounds: 3

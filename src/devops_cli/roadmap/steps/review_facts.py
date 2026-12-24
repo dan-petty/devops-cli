@@ -187,6 +187,25 @@ class ReviewReply(StructuredReply):
     )
 
 
+class SettledEvidence(ReplyEvidence):
+    """One statement of the review of a plan, at a file of the plan. Its note also holds the place
+    that a run with tools read and the effect, so it may be as long as a text of a comment."""
+
+    note: str = Field(max_length=TEXT_CHARS, description="The statement, its place and its effect")
+
+
+class SettledReply(BaseModel):
+    """The reply of a reviewer of a plan after the confirm run (`review_confirm`). No model gets
+    this schema: it is a model apart from `ReviewReply`, so the schema that a reviewer gets keeps
+    its limits."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    verdict: ReplyVerdict
+    reason: str = Field(min_length=1, max_length=TEXT_CHARS)
+    evidence: list[SettledEvidence] = Field(default_factory=list, max_length=EVIDENCE_LINES)
+
+
 @dataclass(frozen=True)
 class ReviewCase:
     """What the model reads: the kind and the title of the pull request, the text of the issue,
@@ -543,6 +562,8 @@ __all__ = [
     "ReviewFacts",
     "ReviewReply",
     "Reviewer",
+    "SettledEvidence",
+    "SettledReply",
     "issue_of_path",
     "pull_kind_of",
     "read_case",

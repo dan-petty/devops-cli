@@ -4123,6 +4123,11 @@ CONST_ROADMAP_REFINE_INVESTIGATION_MAX_TOOL_CALLS: Final[int] = 150
 # model requests. The run stops at these counts, and a stopped review approves no item.
 CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS: Final[int] = 20
 CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS: Final[int] = 30
+# The budget of one run with tools of the review of a plan: the search for opposite texts and the
+# confirm run. The trial on 34 plans had these counts: the median search made 47 requests and 85
+# reads, 16 of 70 searches used all 60 requests, and the median confirm run made 5 requests.
+CONST_ROADMAP_REVIEW_PLAN_MAX_REQUESTS: Final[int] = 60
+CONST_ROADMAP_REVIEW_PLAN_MAX_TOOL_CALLS: Final[int] = 120
 CONST_ROADMAP_REFINE_INVESTIGATION_TURN_CALLS: Final[int] = 4
 # The retries the model gets for a tool call or an answer that breaks its schema.
 CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES: Final[int] = 2

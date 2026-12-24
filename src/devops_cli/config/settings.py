@@ -2465,7 +2465,7 @@ class RoadmapReviewConfig(_EvaluateSettingsMixin):
         default=DEFAULT_ROADMAP_JOB_TOOLSET,
     )
     mode: Annotated[RowMode, Variable()] = Field(
-        description="What the step `devops roadmap step review` does (ADR 0048). `off` sends no request. `plan` reads the facts of the pull request, asks two reviewers when the facts leave the verdict open, logs the verdict and the action, and writes nothing, also with `--confirm`. `on` with `--confirm` writes the verdict label and one COMMENT review for each reviewer and takes the next action: mark the draft ready, leave the due fix, or close the pull request and return the item. In `on`, only a head that passed its reviews gets the ready mark",
+        description="What the step `devops roadmap step review` does (ADR 0048). `off` sends no request. `plan` reads the facts of the pull request, asks two reviewers when the facts leave the verdict open (for a plan, also a search and a confirm run with read tools), logs the verdict and the action, and writes nothing, also with `--confirm`. `on` with `--confirm` writes the verdict label and one COMMENT review for each reviewer and takes the next action: mark the draft ready, leave the due fix, or close the pull request and return the item. In `on`, only a head that passed its reviews gets the ready mark",
         default=DEFAULT_ROADMAP_REVIEW_MODE,
     )
     rounds: Annotated[int, Variable()] = Field(
@@ -2475,7 +2475,7 @@ class RoadmapReviewConfig(_EvaluateSettingsMixin):
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_REVIEW_ROUNDS,
     )
     token_budget: Annotated[int, Variable()] = Field(
-        description="The most new tokens that each reviewer of one review may use, summed over the attempts of its structured reply. Before the call the step counts the tokens of the request, and at the cap it stops with the class `limit_reached` and names this setting",
+        description="The most new tokens that each reviewer of one review may use, summed over the attempts of its structured reply. Before the call the step counts the tokens of the request, and at the cap it stops with the class `limit_reached` and names this setting. The search and the confirm run of the review of a plan each stop at this count too: it holds all the tokens of their requests and replies",
         default=DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET,
         ge=1,
     )
