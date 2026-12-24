@@ -5135,6 +5135,7 @@ class RoadmapMessages:
                 "the record holds `implement.result` equal to `drafted` and `implement.pr`"
             ),
             "check_on": "the repository is public and a search provider is configured",
+            "urgent_unchecked": "an open P0 or P1 item that the check can take has no check",
             "item_not_skip_class": "the item is no skip class",
             "check_changed": (
                 "the check is the first one of the item, or its verdict or its tool differs "
@@ -5244,6 +5245,7 @@ class RoadmapMessages:
             "implement_item": "for each item the run implements, up to the limit",
             "claim": "for each open agent-claimed item without claim.at",
             "branch": "for each branch naming an idle-claim candidate item",
+            "urgent_item": "for each such item",
         }
     )
     # `devops roadmap repair` (#3478).
