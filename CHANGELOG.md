@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.423.0](https://github.com/dan-petty/devops-cli/compare/v0.422.9...v0.423.0) (2026-12-24)
+
+
+### Features
+
+* **roadmap:** let a setting name the repository of alert issues ([#11285](https://github.com/dan-petty/devops-cli/issues/11285)) ([4175ca2](https://github.com/dan-petty/devops-cli/commit/4175ca296c57a1f6d35cfcbbcf0343d0deb47b70)), closes [#11281](https://github.com/dan-petty/devops-cli/issues/11281)
+
+
+### Bug Fixes
+
+* **ai:** keep review texts whole when they quote code ([#11268](https://github.com/dan-petty/devops-cli/issues/11268)) ([9ad13e1](https://github.com/dan-petty/devops-cli/commit/9ad13e12bafd29a398e7105b6c416917451b2567))
+* **docs:** give each page a link preview, badge rows and callouts ([#11283](https://github.com/dan-petty/devops-cli/issues/11283)) ([008690b](https://github.com/dan-petty/devops-cli/commit/008690b657efdd8b1fc6780e3c56e33e955f27ea)), closes [#11280](https://github.com/dan-petty/devops-cli/issues/11280)
+* **github:** count a GraphQL query of the session as a read ([#11291](https://github.com/dan-petty/devops-cli/issues/11291)) ([78b4390](https://github.com/dan-petty/devops-cli/commit/78b43908faaf2a3404d4ea65b38269212541ebd8)), closes [#11288](https://github.com/dan-petty/devops-cli/issues/11288)
+* **k8s:** send DeepSeek its recommended sampling ([#11257](https://github.com/dan-petty/devops-cli/issues/11257)) ([2619fec](https://github.com/dan-petty/devops-cli/commit/2619fec1e39217ffaa33ec8e740e4504c13c47b6))
+* **roadmap:** acknowledge events of unmanaged repositories ([#11267](https://github.com/dan-petty/devops-cli/issues/11267)) ([e364682](https://github.com/dan-petty/devops-cli/commit/e3646820054810098c4d668603fdc6fbd44b75d8))
+* **roadmap:** count the results of the sweep rows in the grades ([#11271](https://github.com/dan-petty/devops-cli/issues/11271)) ([03cd12f](https://github.com/dan-petty/devops-cli/commit/03cd12fd58e8e4fb75944db0492d9ee5a68aa35a))
+* **roadmap:** give refine the pre-commit hooks of the repository ([#11269](https://github.com/dan-petty/devops-cli/issues/11269)) ([6f51119](https://github.com/dan-petty/devops-cli/commit/6f51119d742f460f86dd6fbbd01dc76ce8cf2233))
+* **roadmap:** keep an agent run after a rate limit or a slow start ([#11282](https://github.com/dan-petty/devops-cli/issues/11282)) ([02e4df6](https://github.com/dan-petty/devops-cli/commit/02e4df602ec88db52ecd9a3e05f89f9ce0edde1b))
+* **roadmap:** keep an implement Workflow that waits for memory ([#11279](https://github.com/dan-petty/devops-cli/issues/11279)) ([90a8632](https://github.com/dan-petty/devops-cli/commit/90a8632d9e243169b22859970c771b9c831d0038))
+
 ## [0.422.9](https://github.com/dan-petty/devops-cli/compare/v0.422.8...v0.422.9) (2026-12-24)
 
 
