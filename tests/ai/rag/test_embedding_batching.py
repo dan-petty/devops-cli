@@ -252,9 +252,9 @@ def test_parallel_gateway_batches_that_time_out_halve_the_batch_size_once(
 ) -> None:
     """Two gateway batches of four texts time out past the budget, halving the batch size once.
 
-    Each timed-out request exceeds the transport budget on the ClockFake so the engine receives
-    the timeout, halves the batch size once, and raises a transient error; the next call sends
-    batches of two texts.
+    Each timed-out request exceeds the 300 s gateway retry budget on the ClockFake so the engine
+    receives the timeout, halves the batch size once, and raises a transient error; the next call
+    sends batches of two texts.
     """
     timed_out: set[str] = set()
     lock = threading.Lock()
@@ -265,7 +265,7 @@ def test_parallel_gateway_batches_that_time_out_halve_the_batch_size_once(
             first_request = first_text not in timed_out
             timed_out.add(first_text)
         if first_request and first_text.startswith("call 0 "):
-            clock.shift(defaults.DEFAULT_RAG_EMBEDDING_BATCH_TIMEOUT)
+            clock.shift(3 * defaults.DEFAULT_RAG_EMBEDDING_BATCH_TIMEOUT)
             raise httpx2.ReadTimeout("timed out", request=request)
         return gateway_reply(request)
 
