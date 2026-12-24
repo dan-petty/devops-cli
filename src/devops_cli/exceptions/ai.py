@@ -43,15 +43,15 @@ class TokenCountError(LLMInferenceError):
 def _http_status_of_cause(cause: Exception) -> int | None:
     """The HTTP status of the reply that `cause` names, or None when it has none.
 
-    An `EmbeddingsError` and an `AIClientError` carry `status`; an `httpx2.HTTPStatusError`
-    carries the reply of the request.
+    An `EmbeddingsError` and an `AIClientError` carry `status`, a pydantic-ai `ModelHTTPError`
+    carries `status_code`, and an `httpx2.HTTPStatusError` carries the reply of the request.
     """
-    status = getattr(cause, "status", None)
-    if isinstance(status, int):
-        return status
-    response = getattr(cause, "response", None)
-    status_code = getattr(response, "status_code", None)
-    return status_code if isinstance(status_code, int) else None
+    statuses = (
+        getattr(cause, "status", None),
+        getattr(cause, "status_code", None),
+        getattr(getattr(cause, "response", None), "status_code", None),
+    )
+    return next((status for status in statuses if isinstance(status, int)), None)
 
 
 class ModelGatewayUnreachableError(LLMInferenceError):

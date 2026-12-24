@@ -463,6 +463,7 @@ class EmbeddingsEngine:
         valkey_client: Any = _DEFAULT_VALKEY,
         batch_size: int = DEFAULT_RAG_EMBEDDING_BATCH_SIZE,
         disk_cache: EmbeddingDiskCache | None = None,
+        wait_for_rate_limit: bool = False,
     ) -> None:
         if ai_config is None:
             try:
@@ -507,6 +508,9 @@ class EmbeddingsEngine:
         self._l2 = self._init_cache_tier(valkey_client)
         # The disk tier, after Valkey: only a caller that keeps vectors between runs gives one.
         self._disk = disk_cache
+        # A gateway batch can wait minutes for the rate limit. Only a caller that embeds a large
+        # set in a job asks for it: a query has a limit of seconds, and its error must come first.
+        self._wait_for_rate_limit = wait_for_rate_limit
         self._configured_batch_size = max(DEFAULT_RAG_EMBEDDING_MIN_BATCH_SIZE, batch_size)
         self._current_batch_size = self._configured_batch_size
         self._consecutive_successes: int = 0
@@ -535,17 +539,21 @@ class EmbeddingsEngine:
     def _batch_retry_policy(self) -> ReadRetryPolicy:
         """Retry policy for OpenAI-compatible and gateway embedding POST batches.
 
-        A gateway batch retries HTTP 429 only, with a 300 s budget and a 60 s fallback wait when
-        the reply gives no `Retry-After`, so a retry can cross the rate-limit window. The gateway
-        keeps its other status failures. A direct OpenAI-compatible API keeps its 30 s budget.
+        A failed connect or read runs again within 30 s, and a direct OpenAI-compatible API also
+        retries its transient statuses in that time. The gateway owns the retries of its statuses,
+        so an engine sends the batch once. An engine that waits for the rate limit is the
+        exception: it retries an HTTP 429 of the gateway within 300 s, after `Retry-After` or one
+        60 s window (#11229).
         """
         raw_retries = getattr(self.ai_config, "max_retries", None)
         retries = DEFAULT_AI_MAX_RETRIES if raw_retries is None else max(0, int(raw_retries))
         is_gateway = self._is_gateway_provider()
-        statuses: frozenset[int] = (
-            frozenset({HTTPStatus.TOO_MANY_REQUESTS})
-            if is_gateway
-            else frozenset(
+        waits = is_gateway and self._wait_for_rate_limit
+        statuses: frozenset[int] = frozenset()
+        if waits:
+            statuses = frozenset({HTTPStatus.TOO_MANY_REQUESTS})
+        elif not is_gateway:
+            statuses = frozenset(
                 {
                     HTTPStatus.TOO_MANY_REQUESTS,
                     HTTPStatus.BAD_GATEWAY,
@@ -553,16 +561,16 @@ class EmbeddingsEngine:
                     HTTPStatus.GATEWAY_TIMEOUT,
                 }
             )
-        )
         return ReadRetryPolicy(
             attempts=retries + 1,
             first_wait_seconds=0.5,
             max_wait_seconds=10.0,
             jitter_seconds=0.5,
-            budget_seconds=300.0 if is_gateway else 30.0,
-            retry_after_fallback_seconds=60.0 if is_gateway else 0.0,
+            budget_seconds=30.0,
             methods=frozenset({"POST"}),
             statuses=statuses,
+            retry_after_fallback_seconds=60.0 if waits else 0.0,
+            reply_budget_seconds=300.0 if waits else None,
         )
 
     def _get_http_client(self) -> httpx2.Client:

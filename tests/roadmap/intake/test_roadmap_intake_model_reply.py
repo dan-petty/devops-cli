@@ -8,6 +8,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx2
 import pytest
 from pydantic import ValidationError
 
@@ -26,7 +27,9 @@ from devops_cli.roadmap.intake.intake_model import (
     ModelProposal,
     ProposalRequest,
 )
+from tests.support.embedding_replies import gateway_config, gateway_reply, serve
 from tests.support.fakes.clock import ClockFake
+from tests.support.fakes.http import WebFake
 from tests.support.fakes.model import ModelFake
 from tests.support.roadmap_intake import DEFAULT_PROPOSAL, REPO, Embedder, FakeModel, Roadmap
 
@@ -276,6 +279,17 @@ def test_embed_failure_names_embed_phase() -> None:
         model.embed(["issue title"])
 
     assert "embed" in str(caught.value).lower()
+
+
+def test_the_comparison_of_intake_waits_for_the_rate_limit_of_the_gateway(
+    clock: ClockFake, web: WebFake
+) -> None:
+    """The engine that intake builds waits one rate-limit window and sends the batch again."""
+    sent = serve(web, lambda _request: httpx2.Response(429), gateway_reply)
+
+    vectors = GatewayIntakeModel(gateway_config(), api_key="sk-gateway").embed(["issue title"])
+
+    assert (len(sent), clock.waits, vectors) == (2, [60.0], [[0.5] * 4])
 
 
 def test_proposal_retries_retryable_5xx_after_backoff_then_succeeds(clock: ClockFake) -> None:

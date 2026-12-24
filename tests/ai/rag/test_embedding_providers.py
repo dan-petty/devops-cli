@@ -12,6 +12,7 @@ from devops_cli.ai.rag.embeddings import EmbeddingsEngine, EmbeddingsError
 from devops_cli.config.constants import (
     CONST_RAG_MAX_CHUNK_TOKENS,
 )
+from devops_cli.config.defaults import DEFAULT_RAG_EMBEDDING_BATCH_TIMEOUT
 from devops_cli.config.settings import AIConfig
 from tests.support.embedding_replies import (
     answer_posts,
@@ -185,7 +186,7 @@ def test_a_gateway_429_with_retry_after_tries_again_after_the_delay(
         return gateway_reply(request)
 
     sent = serve(web, answer)
-    engine = gateway_engine()
+    engine = gateway_engine(wait_for_rate_limit=True)
 
     vecs = engine.embed_texts(["rate limit me"])
 
@@ -207,7 +208,7 @@ def test_a_gateway_429_without_retry_after_waits_one_rate_limit_window(
         return gateway_reply(request)
 
     sent = serve(web, answer)
-    engine = gateway_engine()
+    engine = gateway_engine(wait_for_rate_limit=True)
 
     vecs = engine.embed_texts(["rate limit me"])
 
@@ -228,13 +229,33 @@ def test_a_gateway_network_error_waits_the_backoff_not_the_rate_limit_window(
         return gateway_reply(request)
 
     web.serve(answer)
-    engine = gateway_engine()
+    engine = gateway_engine(wait_for_rate_limit=True)
 
     vecs = engine.embed_texts(["rate limit me"])
 
     assert (attempts, vecs) == (2, [[0.5] * 4])
     assert len(clock.waits) == 1
     assert clock.waits[0] < 60.0
+
+
+def test_a_gateway_batch_that_times_out_is_sent_once_by_an_engine_that_waits_for_the_rate_limit(
+    clock: ClockFake, web: WebFake
+) -> None:
+    """The 300 s bound is for a rate limit reply only. A batch that gets no reply for the batch
+    timeout goes to the engine after one request, so the engine can halve the batch size (#11229).
+    """
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        clock.shift(DEFAULT_RAG_EMBEDDING_BATCH_TIMEOUT)
+        raise httpx2.ReadTimeout("timed out", request=request)
+
+    sent = serve(web, answer)
+    engine = gateway_engine(wait_for_rate_limit=True)
+
+    with pytest.raises(EmbeddingsError) as raised:
+        engine.embed_texts(["slow batch"])
+
+    assert (raised.value.is_transient, len(sent), clock.waits) == (True, 1, [])
 
 
 def test_a_direct_openai_api_429_past_its_budget_fails_after_one_post(

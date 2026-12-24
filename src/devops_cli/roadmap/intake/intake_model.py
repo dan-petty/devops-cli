@@ -278,7 +278,13 @@ class GatewayIntakeModel:
         from devops_cli.ai.rag.embeddings import create_embedder
 
         # Each CLI run embeds the whole comparison set; the disk cache keeps its vectors (#4447).
-        return create_embedder(self._ai, api_key=self._api_key, disk_cache=embedding_disk_cache())
+        # A large set passes the request limit of the gateway key, so the engine waits (#11229).
+        return create_embedder(
+            self._ai,
+            api_key=self._api_key,
+            disk_cache=embedding_disk_cache(),
+            wait_for_rate_limit=True,
+        )
 
     @cached_property
     def _client(self) -> ProposalClient:

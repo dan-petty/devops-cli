@@ -923,7 +923,11 @@ def test_deferred_a_large_comparison_set_with_a_gateway_rate_limit_files_the_par
     config = gateway_config()
     config.gateway_concurrency = {"embedding": 1}
     recorder = _RecordingEmbedder(
-        gateway_engine(config, disk_cache=EmbeddingDiskCache(tmp_path / "embeddings.db"))
+        gateway_engine(
+            config,
+            disk_cache=EmbeddingDiskCache(tmp_path / "embeddings.db"),
+            wait_for_rate_limit=True,
+        )
     )
     intake = GatewayIntakeModel(config, embedder=recorder, client=_ProposalClient())
     proposal = _PROPOSAL.model_copy(update={"deferred": [_STORAGE]})

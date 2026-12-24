@@ -11,11 +11,12 @@ After a retry is added, the intake time budget would still fail the candidate: t
 ## What Changes
 
 - Write each successful embedding batch to the disk cache when its reply returns, before the worker sends another batch, so a failed `embed_texts` call keeps the vectors of the batches that answered. The disk write moves from `_populate_fresh_embeddings` to the successful-batch paths of OpenAI-compatible/gateway and Ollama batches.
-- Add HTTP 429 to the gateway batch retry statuses of `_batch_retry_policy`, keep the other gateway statuses as one attempt, and give the gateway a 300 s retry budget while direct OpenAI-compatible APIs keep their 30 s budget. Add `retry_after_fallback_seconds` to `ReadRetryPolicy` and its pool key, and set it to 60 s for the gateway, so a gateway HTTP 429 without `Retry-After` waits a full rate-limit window before the next attempt.
+- Write the first batches of parallel workers under the write lock of the cache file, so that no worker removes the rows of another one.
+- Add the argument `wait_for_rate_limit` to `EmbeddingsEngine`, which only the engine of the intake comparison set gets. With it, `_batch_retry_policy` adds HTTP 429 to the gateway batch retry statuses, keeps the other gateway statuses as one attempt, and gives a retried reply 300 s. A request with no reply keeps 30 s, and direct OpenAI-compatible APIs keep their 30 s budget. Add `retry_after_fallback_seconds` and `reply_budget_seconds` to `ReadRetryPolicy` and its pool key. The fallback is 60 s, so a gateway HTTP 429 without `Retry-After` waits a full rate-limit window before the next attempt.
 - Build the `ModelGatewayUnreachableError` message for a cause with HTTP status 429 so that it names HTTP 429 and the request limit, and does not say that the gateway did not answer. Other causes keep the did-not-answer message.
 - Start the `roadmap.intake.total_timeout_s` budget in `GatewayIntakeModel.propose`, after `embed` returns, so a slow or rate-limited embed spends no proposal budget.
 - Add tests for partial disk persistence, gateway HTTP 429 retry with `Retry-After`, the HTTP 429 error text, the intake budget after a slow embed, and a refine job over a 10,500-text comparison set with a gateway that permits 120 requests each minute.
-- Update `ARCHITECTURE.md`, `docs/SERVICE_PATTERNS.md` and `docs/roadmap/intake.md` to state the gateway HTTP 429 retry, the 300 s batch retry budget and the per-batch disk write.
+- Update `ARCHITECTURE.md`, `docs/SERVICE_PATTERNS.md`, `docs/roadmap/intake.md` and the knowledge base text of the RAG index to state the gateway HTTP 429 retry, the 300 s batch retry budget and the per-batch disk write.
 - The change alters error text, retry behavior, cache writes and refine completion, which a consumer observes, so it carries spec deltas. It fits one pull request.
 
 ## Capabilities
@@ -27,15 +28,15 @@ After a retry is added, the intake time budget would still fail the candidate: t
 ### Modified Capabilities
 
 - `embedding-disk-cache`: each successful embedding batch is written to the disk cache as its reply returns.
-- `rag-embedding-transport-retry`: the gateway batch retry policy retries HTTP 429 with `Retry-After` or a 60 s fallback window, uses a 300 s budget, and direct OpenAI-compatible APIs keep their 30 s budget.
+- `rag-embedding-transport-retry`: the engine of the intake comparison set retries a gateway HTTP 429 with `Retry-After` or a 60 s fallback window within 300 s. Each other engine sends a gateway batch once, and direct OpenAI-compatible APIs keep their 30 s budget.
 - `roadmap-intake-timing`: the time budget of one issue starts at `propose`, after `embed` returns.
 - `roadmap-refine/deferred-parts`: a refine job files a deferred part when the comparison set exceeds 10,000 texts and the gateway permits 120 requests each minute.
 
 ## Impact
 
-- Source: `src/devops_cli/ai/rag/embeddings.py`, `src/devops_cli/http/retry.py`, `src/devops_cli/http/entry.py`, `src/devops_cli/exceptions/ai.py`, `src/devops_cli/roadmap/intake/intake_model.py`.
-- Tests: `tests/ai/rag/test_embedding_disk_cache.py`, `tests/ai/rag/test_embedding_providers.py`, `tests/ai/rag/test_embedding_provider_failures.py`, `tests/http/test_retry.py`, `tests/roadmap/test_roadmap_consolidate_judge.py`, `tests/roadmap/intake/test_roadmap_intake_model_reply.py`, `tests/roadmap/refine/test_roadmap_refine_deferred.py`.
-- Documents: `ARCHITECTURE.md`, `docs/SERVICE_PATTERNS.md`, `docs/roadmap/intake.md`.
+- Source: `src/devops_cli/ai/rag/embeddings.py`, `src/devops_cli/ai/rag/embedding_disk_cache.py`, `src/devops_cli/ai/rag/indexer.py` (a comment), `src/devops_cli/http/retry.py`, `src/devops_cli/http/entry.py`, `src/devops_cli/exceptions/ai.py`, `src/devops_cli/roadmap/intake/intake_model.py`.
+- Tests: `tests/ai/rag/test_embedding_disk_cache.py`, `tests/ai/rag/test_embedding_providers.py`, `tests/ai/rag/test_embedding_provider_failures.py`, `tests/http/test_retry.py`, `tests/roadmap/test_roadmap_consolidate_judge.py`, `tests/roadmap/intake/test_roadmap_intake_model_reply.py`, `tests/roadmap/refine/test_roadmap_refine_deferred.py`, `tests/roadmap/test_brain_service.py`, `tests/commands/test_ai_ask_jev.py`.
+- Documents: `ARCHITECTURE.md`, `docs/SERVICE_PATTERNS.md`, `docs/roadmap/intake.md`, `src/devops_cli/ai/knowledge_base/devops_cli/tasks/rag_context_indexing.md`.
 - No dependency, command, option, manifest or setting default changes.
 
 ## Feasibility
