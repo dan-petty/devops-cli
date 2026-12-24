@@ -25,7 +25,7 @@ Sample source: `kubectl get pod <name> -o json` of a pod that does not exist pri
 **Non-Goals:**
 
 - No change of the access levels, of the no-drain restart rule, of the health gate or of the step order of a host.
-- No new message text: the reason of a failed read is the text that `_kubectl` already builds (`MESSAGES.infra.apply_kubectl_failed`).
+- No new text for a failed read: its reason is the text that `_kubectl` already builds (`MESSAGES.infra.apply_kubectl_failed`). Only a pod read that succeeds and gives no node has a new text, `MESSAGES.infra.apply_pod_no_node`.
 - No change of the RBAC of the `infra-apply` runner and no change of the manifests of the runner pods.
 
 ## Decisions
@@ -46,18 +46,18 @@ The agent guards move into the helper `_agent_stop(context, planned, work, docum
 | :--- | :--- | :--- |
 | `NODE_NAME` is set | that value | None |
 | neither `POD_NAME` nor `HOSTNAME` is set | None | None |
-| `kubectl get pod` reports no such pod | None | None |
+| `kubectl get pod` reports `pods "<name>" not found` for that pod | None | None |
 | `kubectl get pod` stops for another reason | None | that problem |
 | the document holds `spec.nodeName` | that node | None |
-| the document holds no `spec.nodeName` | None | None |
+| the document holds no `spec.nodeName`, or the output is no JSON object | None | `apply_pod_no_node` |
 
-`_agent_stop` stops the host at the step `first` with `pod.problem` as the reason when it is not None, and it compares `pod.node == work.node` for the own-node stop, which needs no `pod.node is not None` test because `work.node` is a string. `current_pod_node` has McCabe complexity 5 today, and the table adds two tests (`not_found`, `problem`), so it stays under the cap.
+`_agent_stop` stops the host at the step `first` with `pod.problem` as the reason when it is not None, and it compares `pod.node == work.node` for the own-node stop, which needs no `pod.node is not None` test because `work.node` is a string. `current_pod_node` has McCabe complexity 5 today, and the table adds three tests (the absent pod, `problem`, no node), so it stays under the cap.
 
 ### A pod that the cluster does not have is "this process runs in no pod"
 
 The answer "no pod" has to cover a missing object, or the fix breaks the workstation case and the present tests. Evidence: `tests/commands/test_infra_apply.py:835` and `:864` set `HOSTNAME=docker-container-runner` and expect the control-plane stop, and the fake answers that pod read with exit code 1 (`tests/support/infra.py:692`); the fake answers no other read of `pod`. With every failed pod read as a problem, those two tests would stop on the pod read and an agent on a workstation, whose `HOSTNAME` is the name of the machine, would never apply a disruptive host: that is the acceptance criterion "An agent on a workstation, which runs in no pod, can still apply".
 
-`Read` therefore gains `not_found: bool = False`, which `_kubectl` sets from the error text of the failed command, with the predicate `_not_found(stderr: str) -> bool` = `"NotFound" in stderr or "not found" in stderr.lower()`. `src/devops_cli/k8s/credentials.py:128` reads the error text of `kubectl` the same way. The default keeps every other reader of `Read` as it is: `git grep -n "Read(" -- src/devops_cli/infra/` shows the three constructors of `nodes.py:550`, `:559` and `:560` only, and every caller reads `read.document` and `read.problem`. The node read keeps its present rule: a node that the cluster does not have is a problem at `apply.py:708-710`, which stops the host, as it does today. Only the pod read asks `read.not_found`; an apply cannot go on to drain a node the cluster does not have.
+`Read` therefore gains `error: str = ""`, the error text of the failed command, and `current_pod_node` answers "no pod" only when that text contains `pods "<name>" not found` with the name of the pod that it read. A search for `not found` alone is too wide: a refusal can end in `RBAC: clusterrole.rbac.authorization.k8s.io "<role>" not found`, a path that the API server does not serve gives `the server could not find the requested resource` with the reason `NotFound`, and a missing namespace gives `namespaces "<namespace>" not found`. None of them says that the pod does not exist, so each one is a problem. The default keeps every other reader of `Read` as it is: `git grep -n "Read(" -- src/devops_cli/infra/` shows the three constructors of `nodes.py:550`, `:559` and `:560` only, and every caller reads `read.document` and `read.problem`. The node read keeps its present rule: a node that the cluster does not have is a problem at `apply.py:708-710`, which stops the host, as it does today. Only the pod read asks `read.error`; an apply cannot go on to drain a node the cluster does not have.
 
 ### The fake can fail one node read and can place the pod of the process
 
@@ -91,4 +91,4 @@ The delta adds the four requirements that describe what the apply does. The issu
 
 ## Open Questions
 
-- `_kubectl` answers a document that it cannot parse with `Read({}, None)` (`nodes.py:558-559`). The apply treats an empty node document as a problem (`apply.py:708`), but the pod read would treat it as "no pod". A later change could give every read of the module one answer for a document that is not JSON; no such failure is known (`kubectl get pod -o json` writes JSON or a non-zero exit).
+None. `_kubectl` answers a document that it cannot parse with `Read({}, None)` (`nodes.py:558-559`), and both guards stop on it: the apply treats an empty node document as a problem (`apply.py:708`), and the pod read treats a document with no `spec.nodeName` as a problem.

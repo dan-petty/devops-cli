@@ -28,6 +28,7 @@ from devops_cli.infra.nodes import (
     is_control_plane,
     is_evicted,
     is_pinned,
+    kubectl_argv,
     node_problems,
     parse_node,
     pinned_workloads,
@@ -37,7 +38,7 @@ from devops_cli.infra.nodes import (
 from devops_cli.models.infra import NodeState
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.http import WebFake
-from tests.support.fakes.process import ProcessFake
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.infra import KUBE_CONTEXT, FakeCluster, FakeCNPGCluster, FakeNode
 
 _GIB = 1024**3
@@ -143,6 +144,73 @@ def test_current_pod_node_tells_no_pod_from_a_read_problem(
         assert result.problem is not None
         assert problem in result.problem
     assert isinstance(result, PodNode)
+
+
+_NO_POD_NODE = "the read of the pod apply-pod gave no node"
+
+
+def _refused_pod(stderr: str) -> ProcessAnswer:
+    """The answer of a `kubectl get pod` that stops with the error text `stderr`."""
+    return ProcessAnswer(returncode=1, stderr=f"{stderr}\n")
+
+
+@pytest.mark.parametrize(
+    ("answer", "problem"),
+    [
+        pytest.param(
+            _refused_pod('Error from server (NotFound): pods "apply-pod" not found'),
+            None,
+            id="no-such-pod",
+        ),
+        pytest.param(
+            _refused_pod(
+                'Error from server (Forbidden): pods "apply-pod" is forbidden: User "runner" '
+                'cannot get resource "pods" in API group "" in the namespace "devops": RBAC: '
+                'clusterrole.rbac.authorization.k8s.io "pod-reader" not found'
+            ),
+            '"pod-reader" not found',
+            id="forbidden-with-a-missing-role",
+        ),
+        pytest.param(
+            _refused_pod(
+                "Error from server (NotFound): the server could not find the requested resource"
+            ),
+            "could not find the requested resource",
+            id="another-404",
+        ),
+        pytest.param(
+            _refused_pod('Error from server (NotFound): namespaces "devops" not found'),
+            'namespaces "devops" not found',
+            id="no-such-namespace",
+        ),
+        pytest.param(
+            _refused_pod('Error from server (NotFound): pods "other-pod" not found'),
+            'pods "other-pod" not found',
+            id="another-pod",
+        ),
+        pytest.param(ProcessAnswer(stdout=""), _NO_POD_NODE, id="empty"),
+        pytest.param(ProcessAnswer(stdout='{"spec": {"nodeNa'), _NO_POD_NODE, id="malformed"),
+        pytest.param(ProcessAnswer(stdout="[]"), _NO_POD_NODE, id="list"),
+        pytest.param(ProcessAnswer(stdout='{"spec": {}}'), _NO_POD_NODE, id="no-node-name"),
+    ],
+)
+def test_only_the_absence_of_this_pod_reads_as_no_pod(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: ProcessAnswer,
+    problem: str | None,
+) -> None:
+    """The process runs in no pod only when `kubectl` names its pod as absent; each other error
+    text, and an answer that holds no node, is a problem (#11297)."""
+    _pod_env(monkeypatch, {"POD_NAME": "apply-pod", "POD_NAMESPACE": "devops"})
+    process_fake.answer(kubectl_argv(KUBE_CONTEXT, "get", "pod", "apply-pod"), answer)
+
+    result = Cluster(KUBE_CONTEXT, load_settings()).current_pod_node()
+
+    assert result.node is None
+    assert (result.problem is None) == (problem is None)
+    assert (problem or "") in (result.problem or "")
 
 
 def test_the_health_gate_does_not_read_a_node_out_of_service(cluster: FakeCluster) -> None:

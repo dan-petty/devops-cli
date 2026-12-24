@@ -18,6 +18,7 @@ import httpx2
 import pytest
 from syrupy.assertion import SnapshotAssertion
 
+from devops_cli.infra.nodes import kubectl_argv
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.http import WebFake
@@ -923,6 +924,63 @@ def test_an_agent_stops_at_drain_check_when_the_read_of_its_pod_has_a_problem(
 
 
 @pytest.mark.parametrize(
+    ("stderr", "exit_code", "outcome", "step", "steps"),
+    [
+        pytest.param(
+            'Error from server (Forbidden): pods "apply-pod" is forbidden: User "runner" cannot '
+            'get resource "pods" in API group "" in the namespace "devops": RBAC: '
+            'clusterrole.rbac.authorization.k8s.io "pod-reader" not found\n',
+            1,
+            "stopped",
+            "drain check",
+            [],
+            id="forbidden-with-a-missing-role",
+        ),
+        pytest.param(
+            'Error from server (NotFound): pods "apply-pod" not found\n',
+            0,
+            "applied",
+            None,
+            [
+                "drain check node-3",
+                "drain node-3",
+                f"check {NODE_3}",
+                f"run {NODE_3}",
+                "uncordon node-3",
+            ],
+            id="no-such-pod",
+        ),
+    ],
+)
+def test_an_agent_goes_on_only_when_the_cluster_does_not_have_its_pod(
+    lab: Lab,
+    agent_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+    stderr: str,
+    exit_code: int,
+    outcome: str,
+    step: str | None,
+    steps: list[str],
+) -> None:
+    """A refused pod read whose error text names a missing role stops the agent before any change;
+    the error text that names its own pod as absent lets it go on (#11297)."""
+    _clear_pod_env(monkeypatch)
+    monkeypatch.setenv("HOSTNAME", "apply-pod")
+    lab.process_fake.answer(
+        kubectl_argv(KUBE_CONTEXT, "get", "pod", "apply-pod"),
+        ProcessAnswer(returncode=1, stderr=stderr),
+    )
+    plan = lab.plan(NODE_3)
+
+    result = lab.apply_json(plan)
+
+    assert result.exit_code == exit_code, result.output
+    applied = _hosts(result)[NODE_3]
+    assert (applied["outcome"], applied["step"]) == (outcome, step)
+    assert lab.steps == steps
+
+
+@pytest.mark.parametrize(
     "hostname",
     [pytest.param(None, id="no-pod"), pytest.param("docker-container-runner", id="unknown-pod")],
 )
@@ -1005,6 +1063,24 @@ def test_an_agent_stops_before_a_drain_or_a_reboot_of_the_control_plane_node(
         disruptive,
     )
     assert not lab.cluster.nodes[node].cordoned
+
+
+def test_a_person_drains_a_node_that_stops_an_agent(
+    lab: Lab, person_caller: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The two agent guards stop no person: a control-plane node that is also the node of the pod
+    of the process is drained and changed (#11297)."""
+    from devops_cli.config.constants import CONST_K8S_CONTROL_PLANE_LABEL
+
+    monkeypatch.setenv("NODE_NAME", "node-3")
+    lab.cluster.nodes["node-3"].labels[CONST_K8S_CONTROL_PLANE_LABEL] = ""
+    plan = lab.plan(NODE_3)
+
+    result = lab.apply_json(plan)
+
+    assert result.exit_code == 0, result.output
+    assert _hosts(result)[NODE_3]["outcome"] == "applied"
+    assert "drain node-3" in lab.steps
 
 
 def _plan_nodrain_control_plane(

@@ -453,7 +453,7 @@ An agent apply SHALL read the node of a disruptive host one time before the agen
 An agent apply SHALL stop a host when the read of the pod of the process has a problem, and SHALL report that problem as the reason. That answer SHALL be different from the answer that the process runs in no pod.
 
 #### Scenario: The pod read has a problem
-- **WHEN** an offline test gives the cluster a fake whose read of a pod has a problem that is not `NotFound`, and an agent at `full` applies a plan of a disruptive host that is not a control-plane node
+- **WHEN** an offline test gives the cluster a fake whose read of the pod has a problem other than `pods "<name>" not found` for that pod, and an agent at `full` applies a plan of a disruptive host that is not a control-plane node
 - **THEN** the apply exits 1, the host stops at the step of its first change with the problem of the pod read as the reason, and the fake records no cordon, no drain, no drain check and no run of the host
 
 ### Requirement: An agent in no pod still applies
@@ -464,7 +464,7 @@ An agent apply SHALL pass the own-node guard when the process runs in no pod, an
 - **THEN** the apply passes the guards and records the drain check of that node (`kubectl drain --dry-run=server`)
 
 #### Scenario: The cluster holds no pod of the name of the process
-- **WHEN** an offline test gives the cluster a fake whose pod read reports `NotFound`, and an agent at `full` applies that plan
+- **WHEN** an offline test gives the cluster a fake whose pod read reports `pods "<name>" not found` for that pod, and an agent at `full` applies that plan
 - **THEN** the apply passes the guards and records the drain check of that node
 
 #### Scenario: The pod read gives the node of the process
