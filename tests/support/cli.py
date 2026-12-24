@@ -47,7 +47,9 @@ def cli() -> Callable[..., Any]:
                 catch_exceptions=catch_exceptions,
             )
         if not _POD_OPTIONS.isdisjoint(argv):
-            assert stderr_result_lines(result.stderr) == logged
+            assert stderr_result_lines(result.stderr) == logged, (
+                "a pod command writes each result line to stderr one time: job_lines_to_stderr"
+            )
         return result
 
     return invoke
