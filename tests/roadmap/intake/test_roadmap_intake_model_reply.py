@@ -342,16 +342,16 @@ def test_proposal_retry_limit_raises_with_phase_and_status(clock: ClockFake) -> 
     assert "503" in msg
 
 
-def test_total_timeout_stops_propose_after_slow_embed(clock: ClockFake) -> None:
-    """When `embed` spends `total_timeout_s`, `propose` raises `RoadmapTimeBudgetError` (#8395)."""
+def test_a_slow_embed_spends_no_proposal_budget(clock: ClockFake) -> None:
+    """`embed` that takes more than `total_timeout_s` leaves the budget of `propose` equal (#11229)."""
 
     class _SlowEmbedder:
         def embed_texts(self, texts: list[str], *, is_query: bool = False) -> list[list[float]]:
-            clock.shift(120.0)
+            clock.shift(200.0)
             return [[1.0, 0.0] for _ in texts]
 
     @dataclass
-    class _NeverCalledClient:
+    class _Client:
         called: bool = False
 
         def chat_structured(
@@ -366,17 +366,15 @@ def test_total_timeout_stops_propose_after_slow_embed(clock: ClockFake) -> None:
             return schema.model_validate(DEFAULT_PROPOSAL)
 
     cfg = RoadmapIntakeConfig(total_timeout_s=120)
-    client = _NeverCalledClient()
+    client = _Client()
     model = GatewayIntakeModel(AIConfig(), embedder=_SlowEmbedder(), client=client, config=cfg)
     model.embed(["one"])
 
-    with pytest.raises(RoadmapTimeBudgetError) as caught:
-        model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+    result = model.propose(
+        ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",))
+    )
 
-    msg = str(caught.value)
-    assert not client.called
-    assert "roadmap.intake.total_timeout_s" in msg
-    assert "propose" in msg
+    assert (client.called, result.priority) == (True, DEFAULT_PROPOSAL["priority"])
 
 
 def test_each_candidate_of_a_round_gets_its_own_total_timeout(clock: ClockFake) -> None:

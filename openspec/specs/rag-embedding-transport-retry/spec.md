@@ -6,11 +6,23 @@ The transport retry policy for embedding batches (`ReadRetryTransport`), no-wait
 
 ## Requirements
 
-### Requirement: Gateway embedding batches do not retry HTTP status replies
-The embedding engine SHALL configure its batch `http_client` with `ReadRetryPolicy` (`methods = {"POST"}`, `attempts = max(0, max_retries) + 1`, `first_wait_seconds = 0.5`, `max_wait_seconds = 10.0`, `jitter_seconds = 0.5`, `budget_seconds = 30.0`), with empty `statuses` for gateway providers so HTTP 429, 502, 503, and 504 fail after one POST and let the indexer decide, and with statuses `{429, 502, 503, 504}` for direct OpenAI-compatible APIs.
+### Requirement: Gateway embedding batches retry HTTP 429
+The embedding engine SHALL configure its batch `http_client` with a `ReadRetryPolicy` on `POST` and `attempts = max(0, max_retries) + 1`. Gateway providers SHALL use statuses `{429}`, `budget_seconds = 300.0` and `retry_after_fallback_seconds = 60.0`. Direct OpenAI-compatible APIs SHALL use statuses `{429, 502, 503, 504}`, `budget_seconds = 30.0` and no fallback wait. The transport SHALL wait at least `Retry-After` when present, else at least the fallback wait for a retried reply.
 
 #### Scenario: Gateway 503 is not sent again
 - **WHEN** the gateway answers an embedding batch POST with HTTP 503
+- **THEN** the engine sends one POST and raises a transient `EmbeddingsError`
+
+#### Scenario: Gateway 429 retries after Retry-After
+- **WHEN** the gateway answers an embedding batch POST with HTTP 429 and `Retry-After: 1`, and answers HTTP 200 to the next attempt
+- **THEN** the engine sends the POST again after a 1 s wait and returns the vectors with no error
+
+#### Scenario: Gateway 429 without Retry-After waits one rate-limit window
+- **WHEN** the gateway answers an embedding batch POST with HTTP 429 and no `Retry-After` header, and answers HTTP 200 to the next attempt
+- **THEN** the engine sends the POST again after a 60 s wait and returns the vectors with no error
+
+#### Scenario: Direct OpenAI-compatible API keeps its 30 s budget
+- **WHEN** a direct OpenAI-compatible API answers an embedding batch POST with HTTP 429 and `Retry-After: 31`
 - **THEN** the engine sends one POST and raises a transient `EmbeddingsError`
 
 ### Requirement: Ollama node failover tries each node once with no wait

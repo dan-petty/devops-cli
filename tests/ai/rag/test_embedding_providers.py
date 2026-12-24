@@ -8,7 +8,7 @@ from typing import Any
 import httpx2
 import pytest
 
-from devops_cli.ai.rag.embeddings import EmbeddingsEngine
+from devops_cli.ai.rag.embeddings import EmbeddingsEngine, EmbeddingsError
 from devops_cli.config.constants import (
     CONST_RAG_MAX_CHUNK_TOKENS,
 )
@@ -16,6 +16,9 @@ from devops_cli.config.settings import AIConfig
 from tests.support.embedding_replies import (
     answer_posts,
     capture_embedding_posts,
+    gateway_engine,
+    gateway_reply,
+    inputs,
     ollama_config,
     ollama_reply,
     serve,
@@ -169,6 +172,65 @@ def test_openai_embeddings_retries_http_429(clock: ClockFake, web: WebFake) -> N
     vecs = engine.embed_texts(["rate limit me"])
 
     assert (attempts, len(vecs[0])) == (2, 8)
+
+
+def test_a_gateway_429_with_retry_after_tries_again_after_the_delay(
+    clock: ClockFake, web: WebFake
+) -> None:
+    """A gateway rate limit names its `Retry-After` delay, and the next attempt gives the vector."""
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if len(sent) == 1:
+            return httpx2.Response(429, headers={"retry-after": "1"}, text="rate limited")
+        return gateway_reply(request)
+
+    sent = serve(web, answer)
+    engine = gateway_engine()
+
+    vecs = engine.embed_texts(["rate limit me"])
+
+    assert ([inputs(request) for request in sent], vecs, clock.waits) == (
+        [["rate limit me"], ["rate limit me"]],
+        [[0.5] * 4],
+        [1.0],
+    )
+
+
+def test_a_gateway_429_without_retry_after_waits_one_rate_limit_window(
+    clock: ClockFake, web: WebFake
+) -> None:
+    """A gateway 429 with no `Retry-After` waits a full 60 s window, then gets the vector."""
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if len(sent) == 1:
+            return httpx2.Response(429, text="Rate limit exceeded: Limit type: requests")
+        return gateway_reply(request)
+
+    sent = serve(web, answer)
+    engine = gateway_engine()
+
+    vecs = engine.embed_texts(["rate limit me"])
+
+    assert (len(sent), vecs, clock.waits) == (2, [[0.5] * 4], [60.0])
+
+
+def test_a_direct_openai_api_429_past_its_budget_fails_after_one_post(
+    clock: ClockFake, web: WebFake
+) -> None:
+    """A direct OpenAI-compatible API keeps its 30 s budget, so a 31 s `Retry-After` does not run."""
+    sent = serve(
+        web, lambda _req: httpx2.Response(429, headers={"retry-after": "31"}, text="rate limited")
+    )
+    ai_cfg = AIConfig(
+        provider="openai", api_base_url="http://example.com:4000/v1", allow_private_network=True
+    )
+    ai_cfg.tasks.embedding.model = "bge-m3:latest"
+    engine = EmbeddingsEngine(ai_cfg, api_key="sk-test", valkey_client=None)
+
+    with pytest.raises(EmbeddingsError) as raised:
+        engine.embed_texts(["rate limit me"])
+
+    assert (raised.value.is_transient, len(sent), clock.waits) == (True, 1, [])
 
 
 def test_ollama_embed_batch_sends_num_ctx_option(web: WebFake) -> None:

@@ -234,6 +234,23 @@ def test_a_retry_after_header_sets_the_wait(web: WebFake, clock: ClockFake) -> N
     assert (response.status_code, clock.waits) == (200, [6.0])
 
 
+def test_a_retried_reply_with_no_retry_after_waits_the_fallback(
+    web: WebFake, clock: ClockFake
+) -> None:
+    """A rate limit with no `Retry-After` waits the caller's fallback window (#11229)."""
+    policy = ReadRetryPolicy(
+        methods=frozenset({"POST"}),
+        statuses=frozenset({429}),
+        budget_seconds=300.0,
+        retry_after_fallback_seconds=60.0,
+    )
+    _answer_in_turn(web, httpx2.Response(429), httpx2.Response(200, json=_VECTOR))
+
+    response = http_client(EgressLevel.PUBLIC, retries=policy).request("POST", _URL)
+
+    assert (response.status_code, len(web.sent), clock.waits) == (200, 2, [60.0])
+
+
 def test_a_retry_after_past_the_time_bound_gives_the_reply_at_once(
     web: WebFake, clock: ClockFake
 ) -> None:
@@ -309,6 +326,26 @@ def test_a_pooled_client_key_ignores_policy_frozenset_order(web: WebFake) -> Non
         True,
         False,
     )
+
+
+def test_a_pooled_client_key_names_the_retry_after_fallback(web: WebFake) -> None:
+    """Two policies that differ only in the fallback wait do not share a pooled client (#11229)."""
+    plain = http_client(
+        EgressLevel.PUBLIC, key="origin", retries=ReadRetryPolicy(retry_after_fallback_seconds=0.0)
+    )
+    fallback = http_client(
+        EgressLevel.PUBLIC, key="origin", retries=ReadRetryPolicy(retry_after_fallback_seconds=60.0)
+    )
+
+    assert (
+        plain is fallback,
+        fallback
+        is http_client(
+            EgressLevel.PUBLIC,
+            key="origin",
+            retries=ReadRetryPolicy(retry_after_fallback_seconds=60.0),
+        ),
+    ) == (False, True)
 
 
 # =============================================================================

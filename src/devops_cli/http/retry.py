@@ -80,9 +80,10 @@ class ReadRetryPolicy:
 
     The wait before attempt n + 1 is `first_wait_seconds * 2 ** (n - 1)` plus a jitter of up to
     `jitter_seconds`, at most `max_wait_seconds` with the jitter, and at least the delay of a
-    `Retry-After` header. No attempt starts when the time since the first attempt plus the next
-    wait is `budget_seconds` or more. Only requests whose method is in `methods` and whose failed
-    reply has a status in `statuses` run again.
+    `Retry-After` header. A failed reply with no `Retry-After` header waits at least
+    `retry_after_fallback_seconds`, for a rate limit whose window is fixed. No attempt starts when
+    the time since the first attempt plus the next wait is `budget_seconds` or more. Only requests
+    whose method is in `methods` and whose failed reply has a status in `statuses` run again.
     """
 
     attempts: int = 4
@@ -92,6 +93,7 @@ class ReadRetryPolicy:
     budget_seconds: float = 20.0
     methods: frozenset[str] = SAFE_METHODS
     statuses: frozenset[int] = _RETRY_STATUSES
+    retry_after_fallback_seconds: float = 0.0
 
 
 # The policy of the reads of a cluster service. Its waits are 7 s to 10 s in total, and its time
@@ -164,10 +166,12 @@ class ReadRetryTransport(httpx2.BaseTransport):
         )
 
     def _wait(self, state: RetryCallState) -> float:
-        """The jittered backoff, or the delay of a `Retry-After` header when it is longer."""
+        """The jittered backoff, at least the delay of a `Retry-After` header, or the fallback."""
         backoff = float(self._backoff(state))
         asked = _retry_after(state)
-        return backoff if asked is None else max(backoff, asked)
+        if asked is not None:
+            return max(backoff, asked)
+        return max(backoff, self._policy.retry_after_fallback_seconds)
 
     def _is_transient_reply(self, response: httpx2.Response) -> bool:
         return response.status_code in self._policy.statuses

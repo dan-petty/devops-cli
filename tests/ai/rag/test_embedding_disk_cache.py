@@ -15,7 +15,7 @@ import pytest
 from fakeredis import FakeServer, FakeValkey
 
 from devops_cli.ai.rag.embedding_disk_cache import EmbeddingDiskCache
-from devops_cli.ai.rag.embeddings import EmbeddingsEngine
+from devops_cli.ai.rag.embeddings import EmbeddingsEngine, EmbeddingsError
 from devops_cli.config.constants import CONST_AI_GATEWAY_SERVED_BY_HEADER
 from devops_cli.config.settings import AIConfig
 from devops_cli.telemetry.instruments import EMBEDDING_CACHE_LOOKUPS_TOTAL
@@ -76,6 +76,37 @@ def test_a_run_sends_only_the_changed_texts_to_the_model(tmp_path: Path, web: We
         ["one", "two", "three", "four", "five"],
         ["two changed", "five changed"],
     ]
+
+
+def test_a_call_that_meets_a_rate_limit_keeps_the_batches_that_answered(
+    tmp_path: Path, web: WebFake, clock: ClockFake
+) -> None:
+    """A failed call keeps each batch that answered, and the next call sends the rest (#11229)."""
+    texts = ["a", "bb", "ccc", "dddd", "eeeee", "ffffff"]
+    answered: list[httpx2.Request] = []
+    limited = [True]
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if limited[0] and len(answered) >= 2:
+            return httpx2.Response(429, headers={"retry-after": "0"}, text="rate limited")
+        answered.append(request)
+        return _distinct_reply(request)
+
+    web.serve(answer)
+    path = tmp_path / "embeddings.db"
+    config = gateway_config()
+    config.gateway_concurrency = {"embedding": 1}
+    engine = gateway_engine(config, disk_cache=EmbeddingDiskCache(path), batch_size=2)
+
+    with pytest.raises(EmbeddingsError) as raised:
+        engine.embed_texts(texts)
+    limited[0] = False
+    sent_before = len(answered)
+    vectors = engine.embed_texts(texts)
+
+    assert raised.value.status == 429
+    assert [inputs(request) for request in answered[sent_before:]] == [["eeeee", "ffffff"]]
+    assert vectors == [[float(len(text)), 1 / 3, -2.5e-7, 0.1] for text in texts]
 
 
 def test_a_vector_of_another_model_is_a_miss(tmp_path: Path, web: WebFake) -> None:

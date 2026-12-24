@@ -259,7 +259,7 @@ class GatewayIntakeModel:
         self._budget = self._new_budget()
 
     def _new_budget(self) -> TimeBudget:
-        """A budget of `total_timeout_s` that starts now: one issue's share of a round (#8395)."""
+        """A budget of `total_timeout_s` that starts now: one candidate's share of a round (#8395)."""
         return TimeBudget.start(self._config.total_timeout_s, "roadmap.intake.total_timeout_s")
 
     @property
@@ -290,9 +290,8 @@ class GatewayIntakeModel:
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         """Embed `texts` with the `embedding` task's model.
 
-        The embed call opens a round, so it starts the budget of the first proposal.
+        The budget of `total_timeout_s` starts in `propose`, so a slow embed spends none of it.
         """
-        self._budget = self._new_budget()
         try:
             return self._embedder.embed_texts(list(texts))
         except _FAILED_CALL as exc:
@@ -309,9 +308,11 @@ class GatewayIntakeModel:
     def propose(self, request: ProposalRequest) -> ModelProposal:
         """Ask the `intake` task's model for its proposal.
 
-        The budget of `total_timeout_s` bounds one candidate: the next candidate of the round gets
-        a new budget when this call ends, so a round of many candidates does not run out (#8395).
+        The budget of `total_timeout_s` starts here and bounds one candidate: the next candidate
+        of the round gets a new budget when this call ends, so a round of many candidates does not
+        run out (#8395, #11229).
         """
+        self._budget = self._new_budget()
         try:
             return self._propose_within_budget(request)
         finally:
