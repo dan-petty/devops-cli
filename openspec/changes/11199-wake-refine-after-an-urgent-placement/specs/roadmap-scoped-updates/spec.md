@@ -11,7 +11,7 @@
 ## ADDED Requirements
 
 ### Requirement: A settled urgent placement makes alternatives due
-A round SHALL give the row `alternatives` the internal key `("internal", "roadmap", "urgent_placed")` when the roadmap store holds an open P0 or P1 item with no check, not in the retry delay of a failed check, whose last Priority label event is at least 600 seconds old or that has none, while the alternatives check is on. A placement of another Priority SHALL wake no row.
+A round SHALL give the row `alternatives` the key `("internal", "roadmap", "urgent_placed")` when an open P0 or P1 item has no check, is not in the retry delay, and became eligible since the row's last success, while the alternatives check is on. Another Priority SHALL wake no row.
 
 #### Scenario: A P1 item that intake placed
 - **WHEN** the `roadmap-intake` unit placed a P1 item with no check at a time T, every row is fresh by its interval, and a round runs at T plus 5 minutes and again at T plus 10 minutes
@@ -28,6 +28,21 @@ A round SHALL give the row `alternatives` the internal key `("internal", "roadma
 #### Scenario: The alternatives check is off
 - **WHEN** the repository is private, an open P1 item has no check, its last Priority label event is 11 minutes old, and every row is fresh by its interval
 - **THEN** the row `alternatives` is not due by the key
+
+### Requirement: The alternatives wake fires once for each rise
+An item SHALL become eligible at its last Priority label event plus 600 seconds, at the end of the retry delay of a failed check, or at its creation time when it has no Priority event. A round SHALL give the key to the row `alternatives` only when that time is later than the row's last success, or the row has none. A running check unit SHALL NOT wake the row again.
+
+#### Scenario: The check unit is in flight
+- **WHEN** the round at T plus 10 minutes succeeded, the P1 item still holds no check, and a round runs at T plus 15 minutes
+- **THEN** the row `alternatives` is not due by the key
+
+#### Scenario: A failed check inside its retry delay
+- **WHEN** the check of an open P1 item failed at a time F, a round runs at F plus 1 hour, and `roadmap.alternatives.retry_days` is 3 days
+- **THEN** the row `alternatives` is not due by the key
+
+#### Scenario: A failed check after its retry delay
+- **WHEN** the check of an open P1 item failed at a time F, the row `alternatives` last succeeded before F plus `roadmap.alternatives.retry_days` days, that delay ended, and a round runs
+- **THEN** the row `alternatives` is due with the key
 
 ### Requirement: An unread urgent check makes refine due
 A round SHALL give the row `refine` the internal key `("internal", "roadmap", "urgent_checked")` when the roadmap store holds an open P0 or P1 item whose alternatives check is newer than the read time that refine recorded on the item, or that has no read time. A check that refine read, and a check of another Priority, SHALL wake no row.
