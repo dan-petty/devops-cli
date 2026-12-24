@@ -14,7 +14,7 @@ The measurement of the plan, on the tree at `365a1bc3e`:
 
 ## Goals / Non-Goals
 
-Goals: each row of the issue holds one decision and the tree matches it; the settings model holds no setting that no module reads except the `branch_runs` keys that #8396 (open) will read; a test fails when a new setting arrives with no reader; the specs and module text that name removed code change in the same pull request.
+Goals: each row of the issue holds one decision and the tree matches it; the settings model holds no setting that no module reads except the `branch_runs` keys that #11390 will resolve; a test fails when a new setting arrives with no reader; the specs and module text that name removed code change in the same pull request.
 
 Non-Goals: the metrics and alerts with no writer (#11126, open); the two other requirements of `roadmap-service-loops` that describe a poll loop; any change to the read route `GET /api/v1/roadmap/repos/{owner}/{name}/insights`; a vulture hook or any CI row (see Decisions).
 
@@ -32,7 +32,7 @@ The six keys are not added to `CONST_REMOVED_CONFIG_KEYS` (`src/devops_cli/confi
 
 ### Keep `branch_runs` and name it in the allowlist
 
-`roadmap.stage.branch_runs`, `roadmap.implement.branch_runs` and `roadmap.refine.branch_runs` stay (`src/devops_cli/config/settings.py:1656`, `:1728`, `:2682`). #8396 is open and its trial reads this setting; `src/devops_cli/roadmap/branch_runs.py` holds the plan and its own tests. The allowlist of the new guard holds the three keys with the reason `#8396`.
+`roadmap.stage.branch_runs`, `roadmap.implement.branch_runs` and `roadmap.refine.branch_runs` stay (`src/devops_cli/config/settings.py:1656`, `:1728`, `:2682`). #11390 builds the reader for the job `refine`, makes the settings of `stage` and `implement` accept only 1, and deletes the code of `src/devops_cli/roadmap/branch_runs.py` that still has no caller. The trial #8396 adds no code and waits for #11390. The allowlist of the new guard holds the three keys with the reason `#11390`.
 
 ### Connect `output.syntax_theme` in the console
 
@@ -60,7 +60,7 @@ Each removed function takes with it the code that only it uses and the tests tha
 
 The issue asks for a check that fails when a setting has no reader, and names `vulture` first. The proposal — Existing Tool Considered holds the measurement that rejects it as the gate: 2394 findings on `src`, 344 unused functions left after the 22 framework decorator patterns of this tree, and 5 of the issue's 8 setting rows found. `CHANGELOG.md:11357` records the same trial and the same reason.
 
-`tests/config/test_every_setting_has_a_reader.py` holds the guard. For each dotted key of `_field_keys(Settings)` (`src/devops_cli/config/settings.py:4490`), it searches every `.py` file of `src/devops_cli` other than `config/settings.py` for the field name as a whole word, and it fails when the set of keys with no match is not a subset of the allowlist. A second assertion requires each allowlist key to be a declared key of `Settings`, so an entry cannot outlive its setting. The allowlist is a dict from dotted key to reason and holds the three `branch_runs` keys with `#8396`.
+`tests/config/test_every_setting_has_a_reader.py` holds the guard. For each dotted key of `_field_keys(Settings)` (`src/devops_cli/config/settings.py:4490`), it searches every `.py` file of `src/devops_cli` other than `config/settings.py` for the field name as a whole word, and it fails when the set of keys with no match is not a subset of the allowlist. A second assertion requires each allowlist key to be a declared key of `Settings`, so an entry cannot outlive its setting. The allowlist is a dict from dotted key to reason and holds the three `branch_runs` keys with `#11390`.
 
 The guard's docstring states its limit, which is the census's limit: it resolves a name, so a setting whose field name another module uses for another purpose passes it. The two rows the census misses today are in that limit: `branch_runs` and `service.poll_interval_seconds`.
 
@@ -71,7 +71,7 @@ The issue asks to clear each removed key from each live settings ConfigMap befor
 ## Rejected alternatives
 
 - **Connect the six settings to product code.** Evidence: no open item asks for any of them. The census gives 633 declared keys and 6 with no reader, and the issue names no user of `data.logs_dir`, `gitea.argocd_username`, the two brain caps or the two poll intervals; the sweep that a poll interval would schedule runs on a cron schedule since `251379f65`. Connecting them adds product code with no current need.
-- **Keep `branch_runs` out of the work, or remove it.** Evidence: `#8396` is open with `status/ready` in the snapshot, and `src/devops_cli/roadmap/branch_runs.py:1-4` names the setting and its plan. Removing it blocks the open trial; connecting it now builds the reader that the trial of `#8396` is meant to decide.
+- **Keep `branch_runs` out of the work, or remove it.** Evidence: `#11390` builds the reader for `refine`, makes the settings of `stage` and `implement` accept only 1, and deletes the code of `branch_runs.py` that still has no caller; `#8396` adds no code and waits for `#11390`. Removing the keys here blocks #11390; connecting them now builds a reader that #11390 owns.
 - **Remove `output.syntax_theme`.** Evidence: `openspec/specs/console-output/spec.md:64` requires the syntax highlighter to use `ansi_light` when `output.syntax_theme` selects it, so removal breaks an existing requirement and removes a documented setting. Connecting it costs one resolver in `src/devops_cli/output/console.py`.
 - **Connect the two options.** Evidence: `analyze_pr` (`src/devops_cli/commands/analyze.py:482`) has no file whose metadata it regenerates, and `repos worktrees add` (`src/devops_cli/commands/repos.py:1026`) prunes nothing: the prune command at `:1118` reads `--scratch-max-age`. No open item asks for either.
 - **Connect `publish_public_insights` to the weekly aggregate run.** Evidence: the route reads the key (`src/devops_cli/server/roadmap_reader.py:394`) and the dashboard panel reads the route, so a caller would give the route data. The item's own decision is remove, and no open item asks for the route's data; the route keeps serving the key and returns an empty list while no writer exists.
