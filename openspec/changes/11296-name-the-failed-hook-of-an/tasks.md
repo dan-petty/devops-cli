@@ -1,74 +1,56 @@
 # Tasks
 
-## 1. Name the failed hooks in the log line (behavior)
+## 1. Name the failed hooks in the log line
 
-Kind: behavior. Reads: `src/devops_cli/roadmap/phases/agent.py`,
-`src/devops_cli/lang/en/messages.py`, `tests/roadmap/phases/test_roadmap_phase_agent.py`. Changes:
-`tests/roadmap/phases/test_roadmap_phase_agent.py`,
+Kind: behavior. Changes: `tests/roadmap/phases/test_roadmap_phase_agent.py`,
 `src/devops_cli/roadmap/phases/agent.py`, `src/devops_cli/lang/en/messages.py`.
 
-- [ ] 1.1 Add the failing tests in `tests/roadmap/phases/test_roadmap_phase_agent.py`.
-  `test_a_failed_hook_line_names_each_failed_hook_and_its_exit_code` gives `_hooks_failure` the
-  `Hooks` fake with `failing=(1,)` and the sample output of design D1 (the passing line and the
-  two failed `- hook id:` / `- exit code:` blocks), and asserts that the printed line is
-  `agent: the hooks of the stage pre-commit exited 1: hook-first (1), hook-second (1)` and holds
-  neither `hook-pass` nor any other hook output text.
-  `test_a_passing_hook_line_is_unchanged` calls `_hooks_failure` with passing hooks and asserts that
-  the printed lines are `agent: the hooks of the stage pre-commit exited 0` and
-  `agent: the hooks of the stage pre-push exited 0`; it also asserts that `_failed_hooks` returns no
-  pair for a verbose passed hook output that holds `- hook id: hook-pass` and no `- exit code:`
-  line. On the base, the failed line has no hook list and `_failed_hooks` does not exist.
-  `test_a_modified_files_hook_does_not_take_an_exit_code_from_hook_output` gives `_failed_hooks`
-  the output of a modified-files hook (`- hook id: hook-modified`,
-  `- files were modified by this hook`, an empty line, then hook output that starts with
-  `- exit code: 2`) and asserts that it returns no pair. It also checks that a `- duration:` line
-  between `- hook id:` and `- exit code:` still gives the pair.
-  `test_a_hook_output_that_prints_hook_lines_adds_no_hook` gives `_failed_hooks` a failed hook
-  block for `hook-first` with exit code 1, a blank line, then hook output that holds
-  `- hook id: hook-output` and `- exit code: 7`, and asserts that it returns
-  `(("hook-first", 1),)`. It also gives the output of a modified-files hook whose hook output holds
-  the same two lines and asserts that it returns no pair.
-  - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py`
-- [ ] 1.2 Implement design D1 and D2. Add `_failed_hooks()` to
-  `src/devops_cli/roadmap/phases/agent.py` with the failed status line anchor of D1, compute the
-  suffix in `_hooks_failure()` at line 354, and change `agent_hooks_ran` at
-  `src/devops_cli/lang/en/messages.py:3746` to hold `{hooks}`. Run
-  `uv run devops docs generate` and commit any regenerated documentation.
-  - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py`
+- [ ] 1.1 Add two failing tests in `tests/roadmap/phases/test_roadmap_phase_agent.py`. Both use the
+  `Hooks` fake with `_run()`, and read the printed lines with `capsys`. Give the fake the parameter
+  `passing_output: str = ""`, which is the output of a run with the status 0.
+  - `test_a_failed_hook_line_names_each_failed_hook` has one failed run for each case. It asserts the
+    complete printed line `agent: the hooks of the stage pre-commit exited 1<list>`. It also asserts
+    that the repair request ends with the last 3000 characters of the output, and holds no more of
+    it. The cases are:
+    - one passed hook and two failed hooks: `: hook-first (1), hook-second (2)`
+    - a first failed hook with more than 3000 characters of output, and a second failed hook: both
+      names
+    - a hook that only changed files, with the hook output `- exit code: 2`:
+      `: hook-modified (files modified)`
+    - a failed hook with the lines `- hook id: hook-output` and `- exit code: 7` in its output:
+      `: hook-first (1)`
+    - a failed block with the id `mypy[strict]`, a `- duration:` line and the exit code -9:
+      `: mypy[strict] (-9)`
+    - an output with no failed block: no list
+  - `test_a_passing_hook_line_names_no_hook` gives each run the status 0 and a complete failed block
+    as output. It asserts that the lines are `agent: the hooks of the stage pre-commit exited 0` and
+    `agent: the hooks of the stage pre-push exited 0`.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py -k hook_line` (fails before task 1.2)
+- [ ] 1.2 Implement D1, D2 and D3 of the design. Then run `uv run devops docs generate` and commit a
+  changed document.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py tests/roadmap/stage/test_roadmap_stage_agent_workspace.py`
   - Verification: `$ uv run mypy --python-version 3.15 --strict src/devops_cli/roadmap/phases/agent.py`
-  - Verification: `$ uv run devops docs generate && uv run devops docs check`
+  - Verification: `$ uv run devops docs check`
 
-## 2. State the gate facts in the repair request (behavior)
+## 2. State the two facts of the gate in the repair request
 
-Kind: behavior. Reads: `src/devops_cli/lang/en/messages.py`,
-`tests/roadmap/phases/test_roadmap_phase_agent.py`. Changes:
-`tests/roadmap/phases/test_roadmap_phase_agent.py`, `src/devops_cli/lang/en/messages.py`.
+Kind: behavior. Changes: `tests/roadmap/phases/test_roadmap_phase_agent.py`,
+`src/devops_cli/lang/en/messages.py`.
 
-- [ ] 2.1 Add the failing test
-  `test_the_repair_request_names_the_default_branch_config_and_the_untracked_file_cause` in
+- [ ] 2.1 Add the failing test `test_the_repair_request_states_the_two_facts_of_the_gate` in
   `tests/roadmap/phases/test_roadmap_phase_agent.py`. It runs one failed hook with a repair round
-  left, as `test_a_failed_hook_goes_back_to_the_same_conversation` does, reads `_prompts(script)`,
-  and asserts that the request names `.pre-commit-config.yaml`, the default branch and that an edit
-  of the file does not repair the failure, and that it names `git reset --hard`,
-  `root-untracked-files` and the instruction to remove a file that no commit holds when a hook
-  names it. On the base, the request lacks both facts.
+  left, as `test_a_failed_hook_goes_back_to_the_same_conversation` does, and reads
+  `_prompts(script)`. It asserts that the request holds these parts of D4:
+  - "reads `.pre-commit-config.yaml` from the default branch" and "does not repair the failure"
+  - "`git reset --hard`", "`root-untracked-files`" and "remove the file from the checkout"
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py -k repair_request` (fails before task 2.2)
+- [ ] 2.2 Put the sentences of D4 in `agent_repair_request`. Then run `uv run devops docs generate`
+  and commit a changed document.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py`
-- [ ] 2.2 Change `agent_repair_request` at `src/devops_cli/lang/en/messages.py:3752-3755` to the
-  text of design D3. Run `uv run devops docs generate` and commit any regenerated documentation.
-  - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py`
-  - Verification: `$ uv run devops docs generate && uv run devops docs check`
-
-## 3. Integration checks
-
-Kind: other. Reads: the changed files. Changes: none.
-
-- [ ] 3.1 Run the focused tests, the lint target and the strict OpenSpec validation.
-  - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py`
-  - Verification: `$ make lint`
-  - Verification: `$ openspec validate 11296-name-the-failed-hook-of-an --strict`
+  - Verification: `$ uv run devops docs check`
 
 ## Workflow follow-up
 
-- Archive the change with `uv run devops openspec archive 11296-name-the-failed-hook-of-an` after every task is ticked and the checks pass.
-- Pending an agent: after the merge and release, run `uv run devops k8s logs --query '{namespace="devops", container="agent"} |= "agent: the hooks of the stage pre-commit"' --since 7d --limit 1000` (the Loki query of #11296 in the 7-day retention window) and post in one comment on #11296 that each returned line for the stage `pre-commit` with a status that is not 0 names a failed hook and its exit code.
+- Archive the change with `uv run devops openspec archive 11296-name-the-failed-hook-of-an` after you tick each task and the checks pass.
+- Pending an agent: less than 7 days after the release that holds this change, read its time with `uv run devops gh api repos/dan-petty/devops-cli/releases/tags/<tag> --jq .published_at`. Then run `uv run devops k8s logs --query '{namespace="devops", container="agent"} |= "agent: the hooks of the stage pre-commit"' --since <minutes>m --limit 1000`, where `<minutes>` is the number of full minutes since the release. Post in one comment on #11296 that each line with a status that is not 0 names a hook. Do not count a line of a pod with an older image. List a line with the status 124 separately: that run reached its time limit, and pre-commit gave no output.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
