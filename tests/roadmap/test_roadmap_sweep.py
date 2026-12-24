@@ -355,7 +355,7 @@ def test_sweep_cmd_dry_run_empty_locked_and_run(monkeypatch: pytest.MonkeyPatch)
     assert "No repositories configured for sweep." in empty.output
 
     fake_settings.service.repos = ["example/app"]
-    fake_windows = SimpleNamespace(limit=100, spent=lambda: 20)
+    fake_windows = SimpleNamespace(remaining_ratio=lambda: 0.8)
     monkeypatch.setattr(
         shared_state, "install_shared_windows", lambda _r, optional=True: fake_windows
     )

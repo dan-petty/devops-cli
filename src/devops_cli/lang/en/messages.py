@@ -2741,6 +2741,12 @@ class ServeMessages:
         "The process is stopping, so the request does not wait for the shared request windows "
         "of installation {installation}."
     )
+    # The one log line of a GitHub request that waits long for a shared request window (#11266).
+    window_wait: str = (
+        "The GitHub request window {window} of installation {installation} is full: a request of "
+        "the row {row} waited {waited:.0f} s, and the window has room again in {seconds:.0f} s or "
+        "more."
+    )
     # Raised when a coordination key of valkey-roadmap fails: the caller fails closed (#4563).
     shared_state_unavailable: str = (
         "valkey-roadmap did not answer for {what} ({kind}: {error}). A coordination key fails "
@@ -3973,6 +3979,14 @@ class RoadmapMessages:
         "The draft pull request #{pull} did not pass its reviews, and no job repairs it: no fix "
         "round is left, the last fix changed nothing, or a review asks to discard or to update the "
         "work. The reviews on the pull request hold the findings."
+    )
+    watch_stop_unfixed: str = (
+        "The draft pull request #{pull} did not pass its reviews, and no fix round is left. The "
+        "reviews on the pull request hold the findings."
+    )
+    watch_stop_last_round: str = (
+        " The last fix round ended with the failure class `{failure_class}` and pushed no change. "
+        "The result lines `roadmap job result:` of the job `fix_checks` hold the cause."
     )
     watch_stop_no_review: str = (
         "The draft pull request #{pull} has no review: {tries} review Jobs of its head gave no "

@@ -4375,8 +4375,8 @@ CONST_ROADMAP_IMPLEMENT_DEADLINE_CAP_SECONDS: Final[int] = 14400
 # limit of the step. ADR 0048 asks at least 300 s.
 CONST_ROADMAP_FIX_CHECKS_JOB_MARGIN_SECONDS: Final[int] = 1800
 CONST_ROADMAP_FIX_CHECKS_JOB_MIN_MARGIN_SECONDS: Final[int] = 300
-# The wait before the next attempt of a fix unit whose Job left no result line doubles from the
-# first value at each attempt, up to the second (#5027).
+# The wait before the next attempt of a fix unit whose last round was lost (`is_lost`, #11284)
+# doubles from the first value at each attempt, up to the second (#5027).
 CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS: Final[int] = 1800
 CONST_ROADMAP_FIX_CHECKS_RETRY_CAP_SECONDS: Final[int] = 7200
 # The run folder of a phased roadmap step (#6601): `prepare` writes the state file in `state/`,
@@ -4819,6 +4819,9 @@ CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS: Final[float] = 1.0
 # The shortest wait for a full shared request window. A window holds its oldest entry up to
 # and with its reset time, so a wait of 0 would read the full window again at once (#4563).
 CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS: Final[float] = 0.05
+# The wait of one GitHub request for a full shared request window after which the log gets its one
+# line. Near a full window most requests wait for a second or two, which is no finding (#11266).
+CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS: Final[float] = 10.0
 # The marker of every roadmap job's comment, derived from `CommentJob` (#6200).
 CONST_ROADMAP_FIX_CHECKS_COMMENT_MARKER: Final[str] = "<!-- devops roadmap fix-checks -->"
 CONST_ROADMAP_PR_CONFLICTS_MARKER: Final[str] = "<!-- devops roadmap pr_conflicts -->"

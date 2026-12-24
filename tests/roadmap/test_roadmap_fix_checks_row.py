@@ -1,7 +1,7 @@
 """The fix-checks units that the watch row starts (#5027): one Job from CronJob
 `devops-cli-runner` for each due head and check, a 409 for a second create, the shared limit of the
-model Jobs with the fix Jobs first, the report of an ended Job, and the next attempt of a Job that
-left no result line.
+model Jobs with the fix Jobs first, the report of an ended Job, and the next attempt of a round that
+did not judge the work.
 
 The Kubernetes API is faked at its edge, and the CronJob template is the committed manifest
 `k8s/devops/cronjob-runner.yaml`.
@@ -39,14 +39,18 @@ from devops_cli.k8s.cluster_job import (
     stage_job_labels,
 )
 from devops_cli.k8s.cluster_job_api import ClusterJobs
+from devops_cli.roadmap.failure import ACTION_BY_CLASS, FailureAction, FailureClass
 from devops_cli.roadmap.fix_checks_row import (
     FixDue,
+    UnitRecord,
     fix_checks_deadline,
     fix_unit,
     result_of,
     run_fix_checks_round,
+    unit_records,
 )
 from devops_cli.roadmap.job_launcher import launch, model_slots, runner_job
+from devops_cli.roadmap.steps.fix_checks import restart_marks
 from devops_cli.roadmap.stores.store import FixChecksRecordKey, ItemField
 from devops_cli.telemetry.instruments import SERVICE_FIX_CHECKS_JOBS_TOTAL
 from tests.support.fakes.kubernetes import FakeCluster, pod, status, terminated
@@ -1057,3 +1061,151 @@ def test_fix_conflict_result_line_holds_one_attempt_and_fix_conflict_attempt(
     assert attempt_keys == ["attempt=1"]
     assert repair_keys == ["fix_conflict_attempt=1"]
     assert result_fields(caplog)[0]["first_pass"] == "true"
+
+
+# ── A lost round: the agent did not judge the work (#11284) ──────────────────────────────
+
+
+def _end_with(kube: FakeCluster, job: dict[str, Any], *, at: Any = NOW, **printed: str) -> None:
+    """End `job` at `at` with the result line of the step that holds `printed`."""
+    _end(job, at=at)
+    line = json.dumps({"job": "fix_checks", "repo": REPO, "pull": 7, **printed})
+    kube.core.answers["list_namespaced_pod"] = [pod(f"{job['metadata']['name']}-x1", "devops")]
+    kube.core.answers["read_namespaced_pod_log"] = f"{line}\n"
+
+
+def _attempts(kube: FakeCluster) -> list[str]:
+    return [job["metadata"]["annotations"]["roadmap.devops-cli/attempt"] for job in _jobs(kube)]
+
+
+def _keyed(due: FixDue, attempt: int) -> str:
+    """The name of the Job of attempt `attempt` of `due`."""
+    key = f"7:{HEAD}:{CHECK}" if attempt == 1 else f"7:{HEAD}:{CHECK}#{attempt}"
+    return RepoRef(REPO).unit_name(ServiceRow.FIX_CHECKS, key, due.item)
+
+
+@pytest.mark.parametrize("klass", [None, *FailureClass])
+def test_a_failed_round_gets_the_next_attempt_only_for_a_class_with_the_action_retry(
+    kube: FakeCluster,
+    config: Callable[..., Path],
+    store: InMemoryRoadmapStore,
+    caplog: pytest.LogCaptureFixture,
+    klass: FailureClass | None,
+) -> None:
+    """A round that `failed` with a class whose action in `ACTION_BY_CLASS` is `retry` did not
+    judge the work, so its unit gets the next attempt after the wait of the outcome `none`. Its
+    line, its count and its annotation stay `failed` with the class. A round of another class, or
+    of an agent that answered and changed nothing (no class), ends its unit (#11284)."""
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    due = _stored_due(store)
+    _stored_round(store, due)
+    (first,) = _jobs(kube)
+    _end_with(kube, first, result="failed", **({"class": klass.value} if klass else {}))
+    before = _count("failed")
+    retried = klass is not None and ACTION_BY_CLASS[klass] is FailureAction.RETRY
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        wait = timedelta(seconds=CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS)
+        ended = _stored_round(store, due, at=NOW + timedelta(seconds=1))
+        early = _stored_round(store, due, at=NOW + wait - timedelta(seconds=1))
+        later = _stored_round(store, due, at=NOW + wait)
+
+    (fields,) = result_fields(caplog)
+    assert (ended.reported, early.created, later.created) == (
+        {_keyed(due, 1): "failed"},
+        (),
+        (_keyed(due, 2),) if retried else (),
+    )
+    assert (
+        fields["result"],
+        fields["class"],
+        _count("failed") - before,
+        _jobs(kube)[0]["metadata"]["annotations"][OUTCOME_ANNOTATION],
+    ) == ("failed", klass.value if klass else "none", 1, "failed")
+
+
+@pytest.mark.parametrize(
+    ("result", "klass"),
+    [("wait", "ci_infra"), ("stopped", "ci_infra"), ("skipped", "head_moved")],
+)
+def test_another_result_ends_its_unit_also_with_a_class_that_has_the_action_retry(
+    kube: FakeCluster,
+    config: Callable[..., Path],
+    store: InMemoryRoadmapStore,
+    result: str,
+    klass: str,
+) -> None:
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    due = _stored_due(store)
+    _stored_round(store, due)
+    _end_with(kube, _jobs(kube)[0], result=result, **{"class": klass})
+
+    ended = _stored_round(store, due, at=NOW + timedelta(seconds=1))
+    later = _stored_round(store, due, at=NOW + timedelta(days=1))
+
+    assert (ended.reported, later.created) == ({_keyed(due, 1): result}, ())
+
+
+def test_the_lost_rounds_of_a_unit_stop_at_the_continuations_of_an_item(
+    kube: FakeCluster, config: Callable[..., Path], store: InMemoryRoadmapStore
+) -> None:
+    config(roadmap={"fix_checks": {"mode": "on"}, "implement": {"continuations_per_item": 1}})
+    due = _stored_due(store)
+    at = NOW
+    for _ in range(3):
+        _stored_round(store, due, at=at)
+        _end_with(kube, _jobs(kube)[-1], at=at, result="failed", **{"class": "provider"})
+        _stored_round(store, due, at=at + timedelta(seconds=1))
+        at += timedelta(days=1)
+
+    assert _attempts(kube) == ["1", "2"]
+
+
+@pytest.mark.parametrize(
+    ("printed", "spent"),
+    [({"result": "failed"}, 1), ({"result": "failed", "class": "provider"}, 2)],
+    ids=["judged", "lost"],
+)
+def test_a_retry_of_a_person_gives_the_same_head_a_new_round_while_the_ended_jobs_are_kept(
+    kube: FakeCluster,
+    config: Callable[..., Path],
+    store: InMemoryRoadmapStore,
+    printed: dict[str, str],
+    spent: int,
+) -> None:
+    """The cluster keeps an ended Job for 24 hours, and its name holds the attempt. So the retry
+    keeps the number of the last attempt and starts the count again: the next Job starts at once
+    with a new name, also before the wait of a lost round ends. The unit then has all its attempts,
+    and its first wait is 30 minutes again (#11284)."""
+    config(roadmap={"fix_checks": {"mode": "on"}, "implement": {"continuations_per_item": 1}})
+    due = _stored_due(store)
+    at = NOW
+    for _ in range(spent):
+        at += timedelta(days=1)
+        _stored_round(store, due, at=at)
+        _end_with(kube, _jobs(kube)[-1], at=at, **printed)
+        _stored_round(store, due, at=at + timedelta(seconds=1))
+    item = store.item(due.item)
+    assert item is not None
+
+    store.set_marks(item, restart_marks(item.job_record))
+
+    at += timedelta(seconds=2)
+    created = [_stored_round(store, due, at=at).created]
+    _end_with(kube, _jobs(kube)[-1], at=at, result="failed", **{"class": "provider"})
+    wait = CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS
+    for seconds in (1, wait - 1, wait):
+        created.append(_stored_round(store, due, at=at + timedelta(seconds=seconds)).created)
+    _end_with(kube, _jobs(kube)[-1], at=at, result="failed", **{"class": "provider"})
+    for days in (1, 2):
+        created.append(_stored_round(store, due, at=at + timedelta(days=days)).created)
+    assert created == [(_keyed(due, spent + 1),), (), (), (_keyed(due, spent + 2),), (), ()]
+
+
+@pytest.mark.parametrize("failure", [{}, {"failure": "mallory"}, {"failure": None}])
+def test_a_unit_record_with_no_class_of_the_table_is_read(failure: dict[str, Any]) -> None:
+    """The record of an earlier release holds no class, and a later one can hold a new class. Both
+    records keep their units (#11284)."""
+    text = json.dumps({"7:a:b": {"attempt": 2, "outcome": "failed", "retry_at": 0, **failure}})
+
+    assert unit_records(text) == {"7:a:b": UnitRecord(attempt=2, outcome="failed")}

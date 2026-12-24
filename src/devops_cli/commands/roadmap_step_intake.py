@@ -61,6 +61,7 @@ def intake_step_cmd(
     from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap.job_result import job_lines_to_stderr
     from devops_cli.roadmap.steps.intake import dry_run_result, run_intake_step
+    from devops_cli.roadmap.stores.listing_snapshot import intake_listing
     from devops_cli.roadmap.stores.store import get_roadmap_store
 
     target = _repository(repo)
@@ -71,7 +72,7 @@ def intake_step_cmd(
     try:
         with job_lines_to_stderr(), request_scope(repo=target, row="intake"):
             report = run_intake_step(
-                get_roadmap_store(target),
+                get_roadmap_store(target, listing=intake_listing()),
                 repo=target,
                 item_number=item,
                 limit=limit,
