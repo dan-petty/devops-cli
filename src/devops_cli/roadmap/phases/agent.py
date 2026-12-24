@@ -57,6 +57,7 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
 from pydantic_ai.workspaces import WorkspaceError
 
+from devops_cli.ai.agents.step_traces import StepTraces
 from devops_cli.ai.client.models import AICredentialsError
 from devops_cli.ai.client.style_request import with_style_request
 from devops_cli.ai.models.task_window import TaskWindowModel
@@ -504,6 +505,7 @@ def _build_agent(
             request_timeout=deadline,
         ),
         capabilities=[
+            StepTraces(),
             *gateway_retry_capabilities(model),
             LocalWorkspace(checkout, env=env),
             coder,
