@@ -462,6 +462,21 @@ def test_implement_workflow_builds_minimal_spec_with_required_labels() -> None:
     )
 
 
+def test_the_implement_agent_starts_under_a_subreaper() -> None:
+    """PID 1 of an Argo step is `argoexec emissary`, which collects one ended process each second.
+    Each commit of a test run leaves one orphan of git, so the agent needs a parent that collects
+    them all: the pod reached its process limit without it."""
+    import yaml
+
+    from tests.support.paths import REPO_ROOT
+
+    path = REPO_ROOT / "k8s" / "devops" / "workflowtemplate-roadmap-implement.yaml"
+    templates = yaml.safe_load(path.read_text(encoding="utf-8"))["spec"]["templates"]
+    agent = next(template for template in templates if template["name"] == "agent")
+
+    assert agent["container"]["command"] == ["tini", "-s", "--", "devops"]
+
+
 def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
     """`workflowtemplate-roadmap-implement.yaml` splits prepare, agent and publish into three
     ordered step pods sharing one PVC with OnWorkflowCompletion GC, strict secret split, exit-75
