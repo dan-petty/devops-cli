@@ -508,7 +508,7 @@ AI code review, chat agents, RAG semantic search, and embeddings.
 | `tasks.review.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
 | `tasks.review.context_window` | `Union` | `256000` | `DEVOPS_CLI_AI_TASK_REVIEW_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
 | `tasks.review.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
-| `tasks.review.max_tokens` | `Union` | `64000` | `DEVOPS_CLI_AI_TASK_REVIEW_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.review.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
 | `tasks.review.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
 | `tasks.review.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
 | `tasks.review.api_base_url` | `Union` | - | - | - |
@@ -523,7 +523,7 @@ AI code review, chat agents, RAG semantic search, and embeddings.
 | `tasks.review_defects.top_p` | `Union` | - | - | - (Bounds: >= 0.0, <= 1.0) |
 | `tasks.review_defects.context_window` | `Union` | `256000` | `DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_CONTEXT_WINDOW` | Context window of this task in tokens, in place of `ai.context_window` (Bounds: > 0) |
 | `tasks.review_defects.num_ctx` | `Union` | - | - | - (Bounds: > 0) |
-| `tasks.review_defects.max_tokens` | `Union` | `64000` | `DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
+| `tasks.review_defects.max_tokens` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_MAX_TOKENS` | Limit of the reply of this task in tokens, in place of `ai.max_tokens` (Bounds: > 0) |
 | `tasks.review_defects.ollama_urls` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_DEFECTS_OLLAMA_URLS` | Ollama service URLs of this task, in place of `ai.ollama_urls` |
 | `tasks.review_defects.ollama_max_parallel` | `Union` | - | - | - (Bounds: > 0) |
 | `tasks.review_defects.api_base_url` | `Union` | - | - | - |

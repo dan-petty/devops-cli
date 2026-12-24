@@ -14,8 +14,10 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
 
 from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.models.gateway import CutReplyRetry
 from devops_cli.ai.spend.ledger import SpendLedger, track_request_spend
 from devops_cli.github.request_scope import request_scope
+from tests.support.fakes.model import ModelAnswer
 
 if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
@@ -65,6 +67,22 @@ def test_build_agent_tracks_spend_for_each_model_request(
     rows = _spend_rows(spend_ledger)
     assert len(rows) == 1
     assert rows[0][:3] == ("chat_test", "chat", "fake")
+
+
+def test_a_cut_reply_that_is_asked_for_again_writes_its_own_spend_record(
+    model_fake: ModelFake, spend_ledger: SpendLedger
+) -> None:
+    """The reply that the output token limit cut costs its tokens, so the ledger holds one record
+    for it and one for the reply that answers (#10902)."""
+    model_fake.answer(ModelAnswer(content="", finish_reason="length", output_tokens=64000))
+    model_fake.answer(ModelAnswer(content="Second reply", output_tokens=7))
+
+    agent = build_agent(task="chat", name="test_agent", capabilities=[CutReplyRetry()])
+    res = agent.run_sync("Hello")
+
+    with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as db:
+        spent = [row[0] for row in db.execute("SELECT completion_tokens FROM ai_spend_records")]
+    assert (res.output, sorted(spent)) == ("Second reply", [7, 64000])
 
 
 _GATEWAY_URL = "https://llm.example.com/v1"

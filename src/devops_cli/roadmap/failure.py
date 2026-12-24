@@ -222,8 +222,8 @@ CLASS_BY_EXCEPTION: Final[tuple[tuple[type[DevOpsCLIError], FailureClass], ...]]
 # return to New after `roadmap.stage.plan_defect_limit` refused plans limits its attempts. A
 # parser error waits 6 hours, as one fixed wait did before. A spent provider key waits 1 hour: a
 # probe costs one refused call, and the first probe after a person raised the limit works.
-# A reply that the output token limit cut waits 6 hours, as a parser error does: the same prompt
-# with the same limit gives the same cut reply (#10865).
+# A reply that the output token limit cut waits 6 hours, as a parser error does: the job asked for
+# the reply 2 times (#10902), and each cut reply costs its tokens up to the limit (#10865).
 # An item that changed while the job worked waits for no time: the next round reads it again.
 RETRY_AFTER: Final[Mapping[FailureClass, timedelta]] = MappingProxyType(
     {

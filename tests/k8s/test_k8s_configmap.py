@@ -14,9 +14,7 @@ import pytest
 import yaml
 from ruamel.yaml import YAML
 
-from devops_cli.config.defaults import DEFAULT_AI_REVIEW_MAX_TOKENS
 from devops_cli.config.settings import (
-    AIReviewTaskOverride,
     GitHubAppConfig,
     InfraConfig,
     InfraRepoConfig,
@@ -839,14 +837,14 @@ def test_every_deepseek_task_sets_a_reasoning_effort(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", ["configmap.yaml", "configmap-sandbox.yaml"])
-def test_every_structured_deepseek_task_caps_its_reply(name: str) -> None:
-    """The model does not obey `reasoning_effort`, so each task whose job asks for a structured
-    reply caps the reply at the limit of the review task (#10902)."""
+def test_the_refine_consolidate_and_review_tasks_cap_a_reply(name: str) -> None:
+    """The model does not obey `reasoning_effort`, so each task whose call asks again for a cut
+    reply caps the reply (#10902)."""
     tasks = _committed_config(name)["ai"]["tasks"]
-
-    caps = {
-        task: tasks[task].get("max_tokens") for task in ("refine", "refine_review", "consolidate")
+    capped = {
+        task: values["max_tokens"] for task, values in tasks.items() if "max_tokens" in values
     }
 
-    assert caps == dict.fromkeys(caps, AIReviewTaskOverride().max_tokens)
-    assert AIReviewTaskOverride().max_tokens == DEFAULT_AI_REVIEW_MAX_TOKENS
+    assert capped == dict.fromkeys(
+        ("refine", "refine_review", "consolidate", "review", "review_defects"), 64000
+    )

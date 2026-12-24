@@ -134,19 +134,23 @@ The module `failure.py` SHALL hold the tuple `CLASS_BY_EXCEPTION` of (exception 
 - **THEN** the class is the class of its parent
 
 #### Scenario: A reply that the output token limit cut
-- **WHEN** the last run of `run_structured_output` gets `OutputTokenLimitExceeded` from pydantic-ai, with or without a `ValidationError` as its cause
+- **WHEN** `run_structured_output` gets `OutputTokenLimitExceeded` from pydantic-ai, with or without a `ValidationError` as its cause
 - **THEN** it raises `OutputTokenLimitError` with the output token limit of the call and the output tokens of the last reply, `failure_class_of` gives `output_cap`, and `output_cap` is not in `INFRA_CLASSES`
 
-### Requirement: A cut structured reply is asked for again
-When the output token limit cuts a structured reply, `run_structured_output` SHALL start the run again with the same messages and settings, and log one warning. It SHALL start at most `CONST_AI_OUTPUT_LIMIT_ATTEMPTS` runs, which is 2, and then raise `OutputTokenLimitError`. No other error SHALL start this new run.
+### Requirement: A cut reply is asked for again
+When the output token limit cuts the reply of a model request of `run_structured_output` or of `investigate`, streamed or not, the capability `CutReplyRetry` SHALL send the same request again. It SHALL make at most `CONST_AI_OUTPUT_LIMIT_ATTEMPTS` attempts, which is 2, and SHALL keep the messages and the tool results of the run. Each attempt SHALL write its own spend record. When the limit cuts the last attempt, `run_structured_output` and the refine judge SHALL raise `OutputTokenLimitError`.
 
 #### Scenario: The second reply is complete
 - **WHEN** the limit cuts the first reply and the second reply is valid
-- **THEN** `run_structured_output` returns the second reply after 2 model calls
+- **THEN** the run returns the second reply after 2 model requests, and the spend ledger holds 2 records
 
 #### Scenario: The limit cuts each reply
 - **WHEN** the limit cuts the first reply and the second reply
-- **THEN** `run_structured_output` raises `OutputTokenLimitError` after 2 model calls
+- **THEN** `run_structured_output` raises `OutputTokenLimitError` after 2 model requests
+
+#### Scenario: The limit cuts each reply of the refine judge
+- **WHEN** the limit cuts the two replies of the refine judge
+- **THEN** the judge raises `OutputTokenLimitError` with the step `judge`, and the class of the result line is `output_cap`
 
 ### Requirement: A step has a name
 The module `failure.py` SHALL hold `StepName`, a string enum of the steps that the jobs name: `plan`, `apply`, `investigate`, `place`, and the steps that only the metric `devops_cli_roadmap_step_seconds` names, such as `select` and `publish`. A failed job SHALL record only a step that it records today. A stored step SHALL stay a string that `StepName` reads. The values SHALL be unique one-word strings.

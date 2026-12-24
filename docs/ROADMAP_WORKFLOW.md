@@ -279,7 +279,7 @@ A stop has a class (`roadmap/failure.py`, #3065). A stop site that knows its cau
 | `no_change_in_fix` | `wait` | A run of the agent made no commit. The stop shows the last message of the agent. An agent reads it and chooses the action, and a second agent checks the choice |
 | `tests_lost` | `wait` | A record of an earlier Job: the agent removed or renamed a test |
 | `head_moved` | `retry` | The item changed while the job worked. The next round reads it again |
-| `output_cap` | `raise_limit` | The output token limit cut a structured reply, and the reply of the second run, before it held a valid output (`OutputTokenLimitError`, #10865, #10902), or a record of an earlier Job says that a model reply reached the output cap. The model answered, so the class is not an infrastructure cut |
+| `output_cap` | `raise_limit` | The output token limit cut a structured reply, and the reply of the second attempt, before it held a valid output (`OutputTokenLimitError`, #10865, #10902), or a record of an earlier Job says that a model reply reached the output cap. The model answered, so the class is not an infrastructure cut |
 | `limit_reached` | `raise_limit` | A run of the agent reached a usage limit of `roadmap.implement` (`max_requests` or `max_tool_calls`), or the kubelet evicted the runner pod for a storage limit (#5960). The reason names the limit |
 | `read_only_path` | `wait` | A command wrote to a path that the Job mounts read-only. A new attempt or a new runner image writes to the same path, so an agent fixes the cause in a pull request |
 | `outside_plan` | `wait` | A record of an earlier Job: a change outside the paths of the plan |

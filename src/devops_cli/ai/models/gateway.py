@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any, Final
 
 from pydantic_ai import RunContext
@@ -37,6 +38,7 @@ from pydantic_ai.exceptions import (
     ModelAPIError,
     ModelConnectionError,
     ModelTimeoutError,
+    OutputTokenLimitExceeded,
     UnexpectedModelBehavior,
 )
 from pydantic_ai.messages import ModelMessage, ModelResponse
@@ -45,6 +47,7 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings, merge_model_settings
 
 from devops_cli.ai.client.network import gateway_served_backend, gateway_served_model
+from devops_cli.config.constants import CONST_AI_OUTPUT_LIMIT_ATTEMPTS
 
 # The transport phases of a failure that sent no request: the connect, and the wait for a free
 # connection of the pool.
@@ -97,6 +100,34 @@ class GatewayRetryCapability(RetryOnModelErrors[Any]):
             raise error
         return await super().on_model_request_error(
             ctx, request_context=request_context, error=error
+        )
+
+
+class CutReplyRetry(RetryOnModelErrors[Any]):
+    """Send a request again when the output token limit cut its reply, at most
+    `CONST_AI_OUTPUT_LIMIT_ATTEMPTS` attempts in all, which share the request timeout (#10902).
+
+    pydantic-ai does not judge a streamed reply, because its consumer has the reply by then. The
+    event handler of a run (`drain_events`) only reads the stream to its end, so this class judges
+    that reply too. Do not use it with `run_stream()`, which cannot take a second stream.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            retry_on=(OutputTokenLimitExceeded,),
+            max_attempts=CONST_AI_OUTPUT_LIMIT_ATTEMPTS,
+            initial_delay=0.0,
+        )
+
+    async def after_model_request(
+        self,
+        ctx: RunContext[Any],
+        *,
+        request_context: ModelRequestContext,
+        response: ModelResponse,
+    ) -> ModelResponse:
+        return await super().after_model_request(
+            ctx, request_context=replace(request_context, streaming=False), response=response
         )
 
 
@@ -188,6 +219,7 @@ def gateway_retry_capability(model: Any) -> GatewayRetryCapability | None:
 
 
 __all__ = [
+    "CutReplyRetry",
     "GatewayCallModel",
     "GatewayRetryCapability",
     "failed_before_first_event",

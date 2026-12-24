@@ -34,12 +34,14 @@ from pydantic_ai.models import Model
 from devops_cli.ai.client.models import (
     AgentLimitReachedError,
     AIClientError,
+    OutputTokenLimitError,
     StructuredOutputValidationError,
 )
 from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS,
     CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS,
 )
+from devops_cli.config.settings import load_settings
 from devops_cli.docs.path_collector import url_scheme
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.agent_run import RunTrace, StopReason
@@ -180,6 +182,12 @@ def _stopped_error(outcome: InvestigationStopped, message: str) -> AIClientError
     ):
         return StructuredOutputValidationError(
             message, stop_reason=cause.value, step=StepName.JUDGE.value
+        )
+    if cause is StopReason.OUTPUT_LIMIT:
+        return OutputTokenLimitError(
+            message,
+            limit=load_settings().ai.for_task("refine_review").max_tokens,
+            step=StepName.JUDGE.value,
         )
     return AIClientError(message, step=StepName.JUDGE.value)
 

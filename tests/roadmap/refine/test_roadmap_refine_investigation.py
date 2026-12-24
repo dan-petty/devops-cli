@@ -33,6 +33,7 @@ from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
     ModelResponse,
     TextPart,
+    ThinkingPart,
     ToolCallPart,
     UserPromptPart,
     is_retry,
@@ -44,6 +45,7 @@ from devops_cli.ai.client.models import AIClientError, AICredentialsError
 from devops_cli.ai.context_budget import count_tokens
 from devops_cli.ai.spend.ledger import SpendLedger
 from devops_cli.config.constants import (
+    CONST_AI_OUTPUT_LIMIT_ATTEMPTS,
     CONST_ROADMAP_INVESTIGATION_REPLY_WINDOW_SHARE,
     CONST_ROADMAP_PAGE_FETCH_MAX,
     CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS,
@@ -1229,7 +1231,7 @@ def test_a_reply_cut_by_the_output_token_limit_stops_the_run_and_is_not_a_broken
     """A reply with `finish_reason` `length` and no part is a stop by the output token limit
     of the model. It is not a reply that breaks the schema, and the stop says so (#4220).
     pydantic-ai raises `OutputTokenLimitExceeded` for it, a kind of `UnexpectedModelBehavior`."""
-    model, _sent = length_stopped_model(web, monkeypatch)
+    model, sent = length_stopped_model(web, monkeypatch)
     tools = InvestigationTools(source=git_repo, sha=inspect_checkout(git_repo, REPO))
 
     stopped = investigate(
@@ -1241,7 +1243,24 @@ def test_a_reply_cut_by_the_output_token_limit_stops_the_run_and_is_not_a_broken
         stopped.output_limit,
         stopped.schema_broken,
         stopped.cause.reason,
-    ) == ("OutputTokenLimitExceeded", True, False, "output_limit")
+        len(sent),
+    ) == (
+        "OutputTokenLimitExceeded",
+        True,
+        False,
+        "output_limit",
+        CONST_AI_OUTPUT_LIMIT_ATTEMPTS,
+    )
+
+
+def test_a_reply_cut_by_the_output_token_limit_is_asked_for_again(git_repo: Path) -> None:
+    """A model that reasons until the limit does so at random, so the run sends the request again
+    and keeps the second reply (#10902)."""
+    cut = ModelResponse(parts=[ThinkingPart(content="loop")], finish_reason="length")
+
+    script = Script(cut, _SETTLED, reports_input=True)
+
+    assert (_run(git_repo, script), len(script.seen)) == (_SETTLED, CONST_AI_OUTPUT_LIMIT_ATTEMPTS)
 
 
 def test_a_stop_that_is_not_the_output_token_limit_does_not_set_the_flag(
