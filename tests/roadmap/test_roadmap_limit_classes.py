@@ -580,6 +580,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "the least wait for a full window, so a request does not read it again at once",
     ),
+    "CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS": (
+        "other",
+        "the wait of a request after which the log names the full window; it cuts no request",
+    ),
     "CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES": ("kept", "lines of the Job log in a comment"),
     "DEFAULT_ROADMAP_IMPLEMENT_REQUEST_TIMEOUT_SECONDS": (
         "setting",

@@ -178,9 +178,16 @@ def test_a_delivery_mark_falls_back_to_the_process_when_the_store_does_not_answe
 
 
 @pytest.mark.parametrize(
-    ("content", "window"), [(False, "all/hour"), (True, "content/minute")], ids=["all", "content"]
+    ("limits", "content", "window"),
+    [
+        (RequestLimits(3, 2, 4), False, "all/hour"),
+        (RequestLimits(3, 2, 4), True, "content/minute"),
+        (RequestLimits(100, 2, 2), True, "content/hour"),
+    ],
+    ids=["all", "content", "two-full-windows"],
 )
 def test_a_long_wait_writes_one_line_that_names_the_full_window(
+    limits: RequestLimits,
     content: bool,
     window: str,
     server: FakeServer,
@@ -188,16 +195,18 @@ def test_a_long_wait_writes_one_line_that_names_the_full_window(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A sweep that waited for a full window ended at its deadline, and its log named no cause. The
-    line comes once for a wait, after 10 seconds, with the window that has room last (#11266)."""
-    windows = _windows(server, clock)
-    for _ in range(_LIMITS.content_per_minute if content else _LIMITS.per_hour):
+    line comes once for a wait, after 10 seconds. When two windows are full, it names the one that
+    has room last (#11266)."""
+    windows = RequestWindows(valkey_client_on(server), _INSTALLATION, limits, sleep=clock.sleep)
+    for _ in range(limits.content_per_minute if content else limits.per_hour):
         windows.admit(content=content)
+    clock.after_each_sleep(lambda: clock.shift(3600) if len(clock.waits) == 20 else None)
 
     with request_scope(row="redeliver"), caplog.at_level(logging.WARNING):
         windows.admit(content=content)
 
     lines = [record.getMessage() for record in caplog.records if "is full" in record.getMessage()]
-    assert (len(clock.waits) > 10, len(lines)) == (True, 1)
+    assert (len(clock.waits), len(lines)) == (20, 1)
     assert all(part in lines[0] for part in (window, "redeliver", _INSTALLATION, "10 s"))
 
 

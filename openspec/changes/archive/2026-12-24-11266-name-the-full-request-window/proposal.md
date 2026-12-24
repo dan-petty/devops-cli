@@ -20,7 +20,7 @@ A sweep waited in silence for a full shared GitHub request window until its dead
 
 Near a full window most requests wait for 1 or 2 seconds. A line for each of them would be thousands of lines in an hour, so the line comes after 10 seconds. The pauses that stopped the sweeps were 80 to 157 seconds long.
 
-The issue also asked for a limit of 60 seconds for the waits of one row. This change does not add it. Three reviews of its plan (#11272) found defects in it. The last one showed that the limit can stop `_report` of the row `implement` between two writes. The stop of the ended Job is then lost, and the next sweep creates a second Job for the item. The number of requests filled the windows: the redeliveries (#11242) and the full listing of each intake pod (#11348) are corrected at their source.
+The issue also asked for a limit of 60 seconds for the waits of one row. This change does not add it. Three reviews of its plan (#11272) found defects in it. The last one showed that the limit can stop `_report` of the row `implement` between two writes. The stop of the ended Job is then lost, and the next sweep creates a second Job for the item. The number of requests filled the windows. Two other changes correct that at the source: #11242 the redeliveries, and #11348 the full listing of each intake pod.
 
 ## Existing Tool Considered
 
