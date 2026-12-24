@@ -80,10 +80,10 @@ def run_intake_adapter(
     this in for the row."""
     from devops_cli.roadmap.steps.intake import run_intake_step
 
-    report = run_intake_step(
+    run_intake_step(
         store, repo=repo, repo_dir=repo_dir, now=now, model=model, item_number=item_number
     )
-    return JobOutcome(placed_urgent=report.placed_urgent)
+    return JobOutcome()
 
 
 run_metrics_adapter = due_job_runner("metrics")

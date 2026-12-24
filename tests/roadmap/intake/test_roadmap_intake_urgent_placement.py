@@ -45,18 +45,8 @@ def _proposal(priority: str) -> ModelProposal:
     )
 
 
-@pytest.mark.parametrize(
-    ("priority", "urgent"),
-    [
-        ("P0-Critical", True),
-        ("P1-High", True),
-        ("P2-Medium", False),
-        ("P3-Low", False),
-    ],
-)
-def test_a_placement_is_urgent_for_a_p0_or_a_p1_item(
-    tmp_path: Path, priority: str, urgent: bool
-) -> None:
+@pytest.mark.parametrize("priority", ["P0-Critical", "P1-High", "P2-Medium", "P3-Low"])
+def test_a_placement_is_urgent_for_a_p0_or_a_p1_item(tmp_path: Path, priority: str) -> None:
     store = InMemoryRoadmapStore(clock=Clock())
     store.seed_file(".github/labels.yml", Path(".github/labels.yml").read_text(encoding="utf-8"))
     store.seed_milestone(PLANNED)
@@ -64,7 +54,7 @@ def test_a_placement_is_urgent_for_a_p0_or_a_p1_item(
     repo_dir = tmp_path / REPO_DIR
     repo_dir.mkdir(parents=True)
 
-    outcome = run_intake_adapter(
+    run_intake_adapter(
         store=store,
         repo=REPO,
         repo_dir=repo_dir,
@@ -72,4 +62,4 @@ def test_a_placement_is_urgent_for_a_p0_or_a_p1_item(
         model=IntakeModel(proposals={"candidate": _proposal(priority)}),
     )
 
-    assert (placed_priority(store), outcome.placed_urgent) == (priority, urgent)
+    assert placed_priority(store) == priority

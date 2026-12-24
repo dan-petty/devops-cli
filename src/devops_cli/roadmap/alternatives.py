@@ -246,6 +246,7 @@ from devops_cli.roadmap.stores.store import (
     JobComment,
     RoadmapStore,
     Verdict,
+    as_utc,
     family_prefix,
 )
 from devops_cli.roadmap.trust import is_trusted, trusted_replies
@@ -897,7 +898,7 @@ def _recorded_time(item: Item, key: AlternativesRecordKey, name: str) -> datetim
     if not recorded:
         return None
     try:
-        return datetime.fromisoformat(recorded)
+        return as_utc(datetime.fromisoformat(recorded))
     except ValueError:
         logger.warning(
             "The %s time recorded on #%d is not a time; the item is checked.", name, item.number
@@ -944,22 +945,29 @@ def _is_due(
     return old or changed or other_adrs
 
 
+def _priority_settled_at(store: RoadmapStore, item: Item) -> datetime | None:
+    """The time of the newest event of a Priority label of `item`, or None when the item has no
+    such event. An item that is no issue of the repository now raises `GitHubNotAnIssueError`."""
+    prefix = family_prefix(ItemField.PRIORITY)
+    events = [
+        change.at
+        for change in store.label_changes(item.number)
+        if change.label is not None and change.label.startswith(prefix)
+    ]
+    return max(events) if events else None
+
+
 def _priority_settled(store: RoadmapStore, item: Item, now: datetime) -> bool:
     """Whether the last event of a Priority label of `item` is at least
     `CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS` old, or the item has no such event. The Priority
     of a new item often drops in its first minutes, so the fast lane waits (#9817). An item that
     is no issue of the repository now is not settled: the round leaves it out (#7337)."""
-    prefix = family_prefix(ItemField.PRIORITY)
     try:
-        events = [
-            change.at
-            for change in store.label_changes(item.number)
-            if change.label is not None and change.label.startswith(prefix)
-        ]
+        settled_at = _priority_settled_at(store, item)
     except GitHubNotAnIssueError as gone:
         gone.require_issue(item.number)
         return False
-    return not events or now - max(events) >= timedelta(
+    return settled_at is None or now - settled_at >= timedelta(
         seconds=CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS
     )
 
@@ -980,6 +988,84 @@ def _fast_lane(store: RoadmapStore, unchecked: Sequence[Item], now: datetime) ->
         if _priority_settled(store, item, now):
             taken.append(item)
     return taken
+
+
+def _failed_at(item: Item) -> tuple[datetime | None, bool]:
+    """The failure time recorded on `item`, and whether its value is malformed."""
+    recorded = item.job_record.get(AlternativesRecordKey.FAILED_AT)
+    if not recorded:
+        return None, False
+    try:
+        return as_utc(datetime.fromisoformat(recorded)), False
+    except ValueError:
+        logger.warning(
+            "The failure time recorded on #%d is not a time; the item wakes no row.", item.number
+        )
+        return None, True
+
+
+def _eligibility_time(
+    store: RoadmapStore, item: Item, *, failure: datetime | None, retry_days: int
+) -> datetime | None:
+    """The later of the settle time of the newest Priority label event of `item` and the end of
+    the retry delay of its failed check, or its creation time when it has neither, or None when
+    it has no such time. An item that is no issue of the repository now counts as none."""
+    try:
+        settled_at = _priority_settled_at(store, item)
+    except GitHubNotAnIssueError:
+        return None
+    times: list[datetime] = []
+    if settled_at is not None:
+        times.append(settled_at + timedelta(seconds=CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS))
+    if failure is not None:
+        times.append(failure + timedelta(days=retry_days))
+    if times:
+        return max(times)
+    return None if item.created_at is None else as_utc(item.created_at)
+
+
+def fast_lane_due(
+    store: RoadmapStore,
+    items: Sequence[Item],
+    *,
+    now: datetime,
+    last_success: datetime | None,
+    retry_days: int,
+) -> bool:
+    """Whether a round gives the key `urgent_placed` to the row `alternatives` (#11199).
+
+    The items are the open P0 and P1 items that the check can take, hold no check and are not in
+    the retry delay. An item with a malformed failure time, or that is no issue of the repository
+    now, counts as none. The key fires when the eligibility time of one of them is not after
+    `now` and is after `last_success` (None accepts each time). The eligibility time is the later
+    of the settle time of its newest Priority label event and the end of the retry delay of its
+    failed check, or its creation time when it has neither. The check being off gives no key,
+    before any read of label events."""
+    urgent = [
+        item
+        for item in items
+        if item.priority in CONST_ROADMAP_URGENT_PRIORITIES
+        and _is_eligible(item)
+        and not item.job_record.get(AlternativesRecordKey.CHECKED_AT)
+    ]
+    candidates: list[tuple[Item, datetime | None]] = []
+    for item in urgent:
+        failure, malformed = _failed_at(item)
+        if malformed:
+            continue
+        if failure is not None and now - failure < timedelta(days=retry_days):
+            continue
+        candidates.append((item, failure))
+    if not candidates or not web_search_of(store).on:
+        return False
+    since = None if last_success is None else as_utc(last_success)
+    for item, failure in candidates:
+        moment = _eligibility_time(store, item, failure=failure, retry_days=retry_days)
+        if moment is None:
+            continue
+        if moment <= now and (since is None or moment > since):
+            return True
+    return False
 
 
 def select_items(
@@ -2536,6 +2622,7 @@ __all__ = [
     "ask_conflict_asked",
     "body_hash_of",
     "dry_run_alternatives",
+    "fast_lane_due",
     "item_names_tool",
     "package_systems_of",
     "plan_alternatives",

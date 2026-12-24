@@ -955,7 +955,7 @@ DEFAULT_ROADMAP_STALL_HOURS: int = 24
 # The score of the verdict needs fix of a bot pull request: a partial success (owner, 2026-11-16,
 # #5968). Mergeable scores 1 and a discard of the work of the job 0.
 DEFAULT_ROADMAP_VERDICT_PARTIAL_SCORE: float = 0.5
-# How often refine is due on its own, besides its cross-job trigger (#1515).
+# How often refine is due, besides its first run and its `batch_keys` (#1515).
 DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES: int = 7
 DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES: int = 13
 # How often the rows `github_status` and `cloudflare_status` read their public status page
@@ -1119,8 +1119,7 @@ DEFAULT_ROADMAP_IMPLEMENT_MAX_PARALLEL_JOBS: int = 1
 # The labels of the items the stage job takes when no setting and no option names others: every
 # Ready item, of any type, priority, value and effort (#2906).
 DEFAULT_ROADMAP_STAGE_FILTER: Final[tuple[str, ...]] = ("status=ready",)
-# How often the stage row is due on its own, besides its first run and its cross-job trigger
-# (#2659).
+# How often the stage row is due, besides its first run and its `batch_keys` (#2659).
 DEFAULT_ROADMAP_STAGE_INTERVAL_MINUTES: int = 37
 # The limits of the answer step of `devops roadmap resolve` (#4808): 6 questions an item, 60
 # requests and tool calls and 400,000 tokens for the answer run of one item, and 0.10 USD a run.

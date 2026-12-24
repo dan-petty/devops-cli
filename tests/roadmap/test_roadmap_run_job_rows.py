@@ -18,6 +18,7 @@ import yaml
 from devops_cli.ai.client import LLMClient
 from devops_cli.config.settings import AIConfig
 from devops_cli.exceptions.roadmap import RoadmapRunError
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.run import (
     INTAKE_ROWS,
     MODEL_ROWS,
@@ -129,6 +130,37 @@ def test_the_dry_run_of_the_cli_lists_the_read_of_the_newest_issue(
     newest = output.find(f"/repos/{REPO}/issues?state=all&sort=created&direction=desc&per_page=10")
 
     assert (events > -1, newest > events) == (True, True)
+
+
+def test_the_dry_run_of_the_cli_lists_the_reads_of_the_urgent_wakes(
+    seeded_store: InMemoryRoadmapStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cli: Callable[..., Any],
+) -> None:
+    """The dry run lists the open items, the visibility and the label events before the issue
+    events and the newest issue, with the condition of the urgent wake (#11199)."""
+    monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("COLUMNS", "400")
+    condition = MESSAGES.roadmap.plan_conditions["urgent_unchecked"]
+
+    output = cli(["roadmap", "run", "--dry-run", "-R", REPO]).output
+    open_items = output.find(f"/repos/{REPO}/issues?state=open")
+    private = output.find("isPrivate")
+    events = output.find(f"/repos/{REPO}/issues/<item>/events")
+    repo_events = output.find(f"/repos/{REPO}/issues/events")
+    lines = output.splitlines()
+    private_line = next(line for line in lines if "isPrivate" in line)
+    events_line = next(line for line in lines if f"/repos/{REPO}/issues/<item>/events" in line)
+
+    assert (
+        open_items > -1,
+        private > open_items,
+        events > private,
+        repo_events > events,
+        condition in private_line,
+        condition in events_line,
+    ) == (True, True, True, True, True, True)
 
 
 RELEASE_COMMENTS_ROW = next(row for row in NO_MODEL_ROWS if row.name == "release_comments")

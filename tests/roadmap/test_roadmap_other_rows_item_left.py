@@ -894,10 +894,9 @@ def test_intake_row_drops_record_that_is_no_issue_and_continues(
     assert (
         [d.subject.number for d in plan.decisions],
         applied.placed,
-        applied.placed_urgent >= 0,
         [f.number for f in applied.failed],
         roadmap.fields(stay)[0],
-    ) == ([gone_apply, stay], 1, True, [], "New")
+    ) == ([gone_apply, stay], 1, [], "New")
     assert _lines_for(caplog, gone_check) == [ONE % (gone_check, REPO)]
     assert _lines_for(caplog, gone_apply) == [ONE % (gone_apply, REPO)]
 

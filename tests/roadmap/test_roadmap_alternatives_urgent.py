@@ -123,13 +123,3 @@ def test_a_round_with_the_urgent_key_runs_the_fast_lane(monkeypatch: pytest.Monk
     adapter(store=None, repo="example/roadmap", batch={("poll", "", ""): 1})
 
     assert [call["fast"] for call in calls] == [True, False]
-
-
-def test_submit_row_returns_checked_urgent_false_without_writing_checks(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _calls, adapter = _adapter_with(monkeypatch)
-
-    outcome = adapter(store=None, repo="example/roadmap")
-
-    assert outcome.checked_urgent is False

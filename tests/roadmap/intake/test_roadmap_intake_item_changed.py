@@ -161,8 +161,12 @@ def test_refine_due_is_not_stamped_when_the_p0_item_changed_and_the_round_has_no
     store, p0, _, model, repo_dir = _p0_roadmap(tmp_path)
     store.fail_write(write="set_field", item=p0, error=_changed(p0))
 
-    outcome = run_intake_adapter(
+    run_intake_adapter(
         store=store, repo=REPO, repo_dir=repo_dir, now=NOW + timedelta(minutes=1), model=model
     )
 
-    assert (outcome.placed_urgent, (repo_dir / "schedule.json").exists()) == (False, False)
+    item = store.item(p0)
+    assert ((item is None or item.priority is None), (repo_dir / "schedule.json").exists()) == (
+        True,
+        False,
+    )

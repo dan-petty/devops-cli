@@ -1026,14 +1026,31 @@ def _stage_phase(
 
 
 def _render_roadmap_run_dry_run(target: str) -> None:
-    from devops_cli.roadmap.request_plan import planned_session_read, render_dry_run
+    from devops_cli.dry_run.requests import both
+    from devops_cli.roadmap.request_plan import (
+        StoreRequests,
+        planned_session_read,
+        render_dry_run,
+        within,
+    )
+    from devops_cli.roadmap.stores import github_store as gh
     from devops_cli.roadmap.stores.github_store import newest_issues_path
 
+    store = StoreRequests(target)
+    texts = MESSAGES.roadmap
+    urgent = texts.plan_conditions["urgent_unchecked"]
     reads = [
+        *store.open_items(),
+        *within([store.gh(gh.is_private_args(target), "visibility")], urgent),
+        *within(
+            store.label_changes("<item>"),
+            both(urgent, texts.plan_conditions["check_on"]),
+            repeat=texts.plan_repeat["urgent_item"],
+        ),
         planned_session_read(
             f"/repos/{target}/issues/events",
             "the issue events to judge what jobs are due",
-            repeat=MESSAGES.roadmap.plan_repeat_page,
+            repeat=texts.plan_repeat_page,
         ),
         planned_session_read(
             newest_issues_path(target), "the newest issue to judge whether intake is due"
