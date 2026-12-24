@@ -130,13 +130,15 @@ class Hooks:
         return [c[c.index("--hook-stage") + 1] for c in self.calls if c[0] == "run"]
 
 
-def _run(script: ModelScript, repo: Path, *, install_hooks: bool = True) -> AgentReport:
+def _run(
+    script: ModelScript, repo: Path, *, install_hooks: bool = True, row: str = "implement"
+) -> AgentReport:
     request = AgentRequest(
         checkout=repo,
         base="origin/main",
         default_ref="origin/main",
         task="Add the sample.",
-        row="implement",
+        row=row,
         install_hooks=install_hooks,
     )
     return run_agent(script.model(), request, window=WINDOW)
@@ -268,6 +270,7 @@ def _no_command_starts(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
     return lambda: monkeypatch.setattr(_host, "_SPAWN_GRACE", 0.0)
 
 
+@pytest.mark.parametrize("row", ["implement", "fix_checks"])
 @pytest.mark.parametrize(
     ("tool", "args"), [("shell", {"command": "ls"}), ("grep", {"pattern": "install"})]
 )
@@ -277,6 +280,7 @@ def test_a_command_that_does_not_start_in_time_is_a_failed_call_and_the_run_goes
     monkeypatch: pytest.MonkeyPatch,
     tool: str,
     args: dict[str, Any],
+    row: str,
 ) -> None:
     """The model reads the timeout of the workspace as a failed call, and works on (#11240)."""
     Hooks(process_fake)
@@ -286,7 +290,7 @@ def test_a_command_that_does_not_start_in_time_is_a_failed_call_and_the_run_goes
         effects={1: _no_command_starts(monkeypatch), 2: _commit(repo, "a")},
     )
 
-    report = _run(script, repo)
+    report = _run(script, repo, row=row)
 
     [answer] = [
         part
