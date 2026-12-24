@@ -1,0 +1,45 @@
+## REMOVED Requirements
+
+### Requirement: The check of an urgent item wakes the refine lane
+**Reason**: The Service has no lane, and the row `alternatives` writes no check: it submits one `roadmap-alternatives` Workflow for each item, and the pod writes the check. No code sends the internal key `("internal", "roadmap", "urgent_checked")`.
+**Migration**: None. The requirement "An unread urgent check makes refine due" replaces it.
+
+### Requirement: A round where intake placed a P0 or a P1 item makes refine due
+**Reason**: The row `intake` only submits the `roadmap-intake` Workflow and returns an empty outcome, so no round knows that a placement happened. The placed item is in the roadmap store with its Priority label, and the row `refine` does not act on a placement: the row `alternatives` does.
+**Migration**: None. The requirement "A settled urgent placement makes alternatives due" replaces it.
+
+## ADDED Requirements
+
+### Requirement: A settled urgent placement makes alternatives due
+A round SHALL give the row `alternatives` the internal key `("internal", "roadmap", "urgent_placed")` when the roadmap store holds an open P0 or P1 item with no check, not in the retry delay of a failed check, whose last Priority label event is at least 600 seconds old or that has none, while the alternatives check is on. A placement of another Priority SHALL wake no row.
+
+#### Scenario: A P1 item that intake placed
+- **WHEN** the `roadmap-intake` unit placed a P1 item with no check at a time T, every row is fresh by its interval, and a round runs at T plus 5 minutes and again at T plus 10 minutes
+- **THEN** the first round runs no model row, and the second runs the row `alternatives` with the key `("internal", "roadmap", "urgent_placed")` in its batch
+
+#### Scenario: A check of a P1 item already exists
+- **WHEN** the open P1 item holds a check, its last Priority label event is 11 minutes old, and every row is fresh by its interval
+- **THEN** the row `alternatives` is not due by the key
+
+#### Scenario: A P2 item placed by intake
+- **WHEN** an open P2 item has no check, its last Priority label event is 11 minutes old, and every row is fresh by its interval
+- **THEN** neither the row `alternatives` nor the row `refine` is due
+
+#### Scenario: The alternatives check is off
+- **WHEN** the repository is private, an open P1 item has no check, its last Priority label event is 11 minutes old, and every row is fresh by its interval
+- **THEN** the row `alternatives` is not due by the key
+
+### Requirement: An unread urgent check makes refine due
+A round SHALL give the row `refine` the internal key `("internal", "roadmap", "urgent_checked")` when the roadmap store holds an open P0 or P1 item whose alternatives check is newer than the read time that refine recorded on the item, or that has no read time. A check that refine read, and a check of another Priority, SHALL wake no row.
+
+#### Scenario: A P1 check that refine has not read
+- **WHEN** an open P1 item holds an alternatives check written at a time T and no read time of refine, every row is fresh by its interval, and a round runs
+- **THEN** the row `refine` is due with the key `("internal", "roadmap", "urgent_checked")` in its batch, and no other row of the due table is due
+
+#### Scenario: A P1 check that refine read
+- **WHEN** an open P1 item holds an alternatives check written at a time T and a read time of refine after T, and every row is fresh by its interval
+- **THEN** the row `refine` is not due
+
+#### Scenario: A P2 check
+- **WHEN** an open P2 item holds an alternatives check and no read time of refine, and every row is fresh by its interval
+- **THEN** the row `refine` is not due
