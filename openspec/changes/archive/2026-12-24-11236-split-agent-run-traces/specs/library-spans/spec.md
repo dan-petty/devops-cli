@@ -11,7 +11,7 @@ While telemetry export is on, a pydantic-ai agent run SHALL export an `invoke_ag
 ## ADDED Requirements
 
 ### Requirement: An agent with a tool loop sends its steps in linked traces
-The agents of implement, fix-checks and stage, and each investigation, SHALL run their model requests and tool calls in `agent_step` spans outside the trace of the job. A run SHALL start a new trace for every 20 model requests. The root span of each such trace SHALL hold one link to the `invoke_agent` span of the run. A tool call SHALL stay in the trace of the request that asked for it.
+The agents of implement, fix-checks and stage, each investigation, the research judge and `devops ai chat` SHALL run their model requests and tool calls in `agent_step` spans outside the trace of the job. A run SHALL start a new trace for every 20 model requests. The root span of each such trace SHALL hold one link to the `invoke_agent` span of the run. A tool call SHALL stay in the trace of the request that asked for it.
 
 #### Scenario: A run of 41 model requests
 - **WHEN** an agent with `StepTraces` makes 41 model requests in a `service.job` span
@@ -27,5 +27,5 @@ The agents of implement, fix-checks and stage, and each investigation, SHALL run
 - **THEN** each run starts a trace of its own, with a link to its own `invoke_agent` span
 
 #### Scenario: The agents that have it
-- **WHEN** the implement agent, the stage agent and an investigation each run in a `service.job` span
-- **THEN** no `chat` span has the trace id of the `service.job` span
+- **WHEN** the implement agent, the stage agent, an investigation, the research judge and `devops ai chat` each run in a span of their job
+- **THEN** no `chat` span has the trace id of that span

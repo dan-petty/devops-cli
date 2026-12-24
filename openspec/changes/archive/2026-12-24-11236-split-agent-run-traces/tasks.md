@@ -2,9 +2,9 @@
 
 ## 1. Behavior
 
-- [x] 1.1 Write the failing tests of the capability and of the three places that build an agent with a tool loop
-  - Verification: `$ uv run pytest -n 4 tests/ai/agents/test_step_traces.py`
-- [x] 1.2 Add `StepTraces` and give it to the implement agent, the stage agent and `investigate`
+- [x] 1.1 Write the failing tests of the capability and of the five places that build an agent with a tool loop
+  - Verification: `$ uv run pytest -n 4 tests/ai/agents/test_step_traces.py tests/roadmap/test_roadmap_alternatives_item_trace.py`
+- [x] 1.2 Add `StepTraces` and give it to the implement agent, the stage agent, `investigate`, the research judge and `devops ai chat`
   - Verification: `$ uv run pytest -n 4 tests/ai/agents/test_step_traces.py tests/telemetry/test_library_spans.py tests/roadmap/stage/test_roadmap_stage_agent.py tests/roadmap/phases/test_roadmap_phase_agent.py tests/roadmap/refine/test_roadmap_refine_investigation.py`
 
 ## 2. Documents

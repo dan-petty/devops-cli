@@ -6,14 +6,14 @@ The alert `TempoDiscardedSpansHigh` fires again and again: Tempo discarded 7 % t
 ## What Changes
 - The new pydantic-ai capability `StepTraces` runs the model requests and the tool calls of an agent run in `agent_step` spans outside the trace of the job. Each run starts a new trace for every 20 model requests.
 - The root span of each of these traces has one span link to the `invoke_agent` span, which stays in the trace of the job.
-- The agents that call tools in a loop have it: implement and fix-checks, stage, and each investigation (refine, its review, alternatives, resolve and the task agent).
+- The agents that call tools in a loop have it: implement and fix-checks, stage, each investigation (refine, its review, alternatives, resolve and the task agent), the research judge and `devops ai chat`.
 
 ## Capabilities
 - `library-spans`: where the spans of an agent run go.
-- `roadmap-service-spans`: which model requests keep the row span as their parent.
+- `roadmap-service-spans`: which work the trace of a row, an item or a command holds.
 
 ## Impact
-The trace of a job shows no model request of these agents. The TraceQL query `{ link:traceID = "<trace id of the job>" }` finds them. A log line that a tool writes carries the trace id of its step. No metric changes, and the Tempo limit stays. The gateway spans follow the `traceparent` of their request, so they move with it.
+The trace of a job shows no model request of these agents. The TraceQL query `{ link:traceID = "<trace id>" }`, with the id of the trace of the `invoke_agent` span, finds them. A log line that a tool writes carries the trace id of its step. No metric of devops-cli changes, and the Tempo limit stays. Where Tempo makes span metrics, they get series for `agent_step`. The gateway spans follow the `traceparent` of their request, so they move with it.
 
 This change fits one pull request.
 

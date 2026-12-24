@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import BaseModel
@@ -16,11 +17,13 @@ from pydantic_ai.usage import UsageLimits
 
 from devops_cli.ai.agents.step_traces import StepTraces
 from devops_cli.config.constants import CONST_AI_TRACE_MODEL_REQUESTS
+from devops_cli.research.judge import build_judge_agent
 from devops_cli.roadmap.phases.agent import _build_agent, _ToolLog
 from devops_cli.roadmap.refine.refine_investigation import InvestigationTools, investigate
 from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
 from devops_cli.telemetry.library_spans import install_library_spans
 from devops_cli.telemetry.tracer import trace_span
+from tests.support.fakes.model import ModelFake
 from tests.support.fakes.otlp import ExportedSpan, FakeCollector
 
 
@@ -136,11 +139,17 @@ def _investigation(folder: Path) -> None:
     investigate(TestModel(call_tools=[]), "Read.", "{}", tools, _Reply, name="refine")
 
 
-@pytest.mark.parametrize("run", [_implement, _stage, _investigation])
+def _research_judge(_folder: Path) -> None:
+    corpus: Any = None  # The model calls no tool, so nothing reads the corpus.
+    build_judge_agent(TestModel(call_tools=[]), corpus).run_sync("go")
+
+
+@pytest.mark.parametrize("run", [_implement, _stage, _investigation, _research_judge])
 def test_the_model_requests_of_each_agent_with_a_tool_loop_leave_the_trace_of_the_job(
     run: Callable[[Path], None], tmp_path: Path, otlp: FakeCollector
 ) -> None:
-    """The agents of implement and fix-checks, of stage, and of each investigation have it."""
+    """The agents of implement and fix-checks, of stage, of each investigation and of the research
+    judge have `StepTraces`."""
     install_library_spans()
     with trace_span("service.job"):
         run(tmp_path)
@@ -150,3 +159,18 @@ def test_the_model_requests_of_each_agent_with_a_tool_loop_leave_the_trace_of_th
     assert agent.trace_id == job.trace_id
     assert chats
     assert job.trace_id not in {chat.trace_id for chat in chats}
+
+
+def test_the_turns_of_a_chat_leave_the_trace_of_the_session(
+    cli: Callable[..., Any], model_fake: ModelFake, otlp: FakeCollector
+) -> None:
+    """A long session does not fill one trace: each turn of `devops ai chat` starts its own."""
+    model_fake.answer("reply")
+    install_library_spans()
+
+    cli("ai", "chat", "--no-tools", "--no-rag", "--no-prewarm", input="p1\np2\nexit\n")
+
+    (session,) = _named(otlp.spans, "ai.chat")
+    turns = {span.trace_id for span in _named(otlp.spans, "chat")}
+    assert len(turns) == 2
+    assert session.trace_id not in turns

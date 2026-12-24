@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Emit one OpenTelemetry trace for each row of a Service round (`service.row <name>`) and for each item of a row that works on many items, the refine row (`service.item refine`) and the alternatives row (`service.item alternatives`), each root span linked to the span that started it, and tag runner Job root spans with `service.row` so slow rounds and model requests can be attributed by roadmap row.
+Emit one OpenTelemetry trace for each row of a Service round (`service.row <name>`) and for each item of a row that works on many items, the refine row (`service.item refine`) and the alternatives row (`service.item alternatives`), each root span linked to the span that started it, and tag runner Job root spans with `service.row` so slow rounds can be attributed by roadmap row. The steps of an investigation are in linked traces of their own (`library-spans`), and their link leads to the row or the item.
 
 ## Requirements
 
@@ -69,16 +69,16 @@ An item whose model call or write fails SHALL end its `service.item refine` span
 
 ### Requirement: A refine of the command line starts no item trace
 
-A refine of the command line SHALL start no `service.item refine` span, so the trace of the command holds the work of each item.
+A refine of the command line SHALL start no `service.item refine` span, so the trace of the command holds the work of each item, except the steps of an investigation (`library-spans`).
 
 #### Scenario: a refine of the command line
 
 - **WHEN** `plan_refine` refines three items with no `item_traces` inside a `cli.refine` span over `FakeCollector`
-- **THEN** no `service.*` span is exported, and each exported span has the trace id of the `cli.refine` span
+- **THEN** no `service.*` span is exported, and each exported span has the trace id of the `cli.refine` span or is in an `agent_step` trace that links to it
 
 ### Requirement: Each alternatives item starts its own trace
 
-The alternatives row SHALL run each selected item in a span named `service.item alternatives`, with `service.repo`, `service.row`, `service.item` (the issue number) and `service.result`. The span SHALL be the root of a trace of its own, with one span link to the `service.row alternatives` span. A check of the command line SHALL start no `service.item alternatives` span, so the trace of the command holds the work of each item.
+The alternatives row SHALL run each selected item in a span named `service.item alternatives`, with `service.repo`, `service.row`, `service.item` (the issue number) and `service.result`. The span SHALL be the root of a trace of its own, with one span link to the `service.row alternatives` span. A check of the command line SHALL start no `service.item alternatives` span, so the trace of the command holds the work of each item, except the steps of an investigation (`library-spans`).
 
 #### Scenario: an alternatives row with two items
 
@@ -89,7 +89,7 @@ The alternatives row SHALL run each selected item in a span named `service.item 
 #### Scenario: a check of the command line
 
 - **WHEN** `plan_alternatives` checks two items with no `item_traces` inside a `cli.alternatives` span over `FakeCollector`
-- **THEN** no `service.*` span is exported, and each exported span has the trace id of the `cli.alternatives` span
+- **THEN** no `service.*` span is exported, and each exported span has the trace id of the `cli.alternatives` span or is in an `agent_step` trace that links to it
 
 ### Requirement: An alternatives item span holds the result of its item
 
