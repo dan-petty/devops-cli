@@ -205,6 +205,19 @@ class _ProposalClient:
         return schema.model_validate(DEFAULT_PROPOSAL)
 
 
+class _RecordingEmbedder:
+    """The embeddings engine, with the count of the texts and vectors of each `embed_texts` call."""
+
+    def __init__(self, engine: Any) -> None:
+        self._engine = engine
+        self.calls: list[tuple[int, int]] = []
+
+    def embed_texts(self, texts: Sequence[str], *, is_query: bool = False) -> list[list[float]]:
+        vectors = self._engine.embed_texts(list(texts), is_query=is_query)
+        self.calls.append((len(texts), len(vectors)))
+        return vectors
+
+
 def _plan(
     store: InMemoryRoadmapStore,
     git_repo: Path,
@@ -909,11 +922,10 @@ def test_deferred_a_large_comparison_set_with_a_gateway_rate_limit_files_the_par
     serve(web, gateway)
     config = gateway_config()
     config.gateway_concurrency = {"embedding": 1}
-    intake = GatewayIntakeModel(
-        config,
-        embedder=gateway_engine(config, disk_cache=EmbeddingDiskCache(tmp_path / "embeddings.db")),
-        client=_ProposalClient(),
+    recorder = _RecordingEmbedder(
+        gateway_engine(config, disk_cache=EmbeddingDiskCache(tmp_path / "embeddings.db"))
     )
+    intake = GatewayIntakeModel(config, embedder=recorder, client=_ProposalClient())
     proposal = _PROPOSAL.model_copy(update={"deferred": [_STORAGE]})
     from tests.support.roadmap_refine import ApprovingVerifier
 
@@ -932,6 +944,7 @@ def test_deferred_a_large_comparison_set_with_a_gateway_rate_limit_files_the_par
     assert (
         applied.readied_count,
         [issue.title for issue in filed],
+        recorder.calls,
         clock.waits,
         f"### Moved to new items\n#{filed[0].number}\n" in store.read_issue_body(1),
-    ) == (1, [_STORAGE.title], [60.0, 60.0], True)
+    ) == (1, [_STORAGE.title], [(10_502, 10_502)], [60.0, 60.0], True)
