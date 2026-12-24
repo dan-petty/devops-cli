@@ -251,6 +251,25 @@ def test_a_retried_reply_with_no_retry_after_waits_the_fallback(
     assert (response.status_code, len(web.sent), clock.waits) == (200, 2, [60.0])
 
 
+def test_a_failed_connect_or_read_waits_the_backoff_not_the_fallback(
+    web: WebFake, clock: ClockFake
+) -> None:
+    """The fallback is the wait of a retried reply, not of a request that got no reply (#11229)."""
+    policy = ReadRetryPolicy(
+        methods=frozenset({"POST"}),
+        statuses=frozenset({429}),
+        budget_seconds=300.0,
+        retry_after_fallback_seconds=60.0,
+    )
+    _answer_in_turn(web, httpx2.ConnectError("Connection refused"), httpx2.Response(200))
+
+    response = http_client(EgressLevel.PUBLIC, retries=policy).request("POST", _URL)
+
+    assert (response.status_code, len(web.sent)) == (200, 2)
+    assert len(clock.waits) == 1
+    assert clock.waits[0] < 60.0
+
+
 def test_a_retry_after_past_the_time_bound_gives_the_reply_at_once(
     web: WebFake, clock: ClockFake
 ) -> None:

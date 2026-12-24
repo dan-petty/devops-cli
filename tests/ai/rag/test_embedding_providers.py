@@ -214,6 +214,29 @@ def test_a_gateway_429_without_retry_after_waits_one_rate_limit_window(
     assert (len(sent), vecs, clock.waits) == (2, [[0.5] * 4], [60.0])
 
 
+def test_a_gateway_network_error_waits_the_backoff_not_the_rate_limit_window(
+    clock: ClockFake, web: WebFake
+) -> None:
+    """The 60 s fallback is the wait of a retried reply, not of a request that got no reply."""
+    attempts = 0
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx2.ConnectError("Connection refused", request=request)
+        return gateway_reply(request)
+
+    web.serve(answer)
+    engine = gateway_engine()
+
+    vecs = engine.embed_texts(["rate limit me"])
+
+    assert (attempts, vecs) == (2, [[0.5] * 4])
+    assert len(clock.waits) == 1
+    assert clock.waits[0] < 60.0
+
+
 def test_a_direct_openai_api_429_past_its_budget_fails_after_one_post(
     clock: ClockFake, web: WebFake
 ) -> None:

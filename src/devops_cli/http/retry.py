@@ -166,8 +166,14 @@ class ReadRetryTransport(httpx2.BaseTransport):
         )
 
     def _wait(self, state: RetryCallState) -> float:
-        """The jittered backoff, at least the delay of a `Retry-After` header, or the fallback."""
+        """The jittered backoff, at least the delay of a `Retry-After` header, or the fallback.
+
+        The fallback applies only to a retried reply. A failed connect or read has no reply, so
+        it waits the jittered backoff.
+        """
         backoff = float(self._backoff(state))
+        if state.outcome is None or state.outcome.failed:
+            return backoff
         asked = _retry_after(state)
         if asked is not None:
             return max(backoff, asked)
