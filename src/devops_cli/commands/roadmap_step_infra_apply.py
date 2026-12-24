@@ -59,8 +59,11 @@ def infra_apply_cmd(
         render_dry_run("infra-apply", repo, dry_run_phase_requests(repo, pull, phase, work=work))
         return
 
+    from devops_cli.roadmap.job_result import job_lines_to_stderr
+
     try:
-        code = _run_phase(repo, pull, commit, playbook, phase, work)
+        with job_lines_to_stderr():
+            code = _run_phase(repo, pull, commit, playbook, phase, work)
     except DevOpsCLIError as exc:
         print_error(f"Could not apply the infra repo: {exc}", safe=True)
         raise typer.Exit(1) from exc

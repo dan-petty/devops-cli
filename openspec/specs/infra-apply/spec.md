@@ -353,7 +353,7 @@ The agent phase SHALL clear the dumpable flag of its process before it runs a pl
 
 ### Requirement: The infra-apply agent and publish phases apply the plan and write the line
 
-The agent phase SHALL plan and apply the plan on the clone of `prepare` with no GitHub request, and SHALL write the plan, commit, apply report and counts to `out/infra-apply.json`. On a refused or stopped apply, `agent` SHALL still write that report and exit 0 so `publish` runs. `publish` SHALL post the comment, write the audit record, metric and `infra_apply` line, manage the failure issue, and exit 1 on failure.
+The agent phase SHALL plan and apply the plan on the clone of `prepare` with no GitHub request, and SHALL write the plan, commit, apply report and counts to `out/infra-apply.json`. On a refused or stopped apply, `agent` SHALL still write that report and exit 0 so `publish` runs. `publish` SHALL post the comment, write the audit record, metric and `infra_apply` line, manage the failure issue, and exit 1 on failure. Each phase SHALL write the result lines that it logs to the stderr of the command.
 
 #### Scenario: The three phases give the result of one run
 
@@ -368,7 +368,7 @@ The agent phase SHALL plan and apply the plan on the clone of `prepare` with no 
 #### Scenario: Publish writes the infra_apply result line
 
 - **WHEN** the `publish` phase writes the `infra_apply` line of an apply report and a test applies `RESULT_LINE_SELECTOR` to that line
-- **THEN** the selector matches the line, whose `container` is `publish` and whose `job` is `infra_apply`
+- **THEN** the stderr of the command holds the line one time, and the selector matches the line, whose `container` is `publish` and whose `job` is `infra_apply`
 
 #### Scenario: Publish refuses an apply report of another repository
 

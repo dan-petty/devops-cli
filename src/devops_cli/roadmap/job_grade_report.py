@@ -73,6 +73,8 @@ from devops_cli.roadmap.job_grade import (
 from devops_cli.roadmap.job_result import (
     FIRST_PASS,
     LINE_PREFIX,
+    RESULT_LINE_SELECTOR,
+    RESULT_LINES,
     WATCH_STOP,
     RoadmapJob,
 )
@@ -303,36 +305,6 @@ _MIN_EVALUATION_ATTEMPTS: Final = 5
 INFRA_ATTEMPTS: Final = 10
 INFRA_SHARE: Final = 0.20
 
-# The streams of the result lines (`docs/roadmap/job-success.md`), by the container of each unit
-# that writes them: the Service, a stage Job (#4559, on the containers `prepare` and `publish`
-# since #6814) and the step of an Argo `container:` template, which Argo names `main`: the
-# scheduled steps `grade_check`, `docs_audit` and `pages_health`, and any other `main` step that
-# writes a line, such as the `review` and `jev` calls of the templates project-review,
-# roadmap-brain and roadmap-resolve (#9542). The container `agent` of
-# a phased Job, the container `runner` of a one-container runner pod and the other pods that run a
-# coding agent stay out, because their logs hold the output of tests, which can hold copies of
-# result lines. Of the runner Jobs, the docs-audit Job writes a result line from `prepare` and
-# `publish` (#8889), and the infra-apply Job writes its `infra_apply` line from `publish` (#9286),
-# which the selector reads; the `failed` line of docs-audit from `agent`, when a check tool fails,
-# stays out. The Service logs the result line of a fix-checks or implement runner Job
-# itself. A stream that OpenTelemetry exports has no label `namespace`, so no line counts twice
-# (#5556).
-RESULT_LINE_SELECTOR: Final = (
-    '{namespace="devops", container=~"service|stage|prepare|publish|main"}'
-)
-# The base of each query that reads the result lines, also on the dashboard: the Service logs a
-# line as JSON with the line in `message`, and a Job pod does the same. `json` gives the
-# message. The fallback keeps an old plain line readable: it gets an error label, which `drop`
-# removes so that Loki does not refuse the query. `line_format` then gives the message, or the
-# full line, and the filter keeps only a line that starts with the prefix: a line that the field
-# parse does not match still counts. The Loki recording rules in
-# `k8s/devops/monitoring/loki-rules-values.yaml` use the same pipeline (#8901).
-RESULT_LINES: Final = (
-    f'{RESULT_LINE_SELECTOR} |= "{LINE_PREFIX}" | json message '
-    "| drop __error__, __error_details__ "
-    '| line_format "{{ or .message __line__ }}" '
-    f'|~ "^{LINE_PREFIX} "'
-)
 # The fixed fields of a result line, and its version (and optional engine) at the end.
 _FIELDS: Final = (
     rf"^{LINE_PREFIX} job=(?P<roadmap_job>\S+) repo=(?P<repo>\S+) item=\S+ "

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 from fakeredis import FakeServer, FakeValkey
 from typer.testing import CliRunner
 
+from devops_cli.commands import roadmap_brain
 from devops_cli.commands.roadmap import app as roadmap_app
 from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
 from devops_cli.config.settings import load_settings
@@ -31,6 +33,7 @@ from devops_cli.roadmap.stores.store import ItemField
 from tests.support.fakes.model import deterministic_embedding
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.roadmap_job_result import stderr_result_fields
 
 runner = CliRunner()
 
@@ -204,6 +207,37 @@ def test_brain_daily_all_scopes_runs_each_repo_and_owner_proposals(
     assert result.exit_code == 0, result.output
     assert daily == ["acme/one", "acme/two"]
     assert proposals == [OWNER_SCOPE]
+
+
+def test_brain_daily_writes_the_result_line_of_each_repository_to_stderr(
+    cli: Callable[..., Any],
+    brain_tier: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The log of the container `main` holds the stderr of the command, and the job grades read
+    that log. A line that only the OpenTelemetry handler takes is in no container log (#11250)."""
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps(["acme/one", "acme/two"]))
+
+    result = cli("roadmap", "brain", "daily", "--all-scopes", "--skip-if-paused")
+
+    assert result.exit_code == 0, result.output
+    assert [
+        (line["job"], line["repo"], line["result"]) for line in stderr_result_fields(result.stderr)
+    ] == [("brain_daily", "acme/one", "planned"), ("brain_daily", "acme/two", "planned")]
+
+
+def test_the_cli_fixture_refuses_a_result_line_that_is_not_on_stderr(
+    cli: Callable[..., Any],
+    brain_tier: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pod command with no `job_lines_to_stderr` fails each test that runs it with `cli`
+    (#11250)."""
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_REPOS", json.dumps(["acme/one"]))
+    monkeypatch.setattr(roadmap_brain, "job_lines_to_stderr", nullcontext)
+
+    with pytest.raises(AssertionError, match="job_lines_to_stderr"):
+        cli("roadmap", "brain", "daily", "--all-scopes", "--skip-if-paused")
 
 
 def test_brain_daily_all_scopes_exits_75_when_one_repo_fails(

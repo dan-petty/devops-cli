@@ -55,6 +55,35 @@ logger.setLevel(logging.INFO)
 
 
 LINE_PREFIX: Final = "roadmap job result:"
+# The streams of the result lines (`docs/roadmap/job-success.md`), by the container of each unit
+# that writes them. Each reader of the lines takes this selector.
+# - `main` is the container of an Argo template. The scheduled steps (#9542) and the pods of stage,
+#   refine, alternatives and intake write their lines there. The sweep writes there the lines of
+#   the rows that run in its process: `retitle`, and the results of the ended implement, fix-checks
+#   and fix-conflict Jobs (#11250).
+# - `prepare` and `publish` are phases of a phased Job (#6814), such as docs-audit (#8889) and
+#   infra-apply (#9286).
+# - `service` is the Service, and `stage` is the stage Job with one container (#4559).
+# The containers `agent` and `runner`, and the other pods that run a coding agent, stay out: their
+# logs hold the output of tests, which can hold copies of result lines. So the `failed` line of
+# docs-audit from `agent`, when a check tool fails, does not count. A stream that OpenTelemetry
+# exports has no label `namespace`, so no line counts twice (#5556).
+RESULT_LINE_SELECTOR: Final = (
+    '{namespace="devops", container=~"service|stage|prepare|publish|main"}'
+)
+# The base of each query that reads the result lines, also on the dashboard: the Service logs a
+# line as JSON with the line in `message`, and a Job pod does the same. `json` gives the
+# message. The fallback keeps an old plain line readable: it gets an error label, which `drop`
+# removes so that Loki does not refuse the query. `line_format` then gives the message, or the
+# full line, and the filter keeps only a line that starts with the prefix: a line that the field
+# parse does not match still counts. The Loki recording rules in
+# `k8s/devops/monitoring/loki-rules-values.yaml` use the same pipeline (#8901).
+RESULT_LINES: Final = (
+    f'{RESULT_LINE_SELECTOR} |= "{LINE_PREFIX}" | json message '
+    "| drop __error__, __error_details__ "
+    '| line_format "{{ or .message __line__ }}" '
+    f'|~ "^{LINE_PREFIX} "'
+)
 PIPELINE_VERSION: Final[int] = 1
 # The loggers of the lines of an attempt: one line for each review round and gate return, the
 # progress line of each review (`round_log`), the result line (this module), the line of each
@@ -949,6 +978,8 @@ __all__ = [
     "LINE_PREFIX",
     "NAME_CHARSET_PATTERN",
     "PIPELINE_VERSION",
+    "RESULT_LINES",
+    "RESULT_LINE_SELECTOR",
     "SUCCESS_RESULTS",
     "WATCH_STOP",
     "AttemptContext",

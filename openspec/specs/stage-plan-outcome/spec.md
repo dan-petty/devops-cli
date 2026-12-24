@@ -23,3 +23,12 @@ A `stage` result line for a staged item SHALL carry `plan=<n>` identifying the o
 
 - **WHEN** tests run `plan_outcome`, `plan_funnel`, `build_grade_report`, and `render_grade_report` with staged plans across verdict labels, closed plans, successful merged deliveries, and plan-class implement stops
 - **THEN** JSON `stage.plan_outcome` and text output report accurate funnel counts (`Plans that build 1/2`, `Failed implement tokens 36200000`) with zero model calls
+
+### Requirement: The plan reads take the containers of the grade report
+
+The query of the stage plans and the read of the plan attempts SHALL select the lines with `RESULT_LINE_SELECTOR`, the selector of the grade report. The read of the plan attempts SHALL take only the lines of the jobs `stage` and `implement`.
+
+#### Scenario: A scheduled run stages a plan
+
+- **WHEN** Loki holds a `stage` line with `result=staged` and `plan=77` in the container `main`
+- **THEN** the query of the stage plans gives 1 line for the plan `77`, and the query of the plan attempts starts with `RESULT_LINE_SELECTOR`
