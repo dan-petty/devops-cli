@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.422.8](https://github.com/dan-petty/devops-cli/compare/v0.422.7...v0.422.8) (2026-12-24)
+
+
+### Bug Fixes
+
+* **rag:** keep embedded batches after a gateway rate limit ([98a0b2c](https://github.com/dan-petty/devops-cli/commit/98a0b2ce1f2f0616ac338dbcf12f8916bbb7f6b4))
+* **rag:** keep embedded batches after a gateway rate limit ([#11255](https://github.com/dan-petty/devops-cli/issues/11255)) ([98a0b2c](https://github.com/dan-petty/devops-cli/commit/98a0b2ce1f2f0616ac338dbcf12f8916bbb7f6b4))
+
 ## [0.422.7](https://github.com/dan-petty/devops-cli/compare/v0.422.6...v0.422.7) (2026-12-24)
 
 
