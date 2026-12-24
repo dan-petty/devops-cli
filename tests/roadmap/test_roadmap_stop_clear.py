@@ -19,7 +19,7 @@ from devops_cli.exceptions import DevOpsCLIError, GitHubRateLimitError
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.failure import ACTION_BY_CLASS, FailureAction, FailureClass
-from devops_cli.roadmap.fix_checks_row import unit_records
+from devops_cli.roadmap.fix_checks_row import UnitRecord, unit_records
 from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.stop_clear import ClearLimits, ClearRule, StopsCleared, clear_stops
 from devops_cli.roadmap.stores.store import (
@@ -171,7 +171,10 @@ def test_a_retry_removes_the_failure_class_action_left_and_check_with_the_stop(
 
 @pytest.mark.parametrize(
     ("rule", "left"),
-    [("retry", (None, None, None, 0)), ("continue", ("a:lint", "failed", "types", 3))],
+    [
+        ("retry", (None, None, None, 0, None)),
+        ("continue", ("a:lint", "failed", "types", 3, "provider")),
+    ],
 )
 def test_a_retry_of_a_person_starts_the_ended_fix_units_of_the_item_again(
     store: InMemoryRoadmapStore, rule: str, left: tuple[Any, ...]
@@ -196,7 +199,7 @@ def test_a_retry_of_a_person_starts_the_ended_fix_units_of_the_item_again(
     _clear(store)
 
     record = _record(store, number)
-    key, result, failure, used = left
+    key, result, failure, used, klass = left
     [unit] = unit_records(record["fix_checks.units"]).values()
     assert (
         record["fix_checks.key"],
@@ -204,13 +207,19 @@ def test_a_retry_of_a_person_starts_the_ended_fix_units_of_the_item_again(
         record["fix_checks.failure"],
         unit.attempt,
         unit.attempt - unit.counted_from,
-    ) == (key, result, failure, 3, used)
+        unit.failure,
+    ) == (key, result, failure, 3, used, klass)
 
 
 def test_a_retry_keeps_the_mark_of_a_pushed_repair(store: InMemoryRoadmapStore) -> None:
-    """The ready path of a draft reads the result of a pushed repair (`takes_ready_path`)."""
+    """The ready path of a draft reads the result of a pushed repair (`takes_ready_path`). The unit
+    of that repair does not start again."""
     number = _blocked(store)
-    kept = {FixChecksRecordKey.KEY: "a:lint", FixChecksRecordKey.RESULT: "repaired"}
+    kept = {
+        FixChecksRecordKey.KEY: "a:lint",
+        FixChecksRecordKey.RESULT: "repaired",
+        FixChecksRecordKey.UNITS: json.dumps({"7:a:lint": {"attempt": 1, "outcome": "repaired"}}),
+    }
     store.set_marks(_item(store, number), kept)
     _ask_retry(store, number)
 
@@ -218,6 +227,9 @@ def test_a_retry_keeps_the_mark_of_a_pushed_repair(store: InMemoryRoadmapStore) 
 
     record = _record(store, number)
     assert (record["fix_checks.key"], record["fix_checks.result"]) == ("a:lint", "repaired")
+    assert unit_records(record["fix_checks.units"]) == {
+        "7:a:lint": UnitRecord(attempt=1, outcome="repaired")
+    }
 
 
 def test_a_cleared_item_whose_plan_is_merged_is_planned(store: InMemoryRoadmapStore) -> None:

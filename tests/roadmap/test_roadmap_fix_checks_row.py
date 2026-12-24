@@ -1095,11 +1095,12 @@ def test_a_failed_round_gets_the_next_attempt_only_for_a_class_with_the_action_r
 
     with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
         wait = timedelta(seconds=CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS)
+        ended = _stored_round(store, due, at=NOW + timedelta(seconds=1))
         early = _stored_round(store, due, at=NOW + wait - timedelta(seconds=1))
         later = _stored_round(store, due, at=NOW + wait)
 
     (fields,) = result_fields(caplog)
-    assert (early.reported, early.created, later.created) == (
+    assert (ended.reported, early.created, later.created) == (
         {_keyed(due, 1): "failed"},
         (),
         (_keyed(due, 2),) if retried else (),
@@ -1149,31 +1150,45 @@ def test_the_lost_rounds_of_a_unit_stop_at_the_continuations_of_an_item(
     assert _attempts(kube) == ["1", "2"]
 
 
+@pytest.mark.parametrize(
+    ("printed", "spent"),
+    [({"result": "failed"}, 1), ({"result": "failed", "class": "provider"}, 2)],
+    ids=["judged", "lost"],
+)
 def test_a_retry_of_a_person_gives_the_same_head_a_new_round_while_the_ended_jobs_are_kept(
-    kube: FakeCluster, config: Callable[..., Path], store: InMemoryRoadmapStore
+    kube: FakeCluster,
+    config: Callable[..., Path],
+    store: InMemoryRoadmapStore,
+    printed: dict[str, str],
+    spent: int,
 ) -> None:
     """The cluster keeps an ended Job for 24 hours, and its name holds the attempt. So the retry
     keeps the number of the last attempt and starts the count again: the next Job starts at once
-    with a new name, and has all its attempts (#11284)."""
+    with a new name, also before the wait of a lost round ends. The unit then has all its attempts,
+    and its first wait is 30 minutes again (#11284)."""
     config(roadmap={"fix_checks": {"mode": "on"}, "implement": {"continuations_per_item": 1}})
     due = _stored_due(store)
-    _stored_round(store, due)
-    _end_with(kube, _jobs(kube)[-1], result="failed")
-    ended = _stored_round(store, due, at=NOW + timedelta(seconds=1))
+    at = NOW
+    for _ in range(spent):
+        at += timedelta(days=1)
+        _stored_round(store, due, at=at)
+        _end_with(kube, _jobs(kube)[-1], at=at, **printed)
+        _stored_round(store, due, at=at + timedelta(seconds=1))
     item = store.item(due.item)
     assert item is not None
 
     store.set_marks(item, restart_marks(item.job_record))
 
-    at = NOW + timedelta(seconds=2)
-    again = _stored_round(store, due, at=at)
-    for _ in range(3):
-        _end_with(kube, _jobs(kube)[-1], at=at, result="failed", **{"class": "provider"})
-        _stored_round(store, due, at=at)
-        at += timedelta(days=1)
-        _stored_round(store, due, at=at)
-    assert (ended.created, again.created) == ((), (_keyed(due, 2),))
-    assert _attempts(kube) == ["1", "2", "3"]
+    at += timedelta(seconds=2)
+    created = [_stored_round(store, due, at=at).created]
+    _end_with(kube, _jobs(kube)[-1], at=at, result="failed", **{"class": "provider"})
+    wait = CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS
+    for seconds in (1, wait - 1, wait):
+        created.append(_stored_round(store, due, at=at + timedelta(seconds=seconds)).created)
+    _end_with(kube, _jobs(kube)[-1], at=at, result="failed", **{"class": "provider"})
+    for days in (1, 2):
+        created.append(_stored_round(store, due, at=at + timedelta(days=days)).created)
+    assert created == [(_keyed(due, spent + 1),), (), (), (_keyed(due, spent + 2),), (), ()]
 
 
 @pytest.mark.parametrize("failure", [{}, {"failure": "mallory"}, {"failure": None}])
