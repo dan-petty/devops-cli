@@ -733,6 +733,47 @@ def test_a_run_of_the_agent_that_fails_names_its_reason_and_pushes_nothing(
     assert world.record(pull)[FixChecksRecordKey.RESULT] == "failed"
 
 
+@pytest.mark.parametrize("review", [False, True], ids=["check", "review"])
+def test_a_round_that_the_model_gateway_ended_records_no_end_and_runs_again(
+    world: PullWorld, tmp_path: Path, review: bool
+) -> None:
+    """The agent got no answer of the model, so the round did not judge the work. The step then
+    writes no mark, as for a moved head, and the next Job of the same head runs the agent (#11284)."""
+    pull = _reviewed(world) if review else world.item()
+    if not review:
+        world.pull(pull)
+    check = REVIEW_FIX_CHECK if review else STATIC
+    before = world.record(pull)
+    cut = AgentReport(reason="ConnectError: refused", failure=FailureClass.PROVIDER)
+    repair = FakeRepair(tmp_path, report=cut)
+
+    first = world.run(pull, check=check, confirm=True, repair=repair.build())
+    kept = world.record(pull)
+    second = world.run(pull, check=check, confirm=True, repair=FakeRepair(tmp_path).build())
+
+    line = json.loads(first.to_json())
+    assert (line["result"], line["class"], kept) == ("failed", "provider", before)
+    assert second.result == FixChecksResult.REPAIRED
+
+
+def test_a_round_of_an_agent_that_used_its_limit_records_its_class_and_does_not_run_again(
+    world: PullWorld, tmp_path: Path
+) -> None:
+    pull = world.item()
+    world.pull(pull)
+    spent = AgentReport(reason="max_requests", failure=FailureClass.LIMIT_REACHED)
+
+    world.run(pull, confirm=True, repair=FakeRepair(tmp_path, report=spent).build())
+    kept = world.record(pull)
+    again = world.run(pull, confirm=True, repair=FakeRepair(tmp_path).build())
+
+    assert (kept[FixChecksRecordKey.RESULT], kept[FixChecksRecordKey.FAILURE], again.result) == (
+        "failed",
+        "limit_reached",
+        FixChecksResult.SKIPPED,
+    )
+
+
 def test_a_secret_of_the_agent_reaches_neither_the_report_nor_the_record(
     world: PullWorld, tmp_path: Path
 ) -> None:

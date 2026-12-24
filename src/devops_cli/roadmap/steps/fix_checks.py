@@ -5,7 +5,9 @@ Enforces safety bounds:
 - Skip an item that a live implement Job holds: the Job owns its branch (#5983).
 - Stop on an owner/* label but the Service's own `owner/service` (`claim_labels`, #5027).
 - Skip when the head commit moved, also when the lease of the push finds that it moved (#5027).
-- Skip a head and check whose last round ended failed, stopped or wait (#5983).
+- Skip a head and check whose last round ended failed, stopped or wait (#5983). A round that did not
+  judge the work, such as one that the model gateway ended, records no end (`is_lost`, #11284), so
+  the next attempt of the watch row runs on the same head and check.
 - Soft cap of `roadmap.fix_checks.soft_cap_rounds` rounds, 3 by default, extendable when the error
   count decreases (#9492).
 - Hard cap of 5 rounds.
@@ -67,7 +69,7 @@ from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
 from devops_cli.roadmap.fence import code_fence
-from devops_cli.roadmap.fix_checks_row import OUTCOME_NONE, unit_records
+from devops_cli.roadmap.fix_checks_row import class_of, unit_records, units_text
 from devops_cli.roadmap.implement.implement_pull import (
     Answer,
     DraftKind,
@@ -334,9 +336,9 @@ _PUSHED: Final[frozenset[str]] = frozenset({FixChecksResult.REPAIRED, FixChecksR
 def unit_ended(record: JobRecord, pull: int, head: str, check: str, extra: int) -> bool:
     """Whether the fix unit of `check` on head `head` of pull request `pull` ended with no repair
     (#6559): the last round of the step on that head and check ended (`_ENDED`), or the unit
-    record holds an outcome that is no repair, or its attempts are spent (more than `extra` more
-    attempts, as `fix_checks_row` counts them). No unit then repairs the check, so the watch row
-    stops the item of a delivery draft."""
+    record holds an outcome that is no repair and gets no next attempt (`UnitRecord.goes_on` with
+    `extra` more attempts). No unit then repairs the check, so the watch row stops the item of a
+    delivery draft."""
     if (
         record.get(FixChecksRecordKey.KEY) == f"{head}:{check}"
         and record.get(FixChecksRecordKey.RESULT) in _ENDED
@@ -345,9 +347,36 @@ def unit_ended(record: JobRecord, pull: int, head: str, check: str, extra: int) 
     unit = unit_records(record.get(FixChecksRecordKey.UNITS)).get(f"{pull}:{head}:{check}")
     if unit is None:
         return False
-    if unit.outcome == OUTCOME_NONE:
-        return unit.attempt > extra
-    return unit.outcome not in _PUSHED
+    return unit.outcome not in _PUSHED and not unit.goes_on(extra)
+
+
+def last_failure(record: JobRecord, pull: int, head: str, check: str) -> FailureClass | None:
+    """The failure class of the last round of the fix unit of `check` on head `head`, or None when
+    it has none, as for an agent that answered and changed nothing (#11284). The step records the
+    class of a round that ended. The unit record holds the class of a round that the step did not
+    record, such as a lost round."""
+    if record.get(FixChecksRecordKey.KEY) == f"{head}:{check}":
+        return class_of(record.get(FixChecksRecordKey.FAILURE))
+    unit = unit_records(record.get(FixChecksRecordKey.UNITS)).get(f"{pull}:{head}:{check}")
+    return unit.failure if unit is not None else None
+
+
+def restart_marks(record: JobRecord) -> dict[FixChecksRecordKey, str | None]:
+    """What `implement: retry` writes so that the same head gets a new fix round (#11284): it removes
+    the end of the last round, and each unit that gave no repair counts its attempts from its last
+    one (`UnitRecord.restarted`). The mark of a pushed round stays, because the ready path reads it."""
+    marks: dict[FixChecksRecordKey, str | None] = {}
+    if record.get(FixChecksRecordKey.RESULT) in _ENDED:
+        ended = (FixChecksRecordKey.KEY, FixChecksRecordKey.RESULT, FixChecksRecordKey.FAILURE)
+        marks |= dict.fromkeys(ended)
+    if units := unit_records(record.get(FixChecksRecordKey.UNITS)):
+        marks[FixChecksRecordKey.UNITS] = units_text(
+            {
+                key: unit if unit.outcome in _PUSHED else unit.restarted()
+                for key, unit in units.items()
+            }
+        )
+    return marks
 
 
 def _check_failed_head(facts: FixRound, check: str) -> FixChecksReport | None:
@@ -439,14 +468,16 @@ def record_outcome(
     *,
     rounds: int | None = None,
     errors: int | None = None,
+    failure: FailureClass | None = None,
 ) -> None:
-    """Record the step outcome in the item job record. A round on the findings of the reviews uses
-    no place in the cap of heads with a failed check (#5521)."""
+    """Record the step outcome and its failure class in the item job record. A round on the findings
+    of the reviews uses no place in the cap of heads with a failed check (#5521)."""
     if item is None:
         return
     marks: dict[Any, str | None] = {
         FixChecksRecordKey.KEY: f"{head_sha}:{check_name}",
         FixChecksRecordKey.RESULT: result.value,
+        FixChecksRecordKey.FAILURE: failure.value if failure is not None else None,
     }
     if check_name != REVIEW_FIX_CHECK:
         marks[FixChecksRecordKey.HEADS] = ",".join(heads)
@@ -457,9 +488,15 @@ def record_outcome(
     store.set_marks(item, marks)
 
 
-def end_round(store: RoadmapStore, facts: FixRound, result: FixChecksResult) -> None:
-    """Record a round that ended with no repair."""
-    record_outcome(store, facts.item, facts.status.head_sha, facts.check, result, facts.heads)
+def end_round(
+    store: RoadmapStore,
+    facts: FixRound,
+    result: FixChecksResult,
+    failure: FailureClass | None = None,
+) -> None:
+    """Record a round that ended with no repair, with its failure class."""
+    head = facts.status.head_sha
+    record_outcome(store, facts.item, head, facts.check, result, facts.heads, failure=failure)
 
 
 def head_moved(client: Any, facts: FixRound) -> bool:
@@ -729,7 +766,7 @@ def judge_round(
             ),
             client=client,
         )
-        end_round(store, facts, FixChecksResult.WAIT)
+        end_round(store, facts, FixChecksResult.WAIT, klass)
         return facts.report(
             FixChecksResult.WAIT, "CI infrastructure failure; waiting", failure=klass
         )
