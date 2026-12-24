@@ -167,11 +167,15 @@ An item with no Priority label event, no failed check and no creation time, or w
 - **THEN** the row `refine` is due with the key `("internal", "roadmap", "urgent_checked")` in its batch
 
 ### Requirement: An unread urgent check makes refine due
-A round SHALL give the row `refine` the internal key `("internal", "roadmap", "urgent_checked")` when the roadmap store holds an open P0 or P1 item whose alternatives check was written after the read time that refine recorded on the item, or that has no read time, and the check was written after the last success of the row, or the row has none. A check that refine read, and a check of another Priority, SHALL wake no row.
+A round SHALL give the row `refine` the internal key `("internal", "roadmap", "urgent_checked")` when the roadmap store holds an open P0 or P1 item whose alternatives check was written after the read time that refine recorded on the item, or that has no read time, and the check was written after the last success of the row, or the row has none, and not after the round time. A check that refine read, and a check of another Priority, SHALL wake no row.
 
 #### Scenario: A P1 check that refine has not read
 - **WHEN** an open P1 item holds an alternatives check written at a time T and no read time of refine, the row `refine` last succeeded before T, every row is fresh by its interval, and a round runs
 - **THEN** the row `refine` is due with the key `("internal", "roadmap", "urgent_checked")` in its batch, and no other row of the due table is due
+
+#### Scenario: A check written after the round time
+- **WHEN** an open P1 item holds an alternatives check written at T plus 5 minutes and no read time of refine, the row `refine` last succeeded before T, every row is fresh by its interval, and a round runs at T
+- **THEN** the row `refine` is not due, and a round at T plus 5 minutes makes the row `refine` due with the key
 
 #### Scenario: A P1 check that refine read
 - **WHEN** an open P1 item holds an alternatives check written at a time T and a read time of refine after T, and every row is fresh by its interval

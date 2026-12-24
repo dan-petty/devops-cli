@@ -370,6 +370,31 @@ def test_a_check_with_the_same_refine_success_wakes_no_row(tmp_path: Path) -> No
     assert _KEY_CHECKED not in refine
 
 
+def test_a_check_written_after_now_wakes_no_row_until_its_time(tmp_path: Path) -> None:
+    """An open P1 check written at T plus 5 minutes gives no key to `refine` at T, and gives the
+    key at T plus 5 minutes, so a round of refine that writes its read time at T ends the key."""
+    clock = Clock()
+    store = _roadmap(clock, tmp_path)
+    number = _place(store, clock, tmp_path, at=T)
+    at = T + timedelta(minutes=5)
+    _mark(store, number, **{AlternativesRecordKey.CHECKED_AT: at.isoformat()})
+
+    _alternatives, early_refine = _round(
+        store,
+        tmp_path,
+        now=T,
+        at=T - timedelta(minutes=1),
+    )
+    _alternatives, late_refine = _round(
+        store,
+        tmp_path,
+        now=T + timedelta(minutes=5),
+        at=T - timedelta(minutes=1),
+    )
+
+    assert (_KEY_CHECKED in early_refine, _KEY_CHECKED in late_refine) == (False, True)
+
+
 def test_a_check_write_after_its_start_wakes_refine(tmp_path: Path) -> None:
     """A check with `CHECKED_AT` 5 minutes before its `JOB_RESULT` time makes `refine` due when
     the last success of `refine` and the read time are between the two."""

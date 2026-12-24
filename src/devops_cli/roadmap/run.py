@@ -2158,7 +2158,8 @@ def _urgent_batch(
     A round gives `urgent_placed` to the row `alternatives` when an open P0 or P1 item that the
     check can take became eligible after the last success of the row, and `urgent_checked` to
     the row `refine` when the check of an open P0 or P1 item was written after the read time of
-    refine on the item and after the last success of the row. When no row declares one of the
+    refine on the item, after the last success of the row, and not after the round time. When no
+    row declares one of the
     two keys, the function reads nothing. Else it reads `store.open_items()` one time for both
     predicates."""
     declared = {key for row in rows for key in row.batch_keys}
@@ -2176,7 +2177,7 @@ def _urgent_batch(
     ):
         found[CONST_ROADMAP_URGENT_PLACED_KEY] = 1
     if CONST_ROADMAP_URGENT_CHECKED_KEY in wanted and urgent_check_unread(
-        items, last_success=schedule.get("refine")
+        items, now=now, last_success=schedule.get("refine")
     ):
         found[CONST_ROADMAP_URGENT_CHECKED_KEY] = 1
     return found

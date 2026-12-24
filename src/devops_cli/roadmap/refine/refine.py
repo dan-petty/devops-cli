@@ -3952,13 +3952,16 @@ def _read_at_checked(item: Item) -> tuple[datetime | None, bool]:
         return None, True
 
 
-def urgent_check_unread(items: Sequence[Item], *, last_success: datetime | None) -> bool:
+def urgent_check_unread(
+    items: Sequence[Item], *, now: datetime, last_success: datetime | None
+) -> bool:
     """Whether a round gives the key `urgent_checked` to the row `refine` (#11199).
 
     The key fires when an open P0 or P1 item holds an alternatives check that was written after
-    the read time that refine recorded on the item, or that has no read time, and after the last
-    success of the row, or the row has none. An item whose check time, check result or read time
-    is malformed, or that refine already read, gives no key."""
+    the read time that refine recorded on the item, or that has no read time, after the last
+    success of the row, or the row has none, and not after `now`. An item whose check time,
+    check result or read time is malformed, that refine already read, or whose check time is
+    after `now` gives no key."""
     since = None if last_success is None else as_utc(last_success)
     for item in items:
         if item.state is not GitHubState.OPEN:
@@ -3967,6 +3970,8 @@ def urgent_check_unread(items: Sequence[Item], *, last_success: datetime | None)
             continue
         written = _check_written_at(item)
         if written is None:
+            continue
+        if written > now:
             continue
         if since is not None and written <= since:
             continue
