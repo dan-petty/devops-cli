@@ -8,10 +8,8 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-import typer
 from typer.testing import CliRunner
 
-from devops_cli.commands.pipeline import run_pipeline_cmd
 from devops_cli.config.commands import build_dagger_cmd, build_k6_cmd
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
@@ -117,11 +115,20 @@ def test_pipeline_run_failure(tmp_path: Path, cli: Any, process_fake: ProcessFak
     assert "Pipeline execution failed with exit code 2" in result.output
 
 
-def test_pipeline_run_validates_path_and_function_name(tmp_path: Path) -> None:
-    with pytest.raises((typer.Exit, ValueError)) as raised:
-        run_pipeline_cmd(pipeline_path=Path("/non/existent/dagger/pipeline.go"))
-    assert str(raised.value) != "" or getattr(raised.value, "exit_code", 1) != 0
+def test_pipeline_run_validates_path_and_function_name(
+    tmp_path: Path, cli: Any, process_fake: ProcessFake
+) -> None:
+    """A path that does not exist and an unsafe function name each end the command with exit code
+    1 and an error that names the bad value, and no process starts."""
+    bad_path = cli(["pipeline", str(tmp_path / "missing.go")])
+    bad_name = cli(["pipeline", str(tmp_path), "--function", "invalid;rm -rf /"])
 
-    with pytest.raises((typer.Exit, ValueError)) as raised:
-        run_pipeline_cmd(pipeline_path=tmp_path, function_name="invalid;rm -rf /")
-    assert str(raised.value) != "" or getattr(raised.value, "exit_code", 1) != 0
+    assert (bad_path.exit_code, bad_path.output) == (
+        1,
+        "Pipeline path does not exist: missing.go\n",
+    )
+    assert (bad_name.exit_code, bad_name.output) == (
+        1,
+        "Invalid function name 'invalid;rm -rf /': contains unsafe characters.\n",
+    )
+    assert process_fake.calls == []

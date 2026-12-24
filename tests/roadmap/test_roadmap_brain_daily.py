@@ -480,7 +480,8 @@ def test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics(
     assert stopped.result == "stopped"
     assert stopped.exit_code == 0
 
-    # Rerunning converges cleanly to identical final state
+    # Rerunning converges cleanly to identical final state and removes the one orphan key
+    fake.hset(REPO_REF.valkey_key("brain-orphan", "o1"), mapping={"schema": "0"})
     resumed = brain_upkeep.run_repair(
         REPO,
         mode="on",
@@ -488,6 +489,7 @@ def test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics(
         blocks=[_item(1), _item(2)],
     )
     assert resumed.result == "ok"
+    assert resumed.deleted_orphans == 1
 
     # 3. Audit log & no brain-events stream & instruments
     caplog.set_level(logging.INFO, logger="devops_cli.roadmap.brain")
@@ -515,7 +517,7 @@ def test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics(
     assert BRAIN_TASK_RUNS_TOTAL.name in emitted
     assert BRAIN_ENTRIES_CHANGED_TOTAL.name in emitted
     assert BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.name in emitted
-    assert BRAIN_KEYS_REMOVED_TOTAL.name in emitted or True
+    assert BRAIN_KEYS_REMOVED_TOTAL.name in emitted
 
 
 def test_repair_retires_and_deletes_entries_by_their_validity_fields_and_writes_the_canary() -> (

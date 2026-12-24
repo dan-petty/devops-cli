@@ -18,18 +18,23 @@ IMAGE = "example.com/app:1.0.0"
 
 
 def test_sign_dry_run_renders_the_plan(cli: Callable[..., Any], process_fake: ProcessFake) -> None:
-    """Validate 'devops docker sign --dry-run' renders dry-run output cleanly."""
+    """A dry run of 'devops docker sign' lists the one `cosign sign` of the image and starts no
+    process."""
     result = cli("docker", "sign", IMAGE, "--annotation", "team=infra", "--dry-run")
 
     assert result.exit_code == 0
-    assert "dry-run" in result.output.lower() or "action" in result.output.lower()
+    assert result.output == (
+        "Planned requests for devops docker sign (dry-run):\n"
+        "  1. cosign sign --yes -a team=infra example.com/app:1.0.0\n"
+    )
     assert process_fake.calls == []
 
 
 def test_verify_dry_run_renders_the_plan(
     cli: Callable[..., Any], process_fake: ProcessFake
 ) -> None:
-    """Validate 'devops docker verify --dry-run' renders dry-run output cleanly."""
+    """A dry run of 'devops docker verify' lists the one `cosign verify` of the image and starts no
+    process."""
     result = cli(
         "docker",
         "verify",
@@ -42,7 +47,12 @@ def test_verify_dry_run_renders_the_plan(
     )
 
     assert result.exit_code == 0
-    assert "dry-run" in result.output.lower() or "action" in result.output.lower()
+    assert result.output == (
+        "Planned requests for devops docker verify (dry-run):\n"
+        "  1. cosign verify --output json"
+        " --certificate-identity https://example.com/workflows/build.yml"
+        " --certificate-oidc-issuer https://example.com/oidc example.com/app:1.0.0\n"
+    )
     assert process_fake.calls == []
 
 

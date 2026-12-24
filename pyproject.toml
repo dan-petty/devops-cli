@@ -194,7 +194,8 @@ exclude = ["repos"]
 # Log calls: LOG (the rules of the logging module), G004 (an f-string as the message), PLE1205
 # and PLE1206 (more or fewer arguments than the format of the message), TRY400 (`logger.error` in
 # an `except` block with no traceback: use `logger.exception` or `exc_info=True`, #8410).
-# SIM family left out: readability preference; SIM115 (unclosed file) kept.
+# SIM family left out: readability preference; SIM115 (unclosed file) and SIM222 (`or True`, an
+# assertion that cannot fail, #11319) kept.
 # C901 is the complexity cap of 10 (standard McCabe, #586).
 # PLR1702 caps a function at 4 nested blocks (#1876). It is a preview rule in Ruff 0.16, so lint
 # preview is on. `explicit-preview-rules` runs no preview rule that `select` does not name; the
@@ -205,8 +206,8 @@ explicit-preview-rules = true
 select = [
     "E", "F", "I", "N", "W", "UP", "B", "RUF", "ASYNC", "S",
     "S401", "S402", "S403", "S405", "S406", "S407", "S408", "S409", "S411", "S412", "S413", "S415",
-    "C901", "PLR1702", "PGH004", "PGH003", "RUF100", "SIM115", "PT011", "PT015", "PT017", "PT018",
-    "TID251",
+    "C901", "PLR1702", "PGH004", "PGH003", "RUF100", "SIM115", "SIM222", "PT011", "PT015", "PT017",
+    "PT018", "TID251",
     "TID253",
     "PLE2502", "PLE2510", "PLE2512", "PLE2513", "PLE2514", "PLE2515",
     "BLE001",
