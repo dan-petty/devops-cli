@@ -51,7 +51,7 @@ from tests.support.fakes.github import (
     route_compare_files,
     route_file,
 )
-from tests.support.fakes.kubernetes import FakeCluster
+from tests.support.fakes.kubernetes import FakeCluster, pod
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -975,6 +975,160 @@ def _green_node(pr_num: int, issue: int, *labels: str) -> dict[str, Any]:
         labels=labels,
         author="devops-cli-service[bot]",
     )
+
+
+def _fix_case(
+    store: InMemoryRoadmapStore, github_api: GitHubApiFake, review: bool
+) -> tuple[int, int, dict[str, Any]]:
+    """A delivery draft that a fix unit can repair: a green head whose reviews ask for a fix, or a
+    head with a failed test check. Gives the item, the draft and its GraphQL node."""
+    issue, pr_num = _drafted_delivery(store)
+    head = HEAD_PASS if review else HEAD_FAIL
+    if review:
+        _needs_fix(store, issue, pr_num)
+    status = {"state": "open", "draft": True, "head": {"ref": f"feat/{issue}-deliv", "sha": head}}
+    github_api.route("GET", f"/repos/{REPO}/pulls/{pr_num}", github_json(status))
+    if review:
+        return issue, pr_num, _green_node(pr_num, issue, "verdict/fix-implementation")
+    return issue, pr_num, _delivery_node(pr_num, issue)
+
+
+def _needs_fix(store: InMemoryRoadmapStore, issue: int, pr_num: int) -> None:
+    """The marks of the step `review` for a verdict that asks for a fix of `HEAD_PASS`."""
+    held = store.item(issue)
+    assert held is not None
+    store.set_marks(
+        held,
+        {
+            ReviewRecordKey.PULL: str(pr_num),
+            ReviewRecordKey.KEY: f"{pr_num}:{HEAD_PASS}:abc",
+            ReviewRecordKey.VERDICT: "needs_fix",
+            ReviewRecordKey.ROUNDS: "1",
+            ReviewRecordKey.STOPPED: None,
+        },
+    )
+
+
+def _fix_jobs(cluster: FakeCluster) -> list[dict[str, Any]]:
+    return cluster.custom_objects.objects.get(("batch", "v1", "jobs"), [])
+
+
+def _cut_fix_job(cluster: FakeCluster, tick: int) -> None:
+    """The last fix Job ends at minute `tick`, and its line says that the model call failed."""
+    job = _fix_jobs(cluster)[-1]
+    at = (NOW + timedelta(minutes=tick)).isoformat()
+    job["status"] = {"conditions": [{"type": "Complete", "status": "True"}]}
+    job["status"]["conditions"][0]["lastTransitionTime"] = at
+    line = {"job": "fix_checks", "result": "failed", "class": "provider", "tokens": 0}
+    cluster.core.answers["list_namespaced_pod"] = [pod(f"{job['metadata']['name']}-x1", "devops")]
+    cluster.core.answers["read_namespaced_pod_log"] = f"{json.dumps(line)}\n"
+
+
+@pytest.mark.parametrize("review", [True, False], ids=["review", "check"])
+def test_a_fix_round_that_the_model_gateway_ended_is_tried_again_before_a_stop_and_after_a_retry(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Any,
+    cluster: FakeCluster,
+    review: bool,
+) -> None:
+    """The item gets no stop while an attempt is left. After the last attempt, the stop names the
+    class of the last round, and not `no_change_in_fix`. After `implement: retry` and the next end
+    of the implement Job, the same head gets a new fix round, also while the cluster still keeps
+    the ended Jobs (#11284)."""
+    from devops_cli.roadmap import watch_row
+    from devops_cli.roadmap.planned import PlannedChanges
+    from devops_cli.roadmap.review_row import ReviewRound
+    from devops_cli.roadmap.stop_clear import clear_stops
+
+    config(
+        roadmap={
+            "fix_checks": {"mode": "on"},
+            "review": {"mode": "on"},
+            "implement": {"continuations_per_item": 1},
+        }
+    )
+    monkeypatch.setattr(watch_row, "run_review_round", lambda *args, **kwargs: ReviewRound())
+    templates = [cronjob_template(RUNNER_TEMPLATE)]
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = templates
+    issue, pr_num, node = _fix_case(store, github_api, review)
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    def tick(minute: int) -> tuple[int, bool]:
+        _rounds(store, github_api, ledger, [node], (minute,))
+        held = store.item(issue)
+        assert held is not None
+        return len(_fix_jobs(cluster)), held.status == "Blocked"
+
+    seen = [tick(0)]
+    _cut_fix_job(cluster, 5)
+    seen += [tick(31), tick(62)]
+    _cut_fix_job(cluster, 65)
+    seen += [tick(93)]
+    assert seen == [(1, False), (1, False), (2, False), (2, False)]
+
+    assert tick(124) == (2, True)
+    [stop] = store.comments_on(issue)
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "provider", "stopped", 1)
+    assert "ended with the failure class `provider`" in stop.body
+    assert "changed nothing" not in stop.body
+
+    store.as_actor("owner").comment(issue, "implement: retry")
+    assert clear_stops(store, planned=PlannedChanges("main", {}, {})).cleared == (issue,)
+    held = store.item(issue)
+    assert held is not None
+    store.set_field(
+        held, ItemField.STATUS, "In Review", marks={ImplementRecordKey.RESULT: "drafted"}
+    )
+    if review:
+        _needs_fix(store, issue, pr_num)
+
+    assert tick(155) == (3, False)
+
+
+@pytest.mark.parametrize(
+    ("review", "failure", "klass", "text"),
+    [
+        (True, None, "no_change_in_fix", "the last fix changed nothing"),
+        (True, "limit_reached", "limit_reached", "with the failure class `limit_reached`"),
+        (False, None, "test", "no fix-checks Job repairs it"),
+        (False, "limit_reached", "limit_reached", "with the failure class `limit_reached`"),
+    ],
+    ids=["review-no-change", "review-limit", "check-no-change", "check-limit"],
+)
+def test_the_stop_after_a_round_that_judged_the_work_names_the_class_of_the_round(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    review: bool,
+    failure: str | None,
+    klass: str,
+    text: str,
+) -> None:
+    """A round whose agent answered and changed nothing has no class, and one whose agent used its
+    limit has one. Both end their unit after one attempt, and the stop comes from the end that the
+    step recorded, before the row reports the Job (#11284)."""
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    issue, _pull, node = _fix_case(store, github_api, review)
+    held = store.item(issue)
+    assert held is not None
+    key = f"{HEAD_PASS}:{REVIEW_FIX_CHECK}" if review else f"{HEAD_FAIL}:Tests & Coverage"
+    store.set_marks(
+        held,
+        {
+            FixChecksRecordKey.KEY: key,
+            FixChecksRecordKey.RESULT: "failed",
+            FixChecksRecordKey.FAILURE: failure,
+        },
+    )
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node])
+
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", klass, "stopped", 1)
+    assert text in store.comments_on(issue)[0].body
 
 
 @pytest.mark.parametrize("answer", ["return", "retry"])

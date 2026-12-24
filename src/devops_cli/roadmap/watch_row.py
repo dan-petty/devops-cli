@@ -15,7 +15,9 @@ stopped. A delivery draft (`_delivery_draft`) whose failed or cancelled check, o
 repair owner stops its item, once, through the stop flow of the implement Job: Status Blocked,
 `implement.stopped`, the class, `implement.result` stopped, and one stop comment that names the
 check or the conflict (#6559). A unit owns a failed check only in mode `on`, for a class in
-FIX_CHECK_CLASSES, while the unit of the head and the check has not ended with no repair. The row
+FIX_CHECK_CLASSES, while the unit of the head and the check has not ended with no repair. A unit
+whose last round was lost, as by the model gateway, keeps the check while an attempt is left, and
+the stop after the last attempt names the class of the last round (#11284). The row
 judges the latest run of each check name (#5383), keeping a passed run of a check when a newer run
 of that check is skipped (#8159). A green plan draft is marked ready only
 when `draft_readiness` answers ready for the draft that `read_ready_draft` reads. The record can
@@ -127,6 +129,7 @@ from devops_cli.roadmap.status_sync import (
 )
 from devops_cli.roadmap.steps.fix_checks import (
     has_owner_label,
+    last_failure,
     run_fix_checks,
     takes_ready_path,
     unit_ended,
@@ -776,19 +779,7 @@ def _stop_unowned_draft(
     implement with its class, the draft in `pull` and the name of `WATCH_STOP`, because the last
     line of the Job says `drafted` (#8183)."""
     texts = MESSAGES.roadmap
-    check: str | None = None
-    if found.verdict is PRVerdict.CONFLICT:
-        klass = FailureClass.CONFLICT
-        reason = texts.watch_stop_conflict.format(pull=state.pull, base=state.base_ref)
-    elif found.verdict is PRVerdict.READY:
-        unread = state.review is ReviewNext.GIVE_UP
-        klass = FailureClass.PROVIDER if unread else FailureClass.NO_CHANGE_IN_FIX
-        text = texts.watch_stop_no_review if unread else texts.watch_stop_review
-        reason = text.format(pull=state.pull, tries=MAX_REVIEW_TRIES)
-    else:
-        check = unrepaired_check(state)
-        klass = _stop_class(state, check)
-        reason = texts.watch_stop_check.format(pull=state.pull, check=check)
+    check, klass, reason = _stop_cause(item, state, found)
     draft_cap_stop = not state.draft
     if draft_cap_stop:
         klass = FailureClass.NO_CHANGE_IN_FIX
@@ -841,6 +832,36 @@ def _stop_unowned_draft(
         names={**WATCH_STOP, **stop_names(ImplementStep.PULL_REQUEST, None)},
         effort=item_effort(held),
     )
+
+
+def _stop_cause(
+    item: Item, state: WatchState, found: WatchVerdict
+) -> tuple[str | None, FailureClass, str]:
+    """The failed check, the class and the reason of a stop of the row. A fix round that had a
+    failure class gives the class of the stop, and the reason names it (`last_failure`, #11284):
+    the default classes say that the code failed or that the fix changed nothing, which is not true
+    for a round that, for example, got no answer of the model."""
+    texts = MESSAGES.roadmap
+    if found.verdict is PRVerdict.CONFLICT:
+        reason = texts.watch_stop_conflict.format(pull=state.pull, base=state.base_ref)
+        return None, FailureClass.CONFLICT, reason
+    reviewed = found.verdict is PRVerdict.READY
+    if reviewed and state.review is ReviewNext.GIVE_UP:
+        reason = texts.watch_stop_no_review.format(pull=state.pull, tries=MAX_REVIEW_TRIES)
+        return None, FailureClass.PROVIDER, reason
+    check = None if reviewed else unrepaired_check(state)
+    unit = REVIEW_FIX_CHECK if reviewed else check or ""
+    last = last_failure(item.job_record, state.pull, state.head_sha, unit)
+    if reviewed:
+        klass = FailureClass.NO_CHANGE_IN_FIX
+        text = texts.watch_stop_unfixed if last else texts.watch_stop_review
+        reason = text.format(pull=state.pull)
+    else:
+        klass = _stop_class(state, check)
+        reason = texts.watch_stop_check.format(pull=state.pull, check=check)
+    if last is None:
+        return check, klass, reason
+    return check, last, reason + texts.watch_stop_last_round.format(failure_class=last.value)
 
 
 def _review_stop_marks(item: Item, state: WatchState) -> dict[Any, str | None]:

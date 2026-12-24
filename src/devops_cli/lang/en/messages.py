@@ -3974,6 +3974,14 @@ class RoadmapMessages:
         "round is left, the last fix changed nothing, or a review asks to discard or to update the "
         "work. The reviews on the pull request hold the findings."
     )
+    watch_stop_unfixed: str = (
+        "The draft pull request #{pull} did not pass its reviews, and no fix round is left. The "
+        "reviews on the pull request hold the findings."
+    )
+    watch_stop_last_round: str = (
+        " The last fix round ended with the failure class `{failure_class}` and pushed no change. "
+        "The result lines `roadmap job result:` of the job `fix_checks` hold the cause."
+    )
     watch_stop_no_review: str = (
         "The draft pull request #{pull} has no review: {tries} review Jobs of its head gave no "
         "verdict. The result lines `roadmap job result:` of the job `review` hold the cause."
