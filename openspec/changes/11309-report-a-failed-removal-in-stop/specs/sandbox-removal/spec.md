@@ -31,7 +31,7 @@ Reports container removal outcomes accurately so `devops sandbox stop` and clean
 
 ### Requirement: sandbox stop keeps status on removal failure
 
-`devops sandbox stop` SHALL keep the previous sandbox status and SHALL exit 1 when the container is not removed. The command SHALL report the removal error with the instance ID. With `--all`, the command SHALL go on with the next sandbox after a failed removal. At the end, it SHALL report each failed removal and SHALL exit 1.
+`devops sandbox stop` SHALL keep the previous sandbox status and SHALL exit 1 when the container is not removed. The command SHALL report the removal error with the instance ID or the name that the user gave, and with the instance ID when `--all` is set. With `--all`, the command SHALL go on with the next sandbox after a failed removal. At the end, it SHALL report each failed removal and SHALL exit 1.
 
 #### Scenario: Normal stop and removal both fail
 
