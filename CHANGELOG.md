@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.422.7](https://github.com/dan-petty/devops-cli/compare/v0.422.6...v0.422.7) (2026-12-24)
+
+
+### Bug Fixes
+
+* **roadmap:** the cleanup of removed repositories fails ([#11273](https://github.com/dan-petty/devops-cli/issues/11273)) ([f517479](https://github.com/dan-petty/devops-cli/commit/f5174796815b5fcc7173b6e110945ff3bfc4a960))
+
 ## [0.422.6](https://github.com/dan-petty/devops-cli/compare/v0.422.5...v0.422.6) (2026-12-24)
 
 
