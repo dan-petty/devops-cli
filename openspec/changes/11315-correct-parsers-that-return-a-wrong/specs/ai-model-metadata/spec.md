@@ -19,8 +19,8 @@ Model parameter-size extraction SHALL return the count in billions as a float. I
 `CONST_KNOWN_EMBEDDING_DIMENSIONS` SHALL give 1024 for the 0.6B size of `qwen3-embedding`, 2560 for its 4B size and 4096 for its 8B size. The embedding engine SHALL resolve a model's dimension from its size suffix, not only from its shared model family name.
 
 #### Scenario: Qwen3 embedding lookup
-- **WHEN** the test `tests/ai/rag/test_embedding_dimension.py` looks up the `qwen3-embedding-4b`, `qwen3-embedding-8b` and `qwen3-embedding-0.6b` entries
-- **THEN** it gets 2560, 4096 and 1024, and the bare `qwen3-embedding` entry stays 1024.
+- **WHEN** the test `tests/ai/rag/test_embedding_dimension.py` looks up the `qwen3-embedding-4b`, `qwen3-embedding-8b` and `qwen3-embedding-0.6b` entries and asks `EmbeddingsEngine.dimension` for `qwen3-embedding:0.6b`, `qwen3-embedding:4b` and `qwen3-embedding:8b`
+- **THEN** the table entries give 2560, 4096 and 1024, the engine gives 1024, 2560 and 4096, and the bare `qwen3-embedding` entry stays 1024.
 
 ### Requirement: No silent OpenAI model substitution
 

@@ -59,11 +59,11 @@ Give `src/devops_cli/review/diff.py` two small helpers:
 
 `_RE_RUST_START` (`src/devops_cli/sandbox/logs.py:52-54`) becomes:
 
-`^thread '.*' panicked at (?:'(.*)', (.*)|([^\s]+?:\d+:\d+):(?:\s*(.*))?)$`
+`^thread '.*' panicked at (?:'(.*)', (.*)|(.+?:\d+:\d+):(?:\s*(.*))?)$`
 
-Group 1 is the old quoted message, group 2 the old location, group 3 the new location and group 4 an optional message on the new header line. `_extract_rust_panic_message` (`logs.py:192-194`) returns `(match.group(1) or match.group(4) or raw).strip()`, so the old test keeps its message and the new header keeps the header as its message. The new form is the header that Rust 1.73 and later print (`thread 'main' panicked at src/main.rs:2:5:`); the old quoted form stays matched.
+Group 1 is the old quoted message, group 2 the old location, group 3 the new location and group 4 an optional message on the new header line. The group 3 pattern uses `.+?` and not `[^\s]+`, so a source path with a space such as `src/my file.rs:2:5` matches. `_extract_rust_panic_message` (`logs.py:192-194`) returns `(match.group(1) or match.group(4) or raw).strip()`, so the old test keeps its message and the new header keeps the header as its message. The new form is the header that Rust 1.73 and later print (`thread 'main' panicked at src/main.rs:2:5:`); the old quoted form stays matched.
 
-Sample source: https://github.com/rust-lang/rust/blob/1.73.0/library/std/src/panicking.rs is the Rust 1.73 panic header source, and the issue capture is `thread 'main' panicked at src/main.rs:2:5:` with the panic message on the next line. The first test of the Rust group uses that capture, and the existing old-form test stays.
+Sample source: https://github.com/rust-lang/rust/blob/1.73.0/library/std/src/panicking.rs is the Rust 1.73 panic header source, and the issue capture is `thread 'main' panicked at src/main.rs:2:5:` with the panic message on the next line. The first test of the Rust group uses that capture and a capture with a source path that has a space, and the existing old-form test stays.
 
 ### 7. Embedding dimensions and request model
 
