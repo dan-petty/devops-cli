@@ -217,6 +217,57 @@ def test_an_event_of_an_unmanaged_repository_is_acknowledged_and_starts_nothing(
     assert forged.status_code == 401
 
 
+def test_an_unmanaged_repository_record_names_the_repository_only_after_a_valid_signature(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A dropped delivery of an unmanaged repository names its repository in the record, with the
+    event and the delivery id. The answer keeps no repository name. An invalid or absent signature
+    writes no repository name from the payload."""
+    app = create_service_app(settings=_make_settings(repos=[REPO_A]), webhook_secret="secret-1")
+    unmanaged = _event_payload() | {"repository": {"full_name": "example-org/unmanaged"}}
+    formatter = JsonLogFormatter()
+
+    with caplog.at_level(logging.INFO, logger=ROUTER_LOGGER), TestClient(app) as client:
+        signed = _github_post(client, "issues", unmanaged, "unmanaged-record-1")
+        records = [record for record in caplog.records if record.name == ROUTER_LOGGER]
+        written = [json.loads(formatter.format(record)) for record in records]
+
+        caplog.clear()
+        forged = _github_post(client, "issues", unmanaged, "unmanaged-record-2", secret="secret-2")
+        body = json.dumps(unmanaged).encode("utf-8")
+        unsigned = client.post(
+            "/webhooks/github",
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                CONST_GH_WEBHOOK_EVENT_HEADER: "issues",
+                CONST_GH_WEBHOOK_DELIVERY_HEADER: "unmanaged-record-3",
+            },
+        )
+        unsigned_lines = [formatter.format(record) for record in caplog.records]
+        unsigned_repos = [
+            getattr(record, "repo", None)
+            for record in caplog.records
+            if record.name == ROUTER_LOGGER
+        ]
+
+    assert (signed.status_code, signed.json(), "example-org/unmanaged" in signed.text) == (
+        200,
+        {"status": "unmanaged_repository"},
+        False,
+    )
+    assert len(written) == 1
+    assert {key: written[0].get(key) for key in ("repo", "event", "delivery", "outcome")} == {
+        "repo": "example-org/unmanaged",
+        "event": "issues",
+        "delivery": "unmanaged-record-1",
+        "outcome": "rejected",
+    }
+    assert (forged.status_code, unsigned.status_code) == (401, 401)
+    assert [line for line in unsigned_lines if "example-org/unmanaged" in line] == []
+    assert unsigned_repos == [None, None]
+
+
 def test_app_level_webhook_events_without_repository() -> None:
     """Validly signed ping and installation events without repository return 200 and start no round."""
     settings = _make_settings(repos=["example-org/repo1"])
