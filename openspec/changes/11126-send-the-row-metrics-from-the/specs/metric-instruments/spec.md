@@ -1,133 +1,96 @@
 ## ADDED Requirements
 
-### Requirement: The row pod Service counters are declared instruments
+### Requirement: The row pod counters are declared instruments
 
-The counters that a roadmap row pod counts SHALL be counters of `INSTRUMENTS` with unit `1`, and
-each writer SHALL send its counter with `emit` instead of writing `GLOBAL_METRICS`.
+`INSTRUMENTS` SHALL declare the counters `devops_cli_service_jobs_total`, `devops_cli_service_stage_jobs_total`, `devops_cli_service_fix_checks_jobs_total` and `devops_cli_service_implement_jobs_total`, `_failures_total`, `_repair_rounds_total` and `_tokens_total` with unit `1`. The writer of each SHALL send it over OTLP and SHALL NOT write it to `GLOBAL_METRICS`.
 
 #### Scenario: The stage counter
 
-- **WHEN** the stage row of `example/app` counts the result `submitted` of the class `none`
-- **THEN** `INSTRUMENTS` declares the counter `devops_cli_service_stage_jobs_total` with the labels
-  `repo`, `result` and `class`, and the row sends it with `emit`, while no series of
-  `GLOBAL_METRICS` grows for it
+- **WHEN** the row `stage` counts the result `created` of a stage Job of `example/app`
+- **THEN** the OTLP export holds `devops_cli_service_stage_jobs_total` at 1 with `repo="example/app"`, `result="created"` and `class="none"`, and `GLOBAL_METRICS` holds no series of that name
 
 #### Scenario: The fix-checks counter
 
-- **WHEN** the row `fix_checks` of `example/app` counts an ended Job with the result `planned`
-- **THEN** `emit` sends `devops_cli_service_fix_checks_jobs_total` with the labels `repo` and
-  `result`, and the prime of the sweep pod holds each `repo` and `result` at zero before it
+- **WHEN** the row `watch` counts an ended fix-checks Job of `example/app` with the result `planned`
+- **THEN** the OTLP export holds `devops_cli_service_fix_checks_jobs_total` at 1 with `repo="example/app"` and `result="planned"`
 
 #### Scenario: The four implement counters
 
-- **WHEN** the row `implement` of `example/app` ends an implement Job of the class `plan_defect`
-  with the size bucket `m` and the result `error`, and the round reports one failure, one repair
-  round and 1200 tokens
-- **THEN** `emit` sends `devops_cli_service_implement_jobs_total` with `repo`, `item_class`,
-  `size_bucket` and `result`, `devops_cli_service_implement_failures_total` with `repo` and
-  `class`, and `devops_cli_service_implement_repair_rounds_total` and
-  `devops_cli_service_implement_tokens_total` with `repo` and `item_class`
-
-#### Scenario: The job counter
-
-- **WHEN** a sweep pod runs the row `metrics` for `example/app` and the row ends with `success`
-- **THEN** `emit` sends `devops_cli_service_jobs_total` with the labels `repo`, `row`, `result`,
-  `severity` and `class`, and the prime of the sweep pod holds each of the label sets of
-  `_SERVICE_JOB_SERIES` at zero before the first count
-
-#### Scenario: The names leave the Service list
-
-- **WHEN** a test reads `SERVICE_SERIES_NAMES`
-- **THEN** the names `devops_cli_service_jobs_total`, `devops_cli_service_stage_jobs_total`,
-  `devops_cli_service_fix_checks_jobs_total`, `devops_cli_service_implement_jobs_total`,
-  `devops_cli_service_implement_failures_total`,
-  `devops_cli_service_implement_repair_rounds_total` and
-  `devops_cli_service_implement_tokens_total` are absent from it
+- **WHEN** the row `implement` records an implement Job that failed with the class `plan_defect` after 1 repair round and 1,200 tokens
+- **THEN** the OTLP export holds the Jobs counter at 1 with `repo`, `item_class`, `size_bucket` and `result="failed"`, the failures counter at 1 with `repo` and `class="plan_defect"`, and the repair rounds counter at 1 and the tokens counter at 1,200 with `repo` and `item_class`
 
 ### Requirement: The row pod gauges are declared instruments
 
-The gauges that a roadmap row pod sets SHALL be gauges of `INSTRUMENTS` with unit `1`, and each
-writer SHALL send its gauge with `emit` instead of writing `GLOBAL_METRICS`.
+`INSTRUMENTS` SHALL declare the gauges `devops_cli_service_job_suspended`, `devops_cli_service_job_retry_after_seconds`, `devops_cli_service_implement_consecutive_failures` and `devops_cli_service_webhook_delivery_failures` with unit `1`. The writer of each SHALL send it with `emit` and SHALL NOT write it to `GLOBAL_METRICS`.
 
 #### Scenario: The two gauges of the ledger
 
-- **WHEN** a row pod records that the row `implement` of `example/app` is suspended with the class
-  `provider` and a retry wait of 900 seconds
-- **THEN** `INSTRUMENTS` declares `devops_cli_service_job_suspended` with the labels `repo`, `row`
-  and `class` and `devops_cli_service_job_retry_after_seconds` with `repo` and `row`, and `emit`
-  sends them with 1 and 900
+- **WHEN** the ledger records that the row `implement` of `example/app` failed its limit of rounds with the class `provider` and waits 900 seconds
+- **THEN** the OTLP export holds `devops_cli_service_job_suspended` at 1 and `devops_cli_service_job_retry_after_seconds` at 900, each with `repo`, `row` and `class`
 
 #### Scenario: The count of consecutive failures
 
-- **WHEN** the row `implement` of `example/app` reads 3 consecutive failures of the class
-  `plan_defect`
-- **THEN** `emit` sends `devops_cli_service_implement_consecutive_failures` with 3 for that
-  repository and class
+- **WHEN** the row `implement` records the third stop in a row of `example/app` with the class `plan_defect`
+- **THEN** the OTLP export holds `devops_cli_service_implement_consecutive_failures` at 3 with that `repo` and `class`
 
 #### Scenario: The failed deliveries of the metrics pod
 
-- **WHEN** the metrics row of `example/app` finds 2 unresolved failed App deliveries of the code
-  `403`
-- **THEN** `emit` sends `devops_cli_service_webhook_delivery_failures` with 2 for that repository
-  and code, and the same read that finds none sends 0 for the code that the last read set
+- **WHEN** the metrics row of `example/app` finds 2 unresolved failed deliveries with the code 403
+- **THEN** the OTLP export holds `devops_cli_service_webhook_delivery_failures` at 2 with `repo="example/app"` and `code="403"`
 
-#### Scenario: The names leave the Service list
+### Requirement: A pod sends a zero sample of the label set that it counts
+
+In a cluster pod, the writer of a row pod counter SHALL send a zero sample of the label set that it is about to count with `prime_counter`, right before the count, so that `increase()` sees the first count. It SHALL send no zero sample of another label set. A process that runs on a workstation SHALL send the count only.
+
+#### Scenario: The zero sample comes before the count
+
+- **WHEN** a cluster pod runs the row `stage` of `example/app` and the row ends with `success`
+- **THEN** the OTLP export gives a point of 0 and then a point of 1 of `devops_cli_service_jobs_total`, both with the same labels
+
+#### Scenario: A label set that the pod does not count
+
+- **WHEN** a cluster pod runs only the row `stage` of `example/app`, and the row ends with `success`
+- **THEN** the OTLP export holds one series of `devops_cli_service_jobs_total`
+
+#### Scenario: A workstation
+
+- **WHEN** a process with no `KUBERNETES_SERVICE_HOST` counts the same row
+- **THEN** the OTLP export gives no point of 0
+
+#### Scenario: The first count of a new pod
+
+- **WHEN** `promtool test rules` evaluates the counter of a sweep pod whose series starts with 0 and then has 1
+- **THEN** `increase()` over 1 hour is above 0
+
+### Requirement: A new row pod sends the reset of a gauge
+
+A row pod SHALL send the reset of a gauge that an earlier pod set, with no memory of that pod. The failure ledger SHALL read the class of the old entry from `valkey-roadmap` before the entry changes or goes, and SHALL send 0 for that class.
+
+#### Scenario: A suspended row succeeds in a later pod
+
+- **WHEN** one `FailureLedger` suspends the row `refine` of `example/app` with the class `spend_limit`, and a second `FailureLedger` with empty memory records a success of that row in the same store
+- **THEN** the second ledger sends 0 for `devops_cli_service_job_suspended` and `devops_cli_service_job_retry_after_seconds` with the class `spend_limit`
+
+#### Scenario: A suspended row fails with another class in a later pod
+
+- **WHEN** a second `FailureLedger` with empty memory records a failure of that row with the class `network`
+- **THEN** it sends 0 with the class `spend_limit`, and it sends the gauges of the class `network`
+
+### Requirement: A row pod module writes only a declared series
+
+A test SHALL fail when a module below `src/devops_cli/roadmap/` or `src/devops_cli/github/` writes a series to `GLOBAL_METRICS` that `SERVICE_SERIES_NAMES` does not hold. `SERVICE_SERIES_NAMES` SHALL hold 8 names, and the code of the Service process SHALL have a write of each one.
+
+#### Scenario: A row pod module writes an undeclared series
+
+- **WHEN** the guard of `tests/telemetry/test_row_pod_series.py` reads a sample module that writes a gauge which `SERVICE_SERIES_NAMES` does not hold
+- **THEN** the guard gives a message with the file, the line and the name of the series
+
+#### Scenario: The series that a row pod and the Service write
+
+- **WHEN** the guard reads the writes of `shared_state.py` and `job_launcher.py`
+- **THEN** it finds `devops_cli_service_budget_holds_total`, `devops_cli_service_budget_limit_requests`, `devops_cli_service_budget_spent_requests` and `devops_cli_service_job_create_refused`, and it gives no message for them
+
+#### Scenario: The names of the Service
 
 - **WHEN** a test reads `SERVICE_SERIES_NAMES`
-- **THEN** the names `devops_cli_service_job_suspended`,
-  `devops_cli_service_job_retry_after_seconds`,
-  `devops_cli_service_implement_consecutive_failures` and
-  `devops_cli_service_webhook_delivery_failures` are absent from it
-
-### Requirement: A row pod primes the bounded label sets of its counters
-
-A row pod SHALL prime each bounded label set of the counter that its row counts with
-`prime_counter` before the first `emit` of that counter, for the repositories that the pod runs
-rows for. A count that follows the zero sample of its label set SHALL count in `increase()`.
-
-#### Scenario: The first count of a stage row is kept
-
-- **WHEN** `promtool test rules` evaluates `devops_cli_service_stage_jobs_total` of a sweep pod
-  that primes `repo="example/app"`, `result="submitted"`, `class="none"` at 0 and then sends 1
-- **THEN** `sum(increase(devops_cli_service_stage_jobs_total{job="roadmap-sweep"}[1h]))` is above 0
-
-#### Scenario: A pod that primes each repository it runs
-
-- **WHEN** `devops roadmap sweep` runs the rows of the repositories `example/app` and
-  `example/tools` without `--repo`
-- **THEN** the primes of the job counter name both repositories, and `repo` holds no other value
-
-#### Scenario: The label sets of each counter
-
-- **WHEN** a sweep pod runs the rows `stage`, `fix_checks` and `implement` for `example/app`
-- **THEN** the primes hold each `result` and `class` of `_STAGE_JOB_SERIES` for the stage counter,
-  each `result` of `_FIX_CHECKS_JOB_ACTIONS` and `FixChecksResult` for the fix-checks counter,
-  each `item_class` of `CONST_BRANCH_TYPES`, `size_bucket` of `SIZE_BUCKETS` and `result` for the
-  implement Jobs counter, each `class` of `FailureClass` for the failure counter, and each
-  `item_class` for the repair rounds and tokens counters
-
-### Requirement: A row pod writes only declared instruments or Service series
-
-A test SHALL fail when a module that runs in a row pod writes a series to `GLOBAL_METRICS` whose
-name is not in `SERVICE_SERIES_NAMES`, and each name of `SERVICE_SERIES_NAMES` SHALL have a writer
-in the Service process. `SERVICE_SERIES_NAMES` SHALL hold 8 names.
-
-#### Scenario: A row pod writes a series that no instrument declares
-
-- **WHEN** the guard test `tests/telemetry/test_row_pod_series.py` reads a module of the row pods
-  that calls `GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_IMPLEMENT_TOKENS, ...)`
-- **THEN** the test fails and names the file, the line and the series
-
-#### Scenario: The 4 series that the Service also writes
-
-- **WHEN** the guard test reads `job_launcher.refusal_noted` and `shared_state.RequestWindows`, and
-  the writes of the Service process
-- **THEN** the test passes for `devops_cli_service_job_create_refused`,
-  `devops_cli_service_budget_holds_total`, `devops_cli_service_budget_limit_requests` and
-  `devops_cli_service_budget_spent_requests`, because each is in `SERVICE_SERIES_NAMES` and the
-  Service writes it
-
-#### Scenario: Each name of the Service list has a Service writer
-
-- **WHEN** the guard test walks the 8 names that `SERVICE_SERIES_NAMES` holds
-- **THEN** each name is written by a module of the Service process
+- **THEN** it holds none of the 11 row pod series, and the guard finds a write of each of its 8 names in the code of the Service process

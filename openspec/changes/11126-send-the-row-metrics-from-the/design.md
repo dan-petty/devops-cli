@@ -2,227 +2,214 @@
 
 ## Context
 
-A row pod runs one of two commands: `devops roadmap sweep --repo <repo>` in the Workflow
-`roadmap-sweep` (`k8s/devops/workflowtemplate-roadmap-sweep.yaml:76-80`) and `devops roadmap
-metrics` in the Workflow `roadmap-metrics` (`k8s/devops/workflowtemplate-roadmap-metrics.yaml`).
-The sweep pod runs the rows of `SWEEP_ROWS` (`src/devops_cli/roadmap/sweep.py:95`), which holds
-the rows `stage`, `fix_checks`, `implement`, `refine`, `alternatives`, `task` and the other rows
-that call no model; the metrics pod runs the row `metrics`. The two WorkflowTemplates set
-`OTEL_SERVICE_NAME` to `roadmap-sweep` (`:118-119`) and `roadmap-metrics` (`:85-86`), and the
-collector names the Prometheus `job` label after it. The reproduction query of #11126 found 16 rows
-of `devops_cli_roadmap_row_seconds` for `job="roadmap-sweep"` in 24 hours.
+A row pod runs `devops roadmap sweep` or `devops roadmap metrics`. The WorkflowTemplates set
+`OTEL_SERVICE_NAME` to `roadmap-sweep` and `roadmap-metrics`
+(`k8s/devops/workflowtemplate-roadmap-sweep.yaml`,
+`k8s/devops/workflowtemplate-roadmap-metrics.yaml`), and the collector uses that name for the label
+`job`. A sweep pod runs the 16 rows of `SWEEP_ROWS` (`src/devops_cli/roadmap/sweep.py`). The metrics
+pod runs `run_metrics_sweep`. Each pod is a new process, and it lives for minutes.
 
-The instruments of `src/devops_cli/telemetry/instruments.py` already export over OTLP in these
-pods: #11120, closed, moved `devops_cli_roadmap_sweep_last_success_timestamp_seconds`,
-`devops_cli_roadmap_run_last_paused_timestamp_seconds` and
-`devops_cli_service_webhook_unresolved_deliveries` there. A name that ends in `_total` keeps its
-name in Prometheus, as `devops_cli_ai_requests_total` shows: it is a counter of `INSTRUMENTS` and
-`k8s/devops/monitoring/prometheus-rules-values.yaml:326` selects it with that name.
+An `Instrument` goes out over OTLP in these pods already (#11120, closed).
 
 ## Goals / Non-Goals
 
 **Goals:**
-- Each of the 11 series of the table of the issue is sent from the pod that writes it, so
-  Prometheus holds it with the job label of that pod.
-- Each alert, panel and SLO query of these series reads the job of the pods that send it.
-- A gauge that a short-lived pod sets is read as the value of the newest pod.
-- `SERVICE_SERIES_NAMES` holds only names that the Service process writes, and a test holds the
-  line.
-- The series with no writer that runs are gone, with their alerts and panels.
+- Prometheus holds the 11 series of the issue with the job of the pod that sends them.
+- Each alert, panel and SLO query of these series reads that job, and it gives the value of the
+  newest pod for a gauge.
+- One sweep pod adds at most 150 series of the 11 names.
+- `SERVICE_SERIES_NAMES` holds only names that the Service process writes.
 
 **Non-Goals:**
-- Connecting the halt and sentinel checks in the row pods, and keeping the critical alerts on
-  them. No module of `src/` calls a method of `RoundPause` (`service.py:553` is the only mention
-  of `.pause` in `src/`), so the Service checks no halt and reads no sentinel since #10978
-  (closed). That
-  is a separate change (open question below).
-- The three budget series and `devops_cli_service_job_create_refused`. A row pod and the Service
-  process both write them (`shared_state.py:251`, `:278`, `:281`, `:287`; `job_launcher.py:150`,
-  `:156`, and `job_probe.py:178`, `:194` in the Service), the Service keeps its own series, and
-  the alerts on them read the Service series. They stay in `SERVICE_SERIES_NAMES`.
-  `RoadmapServiceGitHubThrottled` keeps its selector `job=~"roadmap-service|roadmap-stage"` and
-  `RoadmapServiceGitHubRequestsHigh` keeps `job="roadmap-service"`; the issue asks for no change
-  to them.
-- No compatibility: the `lane` label and the recorded series name go.
+- A halt check or a sentinel check in the row pods. No process does these checks since #10978.
+- The 3 budget series and `devops_cli_service_job_create_refused`. The Service process writes them
+  too, and their alerts read the Service.
+- A new name for the recorded series `repo_lane_row:devops_cli_service_jobs_total:increase1h`. It has
+  no label `lane` already.
+- A job count for the 2 status pages of a metrics run. They belong to no repository.
 
 ## Decisions
 
-### The 11 series are declared instruments, sent with `emit`
+### The 11 series are instruments with their present names
 
-The names stay `devops_cli_service_*`, so each rule, panel and document keeps its name. The kind
-of each instrument is the kind of the series: 7 counters and 4 gauges, with the unit `1`:
+- Counters: `devops_cli_service_jobs_total`, `devops_cli_service_stage_jobs_total`,
+  `devops_cli_service_fix_checks_jobs_total`, `devops_cli_service_implement_jobs_total`,
+  `devops_cli_service_implement_failures_total`,
+  `devops_cli_service_implement_repair_rounds_total` and
+  `devops_cli_service_implement_tokens_total`.
+- Gauges: `devops_cli_service_implement_consecutive_failures`, `devops_cli_service_job_suspended`,
+  `devops_cli_service_job_retry_after_seconds` and `devops_cli_service_webhook_delivery_failures`.
 
-- counters: `devops_cli_service_jobs_total`, `..._stage_jobs_total`,
-  `..._fix_checks_jobs_total`, `..._implement_jobs_total`, `..._implement_failures_total`,
-  `..._implement_repair_rounds_total`, `..._implement_tokens_total`;
-- gauges: `devops_cli_service_implement_consecutive_failures`, `..._job_suspended`,
-  `..._job_retry_after_seconds`, `..._webhook_delivery_failures`.
+Each label set stays, but `devops_cli_service_jobs_total` loses `lane`. `_count` of
+`fix_checks_row.py` gets its series as an argument (`metric`), so that argument and each field that
+gives it change from a name to `Instrument | None`.
 
-The writer of each calls `emit(instrument, value, attributes)` with the same labels it writes
-today, and its name leaves `SERVICE_SERIES_NAMES`. The description of each instrument names its
-labels and the series bound, as the other instruments of the file do.
+### A counter sends a zero sample of the label set that it counts
 
-### Each moved counter primes its bounded label sets in the pod that counts
+`increase()` does not see the first count of a new series. `_count_command` in
+`src/devops_cli/main.py` solves this for a cluster pod: `prime_counter(COMMAND_TOTAL, [labels])`
+sends a point of value 0 and flushes it, then `emit` sends the count (#6425). The change moves these
+two calls and the test `runs_in_cluster()` to one function `emit_primed(instrument, value, labels)`
+in `src/devops_cli/telemetry/instruments.py`. `_count_command`, `_count_job`, the two `_count`
+functions and `_emit_implement_metrics` call it. A workstation sends the count only, as today.
 
-`increase()` loses the first count of a labelled series (`prime_counter`,
-`instruments.py:1468`), so the row pod primes the label sets of the counter it is about to use,
-for the repositories that this pod runs rows for (`roadmap sweep --repo` names one; a sweep of all
-repositories names each of `service.repos`):
+The zero sample and the count are in one series. Thus the zero sample adds no series.
 
-- `jobs_total`: `repo`, `row`, `result`, `severity`, `class` of `_SERVICE_JOB_SERIES`
-  (`counter_series.py:51`), for the rows that this pod runs. No `lane`.
-- `stage_jobs_total`: `repo`, `result`, `class` of `_STAGE_JOB_SERIES` (`counter_series.py:66`).
-- `fix_checks_jobs_total`: `repo`, `result` of `_FIX_CHECKS_JOB_ACTIONS` and `FixChecksResult`
-  (`counter_series.py:78`).
-- `implement_jobs_total`: `repo`, `item_class` of `CONST_BRANCH_TYPES`, `size_bucket` of
-  `SIZE_BUCKETS`, `result`.
-- `implement_failures_total`: `class` of `FailureClass`, `repo`.
-- `implement_repair_rounds_total` and `implement_tokens_total`: `repo`, `item_class`.
+### Series of one sweep pod
 
-The tuples `_STAGE_JOB_SERIES`, `_FIX_CHECKS_JOB_ACTIONS` and `_SERVICE_JOB_SERIES` move with the
-prime to a module that the row pods and `counter_series.py` both import (the module stays
-`src/devops_cli/roadmap/`, and `counter_series.py` keeps reading `SERVICE_JOB_SERIES` for
-`webhook_deliveries_total` only if it needs it; it does not). `prime_service_counters` loses its
-`lanes` argument, its `lane_rows` local and the six prime blocks of the moved counters
-(`counter_series.py:121-197`), and keeps `webhook_deliveries_total`, `triggers_total` and
-`budget_holds_total`. Its caller `service.py:569` passes no `config.lanes`.
+The budget of `docs/TELEMETRY.md` is 150 OTLP series for one short pod and 300,000 new series a day
+for all short pods. The table gives the series that this change adds for 9 repositories:
 
-### The job counter counts each row that the pod runs, with no lane
+| Prime | One repository | One sweep of 9 repositories |
+| --- | ---: | ---: |
+| Each bounded label set (issue text) | 529 | 4,761 |
+| Only the counted label set | 16 rows | 144 rows + 5 = 149 |
 
-`_count_job` (`run.py:1988`) drops the `lane` parameter and writes with `emit` for each outcome,
-whatever the caller. `devops_cli_service_jobs_total` keeps the labels `repo`, `row`, `result`,
-`severity` and `class` (`_SERVICE_JOB_SERIES`). The recording rule
-`repo_lane_row:devops_cli_service_jobs_total:increase1h` becomes
-`repo_row:devops_cli_service_jobs_total:increase1h`, sums by `(repo, row, result)` over
-`job=~"roadmap-sweep|roadmap-metrics"`, and `RoadmapServiceJobsFailing` keeps its join on
-`repo` and `row` (`prometheus-rules-values.yaml:115-120`). The SLO queries of the review catalog
-and of `sre_signals.py` select `job=~"roadmap-sweep|roadmap-metrics"` and drop
-`container="service"`.
+- 529 is 208 for the job counter (13 results by 16 rows), 220 for the implement Jobs, 34 for the
+  stage Jobs, 28 for the failure classes, 17 for the fix-checks Jobs, 11 for the repair rounds and 11
+  for the tokens. A sweep each 5 minutes would add 288 x 4,761 = 1.37 million series a day.
+- The 5 series are one result of a stage Job, one result of a fix-checks Job, and 3 series of one
+  delivered implement Job (Jobs, repair rounds, tokens).
+- 144 needs each row to be due for each repository. In the 24 hours to 2026-12-24, the largest pod
+  ran 96 of them and the median pod ran 7.
+- A suspended row sends 2 gauge series and no count. A failed row sends its count and 2 gauge series,
+  and 2 more when its class changes. So a pod can pass 150 while many rows fail.
+- All sweep and metrics pods add about 15,700 series of the job counter a day. That is 5 % of the
+  300,000. The Service pods stop 57,798 zero series of this counter a day.
 
-### A gauge of a short-lived pod is read as the value of the newest pod
+A sweep pod is over the budget today for other series: 320 of 1,009 pods held more than 150 series
+in 24 hours (median 120, largest 370). A metrics pod holds about 2,950. This change does not repair
+that. Its test counts only the 11 names, so other series do not change its result.
 
-A row pod sends its gauges once and ends. The collector gives each pod its own series (the pod
-and instance labels differ), so `max by (...) (last_over_time(g[1h]))` keeps the 1 of an old pod
-after a later pod sent 0. The read is:
+### The job counter counts each row, and each repository of a metrics run
+
+`_count_job` loses the argument `lane` and its guard, so `run_due_jobs` counts each row that ends.
+`run_metrics_sweep` does not use `run_due_jobs`. Inside its `keep_going` block of a repository, it
+calls `_count_job` with the row `metrics`: `success`, with the severity of `counted_warnings`, or the
+result, severity and class of the error from `work_span.py`. It then raises the error again, so
+`keep_going` keeps its rules.
+
+A run of `devops roadmap run` on a workstation now counts its rows too, with `job="devops-cli"`. Each
+reader below has a job selector, so no alert and no SLO reads it.
+
+### A new process sends the reset of a gauge
+
+- **Ledger.** `FailureLedger` knows the class of the last sample only from `_labels`, which is empty
+  in a new pod. `succeeded` must read the entry with `read_failure_entry` before
+  `clear_failure_entry`. `failed` reads the entry already. Both give the class of the old entry to
+  `_report_locked`, which sends 0 for it when the class changes or the entry goes.
+- **Webhook deliveries.** Each good read sends one sample for each code that it finds. When it finds
+  no failed delivery, it sends one sample of 0 with `code="none"`. The dict `_set_codes` goes. A
+  reader takes the newest pod of the repository, and not of the code, so a code that the newest pod
+  does not send has no value.
+- **Consecutive failures.** `ConsecutiveFailures` reads the old class from `valkey-roadmap` already.
+  Only its 4 writes change.
+
+### A gauge is read as the value of the newest pod
+
+Each pod has its own series, so `max(last_over_time(g[1h]))` keeps the 1 of an old pod after a later
+pod sent 0. The read is, for the gauge `g` with its job selector and the labels `L` of the group:
 
 ```
-max by (<group>) (
-  last_over_time(<g>[1h])
-  and (
-    max_over_time(timestamp(<g>)[1h:1m])
-    == on (<group>) group_left ()
-    max by (<group>) (max_over_time(timestamp(<g>)[1h:1m]))
-  )
+last_over_time(g[1h])
+and (
+  max_over_time(timestamp(g)[1h:1m])
+  == on (L) group_left ()
+  max by (L) (max_over_time(timestamp(g)[1h:1m]))
 )
 ```
 
-`timestamp(<g>)` gives the time of the sample of each series (not the evaluation time), and the
-`==` keeps the series of each group whose last sample is the newest. Proof with `promtool` 3.17.0:
-with `devops_cli_service_job_suspended{job="roadmap-sweep", pod="a", repo="example/app",
-row="stage", class="timeout"}` at 1 at t=1m and the same series with `pod="b"` at 0 at t=4m, the
-expression gives 0 at t=6m, and `max by (repo, row, class) (last_over_time(...[1h]))` gives 1. The
-step `1m` of the subquery keeps every sample inside the 5-minute lookback of the instant
-selector (60 inner steps for the 1-hour window).
+`L` is `repo, row, class` for the two ledger gauges, `repo, class` for the consecutive failures and
+`repo` for the webhook deliveries. The reader puts `max by (L)` around it, or `sum by (repo)` for the
+webhook deliveries. The points of one export have one timestamp, so two codes of one
+pod both stay. `promtool` 3.17.0 gave these results in the plan run:
 
-The gauges read this way are `devops_cli_service_job_suspended`,
-`devops_cli_service_job_retry_after_seconds`,
-`devops_cli_service_implement_consecutive_failures`,
-`devops_cli_service_webhook_delivery_failures`, and the recording rule
-`repo_row_class:devops_cli_service_job_suspended:max` that reads the first
-(`prometheus-rules-values.yaml:41-43`). The recording rule selects `job="roadmap-sweep"`, the job
-of the sweep pods that write the gauge.
+- A webhook gauge of 8 with code 403, then a later pod with 0 and code `none`: the alert stops.
+- 4 with code 403, then 4 with code 500 from a later pod: no alert, because the sum is 4.
+- A row that 4 pods in turn report as suspended: quiet at 175 minutes, an alert at 185 minutes.
+- A suspended gauge of 1, then 0 from a later pod: the read gives 0, and the maximum gives 1.
 
-### The job label of each alert and panel is the job of the pods that send the series
+The window is 1 hour. A sweep pod starts each 5 minutes and reports each suspended row that is due.
+A metrics pod starts each 15 minutes. The consecutive failures gauge gets a sample only when an
+implement Job ends, so its alert stops 1 hour after the third stop, and the next stop fires it again.
 
-`job="roadmap-sweep"` for the series of the sweep rows: the job counter, the stage jobs counter,
-the fix-checks jobs counter, the four implement counters, the consecutive failures gauge, the two
-FailureLedger gauges. `job="roadmap-metrics"` for `devops_cli_service_webhook_delivery_failures`,
-which the metrics row writes (`run.py:1006`). A counter is read with `increase()` over a window
-and summed, so no pod label enters the sum. A selector that a workstation, `job="devops-cli"`,
-must not count keeps its job matcher.
+### Each reader names the job of the pods
 
-### Series with no writer that runs are removed
+| Reader | Change |
+| --- | --- |
+| `repo_lane_row:...:increase1h`, `RoadmapServiceJobsFailing` | none: `job=~"roadmap-service\|roadmap-.+"` holds both jobs |
+| `repo_row_class:devops_cli_service_job_suspended:max` | newest-pod read, same selector |
+| `RoadmapServiceRowSuspended` | none: it reads the recorded gauge |
+| `RoadmapProviderKeySpendLimit` | the 2 counters read `job="roadmap-sweep"`; the gauge is the recorded gauge |
+| `RoadmapFixChecksJobWithoutResult` | `job="roadmap-sweep"` |
+| `RoadmapServiceImplementConsecutiveFailures` | `job="roadmap-sweep"`, newest-pod read |
+| `RoadmapServiceWebhookDeliveriesFailed` | `job="roadmap-metrics"`, newest-pod read by `repo`; the `kured` condition stays |
+| `slos/roadmap-service-rounds.yaml` | `job=~"roadmap-sweep\|roadmap-metrics"` in both queries, then a new render |
+| 10 facts of `catalog.yaml`, 3 templates of `sre_signals.py` | the same selector for the job and stage counters, and no `container="service"` |
 
-8 names leave `SERVICE_SERIES_NAMES` and their constants, writes and zero samples go:
+The SLO has no job selector today. With one error of `job="devops-cli"`, `promtool` fires
+`RoadmapServiceRounds` with the present queries, and the alert stays quiet with the selector.
 
-| Series | Proof that no writer runs | What goes with it |
+The panels of `roadmap-service-telemetry.json` select `job=~"$job"`, and that variable lists the row
+pods already. Panels 43, 54, 60 and 72 get the newest-pod read. Panel 36 groups by `row` and not by
+`lane`. Target C of panel 69 in `devops-cli.json` gets the selector of the SLO.
+
+### Series with no writer go
+
+| Series | Why Prometheus holds no value | What goes with it |
 | --- | --- | --- |
-| `devops_cli_service_job_seconds_total` | only `prime_service_counters` starts it (`counter_series.py:191`) | the prime, the constant |
-| `devops_cli_service_round_failures_total` | only `prime_service_counters` starts it (`counter_series.py:195`) | `RoadmapServiceRoundsFailing`, the round failure requirement, the constant |
-| `devops_cli_service_job_start_timestamp_seconds` | no writer in `src/` | the constant, the panel at `roadmap-service-telemetry.json:613` |
-| `devops_cli_service_halted`, `devops_cli_service_clock_skew_seconds`, `devops_cli_service_shared_state_sentinel_missing`, `devops_cli_service_identity_refused_total` | the writers are methods of `RoundPause`, which no module of `src/` calls (`grep -rn "\.pause\b" src/`) | their writes in `service.py`, `RoadmapServiceIdentityRefused`, `ValkeyRoadmapSentinelMissing`, the row of `k8s/README.md:341`, 4 panels, the requirement `The Service starts the identity refusal counter at zero` |
-| `roadmap_absent_repositories` | the write at `sweep.py:617` runs in a sweep pod, which Prometheus does not scrape, and no rule, panel or document reads the gauge | the write, the constant, the sentence of `sweep.py:568` |
+| `devops_cli_service_job_seconds_total` | only the start at zero | its prime |
+| `devops_cli_service_round_failures_total` | only the start at zero | its prime, `RoadmapServiceRoundsFailing`, panel 902 |
+| `devops_cli_service_job_start_timestamp_seconds` | no writer in `src/` | panel 41 |
+| `devops_cli_service_identity_refused_total` | written by `RoundPause`, which no module calls | its prime, 2 writes, `RoadmapServiceIdentityRefused`, panel 44 |
+| `devops_cli_service_halted` | the same | 2 writes, one query of panel 909 |
+| `devops_cli_service_shared_state_sentinel_missing` | the same | 4 writes, `ValkeyRoadmapSentinelMissing`, one query of panel 909 |
+| `devops_cli_service_clock_skew_seconds` | the same | 1 write, panel 910 |
+| `roadmap_absent_repositories` | written in a sweep pod, and no rule, panel or document reads it | 1 write in `cleanup_absent_repositories` |
+
+These 5 panels hold 6 queries. `prime_service_counters` keeps the triggers and the budget holds. The
+webhook router starts `devops_cli_service_webhook_deliveries_total` and
+`devops_cli_service_roadmap_items_closed_total` at zero, and it does not change.
 
 ### The guard test
 
-`tests/telemetry/test_row_pod_series.py`:
+`tests/telemetry/test_row_pod_series.py` reads each `*.py` file below `src/devops_cli/roadmap/` and
+`src/devops_cli/github/` with `ast`. It has no list of modules, because a list omits a later module.
 
-1. The guard reads each `*.py` file below `src/devops_cli/roadmap/` and `src/devops_cli/github/`
-   with `ast`. The code of these two folders runs in the row pods. The guard has no list of
-   modules, because a list omits each module that a later change adds: an earlier form of this
-   plan omitted `roadmap/shared_state.py` and `roadmap/job_launcher.py`. The guard collects every
-   call of a method of `GLOBAL_METRICS`, with the name of the constant of its first argument. A
-   case fails for each name that is not in `SERVICE_SERIES_NAMES` (a series that only a row pod
-   writes must be a declared instrument), and for a first argument that is no constant of
-   `config/constants.py`. The message names the file, the line and the series. A second assertion
-   says that the walk found a write in `roadmap/shared_state.py` and one in
-   `roadmap/job_launcher.py`, so a walk that reads no file cannot pass.
-2. A case walks `SERVICE_SERIES_NAMES` and asserts that each name is written by a module of the
-   Service process: the `GLOBAL_METRICS` calls of `server/counter_series.py`,
-   `server/service.py`, `server/routes/webhooks.py`, `server/routes/telemetry.py`,
-   `roadmap/shared_state.py` and `roadmap/job_launcher.py` (which `roadmap/job_probe.py` calls).
-3. A case gives the guard a synthetic module that writes `GLOBAL_METRICS.set_gauge` of a series
-   that no `Instrument` declares, and asserts that it reports the finding. This is the case that
-   fails when a row pod writes a series that is not a declared `Instrument`.
-
-The 4 series that a row pod and the Service both write (`job_create_refused`,
-`budget_holds_total`, `budget_limit_requests`, `budget_spent_requests`) are in
-`SERVICE_SERIES_NAMES`, so case 1 permits them without an allowlist of its own.
+1. Each write to `GLOBAL_METRICS` must name a constant of `config/constants.py` whose value is in
+   `SERVICE_SERIES_NAMES`. The message gives the file, the line and the name. The test must find the
+   writes of `shared_state.py` and `job_launcher.py`, so a walk that reads no file fails.
+2. Each of the 8 names of `SERVICE_SERIES_NAMES` must have a write in `src/devops_cli/server/`,
+   `roadmap/shared_state.py` or `roadmap/job_launcher.py`. This proves that a write is in the code. It
+   does not prove that the write runs.
+3. A sample module that writes an undeclared gauge must give the message of case 1.
 
 ## Rejected alternatives
 
-- **Keep `GLOBAL_METRICS` and scrape the row pods.** Rejected: a row pod lives for minutes and can
-  end between two scrapes, the annotation `prometheus.io/scrape: "true"` is on the Service pod
-  only (`k8s/devops/roadmap-service/deployment.yaml:41`), and the sweep pods carry
-  `app.kubernetes.io/name: devops-cli-job` (`workflowtemplate-roadmap-sweep.yaml:15`), which is
-  not the job of any of their series.
-- **Read a gauge with `max by (...) (last_over_time(g[1h]))`.** Rejected: a later pod's reset to 0
-  is another series, so the maximum keeps the old value. Proof: `promtool` 3.17.0 gives 1 for the
-  input of the probe above.
-- **Read a gauge with `timestamp(last_over_time(g[1h]))`.** Rejected: `last_over_time` stamps its
-  result at the evaluation time, so both series of the probe have the timestamp 360 at t=6m and
-  the comparison keeps both.
-- **Read a gauge with a plain selector (`g` with the default 5-minute lookback).** Rejected: the
-  series of a pod ends about 5 minutes after its last sample, so a condition that must hold for 3
-  hours (`RoadmapServiceRowSuspended`, `for: 3h`) would reset between two pods.
-- **Keep the `lane` label on `devops_cli_service_jobs_total` with one constant value.** Rejected:
-  the Service runs no lanes since #10978 (closed), so the label would carry no
-  information and would break the rule join on `repo`, `row` and `result`.
-- **Connect the writers of the 8 removed series again.** Rejected: no round runs in the Service
-  since #10978 (closed), so `RoundPause` has no caller to connect; `cleanup_absent_repositories` runs in a
-  sweep pod and no rule reads its gauge; `job_seconds_total` duplicates
-  `devops_cli_roadmap_row_seconds`, which the rows send over OTLP already.
-- **Drop `devops_cli_service_jobs_total` and the SLO records with it.** Rejected: the SLO records
-  of the roadmap rows read the counter (`src/devops_cli/roadmap/project_review/catalog.yaml`:
-  10 of the 11 entries that select `job="roadmap-service"`; the eleventh reads
-  `devops_cli_roadmap_row_seconds`) and the counter has a clear writer, the row that ends.
-- **Prime the bounded label sets in the Service, as before.** Rejected: the Service no longer
-  counts these series, so its zero samples would be another series with `job="roadmap-service"` and
-  `increase()` would still lose the first count of the row pod's series.
+- **Scrape the row pods.** A pod can end between two scrapes, and only the Service pod has the
+  annotation `prometheus.io/scrape` (`k8s/devops/roadmap-service/deployment.yaml:41`).
+- **Prime each bounded label set.** One sweep pod would send 4,761 series, and the limit is 150.
+- **Prime only the label sets that an alert reads.** The alert and the SLO read the results `success`
+  and `error`, which are 11 of the 13 label sets of a row. One sweep pod would send 1,584.
+- **Prime in the Service.** The zero samples would be series of `job="roadmap-service"`, and
+  `increase()` would still not see the first count of a row pod.
+- **Keep the codes of the last read in `valkey-roadmap`.** It needs a new key and a new failure case.
+  One 0 sample and a read by `repo` give the same result.
+- **Read `max by (...) (last_over_time(g[1h]))`.** It gives 1 after a later pod sent 0 (`promtool`
+  3.17.0).
+- **Read `g` with no window.** Prometheus drops a series 5 minutes after its last sample, so
+  `for: 3h` of `RoadmapServiceRowSuspended` can start again between two pods.
+- **Give each recorded series a new name and a narrow selector.** The present selector holds both
+  jobs. New names would change 3 specs, 2 documents and the fixtures, and give no new result.
 
 ## Risks / Trade-offs
 
-- A sweep pod of the whole installation primes the label sets of 9 repositories for each counter of
-  the rows it runs. The Service held the same sets in one process before; each row pod now holds
-  the sets of the rows that it runs. `docs/TELEMETRY.md` gives the series budget per short pod
-  (at most 100 cluster-monitoring series and 150 OTLP series) and the test
-  `tests/telemetry/test_telemetry_instruments.py` holds the documented bounds of the instruments.
-- Removing `RoadmapServiceIdentityRefused` and `ValkeyRoadmapSentinelMissing` leaves no alert on a
-  refused identity or a missing sentinel until the row pods check them again.
-
-## Open question
-
-- Which pod must fail closed on a refused identity and on a missing `roadmap:v1:sentinel` now that
-  no round runs in the Service, and which alert must return with it. This change removes the two
-  alerts because no series feeds them; the follow-up issue is named under "Workflow follow-up" of
-  the tasks.
+- `emit_primed` flushes one time for each count. The flush waits at most 1 second
+  (`DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS`). When the collector does not answer, a sweep of 144 rows
+  loses at most 144 seconds of its 600.
+- When a periodic export falls between two codes of one webhook read, the newest-pod read gives only
+  the second code until the next read, 15 minutes later.
+- No alert tells of a refused identity or a missing sentinel. This is so since #10978: the two alerts
+  read series that no process writes. The follow-up below brings the checks back.
+- `devops_cli_service_state_unkept` stays, because the Service sets it to 0 at start. No process
+  sets it to 1, so `RoadmapServiceStateUnkept` cannot fire (follow-up).
