@@ -372,9 +372,7 @@ repos:
       # clones each remote base into `TMPDIR` and keeps the clone when a signal stops it, so the
       # render gets a folder of its own, which the EXIT trap removes. Each signal trap exits, so a
       # stopped hook fails and does not go on (#9775). `bash` with `pipefail` fails when kustomize
-      # fails, and a 0-resource summary fails closed (#9806). The schema hosts sometimes answer
-      # 503 for a moment, so the hook runs kubeconform again when its only failure is a schema
-      # download, and it keeps the downloaded schemas in a cache folder between attempts.
+      # fails, and a 0-resource summary fails closed (#9806).
       - id: kubeconform
         name: kubeconform (rendered product base k8s/devops)
         entry: bash -c
@@ -382,23 +380,13 @@ repos:
           - |
             set -o pipefail
             d=$(mktemp -d) || exit 1
-            mkdir -p "$d/schemas" || exit 1
             trap 'rm -rf "$d"' EXIT
             trap 'exit 129' HUP
             trap 'exit 130' INT
             trap 'exit 143' TERM
-            render=$(TMPDIR="$d" kubectl kustomize k8s/devops) || exit $?
-            rc=1
-            for attempt in 1 2 3; do
-              out=$(printf '%s\n' "$render" | kubeconform -strict -summary -cache "$d/schemas" -schema-location default -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/b50f3fbc45169a14b6d2d3f767b32fd96ef4a3fa/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" - 2>&1)
-              rc=$?
-              printf '%s\n' "$out"
-              [ "$rc" -eq 0 ] && break
-              case "$out" in
-                *"failed downloading schema"*) sleep 5 ;;
-                *) break ;;
-              esac
-            done
+            out=$(TMPDIR="$d" kubectl kustomize k8s/devops | kubeconform -strict -summary -schema-location default -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/b50f3fbc45169a14b6d2d3f767b32fd96ef4a3fa/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" -)
+            rc=$?
+            printf '%s\n' "$out"
             [ "$rc" -eq 0 ] || exit "$rc"
             case "$out" in
               *"Summary: 0 resource"*|*"Summary: 0 resources"*)
