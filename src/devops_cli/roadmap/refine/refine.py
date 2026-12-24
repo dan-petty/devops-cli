@@ -5279,8 +5279,10 @@ def _proposal_request(
     resolved: ResolvedInputs | None = None,
     resolved_hashes: Collection[str] = (),
     release_states: Sequence[_ReleaseLiveState] = (),
+    hook_stages: HookStages | None = None,
 ) -> dict[str, Any]:
-    """The JSON document that the proposal model receives."""
+    """The JSON document that the proposal model receives. It lists the hooks of `hook_stages`,
+    which the form check of the proof commands reads (#11252)."""
     request: dict[str, Any] = {
         "number": item.number,
         "title": item.title,
@@ -5290,6 +5292,10 @@ def _proposal_request(
         "alternatives": _alternatives_request(check, comments, covers),
         "resolved": resolved_request(item, comments, resolved),
         "context": _proposal_context(ctx, alert),
+        "precommit_hooks": [
+            {"id": hook, "stages": sorted(stages or ())}
+            for hook, stages in (hook_stages or {}).items()
+        ],
         "body_questions": [
             {"number": number, "question": asked}
             for number, asked in enumerate(
@@ -6027,6 +6033,7 @@ def refine_one_item(
     )
     answered_hashes = _answered_hashes_for(resolved, answer)
     resolve_hash = resolve_answers_hash_of(item)
+    hook_stages = _hook_stages(source, sha, files=files)
     request = _proposal_request(
         item,
         current_body,
@@ -6042,6 +6049,7 @@ def refine_one_item(
         resolved=resolved,
         resolved_hashes=answered_hashes,
         release_states=body_live_releases,
+        hook_stages=hook_stages,
     )
     effective_paths = _effective_paths(tracked_paths, source, sha)
 
@@ -6136,7 +6144,7 @@ def refine_one_item(
             unmatched,
             tracked_paths=effective_paths,
             raw_block_paths=raw_block_paths,
-            hook_stages=_hook_stages(source, sha, files=files),
+            hook_stages=hook_stages,
         )
         if failure is not None:
             return replace(
