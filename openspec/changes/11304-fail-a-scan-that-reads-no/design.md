@@ -15,8 +15,8 @@
 
 - The hidden-folder rule and the pruned-folder rule test only the parts of a file path below the scan target.
 - A target that does not exist exits 1 in `devops scan injection` and in `devops scan complexity`, with an error that names it.
-- Both commands print the number of files that they read, and exit 1 when it is zero.
-- `devops scan complexity` prints the path of each file that it could not read or parse.
+- Both commands print the number of files that they read in every output format, and exit 1 when it is zero.
+- `devops scan complexity` prints the path of each file that it could not read or parse in every output format.
 - Each case has a test that fails on the tree before the change.
 
 **Non-Goals:**
@@ -45,7 +45,7 @@ Two subclasses of `SecurityError` join `src/devops_cli/exceptions/security.py`. 
 
 `scan_injection_target` and `run_complexity_scan` raise `ScanTargetMissingError` when the target does not exist. The issue's step 5 calls `run_complexity_scan` on a missing path, so the scan function answers for that input and not only the command; the injection scan takes the same rule so that the two commands agree.
 
-`_require_files_read(files_read: int, target: Path)` in `src/devops_cli/commands/scan.py` raises `ScanReadNoFilesError` and both commands call it. It runs after the count line and, for `scan complexity`, after the lines that name the unparseable files. The library does not raise this error: a folder whose only Python file has a syntax error must still print `Could not parse broken.py.` before it fails, which the scenario "A Python file with a syntax error" of `scan-target-coverage` requires.
+`_require_files_read(files_read: int, target: Path)` in `src/devops_cli/commands/scan.py` raises `ScanReadNoFilesError` and both commands call it. It runs in every output format after the count line and, for `scan complexity`, after the lines that name the unparseable files. The library does not raise this error: a folder whose only Python file has a syntax error must still print `Could not parse broken.py.` before it fails, which the scenario "A Python file with a syntax error" of `scan-target-coverage` requires.
 
 A command raises the error and does not report it (`CONTRIBUTING.md:33`), so the wrapper of `core/cli.py:600-604` prints the message and sets exit 1.
 
@@ -59,16 +59,16 @@ A command raises the error and does not report it (`CONTRIBUTING.md:33`), so the
 
 `scan_complexity` and `scan_injection` keep the `Finding` list that they render: they pass `result.findings` to `build_report` and to `_render_scan_results_table`.
 
-### The count and the unparseable names are table output
+### The count and the unparseable names go to stderr in serialized output
 
-`MESSAGES.scan` gains two texts (`src/devops_cli/lang/en/messages.py`, `ScanMessages`), and `scan.py` prints them with `print_muted` and `print_warning`:
+`MESSAGES.scan` gains two texts (`src/devops_cli/lang/en/messages.py`, `ScanMessages`), and `scan.py` prints them with `print_muted` and `print_warning`. Both helpers accept `to_stderr=True` (`src/devops_cli/output/console.py:484-520`):
 
 | Message | Text |
 | :--- | :--- |
 | `files_read` | `Files read: {count}.` |
 | `complexity_unparseable` | `Could not parse {path}.` |
 
-The requirement "JSON stdout parses" of `openspec/specs/scan-json-stdout/spec.md` holds one JSON document on stdout for `devops scan complexity --json`, so a serialized run prints no count line and no unparseable line: it raises the zero-file error before it emits its document, and otherwise emits the findings as it does today. The document of `scan complexity` stays a list of findings, which `tests/core/test_scan_complexity.py:86-88` asserts.
+The requirement "JSON stdout parses" of `openspec/specs/scan-json-stdout/spec.md` holds one JSON document on stdout for a serialized run and forbids a progress line on stdout. The count line and the unparseable lines therefore go to stderr when the format is not table, and to stdout when it is table. The issue criterion makes no exception for a serialized run, so every format prints the count. A serialized run still writes `Files read: 1.` and `Could not parse broken.py.` to stderr, and its stdout stays one JSON document. A serialized run raises the zero-file error after the count line on stderr and before it emits its document. The document of `scan complexity` stays a list of findings, which `tests/core/test_scan_complexity.py:86-88` asserts.
 
 ### The tests that the change adds and the tests that it corrects
 
@@ -77,8 +77,8 @@ The new tests, each of which fails on the tree before the change:
 | File | Case |
 | :--- | :--- |
 | `tests/security/test_prompt_injection.py` | a target below `.hidden`, a target below `node_modules`, a hidden folder below the target, a pruned folder below the target, a named hidden file, a missing target |
-| `tests/commands/test_scan_injection.py` | the finding of `devops scan injection .hidden`, a missing target, `Files read: 1.`, zero files |
-| `tests/core/test_scan_complexity.py` | the count of files read, a file that cannot be parsed and a missing target, each through the library and through the CLI, and a folder with no Python file through the CLI |
+| `tests/commands/test_scan_injection.py` | the finding of `devops scan injection .hidden`, a missing target, `Files read: 1.`, zero files, the count on stderr with `--json`, and zero files with `--json` |
+| `tests/core/test_scan_complexity.py` | the count of files read, a file that cannot be parsed and a missing target, each through the library and through the CLI, a folder with no Python file through the CLI, the count and the unparseable line on stderr with `--json`, and zero files with `--json` |
 
 The present tests that assert the silent pass, and how each changes:
 
@@ -99,6 +99,8 @@ The issue asks for a test of each case that fails on the code of today. No test 
 - **Use the parent folder as the base of a file target.** A scan of `<folder>/.hidden/a.md` or of `<folder>/node_modules/a.md` would then read no file and exit 1 on a file that the person named. Evidence: `scan_injection_file` on `<probe>/.hidden/a.md` gives 1 finding.
 - **Count the files that the walk yields.** `scan_injection_file` returns `[]` when the read raises `OSError` (`prompt_injection.py:266-269`), so the count would report a file that the scan never saw. The count of files read is the number of files whose text the scan took.
 - **Raise `ScanReadNoFilesError` inside the scan functions.** `devops scan complexity` on a folder whose only Python file has a syntax error would then exit 1 before it names that file, which the requirement "The complexity scan names each file it cannot parse" requires. Evidence: `complexity.py:62` takes the file list before the parse loop at `:65-71`, so the command decides after the loop.
+- **Print the count and the unparseable lines only in table output.** The issue asks both commands to print the number of files that they read and names no exception for `--json` or `--format`; a serialized run would hide the count and a broken Python file. The requirement "JSON stdout parses" (`openspec/specs/scan-json-stdout/spec.md:8-9`) forbids only a progress line on stdout, so stderr carries the two lines and stdout stays the document.
+- **Print the count and the unparseable lines to stdout ahead of the JSON document.** The requirement "JSON stdout parses" (`openspec/specs/scan-json-stdout/spec.md:8-9`) makes stdout one JSON document with no line ahead of it, so `json.loads` of stdout would fail. The stderr stream keeps the document parseable.
 - **Wrap the `--json` document of `scan complexity` in an object that holds the count.** `tests/core/test_scan_complexity.py:86-88` asserts the list shape (`"[]" in res.output or "location" in res.output`), and no consumer reads the document of this command outside its tests.
 - **Report the two errors with `print_error` and `raise typer.Exit(1)` in the commands.** `CONTRIBUTING.md:33` requires a `DevOpsCLIError` subclass from a command, which the wrapper reports; the two commands would also hold a second copy of each text.
 - **A new capability for the injection path rules.** They describe the scanner that `prompt-injection-detection` already holds (`openspec/specs/prompt-injection-detection/spec.md`), so the delta adds them there and creates a capability only for the rules that both commands share.
@@ -107,7 +109,7 @@ The issue asks for a test of each case that fails on the code of today. No test 
 
 - A scan of a folder that holds no readable file now exits 1. That is the intent of the issue, and no job, hook or workflow of the repository runs either command (the issue says so, and `git grep -n "scan injection\|scan complexity" -- .github k8s Makefile scripts` gives no line).
 - In a repository, `list_repo_files` drops a file that `.gitignore` excludes (`src/devops_cli/core/repo.py:657-660`), so a target of only ignored Python files reads zero files and exits 1. The rule of the candidate files is unchanged; a person sees the count and the error that name the target.
-- The error of a serialized run goes to stdout through `print_error` of the wrapper (`core/cli.py:600-604`), as it does for every command of this repository, so `devops scan complexity --json` on a missing target writes the error text and not a JSON document. The requirement "JSON stdout parses" holds for a scan that reads at least one file; a run that fails has no document to write.
+- The error of a serialized run goes to stdout through `print_error` of the wrapper (`core/cli.py:600-604`), as it does for every command of this repository, so `devops scan complexity --json` on a missing target writes the error text and not a JSON document. The count line and the unparseable lines stay on stderr in that mode, so they do not join the error text on stdout. The requirement "JSON stdout parses" holds for a scan that reads at least one file; a run that fails has no document to write.
 - The help text of the two commands names none of the rules that this change adds. `docs/commands/scan.md` and `docs/CLI_REFERENCE.md` stay correct: each describes the target argument and the options, which do not change. The messages name the count, the missing target and the unparseable file.
 
 ## Open Questions

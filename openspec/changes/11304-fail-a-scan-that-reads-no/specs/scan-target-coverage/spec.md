@@ -14,22 +14,34 @@ Holds the rules that the file scan commands of this project apply to the target 
 - **THEN** each command exits 1 and its output holds that path and the text `does not exist`
 
 ### Requirement: Both scan commands print the number of files read
-`devops scan injection` and `devops scan complexity` SHALL print the number of files that they read in table output.
+`devops scan injection` and `devops scan complexity` SHALL print the number of files that they read in every output format. They SHALL print the count to stdout in table output and to stderr in serialized output, so that stdout stays a single JSON document.
 
 #### Scenario: A target with one readable file
 - **WHEN** a test runs `devops scan injection` on a folder that holds only `a.md`, which has no injection vector, and `devops scan complexity` on a folder that holds only `a.py`
 - **THEN** each command exits 0 and its output holds `Files read: 1.`
 
+#### Scenario: A serialized target with one readable file
+- **WHEN** a test runs `devops scan injection` and `devops scan complexity` on that folder with `--json`
+- **THEN** each command exits 0, its stdout parses as one JSON document, and its stderr holds `Files read: 1.`
+
 ### Requirement: A scan that reads zero files exits 1
-`devops scan injection` and `devops scan complexity` SHALL print the count of zero files and exit 1 with an error when the scan reads no file.
+`devops scan injection` and `devops scan complexity` SHALL print the count of zero files and exit 1 with an error when the scan reads no file, in every output format.
 
 #### Scenario: A target with no file that the scan reads
 - **WHEN** a test runs `devops scan injection` on a folder whose only file is `node_modules/a.md`, and `devops scan complexity` on a folder whose only file is `notes.md`
 - **THEN** each command prints `Files read: 0.` and exits 1 with the text `zero files`
 
+#### Scenario: A serialized target with no file that the scan reads
+- **WHEN** a test runs `devops scan injection` and `devops scan complexity` on that folder with `--json`
+- **THEN** each command prints `Files read: 0.` to stderr and exits 1 with the text `zero files`
+
 ### Requirement: The complexity scan names each file it cannot parse
-`devops scan complexity` SHALL print one line that names each file whose text it could not read or could not parse as Python.
+`devops scan complexity` SHALL print one line that names each file whose text it could not read or could not parse as Python, in every output format. It SHALL print the line to stdout in table output and to stderr in serialized output.
 
 #### Scenario: A Python file with a syntax error
 - **WHEN** a test runs `devops scan complexity` on a folder that holds `ok.py` and the file `broken.py` with the text `def f(:`
 - **THEN** the command output holds `Could not parse broken.py.` and `Files read: 1.`, and the command exits 0
+
+#### Scenario: A serialized run with a Python file that has a syntax error
+- **WHEN** a test runs `devops scan complexity` on that folder with `--format json`
+- **THEN** the command exits 0, its stdout parses as one JSON document, and its stderr holds `Could not parse broken.py.` and `Files read: 1.`
