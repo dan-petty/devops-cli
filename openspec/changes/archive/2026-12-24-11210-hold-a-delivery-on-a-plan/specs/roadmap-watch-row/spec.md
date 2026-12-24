@@ -2,7 +2,7 @@
 
 ### Requirement: The row turns off an armed auto-merge of a held pull request
 
-For each open pull request whose title is not a plan and whose change folder holds an unfinished step before the merge, the row `watch` SHALL turn off auto-merge when the pull request has it armed, and SHALL make no merge request. The row SHALL identify a plan pull request by its title, as `devops pr check-readiness` does (`docs(spec): plan #<issue> <summary>`), and not by the item record. It SHALL read the gate again on each round while the pull request has auto-merge armed.
+For each open pull request of an item whose title is not a plan and whose change folder holds an unfinished step before the merge, the row `watch` SHALL turn off auto-merge when the pull request has it armed, and SHALL make no merge request. The row SHALL identify a plan pull request by its title, as `devops pr check-readiness` does (`docs(spec): plan #<issue> <summary>`), and not by the item record. It SHALL read the gate again on each round while the pull request has auto-merge armed.
 
 #### Scenario: An armed auto-merge is turned off
 

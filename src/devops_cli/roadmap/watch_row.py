@@ -99,7 +99,7 @@ from devops_cli.roadmap.fix_checks_row import (
     run_fix_checks_round,
     run_fix_conflict_round,
 )
-from devops_cli.roadmap.grounding import ChangedFilesRead
+from devops_cli.roadmap.grounding import ChangedFilesRead, plan_issue
 from devops_cli.roadmap.implement.implement_pull import Answer, Readiness
 from devops_cli.roadmap.job_result import (
     WATCH_STOP,
@@ -554,11 +554,12 @@ def _evaluate_pull(
     labels: tuple[str, ...] = (),
     node_id: str = "",
     auto_merge: bool = False,
+    title: str,
 ) -> None:
     """Evaluate one roadmap pull request and apply lifecycle steps. `labels` are the labels of the
     pull request: a verdict label other than `verdict/mergeable` holds the ready mark (#6024).
-    `node_id` and `auto_merge` are the GraphQL node id and whether auto-merge is armed, which the
-    hold of the steps before the merge reads (#8585)."""
+    `node_id`, `auto_merge` and `title` are the GraphQL node id, whether auto-merge is armed and the
+    title of the pull request, which the hold of the steps before the merge reads (#8585, #11210)."""
     if _failed_head_in_backoff(ctx, pr_number, head_sha, base_ref):
         return
 
@@ -650,11 +651,11 @@ def _evaluate_pull(
         _hold_pre_merge(
             ctx,
             pr_number=pr_number,
-            is_plan=is_plan,
             head_sha=head_sha,
             base_ref=base_ref,
             node_id=node_id,
             auto_merge=auto_merge,
+            title=title,
         )
         _apply_due_steps(
             ctx,
@@ -1202,23 +1203,25 @@ def _hold_pre_merge(
     ctx: _WatchContext,
     *,
     pr_number: int,
-    is_plan: bool,
     head_sha: str,
     base_ref: str,
     node_id: str,
     auto_merge: bool,
+    title: str,
 ) -> None:
     """Hold the merge of a pull request whose change names a step before the merge that has not run
     (#8585).
 
-    A plan delivers nothing, so it is no part of the rule. The row judges each head once and keeps
-    it in `pre_merge_head`, but it reads the gate again on each round while auto-merge is armed,
-    because an armed auto-merge merges with no readiness command. A `tasks.md` that cannot be read
-    holds the pull request too: it cannot prove the plan clean. A file list that cannot be read
-    names no step, so it holds only an armed auto-merge. The row turns off an armed auto-merge and
-    keeps one comment that names each unfinished step, and it makes no merge request.
+    A plan delivers nothing, so it is no part of the rule. The row identifies a plan pull request by
+    its title (`plan_issue`), the same rule as `devops pr check-readiness`, and not by the item
+    record, which stays true for a delivery on the plan branch (#11210). The row judges each head
+    once and keeps it in `pre_merge_head`, but it reads the gate again on each round while auto-merge
+    is armed, because an armed auto-merge merges with no readiness command. A `tasks.md` that cannot
+    be read holds the pull request too: it cannot prove the plan clean. A file list that cannot be
+    read names no step, so it holds only an armed auto-merge. The row turns off an armed auto-merge
+    and keeps one comment that names each unfinished step, and it makes no merge request.
     """
-    if is_plan:
+    if plan_issue(title) is not None:
         return
     entry = ctx.recorded_pulls.get(pr_number)
     if entry is not None and entry.pre_merge_head == head_sha and not auto_merge:
@@ -1323,6 +1326,7 @@ def _process_graphql_nodes(
                 labels=labels,
                 node_id=str(node.get("id") or ""),
                 auto_merge=bool(node.get("autoMergeRequest")),
+                title=str(node.get("title") or ""),
             )
         except GitHubNotAnIssueError as gone:
             gone.require_issue(item.number)
@@ -1449,6 +1453,7 @@ def _process_rest_pulls(ctx: _WatchContext, default_branch: str) -> None:
                 labels=pull_status.labels,
                 node_id=pull_status.node_id,
                 auto_merge=pull_status.auto_merge,
+                title=pull_status.title,
             )
         except GitHubNotAnIssueError as gone:
             gone.require_issue(item.number)
