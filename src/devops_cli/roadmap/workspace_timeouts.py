@@ -1,11 +1,13 @@
 """A command that the workspace does not start in time is a failed tool call (#11240).
 
 The file and shell tools of `Coder` start their commands with `Workspace.run` of pydantic-ai. The
-tools give each `WorkspaceError` to the model as a failed call. But pydantic-ai 2.84.0 raises a
-plain `TimeoutError` when the host does not start a process in 5 s (`_SPAWN_GRACE`), and
-pydantic-ai-harness 1.0.0 lets that error end the run. `fail_timed_out_calls` changes it into the
-same failed call. A failed call uses the limits and the time of the run, so a workspace that never
-answers still ends the run. Each other error keeps its behavior.
+tools give each `WorkspaceError` to the model as a failed call, except
+`WorkspaceUnavailableError`, which ends the run. But pydantic-ai 2.83.0 raises a plain
+`TimeoutError` when the host does not start a process in 5 s (`_SPAWN_GRACE`), and
+pydantic-ai-harness 0.83.0 lets that error end the run. pydantic-ai 2.84.0 and pydantic-ai-harness
+1.0.0 do the same. `fail_timed_out_calls` changes the error into a failed call. A failed call uses
+the limits and the time of the run, so a workspace that never answers still ends the run. Each
+other error keeps its behavior.
 """
 
 from __future__ import annotations

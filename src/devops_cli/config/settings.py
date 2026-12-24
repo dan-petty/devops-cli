@@ -1225,7 +1225,7 @@ class AIConfig(BaseModel):
         ge=0,
     )
     request_timeout_seconds: Annotated[int, Variable()] = Field(
-        description="The seconds that one pydantic-ai call to a chat group of the LLM gateway may take: every send of the call and the read of its stream. A call past it raises ModelRequestTimeout and is not sent again. Keep it above the router timeout of the gateway, so the gateway can retry a stuck attempt or fall back first. The implement step uses `roadmap.implement.request_timeout_seconds`",
+        description="The seconds that one pydantic-ai call to a chat group of the LLM gateway may take: every send of the call and the read of its stream. A call past it raises ModelRequestTimeout and is not sent again. Keep it above the router timeout of the gateway, so the gateway can retry a stuck attempt or fall back first. The implement step uses `roadmap.implement.request_timeout_seconds`. A structured call with a time limit of its own, such as `roadmap.intake.call_timeout_s`, uses that limit",
         default=DEFAULT_AI_REQUEST_TIMEOUT_SECONDS,
         ge=1,
     )

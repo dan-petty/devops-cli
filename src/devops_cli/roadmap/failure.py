@@ -12,7 +12,8 @@ table of defaults: each class has exactly one `FailureAction`.
 (a run of the agent with no commit) and `limit_reached` (a spent usage limit) come from the
 agent run; no rule below makes them, except the rule of an evicted pod, which gives
 `limit_reached` (#5960). A structured reply that the output token limit cut gives `output_cap`
-by its error type (#10865). No stop site gives `tests_lost`, `head_moved`, `outside_plan` or
+by its error type (#10865). An error of the workspace that ends the run of the agent gives
+`ci_infra` (#11240). No stop site gives `tests_lost`, `head_moved`, `outside_plan` or
 `git_config`: a record of an earlier Job can hold one. A command of the implement
 job that the process runner refuses (`SecurityError`) gives `refused_tool`, which a rule below also
 reads from the text. A pull request title or body that breaks a form rule two times gives

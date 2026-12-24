@@ -20,14 +20,14 @@ The change fits one pull request.
 - `roadmap-failure-taxonomy`: an error of the workspace gives the run a class.
 
 ## Impact
-A call can wait up to 240 s with the header of LiteLLM, and up to 480 s with no header. The wait counts toward the deadline of the call, which is 1200 s by default. An implement job, a fix-checks job, a stage job and the structured calls of the Service get the wait. A call of `LLMClient.chat` and a call to a decision model keep their behavior.
+A call can wait up to 240 s with the header of LiteLLM, and up to 480 s with no header. The wait counts toward the deadline of the call, which is 1200 s by default. The intake proposal has 45 s and a request of the consolidate judge has at most 300 s, and their waits stay inside these limits. So an intake proposal does not wait for a reset of 60 s: it sends 2 calls and then fails with HTTP 429, as before. An implement job, a fix-checks job, a stage job and the structured calls of the Service get the wait. A call of `LLMClient.chat` and a call to a decision model keep their behavior.
 
 ## Feasibility
 **#11247 holds.** `handle_rate_limit_error` of LiteLLM 1.115.0 sends `retry-after` with the window of the limit, which is 60 s. The access log of the live gateway shows HTTP 429 on `/v1/chat/completions` and on `/v1/embeddings`. Before the change, 7 of the new tests in `test_gateway_call.py` failed.
 
 **#11240 holds, but its cause is different.** The issue says that a read took more than 30 s. The error is `local workspace subprocess operation exceeded its grace period`, which `_shielded` of pydantic-ai raises 5 s after the start of a process (`_SPAWN_GRACE`). The log of a fix-checks pod holds this error. A test that sets the grace period to 0 s gives the same error.
 
-**A share of the limit for embedding calls needs no code.** LiteLLM has the parameter `default_api_key_rpm_limit` for a deployment. It gives each key a limit for one model, below the limit of the key. The setting is in the gateway configuration of the environment tree (dan-petty/homelab), so this change does not hold it.
+**A share of the limit for embedding calls needs no code.** LiteLLM has the parameter `default_api_key_rpm_limit` for a deployment. It gives each key a limit for one model, below the limit of the key. The setting belongs to the gateway config of the infra repository, so this change does not hold it. It must wait until the code of #11229 is live: until then, one HTTP 429 of an embedding batch ends the call, and a lower limit gives more of them. A follow-up item in the infra repository tracks it.
 
 ## Existing Tool Considered
 - `RetryOnModelErrors` of pydantic-ai 2.83.0 obeys `retry-after`, limits the attempts and keeps the deadline. This change configures it. About 15 lines of code add the log line.

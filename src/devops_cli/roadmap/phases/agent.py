@@ -427,7 +427,7 @@ class _Conversation:
                 ended = _Turn(str(error), FailureClass.PROVIDER)
             except (WorkspaceError, OSError) as exc:
                 reason = f"{type(exc).__name__}: {bounded_text(str(exc))}"
-                ended = _Turn(reason, classify_failure(FailureEvidence(text=reason)))
+                ended = _Turn(reason, FailureClass.CI_INFRA)
             finally:
                 seconds = time.monotonic() - started
                 turn_messages = messages[sent:]

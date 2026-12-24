@@ -322,6 +322,7 @@ def test_commands_that_never_start_end_the_run_at_its_limit(
     "error",
     [
         pytest.param(OSError(errno.EMFILE, "Too many open files"), id="os"),
+        pytest.param(BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable"), id="start"),
         pytest.param(WorkspaceUnavailableError("the workspace is gone"), id="workspace"),
     ],
 )

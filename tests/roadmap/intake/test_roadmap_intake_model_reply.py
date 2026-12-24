@@ -11,6 +11,7 @@ from typing import Any
 import httpx2
 import pytest
 from pydantic import ValidationError
+from pydantic_ai import Agent
 
 from devops_cli.ai.client.models import AIClientError, StructuredOutputValidationError
 from devops_cli.config.settings import AIConfig, RoadmapIntakeConfig
@@ -31,6 +32,7 @@ from tests.support.embedding_replies import gateway_config, gateway_reply, serve
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.model import ModelFake
+from tests.support.llm_stream_fakes import serve_llm
 from tests.support.roadmap_intake import DEFAULT_PROPOSAL, REPO, Embedder, FakeModel, Roadmap
 
 
@@ -354,6 +356,31 @@ def test_proposal_retry_limit_raises_with_phase_and_status(clock: ClockFake) -> 
     assert client.attempts == cfg.max_attempts
     assert "propose" in msg
     assert "503" in msg
+
+
+def test_a_lasting_rate_limit_ends_a_proposal_inside_its_total_timeout(
+    web: WebFake, clock: ClockFake
+) -> None:
+    """The wait for the request limit of the gateway stays inside `call_timeout_s`. So a proposal
+    under a lasting HTTP 429 ends inside `total_timeout_s`, and its error names the status and not
+    a spent budget (#11247)."""
+    limited = {"error": {"message": "Limit type: requests. Current limit: 120"}}
+    sent = serve_llm(
+        web, lambda _r: httpx2.Response(429, headers={"retry-after": "60"}, json=limited)
+    )
+    ai = AIConfig(provider="gateway", gateway_url="http://example.com:4000", model="devops-coder")
+    cfg = RoadmapIntakeConfig()
+    model = GatewayIntakeModel(ai, api_key="sk-test", config=cfg)
+    started = clock.monotonic()
+
+    with (
+        Agent.using_sleep(clock.sleep_async),
+        pytest.raises(ModelGatewayUnreachableError, match=r"propose .*HTTP 429"),
+    ):
+        model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+
+    assert len(sent) == cfg.max_attempts
+    assert clock.monotonic() - started < cfg.total_timeout_s
 
 
 def test_a_slow_embed_spends_no_proposal_budget(clock: ClockFake) -> None:
