@@ -74,21 +74,7 @@ class RegistryTagNotFoundError(RegistryReadError):
     error_code = "DOCKER_REGISTRY_TAG_NOT_FOUND"
 
 
-class CosignError(DockerError):
-    """Raised when Sigstore Cosign image signing fails."""
-
-    error_code = "COSIGN_ERROR"
-
-
-class CosignVerificationError(DockerError):
-    """Raised when Sigstore Cosign signature or attestation verification fails."""
-
-    error_code = "COSIGN_VERIFICATION_FAILED"
-
-
 __all__ = [
-    "CosignError",
-    "CosignVerificationError",
     "DockerDaemonUnavailableError",
     "DockerEngineError",
     "DockerError",

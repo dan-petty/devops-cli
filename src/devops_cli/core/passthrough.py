@@ -534,8 +534,6 @@ GROUP_TOOLS: Final[dict[str, str]] = {
     "uv": "uv",
     "test": "pytest",
     "pipeline": "dagger",
-    "docker sign": "cosign",
-    "docker verify": "cosign",
 }
 
 REGISTRY: Final[dict[str, PassthroughEntry]] = {
