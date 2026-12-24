@@ -195,7 +195,7 @@ tests:
     interval: 5m
     input_series:
       - series: 'devops_cli_brain_reads_total{job="roadmap-sweep-abc", pod="rs-1", store="issue", result="fallback"}'
-        values: '_x2 0+2x4'
+        values: '_x2 2+2x4'
       - series: 'devops_cli_brain_reads_total{job="roadmap-sweep-abc", pod="rs-1", store="issue", result="shared"}'
         values: '0+5x6'
     alert_rule_test:
