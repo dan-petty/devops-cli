@@ -358,3 +358,5 @@ The naming record of #4533 owns the object names, the labels, the Valkey key for
 2026-12-11: Fact out of date: OTLP series keep the service.instance.id of each pod; no pod label is dropped (#8023).
 
 2026-12-13: Fact out of date: section 8, row `fix-checks`, Rounds. The soft cap setting is `roadmap.fix_checks.soft_cap_rounds`, not `roadmap.implement.repair_rounds` (#9492).
+
+2026-12-24: Fact out of date: section 8, row `fix-checks`, Marker. The step also writes the record key `fix_checks.failure`, the failure class of the round. A round that did not judge the work writes only its unit in `fix_checks.units`, with its class, and the same head gets the next attempt (#11284).

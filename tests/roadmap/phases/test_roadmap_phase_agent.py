@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+import yaml
 from pydantic_ai import Agent, Tool
 from pydantic_ai._token_estimate import estimate_context_tokens
 from pydantic_ai.capabilities import AbstractCapability, LocalWorkspace
@@ -28,7 +29,6 @@ from pydantic_ai.workspaces import WorkspaceUnavailableError
 from pydantic_ai_harness.coder import Coder
 
 from devops_cli.ai.models.task_window import TaskWindowModel
-from devops_cli.config.settings import RoadmapImplementConfig
 from devops_cli.core.process import build_subprocess_env
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.phases.agent import (
@@ -44,10 +44,12 @@ from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.git_calls import git, git_for_real
 from tests.support.model_script import Hang, ModelScript, say, tool_call, tool_calls
+from tests.support.paths import REPO_ROOT
 
 pytestmark = pytest.mark.live("git")
 
 WINDOW = 128_000
+RUNNER_CRONJOB = REPO_ROOT / "k8s/devops/runner-sizes/base/cronjob-runner.yaml"
 TRUSTED_CONFIG = "repos:\n  - repo: local\n    hooks: []\n"
 MAKEFILE = "install:\nlint:\ntest:\nbuild:\n"
 SECRET = "ghp_" + "a" * 36
@@ -567,47 +569,22 @@ def test_a_usage_error_of_a_devops_command_in_the_shell_reaches_telemetry(
     ]
 
 
-def test_agent_environment_sets_uv_index_url_from_setting_across_repositories(
+def test_agent_environment_names_no_package_index(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """When `roadmap.implement.python_index_url` is set, every repository gets `UV_INDEX_URL`."""
-    proxy_url = "https://packages.example.com/pypi/simple/"
-    repo_one = tmp_path / "repo-one"
-    repo_two = tmp_path / "repo-two"
-    home_one = tmp_path / "home-one"
-    home_two = tmp_path / "home-two"
-
-    monkeypatch.delenv("UV_INDEX_URL", raising=False)
-    monkeypatch.delenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_PYTHON_INDEX_URL", raising=False)
-    assert "UV_INDEX_URL" not in environment(repo_one, home_one)
-
-    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_PYTHON_INDEX_URL", proxy_url)
-    env_one = environment(repo_one, home_one)
-    env_two = environment(repo_two, home_two)
-
-    assert env_one["UV_INDEX_URL"] == proxy_url
-    assert env_two["UV_INDEX_URL"] == proxy_url
-    assert "UV_INSECURE_HOST" not in env_one
-
-
-def test_agent_environment_sets_uv_insecure_host_for_plain_http_index_url(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Plain-HTTP `python_index_url` sets `UV_INSECURE_HOST` to its host (#9090)."""
-    devpi_url = "http://devpi.devpi.svc.cluster.local:3141/root/pypi/+simple/"
-    monkeypatch.delenv("UV_INSECURE_HOST", raising=False)
-    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_IMPLEMENT_PYTHON_INDEX_URL", devpi_url)
+    """With the plain values of the `agent` container of the runner CronJob, `uv` of the agent
+    reads the index that `uv.lock` names. Another index makes `uv sync` resolve the lock again and
+    write its address into `uv.lock`, and an index that does not answer stops it (#11302)."""
+    manifest = yaml.safe_load(RUNNER_CRONJOB.read_text(encoding="utf-8"))
+    pod = manifest["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    agent = next(held for held in pod["initContainers"] if held["name"] == "agent")
+    for variable in agent["env"]:
+        if "value" in variable:
+            monkeypatch.setenv(variable["name"], variable["value"])
 
     env = environment(tmp_path / "repo", tmp_path / "home")
 
-    assert env["UV_INDEX_URL"] == devpi_url
-    assert env["UV_INSECURE_HOST"] == "devpi.devpi.svc.cluster.local"
-
-
-def test_implement_python_index_url_rejects_non_http_scheme() -> None:
-    """`RoadmapImplementConfig.python_index_url` rejects non-HTTP(S) URLs."""
-    with pytest.raises(ValueError, match="http"):
-        RoadmapImplementConfig(python_index_url="file:///tmp/wheels")
+    assert [name for name in env if "INDEX" in name or name == "UV_INSECURE_HOST"] == []
 
 
 def _implement_capability_types() -> set[type[Any]]:

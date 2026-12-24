@@ -2,6 +2,37 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.423.7](https://github.com/dan-petty/devops-cli/compare/v0.423.6...v0.423.7) (2026-12-24)
+
+
+### Bug Fixes
+
+* **roadmap:** wake refine after an urgent placement ([#11362](https://github.com/dan-petty/devops-cli/issues/11362)) ([35a9edc](https://github.com/dan-petty/devops-cli/commit/35a9edc35328889cae0209eda765a3183be397ae))
+
+## [0.423.6](https://github.com/dan-petty/devops-cli/compare/v0.423.5...v0.423.6) (2026-12-24)
+
+
+### Bug Fixes
+
+* **roadmap:** give a lost fix round its next attempt ([#11360](https://github.com/dan-petty/devops-cli/issues/11360)) ([c6b1f20](https://github.com/dan-petty/devops-cli/commit/c6b1f20249ec8dd75c3277c0a485add49e3057ab))
+* **roadmap:** name the request window that a job waits for ([#11357](https://github.com/dan-petty/devops-cli/issues/11357)) ([d680ad8](https://github.com/dan-petty/devops-cli/commit/d680ad80ca0e2027243668ef28a6d4d1440dfd51))
+* **roadmap:** start the intake pod from the shared listing ([#11352](https://github.com/dan-petty/devops-cli/issues/11352)) ([694b0c9](https://github.com/dan-petty/devops-cli/commit/694b0c907bd4799aab1ec6d01c2108505e675352))
+
+## [0.423.5](https://github.com/dan-petty/devops-cli/compare/v0.423.4...v0.423.5) (2026-12-24)
+
+
+### Bug Fixes
+
+* **service:** name the repository of a dropped webhook event ([#11347](https://github.com/dan-petty/devops-cli/issues/11347)) ([1eaa672](https://github.com/dan-petty/devops-cli/commit/1eaa672d9a370364269e18fb725859c57562e7de))
+
+## [0.423.4](https://github.com/dan-petty/devops-cli/compare/v0.423.3...v0.423.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **k8s:** collect the orphans of the implement agent ([#11331](https://github.com/dan-petty/devops-cli/issues/11331)) ([2a6c2dc](https://github.com/dan-petty/devops-cli/commit/2a6c2dc7fc8531da9a920369fa248d898a1c9438)), closes [#11329](https://github.com/dan-petty/devops-cli/issues/11329)
+* **k8s:** let the agent pods install packages again ([#11317](https://github.com/dan-petty/devops-cli/issues/11317)) ([8e61f22](https://github.com/dan-petty/devops-cli/commit/8e61f2219ca7481053e154de405eafb6fc509fde)), closes [#11302](https://github.com/dan-petty/devops-cli/issues/11302)
+
 ## [0.423.3](https://github.com/dan-petty/devops-cli/compare/v0.423.2...v0.423.3) (2026-12-24)
 
 
