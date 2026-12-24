@@ -47,7 +47,7 @@ The incident job MUST file no issue and post no comment when a `CIJobTimeOverBud
 
 ### Requirement: Cluster-wide incident triggers run in one repository
 
-The step `devops roadmap step incident` SHALL evaluate the Alertmanager triggers of the cluster for the first repository of `service.repos`, or for the repository of `--repo`, and SHALL evaluate no repository trigger and no SLO-budget trigger.
+The step `devops roadmap step incident` SHALL evaluate the Alertmanager triggers of the cluster for the first repository of `service.repos`, or for the repository of `--repo`, and SHALL evaluate no repository trigger and no SLO-budget trigger. `roadmap.incident.issue_repo` can name another managed repository for the issues of the cluster alerts.
 
 #### Scenario: Active CI job-time alert across two repositories
 

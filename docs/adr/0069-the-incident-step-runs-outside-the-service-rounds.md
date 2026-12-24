@@ -66,3 +66,4 @@ Chosen option: "A CronJob that runs the step with no shared state", because the 
 2026-12-12: Fact out of date: a repeat on an open incident issue with no assignee also adds 1 assignee check and 1 assignee write (#9613).
 2026-12-14: Fact out of date: the token of the step asks for CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS, not the permissions of the Service (#9554).
 2026-12-16: Fact out of date: the step also reads Prometheus on TCP 9090 while a Sloth page alert fires, to count the events of its SLO window, and in mode `on` it reads from GitHub whether the repository of the alert is public (#10320).
+2026-12-24: Fact out of date: with `roadmap.incident.issue_repo` set, the issues of the cluster alerts go to that repository. A run with signals then adds 1 search of the first repository of `service.repos` (#11281).

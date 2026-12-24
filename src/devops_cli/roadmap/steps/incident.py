@@ -3,7 +3,8 @@ rounds of the Service (#9469, ADR 0069).
 
 CronJob `roadmap-incident` runs `devops roadmap step incident --confirm` every 10 minutes. The step
 reads the active alerts and the silences of Alertmanager, and files or comments on the incident
-issue of each signal in the first repository of `service.repos` (`run_incident_job`). It
+issue of each signal in the first repository of `service.repos` (`run_incident_job`), or in
+`roadmap.incident.issue_repo` when that setting names another managed repository (#11281). It
 evaluates no repository trigger and no SLO-budget trigger: the Service row `incident` keeps them.
 
 A Sloth `page` alert files an incident only when the events of its SLO window reach `min_events`
@@ -24,7 +25,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS,
@@ -33,26 +34,30 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import load_settings
 from devops_cli.core.process import token_permissions_scope
 from devops_cli.dry_run.requests import PlannedRequest
+from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.incident import run_incident_job
+from devops_cli.roadmap.incident import CI_JOB_TIME_ALERT_NAME, IssueName, run_incident_job
 from devops_cli.roadmap.request_plan import planned_session_read
 
 if TYPE_CHECKING:
     from devops_cli.config.defaults import RowMode
     from devops_cli.config.settings import RoadmapIncidentConfig
 
+_ISSUE_REPO_SETTING: Final[str] = "roadmap.incident.issue_repo"
+
 
 @dataclass(frozen=True)
 class IncidentStepResult:
-    """What one run or dry run of the incident step did for one repository."""
+    """What one run or dry run of the incident step did for one repository. An issue of another
+    repository has the name `owner/name#<number>`."""
 
     repo: str
     mode: RowMode
     writes: bool = False
     signals: tuple[str, ...] = ()
-    opened: tuple[int, ...] = ()
-    commented: tuple[int, ...] = ()
-    closed: tuple[int, ...] = ()
+    opened: tuple[IssueName, ...] = ()
+    commented: tuple[IssueName, ...] = ()
+    closed: tuple[IssueName, ...] = ()
     requests: tuple[PlannedRequest, ...] = ()
     write_requests: tuple[PlannedRequest, ...] = ()
 
@@ -82,14 +87,34 @@ def incident_repository(repo: str | None) -> str | None:
     return repos[0] if repos else None
 
 
+def alert_issue_repository(option: str | None) -> str | None:
+    """`roadmap.incident.issue_repo` in the spelling of `service.repos`, or None when the setting
+    is unset or `option`, the value of `--repo`, names the repository of the run. The Service has
+    write access to the repositories of `service.repos` only, so another value raises
+    `ConfigurationError` (#11281)."""
+    settings = load_settings()
+    named = settings.roadmap.incident.issue_repo
+    if option or named is None:
+        return None
+    managed = {repo.casefold(): repo for repo in settings.service.repos}
+    if (found := managed.get(named.casefold())) is None:
+        raise ConfigurationError(
+            MESSAGES.roadmap.incident_issue_repo_not_managed.format(repo=named),
+            key=_ISSUE_REPO_SETTING,
+        )
+    return found
+
+
 def run_incident_step(
     repo: str,
     *,
+    issue_repo: str | None = None,
     confirm: bool = False,
     now: datetime | None = None,
     slo_dir: Path | None = None,
 ) -> IncidentStepResult:
-    """Evaluate the Alertmanager triggers and file or comment on their incident issues in `repo`.
+    """Evaluate the Alertmanager triggers and file or comment on their incident issues in
+    `issue_repo`, or in `repo` when it is None.
 
     The step writes only in mode `on` with `confirm`; in mode `on` without it, the triggers run in
     mode `plan`. A failed Alertmanager read raises, so the Job of the CronJob fails. A failed event
@@ -110,6 +135,7 @@ def run_incident_step(
             include_slo_triggers=False,
             prometheus_url=settings.prometheus.url,
             slo_dir=slo_dir,
+            issue_repo=issue_repo,
         )
     return IncidentStepResult(
         repo=repo,
@@ -122,7 +148,7 @@ def run_incident_step(
     )
 
 
-def dry_run_incident_step(repo: str) -> IncidentStepResult:
+def dry_run_incident_step(repo: str, *, issue_repo: str | None = None) -> IncidentStepResult:
     """The requests that a run of the step sends, and the writes that `--confirm` adds in mode
     `on`, with no request sent. In mode `plan`, `--confirm` adds no write."""
     settings = load_settings()
@@ -132,13 +158,15 @@ def dry_run_incident_step(repo: str) -> IncidentStepResult:
     return IncidentStepResult(
         repo=repo,
         mode=config.mode,
-        requests=_planned_reads(repo, config, settings.prometheus.url),
-        write_requests=_planned_writes(repo, config) if config.mode == "on" else (),
+        requests=_planned_reads(repo, issue_repo or repo, config, settings.prometheus.url),
+        write_requests=(
+            _planned_writes(repo, issue_repo or repo, config) if config.mode == "on" else ()
+        ),
     )
 
 
 def _planned_reads(
-    repo: str, config: RoadmapIncidentConfig, prometheus_url: str | None
+    repo: str, issue_repo: str, config: RoadmapIncidentConfig, prometheus_url: str | None
 ) -> tuple[PlannedRequest, ...]:
     """The two Alertmanager reads of each run, the event count of a Sloth page alert from
     Prometheus (#10320), then the GitHub reads of a run with a signal, and
@@ -205,38 +233,58 @@ def _planned_reads(
             repeat="for each repository",
         )
     )
-    reads.append(
-        planned_session_read(
-            "/search/issues?q=devops-incident-class",
-            f"incident issues of {repo}",
-            condition=signal,
-            repeat="for each signal",
-        )
-    )
-    reads.append(
-        planned_session_read(
-            f"/repos/{repo}/issues/<number>/comments?per_page=100",
-            "comments of the open incident issue",
-            condition="an open issue holds the class marker of the signal",
-            repeat="for each signal",
-        )
-    )
-    if config.commander:
-        reads.append(
-            planned_session_read(
-                f"/repos/{repo}/assignees/{config.commander}",
-                "whether GitHub can assign the incident commander",
-                condition=(
-                    "`--confirm` in mode `on`, and no open issue holds the class marker or the"
-                    " open issue has no assignee"
-                ),
-                repeat="for each signal",
-            )
-        )
+    # The issues of `repo` from before `roadmap.incident.issue_repo` stay in use (#11281).
+    for home in dict.fromkeys((issue_repo, repo)):
+        reads.extend(_planned_issue_reads(home, config, signal=signal))
     return tuple(reads)
 
 
-def _planned_writes(repo: str, config: RoadmapIncidentConfig) -> tuple[PlannedRequest, ...]:
+def _planned_issue_reads(
+    repo: str, config: RoadmapIncidentConfig, *, signal: str
+) -> tuple[PlannedRequest, ...]:
+    """The reads of the incident issues of `repo`, one of the repositories of the run."""
+    search = planned_session_read(
+        "/search/issues?q=devops-incident-class",
+        f"incident issues of {repo}",
+        condition=signal,
+        repeat="for each signal",
+    )
+    comments = planned_session_read(
+        f"/repos/{repo}/issues/<number>/comments?per_page=100",
+        "comments of the open incident issue",
+        condition="an open issue holds the class marker of the signal",
+        repeat="for each signal",
+    )
+    if not config.commander:
+        return search, comments
+    assignee = planned_session_read(
+        f"/repos/{repo}/assignees/{config.commander}",
+        "whether GitHub can assign the incident commander",
+        condition=(
+            "`--confirm` in mode `on`, and no open issue holds the class marker or the"
+            " open issue has no assignee"
+        ),
+        repeat="for each signal",
+    )
+    return search, comments, assignee
+
+
+def _planned_writes(
+    repo: str, issue_repo: str, config: RoadmapIncidentConfig
+) -> tuple[PlannedRequest, ...]:
+    """The writes of a run to `issue_repo`, and to `repo` when it is another repository: a new
+    issue of a CI job-time alert, and the writes to an issue that is open there (#11281)."""
+    new_issue = "no open issue holds the class marker of the signal"
+    writes = _planned_issue_writes(issue_repo, config, new_issue=new_issue)
+    if issue_repo == repo:
+        return writes
+    ci_alert = f"a `{CI_JOB_TIME_ALERT_NAME}` alert fires, and {new_issue}"
+    return (*writes, *_planned_issue_writes(repo, config, new_issue=ci_alert))
+
+
+def _planned_issue_writes(
+    repo: str, config: RoadmapIncidentConfig, *, new_issue: str
+) -> tuple[PlannedRequest, ...]:
     """The writes of a run in mode `on` with `--confirm`: a new issue, or one comment on the open
     issue of the signal, and the commander as the assignee of an open issue with no assignee."""
     write = f"REST {MESSAGES.roadmap.intake_request_write}"
@@ -265,7 +313,7 @@ def _planned_writes(repo: str, config: RoadmapIncidentConfig) -> tuple[PlannedRe
             method=write,
             target=f"new incident issue in {repo}",
             argv=("POST", f"{CONST_URL_GITHUB_API_BASE}/repos/{repo}/issues"),
-            condition="no open issue holds the class marker of the signal",
+            condition=new_issue,
             repeat="for each signal",
         ),
         PlannedRequest(
