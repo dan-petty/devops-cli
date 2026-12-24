@@ -4,8 +4,8 @@
 
 - [x] 1.1 Add the test of a sweep row that reports a result, which fails on the base, and wrap the loop of `devops roadmap sweep`
   - Verification: `$ uv run pytest tests/commands/test_roadmap_sweep_result_lines.py -q`
-- [x] 1.2 Read the stderr of `infra-apply` in its tests, which then fail on the base, and wrap its phases
-  - Verification: `$ uv run pytest tests/commands/test_roadmap_step_infra_apply.py -q`
+- [x] 1.2 Add the test of the phase `agent` of `devops roadmap resolve`, which fails on the base, and wrap this phase
+  - Verification: `$ uv run pytest tests/roadmap/test_roadmap_resolve_phases.py -q`
 - [x] 1.3 Add the test of the daily brain run, which fails on the base, and wrap `devops roadmap brain daily`
   - Verification: `$ uv run pytest tests/commands/test_roadmap_brain.py -q`
 - [x] 1.4 Add the check of each pod command to the `cli` fixture, and the test of a command with no wrap, which the fixture refuses
