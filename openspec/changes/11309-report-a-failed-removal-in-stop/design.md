@@ -65,20 +65,22 @@ No catch is added to `_terminate_container` or `stop`. When `stop_container` fai
 
 ### Cleanup callers catch the new error, warn, and preserve the original failure
 
-Each cleanup boundary wraps its removal call in `try ... except DockerError as exc` and writes one warning with `exc_info=True`, as `CONTRIBUTING.md` requires for a caught error:
+Each cleanup boundary wraps its removal call in `try ... except DockerError as removal_exc` and writes one warning with `exc_info=True`, as `CONTRIBUTING.md` requires for a caught error:
 
 ```python
 logger.warning(
     "Failed to remove sandbox container %s during cleanup: %s",
     container_id,
-    exc,
+    removal_exc,
     exc_info=True,
 )
 ```
 
+The catch uses the name `removal_exc`, not `exc`, because Python deletes an `except ... as` name at the end of its block. In `_spawn_container` and `deploy` the outer handler binds the original failure to `exc` and uses it after the removal call, so a second `as exc` would leave that name unbound and break the re-raise and the wrap.
+
 - `WorkloadSandboxRunner.run` (`src/devops_cli/docker/sandbox.py:283`): wrap the `engine.remove_container` in its `finally`. The function still returns its `WorkloadSandboxResult`, including the timeout exit code and stderr built at `docker/sandbox.py:274-281` when `_collect_output` failed.
-- `WorkloadSandboxEngine._spawn_container` (`src/devops_cli/sandbox/engine.py:402`): wrap `engine.remove_container` in the `except Exception` block, then raise the present `SandboxError("Failed starting sandbox container: ...")` as before.
-- `WorkloadSandboxEngine.deploy` (`src/devops_cli/sandbox/engine.py:380`): wrap `_terminate_container(container_id, timeout=1)` in `try ... except DockerError`, then remove the registry entry and re-raise the original `exc` as the method already does (`:381-385`). This preserves the deploy error instead of replacing it with a removal error.
+- `WorkloadSandboxEngine._spawn_container` (`src/devops_cli/sandbox/engine.py:402`): wrap `engine.remove_container` in the `except Exception` block with the distinct `removal_exc` name, then raise the present `SandboxError("Failed starting sandbox container: ...")` from the outer `exc` as before.
+- `WorkloadSandboxEngine.deploy` (`src/devops_cli/sandbox/engine.py:380`): wrap `_terminate_container(container_id, timeout=1)` in `try ... except DockerError as removal_exc`, then remove the registry entry and re-raise or wrap the original `exc` as the method already does (`:381-385`). This preserves the deploy error instead of replacing it with a removal error.
 
 The warning names the container and the cause, and no cleanup path logs an ERROR because the program continues. `_terminate_container` itself stays free of a catch for this purpose; only its `stop` caller reports the removal.
 
