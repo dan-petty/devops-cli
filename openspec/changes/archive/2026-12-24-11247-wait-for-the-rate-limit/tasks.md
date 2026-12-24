@@ -23,5 +23,5 @@
 
 ## Workflow follow-up
 
-- Expected 3 of #11247: the setting `default_api_key_rpm_limit` of the embedding deployment belongs to the gateway config of the infra repository. It must wait until the code of #11229 is live. A follow-up item in the infra repository tracks it.
+- Expected 3 of #11247: the setting `default_api_key_rpm_limit` of the embedding deployment belongs to the gateway config of the infra repository. It must wait until the code of #11229 is live. dan-petty/homelab#2171 tracks it.
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

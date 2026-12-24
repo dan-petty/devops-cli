@@ -27,7 +27,7 @@ A call can wait 4 times, and each wait is at most 120 s, so the waits take at mo
 
 **#11240 holds, but its cause is different.** The issue says that a read took more than 30 s. The error is `local workspace subprocess operation exceeded its grace period`, which `_shielded` of pydantic-ai raises 5 s after the start of a process (`_SPAWN_GRACE`). The log of a fix-checks pod holds this error. A test that sets the grace period to 0 s gives the same error.
 
-**A share of the limit for embedding calls needs no code.** LiteLLM has the parameter `default_api_key_rpm_limit` for a deployment. It gives each key a limit for one model, below the limit of the key. The setting belongs to the gateway config of the infra repository, so this change does not hold it. It must wait until the code of #11229 is live: until then, one HTTP 429 of an embedding batch ends the call, and a lower limit gives more of them. A follow-up item in the infra repository tracks it.
+**A share of the limit for embedding calls needs no code.** LiteLLM has the parameter `default_api_key_rpm_limit` for a deployment. It gives each key a limit for one model, below the limit of the key. The setting belongs to the gateway config of the infra repository, so this change does not hold it. It must wait until the code of #11229 is live: until then, one HTTP 429 of an embedding batch ends the call, and a lower limit gives more of them. dan-petty/homelab#2171 tracks it.
 
 ## Existing Tool Considered
 - `RetryOnModelErrors` of pydantic-ai 2.83.0 obeys `retry-after`, limits the attempts and keeps the deadline. This change configures it. About 15 lines of code add the log line.
