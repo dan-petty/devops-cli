@@ -31,8 +31,9 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
     CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
 )
+from devops_cli.exceptions.git import GitHubRateLimitError
 from devops_cli.exceptions.k8s import ClusterJobError
-from devops_cli.exceptions.roadmap import RoadmapImplementError
+from devops_cli.exceptions.roadmap import RoadmapImplementError, RoadmapStageError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.k8s.cluster_job import (
     BRANCH_ANNOTATION,
@@ -52,6 +53,9 @@ from devops_cli.roadmap.implement.implement_submit import run_implement_round
 from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION
 from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.run import INTAKE_ROWS, MODEL_ROWS, NO_MODEL_ROWS, JobOutcome
+from devops_cli.roadmap.stage.stage import StagedChange, StagePlan, StageTarget
+from devops_cli.roadmap.stage.stage_size import StageSize
+from devops_cli.roadmap.status_sync import StatusFacts, write_status
 from devops_cli.roadmap.stores.store import (
     CloseReason,
     ImplementRecordKey,
@@ -76,17 +80,21 @@ from tests.support.job_templates import (
     cronjob_template,
 )
 from tests.support.roadmap_implement import (
+    BODY,
     BRANCH,
+    CHANGE_DIR,
     OPEN_DRAFT,
+    PROPOSAL,
     PULL,
     TASKS,
+    TITLE,
     branch_of,
     merge_plan,
     push_staged_branch,
     route_pull_status,
     seed_staged,
 )
-from tests.support.roadmap_stage import STAGE_REPO, StageRepo
+from tests.support.roadmap_stage import STAGE_REPO, StageRepo, apply_stage
 
 pytestmark = [
     pytest.mark.usefixtures("keyring_store", "app_slug", "openspec_passes"),
@@ -3078,3 +3086,225 @@ def test_a_create_goes_on_when_one_node_holds_the_request_of_the_template(
     _round(store, staged_repo)
 
     assert len(_creates(kube)) == 1
+
+
+# ── The effort of a plan (#11289) ───────────────────────────────────────────────────────────
+
+
+def _seed_measured(
+    store: InMemoryRoadmapStore,
+    tasks: int | None,
+    *,
+    labels: tuple[str, ...] = ("type/bug",),
+    status: str = "Planned",
+    pull: int = PULL,
+    record: bool = True,
+) -> int:
+    """An item of an alert: it has a type and a priority, and no effort. The Service measured its
+    plan at `tasks` tasks, or has no measure with None."""
+    number = seed_staged(store, labels=labels, status=status, pull=pull, record=record)
+    if tasks is not None:
+        store.set_marks(_held(store, number), {StageRecordKey.SIZE: StageSize(tasks=tasks).record})
+    return number
+
+
+def _effort_writes(store: InMemoryRoadmapStore) -> list[tuple[int | None, str | None]]:
+    """The item and the value of each effort that a job wrote, in order."""
+    return [
+        (write.number, write.value)
+        for write in store.job_writes()
+        if (write.operation, write.key) == ("set_field", ItemField.EFFORT.value)
+    ]
+
+
+@pytest.mark.parametrize("merged", [False, True], ids=["staged", "planned"])
+def test_an_alert_item_with_no_effort_goes_from_refine_to_an_implement_job(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    merged: bool,
+) -> None:
+    """The incident step files an item with a type and a priority. Refine sets it Ready, and the
+    stage writer pushes its plan and records the size of the plan. The implement round gives the
+    item its effort and creates its Job, before and after a person merges the plan (#11289)."""
+    number = store.seed_issue(
+        TITLE,
+        body=BODY,
+        labels=("type/bug", "scope/monitoring"),
+        fields={ItemField.STATUS: "New", ItemField.PRIORITY: "P2-Medium"},
+    )
+    write_status(store, _held(store, number), StatusFacts())
+    opened = {"number": PULL, "html_url": f"https://github.com/{STAGE_REPO}/pull/{PULL}"}
+    api.route("POST", f"/repos/{STAGE_REPO}/pulls", github_json(opened, status=201))
+    api.route("POST", f"/repos/{STAGE_REPO}/issues/{PULL}/labels", github_json([]))
+    api.route("POST", f"/repos/{STAGE_REPO}/issues/{PULL}/comments", github_json({"id": 9}))
+    change = StagedChange(
+        StageTarget(_held(store, number), "fix", BRANCH.partition("-")[2]),
+        f"docs(spec): plan #{number} Keep every comment",
+        f"Plans #{number}",
+        {
+            f"{CHANGE_DIR}/.openspec.yaml": "schema: spec-driven\n",
+            f"{CHANGE_DIR}/proposal.md": PROPOSAL,
+            f"{CHANGE_DIR}/tasks.md": TASKS,
+        },
+        True,
+    )
+    base = stage_repo.origin_git("rev-parse", "HEAD").strip()
+    staged = apply_stage(
+        store, StagePlan(STAGE_REPO, sha=base, ready=(change,)), source=stage_repo.clone
+    )
+    assert ([f.reason for f in staged.failed], staged.staged) == ([], (number,))
+    if merged:
+        merge_plan(stage_repo, number)
+        stage_repo.git("push", "-q", "origin", "--delete", BRANCH)
+    assert (_held(store, number).status, _held(store, number).effort) == ("Ready", None)
+
+    _round(store, stage_repo)
+
+    assert (_effort_writes(store), [_workflow_params(job)["item"] for job in _jobs(kube)]) == (
+        [(number, "Low")],
+        [str(number)],
+    )
+
+
+def test_a_round_gives_each_planned_bug_item_the_effort_of_the_size_of_its_plan(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    """The items were planned before the round, and the next round writes no second effort."""
+    merge_plan(stage_repo, 3)
+    items = {tasks: _seed_measured(store, tasks, pull=PULL + tasks) for tasks in (1, 5, 6, 20, 21)}
+
+    _round(store, stage_repo)
+    _round(store, stage_repo)
+
+    assert _effort_writes(store) == [
+        (items[1], "Low"),
+        (items[5], "Low"),
+        (items[6], "Medium"),
+        (items[20], "Medium"),
+        (items[21], "High"),
+    ]
+    assert [_workflow_params(job)["item"] for job in _jobs(kube)] == [str(items[6])]
+
+
+def test_a_staged_item_with_25_tasks_gets_the_effort_high_and_no_job(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    number = _seed_measured(store, 25, status="Ready")
+
+    _round(store, staged_repo)
+
+    assert (_effort_writes(store), _creates(kube)) == ([(number, "High")], [])
+
+
+@pytest.mark.parametrize(
+    ("seed", "effort"),
+    [
+        ({"tasks": 2, "labels": ("type/bug", "effort/high")}, "High"),
+        ({"tasks": None}, None),
+        ({"tasks": 0}, None),
+        ({"tasks": 2, "labels": ("type/feature",)}, None),
+        ({"tasks": 2, "status": "Ready", "record": False}, None),
+        ({"tasks": 2, "status": "Blocked"}, None),
+    ],
+    ids=["an effort", "no size", "no task", "no bug", "a rejected plan", "blocked"],
+)
+def test_a_round_writes_no_effort_for_an_item_that_lacks_none_or_has_no_measured_plan(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    seed: dict[str, Any],
+    effort: str | None,
+) -> None:
+    number = _seed_measured(store, **seed)
+
+    _round(store, stage_repo)
+
+    assert (_effort_writes(store), _held(store, number).effort, _creates(kube)) == ([], effort, [])
+
+
+def test_a_round_that_waits_for_a_job_gives_an_effort_too(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    seed_staged(store)
+    _round(store, staged_repo)
+    number = _seed_measured(store, 7, pull=SECOND_PULL)
+
+    outcome = _round(store, staged_repo)
+
+    assert (outcome, _effort_writes(store)) == (JobOutcome(queue=1), [(number, "Medium")])
+
+
+def test_an_effort_that_fails_does_not_stop_the_next_item_and_fails_the_row(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    fine = _seed_measured(store, 2, status="Ready")
+    broken = _seed_measured(store, 2, pull=SECOND_PULL)
+    store.fail_write(write="set_field", item=broken)
+
+    with pytest.raises(RoadmapStageError, match=rf"#{broken} \(GitHubOperationError"):
+        _round(store, staged_repo)
+
+    assert (_effort_writes(store), len(_creates(kube))) == ([(fine, "Low")], 1)
+
+
+def test_a_rate_limit_stops_the_efforts(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    first = _seed_measured(store, 2)
+    _seed_measured(store, 2, pull=SECOND_PULL)
+    limit = GitHubRateLimitError("No requests are left.", operation="roadmap.write")
+    store.fail_write(write="set_field", item=first, error=limit)
+
+    with pytest.raises(GitHubRateLimitError, match="No requests are left"):
+        _round(store, stage_repo)
+
+    assert _effort_writes(store) == []
+
+
+def test_an_item_that_a_person_changed_after_the_listing_of_the_round_gets_no_effort(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The listing of the round can be minutes old. The round reads each item again before it
+    writes, so the effort and the close of a person win, and the row does not fail."""
+    number, changed, closed = (_seed_measured(store, 2, pull=PULL + n) for n in range(3))
+    listing = store.items()
+    monkeypatch.setattr(store, "items", lambda: listing)
+    store.as_actor("alice").add_label(changed, "effort/high")
+    store.close_by_hand(closed, CloseReason.COMPLETED)
+
+    _round(store, stage_repo)
+
+    assert (_effort_writes(store), _held(store, changed).effort) == ([(number, "Low")], "High")
+
+
+def test_a_plan_of_the_command_writes_no_effort(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake
+) -> None:
+    """`--plan --why` and `--item` read only (#11289)."""
+    number = _seed_measured(store, 2, status="Ready")
+    before = store.job_writes()
+
+    listed = plan_implement(
+        store,
+        repo=STAGE_REPO,
+        source=staged_repo.clone,
+        filters=parse_implement_filters(()),
+        why=True,
+    )
+    named = plan_implement(
+        store,
+        repo=STAGE_REPO,
+        source=staged_repo.clone,
+        filters=parse_implement_filters(()),
+        item_number=number,
+    )
+
+    assert ([left.number for left in listed.unmatched], len(named.selected)) == ([number], 1)
+    assert store.job_writes() == before

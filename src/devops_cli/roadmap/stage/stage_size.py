@@ -1,4 +1,5 @@
-"""Measure the size of a staged plan and classify counter series by size and item class (#4815)."""
+"""Measure the size of a staged plan, classify counter series by size and item class (#4815), and
+derive the effort that a planned bug item lacks from the size of its plan (#11289)."""
 
 from __future__ import annotations
 
@@ -10,16 +11,18 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict
 
+from devops_cli.config.constants import CONST_ROADMAP_STATUS_PLANNED, CONST_ROADMAP_STATUS_READY
 from devops_cli.roadmap.commit_title import commit_type
 from devops_cli.roadmap.plan_read import PlanReadError, group_files
 from devops_cli.roadmap.stage.stage_specs import read_spec
 from devops_cli.roadmap.step_files import parse_task_groups
-from devops_cli.roadmap.stores.store import Item, StageRecordKey
+from devops_cli.roadmap.stores.store import GitHubState, Item, StageRecordKey, recorded_plan
 
 logger = logging.getLogger(__name__)
 
 _TASKS_PATH: Final[re.Pattern[str]] = re.compile(r"^(?:.+/)?tasks\.md$")
 _SPEC_PATH: Final[re.Pattern[str]] = re.compile(r"^(?:.+/)?specs/.+/spec\.md$")
+_BUG_LABEL: Final[str] = "type/bug"
 
 
 class SizeBucket(StrEnum):
@@ -46,6 +49,14 @@ def size_bucket_of(groups: int) -> SizeBucket:
     if groups <= 4:
         return SizeBucket.L
     return SizeBucket.XL
+
+
+def effort_of(tasks: int) -> str:
+    """Return the Effort of a plan with `tasks` tasks (#11289). A plan with more than 20 tasks is
+    `High`, because one implement Job does not finish it."""
+    if tasks <= 5:
+        return "Low"
+    return "Medium" if tasks <= 20 else "High"
 
 
 def item_class_of(title: str) -> str:
@@ -116,6 +127,19 @@ def recorded_size(item: Item) -> StageSize | None:
         return None
 
 
+def missing_effort(item: Item) -> str | None:
+    """Return the effort that the size of its plan gives to `item`, or None when it gets none
+    (#11289). An open bug item with no effort gets one when it is Planned, or Ready with a recorded
+    plan pull request. A plan that the Service did not measure gives no effort."""
+    if item.state is not GitHubState.OPEN or item.effort or _BUG_LABEL not in item.labels:
+        return None
+    staged = item.status == CONST_ROADMAP_STATUS_READY and recorded_plan(item) is not None
+    if item.status != CONST_ROADMAP_STATUS_PLANNED and not staged:
+        return None
+    size = recorded_size(item)
+    return effort_of(size.tasks) if size is not None and size.tasks > 0 else None
+
+
 def recorded_bucket(item: Item) -> SizeBucket:
     """Return the `SizeBucket` of `item`'s recorded `stage.size`, or `SizeBucket.NONE`."""
     size = recorded_size(item)
@@ -126,7 +150,9 @@ __all__ = [
     "SIZE_BUCKETS",
     "SizeBucket",
     "StageSize",
+    "effort_of",
     "item_class_of",
+    "missing_effort",
     "plan_size",
     "recorded_bucket",
     "recorded_size",
