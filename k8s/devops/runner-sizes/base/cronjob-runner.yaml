@@ -205,9 +205,6 @@ spec:
                   value: "1"
                 - name: PYDANTIC_AI_NO_BANNER
                   value: "1"
-                # Route uv package installs through the in-cluster devpi pull-through cache (#9090).
-                - name: DEVOPS_CLI_ROADMAP_IMPLEMENT_PYTHON_INDEX_URL
-                  value: http://devpi.devpi.svc.cluster.local:3141/root/pypi/+simple/
               volumeMounts:
                 # The clone of `prepare`, its venv, the caches of the checks, and `out/`, which
                 # `agent` makes for its outputs.

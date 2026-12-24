@@ -256,6 +256,9 @@ spec:
     # PYTHONPATH, LD_PRELOAD, GIT_CONFIG_GLOBAL or HOME. So each container sets only the plain
     # values of the template and of the Service (`RunnerUnit.env`), and the configuration and
     # the data folder keep the paths of the template.
+    # The rule also checks a patch of a Job. DEVOPS_CLI_ROADMAP_IMPLEMENT_PYTHON_INDEX_URL has no
+    # reader, and it stays here while a Job of an older template exists: without the name, the API
+    # refuses the patch that ends such a Job, and the fix rounds of its repository stop.
     - expression: >-
         !variables.phases || variables.containers.all(c, !has(c.env) || c.env.all(e,
         has(e.valueFrom) || (e.name in ["DEVOPS_CLI_CONFIG", "DEVOPS_CLI_CONFIG_OVERRIDE",

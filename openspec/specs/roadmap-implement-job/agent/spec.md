@@ -64,13 +64,9 @@ When `AgentInput.plan_older` is true, `_task` SHALL append a revise instruction 
 - **WHEN** `_task` builds prompts for a marked run (`plan_older=True`) and an unmarked run (`plan_older=False`)
 - **THEN** only the marked run includes the revise instruction after `agent_task_implement`
 
-### Requirement: Agent env sets the package index URL
-The agent phase SHALL set the index URL of each configured package format in the environment of the agent subprocess from `roadmap.implement.python_index_url` uniformly across every repository, without adding repository-specific steps.
+### Requirement: Agent env names no package index
+The environment of the agent subprocess SHALL name no package index and no insecure index host, so the setup commands of a repository read the index that its lock file names.
 
-#### Scenario: The setting fills the agent env for every repository
-- **WHEN** `environment(checkout, home)` runs for two different repository checkouts with `DEVOPS_CLI_ROADMAP_IMPLEMENT_PYTHON_INDEX_URL` set to a proxy URL
-- **THEN** both returned environments hold `UV_INDEX_URL` equal to that proxy URL
-
-#### Scenario: Invalid scheme is refused
-- **WHEN** `RoadmapImplementConfig` receives a `python_index_url` using a non-HTTP scheme
-- **THEN** configuration validation raises `ValueError`
+#### Scenario: The values of the runner CronJob
+- **WHEN** `environment(checkout, home)` runs with the plain values of the `agent` container of `k8s/devops/runner-sizes/base/cronjob-runner.yaml`
+- **THEN** the returned environment holds no variable whose name contains `INDEX`, and no `UV_INSECURE_HOST`
