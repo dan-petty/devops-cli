@@ -51,6 +51,10 @@ When a write of `write_each` fails for an item, or the cleanup or the stage roun
 - **WHEN** the row `implement` runs `sync_statuses` and then `clear_closed_issues`, the first pass fails for one item with a `GitHubOperationError`, and the second pass raises `RequestWindowWaitTimeout`
 - **THEN** `implement` is in `SweepResult.deferred`, and the log holds one warning with the number of that item and the class of its error
 
+#### Scenario: An earlier read failed before the timeout
+- **WHEN** the row `cleanup` reads the plan pull requests of two items, the first read gets HTTP 422, and the second read raises `RequestWindowWaitTimeout`
+- **THEN** `cleanup` is in `SweepResult.deferred`, and the log holds one warning with the number of the first item and the class of its error
+
 #### Scenario: A round with a failed item and no timeout
 - **WHEN** the same item fails and no request passes the wait limit
 - **THEN** the row is in `SweepResult.failed`, and the log names the error of the item in one WARNING line and in the one ERROR line of the row
