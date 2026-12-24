@@ -9,7 +9,7 @@ The hooks of the repository run their tools with `uv run --no-sync`. With no env
 ## What Changes
 
 - The runner CronJob sets no package index, so `uv` reads the index that `uv.lock` names.
-- The setting `roadmap.implement.python_index_url` goes, with its variable, its entry in the admission policy and the code in `environment()` that made `UV_INDEX_URL` and `UV_INSECURE_HOST` from it.
+- The setting `roadmap.implement.python_index_url` goes, with its variable and the code in `environment()` that made `UV_INDEX_URL` and `UV_INSECURE_HOST` from it.
 - The NetworkPolicies `devops-cli-runner-devpi-egress` and `roadmap-implement-devpi-egress` go, because no pod uses the in-cluster index.
 
 ## Capabilities
