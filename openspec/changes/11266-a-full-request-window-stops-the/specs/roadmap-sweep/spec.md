@@ -22,20 +22,35 @@ A sweep row, and the orphan check before the first row, SHALL each wait at most 
 After a request of a sweep row passed the wait limit, each later request of that row SHALL raise `RequestWindowWaitTimeout` at once, also when the window has room again. When the runner of the row returns although a wait was refused, the round SHALL raise the timeout before it records the success of the row. Such a row SHALL be deferred, and `schedule.json` SHALL hold no success of that round.
 
 #### Scenario: A row whose handler keeps the timeout
-- **WHEN** a test fills the hourly window of the write requests and runs the real row `onboard`, whose `_guarded` turns each error into a report row
-- **THEN** `onboard` is in `SweepResult.deferred` and not in `SweepResult.ran`, and `schedule.json` holds no success of `onboard`
+- **WHEN** a test runs a stub row with `run_due_jobs` in a request scope with a wait limit, and the runner of the row catches the `RequestWindowWaitTimeout` of its last request and returns
+- **THEN** `run_due_jobs` raises an error for which `deferred_by_window` is true, `schedule.json` holds no success of the row, and the failure ledger counts no round
 
-#### Scenario: A row with a fallback
-- **WHEN** a test fills the hourly window of all requests and runs the real row `watch`, whose first GraphQL query passes the wait limit
-- **THEN** `watch` is in `SweepResult.deferred`, and the fake GitHub gets no REST request after the query
+#### Scenario: A step of the sweep that keeps the timeout
+- **WHEN** a test gives a sweep a stub orphan check and a stub step of the row `refine`, and each of the two catches the timeout of its request and returns
+- **THEN** `SweepResult.deferred` holds `orphan_check` and `refine`, and `SweepResult.ran` is empty
+
+#### Scenario: A row whose fallback sends no request
+- **WHEN** a test fills the hourly window of all requests and runs the real row `watch` with no open pull request, and its GraphQL query passes the wait limit
+- **THEN** `watch` is in `SweepResult.deferred` and not in `SweepResult.ran`, and `schedule.json` holds no success of `watch`
+
+#### Scenario: A row whose fallback finds room in the window
+- **WHEN** a test runs the real row `watch` with one open pull request, its GraphQL query passes the wait limit, and the window has room again before the REST fallback starts
+- **THEN** `watch` is in `SweepResult.deferred`, and the fake GitHub gets no request
 
 ### Requirement: The wait limit ends a row and not one item
-A row that writes its items through `write_each`, and the row `open`, SHALL end at the first `RequestWindowWaitTimeout`. Such a row SHALL NOT record the timeout as the failure of one item, and SHALL NOT try its next item. `write_each` SHALL log each failure of an earlier item before it raises the timeout.
+A row that writes its items through `write_each`, and the row `open`, SHALL end at the first `RequestWindowWaitTimeout`. Such a row SHALL NOT record the timeout as the failure of one item, and SHALL NOT try its next item.
 
 #### Scenario: The write of one item passes the wait limit
 - **WHEN** the Status sync of the row `implement` has two items to write, and the first write raises `RequestWindowWaitTimeout`
 - **THEN** the second item gets no write, `implement` is in `SweepResult.deferred`, no row is in `SweepResult.failed`, the next row runs, and the command ends with status 0
 
-#### Scenario: An earlier item failed before the timeout
-- **WHEN** the Status sync of the row `implement` has two items to write, the first write fails with a `GitHubOperationError`, and the second write raises `RequestWindowWaitTimeout`
-- **THEN** `implement` is in `SweepResult.deferred`, and the log holds one warning with the number of the first item and the class of its error
+### Requirement: The log names a failed item when it fails
+When a write of `write_each` fails for an item, or the cleanup or the stage round cannot read the plan pull request of an item, the log SHALL get one warning at that time. The warning SHALL hold the number of the item, the error class and the masked reason. An error that ends the row later SHALL NOT hide the failure.
+
+#### Scenario: An earlier pass failed before the timeout
+- **WHEN** the row `implement` runs `sync_statuses` and then `clear_closed_issues`, the first pass fails for one item with a `GitHubOperationError`, and the second pass raises `RequestWindowWaitTimeout`
+- **THEN** `implement` is in `SweepResult.deferred`, and the log holds one warning with the number of that item and the class of its error
+
+#### Scenario: A round with a failed item and no timeout
+- **WHEN** the same item fails and no request passes the wait limit
+- **THEN** the row is in `SweepResult.failed`, and the log names the error of the item in one WARNING line and in the one ERROR line of the row
