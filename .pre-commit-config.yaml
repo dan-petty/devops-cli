@@ -487,7 +487,7 @@ repos:
   # pyproject.toml: Conventional Commits, and a first line of at most 72 characters. The limit is a
   # flag here, because `cz check` reads no such key of the table.
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: v4.21.0
+    rev: v4.21.1
     hooks:
       - id: commitizen
         args: [--allow-abort, --message-length-limit, "72", --commit-msg-file]
