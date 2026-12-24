@@ -10,30 +10,31 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fakeredis import FakeServer
 
-from devops_cli.config.constants import (
-    CONST_SERVICE_FAILURES_FILENAME,
-    CONST_SERVICE_METRIC_JOB_SUSPENDED,
-)
+from devops_cli.config.constants import CONST_SERVICE_FAILURES_FILENAME
 from devops_cli.exceptions import (
     GitOperationError,
     RoadmapRunError,
 )
+from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.run import (
     NO_MODEL_ROWS,
     FailureLedger,
     JobOutcome,
     run_due_jobs,
 )
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.instruments import SERVICE_JOB_SUSPENDED
+from tests.support.fakes.otlp import FakeCollector, gauge_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.fakes.valkey import valkey_client_on
 from tests.support.roadmap_run import NOW, POLL_KEY, REPO, lane_table
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
 
 def test_a_ledger_record_with_an_implement_entry_loads_and_keeps_the_row_suspended_on_its_lane(
-    seeded_store: InMemoryRoadmapStore, tmp_path: Path
+    seeded_store: InMemoryRoadmapStore, tmp_path: Path, otlp: FakeCollector
 ) -> None:
     """The ledger keys an entry by the repository and the job, so a record has no lane to move.
     A record whose `implement` entry reached the limit loads, shows the row suspended, and keeps
@@ -61,14 +62,12 @@ def test_a_ledger_record_with_an_implement_entry_loads_and_keeps_the_row_suspend
             round_of(NOW + timedelta(minutes=step))
         assert raised.value.error_code == "DEVOPS_CLI_ERROR"
     kept = json.loads(record.read_text(encoding="utf-8"))
-    GLOBAL_METRICS.reset()
     suspended_labels = {"repo": REPO, "row": "implement", "class": "ci_infra"}
+    otlp.clear()
 
     # A restart: a new ledger reads the record, and the round of the same input runs no row.
     round_of(NOW + timedelta(minutes=10))
-    loaded = GLOBAL_METRICS.get_gauge_value(
-        CONST_SERVICE_METRIC_JOB_SUSPENDED, labels=suspended_labels
-    )
+    loaded = gauge_value(otlp, SERVICE_JOB_SUSPENDED.name, suspended_labels)
 
     assert (
         [entry[:3] for entry in kept],
@@ -166,3 +165,58 @@ def test_a_suspended_implement_row_runs_again_on_a_later_poll_round_when_the_fau
         ),
         failures.limit + 1,
     )
+
+
+def test_a_new_ledger_sends_the_reset_of_the_class_of_a_success(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """A second ledger has empty memory, and a success clears the entry of the first: the new
+    process reads the class of the old entry before it clears it, and sends 0 for that class
+    (#11126)."""
+    server = FakeServer()
+    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
+    first = FailureLedger(limit=2, record=record, client=valkey_client_on(server))
+    second = FailureLedger(limit=2, record=record, client=valkey_client_on(server))
+    for _ in range(2):
+        first.failed(REPO, "implement", "input", FailureClass.CI_INFRA.value, NOW)
+
+    otlp.clear()
+    second.succeeded(REPO, "implement")
+
+    assert (
+        gauge_value(
+            otlp,
+            SERVICE_JOB_SUSPENDED.name,
+            {"repo": REPO, "row": "implement", "class": "ci_infra"},
+        )
+        == 0.0
+    )
+
+
+def test_a_new_ledger_sends_the_reset_of_the_class_that_goes(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """A failure of another class in a second ledger sends 0 for the class of the old entry, whose
+    series would keep the 1 of the first process (#11126)."""
+    server = FakeServer()
+    record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
+    first = FailureLedger(limit=2, record=record, client=valkey_client_on(server))
+    second = FailureLedger(limit=2, record=record, client=valkey_client_on(server))
+    for _ in range(2):
+        first.failed(REPO, "implement", "input", FailureClass.CI_INFRA.value, NOW)
+
+    otlp.clear()
+    second.failed(REPO, "implement", "input", FailureClass.PROVIDER.value, NOW)
+
+    assert (
+        gauge_value(
+            otlp,
+            SERVICE_JOB_SUSPENDED.name,
+            {"repo": REPO, "row": "implement", "class": "ci_infra"},
+        ),
+        gauge_value(
+            otlp,
+            SERVICE_JOB_SUSPENDED.name,
+            {"repo": REPO, "row": "implement", "class": "provider"},
+        ),
+    ) == (0.0, 1.0)

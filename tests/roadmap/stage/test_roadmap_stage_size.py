@@ -11,8 +11,6 @@ import pytest
 
 from devops_cli.config.constants import (
     CONST_BRANCH_TYPES,
-    CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
-    CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
 )
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.implement.implement_submit import _emit_implement_metrics
@@ -42,9 +40,14 @@ from devops_cli.roadmap.stores.store import (
     ItemField,
     StageRecordKey,
 )
-from devops_cli.telemetry.instruments import ROADMAP_STAGE_TOTAL
+from devops_cli.telemetry.instruments import (
+    ROADMAP_STAGE_TOTAL,
+    SERVICE_IMPLEMENT_FAILURES_TOTAL,
+    SERVICE_IMPLEMENT_JOBS_TOTAL,
+)
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.github import github_json
+from tests.support.fakes.otlp import counter_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_stage import STAGE_REPO, StageRepo
 
@@ -293,30 +296,26 @@ def test_stage_and_implement_counters_emit_size_bucket_and_item_class(
     _emit_implement_metrics(STAGE_REPO, plain_item, "succeeded", None, 0)
 
     assert (
-        GLOBAL_METRICS.get_counter(
-            CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
-            labels={
+        counter_value(
+            otlp,
+            SERVICE_IMPLEMENT_FAILURES_TOTAL.name,
+            {
                 "class": FailureClass.TEST.value,
                 "repo": STAGE_REPO,
             },
         )
         == 1.0
     )
-    failures_family = next(
-        family
-        for family in GLOBAL_METRICS.registry.collect()
-        if family.name == CONST_SERVICE_METRIC_IMPLEMENT_FAILURES.removesuffix("_total")
-    )
     failure_label_keys = {
-        frozenset(sample.labels.keys())
-        for sample in failures_family.samples
-        if sample.name == CONST_SERVICE_METRIC_IMPLEMENT_FAILURES
+        frozenset(attributes)
+        for attributes, _value in otlp.points(SERVICE_IMPLEMENT_FAILURES_TOTAL.name)
     }
     assert failure_label_keys == {frozenset({"class", "repo"})}
     assert (
-        GLOBAL_METRICS.get_counter(
-            CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
-            labels={
+        counter_value(
+            otlp,
+            SERVICE_IMPLEMENT_JOBS_TOTAL.name,
+            {
                 "repo": STAGE_REPO,
                 "item_class": "fix",
                 "size_bucket": "xl",
@@ -326,9 +325,10 @@ def test_stage_and_implement_counters_emit_size_bucket_and_item_class(
         == 1.0
     )
     assert (
-        GLOBAL_METRICS.get_counter(
-            CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
-            labels={
+        counter_value(
+            otlp,
+            SERVICE_IMPLEMENT_JOBS_TOTAL.name,
+            {
                 "repo": STAGE_REPO,
                 "item_class": "fix",
                 "size_bucket": "none",

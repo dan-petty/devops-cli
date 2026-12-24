@@ -76,7 +76,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES,
     CONST_ROADMAP_STAGE_FREE_EVICTIONS,
     CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS,
-    CONST_SERVICE_METRIC_STAGE_JOBS,
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import GitHubNotAnIssueError, RoadmapStageError
@@ -113,7 +112,7 @@ from devops_cli.roadmap.stage.stage import (
 from devops_cli.roadmap.stage.stage_job import StageJobEnd, check_in
 from devops_cli.roadmap.status_sync import sync_statuses
 from devops_cli.roadmap.stores.store import Item, RoadmapStore, StageRecordKey
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.instruments import SERVICE_STAGE_JOBS_TOTAL, emit_primed
 
 logger = logging.getLogger(__name__)
 
@@ -173,9 +172,10 @@ def job_name_of(repo: str, item: Item) -> str:
 
 
 def _count(repo: str, result: str, failure: FailureClass | None = None) -> None:
-    GLOBAL_METRICS.increment_counter(
-        CONST_SERVICE_METRIC_STAGE_JOBS,
-        labels={"repo": repo, "result": result, "class": failure.value if failure else _NONE},
+    emit_primed(
+        SERVICE_STAGE_JOBS_TOTAL,
+        1.0,
+        {"repo": repo, "result": result, "class": failure.value if failure else _NONE},
     )
 
 

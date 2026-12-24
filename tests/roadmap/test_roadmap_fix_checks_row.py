@@ -22,7 +22,6 @@ import yaml
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS,
-    CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
 )
 from devops_cli.config.settings import RoadmapImplementConfig, load_settings
 from devops_cli.exceptions import ConfigurationError
@@ -49,8 +48,9 @@ from devops_cli.roadmap.fix_checks_row import (
 )
 from devops_cli.roadmap.job_launcher import launch, model_slots, runner_job
 from devops_cli.roadmap.stores.store import FixChecksRecordKey, ItemField
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.instruments import SERVICE_FIX_CHECKS_JOBS_TOTAL
 from tests.support.fakes.kubernetes import FakeCluster, pod, status, terminated
+from tests.support.fakes.otlp import FakeCollector, counter_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
 from tests.support.paths import REPO_ROOT
@@ -81,6 +81,16 @@ STOPPED_LINE = json.dumps(
         "reason": "Hard cap reached (5 rounds)",
     }
 )
+
+
+_OTLP: FakeCollector | None = None
+
+
+@pytest.fixture(autouse=True)
+def _collector(otlp: FakeCollector) -> None:
+    """Each test reads the fix-checks counter of its own round from the OTLP export."""
+    global _OTLP
+    _OTLP = otlp
 
 
 @pytest.fixture
@@ -137,8 +147,9 @@ def _model_job(name: str, component: str) -> dict[str, Any]:
 
 
 def _count(result: str) -> float:
-    return GLOBAL_METRICS.get_counter_value(
-        CONST_SERVICE_METRIC_FIX_CHECKS_JOBS, labels={"repo": REPO, "result": result}
+    assert _OTLP is not None
+    return counter_value(
+        _OTLP, SERVICE_FIX_CHECKS_JOBS_TOTAL.name, {"repo": REPO, "result": result}
     )
 
 

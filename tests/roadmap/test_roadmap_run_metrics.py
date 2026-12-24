@@ -17,7 +17,6 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_PRIVATE_KEY_ENV,
     CONST_ROADMAP_LABELS_PATH,
-    CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_METRICS_INTERVAL_MINUTES
 from devops_cli.config.settings import RoadmapConfig
@@ -41,13 +40,13 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_INBOX_ITEMS,
     ROADMAP_ITEM_AGE,
     ROADMAP_OLDEST_ITEM,
+    SERVICE_WEBHOOK_DELIVERY_FAILURES,
 )
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.github import API, RunnerSession
 from tests.support.fakes.github_repository import REPOSITORY_ID, GitHubFake
 from tests.support.fakes.http import WebFake
-from tests.support.fakes.otlp import FakeCollector
+from tests.support.fakes.otlp import FakeCollector, gauge_value
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import (
@@ -414,14 +413,15 @@ def test_the_metrics_row_counts_the_failed_deliveries_of_the_hooks_of_its_reposi
     )
     monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, app_key)
     reset_github_session()
-    GLOBAL_METRICS.clear_metric(CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES)
     seeded_store.seed_file(CONST_ROADMAP_LABELS_PATH, LABELS)
 
     run_metrics_adapter(store=seeded_store, repo=REPO, clone_path=clone, now=NOW)
 
     assert (
-        GLOBAL_METRICS.get_gauge_value(
-            CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES, labels={"repo": REPO, "code": "403"}
+        gauge_value(
+            otlp,
+            SERVICE_WEBHOOK_DELIVERY_FAILURES.name,
+            {"repo": REPO, "code": "403"},
         )
         == 2.0
     )

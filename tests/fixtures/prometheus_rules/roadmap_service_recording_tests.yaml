@@ -11,9 +11,10 @@
 # beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts each
 # series at time 0, one sample each `interval`, and evaluates the group once each interval. The
 # series of another job (a workstation as job="devops-cli") is in the case, and no rule may record
-# it: an extra sample fails the case. A range selector reads the samples of its window, and
-# increase() extrapolates to the edges: a counter that grows by 1 each minute gives 60 over the 59
-# minutes of the 1 hour window that ends at minute 60.
+# it: an extra sample fails the case. A range selector reads the samples of its window, and the
+# range of an increase() is `anchored` (#11126): increase() extrapolates nothing to the edges, so a
+# counter that grows by 1 each minute gives the 60 that the 60 minutes of the 1 hour window that
+# ends at minute 60 hold.
 rule_files:
   - roadmap-service-recording.rules.yaml
 
@@ -75,6 +76,29 @@ tests:
         exp_samples:
           - labels: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", row="refine", result="error"}'
             value: 60
+
+  # A row pod sends the suspended gauge once and then ends, and a later pod sends its reset to 0 as
+  # another series (#11126). The record takes the sample of the newest pod, so the reset to 0 of a
+  # new pod of the same label set gives 0, and not the 1 of the older pod that a maximum over the
+  # window would keep.
+  - name: The newest pod sets the recorded suspended gauge, and not the maximum over the window
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", row="refine", class="provider"}'
+        values: '1 1 1 _ _ _'
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", pod="roadmap-sweep-b", repo="example/app", row="refine", class="provider"}'
+        values: '_ _ _ 0 0 0'
+    promql_expr_test:
+      - expr: repo_row_class:devops_cli_service_job_suspended:max
+        eval_time: 2m
+        exp_samples:
+          - labels: 'repo_row_class:devops_cli_service_job_suspended:max{repo="example/app", row="refine", class="provider"}'
+            value: 1
+      - expr: repo_row_class:devops_cli_service_job_suspended:max
+        eval_time: 5m
+        exp_samples:
+          - labels: 'repo_row_class:devops_cli_service_job_suspended:max{repo="example/app", row="refine", class="provider"}'
+            value: 0
 
   # Each of the four Jobs that report the shared window of the installation (job roadmap-stage,
   # roadmap-implement, roadmap-fix-checks and roadmap-fix-conflict) sets the spent gauge to another

@@ -315,6 +315,17 @@ writes by name.
 | `devops_cli_dependencies_tracked` | Gauge | `1` | Tracked dependencies reported by Renovate, by repository and manager; at most 140 series across 7 repositories and 20 managers.. |
 | `devops_cli_dependencies_libyears` | Gauge | `1` | Total dependency lag in libyears reported by Renovate, by repository and manager; at most 140 series across 7 repositories and 20 managers.. |
 | `devops_cli_dependency_update_oldest_pending_seconds` | Gauge | `s` | Age in seconds of the oldest pending dependency update per repository from Renovate, or 0 when none are pending; at most 7 series across 7 repositories.. |
+| `devops_cli_service_jobs_total` | Counter | `1` | Roadmap rows that ended, counted by the row pod under its own job label, by repo, row, result, severity and class. |
+| `devops_cli_service_stage_jobs_total` | Counter | `1` | Stage Jobs that the row stage counted, by repo, result and class. |
+| `devops_cli_service_fix_checks_jobs_total` | Counter | `1` | Fix-checks Jobs that the row watch counted, by repo and result. |
+| `devops_cli_service_implement_jobs_total` | Counter | `1` | Implement Jobs that the row implement counted, by repo, item_class, size_bucket and result. |
+| `devops_cli_service_implement_failures_total` | Counter | `1` | Implement Jobs that ended in a failure, by repo and class. |
+| `devops_cli_service_implement_repair_rounds_total` | Counter | `1` | Repair rounds of the implement Jobs, by repo and item_class. |
+| `devops_cli_service_implement_tokens_total` | Counter | `1` | Tokens that the implement Jobs spent, by repo and item_class. |
+| `devops_cli_service_job_suspended` | Gauge | `1` | Whether a row waits for its next probe round after it failed its limit of rounds, by repo, row and class. |
+| `devops_cli_service_job_retry_after_seconds` | Gauge | `1` | Seconds before the next probe round of a row that waits, by repo, row and class. |
+| `devops_cli_service_implement_consecutive_failures` | Gauge | `1` | Implement Jobs of a repository that failed in a row with one class, by repo and class. |
+| `devops_cli_service_webhook_delivery_failures` | Gauge | `1` | Unresolved failed App webhook deliveries in the window, by repo and code. |
 
 No process sends local savings in USD. `devops_cli_ai_tokens_total{local="true"}`
 counts the tokens that a local model ran for devops-cli. The AI spend dashboard takes

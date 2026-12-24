@@ -1,0 +1,69 @@
+# promtool rule unit tests of the alert group roadmap-service for the series that the roadmap row
+# pods send over OTLP (#11126). Each case asserts the job label of the pods that send the series:
+# job="roadmap-sweep" for the row pods of the Workflow `roadmap-sweep`. The metrics pod, which
+# sends job="roadmap-metrics", has its cases in roadmap_service_webhooks_tests.yaml.
+#
+# tests/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files` names,
+# beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts each
+# series at time 0, with one sample each `interval`.
+rule_files:
+  - roadmap-service.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: The stage counter of a row pod with job roadmap-sweep fires the provider spend limit alert
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_stage_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", result="failed", class="spend_limit"}'
+        values: '0 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RoadmapProviderKeySpendLimit
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              repo: example/app
+            exp_annotations:
+              summary: "The provider key or a gateway budget for example/app reached its spend limit, so model calls fail"
+              description: "A model call of the roadmap Service or of a stage or implement Job of example/app hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+
+  - name: The fix-checks counter of a row pod with job roadmap-sweep fires the alert; another job does not
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_fix_checks_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", result="none"}'
+        values: '0 1 1'
+      - series: 'devops_cli_service_fix_checks_jobs_total{job="kubernetes-pods", repo="example/other", result="none"}'
+        values: '0 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RoadmapFixChecksJobWithoutResult
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+            exp_annotations:
+              summary: "A fix-checks Job of example/app ended with no result line in the last hour"
+              description: "The pod of the Job wrote no result line. After an eviction, a drain or a kill (result none) the watch row starts the next attempt within roadmap.implement.continuations_per_item; after an exit 1 (result error) or the end by its deadline (result deadline) it starts none. Read the Job with kubectl get jobs -n devops -l app.kubernetes.io/component=roadmap-fix-checks (docs/CLUSTER.md, Roadmap service)."
+
+  - name: A later sweep pod that sends a consecutive failure gauge of 0 ends the alert
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", class="plan_defect"}'
+        values: '3 3 3'
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", pod="roadmap-sweep-b", repo="example/app", class="plan_defect"}'
+        values: '_ _ _ _ 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RoadmapServiceImplementConsecutiveFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              class: plan_defect
+            exp_annotations:
+              summary: "The implement job of example/app stopped 3 times in a row with the failure class plan_defect"
+              description: "The implement job of example/app left a stop of the class plan_defect 3 times or more in a row. The gauge devops_cli_service_implement_consecutive_failures holds the count, and a stop of another class or a delivered item sets it to 0. Read the failed implement Jobs of the repository for that class, find the cause and fix it (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 6m
+        alertname: RoadmapServiceImplementConsecutiveFailures
+        exp_alerts: []

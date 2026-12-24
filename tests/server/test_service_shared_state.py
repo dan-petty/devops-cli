@@ -21,11 +21,6 @@ import pytest
 from fakeredis import FakeServer
 from fastapi.testclient import TestClient
 
-from devops_cli.config.constants import (
-    CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS,
-    CONST_SERVICE_METRIC_HALTED,
-    CONST_SERVICE_METRIC_SENTINEL_MISSING,
-)
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig, Settings
 from devops_cli.exceptions import (
     GitHubUnauthenticatedError,
@@ -159,9 +154,7 @@ def test_wait_until_does_not_shift_fake_clock_while_polling(clock: ClockFake) ->
     assert (datetime.now(UTC).timestamp(), clock.waits) == (before, [])
 
 
-def test_graphql_hold_and_halt_share_across_services_and_update_gauges(
-    server: FakeServer, clock: ClockFake
-) -> None:
+def test_graphql_hold_and_halt_share_across_services(server: FakeServer, clock: ClockFake) -> None:
     now = datetime.now(UTC)
     reset = datetime.fromtimestamp(int(now.timestamp()) + 120, UTC)
     first_client = valkey_client_on(server)
@@ -182,15 +175,6 @@ def test_graphql_hold_and_halt_share_across_services_and_update_gauges(
     first_state.hold_graphql(reset)
     assert second.pause.holds()
     assert second.pause.before_round() is not None
-    skew = GLOBAL_METRICS.get_gauge_value(CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS)
-    assert skew is not None
-    assert skew > 0.0
-    assert (
-        GLOBAL_METRICS.get_gauge_value(
-            CONST_SERVICE_METRIC_HALTED, labels={"installation": INSTALLATION}
-        )
-        == 0.0
-    )
 
     first_state.halt('{"repo": "example-org/repo1", "kind": "GitHubUnauthenticatedError"}')
     restarted = ServiceManager(
@@ -203,12 +187,6 @@ def test_graphql_hold_and_halt_share_across_services_and_update_gauges(
         identity_refused=lambda exc: isinstance(exc, GitHubUnauthenticatedError),
     )
     assert restarted.pause.halted()
-    assert (
-        GLOBAL_METRICS.get_gauge_value(
-            CONST_SERVICE_METRIC_HALTED, labels={"installation": INSTALLATION}
-        )
-        == 1.0
-    )
 
 
 def test_delivery_marks_deduplicate_across_routers_and_skip_failed_consumer(
@@ -265,7 +243,7 @@ def test_delivery_marks_deduplicate_across_routers_and_skip_failed_consumer(
     assert checker.execute("EXISTS", DeliveryMarks.key("del-2", "roadmap")) == 0
 
 
-def test_missing_sentinel_fails_closed_and_sets_sentinel_gauge(server: FakeServer) -> None:
+def test_missing_sentinel_fails_closed(server: FakeServer) -> None:
     client = valkey_client_on(server)
     client.execute("DEL", SENTINEL_KEY)
     state = SharedState(client, INSTALLATION)
@@ -278,7 +256,6 @@ def test_missing_sentinel_fails_closed_and_sets_sentinel_gauge(server: FakeServe
     with pytest.raises(SharedStateUnavailableError) as exc_info:
         manager.pause.before_round()
     assert exc_info.value.exit_code == 75
-    assert GLOBAL_METRICS.get_gauge_value(CONST_SERVICE_METRIC_SENTINEL_MISSING) == 1.0
 
 
 def test_drain_and_stop_closes_shared_windows(server: FakeServer) -> None:

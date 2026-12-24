@@ -13,29 +13,37 @@ from pathlib import Path
 
 import pytest
 
-from devops_cli.config.constants import (
-    CONST_SERVICE_CONSECUTIVE_FAILURES_FILENAME,
-    CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
-)
+from devops_cli.config.constants import CONST_SERVICE_CONSECUTIVE_FAILURES_FILENAME
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.implement.consecutive_failures import (
     ConsecutiveFailures,
     get_consecutive_failures,
 )
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.instruments import SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES
+from tests.support.fakes.otlp import FakeCollector, gauge_value
 
 REPO = "example-org/repo1"
 
 
+_OTLP: FakeCollector | None = None
+
+
 @pytest.fixture(autouse=True)
-def _reset_metrics() -> None:
-    GLOBAL_METRICS.reset()
+def _collector(otlp: FakeCollector) -> None:
+    """Each test reads the gauge of its own tracker from the OTLP export."""
+    global _OTLP
+    _OTLP = otlp
 
 
 def _gauge(repo: str, failure_class: str) -> float:
-    return GLOBAL_METRICS.get_gauge(
-        CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
-        labels={"repo": repo, "class": failure_class},
+    assert _OTLP is not None
+    return (
+        gauge_value(
+            _OTLP,
+            SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES.name,
+            {"repo": repo, "class": failure_class},
+        )
+        or 0.0
     )
 
 
@@ -57,7 +65,7 @@ def test_a_restart_keeps_the_gauge_value(tmp_path: Path) -> None:
     tracker.failed(REPO, FailureClass.TEST.value)
     assert _gauge(REPO, FailureClass.TEST.value) == 2.0
 
-    GLOBAL_METRICS.reset()
+    _OTLP.clear()
     assert _gauge(REPO, FailureClass.TEST.value) == 0.0
 
     reloaded = ConsecutiveFailures(record=record)

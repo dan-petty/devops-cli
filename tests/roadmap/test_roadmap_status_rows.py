@@ -14,8 +14,6 @@ import pytest
 
 from devops_cli.config.constants import (
     CONST_SERVICE_FAILURES_FILENAME,
-    CONST_SERVICE_METRIC_JOB_SUSPENDED,
-    CONST_SERVICE_METRIC_JOBS,
     CONST_URL_CLOUDFLARE_STATUS_SUMMARY,
     CONST_URL_GITHUB_STATUS_SUMMARY,
 )
@@ -29,13 +27,17 @@ from devops_cli.roadmap.run import (
     JobRow,
     run_due_jobs,
 )
-from devops_cli.telemetry.instruments import UPSTREAM_SERVICE_STATUS
+from devops_cli.telemetry.instruments import (
+    SERVICE_JOB_SUSPENDED,
+    SERVICE_JOBS_TOTAL,
+    UPSTREAM_SERVICE_STATUS,
+)
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.severity import Severity
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.github_repository import GitHubFake
 from tests.support.fakes.http import WebFake
-from tests.support.fakes.otlp import FakeCollector
+from tests.support.fakes.otlp import FakeCollector, counter_value, gauge_value
 from tests.support.fakes.process import ProcessAnswer
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import (
@@ -95,15 +97,15 @@ def _status_table() -> tuple[JobRow, ...]:
     return lane_table(NO_MODEL_ROWS, **{name: _row(name).runner for name in STATUS_READS})
 
 
-def _jobs(row: str, result: str) -> float:
+def _jobs(otlp: FakeCollector, row: str, result: str) -> float:
     """The value of the job counter of the status row `row` under `result`, for all
     severities and classes together (#10631, #10640)."""
     return sum(
-        GLOBAL_METRICS.get_counter(
-            CONST_SERVICE_METRIC_JOBS,
-            labels={
+        counter_value(
+            otlp,
+            SERVICE_JOBS_TOTAL.name,
+            {
                 "repo": REPO,
-                "lane": LANE,
                 "row": row,
                 "result": result,
                 "severity": severity.value,
@@ -152,7 +154,10 @@ def test_redeliver_row_needs_no_clone_is_first_run_due_and_runs_every_seven_minu
 
 
 def test_source_failed_github_status_read_counts_an_error_for_its_row_only(
-    seeded_store: InMemoryRoadmapStore, tmp_path: Path, web: WebFake
+    seeded_store: InMemoryRoadmapStore,
+    tmp_path: Path,
+    web: WebFake,
+    otlp: FakeCollector,
 ) -> None:
     """GitHub status does not answer and Cloudflare status does. The round fails the row
     `github_status` and counts it under `error`. `metrics` and `cloudflare_status` count a
@@ -174,7 +179,7 @@ def test_source_failed_github_status_read_counts_an_error_for_its_row_only(
 
     assert (
         list(raised.value.failed_jobs),
-        {row: (_jobs(row, "success"), _jobs(row, "error")) for row in STATUS_ROW_NAMES},
+        {row: (_jobs(otlp, row, "success"), _jobs(otlp, row, "error")) for row in STATUS_ROW_NAMES},
         sorted(read_schedule(tmp_path)),
     ) == (
         ["github_status"],
@@ -232,7 +237,10 @@ def test_source_failed_status_page_error_is_the_error_of_the_read(
 
 
 def test_ledger_per_row_three_failed_cloudflare_reads_suspend_only_that_row(
-    seeded_store: InMemoryRoadmapStore, tmp_path: Path, web: WebFake
+    seeded_store: InMemoryRoadmapStore,
+    tmp_path: Path,
+    web: WebFake,
+    otlp: FakeCollector,
 ) -> None:
     """Cloudflare status does not answer for the limit of rounds in a row. The record of failed
     rounds holds one entry, for `cloudflare_status`, and the gauge
@@ -259,12 +267,10 @@ def test_ledger_per_row_three_failed_cloudflare_reads_suspend_only_that_row(
         with pytest.raises(RoadmapRunError) as raised:
             round_of(step)
         failed.append(list(raised.value.failed_jobs))
-    GLOBAL_METRICS.reset()
     reloaded = FailureLedger(record=record)
     suspended: dict[str, Any] = {
-        row: GLOBAL_METRICS.get_gauge_value(
-            CONST_SERVICE_METRIC_JOB_SUSPENDED,
-            labels={"repo": REPO, "row": row, "class": "ci_infra"},
+        row: gauge_value(
+            otlp, SERVICE_JOB_SUSPENDED.name, {"repo": REPO, "row": row, "class": "ci_infra"}
         )
         for row in STATUS_ROW_NAMES
     }
@@ -277,7 +283,7 @@ def test_ledger_per_row_three_failed_cloudflare_reads_suspend_only_that_row(
     ) == (
         [["cloudflare_status"]] * failures.limit,
         [[REPO, "cloudflare_status", failures.limit]],
-        {row: 1.0 if row == "cloudflare_status" else 0.0 for row in STATUS_ROW_NAMES},
+        {row: 1.0 if row == "cloudflare_status" else None for row in STATUS_ROW_NAMES},
         failures.limit,
     )
 

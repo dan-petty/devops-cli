@@ -218,20 +218,11 @@ def _log_failed_command(
 
 
 def _count_command(command_name: str, status: str, severity: str) -> None:
-    """Count one finished command, after the zero sample of its label set in a cluster pod.
-
-    The SDK gives the label set the time of the count as its start time, and the flush of
-    `_delegate` follows in the same millisecond, so Prometheus writes no created-timestamp
-    zero sample and `increase()` loses the count (#6425). `prime_counter` exports a point of
-    the value 0 first.
-    """
-    from devops_cli.telemetry.instruments import COMMAND_TOTAL, emit, prime_counter
+    """Count one finished command, after the zero sample of its label set in a cluster pod."""
+    from devops_cli.telemetry.instruments import COMMAND_TOTAL, emit_primed
     from devops_cli.telemetry.sigterm_export import command_labels
 
-    labels = command_labels(command_name, status, severity)
-    if runs_in_cluster():
-        prime_counter(COMMAND_TOTAL, [labels])
-    emit(COMMAND_TOTAL, 1.0, labels)
+    emit_primed(COMMAND_TOTAL, 1.0, command_labels(command_name, status, severity))
 
 
 def _record_command_exit(
