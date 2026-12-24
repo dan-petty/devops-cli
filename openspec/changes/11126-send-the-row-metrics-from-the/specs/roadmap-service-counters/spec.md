@@ -30,6 +30,17 @@ The counter `devops_cli_service_jobs_total` SHALL carry the label `class`. A job
 - **WHEN** The test `test_a_row_sends_a_zero_sample_of_its_label_set` in `tests/telemetry/test_row_pod_series.py` reads the points of a row that ends with `success`
 - **THEN** the point of 0 and the point of 1 hold `class`, and its value is `none`
 
+### Requirement: A query gives the true total over a pod change
+A query of `sum(increase(devops_cli_service_implement_failures_total[1h] anchored))` SHALL give the counts of all pods in the window, including the counts of a pod that started during the window, and no extrapolated value.
+
+#### Scenario: A new pod adds its counts
+- **WHEN** `promtool test rules` evaluates the failure counter of a pod that counted 3 and of a new pod that counted 2 after a zero sample at its start
+- **THEN** the sum of `increase()` over the `anchored` window is 5
+
+#### Scenario: Two short pods
+- **WHEN** `promtool test rules` evaluates the failure counter of two sweep pods that each send 0 and then 1
+- **THEN** the sum of `increase()` over the `anchored` window is 2
+
 ### Requirement: The Service waits one scrape interval after the drain
 With a metrics port, the stop of the Service SHALL wait `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS` after the drain and before the process exits, and SHALL NOT stop the metrics server. With no metrics port, the stop SHALL NOT wait.
 

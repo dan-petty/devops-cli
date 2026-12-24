@@ -17,6 +17,7 @@ An `Instrument` goes out over OTLP in these pods already (#11120, closed).
 - Prometheus holds the 11 series of the issue with the job of the pod that sends them.
 - Each alert, panel and SLO query of these series reads that job, and it gives the value of the
   newest pod for a gauge.
+- Each panel and each review fact shows the true count of a counter.
 - One sweep pod adds at most 150 series of the 11 names.
 - `SERVICE_SERIES_NAMES` holds only names that the Service process writes.
 
@@ -54,6 +55,34 @@ in `src/devops_cli/telemetry/instruments.py`. `_count_command`, `_count_job`, th
 functions and `_emit_implement_metrics` call it. A workstation sends the count only, as today.
 
 The zero sample and the count are in one series. Thus the zero sample adds no series.
+
+### A panel and a review query read a counter with an `anchored` range
+
+The series of a short pod holds 0 and N, some milliseconds apart. `increase()` and `rate()`
+extrapolate past the two samples, so N reads as 1.5 N. In the 24 hours to 2026-12-24T12:00Z, 986 of
+1,002 sweep pods sent `devops_cli_command_total` as 0 and then 1, and the bare sum was 1.47 times the
+`anchored` sum. The zero sample of #6425 came with a query form for this (`job-counter-panels`).
+
+Each `increase()` and each `rate()` of the 7 counters in a panel or in a review query uses the
+modifier `anchored`, for example `increase(S[$__range] anchored)`. It takes the difference of real
+samples. The alert `AiSpendTelemetryCoverageLow` uses it already (#11104). A search of the plan run
+found 49 ranges in 14 panels, 17 in 13 facts of `catalog.yaml` and 5 in 3 templates of
+`sre_signals.py`. `promtool` 3.17.0 gave these results for the changed queries of the 14 panels and of
+9 facts, with 2 sweep pods that each send 0 and N:
+
+| Query | Bare | `anchored` | True |
+| --- | ---: | ---: | ---: |
+| A count of 1 for each pod (panel 47, `prometheus.implement_failures`) | 3 | 2 | 2 |
+| Tokens, 1,200 for each pod (panel 71) | 3,600 | 2,400 | 2,400 |
+| A ratio (panels 4, 6, 61 and 75, `prometheus.service_slo1`) | the same | the same | the same |
+| One pod that counts 3, then a new pod that counts 2 | 5.03 | 5 | 5 |
+
+A ratio uses the form too, so that one test holds one rule. The rules and the SLO keep the bare range:
+an alert compares the value with 0, and the SLO is a ratio.
+
+An `anchored` range takes the start value from a sample less than 5 minutes before the window. The
+present cases of panels 36 and 69 hold one sample each 15 minutes, which no row pod sends, so their
+values change (372 becomes 348.75). Their new cases hold the samples of a pod.
 
 ### Series of one sweep pod
 
@@ -145,14 +174,17 @@ implement Job ends, so its alert stops 1 hour after the third stop, and the next
 | `RoadmapServiceImplementConsecutiveFailures` | `job="roadmap-sweep"`, newest-pod read |
 | `RoadmapServiceWebhookDeliveriesFailed` | `job="roadmap-metrics"`, newest-pod read by `repo`; the `kured` condition stays |
 | `slos/roadmap-service-rounds.yaml` | `job=~"roadmap-sweep\|roadmap-metrics"` in both queries, then a new render |
-| 10 facts of `catalog.yaml`, 3 templates of `sre_signals.py` | the same selector for the job and stage counters, and no `container="service"` |
+| 10 facts of `catalog.yaml`, 3 templates of `sre_signals.py` | the same selector for the job and stage counters, no `container="service"`, and an `anchored` range |
+| `prometheus.implement_runner_jobs`, `prometheus.implement_failures`, `prometheus.implement_jobs_failed` | an `anchored` range; they select no job |
+| Panels 36, 37, 47, 61, 67 to 71 and 75 of `roadmap-service-telemetry.json`, panels 4 to 6 of `roadmap-pipeline.json` | an `anchored` range |
 
 The SLO has no job selector today. With one error of `job="devops-cli"`, `promtool` fires
 `RoadmapServiceRounds` with the present queries, and the alert stays quiet with the selector.
 
 The panels of `roadmap-service-telemetry.json` select `job=~"$job"`, and that variable lists the row
 pods already. Panels 43, 54, 60 and 72 get the newest-pod read. Panel 36 groups by `row` and not by
-`lane`. Target C of panel 69 in `devops-cli.json` gets the selector of the SLO.
+`lane`, and its title and legend name the row. Target C of panel 69 in `devops-cli.json` gets the
+selector of the SLO and an `anchored` range.
 
 ### Series with no writer go
 
@@ -199,6 +231,9 @@ webhook router starts `devops_cli_service_webhook_deliveries_total` and
   3.17.0).
 - **Read `g` with no window.** Prometheus drops a series 5 minutes after its last sample, so
   `for: 3h` of `RoadmapServiceRowSuspended` can start again between two pods.
+- **Read a counter with the present form of `job-counter-panels`** (`last_over_time()` for a new
+  series, else `increase()`). It needs 3 reads in place of 1 and has no form for `rate()`. It also
+  loses a count when the window starts between the 0 and the count (`promtool` 3.17.0).
 - **Give each recorded series a new name and a narrow selector.** The present selector holds both
   jobs. New names would change 3 specs, 2 documents and the fixtures, and give no new result.
 

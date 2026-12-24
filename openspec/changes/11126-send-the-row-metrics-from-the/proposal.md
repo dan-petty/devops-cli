@@ -29,6 +29,8 @@ each name in one of three groups:
 - The 8 names with no writer go, with their writes, 3 alerts and 5 panels.
 - Six alerts, one recording rule, one SLO and 6 panels read the job of the pods that send the series.
   They read a gauge as the value of the newest pod.
+- The 14 panels, 13 review facts and 3 review templates of the 7 counters read an `anchored` range.
+  A bare `increase()` gives up to 1.5 times the count of a short pod.
 - Two tests hold the result: one fails when a row pod writes an undeclared series, and one fails when
   the row series of a sweep pod pass 150.
 
@@ -41,7 +43,10 @@ the pod counts, because the full prime breaks the series budget (design, "Series
 
 - `metric-instruments`: the row pod series, the zero sample, the reset by a new pod and the guard.
 - `telemetry-series-budget`: the primed counters of the Service and the limit for a sweep pod.
-- `roadmap-service-counters`: the start at zero, the labels of the job counter and the SLO queries.
+- `roadmap-service-counters`: the start at zero, the labels of the job counter, the SLO queries and
+  the true total.
+- `job-counter-panels`: the `anchored` range of the 7 counters.
+- `grafana-design-colors`: the title of the rounds panel names the row.
 - `roadmap-service-alerts`: the job selectors, the newest-pod read and the alerts that go.
 - `roadmap-service-limits`: a refused identity gives an error line and no count.
 - `roadmap-service-telemetry-dashboard`: the Service row excludes no series.
@@ -57,9 +62,10 @@ the pod counts, because the full prime breaks the series budget (design, "Series
 - Code: `telemetry/instruments.py`, `roadmap/run.py`, `roadmap/sweep.py`,
   `roadmap/stage/stage_submit.py`, `roadmap/fix_checks_row.py`,
   `roadmap/implement/implement_submit.py`, `roadmap/implement/consecutive_failures.py`,
-  `github/hook_deliveries.py`, `server/counter_series.py`, `server/service.py` and `main.py`, all
-  under `src/devops_cli/`.
-- Manifests: the product rules, the SLO `roadmap-service-rounds` and two dashboards.
+  `roadmap/project_review/catalog.yaml`, `roadmap/project_review/sre_signals.py`,
+  `github/hook_deliveries.py`, `server/counter_series.py`, `server/service.py`, `docs/generator.py`
+  and `main.py`, all under `src/devops_cli/`.
+- Manifests: the product rules, the SLO `roadmap-service-rounds` and three dashboards.
 - Alerts that go: `RoadmapServiceIdentityRefused`, `RoadmapServiceRoundsFailing` and
   `ValkeyRoadmapSentinelMissing`. No series feeds them today, so no working signal is lost.
 - The change fits one pull request.
@@ -74,16 +80,16 @@ the pod counts, because the full prime breaks the series budget (design, "Series
   `src/devops_cli/roadmap` and `src/devops_cli/github` gives 21 writes. 14 of them write the 11
   series, 1 writes `roadmap_absent_repositories`, and 6 write the 4 series that the Service process
   writes too. The last 6 stay.
-- The zero sample works in a short pod. On 2026-12-24,
-  `sum(increase(devops_cli_command_total{job="roadmap-sweep"}[1h]))` was 48.75. A sweep
-  pod sends one count there, so the query sees the first count.
+- The zero sample works in a short pod, but a bare `increase()` gives too much. A sweep pod sends one
+  count of `devops_cli_command_total{job="roadmap-sweep"}`. In the hour to 2026-12-24T12:00Z, 22 pods
+  sent 0 and then 1. The sum of the bare `increase()` was 32.5, and the `anchored` sum was 22.
 - No module of `src/` calls a method of `RoundPause`: `grep -rn "\.pause\b" src/` gives only the
   assignment in `server/service.py`. `cleanup_absent_repositories` has a caller, `sweep_cmd`, against
   the text of the issue. That caller runs in a sweep pod, so the gauge does not get to Prometheus,
   and no rule, panel or document reads it.
 - The metrics pod counts no job today. `metrics_cmd` calls `run_metrics_sweep`, and only
   `_execute_due_rows` calls `_count_job`.
-- `promtool` 3.17.0 gives the results of the design for the newest-pod read.
+- `promtool` 3.17.0 gives the results of the design for the newest-pod read and the `anchored` range.
 
 ## Existing Tool Considered
 

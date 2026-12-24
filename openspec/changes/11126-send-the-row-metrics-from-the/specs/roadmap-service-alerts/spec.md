@@ -24,7 +24,7 @@ Each selector of a `devops_cli_` series in the group SHALL name the job of the p
 - **THEN** no alert of the group counts it, and a `devops_cli_` selector names only a series that the Service or a row pod sends, the kube-state-metrics keeps, or cAdvisor gives for a pod of namespace `devops`
 
 ### Requirement: The gauge of failed deliveries follows the last read
-Each good read of the metrics row SHALL send one sample for each code that it finds, or one sample of 0 with the code `none` when it finds no failed delivery. It SHALL use no memory of an earlier run. A read that fails SHALL fail the row and SHALL send no sample.
+Each good read of the metrics row SHALL send one sample for each code that it finds, or one sample of 0 with the code `none` when it finds no failed delivery. It SHALL use no memory of the codes of an earlier read. A read that fails SHALL fail the row and SHALL send no sample.
 
 #### Scenario: The refusals end
 - **WHEN** a read sends the code `403` at 2, and a read of a new process with empty memory finds no failed delivery

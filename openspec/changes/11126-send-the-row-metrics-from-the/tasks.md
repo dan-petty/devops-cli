@@ -16,8 +16,9 @@
   label set, and then it calls `emit`. Use it in `_count_command` (`main.py`), `_count_job`
   (`roadmap/run.py`), `_count` of `roadmap/stage/stage_submit.py` and `roadmap/fix_checks_row.py`, and
   `_emit_implement_metrics` (`roadmap/implement/implement_submit.py`). Change the argument `metric` of
-  `fix_checks_row.py`, and each field that gives it, to `Instrument | None`.
-  - Verification: `$ uv run pytest -n 4 tests/telemetry/test_row_pod_series.py tests/telemetry/test_telemetry_instruments.py tests/roadmap/stage/test_roadmap_stage_submit.py tests/roadmap/test_roadmap_fix_checks_row.py tests/roadmap/implement/test_roadmap_implement_submit.py -q`
+  `fix_checks_row.py`, and each field that gives it, to `Instrument | None`. In the 6 test files of
+  `tests/roadmap/` below that read a counter from `GLOBAL_METRICS`, read it from the collector `otlp`.
+  - Verification: `$ uv run pytest -n 4 tests/telemetry/test_row_pod_series.py tests/telemetry/test_telemetry_instruments.py tests/roadmap/stage/test_roadmap_stage_submit.py tests/roadmap/stage/test_roadmap_stage_size.py tests/roadmap/test_roadmap_fix_checks_row.py tests/roadmap/test_roadmap_watch_row.py tests/roadmap/test_roadmap_status_rows.py tests/roadmap/implement/test_roadmap_implement_submit.py -q`
 
 ## 2. The job counter counts each row and each repository of a metrics run
 
@@ -48,8 +49,9 @@
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_run_failure_ledger.py tests/github/test_hook_deliveries.py tests/telemetry/test_row_pod_series.py -q`
 - [ ] 3.2 Declare the 4 gauges in `INSTRUMENTS`, remove their names from `SERVICE_SERIES_NAMES`, and send
   them with `emit` in `roadmap/run.py` (`_set_gauges`), `roadmap/implement/consecutive_failures.py` (4
-  writes) and `github/hook_deliveries.py` (`_set_gauge`).
-  - Verification: `$ uv run pytest -n 4 tests/telemetry/test_telemetry_instruments.py tests/roadmap/implement/test_roadmap_implement_consecutive_failures.py tests/roadmap/test_roadmap_ledger_retry_after.py -q`
+  writes) and `github/hook_deliveries.py` (`_set_gauge`). In the 5 test files of `tests/roadmap/` and
+  `tests/github/` below, read the gauges from the collector `otlp`.
+  - Verification: `$ uv run pytest -n 4 tests/telemetry/test_telemetry_instruments.py tests/roadmap/implement/test_roadmap_implement_consecutive_failures.py tests/roadmap/test_roadmap_ledger_retry_after.py tests/roadmap/test_roadmap_run_metrics.py tests/roadmap/test_roadmap_status_rows.py tests/github/test_service_limits.py -q`
 - [ ] 3.3 In `FailureLedger`, read the entry in `succeeded` before `clear_failure_entry`, and give the
   class of the old entry to `_report_locked` in `succeeded` and in `failed`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_run_failure_ledger.py tests/roadmap/test_roadmap_ledger_retry_after.py -q`
@@ -96,7 +98,8 @@
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py -q`
 - [ ] 6.2 Change the rules of the design table in `k8s/devops/monitoring/prometheus-rules-values.yaml`,
   with their comments, and the series of the present cases in `roadmap_service_tests.yaml` and
-  `roadmap_service_recording_tests.yaml`.
+  `roadmap_service_recording_tests.yaml`. Make the range of the case on a pod change `anchored` (5, not
+  5.03), and add its case of two sweep pods that each send 0 and 1 (2).
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py -q`
 - [ ] 6.3 Remove `RoadmapServiceIdentityRefused`, `RoadmapServiceRoundsFailing` and
   `ValkeyRoadmapSentinelMissing` with their cases, and the removed names from `SERVED_SERIES`.
@@ -108,25 +111,42 @@
 
 ## 7. The panels read the pods that send the series
 
-- [ ] 7.1 In `k8s/devops/dashboards/roadmap-service-telemetry.json`, remove the panels 41, 44, 902, 909 and
-  910, group panel 36 by `row` and not by `lane`, and give panels 43, 54, 60 and 72 the newest-pod read.
-  In `devops-cli.json`, change the selector of target C of panel 69. Change the cases of
-  `tests/fixtures/dashboard_queries/` and the test of the Service row.
+- [ ] 7.1 In `tests/fixtures/dashboard_queries/`, write failing cases of sweep pods with the samples 0 and N
+  (`interval: 1m`) that expect N: panels 36, 37, 47 and 67 to 71 of `roadmap-service-telemetry`, panel 5
+  of `roadmap-pipeline` and target C of panel 69 of `devops-cli`. For a rate, use `__interval: 59m`, which
+  gives a window of 1 hour. The cases of panels 36 and 69 replace their present cases, and panel 36 gives
+  372, 48 and 28 as in the spec.
+  - Verification: `$ uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py -q`
+- [ ] 7.2 In the three dashboards, make each of the 49 ranges of the 7 counters `anchored`, and change the
+  `expr` of the present cases. Change the selector of target C of panel 69 in `devops-cli.json`. Group
+  panel 36 by `row` and not by `lane`: the title is `Rounds: service rounds per hour by row and result`,
+  the legend of A and B is `{{row}} {{result}}`, and the description names the row and result pairs.
+  - Verification: `$ uv run devops grafana dashboards lint k8s/devops/dashboards/roadmap-pipeline.json && uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py -q`
+- [ ] 7.3 In `k8s/devops/dashboards/roadmap-service-telemetry.json`, remove the panels 41, 44, 902, 909 and
+  910, and give panels 43, 54, 60 and 72 the newest-pod read. Change their cases and the test of the
+  Service row.
   - Verification: `$ uv run devops grafana dashboards lint k8s/devops/dashboards/roadmap-service-telemetry.json && uv run devops grafana dashboards lint k8s/devops/dashboards/devops-cli.json && uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py tests/grafana/test_grafana_dashboards.py tests/grafana/test_service_dashboard.py -q`
 
 ## 8. The review facts read the row pods
 
-- [ ] 8.1 Change the expected queries in `tests/roadmap/project_review/`. Then change the 10 facts of
+- [ ] 8.1 In `tests/roadmap/project_review/test_review_catalog.py`, write failing cases of two sweep pods
+  that each send 0 and 1: `prometheus.implement_failures` and `prometheus.stage_successes` give 2. In
+  `tests/telemetry/test_row_pod_series.py`, write the failing test
+  `test_each_range_of_a_row_pod_counter_is_anchored`, which reads each panel, fact and template.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/project_review/test_review_catalog.py tests/telemetry/test_row_pod_series.py -q`
+- [ ] 8.2 Change the expected queries in `tests/roadmap/project_review/`. Then change the 10 facts of
   `catalog.yaml` that read `devops_cli_service_jobs_total` or `devops_cli_service_stage_jobs_total`,
   with their `base`, and the traffic, errors and saturation templates of `sre_signals.py`, to
-  `job=~"roadmap-sweep|roadmap-metrics"` with no `container`.
-  - Verification: `$ uv run pytest -n 4 tests/roadmap/project_review/test_review_catalog.py tests/roadmap/project_review/test_review_sre.py tests/roadmap/project_review/test_review_dispatch.py -q`
+  `job=~"roadmap-sweep|roadmap-metrics"` with no `container`. Make each range of the 7 counters in the 13
+  facts and the 3 templates `anchored`.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/project_review/test_review_catalog.py tests/roadmap/project_review/test_review_sre.py tests/roadmap/project_review/test_review_dispatch.py tests/telemetry/test_row_pod_series.py -q`
 
 ## 9. The documents follow the series
 
 - [ ] 9.1 In `src/devops_cli/docs/generator.py`, change the text on the counters that start at zero, the
   zero sample of a cluster pod, the labels of `devops_cli_service_jobs_total` and the round failure
-  counter, then write `docs/TELEMETRY.md` again. In `docs/CLUSTER.md`, change the text on the job suspension, the recording group, the alert
+  counter. Add that a count from a short pod needs an `anchored` range. Then write `docs/TELEMETRY.md`
+  again. In `docs/CLUSTER.md`, change the text on the job suspension, the recording group, the alert
   table and the section `valkey-roadmap`: it names the removed alerts, the removed gauges and the query
   of `devops_cli_service_halted`. In `k8s/README.md`, change the SLO row and the alert table.
   - Verification: `$ uv run devops docs generate && uv run devops docs check`
@@ -146,6 +166,10 @@
 - Pending an agent: file one issue for the queries of `catalog.yaml` and `sre_signals.py` that read
   `devops_cli_roadmap_row_seconds_bucket` and `devops_cli_roadmap_row_seconds_count`. Prometheus holds a
   native histogram and no series of these names.
+- Pending an agent: file one issue for the bare `increase()` of two other counters of short pods: target A
+  of panel 69 in `devops-cli.json` (`devops_cli_command_total`; the census of `job-counter-panels` prints
+  `12 1` and not `11 0`) and `prometheus.stage_item_results` (`devops_cli_roadmap_stage_total`; 1.44 times
+  the `anchored` sum in the 24 hours to 2026-12-24T12:00Z).
 - Pending an agent: file one issue for the time of the last good read of the failed deliveries. It is in
   the memory of one process, so a metrics pod always reads the last 15 minutes.
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).
