@@ -5,21 +5,6 @@ The label sets of the counters of the roadmap Service, which the Service creates
 
 ## Requirements
 
-### Requirement: The Service starts each label set of its counters at zero
-The Service SHALL create each bounded label set of its counters at zero when it starts. The bounded label sets are: each failure class for each repository of `service.repos` on `devops_cli_service_implement_failures_total`; each repository, lane, row and result on `devops_cli_service_jobs_total`; each repository and lane on `devops_cli_service_job_seconds_total`; and each provider, declared event or `other`, and outcome on `devops_cli_service_webhook_deliveries_total`.
-
-#### Scenario: The failure counter exists at zero after start
-- **WHEN** the Service starts with the repositories `example/app` and `example/tools`
-- **THEN** the failure counter exists at 0 for each of the 18 failure classes and each of the two repositories
-
-#### Scenario: The label repo holds only configured repositories
-- **WHEN** the Service starts with the repositories `example/app` and `example/tools`
-- **THEN** every value of the label `repo` of the failure counter is `example/app` or `example/tools`
-
-#### Scenario: The webhook counter exists at zero for each declared event
-- **WHEN** the Service starts with a provider that declares the events `issues` and `push`
-- **THEN** the webhook counter exists at 0 for each of the outcomes with the events `issues`, `push` and `other`
-
 ### Requirement: The Service starts the trigger counter at zero
 The Service SHALL create each bounded label set of `devops_cli_service_triggers_total` at zero when it starts. The bounded label sets are: each repository of `service.repos` with each source `webhook` or `poll`.
 
@@ -35,33 +20,34 @@ The Service SHALL create the one series of `devops_cli_service_budget_holds_tota
 - **THEN** the budget hold counter exists at 0 with no label
 
 ### Requirement: The job counter carries the row of the job
-The run of a round SHALL add 1 to `devops_cli_service_jobs_total` with the labels `repo`, `lane`, `row` and `result` for each row that ends. It SHALL NOT count a lane batch as one job. The label `result` SHALL be `success`, `error`, `stopped` or `held`. A row that the stop of the Service ends SHALL count under `stopped`, and not under `error`.
+The pod that runs a row SHALL add 1 to `devops_cli_service_jobs_total` with the labels `repo`, `row`, `result`, `severity` and `class` for each row that ends, and for each repository of a metrics run. It SHALL NOT count a batch as one job, and it SHALL send no label `lane`. The label `result` SHALL be `success`, `error`, `stopped` or `held`. A row that a stop ends SHALL count under `stopped`, and not under `error`.
 
 #### Scenario: A row that succeeds
-- **WHEN** `NO_MODEL_ROWS` runs the row `metrics` for `example/app` and the row succeeds
-- **THEN** the job counter for `repo` `example/app`, `lane` `metrics`, `row` `metrics` and `result` `success` grows by 1
+- **WHEN** `run_metrics_sweep` collects the metrics of `example/app` with no error and no warning
+- **THEN** the job counter for `repo` `example/app`, `row` `metrics`, `result` `success`, `severity` `ok` and `class` `none` grows by 1
 
 #### Scenario: Two rows of one batch
-- **WHEN** one round of `NO_MODEL_ROWS` runs the rows `metrics` and `implement`, and both fail
+- **WHEN** one round of `NO_MODEL_ROWS` runs the rows `watch` and `implement`, and both fail
 - **THEN** the job counter for each row with `result` `error` grows by 1, and no series counts the batch
 
 #### Scenario: A row that the stop of the Service ends
-- **WHEN** the stop of the Service ends the row `implement` of `NO_MODEL_ROWS`
+- **WHEN** a stop ends the row `implement` of `NO_MODEL_ROWS`
 - **THEN** the job counter of that row with `result` `stopped` grows by 1, and the counter with `result` `error` does not change
 
-### Requirement: The job failure alert reads each row
-`RoadmapServiceJobsFailing` SHALL group and join on `repo`, `lane` and `row`, so that a success of another row of the lane does not hide a row whose jobs all failed.
-
-#### Scenario: A row fails while another row of its lane succeeds
-- **WHEN** `promtool test rules` evaluates a `metrics` lane whose row `implement` fails each round and whose row `metrics` succeeds
-- **THEN** `RoadmapServiceJobsFailing` fires with the labels `repo`, `lane` `metrics` and `row` `implement`
+#### Scenario: One repository of a metrics run fails
+- **WHEN** `run_metrics_sweep` collects the metrics of `example/app`, which raises `GitNetworkError`, and then of `example/tools`
+- **THEN** the job counter of the row `metrics` grows by 1 for `example/app` with `result` `error`, `severity` `handled_error` and `class` `network`, and by 1 for `example/tools` with `result` `success`
 
 ### Requirement: A query gives the true total over a pod change
-A query of `sum(increase(devops_cli_service_implement_failures_total[1h]))` SHALL give the counts of all pods in the window, including the counts of a pod that started during the window. The only difference from the counts SHALL be the extrapolation of `increase()` to the window edges.
+A query of `sum(increase(devops_cli_service_implement_failures_total[1h] anchored))` SHALL give the counts of all pods in the window, including the counts of a pod that started during the window, and no extrapolated value.
 
 #### Scenario: A new pod adds its counts
 - **WHEN** `promtool test rules` evaluates the failure counter of a pod that counted 3 and of a new pod that counted 2 after a zero sample at its start
-- **THEN** the sum of `increase()` over the window is the 5 counts plus the extrapolation to the window edges, about 5.03
+- **THEN** the sum of `increase()` over the `anchored` window is 5
+
+#### Scenario: Two short pods
+- **WHEN** `promtool test rules` evaluates the failure counter of two sweep pods that each send 0 and then 1
+- **THEN** the sum of `increase()` over the `anchored` window is 2
 
 ### Requirement: The devops-cli dashboard charts the series of the Service
 The dashboard `k8s/devops/dashboards/devops-cli.json` SHALL have the row "Roadmap Service". The panels of the row SHALL read each `devops_cli_service_*` series that `src/devops_cli/config/constants.py` names.
@@ -142,39 +128,6 @@ The dashboard `k8s/devops/dashboards/roadmap-service-telemetry.json` SHALL chart
 - **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/roadmap-service-telemetry.json` runs
 - **THEN** the row "Roadmap Service" includes a `short` panel querying `devops_cli_service_roadmap_items_closed_total` with `job=~"$job"`, grouped by `repo` and `reason`, with zero lint errors
 
-### Requirement: The Service starts the implement Job counters at zero
-The Service SHALL create each bounded label set of its implement pipeline counters at zero when it starts. The bounded label sets are: each repository, item class and result on `devops_cli_service_implement_jobs_total`; each repository and item class on `devops_cli_service_implement_repair_rounds_total` and `devops_cli_service_implement_tokens_total`.
-
-#### Scenario: A new Service exposes zero counter series
-- **WHEN** A Service starts with repository `owner/repo` and item classes `feat` and `fix`.
-- **THEN** Each new counter exposes a zero series for each known label set before any runner Job is reported.
-
-### Requirement: The round failure counter counts a round that fails before its rows
-The Service SHALL add 1 to `devops_cli_service_round_failures_total` with the labels `repo` and `lane` each time a round of a lane ends with an error that is not the stop of the Service. The Service SHALL create each `repo` and `lane` label set of the counter at zero when it starts. The Service SHALL NOT count a round that the stop of the Service ends.
-
-#### Scenario: A round that fails before its first row
-- **WHEN** `NO_MODEL_ROWS` runs a round for `example/app` and the job of the round raises an error before any row runs
-- **THEN** the round failure counter with `repo` `example/app` and `lane` `metrics` grows by 1, and no series of the job counter grows for that round
-
-#### Scenario: The counter exists at zero after start
-- **WHEN** the Service starts with the repositories `example/app` and `example/tools`
-- **THEN** the round failure counter exists at 0 for each repository and each lane of `service.lanes`
-
-#### Scenario: A round that the stop of the Service ends
-- **WHEN** the stop of the Service ends a round of `NO_MODEL_ROWS`
-- **THEN** the round failure counter does not change
-
-### Requirement: The rounds failing alert fires when a lane fails before any row runs
-`RoadmapServiceRoundsFailing` SHALL fire when a repository and a lane have round failures in the last hour, and no job of that lane and repository counted in the same hour. Its `for` SHALL be 30 minutes.
-
-#### Scenario: Rounds fail and no row of the lane runs
-- **WHEN** `promtool test rules` evaluates a lane of `example/app` whose round failure counter grows and whose job counter does not grow
-- **THEN** `RoadmapServiceRoundsFailing` fires with the labels `repo` `example/app` and `lane` `metrics`
-
-#### Scenario: A row of the lane runs while the rounds fail
-- **WHEN** `promtool test rules` evaluates a lane whose round failure counter grows and whose row `metrics` succeeds in the same hour
-- **THEN** `RoadmapServiceRoundsFailing` does not fire
-
 ### Requirement: The Service serves its counters on a port of its own
 `devops serve --service` SHALL serve the registry of `GLOBAL_METRICS` from a prometheus-client server on its `--host` and `CONST_SERVICE_METRICS_PORT`, which runs until the process exits, with the process, garbage collector and platform series of prometheus-client. `create_service_app` with no metrics port SHALL start no metrics server.
 
@@ -210,8 +163,8 @@ With a metrics port, the stop of the Service SHALL wait `CONST_SERVICE_STOP_SCRA
 - **THEN** its sleep records no wait
 
 #### Scenario: A rollout during a round
-- **WHEN** a rollout of the Service starts while a round of the `implement` row runs, and a person compares the reports of that round in Loki with `sum by (pod) (devops_cli_service_implement_jobs_total)` of the old pod
-- **THEN** the counter of the old pod counts each report of that round
+- **WHEN** a rollout of the Service starts while the webhook router takes deliveries, and an agent compares the delivery lines of the old pod in Loki with `sum by (pod) (devops_cli_service_webhook_deliveries_total)` of that pod
+- **THEN** the counter of the old pod counts each delivery that it took
 
 ### Requirement: Prometheus scrapes the Service on its metrics port
 The Service pod SHALL carry the annotation `prometheus.io/port` with the value of `CONST_SERVICE_METRICS_PORT` and a container port `metrics` on that port. The NetworkPolicy of the pod SHALL admit that port, and not port 8000, from namespace `monitoring`.
@@ -220,23 +173,16 @@ The Service pod SHALL carry the annotation `prometheus.io/port` with the value o
 - **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs
 - **THEN** the check passes with the annotation `prometheus.io/port: "8001"`, the container port `metrics` and the ingress rule for TCP 8001 from `monitoring`
 
-### Requirement: The Service starts the identity refusal counter at zero
-The Service SHALL create the child of `devops_cli_service_identity_refused_total` at zero for the identity of its configured GitHub App when it starts.
-
-#### Scenario: The identity refusal counter exists at zero after start
-- **WHEN** the Service starts with the App identity `bot-account[bot]`
-- **THEN** `devops_cli_service_identity_refused_total` exists at 0 with the label `identity="bot-account[bot]"`
-
 ### Requirement: The job counter carries the failure class of an error
-The counter `devops_cli_service_jobs_total` SHALL carry the label `class`. A job that ended in error SHALL count the value of its failure class, as `CLASS_BY_EXCEPTION` gives it for a `DevOpsCLIError`, and `ci_infra` for any other exception. A success, a stop and a hold SHALL count `none`. The Service SHALL start each label set that these rules give at zero.
+The counter `devops_cli_service_jobs_total` SHALL carry the label `class`. A job that ended in error SHALL count the value of its failure class, as `CLASS_BY_EXCEPTION` gives it for a `DevOpsCLIError`, and `ci_infra` for any other exception. A success, a stop and a hold SHALL count `none`. The zero sample of a label set SHALL carry the same class as its count.
 
 #### Scenario: Network failure of a row
 - **WHEN** The test `test_a_row_counts_its_severity_beside_its_result` in `tests/roadmap/test_roadmap_run_job_counts.py` runs a row that raises `GitNetworkError`
 - **THEN** the row counts one job with result `error`, severity `handled_error` and class `network`
 
 #### Scenario: Seeded label sets
-- **WHEN** The test `test_jobs_total_carries_row_label` in `tests/telemetry/test_service_counter_series.py` reads the series at start
-- **THEN** each label set holds `class`, and a success holds `none`
+- **WHEN** The test `test_a_row_sends_a_zero_sample_of_its_label_set` in `tests/telemetry/test_row_pod_series.py` reads the points of a row that ends with `success`
+- **THEN** the point of 0 and the point of 1 hold `class`, and its value is `none`
 
 ### Requirement: The self-deliveries alert reads a counter that starts at zero with increase
 The alert `RoadmapServiceSelfDeliveriesHigh` SHALL read its counter with `increase()` and no `offset` term, because the Service starts each label set at zero.
@@ -244,3 +190,52 @@ The alert `RoadmapServiceSelfDeliveriesHigh` SHALL read its counter with `increa
 #### Scenario: A self-delivery burst on a new pod
 - **WHEN** `promtool test rules` evaluates the self-delivery series of a pod that starts at 0 with 5 self deliveries for each write for 120 minutes
 - **THEN** `RoadmapServiceSelfDeliveriesHigh` fires after 30 minutes
+
+### Requirement: The Service starts only its own counters at zero
+The Service SHALL start no counter at zero that a row pod counts. `prime_service_counters` SHALL take the repositories only, and SHALL create only the series of the trigger counter and the budget hold counter. The webhook router SHALL create each provider, declared event or `other`, and outcome of `devops_cli_service_webhook_deliveries_total` at zero.
+
+#### Scenario: The start of the Service
+- **WHEN** `prime_service_counters` runs for the repositories `example/app` and `example/tools` on an empty registry
+- **THEN** the registry holds the 4 trigger series and the budget hold series at 0, and no other `devops_cli_service_` series
+
+#### Scenario: The label repo of the trigger counter
+- **WHEN** the Service starts with the repositories `example/app` and `example/tools`
+- **THEN** every value of the label `repo` of the trigger counter is `example/app` or `example/tools`
+
+#### Scenario: The webhook counter of each declared event
+- **WHEN** the webhook router starts with a provider that declares the events `issues` and `push`
+- **THEN** the webhook counter exists at 0 for each of the outcomes with the events `issues`, `push` and `other`
+
+### Requirement: The SLO queries of the rows read the row pods
+Each query of `roadmap/project_review/catalog.yaml` and `roadmap/project_review/sre_signals.py` that reads `devops_cli_service_jobs_total` or `devops_cli_service_stage_jobs_total` SHALL select `job=~"roadmap-sweep|roadmap-metrics"` and SHALL NOT select a container. The two queries of `k8s/devops/monitoring/slos/roadmap-service-rounds.yaml` SHALL select the same jobs.
+
+#### Scenario: The queries of the review
+- **WHEN** `uv run pytest tests/roadmap/project_review/test_review_catalog.py tests/roadmap/project_review/test_review_sre.py` reads each filled query of the two counters
+- **THEN** each query selects the two jobs and holds no `container` matcher
+
+#### Scenario: A failed row of a sweep pod
+- **WHEN** `promtool test rules` evaluates the `sloth-slo-*-roadmap-service-rounds` groups with half of the runs of `job="roadmap-sweep"` in error
+- **THEN** `RoadmapServiceRounds` fires for the repository and the row
+
+#### Scenario: A failed row of a workstation
+- **WHEN** `promtool test rules` evaluates the same groups with each run of `job="devops-cli"` in error
+- **THEN** `RoadmapServiceRounds` stays quiet
+
+### Requirement: A query reads a missing row pod series as zero
+A row pod sends no series for a result that it did not count. The error query of the rounds SLO and the facts `prometheus.service_slo1` and `prometheus.service_rows_below_objective` SHALL count such a result as 0. `prometheus.implement_failures` SHALL be 0 when an implement Job ended in the window and none failed. `prometheus.implement_runner_jobs` SHALL be 0, and `prometheus.stage_jobs` SHALL have no rows, when the row that counts the Jobs ended in the window and counted none.
+
+#### Scenario: A row with no failed run
+- **WHEN** `promtool test rules` evaluates the `sloth-slo-*-roadmap-service-rounds` groups with successes of a row of `job="roadmap-sweep"` and no series with `result="error"`
+- **THEN** `slo:sli_error:ratio_rate1h` of the row is 0
+
+#### Scenario: A row with only failed runs
+- **WHEN** `uv run pytest tests/roadmap/project_review/test_review_catalog.py` runs the two ratio facts over a row with errors and no series with `result="success"`
+- **THEN** `prometheus.service_rows_below_objective` gives the row at 0, and `prometheus.service_slo1` is 0
+
+#### Scenario: Implement Jobs and no failure
+- **WHEN** `uv run pytest tests/roadmap/project_review/test_review_dispatch.py` reads `prometheus.implement_failures` from a Prometheus that holds the Job counter of the repository and no failure counter
+- **THEN** the fact is `ok` with the value 0
+
+#### Scenario: Rounds and no Job
+- **WHEN** the same command reads the facts from a Prometheus that holds only the rounds of the rows `implement` and `stage`
+- **THEN** `prometheus.implement_runner_jobs` is `ok` with the value 0, `prometheus.stage_jobs` is `ok` with no rows, and `prometheus.implement_failures` is `skipped`
