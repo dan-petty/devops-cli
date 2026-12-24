@@ -52,9 +52,9 @@ The `prepare` phase SHALL run or inspect the scan Job of a head with no rule ver
 ### Requirement: The review Job of the review row holds the scanner access and the claim
 A runner Job of row `review` SHALL use ServiceAccount `devops-cli-review`, and its `prepare` container SHALL mount that account's projected token, its kubeconfig ConfigMap `devops-cli-review-kubeconfig` read only with `KUBECONFIG`, and claim `roadmap-service-home` at `/home/devops/.data`. `agent` and `publish` SHALL hold neither the token, the kubeconfig nor the claim.
 
-#### Scenario: The manifests of the review access are read from the stack
-- **WHEN** `uv run devops k8s lint k8s/devops && uv run pre-commit run kubeconform --hook-stage manual --all-files` validates `k8s/devops/`
-- **THEN** the render holds ServiceAccount `devops-cli-review` with `automountServiceAccountToken: false`, a Role that allows `create`, `get` and `list` of Jobs, `get` of CronJob `devops-cli-scan-run`, `list` of pods and `get` of `pods/log` in namespace `devops`, its RoleBinding, and ConfigMap `devops-cli-review-kubeconfig`
+#### Scenario: The render of the stack holds the review access objects
+- **WHEN** `uv run devops kustomize build k8s/devops | yq -e 'select(.kind == "ServiceAccount" and .metadata.name == "devops-cli-review")'` runs, and the same command runs with kind `Role`, with kind `RoleBinding`, and with kind `ConfigMap` and name `devops-cli-review-kubeconfig`, and `uv run devops k8s lint k8s/devops && uv run pre-commit run kubeconform --hook-stage manual --all-files` validates `k8s/devops/`
+- **THEN** each `yq -e` command prints its object and exits 0, and exits 1 when the object is absent from `k8s/devops/kustomization.yaml`, and the lint and kubeconform commands exit 0
 
 ### Requirement: The admission policy admits the review access on prepare alone
 `ValidatingAdmissionPolicy roadmap-service-jobs` SHALL admit ServiceAccount `devops-cli-review`, its token and kubeconfig volumes, `KUBECONFIG` and claim `roadmap-service-home` at `/home/devops/.data` on the `prepare` container of a Job of row `review` only. It SHALL refuse the same account, volumes, variable and claim on `agent`, on `publish` and on every other row.
