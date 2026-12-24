@@ -3,11 +3,12 @@ name: Image
 # Builds, smoke-tests, and scans the service, runner, and mcp-server images on pull requests
 # that change an image input, via the reusable image workflow of dan-petty/github-workflows (#7330).
 # A scan fails on a CRITICAL finding only, as .github/actions/image-scan does (#10308).
+# The job `devcontainer-image-scan` scans the published devcontainer image for the same pull
+# requests and only reports, so every pull request that uploads a Trivy SARIF category uploads all
+# four categories of `main` (#7654).
 on:
   pull_request:
     branches: [main]
-    # .github/workflows/image.yml owns this allow-list; .github/workflows/image-scan-pr.yml mirrors
-    # it and the pre-commit hook `image-scan-paths` checks that both lists match.
     paths:
       - Dockerfile
       - smoke.Dockerfile
@@ -35,6 +36,10 @@ permissions: {}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # No tool the jobs run reports usage.
+  DO_NOT_TRACK: "1"
 
 jobs:
   service-image:
@@ -77,3 +82,36 @@ jobs:
       timeout-minutes: 18
       build-timeout-minutes: 12
       scan-timeout-minutes: 4
+
+  devcontainer-image-scan:
+    name: DevContainer Image Scan
+    if: >-
+      !(startsWith(github.head_ref, 'release-please--')
+      && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Scan the DevContainer Image
+        timeout-minutes: 4
+        uses: $/.github/actions/image-scan
+        with:
+          image-ref: ghcr.io/${{ github.repository }}/devcontainer:latest
+          category: trivy-image-devcontainer
+          exit-code: "0"

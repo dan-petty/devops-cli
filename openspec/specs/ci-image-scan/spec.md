@@ -21,7 +21,7 @@ How CI scans each container image for vulnerabilities: the composite action `.gi
 - **THEN** the scan generates the SARIF file and prints findings, but skips the upload step
 
 ### Requirement: The image jobs scan each image
-The image jobs of `image.yml` (via the reusable workflow of `dan-petty/github-workflows`), the `Verify` job of `release-image.yml`, the `devcontainer-smoke` job of `publish.yml`, `devcontainer-image.yml`, and the scan job of `image-scan-pr.yml` SHALL scan each image with Trivy and upload SARIF. The Service and MCP Server build scans SHALL use exit code 1. The Runner, DevContainer, weekly rescan and pull request scans SHALL use exit code 0.
+The image jobs `Service Image` and `Runner Image` of `image.yml` (via the reusable workflow of `dan-petty/github-workflows`), its scan job `DevContainer Image Scan`, the `Verify` job of `release-image.yml`, the `devcontainer-smoke` job of `publish.yml`, and `devcontainer-image.yml` SHALL scan each image with Trivy and upload SARIF. The Service and MCP Server build scans SHALL use exit code 1. The Runner, DevContainer and weekly rescan scans SHALL use exit code 0.
 
 #### Scenario: The image workflows are validated
 - **WHEN** a developer runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`

@@ -472,21 +472,6 @@ repos:
         require_serial: true
         stages: [pre-push, manual]
 
-      - id: image-scan-paths
-        name: image-scan-paths (image.yml and image-scan-pr.yml)
-        entry: timeout 3 bash -euo pipefail -c
-        args:
-          - >-
-            img=$(yq -r ".on.pull_request.paths[]" .github/workflows/image.yml | sort);
-            pr=$(yq -r ".on.pull_request.paths[]" .github/workflows/image-scan-pr.yml | sort);
-            test -n "$img";
-            diff -u <(printf "%s\n" "$img") <(printf "%s\n" "$pr")
-        language: unsupported
-        files: ^\.github/workflows/(image|image-scan-pr)\.yml$
-        pass_filenames: false
-        require_serial: true
-        stages: [pre-push, manual]
-
       - id: pygrep-mermaid-graph
         name: mermaid blocks start with flowchart, not graph (#4755)
         entry: '(?m)^```mermaid\s+graph\b'
