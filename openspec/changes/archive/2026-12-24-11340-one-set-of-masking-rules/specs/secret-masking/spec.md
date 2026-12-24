@@ -57,7 +57,7 @@ The secret masking system SHALL apply the rule above to a key in quote marks, al
 The secret masking system SHALL leave the value of a credential name as written when it is a variable, a template, the output of a command, a placeholder, the mask of another tool, a path in lower case, or a call of a function. It SHALL leave an unquoted number after a `token` word. `==` SHALL be no separator.
 
 #### Scenario: A reference
-- **WHEN** secret masking processes `DB_PASSWORD=${DB_PASSWORD}`, `GH_TOKEN=$GITHUB_TOKEN`, `VAULT_TOKEN=<vault-token>`, `join_token: "{{ node_token['content'] | trim }}"` or `db_password = (sensitive value)`
+- **WHEN** secret masking processes `DB_PASSWORD=${DB_PASSWORD}`, `GH_TOKEN=$GITHUB_TOKEN`, `VAULT_TOKEN=<vault-token>`, `join_token: "{{ node_token['content'] | trim }}"`, `db_password = (sensitive value)` or `api_key: ***REDACTED***`
 - **THEN** the text comes back unchanged
 
 #### Scenario: A price and a comparison

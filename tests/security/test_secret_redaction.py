@@ -1438,6 +1438,22 @@ def test_a_hexadecimal_key_after_a_tab_in_a_json_string_is_masked() -> None:
     assert json.loads(redact_text(text)) == {"log": "key\t<masked-openai-key>"}
 
 
+@pytest.mark.parametrize("line", ["db_password: {}", 'x "api_key": "{}",', "client_secret = '{}'"])
+@pytest.mark.parametrize(
+    "mask",
+    ["***REDACTED***", "[REDACTED]", "[REDACTED_SECRET]", "<redacted>", "(masked)", "********"],
+)
+def test_the_mask_of_another_tool_stays(line: str, mask: str) -> None:
+    """A reader sees which tool masked the value, as in the output of `devops config unset`."""
+    assert redact_text(line.format(mask)) == line.format(mask)
+
+
+@pytest.mark.parametrize("value", ["hidden_treasure", "REDACTED7kP2mN9v", "masked-ball-1987"])
+def test_a_password_that_starts_with_the_word_of_a_mask_is_masked(value: str) -> None:
+    """Only the whole mask stays."""
+    assert redact_text(f"DB_PASSWORD={value}") == "DB_PASSWORD=<masked-password>"
+
+
 @pytest.mark.parametrize("length", [24, 25, 26])
 def test_a_token_as_the_user_name_of_basic_authentication_is_masked(length: int) -> None:
     """`curl -u <token>:` sends an empty password. The colon can be in the last group of 4."""

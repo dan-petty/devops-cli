@@ -344,8 +344,11 @@ _NUMBER_RE: Final[re.Pattern[str]] = re.compile(r"[+-]?\d+(?:\.\d*)?(?:e[+-]?\d+
 # A value that refers to something else.
 _REFERENCE_RE: Final[re.Pattern[str]] = re.compile(
     r"""
-    # The mask of another tool: REDACTED, ***, and `(sensitive value)` of OpenTofu.
-    REDACTED|\*+|\(sensitive(?:(?:\ value)?\))?
+    # The mask of another tool: `***REDACTED***`, `[REDACTED_SECRET]`, `<redacted>`, `***`, and
+    # `(sensitive value)` of OpenTofu.
+    [*\[(<]{0,3}(?:REDACTED|MASKED|HIDDEN)(?:_[A-Z]{1,12}){0,2}[*\])>]{0,3}
+    |redacted|[\[(<](?:redacted|masked|hidden|not\ set)[\])>]
+    |\*+|\(sensitive(?:(?:\ value)?\))?
     # A placeholder, `<name>` or `<YOUR_KEY>`, and the start of a format, `sk-ant-...`.
     |<[a-z][a-z0-9 _,.:;()/-]*>|<[A-Z][A-Z0-9 _-]*>|(?:[a-z]{2,6}[-_]){1,2}\.{3}
     # A variable: `$NAME`, `${NAME}`, `${NAME:-}` and `${NAME:?message}`.
