@@ -17,7 +17,7 @@
 
 - [ ] 2.1 Write the tests of the near-cap skip with a full write window, of the deferred row whose two waiting requests pass 60 seconds in total, and of the read-only row that still runs, in `tests/roadmap/test_roadmap_sweep.py`, and see them fail
   - Verification: `$ uv run pytest tests/roadmap/test_roadmap_sweep.py -q`
-- [ ] 2.2 Give `keep_going` the keyword `deferred` and the line `messages.roadmap.sweep_row_deferred`, add `SweepResult.deferred`, and run each row of `run_sweep_for_repo` inside a `request_scope` of its name and `CONST_ROADMAP_SWEEP_ROW_WAIT_SECONDS`, in `src/devops_cli/roadmap/sweep.py`
+- [ ] 2.2 Add the message `roadmap.sweep_row_deferred` to `src/devops_cli/lang/en/messages.py`, give `keep_going` the keyword `deferred` and that message as its log line, add `SweepResult.deferred`, and run each row of `run_sweep_for_repo` inside a `request_scope` of its name and `CONST_ROADMAP_SWEEP_ROW_WAIT_SECONDS`, in `src/devops_cli/roadmap/sweep.py`
   - Verification: `$ uv run pytest tests/roadmap/test_roadmap_sweep.py -q`
 - [ ] 2.3 Read `windows.remaining_ratio()` as the remaining ratio of the sweep in `src/devops_cli/commands/roadmap_jobs.py`, and name each deferred row in the result line of `devops roadmap sweep`
   - Verification: `$ uv run pytest tests/roadmap/test_roadmap_sweep.py tests/commands/test_roadmap_sweep_failures.py -q`

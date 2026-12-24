@@ -10,7 +10,7 @@ A sweep of the roadmap Service waits in silence when a shared GitHub request win
 - `RequestWindows.admit` raises the new `RequestWindowWaitTimeout` (`src/devops_cli/exceptions/roadmap.py`) when the next wait slice would take the total seconds that the requests of the scope waited past the limit of its budget. Each request of the row charges the one budget of the row, so a row with two waiting requests waits at most 60 seconds in total. A scope with no wait limit, which is each scope that no sweep row opens, keeps the present wait with no limit.
 - `run_sweep_for_repo` catches `RequestWindowWaitTimeout` through the `RoadmapRunError` and its `ExceptionGroup` that `run_due_jobs` raises, records the row in the new `SweepResult.deferred` tuple, logs the deferral, and runs the rows after it. The deferred row is no failed row of the sweep and no failed round of its job.
 - The result line of `devops roadmap sweep` in `src/devops_cli/commands/roadmap_jobs.py` names each deferred row.
-- `MESSAGES.serve` gains the message of the wait line and of the timeout, and the command documentation is generated again.
+- `MESSAGES.serve` gains the message of the wait line and of the timeout, `MESSAGES.roadmap` gains the line of a deferred row (`sweep_row_deferred`), and the command documentation is generated again.
 - **BREAKING**: the result line of `devops roadmap sweep` gains `deferred=<names>`.
 
 The behavior of a sweep row and of the shared request windows is observable, so the change carries a spec delta.
