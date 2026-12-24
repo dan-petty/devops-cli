@@ -17,6 +17,7 @@ from typing import Any, Final
 from devops_cli.config.constants import (
     CONST_ROADMAP_STATUS_IN_PROGRESS,
     CONST_ROADMAP_STATUS_IN_REVIEW,
+    CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_PLANNED,
     CONST_ROADMAP_STATUS_READY,
 )
@@ -32,7 +33,6 @@ from devops_cli.roadmap.stores.store import (
     ImplementRecordKey,
     ImplementResult,
     Item,
-    JobRecord,
     OwnerQuestionRecordKey,
     PremiseRecordKey,
     RefineRecordKey,
@@ -250,14 +250,28 @@ def phase_age(
     return max(0.0, (moment - max(candidates)).total_seconds())
 
 
-def _has_refine_or_owner_cause(record: JobRecord) -> bool:
-    """Whether `record` holds a refine wait or unanswered owner question (#5495, #6446)."""
+def _waits_on_covering_tool(item: Item) -> bool:
+    """Whether a reply can still change the covering tool that refine recorded for `item`
+    (`refine.alternatives_asked`): the item is New, or has no status, and refine did not end with
+    the next step `ready`. The key stays in the record after that, so alone it names no wait
+    (#11316)."""
+    record = item.job_record
+    return (
+        bool(record.get(RefineRecordKey.ALTERNATIVES_ASKED))
+        and item.status in (None, CONST_ROADMAP_STATUS_NEW)
+        and record.get(RefineRecordKey.NEXT_STEP) != "ready"
+    )
+
+
+def _has_refine_or_owner_cause(item: Item) -> bool:
+    """Whether `item` has a refine wait or an unanswered owner question (#5495, #6446)."""
+    record = item.job_record
     if record.get(RefineRecordKey.NEXT_STEP) in ("person", "split", "failed"):
         return True
     returned = record.get(RefineRecordKey.RETURNED_BODY_HASH)
     if returned and returned == record.get(RefineRecordKey.BODY_HASH):
         return True
-    if record.get(RefineRecordKey.ALTERNATIVES_ASKED) or record.get(RefineRecordKey.BLOCKED_BY):
+    if _waits_on_covering_tool(item) or record.get(RefineRecordKey.BLOCKED_BY):
         return True
     return bool(record.get(OwnerQuestionRecordKey.HASH)) and not bool(
         record.get(OwnerQuestionRecordKey.ANSWER)
@@ -267,7 +281,7 @@ def _has_refine_or_owner_cause(record: JobRecord) -> bool:
 def has_person_cause(item: Item) -> bool:
     """Whether the item is stopped or waiting on a person by a recorded cause (#5495, #6446)."""
     record = item.job_record
-    if not item.is_tracker and _has_refine_or_owner_cause(record):
+    if not item.is_tracker and _has_refine_or_owner_cause(item):
         return True
     return any(
         record.get(key)

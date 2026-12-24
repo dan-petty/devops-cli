@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from devops_cli.config.constants import CONST_EXIT_FAILURE, CONST_EXIT_TEMPFAIL
 from devops_cli.exceptions import RoadmapImplementError
 from devops_cli.github.client import PullStatus
 from devops_cli.roadmap.implement.implement_pull import ChangeFacts, Draft, DraftKind
@@ -55,6 +56,7 @@ class _Ready:
     def __init__(self, gh: ProcessFake) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.refused: set[str] = set()
+        self.refusal: str = "GraphQL: pull request is locked"
         self.head_sha: str = "1234567890ab"
         gh.answer(
             lambda call: tuple(call.argv[1:3]) == ("pr", "ready"),
@@ -72,7 +74,7 @@ class _Ready:
     def __call__(self, call: ProcessCall) -> subprocess.CompletedProcess[str]:
         self.calls.append(tuple(call.argv[1:]))
         code = 1 if call.argv[3] in self.refused else 0
-        stderr = "GraphQL: pull request is locked" if code else ""
+        stderr = self.refusal if code else ""
         return subprocess.CompletedProcess(call.argv, code, stdout="", stderr=stderr)
 
 
@@ -164,6 +166,69 @@ def test_mark_ready_raises_when_gh_fails(
 
     with pytest.raises(RoadmapImplementError, match="pull request is locked"):
         mark_ready("owner/repo", 42, expected_head="1234567890ab", draft=READY_DRAFT)
+
+
+GRAPHQL_URL = "https://api.github.com/graphql"
+# What `gh pr ready` writes for an error that a second attempt does not repair. go-gh writes
+# `GraphQL: <message> (<path>)` for a GraphQL error and `HTTP <status>: <message> (<url>)` for an
+# HTTP status, so each text names GraphQL.
+PERMANENT_ERRORS = {
+    "missing-permission": (
+        "GraphQL: Resource not accessible by integration (markPullRequestReadyForReview)"
+    ),
+    "closed-pull-request": "GraphQL: Pull request is closed",
+    "unknown-pull-request-number-with-502": (
+        "GraphQL: Could not resolve to a PullRequest with the number of 15029. "
+        "(repository.pullRequest)"
+    ),
+    "refused-login": f"HTTP 401: Bad credentials ({GRAPHQL_URL})",
+    "refused-token": f"HTTP 403: Resource not accessible by integration ({GRAPHQL_URL})",
+}
+TEMPORARY_ERRORS = {
+    "primary-rate-limit": "GraphQL: API rate limit already exceeded for user ID 1",
+    "secondary-rate-limit": (f"HTTP 403: You have exceeded a secondary rate limit ({GRAPHQL_URL})"),
+    "too-many-requests": f"HTTP 429 ({GRAPHQL_URL})",
+    "bad-gateway": f"HTTP 502: Bad Gateway ({GRAPHQL_URL})",
+    "service-unavailable": f"HTTP 503: Service Unavailable ({GRAPHQL_URL})",
+    "gateway-timeout": f"HTTP 504: Gateway Timeout ({GRAPHQL_URL})",
+    "github-internal-error": (
+        "GraphQL: Something went wrong while executing your query on 2026-12-24T00:00:00Z. "
+        "Please include `ABCD:1234` when reporting this issue."
+    ),
+    "network-timeout": f'Post "{GRAPHQL_URL}": net/http: TLS handshake timeout',
+}
+
+
+@pytest.mark.parametrize("output", PERMANENT_ERRORS.values(), ids=PERMANENT_ERRORS)
+def test_mark_ready_gives_no_retry_for_a_permanent_error(
+    api_and_ready: tuple[GitHubApiFake, _Ready], output: str
+) -> None:
+    """An error that a second attempt does not repair exits with 1, though its text names GraphQL
+    or holds the digits of a temporary status (#11316)."""
+    _api, ready = api_and_ready
+    ready.refused.add("42")
+    ready.refusal = output
+
+    with pytest.raises(RoadmapImplementError) as raised:
+        mark_ready("owner/repo", 42, draft=READY_DRAFT)
+
+    assert raised.value.exit_code == CONST_EXIT_FAILURE
+
+
+@pytest.mark.parametrize("output", TEMPORARY_ERRORS.values(), ids=TEMPORARY_ERRORS)
+def test_mark_ready_retries_a_temporary_error(
+    api_and_ready: tuple[GitHubApiFake, _Ready], output: str
+) -> None:
+    """A rate limit, a 5xx, an internal error of GitHub and a timeout exit with
+    `CONST_EXIT_TEMPFAIL`, so a later round tries again (#5505, #11316)."""
+    _api, ready = api_and_ready
+    ready.refused.add("42")
+    ready.refusal = output
+
+    with pytest.raises(RoadmapImplementError) as raised:
+        mark_ready("owner/repo", 42, draft=READY_DRAFT)
+
+    assert raised.value.exit_code == CONST_EXIT_TEMPFAIL
 
 
 def test_mark_ready_without_expected_head_calls_gh_pr_ready(

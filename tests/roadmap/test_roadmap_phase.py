@@ -420,6 +420,57 @@ def test_has_person_cause_additional_branches() -> None:
     assert has_person_cause(answered) is False
 
 
+@pytest.mark.parametrize(
+    ("status", "next_step", "waits"),
+    [
+        ("New", "edit", True),
+        ("New", "ready", False),
+        ("Ready", "ready", False),
+        ("Ready", "edit", False),
+        ("Blocked", "edit", False),
+    ],
+)
+def test_the_alternatives_mark_is_a_person_cause_only_until_refine_is_done(
+    status: str, next_step: str, waits: bool
+) -> None:
+    """`refine.alternatives_asked` stays in the record after refine decides the covering tool, so it
+    is a wait only while refine is not done with the item (#11316)."""
+    from devops_cli.roadmap.phase import has_person_cause
+
+    item = _item(
+        1,
+        status=status,
+        job_record={
+            RefineRecordKey.ALTERNATIVES_ASKED: "https://example.com/tool",
+            RefineRecordKey.NEXT_STEP: next_step,
+        },
+    )
+
+    assert has_person_cause(item) is waits
+
+
+def test_a_ready_item_with_the_alternatives_mark_is_due_for_stage_and_can_stall() -> None:
+    """A Ready item with the mark of a finished check waits for no person: the stage job is due, and
+    the item stalls when nothing moves it (#11316)."""
+    from devops_cli.roadmap.due import Job, due_jobs
+    from devops_cli.roadmap.phase import is_stalled
+
+    now = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
+    old = now - timedelta(hours=25)
+    ready = _item(
+        1,
+        status="Ready",
+        job_record={
+            RefineRecordKey.ALTERNATIVES_ASKED: "https://example.com/tool",
+            RefineRecordKey.NEXT_STEP: "ready",
+        },
+        updated_at=old,
+    )
+
+    assert Job.STAGE in due_jobs(ready)
+    assert is_stalled(ready, running_units=set(), times={1: {"status/ready": old}}, now=now)
+
+
 def test_phase_age_and_parse_timestamp_branches() -> None:
     """phase_age records and PR closed_at handling."""
     from devops_cli.roadmap.phase import _parse_timestamp, is_stalled, phase_age
