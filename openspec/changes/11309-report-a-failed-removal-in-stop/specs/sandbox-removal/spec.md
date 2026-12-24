@@ -31,16 +31,30 @@ Reports container removal outcomes accurately so `devops sandbox stop` and clean
 
 ### Requirement: sandbox stop keeps status on removal failure
 
-`devops sandbox stop` SHALL keep the previous sandbox status and SHALL exit 1 when the container is not removed. The command SHALL report the removal error.
+`devops sandbox stop` SHALL keep the previous sandbox status and SHALL exit 1 when the container is not removed. The command SHALL report the removal error with the instance ID. With `--all`, the command SHALL go on with the next sandbox after a failed removal. At the end, it SHALL report each failed removal and SHALL exit 1.
 
 #### Scenario: Normal stop and removal both fail
 
 - **WHEN** A Docker fake refuses both `api.stop` and `api.remove_container` with server errors and `devops sandbox stop` stops a registered instance
 - **THEN** the command exits 1, its output holds `Container removal failed`, the registry keeps the previous `RUNNING` status, and the container stays in the fake
 
+#### Scenario: One of two removals fails with --all
+
+- **WHEN** The registry holds two `RUNNING` sandboxes, the Docker fake refuses the stop and the removal of the first one only, and the CLI runs `devops sandbox stop --all`
+- **THEN** the command exits 1, its output holds the instance ID of the first sandbox and `Container removal failed`, the first status stays `RUNNING`, the second status is `STOPPED`, and the second container is not in the fake
+
+### Requirement: sandbox stop accepts an entry without a container
+
+`devops sandbox stop` SHALL request no container stop and no container removal for a registry entry with an empty container ID. It SHALL set the status `STOPPED`, SHALL free the reserved host ports of the entry and SHALL exit 0.
+
+#### Scenario: A killed deploy left a pending entry
+
+- **WHEN** The registry holds a `PENDING` entry with an empty container ID and one reserved host port, the Docker fake raises `docker.errors.NullResource` for `api.stop` and `api.remove_container`, and the CLI runs `devops sandbox stop` for that entry
+- **THEN** the command exits 0, the status is `STOPPED`, the registry reports no allocated host port, and the fake receives no `api.stop` call and no `api.remove_container` call
+
 ### Requirement: cleanup callers warn and keep the original failure
 
-Each best-effort cleanup caller of `remove_container` SHALL catch a removal error, log a warning with the cause, and continue without replacing the original failure. The reporting path of `devops sandbox stop` SHALL propagate the removal error.
+Each best-effort cleanup caller of `remove_container` SHALL catch a removal error, log a warning with the cause, and continue without replacing the original failure. `WorkloadSandboxEngine.stop` is not a cleanup caller and SHALL raise the removal error.
 
 #### Scenario: Workload runner cleanup fails after a timeout
 

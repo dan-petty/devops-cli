@@ -17,7 +17,8 @@ Sample source: https://github.com/moby/moby/blob/master/daemon/delete.go#L44 ret
 **Goals:**
 
 - A container removal that did not happen produces a typed error from `remove_container`, except for a container that is absent or whose removal is already in progress.
-- `devops sandbox stop` keeps the previous status and exits 1 on a failed removal.
+- `devops sandbox stop` keeps the previous status and exits 1 on a failed removal. With `--all`, it also stops the sandboxes that remain.
+- `devops sandbox stop` still stops an entry that has no container, and frees its host ports.
 - Every cleanup caller of `remove_container` logs a warning and keeps the original failure; the reporting stop path propagates.
 - `devops k8s chaos` stops before the rollout check when `kubectl delete` fails, reports 0 affected pods, and exits 1 in every output format.
 - The new tests for the defect cases fail on the tree before the change.
@@ -57,11 +58,39 @@ raise DockerEngineError(
 ) from exc
 ```
 
-The existing `# noqa: BLE001` stays with its hit because the method still catches the SDK's non-typed exceptions before classification. `NotFound` is imported inside the predicate, as `pull_image` imports `ImageNotFound` inside its method (`src/devops_cli/docker/engine.py:855`), so module import keeps no eager docker dependency. `DockerEngineError` inherits `exit_code = CONST_EXIT_FAILURE` = 1 (`src/devops_cli/exceptions/base.py:48`). The 409 message is the text from Docker Engine `daemon/delete.go:44`; a 409 that says a container is running (for example `cannot remove container ...: container is running`) is not accepted and raises.
+The change removes `# noqa: BLE001` from `remove_container`. The new handler raises from `exc`, so BLE001 has no hit there, and RUF100 refuses the unused directive. `NotFound` is imported inside the predicate, as `pull_image` imports `ImageNotFound` inside its method (`src/devops_cli/docker/engine.py:855`), so module import keeps no eager docker dependency. The 409 message is the text from Docker Engine `daemon/delete.go:44`; a 409 that says a container is running (for example `cannot remove container ...: container is running`) is not accepted and raises.
 
-### The stop path propagates because the status write follows it
+### The engine raises, and the command goes on with the next target
 
-No catch is added to `_terminate_container` or `stop`. When `stop_container` fails, `_terminate_container` reaches `remove_container`; the new `DockerEngineError` leaves `_terminate_container` and `stop` before `update_instance_status`, so the registry keeps its previous status. `devops sandbox stop` in `src/devops_cli/commands/sandbox.py:293-303` catches only `SandboxNotFoundError`; the wrapper `_report_devops_error` (`src/devops_cli/core/cli.py:593-604`) reports the error message and exits 1. The command does not catch or print the error itself, which matches the rule that a command raises a `DevOpsCLIError` and the wrapper reports it. With `--all`, the first instance whose removal fails raises and ends the command with exit 1, as a `SandboxNotFoundError` continues to skip only a missing instance.
+Add no catch to `_terminate_container` or to `WorkloadSandboxEngine.stop`. When `stop_container` fails, `_terminate_container` calls `remove_container`. The new `DockerEngineError` leaves `stop` before `update_instance_status`, so the registry keeps the previous status.
+
+One loop in `src/devops_cli/commands/sandbox.py:296-303` handles the one target or, with `--all`, each registry entry. The loop catches `DockerError` for each target, keeps its text and goes on with the next target. After the loop, the command raises one `SandboxError` that names each failed target:
+
+```python
+failures: list[str] = []
+for target in stop_targets:
+    try:
+        ...
+    except SandboxNotFoundError as exc:
+        print_error(f"Cannot stop '{target}': {exc}")
+    except DockerError as exc:
+        failures.append(f"Cannot stop '{target}': {exc}")
+if failures:
+    raise SandboxError("; ".join(failures))
+```
+
+The wrapper of `new_typer()` prints that error in one line, shows text in square brackets as text, and exits 1 (`src/devops_cli/core/cli.py:593-604`). This obeys `openspec/specs/command-error-exit/spec.md:24`: no command module reports a `DevOpsCLIError` itself. `CONTRIBUTING.md:33` lets a command catch such an error only to recover from it. The loop recovers, because it stops the sandboxes that remain. The branch of `SandboxNotFoundError` does not change.
+
+### An entry without a container needs no removal
+
+`deploy` registers a `PENDING` entry with `container_id=""` before it pulls the image (`src/devops_cli/sandbox/registry.py:217-226`). A deploy that the system kills during the pull runs no rollback and leaves that entry with its reserved host ports. The SDK raises `docker.errors.NullResource` for an empty ID, and `_removal_complete` does not accept that error. `WorkloadSandboxEngine.stop` therefore skips the removal:
+
+```python
+if inst.container_id:
+    self._terminate_container(inst.container_id, timeout=timeout)
+```
+
+`stop` then writes `STOPPED`. `get_allocated_host_ports` counts only `PENDING` and `RUNNING` entries (`src/devops_cli/sandbox/registry.py:180-193`), so the ports are free.
 
 ### Cleanup callers catch the new error, warn, and preserve the original failure
 
@@ -94,7 +123,8 @@ if del_res.returncode != 0:
     detail = del_res.stderr.strip() or del_res.stdout.strip()
     print_error(
         f"Chaos experiment failed: could not delete pod '{target_pod}': {detail} "
-        "(0 pods affected)."
+        "(0 pods affected).",
+        safe=True,
     )
     return ChaosExperimentResult(
         experiment_name=experiment_name,
@@ -107,18 +137,17 @@ if del_res.returncode != 0:
     )
 ```
 
-This returns before `clock.sleep` at `chaos.py:94` and before `kubectl rollout status` at `:99-109`, so no pass line prints and no rollout call runs. The result keeps the same `pods_affected` field that JSON and YAML serialization expose. In `chaos_cmd` (`src/devops_cli/commands/k8s/diagnostics.py:367-376`), after `emit_serialized(result.model_dump(), resolved)` add the same check as the table path:
+`safe=True` keeps text in square brackets, because the message quotes kubectl. An admission webhook can put its reason in such brackets.
 
-```python
-if not result.recovered_successfully:
-    raise typer.Exit(1)
-```
+This returns before `clock.sleep` at `chaos.py:94` and before `kubectl rollout status` at `:99-109`, so no pass line prints and no rollout call runs. The result keeps the same `pods_affected` field that JSON and YAML serialization expose. In `chaos_cmd`, remove the `return` after `emit_serialized(result.model_dump(), resolved)` (`src/devops_cli/commands/k8s/diagnostics.py:373-374`). The present check `if not result.recovered_successfully: raise typer.Exit(1)` (`:376-377`) then applies to the table output and to the serialized output.
 
-The table path already exits 1 when `recovered_successfully` is false (`:376`). The chaos command prints its own `print_error` message in `execute_chaos_experiment`; no new `DevOpsCLIError` is raised because the command must report a serialized result with `pods_affected=0` in non-table formats, and the existing failure path for a non-recovering experiment uses `typer.Exit(1)`.
+The chaos command prints its own `print_error` message in `execute_chaos_experiment`; no new `DevOpsCLIError` is raised because the command must report a serialized result with `pods_affected=0` in non-table formats, and the existing failure path for a non-recovering experiment uses `typer.Exit(1)`.
 
 ### Tests use the fake's existing scripted failures
 
 Add a public `docker_api_error(status_code: int, explanation: str, path: str = "/containers/sandbox") -> docker.errors.APIError` helper in `tests/support/fakes/docker_engine.py` beside `_api_error` (`:91`). It builds `docker.errors.NotFound` for 404 and `docker.errors.APIError` otherwise, with a `requests.Response` whose `status_code` and reason match the real SDK error shape. The first removal test uses the 409 explanation `removal of container busy is already in progress` from the sample source and a 500 explanation `server error`. Existing `fail("api.remove_container", error)` then scripts the fake; the absent case keeps the existing `test_remove_container_tolerates_already_reaped` (`tests/docker/test_engine_containers.py:132`), which relies on `find_container` raising `NotFound`.
+
+The test of `--all` registers two sandboxes and scripts both failures with `times=1`, so only the first removal fails. The test of an entry without a container registers it with `SandboxRegistry.reserve_and_register_pending`. It scripts `docker.errors.NullResource("Resource ID was not provided")` for `api.stop` and `api.remove_container`, because the fake answers `NotFound` for an empty ID and the SDK does not.
 
 The cleanup tests use `caplog.at_level(logging.WARNING, logger=...)` and the fake's failure of `api.remove_container` with the 500 error:
 
@@ -126,13 +155,16 @@ The cleanup tests use `caplog.at_level(logging.WARNING, logger=...)` and the fak
 - `_spawn_container` with a failed `container.start` and a failed removal must raise `SandboxError("Failed starting sandbox container: ...")` and log the warning.
 - Deploy rollback needs a failure after `_spawn_container` returns and before the deploy succeeds. A test-local subclass of `SandboxRegistry` whose `update_instance` raises `OSError("registry update failed")` is passed to `WorkloadSandboxEngine(registry=...)`; the test asserts that the deploy raises `SandboxError` for that original failure, the registry holds no instance, and the removal failure logged a warning. This is an injected subclass of an existing constructor dependency, not a patch of a product module.
 
-For chaos, `ProcessFake` answers `get` with `pod/web-app-123`, `delete` with return code 1 and stderr text, and `rollout` with return code 0. The function test asserts the result fields and that `ProcessFake.calls` holds no rollout call. The CLI tests run the same answers through the shared `cli` fixture and the `clock` fake: table output exits 1, prints `0 pods affected`, and does not print `Resilience experiment passed`; `--format json` exits 1 and its serialized result has `pods_affected` 0 and `recovered_successfully` false.
+For chaos, `ProcessFake` answers `get` with `pod/web-app-123`, `delete` with return code 1 and a stderr that holds text in square brackets, and `rollout` with return code 0. The function test asserts the result fields and that `ProcessFake.calls` holds no rollout call. The CLI tests run the same answers through the shared `cli` fixture and the `clock` fake: table output exits 1, prints the full kubectl error and `0 pods affected`, and does not print `Resilience experiment passed`; `--format json` exits 1 and its serialized result has `pods_affected` 0 and `recovered_successfully` false. The present `print_info` lines come before the object in stdout, so the test reads the JSON from the first `{`.
 
 ## Rejected alternatives
 
 - **Accept every error in `remove_container` as before and add a check only in `sandbox stop`.** Rejected: the other three `remove_container` callers would still lose the removal result silently, and the requirement asks each caller to have a decided behavior. Evidence: `git grep -n "engine.remove_container(" -- src/devops_cli` prints 3 caller lines.
 - **Raise for every removal error, including `NotFound`.** Rejected: repeated cleanup and a concurrent external removal would report a false failure; `tests/docker/test_engine_containers.py:132` already treats an absent container as a completed removal, and a container already being removed is the same state (Docker Engine `daemon/delete.go:44`).
 - **Treat a 409 with `container is running` as done.** Rejected: that conflict leaves the container present; only the `removal of container ... is already in progress` message names a removal that is under way, as `daemon/delete.go:44` emits it.
+- **Let the first failed removal end `sandbox stop --all`.** Rejected: the registry keeps its order (`src/devops_cli/sandbox/registry.py:138-163`), so each later run fails at the same entry. In a probe with two sandboxes, a loop that ended at the first failure left the second sandbox `running`. The code of today stops that second sandbox.
+- **Print each failure in the loop and raise `typer.Exit(1)`.** Rejected: `openspec/specs/command-error-exit/spec.md:24` says that no command module reports a `DevOpsCLIError` itself. In a probe, the command result of that form had the error class `_OTHER`, and the result of the typed error had `SandboxError`.
+- **Accept `NullResource` in `_removal_complete`.** Rejected: an empty ID tells nothing about a container, so `remove_container` must not report a completed removal for it. Only `stop` knows from the entry that no container is recorded (`src/devops_cli/sandbox/registry.py:219`).
 - **Let the removal error replace the original error at cleanup callers.** Rejected: the cleanup runs because an earlier failure is already propagating (`src/devops_cli/docker/sandbox.py:274-283`, `src/devops_cli/sandbox/engine.py:375-385`, `:397-405`); replacing it hides the cause of the stop or deploy failure.
 - **Raise `ChaosExecutionError` from `execute_chaos_experiment` on a failed delete.** Rejected: the command must report `pods_affected=0` in JSON and YAML results, and the command's existing failed-experiment path returns a `ChaosExperimentResult` and exits 1 in `chaos_cmd` (`src/devops_cli/commands/k8s/diagnostics.py:376`). An exception would remove the serialized result and its zero count.
 - **Continue to the rollout check after a failed delete.** Rejected: no pod was deleted, so a healthy rollout is the shape the issue describes as a false pass (`src/devops_cli/k8s/chaos.py:91-112`).
@@ -142,8 +174,4 @@ For chaos, `ProcessFake` answers `get` with `pod/web-app-123`, `delete` with ret
 - [The daemon's 409 explanation text is matched as a string.] → The text comes from Docker Engine `daemon/delete.go:44`; a daemon that words it differently makes `remove_container` raise, which is the safe direction because the container may still be present. The 404 class check stays typed through `docker.errors.NotFound`.
 - [A cleanup warning can appear during a stopped container run.] → It appears only when the daemon refuses the removal after the original work ended or failed; the warning names the container and the daemon error, and the original result or exception stays unchanged.
 - [Chaos now exits 1 for a failed rollout in JSON and YAML output as well as table output.] → The table path already exits 1 on `recovered_successfully=False` (`src/devops_cli/commands/k8s/diagnostics.py:376`); the serialized path now follows the same contract and keeps the result when it fails.
-- [The stop `--all` loop stops at the first removal failure.] → The error propagates as a `DevOpsCLIError` per the command error rule; the remaining instances are untouched, and a later run can stop them.
-
-## Open Questions
-
-- Should a failed `sandbox stop --all` try the remaining instances after it reports the failure? The issue asks only that a failed removal keeps the status and exits 1, and the command's rule is to raise rather than catch a domain error; a later change can collect per-instance errors if operators need partial `--all` progress.
+- [A deploy that the system kills after `containers.create` and before `update_instance` leaves a container that its entry does not name.] → `stop` marks that entry `STOPPED`, as the code of today does. The container gets no name and no label of the entry (`src/devops_cli/sandbox/engine.py:277-332`), so `stop` cannot find it. This change does not alter that case.
