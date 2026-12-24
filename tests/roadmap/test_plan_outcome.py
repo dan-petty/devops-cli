@@ -294,7 +294,12 @@ def test_the_plan_reads_take_the_lines_of_the_container_main(web: WebFake) -> No
     counts = loki.query(stage_plan_query(GradeWindow.D7))
     assert [(row["metric"], row["value"][1]) for row in counts] == [({"plan": "77"}, "1")]
     [request] = web.sent
-    assert request.url.params["query"].startswith(RESULT_LINE_SELECTOR)
+    sent = request.url.params["query"]
+    assert sent.startswith(RESULT_LINE_SELECTOR)
+    for other in ("implement", "retitle"):
+        loki.push(ARGO_STEP_STREAM, line.replace("job=stage", f"job={other}"))
+    [taken] = loki.query(f"sum by (container) (count_over_time({sent} [7d]))")
+    assert taken["value"][1] == "2"
 
 
 def test_plan_outcomes_by_repo_and_read_plan_attempt_lines(web: WebFake) -> None:

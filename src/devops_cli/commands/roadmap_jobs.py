@@ -538,6 +538,7 @@ def _run_resolve_phase(
     from devops_cli.config.defaults import RowMode
     from devops_cli.config.settings import Settings
     from devops_cli.roadmap import resolve as job
+    from devops_cli.roadmap.job_result import job_lines_to_stderr
     from devops_cli.roadmap.resolve_phases import (
         agent_resolve,
         prepare_resolve,
@@ -550,7 +551,7 @@ def _run_resolve_phase(
         write_stdout("Resolve mode is off; skipping.\n")
         return
     if phase is StagePhase.AGENT:
-        with _exit_on_failure("Could not run resolve agent phase"):
+        with _exit_on_failure("Could not run resolve agent phase"), job_lines_to_stderr():
             agent_resolve(work_dir=work, settings=typed_settings)
         return
     if phase is StagePhase.PREPARE:

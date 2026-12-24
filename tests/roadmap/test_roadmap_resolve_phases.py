@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ from typer.testing import CliRunner
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions.roadmap import PhaseOutputError, RoadmapImplementError
 from devops_cli.main import app
+from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
 from devops_cli.roadmap.phases.files import RunFolders, write_json
 from devops_cli.roadmap.resolve_answer import (
     AnswerClass,
@@ -402,6 +404,21 @@ def test_resolve_cli_phase_dispatch_and_option_validation(
         )
         assert res.exit_code == 0, res.output
     assert called == ["prepare", "agent", "publish"]
+
+
+def test_the_agent_phase_of_resolve_writes_its_result_lines_to_stderr(
+    cli: Callable[..., Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The decision point `resolve.question_class` logs a `jev` line in this phase (#11250)."""
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_RESOLVE_MODE", "plan")
+    monkeypatch.setattr(
+        "devops_cli.roadmap.resolve_phases.agent_resolve",
+        lambda **_kw: log_job_result(RoadmapJob.JEV, REPO, None, "failed_open"),
+    )
+
+    result = cli("roadmap", "resolve", "--phase", "agent", "--work", str(tmp_path / "work"))
+
+    assert (result.exit_code, result.stderr.count("job=jev")) == (0, 1), result.output
 
 
 def test_offline_sources_recording_answerer_and_agent_error_branches(
