@@ -8,7 +8,7 @@
 - `SECURITY.md` rule 2 holds the egress facts of the README. `ARCHITECTURE.md` holds the facts of the local workstation model.
 - `docs/CLUSTER.md` says that dan-petty/homelab is private and holds no link to it.
 - The Copier answer `scope_descriptions` gives `scope/review` a description with no persona, because no review stage calls one.
-- One document, one test and one archived proposal use neutral example names.
+- One document and one test use neutral example names.
 
 The change edits documents, a label description and test data. No command, option, message or service changes, so the change has no spec delta and sets `skip_specs: true`. It fits one pull request.
 
