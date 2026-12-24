@@ -1196,17 +1196,6 @@ def test_a_subscribed_issues_delivery_creates_its_intake_unit_and_queues_no_full
     assert (params["repo_path"], params["item"]) == (REPO_A.casefold(), "42")
 
 
-ALTERNATIVES_LANE = "alternatives"
-
-
-def _internal_keys(lanes: _Lanes) -> dict[str, list[tuple[str, str, str]]]:
-    """The internal trigger keys each lane's rounds ran (#9817)."""
-    return {
-        lane: [key for batch in batches for key in batch.counts if key[0] == "internal"]
-        for lane, batches in lanes.batches.items()
-    }
-
-
 def test_the_app_bots_own_event_reaches_neither_lane() -> None:
     """The roadmap's own writes come back as webhooks from the GitHub App's bot. The roadmap
     consumer refuses them, and answers with the reason."""

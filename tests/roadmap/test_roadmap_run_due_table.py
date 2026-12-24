@@ -102,8 +102,7 @@ def test_the_default_table_is_the_three_lanes_in_order() -> None:
 
 def test_due_table_scenarios(seeded_store: InMemoryRoadmapStore, tmp_path: Path) -> None:
     """Intake is due by its interval, a first run, an opened issue's webhook and a reopen a poll
-    reads; a close, a label and the store's own write make nothing due. Intake placing a
-    P0 or a P1 item makes refine due in the same round."""
+    reads; a close, a label and the store's own write make nothing due."""
     seeded_store._roadmap.clock = lambda: NOW - timedelta(minutes=UNDER_MINUTES - 1)
     person = seeded_store.as_actor("alice")
     planned_item = person.seed_issue("Planned bug", milestone=PLANNED, fields=PLACED)
@@ -133,29 +132,22 @@ def test_due_table_scenarios(seeded_store: InMemoryRoadmapStore, tmp_path: Path)
     seeded_store._roadmap.changes.clear()
     seeded_store.close_by_hand(other_item, CloseReason.COMPLETED)
     own = due({POLL_KEY: 1})
-    critical = build_stub_table(
-        {
-            "intake": lambda **_: JobOutcome(placed_urgent=True),
-            "refine": lambda **_: JobOutcome(),
-        }
-    )
     quiet = build_stub_table(
         {"intake": lambda **_: JobOutcome(), "refine": lambda **_: JobOutcome()}
     )
     every = {"intake": under, "refine": under}
-    cascade = (
-        due({OPENED: 1}, stamps=every, table=critical),
+    stamped = (
         due({OPENED: 1}, stamps=every, table=quiet),
         due(stamps=every, table=quiet),
     )
-    assert (hour, opened, reopened, closed, labeled, own, cascade) == (
+    assert (hour, opened, reopened, closed, labeled, own, stamped) == (
         ((), ("intake",), ("intake",)),
         ("intake",),
         ("intake",),
         (),
         (),
         (),
-        (("intake", "refine"), ("intake",), ()),
+        (("intake",), ()),
     )
 
 
@@ -181,9 +173,10 @@ def test_webhook_or_poll_identical_and_oldest_cutoff(
     assert (res_wh, calls_wh, res_poll, calls_poll) == (("intake",), 1, ("intake",), 1)
 
 
-def test_order_and_cross_job_triggers(seeded_store: InMemoryRoadmapStore, tmp_path: Path) -> None:
-    """A first round runs metrics, then intake, then refine; with every row run within its interval,
-    intake that places a critical fix brings refine in, and a round whose only change is the
+def test_order_and_a_round_of_its_own_writes(
+    seeded_store: InMemoryRoadmapStore, tmp_path: Path
+) -> None:
+    """A first round runs metrics, then intake, then refine, and a round whose only change is the
     store's own runs nothing (#1360)."""
     calls: list[str] = []
 
@@ -196,22 +189,13 @@ def test_order_and_cross_job_triggers(seeded_store: InMemoryRoadmapStore, tmp_pa
 
     stubs = {name: make_runner(name, JobOutcome()) for name in ("metrics", "intake", "refine")}
     first = poll_round(seeded_store, tmp_path, table=build_stub_table(stubs), batch={OPENED: 1})
-    under = NOW - timedelta(minutes=UNDER_MINUTES)
-    stamp_successes(tmp_path, metrics=NOW - timedelta(minutes=5), intake=under, refine=under)
-    critical = build_stub_table(
-        {"intake": make_runner("intake", JobOutcome(placed_urgent=True))},
-        include_refine=True,
-    )
-    cascaded = poll_round(seeded_store, tmp_path, table=critical, batch={OPENED: 1})
-    stamp_successes(tmp_path, metrics=NOW - timedelta(minutes=5), intake=under, refine=under)
     seeded_store.close_by_hand(
         seeded_store.seed_issue("Closed by the job", fields=PLACED), CloseReason.COMPLETED
     )
     own = poll_round(seeded_store, tmp_path, table=build_stub_table(stubs))
-    assert (first, calls[:3], cascaded, own) == (
+    assert (first, calls[:3], own) == (
         ("metrics", "intake", "refine"),
         ["metrics", "intake", "refine"],
-        ("intake", "refine"),
         (),
     )
 
@@ -424,10 +408,10 @@ def test_intake_left_with_fresh_candidates_runs_at_the_next_poll_and_its_record_
     assert (settled, pending, unreadable) == ((), (("intake",), ("intake",)), ("intake",))
 
 
-def test_idle_records_zero_or_one_store_calls(
+def test_an_idle_round_reads_the_open_items_once_and_a_poll_the_changes_too(
     seeded_store: InMemoryRoadmapStore, tmp_path: Path
 ) -> None:
-    """Empty batch records 0 store calls; empty poll records exactly 1 changes_since call."""
+    """Both records one open_items call; the poll also records one changes_since call."""
     recent = NOW - timedelta(minutes=2)
     stamp_successes(
         tmp_path,
@@ -455,11 +439,11 @@ def test_idle_records_zero_or_one_store_calls(
     res_idle = run_due_jobs(REPO, spy_idle, batch={}, data_dir=tmp_path, now=NOW)
     spy_poll = StoreSpy(seeded_store)
     res_poll = run_due_jobs(REPO, spy_poll, batch={POLL_KEY: 1}, data_dir=tmp_path, now=NOW)
-    assert (res_idle, len(spy_idle.calls), res_poll, spy_poll.calls) == (
+    assert (res_idle, spy_idle.calls, res_poll, spy_poll.calls) == (
         (),
-        0,
+        ["open_items"],
         (),
-        ["changes_since"],
+        ["open_items", "changes_since"],
     )
 
 

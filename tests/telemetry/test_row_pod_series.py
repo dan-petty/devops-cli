@@ -170,7 +170,6 @@ def _due_table(rows: tuple[JobRow, ...]) -> tuple[JobRow, ...]:
             batch_keys=(),
             first_run_due=True,
             due_rule=None,
-            cross_job_predicate=None,
         )
         for row in lane_table(rows)
     )
