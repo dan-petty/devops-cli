@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast, get_args, get_origin, overload
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -38,6 +38,7 @@ from devops_cli.ai.client.models import (
 from devops_cli.ai.client.style_request import with_style_request
 from devops_cli.ai.schema_reflection import ViolationText
 from devops_cli.config.constants import (
+    CONST_AI_OUTPUT_LIMIT_ATTEMPTS,
     CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN,
     CONST_UNCACHED_FINISH_REASONS,
 )
@@ -297,6 +298,21 @@ def _output_limit_error(
     )
 
 
+def _run_until_uncut(run: Callable[[], Any], model_name: str, limit: int | None) -> Any:
+    """The result of `run`, started again after each reply that the output token limit cut, at
+    most `CONST_AI_OUTPUT_LIMIT_ATTEMPTS` times in all (#10902)."""
+    attempt = 1
+    while True:
+        try:
+            return run()
+        except OutputTokenLimitExceeded as exc:
+            error = _output_limit_error(model_name, limit, exc)
+            if attempt >= CONST_AI_OUTPUT_LIMIT_ATTEMPTS:
+                raise error from exc
+        logger.warning(MESSAGES.ai.structured_reply_cut.format(error=error))
+        attempt += 1
+
+
 def _emit_invalid_attempts(model_name: str, count: int) -> None:
     for _ in range(count):
         emit(AI_STRUCTURED_ATTEMPTS_TOTAL, 1.0, {"model": model_name, "outcome": "invalid"})
@@ -316,7 +332,9 @@ def run_structured_output[T: StructuredReply](
     completion_limit: int | None = None,
     is_reasoning: bool = False,
 ) -> tuple[T, str, FinishReason | None]:
-    """Execute one structured pydantic-ai agent run and map errors, metrics, and raw reply."""
+    """Execute one structured pydantic-ai agent run and map errors, metrics, and raw reply.
+
+    `_run_until_uncut` starts the run again when the output token limit cuts the reply."""
     from devops_cli.ai.client import factory
     from devops_cli.ai.spend.stage import resolve_spend_stage
     from devops_cli.roadmap.agent_run import model_call_error
@@ -354,15 +372,15 @@ def run_structured_output[T: StructuredReply](
     )
 
     try:
-        result = agent.run_sync(
-            user_prompt,
-            message_history=history,
-            model_settings=model_settings,
+        result = _run_until_uncut(
+            lambda: agent.run_sync(
+                user_prompt, message_history=history, model_settings=model_settings
+            ),
+            model_name,
+            completion_limit,
         )
     except ModelAPIError as exc:
         raise model_call_error(exc, f"Model '{model_name}'") from exc
-    except OutputTokenLimitExceeded as exc:
-        raise _output_limit_error(model_name, completion_limit, exc) from exc
     except UnexpectedModelBehavior as exc:
         cause = exc.__cause__
         if isinstance(cause, (ValidationError, ToolRetryError, ModelRetry)):

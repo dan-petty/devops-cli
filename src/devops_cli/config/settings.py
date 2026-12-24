@@ -81,6 +81,7 @@ from devops_cli.config.defaults import (
     DEFAULT_AI_REFERENCE_PROVIDER,
     DEFAULT_AI_REQUEST_TIMEOUT_SECONDS,
     DEFAULT_AI_REVIEW_CONTEXT_WINDOW,
+    DEFAULT_AI_REVIEW_MAX_TOKENS,
     DEFAULT_AI_REVIEW_MODEL,
     DEFAULT_AI_REVIEW_REASONING_EFFORT,
     DEFAULT_AI_SUPPORTS_REASONING,
@@ -1005,6 +1006,11 @@ class AIReviewTaskOverride(AITaskOverride):
     reasoning_effort: AIReasoningEffort | None = Field(
         default=DEFAULT_AI_REVIEW_REASONING_EFFORT,
         description="Reasoning effort of this task, in place of `ai.reasoning_effort`",
+    )
+    max_tokens: int | None = Field(
+        default=DEFAULT_AI_REVIEW_MAX_TOKENS,
+        gt=0,
+        description="Limit of the reply of this task in tokens, in place of `ai.max_tokens`",
     )
 
 

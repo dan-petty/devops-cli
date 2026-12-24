@@ -3839,6 +3839,10 @@ CONST_AI_GATEWAY_URL_SETTINGS: Final[dict[str, str]] = {
 # count in the same limit, so the cap is about 8 times the default. It is far under the 128,000
 # output tokens that `claude-sonnet-5-5` allows.
 CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS: Final[int] = 32_000
+# The model replies that one structured call takes when the output token limit cuts each of them
+# (#10902). A DeepSeek reply that runs to the limit is random: on 2026-12-24, 5 of 36 calls with
+# the messages of 3 failed refine items ran to it, and 31 gave an answer.
+CONST_AI_OUTPUT_LIMIT_ATTEMPTS: Final[int] = 2
 # The loopback host name (RFC 6761). With the loopback addresses, which `ipaddress` recognises,
 # it names the workstation itself, so a configured service URL may use it without
 # `ai.allow_private_network` (`configured_level`).

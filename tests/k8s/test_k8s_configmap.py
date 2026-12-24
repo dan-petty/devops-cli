@@ -14,7 +14,9 @@ import pytest
 import yaml
 from ruamel.yaml import YAML
 
+from devops_cli.config.defaults import DEFAULT_AI_REVIEW_MAX_TOKENS
 from devops_cli.config.settings import (
+    AIReviewTaskOverride,
     GitHubAppConfig,
     InfraConfig,
     InfraRepoConfig,
@@ -834,3 +836,17 @@ def test_every_deepseek_task_sets_a_reasoning_effort(name: str) -> None:
 
     assert "refine" in deepseek_tasks
     assert {task: effort for task, effort in deepseek_tasks.items() if not effort} == {}
+
+
+@pytest.mark.parametrize("name", ["configmap.yaml", "configmap-sandbox.yaml"])
+def test_every_structured_deepseek_task_caps_its_reply(name: str) -> None:
+    """The model does not obey `reasoning_effort`, so each task whose job asks for a structured
+    reply caps the reply at the limit of the review task (#10902)."""
+    tasks = _committed_config(name)["ai"]["tasks"]
+
+    caps = {
+        task: tasks[task].get("max_tokens") for task in ("refine", "refine_review", "consolidate")
+    }
+
+    assert caps == dict.fromkeys(caps, AIReviewTaskOverride().max_tokens)
+    assert AIReviewTaskOverride().max_tokens == DEFAULT_AI_REVIEW_MAX_TOKENS

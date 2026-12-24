@@ -377,6 +377,7 @@ class AIMessages:
         "{model} is not a StructuredReply. Derive the reply model from StructuredReply, so its "
         "schema lists each key as required."
     )
+    structured_reply_cut: str = "{error} The call starts again with the same messages."
 
 
 @dataclass(frozen=True)

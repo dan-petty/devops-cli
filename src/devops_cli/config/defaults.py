@@ -138,6 +138,9 @@ DEFAULT_AI_REVIEW_MODEL: str = "openrouter/deepseek/deepseek-v4.1-flash-1214"
 DEFAULT_AI_REVIEW_CONTEXT_WINDOW: int = 256000
 # With no effort, 11 of 45 review calls spent the whole output limit on reasoning (#5521).
 DEFAULT_AI_REVIEW_REASONING_EFFORT: Final = "medium"
+# The model does not obey the effort, so the reply has a cap too (#10902). The largest reply that
+# gave an answer in the 5 days to 2026-12-24 had 63,706 tokens, and the next 45,083.
+DEFAULT_AI_REVIEW_MAX_TOKENS: int = 64000
 DEFAULT_OLLAMA_MAX_PARALLEL: int = 2
 DEFAULT_OLLAMA_SLOT_TIMEOUT_SECONDS: float = 900.0
 DEFAULT_OLLAMA_SLOT_POLL_INTERVAL_SECONDS: float = 2.0

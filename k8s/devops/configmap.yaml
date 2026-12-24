@@ -97,14 +97,19 @@ data:
           reasoning_effort: medium
         # Refine ran a trial on the local model from 2026-11-16, and returned to DeepSeek on the
         # same day: 2 of its first 8 runs ended with no structured reply (UnexpectedModelBehavior).
+        # The model does not obey `reasoning_effort`, so the tasks with a structured reply cap it
+        # (`DEFAULT_AI_REVIEW_MAX_TOKENS`). A reply that the cap cuts is asked for once more
+        # (#10902).
         refine:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
           reasoning_effort: medium
+          max_tokens: 64000
         refine_review:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
           reasoning_effort: medium
+          max_tokens: 64000
         # The alternatives check ran a first trial on the local model on 2026-11-16, and returned
         # to DeepSeek on the same day: it passed 8 of 20 runs, and 11 ended with no structured
         # reply (UnexpectedModelBehavior) (#5933). The second trial starts with #10683. In the 7
@@ -122,6 +127,7 @@ data:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
           reasoning_effort: medium
+          max_tokens: 64000
         # The agent of the implement job runs on this group (#3573). Its prompts, which hold the
         # code of the repository, leave the cluster to OpenRouter (SECURITY.md rule 13). The
         # window is 256,000 tokens. No provider limit sets it: on 2026-11-19 each fp8 endpoint of
