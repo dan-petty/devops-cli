@@ -47,7 +47,7 @@ Pass the collector as a required parameter to `_apply_single_manifest`, `_apply_
 | Teardown manifest delete | `delete manifest <name>` |
 | Helm uninstall | `uninstall <release>` |
 
-`_apply_post_helm_paths` passes its collector to `_apply_manifest_files` for a file path and keeps `_apply_kustomizations` unchanged for a directory. `deploy_stack` creates one collector before the kustomize base and passes it through steps 4 to 9b. `teardown_stack` creates one collector before step 1 and passes it to the manifest loop, the rendered ConfigMap delete, the Helm uninstall loop and `_teardown_namespaces`.
+`_install_single_release` records a failed install with `failures.record` and keeps `print_success(f"{release['name']} installed")` only when `result.returncode == 0`, so a failed release prints no success message. `_apply_post_helm_paths` passes its collector to `_apply_manifest_files` for a file path and keeps `_apply_kustomizations` unchanged for a directory. `deploy_stack` creates one collector before the kustomize base and passes it through steps 4 to 9b. `teardown_stack` creates one collector before step 1 and passes it to the manifest loop, the rendered ConfigMap delete, the Helm uninstall loop and `_teardown_namespaces`.
 
 A top-level `_report_step_failures(failures)` prints each message with `print_error(message, prefix=False)` and raises `typer.Exit(1)` when the collector is not empty. When it is empty it does nothing.
 

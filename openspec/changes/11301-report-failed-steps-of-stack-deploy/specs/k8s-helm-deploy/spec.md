@@ -18,7 +18,7 @@
 
 #### Scenario: A Helm release install fails
 - **WHEN** a process double answers exit code 1 with stderr `release failed` for `helm upgrade --install` of release `loki` during `devops k8s deploy-stack`
-- **THEN** the output names `loki` and `release failed`, omits `Kubernetes stack (...) deployed.`, and the command exits 1
+- **THEN** the output names `loki` and `release failed`, omits `loki installed` and `Kubernetes stack (...) deployed.`, and the command exits 1
 
 ### Requirement: teardown-stack reports failed deletes
 `devops k8s teardown-stack` SHALL record each `kubectl delete` of a rendered ConfigMap, the stack kustomization, a namespace, or a manifest that exits non-zero with the step and error text, SHALL continue with the remaining steps, SHALL omit the `torn down` success line, and SHALL exit 1 when any step failed.
