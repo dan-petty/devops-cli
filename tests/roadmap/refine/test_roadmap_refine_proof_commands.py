@@ -4,7 +4,12 @@ criterion names must run in the repository of the item (#8932).
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+from typing import Any
+
 import pytest
+from pydantic_ai.messages import UserPromptPart
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_END_MARKER,
@@ -16,14 +21,24 @@ from devops_cli.roadmap.refine.proof_commands import precommit_hook_stages, unru
 from devops_cli.roadmap.refine.refine import (
     AcceptanceCriterion,
     JobCheck,
+    QuestionAnswer,
     RefinementProposal,
     _refinable,
     form_check_details,
     form_checks,
+    plan_refine,
 )
 from devops_cli.roadmap.stores.store import Item, RefineRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.roadmap_refine import require_item, seed_item
+from tests.support.roadmap_refine import (
+    REPO,
+    ApprovingVerifier,
+    MockLLMClient,
+    require_item,
+    seed_item,
+    seed_new_items,
+)
+from tests.support.scripted_model import Script
 
 _HOOKS = {"kube-linter": frozenset({"manual"}), "ruff": frozenset({"pre-commit"}), "any": None}
 
@@ -266,6 +281,91 @@ repos:
         "inherited": frozenset({"pre-commit"}),
         "remote": None,
     }
+
+
+def _steps(store: InMemoryRoadmapStore, source: Path) -> list[tuple[str, dict[str, Any]]]:
+    """The instructions and the request document of the two model steps of one round: the
+    proposal, and the investigation of the fact that the proposal leaves open."""
+    seed_new_items(store, ("P1-High",))
+    settled = _proposal("a person reads the item")
+    fact = QuestionAnswer(question="Where is the sample function?", answer="?", kind="fact")
+    client = MockLLMClient(settled.model_copy(update={"key_questions": [fact]}))
+    script = Script(settled)
+    plan_refine(
+        store,
+        repo=REPO,
+        source=source,
+        model=client,
+        investigator=script.model(),
+        verifier=ApprovingVerifier(),
+    )
+    system, document, _ = client.calls[0]
+    asked = next(
+        part.content for part in script.seen[0][0].parts if isinstance(part, UserPromptPart)
+    )
+    return [
+        (system, json.loads(document)),
+        (script.instructions[0] or "", json.loads(str(asked))),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("config", "listed"),
+    [
+        (
+            """
+repos:
+  - repo: local
+    hooks:
+      - id: kube-linter
+        stages: [manual]
+      - id: ruff
+        stages: [pre-push, commit]
+  - repo: https://example.com/hooks
+    rev: v1
+    hooks:
+      - id: check-yaml
+""",
+            [
+                {"id": "kube-linter", "stages": ["manual"]},
+                {"id": "ruff", "stages": ["pre-commit", "pre-push"]},
+                {"id": "check-yaml", "stages": []},
+            ],
+        ),
+        (None, []),
+        ("repos: [", []),
+    ],
+    ids=["hooks-of-the-commit", "no-config", "config-that-does-not-parse"],
+)
+def test_each_step_gets_the_hooks_of_the_commit_with_their_stages(
+    store: InMemoryRoadmapStore, git_repo: Path, config: str | None, listed: list[dict[str, Any]]
+) -> None:
+    """The model reads the hooks that the form check reads, so it can name one that runs. A hook
+    with no stage in the config has an empty list of stages (#11252)."""
+    if config is not None:
+        (git_repo / ".pre-commit-config.yaml").write_text(config, encoding="utf-8")
+
+    assert [request["precommit_hooks"] for _, request in _steps(store, git_repo)] == [
+        listed,
+        listed,
+    ]
+
+
+def test_the_instructions_name_no_hook_that_the_request_does_not_list(
+    store: InMemoryRoadmapStore, git_repo: Path
+) -> None:
+    """The instructions go to each repository, so they point to the list and name no hook of one
+    repository. The repository has no config, so its list is empty and only the placeholder of an
+    id passes the form check of the commands (#11252)."""
+    steps = [
+        (
+            "`precommit_hooks`" in instructions,
+            unrunnable_commands(instructions, hook_stages={"<id>": None}),
+        )
+        for instructions, _ in _steps(store, git_repo)
+    ]
+
+    assert steps == [(True, []), (True, [])]
 
 
 def test_unrunnable_commands_names_each_command_once_with_its_reason() -> None:

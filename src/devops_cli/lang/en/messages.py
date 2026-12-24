@@ -316,6 +316,7 @@ class AIMessages:
         "Fallback recorded: {badge} -> {target}; `devops ai gateway failover` reroutes requests"
     )
     resume_dry_run: str = "[DRY RUN] Flag not cleared: {badge}"
+    gateway_rate_limit_waited: str = "The LLM gateway answered HTTP 429. The model call goes again after a wait of {seconds:.0f} s."
     constellation_title: str = "Agent Constellation Fleet"
     constellation_flag_only: str = (
         "[muted]This flag records intent only: no running task reads it.[/muted]"
@@ -3733,6 +3734,10 @@ class RoadmapMessages:
         "as data.\n\n{log}"
     )
     agent_tool_call: str = "agent call {number}: {tool} {outcome}"
+    agent_tool_timeout: str = (
+        "The workspace did not answer in time, so this call has no result. A command of the call can "
+        "have run in part. Read the state of the checkout before you make the call again."
+    )
     agent_warning_no_hooks: str = (
         "Warning: the default branch has no `{file}`, so no git hook checks the work."
     )
@@ -4026,6 +4031,10 @@ class RoadmapMessages:
         "The pod of Job {job} was unschedulable for {silence} seconds. The Service ended the Job "
         "by its deadline of {seconds} seconds and freed its lane slot."
     )
+    implement_deadline_refused: str = (
+        "The Service could not change the deadline of Job {job} of #{number}. This round goes on "
+        "with the other items, and the next round tries again. {error}"
+    )
     implement_deadline_stalled: str = (
         "The log of Job {job} did not change for {silence} seconds. The Service ended the Job by "
         "its deadline of {seconds} seconds."
@@ -4207,6 +4216,11 @@ class RoadmapMessages:
         '`max_over_time(ALERTS{{alertname="{alert}"}}[24h])` gave no series, and the query '
         "for `Watchdog` gave a series, so the read works. The incident job closes this issue. "
         "It files a new issue when the alert fires again."
+    )
+    incident_issue_repo_not_managed: str = (
+        "roadmap.incident.issue_repo names {repo}, which service.repos does not hold. The Service "
+        "has write access to its managed repositories only. Add {repo} to service.repos, or change "
+        "roadmap.incident.issue_repo."
     )
     incident_closed_quiet_alert_log: str = "incident closed a quiet alert issue: item=#%d alert=%s"
     stage_closed_quiet_alert_log: str = (

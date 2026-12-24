@@ -31,6 +31,13 @@ data:
       # price), and the dated model gets its calls back when its checks pass. A call in flight
       # when the stall begins still fails, and the client sends it again (#5965).
       model: openrouter/deepseek/deepseek-v4.1-flash-1214
+      # The sampling that the publisher of this model recommends. With the defaults of the code
+      # (0.1 and 0.95), the reasoning often has no end: on 2026-12-24, 12 of 30 replayed review
+      # calls ran to 64,000 tokens with no answer, and 0 of 30 did with these values (#11253). A
+      # task on another model sets its own sampling. The agents of the stage and implement jobs
+      # send no sampling.
+      temperature: 1.0
+      top_p: 1.0
       # `model` and `tasks.*.model` name generative models: they write the plans, comments, code
       # and findings, and they use tools. A decision model is a different kind: it answers one
       # closed question (yes/no, one option or a rubric) with a calibrated probability and writes
@@ -96,10 +103,10 @@ data:
           reasoning_effort: medium
         # Refine ran a trial on the local model from 2026-11-16, and returned to DeepSeek on the
         # same day: 2 of its first 8 runs ended with no structured reply (UnexpectedModelBehavior).
-        # The model does not obey `reasoning_effort`, and a reply can run to the output limit of
-        # 131,072 tokens with no answer. The tasks of refine, consolidate and review cap a reply at
-        # 64,000 tokens, and the call asks for a cut reply one more time (#10902). From 2026-12-17
-        # to 2026-12-21, 99% of the good replies had fewer than 65,536 tokens.
+        # A reply can run to the output limit of 131,072 tokens with no answer, most often at a low
+        # temperature (see `ai.temperature` above). The tasks of refine, consolidate and review cap
+        # a reply at 64,000 tokens, and the call asks for a cut reply one more time (#10902). From
+        # 2026-12-17 to 2026-12-21, 99% of the good replies had fewer than 65,536 tokens.
         refine:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
@@ -123,6 +130,8 @@ data:
         alternatives:
           model: local/qwen3.8:27b
           context_window: 262144
+          temperature: 0.1
+          top_p: 0.95
         consolidate:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
@@ -153,6 +162,8 @@ data:
         # 2026-11-15, so its prompts stay in the cluster.
         intake:
           model: local/qwen3.8:27b
+          temperature: 0.1
+          top_p: 0.95
         chat:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           reasoning_effort: medium

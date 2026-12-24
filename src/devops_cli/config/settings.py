@@ -1220,12 +1220,12 @@ class AIConfig(BaseModel):
         default=False, description="Permit private-IP network targets"
     )
     max_retries: Annotated[int, Variable()] = Field(
-        description="Maximum retry count for AI requests upon response validation failure. A call to the LLM gateway is also sent at most this many times again, and only when it did not reach the gateway, or when its stream failed before its first event: the gateway retries every other failure",
+        description="Maximum retry count for AI requests upon response validation failure. A call to the LLM gateway is also sent at most this many times again, and only when it did not reach the gateway, or when its stream failed before its first event: the gateway retries every other failure. This count does not apply to HTTP 429: the call waits for `retry-after` and goes again, with a limit of its own",
         default=DEFAULT_AI_MAX_RETRIES,
         ge=0,
     )
     request_timeout_seconds: Annotated[int, Variable()] = Field(
-        description="The seconds that one pydantic-ai call to a chat group of the LLM gateway may take: every send of the call and the read of its stream. A call past it raises ModelRequestTimeout and is not sent again. Keep it above the router timeout of the gateway, so the gateway can retry a stuck attempt or fall back first. The implement step uses `roadmap.implement.request_timeout_seconds`",
+        description="The seconds that one pydantic-ai call to a chat group of the LLM gateway may take: every send of the call and the read of its stream. A call past it raises ModelRequestTimeout and is not sent again. Keep it above the router timeout of the gateway, so the gateway can retry a stuck attempt or fall back first. The implement step uses `roadmap.implement.request_timeout_seconds`. A structured call with a time limit of its own, such as `roadmap.intake.call_timeout_s`, uses that limit",
         default=DEFAULT_AI_REQUEST_TIMEOUT_SECONDS,
         ge=1,
     )
@@ -2367,7 +2367,7 @@ class RoadmapIntakeConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         ge=1,
     )
     total_timeout_s: Annotated[int, Variable()] = Field(
-        description="Time budget in seconds for the model calls of one issue; no call starts after it (#8395)",
+        description="Time budget in seconds for the proposal calls of one issue; no call starts after it, and the embedding call does not count (#8395, #11229)",
         default=DEFAULT_ROADMAP_INTAKE_TOTAL_TIMEOUT_S,
         ge=1,
     )
@@ -2598,6 +2598,10 @@ class RoadmapIncidentConfig(RowCadenceConfig):
         description="Environment tree repository (`owner/name`) whose `k8s/` commits feed incident timelines",
         default=None,
     )
+    issue_repo: Annotated[str | None, Variable()] = Field(
+        description="The repository (`owner/name`) in which `devops roadmap step incident` files the issues of cluster alerts. `service.repos` must hold it, because the Service has write access to its managed repositories only; else the step stops with an error. An alert that has an open issue in the first repository of `service.repos` keeps that issue and gets no second one. The issue of a `CIJobTimeOverBudget` alert and the triggers of a repository stay in their own repository. Unset, the first repository of `service.repos` gets each issue (#11281)",
+        default=None,
+    )
     triggers: RoadmapIncidentJobTriggersConfig = Field(
         description="Incident trigger thresholds with SRE guideline defaults",
         default_factory=RoadmapIncidentJobTriggersConfig,
@@ -2606,6 +2610,14 @@ class RoadmapIncidentConfig(RowCadenceConfig):
         description="The GitHub login of the incident commander (docs/guidelines/sre.md, Incident response). A new incident issue gets this login as its assignee, so GitHub notifies the commander. When a page of a class finds an open incident issue with no assignee, the job adds this login to it. GitHub refuses a new issue with HTTP 422 when it cannot assign the login in the repository, so the job checks the login first. When GitHub cannot assign it, the job adds no assignee and logs a warning, and a new issue opens with no assignee. Unset, the job assigns nobody (#9469, #9613)",
         default=None,
     )
+
+    @field_validator("issue_repo")
+    @classmethod
+    def _issue_repo_is_a_repository(cls, value: str | None) -> str | None:
+        """The value is `owner/name` (`RepoRef`)."""
+        if value is not None:
+            _check_repository_names([value], "roadmap.incident.issue_repo")
+        return value
 
     @field_validator("commander")
     @classmethod

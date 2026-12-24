@@ -44,6 +44,7 @@ from devops_cli.github.branch_update import (
     parse_update_error,
     plan_update_single_pr,
 )
+from devops_cli.github.check_verdict import read_pr_checks
 from devops_cli.github.client import PullStatus
 from devops_cli.github.defect_classifier import (
     PRHardeningAudit,
@@ -660,8 +661,6 @@ def pr_checks(
         if res.stdout:
             _echo_masked(res.stdout)
         return
-    from devops_cli.github.check_verdict import read_pr_checks
-
     verdict = read_pr_checks(number, repo, required=required, runner=run_gh)
     _render_check_verdict_table(number, verdict)
     if verdict.exit_code != 0:
@@ -1585,13 +1584,36 @@ def _read_pr_to_ready(number: int, owner: str, repo_name: str) -> dict[str, Any]
     return fetch_pr_details(owner, repo_name, number, runner=run_gh)
 
 
+def _wait_while_check_runs(
+    pr_data: dict[str, Any], owner: str, repo_name: str, number: int
+) -> None:
+    """Exit 8 while a check of the head of pull request `number` runs (#11211).
+
+    A new head starts each check again, so an already ready pull request must not get a
+    push-new-head message while one of its checks runs. A failed read of the checks exits 1 with
+    its reason, and a head that reports no check keeps the code scanning answer."""
+    if pr_data.get("merged") is True:
+        return
+    from devops_cli.roadmap.implement.implement_pull import running_check_text
+
+    checks = read_pr_checks(number, f"{owner}/{repo_name}", runner=run_gh)
+    if checks.unread_reason:
+        print_error(checks.unread_reason, safe=True)
+        raise typer.Exit(1)
+    if checks.reports_nothing or checks.pending_count == 0:
+        return
+    print_error(running_check_text(checks), safe=True)
+    raise typer.Exit(8)
+
+
 def _refuse_code_scanning_blockers(
     pr_data: dict[str, Any], owner: str, repo_name: str, number: int
 ) -> None:
     """Print each code scanning blocker of pull request `number` and exit 1 when it holds one.
 
     A pull request that is already ready runs no draft verdict, so `pr ready` asks for the code
-    scanning blockers alone (#10974)."""
+    scanning blockers alone (#10974). The check state of the head is read before the blockers
+    (#11211)."""
     blockers = code_scanning_blockers(pr_data, owner, repo_name, number)
     for blocker in blockers:
         print_error(blocker.text, safe=True)
@@ -1642,11 +1664,12 @@ def ready_pr(
     `blocked` state prints as a warning, since a required review comes after ready. `gh pr checks`
     reads the checks. A head commit with no check waits for one, unless the rules of the base
     branch require no check. Then the command says so and marks the pull request ready. On a pull
-    request that is already ready, it names each code scanning blocker and exits 1. For an
-    implement pull request, it names each unticked task group. Extra `gh pr ready` arguments (such
-    as `--undo`) pass through to `gh pr ready`; `--undo` converts a pull request back to draft
-    without running readiness checks. It sets the Status of the roadmap item the pull request
-    closes to In Review.
+    request that is already ready, it names the running check and exits 8 while a check of the
+    head is pending, exits 1 with the reason when it cannot read the checks, and otherwise names
+    each code scanning blocker and exits 1. For an implement pull request, it names each unticked
+    task group. Extra `gh pr ready` arguments (such as `--undo`) pass through to `gh pr ready`;
+    `--undo` converts a pull request back to draft without running readiness checks. It sets the
+    Status of the roadmap item the pull request closes to In Review.
     """
     extra_args = list(ctx.args)
     _refuse_removed_ready_flags(extra_args)
@@ -1675,6 +1698,7 @@ def ready_pr(
     pr_data = _read_pr_to_ready(number, owner, repo_name)
     if pr_data and not pr_data.get("draft", True):
         print_info(MESSAGES.pr.pr_already_ready.format(number=number))
+        _wait_while_check_runs(pr_data, owner, repo_name, number)
         _refuse_code_scanning_blockers(pr_data, owner, repo_name, number)
         return
 

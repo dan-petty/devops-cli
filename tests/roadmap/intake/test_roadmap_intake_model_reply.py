@@ -8,8 +8,10 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx2
 import pytest
 from pydantic import ValidationError
+from pydantic_ai import Agent
 
 from devops_cli.ai.client.models import AIClientError, StructuredOutputValidationError
 from devops_cli.config.settings import AIConfig, RoadmapIntakeConfig
@@ -26,8 +28,11 @@ from devops_cli.roadmap.intake.intake_model import (
     ModelProposal,
     ProposalRequest,
 )
+from tests.support.embedding_replies import gateway_config, gateway_reply, serve
 from tests.support.fakes.clock import ClockFake
+from tests.support.fakes.http import WebFake
 from tests.support.fakes.model import ModelFake
+from tests.support.llm_stream_fakes import serve_llm
 from tests.support.roadmap_intake import DEFAULT_PROPOSAL, REPO, Embedder, FakeModel, Roadmap
 
 
@@ -278,6 +283,17 @@ def test_embed_failure_names_embed_phase() -> None:
     assert "embed" in str(caught.value).lower()
 
 
+def test_the_comparison_of_intake_waits_for_the_rate_limit_of_the_gateway(
+    clock: ClockFake, web: WebFake
+) -> None:
+    """The engine that intake builds waits one rate-limit window and sends the batch again."""
+    sent = serve(web, lambda _request: httpx2.Response(429), gateway_reply)
+
+    vectors = GatewayIntakeModel(gateway_config(), api_key="sk-gateway").embed(["issue title"])
+
+    assert (len(sent), clock.waits, vectors) == (2, [60.0], [[0.5] * 4])
+
+
 def test_proposal_retries_retryable_5xx_after_backoff_then_succeeds(clock: ClockFake) -> None:
     """A retryable gateway 5xx retries once after `backoff_s` via `clock.sleep` (#8395)."""
 
@@ -342,16 +358,41 @@ def test_proposal_retry_limit_raises_with_phase_and_status(clock: ClockFake) -> 
     assert "503" in msg
 
 
-def test_total_timeout_stops_propose_after_slow_embed(clock: ClockFake) -> None:
-    """When `embed` spends `total_timeout_s`, `propose` raises `RoadmapTimeBudgetError` (#8395)."""
+def test_a_lasting_rate_limit_ends_a_proposal_inside_its_total_timeout(
+    web: WebFake, clock: ClockFake
+) -> None:
+    """The wait for the request limit of the gateway stays inside `call_timeout_s`. So a proposal
+    under a lasting HTTP 429 ends inside `total_timeout_s`, and its error names the status and not
+    a spent budget (#11247)."""
+    limited = {"error": {"message": "Limit type: requests. Current limit: 120"}}
+    sent = serve_llm(
+        web, lambda _r: httpx2.Response(429, headers={"retry-after": "60"}, json=limited)
+    )
+    ai = AIConfig(provider="gateway", gateway_url="http://example.com:4000", model="devops-coder")
+    cfg = RoadmapIntakeConfig()
+    model = GatewayIntakeModel(ai, api_key="sk-test", config=cfg)
+    started = clock.monotonic()
+
+    with (
+        Agent.using_sleep(clock.sleep_async),
+        pytest.raises(ModelGatewayUnreachableError, match=r"propose .*HTTP 429"),
+    ):
+        model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+
+    assert len(sent) == cfg.max_attempts
+    assert clock.monotonic() - started < cfg.total_timeout_s
+
+
+def test_a_slow_embed_spends_no_proposal_budget(clock: ClockFake) -> None:
+    """`embed` that takes more than `total_timeout_s` leaves the budget of `propose` equal (#11229)."""
 
     class _SlowEmbedder:
         def embed_texts(self, texts: list[str], *, is_query: bool = False) -> list[list[float]]:
-            clock.shift(120.0)
+            clock.shift(200.0)
             return [[1.0, 0.0] for _ in texts]
 
     @dataclass
-    class _NeverCalledClient:
+    class _Client:
         called: bool = False
 
         def chat_structured(
@@ -366,17 +407,15 @@ def test_total_timeout_stops_propose_after_slow_embed(clock: ClockFake) -> None:
             return schema.model_validate(DEFAULT_PROPOSAL)
 
     cfg = RoadmapIntakeConfig(total_timeout_s=120)
-    client = _NeverCalledClient()
+    client = _Client()
     model = GatewayIntakeModel(AIConfig(), embedder=_SlowEmbedder(), client=client, config=cfg)
     model.embed(["one"])
 
-    with pytest.raises(RoadmapTimeBudgetError) as caught:
-        model.propose(ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",)))
+    result = model.propose(
+        ProposalRequest(title="t", body="b", shortlist=(), types=("type/feature",))
+    )
 
-    msg = str(caught.value)
-    assert not client.called
-    assert "roadmap.intake.total_timeout_s" in msg
-    assert "propose" in msg
+    assert (client.called, result.priority) == (True, DEFAULT_PROPOSAL["priority"])
 
 
 def test_each_candidate_of_a_round_gets_its_own_total_timeout(clock: ClockFake) -> None:

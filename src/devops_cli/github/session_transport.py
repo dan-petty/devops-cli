@@ -105,6 +105,7 @@ from devops_cli.github.rate_limiter import (
 )
 from devops_cli.github.request_classifier import (
     GitHubRequest,
+    describe_session_request,
     is_safe_to_resend,
     is_write_request,
 )
@@ -221,16 +222,18 @@ def _gh_api_command(url: str) -> list[str]:
     return [CONST_GH_API_SUBCOMMAND, httpx2.URL(url).path]
 
 
-def pace_request(method: str, url: str, identity: str) -> tuple[str, dict[str, str] | None]:
+def pace_request(
+    method: str, url: str, identity: str, body: bytes = b""
+) -> tuple[str, dict[str, str] | None]:
     """Wait for the request's turn on the ledger of the identity `identity` names, as `run_gh`
-    waits for `gh api <path>`. A write waits as a write. Return the rate-limit resource that the
-    request spends, and for a paced request the labels of its request scope, read in this thread
-    (#3497)."""
+    waits for `gh api <path>`. A write waits as a write, and `body` tells whether a GraphQL request
+    is one (#11288). Return the rate-limit resource that the request spends, and for a paced
+    request the labels of its request scope, read in this thread (#3497)."""
     command = _gh_api_command(url)
     resource = gh_request_resource(command)
     if not gh_request_is_paced(command):
         return resource, None
-    is_mutation = is_write_request(GitHubRequest(method, command[1]))
+    is_mutation = is_write_request(describe_session_request(method, command[1], body))
     identity_rate_limiter(identity).acquire(subcommand=resource, is_mutation=is_mutation)
     return resource, request_labels()
 
@@ -344,10 +347,10 @@ class SessionGitHubAPI(GitHubAPI):
         )
         self._identity = identity
 
-    def _pace(self, method: str, url: str) -> tuple[str, dict[str, str] | None]:
+    def _pace(self, method: str, url: str, body: bytes) -> tuple[str, dict[str, str] | None]:
         """Wait for the attempt's turn on the ledger. Return the resource it spends, and the
         labels that count it, or None when it is not paced."""
-        return pace_request(method, url, self._identity.key)
+        return pace_request(method, url, self._identity.key, body)
 
     async def _request(
         self, method: str, url: str, headers: Mapping[str, str], body: bytes = b""
@@ -365,7 +368,7 @@ class SessionGitHubAPI(GitHubAPI):
         attempt = 1
         while True:
             resource, labels = await anyio.to_thread.run_sync(
-                self._pace, method, url, abandon_on_cancel=True
+                self._pace, method, url, body, abandon_on_cancel=True
             )
             status: int | None = None
             req_start: float | None = None

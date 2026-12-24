@@ -10,8 +10,9 @@
 # `subPath: run` and reads only the ESO-minted gateway key (`devops-jobs-llm-key`, ADR 0061, #7075).
 #
 # The mutex `item-<owner>.<name>-shard-<k>` (ADR 0022 section 4) holds one unit per item, with
-# `<k>` the item number modulo 16, so the lock set stays bounded, and semaphore
-# `agent` of ConfigMap `roadmap-limits` bounds concurrent model units. The Workflow sets
+# `<k>` the item number modulo 16, so the lock set stays bounded. Semaphore `implement` of
+# ConfigMap `roadmap-limits` runs one implement Workflow at one time: the largest node has too
+# little room for two `agent` pods, and a queued Workflow has no pod (#11248). The Workflow sets
 # `automountServiceAccountToken: false` and `executor.serviceAccountName: argo-executor`; each step
 # pod runs as ServiceAccount `devops-cli`.
 apiVersion: argoproj.io/v1alpha1
@@ -47,14 +48,15 @@ spec:
     semaphores:
       - configMapKeyRef:
           name: roadmap-limits
-          key: agent
+          key: implement
   serviceAccountName: devops-cli
   automountServiceAccountToken: false
   executor:
     serviceAccountName: argo-executor
-  # Workflow-level deadline covers wait for the item mutex plus execution. The Service extends it
-  # on log progress and terminates a Workflow whose newest step pod is silent for the stall time,
-  # a `Pending` pod included (`implement_deadline.py`, #3063, #10051).
+  # The Workflow deadline counts from the time that the Workflow holds its mutex and its semaphore
+  # slot: a queued Workflow has no start time. The Service extends it on log progress and
+  # terminates a Workflow whose newest step pod is silent for the stall time, a `Pending` pod
+  # included (`implement_deadline.py`, #3063, #10051).
   activeDeadlineSeconds: 14400
   ttlStrategy:
     secondsAfterCompletion: 86400

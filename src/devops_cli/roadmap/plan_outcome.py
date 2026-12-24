@@ -18,7 +18,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from devops_cli.k8s.logql import execute_loki_query, parse_logql_query
 from devops_cli.roadmap.failure import FailureClass
-from devops_cli.roadmap.job_result import LINE_PREFIX, RoadmapJob
+from devops_cli.roadmap.job_result import (
+    LINE_PREFIX,
+    RESULT_LINE_SELECTOR,
+    RESULT_LINES,
+    RoadmapJob,
+)
 from devops_cli.roadmap.pr_verdict import (
     BotPull,
     ForgeOutcome,
@@ -34,16 +39,6 @@ if TYPE_CHECKING:
 _PAIR_RE: Final[re.Pattern[str]] = re.compile(r"([a-z_]+)=([^\s]+)")
 _EPOCH_ZERO_CUTOFF: Final = 1_000_000_000_000
 _LOKI_LINE_LIMIT: Final = 5000
-# Not `RESULT_LINE_SELECTOR`: this reader takes only the lines `job=stage` and `job=implement`.
-# Only the containers `stage` and `service` write them. The container `main` writes the scheduled
-# steps, so it holds no such line (#9542).
-_SELECTOR: Final = '{namespace="devops", container=~"service|stage|prepare|publish"}'
-_RESULT_LINES_BASE: Final = (
-    f'{_SELECTOR} |= "{LINE_PREFIX}" | json message '
-    "| drop __error__, __error_details__ "
-    '| line_format "{{ or .message __line__ }}" '
-    f'|~ "^{LINE_PREFIX} "'
-)
 
 PLAN_FAILURE_CLASSES: Final[frozenset[str]] = frozenset(
     {
@@ -136,7 +131,9 @@ class PlanOutcomeSummary(BaseModel):
 
 def stage_plan_query(window: GradeWindow, repo: RepoRef | None = None) -> str:
     """Build a LogQL instant query capturing `plan` and grouping stage counts `by (plan)`."""
-    pipeline = f"{_RESULT_LINES_BASE} | regexp `^{LINE_PREFIX} job=(?P<roadmap_job>\\S+) repo=(?P<repo>\\S+) `"
+    pipeline = (
+        f"{RESULT_LINES} | regexp `^{LINE_PREFIX} job=(?P<roadmap_job>\\S+) repo=(?P<repo>\\S+) `"
+    )
     if repo is not None:
         pipeline += f" | repo=~`(?i){re.escape(repo.display)}`"
     pipeline += r' | roadmap_job="stage" | regexp ` plan=(?P<plan>\S+)` | keep plan'
@@ -393,7 +390,8 @@ def read_plan_attempt_lines(
     end: datetime,
 ) -> tuple[list[StagePlanAttempt], list[ImplementAttemptLine]]:
     """Read staged `stage` lines and `implement` lines from Loki over `window`."""
-    query = f'{_SELECTOR} |= "{LINE_PREFIX}" | regexp ` job=(?P<roadmap_job>stage|implement) `'
+    # The line filter keeps the lines of the other jobs out of `_LOKI_LINE_LIMIT`.
+    query = f'{RESULT_LINE_SELECTOR} |= "{LINE_PREFIX}" |~ ` job=(stage|implement) `'
     if repo is not None:
         query += f" |~ `repo={re.escape(repo.display)} `"
     start = end - window.span

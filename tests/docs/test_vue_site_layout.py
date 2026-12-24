@@ -48,6 +48,8 @@ _SIZE_LITERAL = re.compile(
 _ALLOWED_LITERALS: Final[set[str]] = {"0.875em", "100vh", "100vw"}
 # `card` is the class that the search widget of the UI bundle gives its result list.
 _BUNDLE_CLASSES: Final[set[str]] = {"card"}
+# The classes that markdown-it-py gives a GitHub alert and its title (#11280).
+_MARKDOWN_CLASSES: Final[set[str]] = {"markdown-alert", "markdown-alert-title"}
 
 # The page loads Google Fonts. The test answers that request with an empty stylesheet, so no
 # console message depends on the network of the host.
@@ -55,6 +57,11 @@ _GOOGLE_FONTS_URL: Final[str] = "https://fonts.googleapis.com/**"
 # A built site holds no icon file, and Chrome asks the server for one. The test answers that request
 # with no content, so the console errors that the test reads come from the page only.
 _FAVICON_URL: Final[str] = "**/favicon.ico"
+# The home page holds two badges and an image that is wider than the text. The test answers their
+# requests, so the size of each image is known.
+_IMAGES_URL: Final[str] = "https://example.com/images/**"
+_BADGE_SIZE: Final[tuple[int, int]] = (90, 20)
+_WIDE_IMAGE_SIZE: Final[tuple[int, int]] = (1600, 400)
 _VIEWPORT_HEIGHT: Final[int] = 900
 _MIN_TEXT_CONTRAST: Final[float] = 4.5
 # The layout engine rounds a box edge to a fraction of a pixel, so a check of an edge allows 0.5 px.
@@ -103,6 +110,9 @@ _MEASURE_JS: Final[str] = """() => {
         'table header': '.docs-site__table th',
         'table cell': '.docs-site__table td',
         'quotation': '.docs-site__prose blockquote p',
+        'alert title': '.markdown-alert-title',
+        'alert text': '.markdown-alert-title + p',
+        'alert code': '.markdown-alert code',
         'navigation group': '.docs-site__nav-group',
         'navigation link': '.docs-site__nav-link:not([aria-current])',
         'navigation link of this page': '.docs-site__nav-link[aria-current="page"]',
@@ -161,6 +171,18 @@ _MEASURE_JS: Final[str] = """() => {
         pairs: pairs,
     };
 }"""
+_IMAGES_JS: Final[str] = """() => {
+    const box = (el) => {
+        const r = el.getBoundingClientRect();
+        return {left: r.left, right: r.right, top: r.top, bottom: r.bottom};
+    };
+    const wide = document.querySelector('.docs-site__prose img[alt="Wide"]');
+    return {
+        badges: [...document.querySelectorAll('.docs-site__prose a > img')].map(box),
+        wide: box(wide),
+        text: box(wide.parentElement),
+    };
+}"""
 _JUMP_JS: Final[str] = """() => {
     const menu = document.querySelector('.phosphor-menu').getBoundingClientRect();
     const heading = document.getElementById('install').getBoundingClientRect();
@@ -207,13 +229,14 @@ def test_each_media_rule_of_the_frame_stylesheet_is_the_medium_breakpoint() -> N
 
 def test_each_class_of_the_frame_stylesheet_is_a_frame_class_or_a_phosphor_class() -> None:
     """The stylesheet adds no rule for a class of the old page shell. It names a class of the UI
-    bundle only for the result list of the search widget."""
+    bundle only for the result list of the search widget, and a class of markdown-it-py only for a
+    GitHub alert."""
     classes = {name for rule in _rules() for name in _CLASS.findall(rule.selector)}
 
     assert (
         sorted(
             name
-            for name in classes - _BUNDLE_CLASSES
+            for name in classes - _BUNDLE_CLASSES - _MARKDOWN_CLASSES
             if not name.startswith(("docs-site", "phosphor-"))
         )
         == []
@@ -276,6 +299,10 @@ def _write_repository(root: Path, *, pages: bool) -> Path:
         "| `--output-directory` | `site` | 340 | `SAMPLE_OUTPUT_DIRECTORY` "
         "| The directory of the built site |\n\n"
         "> A quotation.\n\n"
+        "> [!WARNING]\n> An alert with `code`.\n\n"
+        "[![One](https://example.com/images/badge.svg)](https://example.com/one)\n"
+        "[![Two](https://example.com/images/badge.svg)](https://example.com/two)\n\n"
+        "![Wide](https://example.com/images/wide.svg)\n\n"
         "- One\n    - Two\n\n"
         "A_word_with_no_break_" + "x" * 80 + "\n",
         encoding="utf-8",
@@ -338,14 +365,26 @@ def _no_content(route: Route) -> None:
     route.fulfill(status=204)
 
 
+def _image(route: Route) -> None:
+    width, height = _WIDE_IMAGE_SIZE if "wide" in route.request.url else _BADGE_SIZE
+    route.fulfill(
+        status=200,
+        content_type="image/svg+xml",
+        body=f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}"><rect width="100%" height="100%" fill="#5f5f59"/></svg>',
+    )
+
+
 def _watch(page: Page) -> list[str]:
     """Collect the console errors and the page errors of `page`. Answer its request for Google
-    Fonts with an empty stylesheet and its request for an icon file with no content."""
+    Fonts with an empty stylesheet, its request for an icon file with no content and its request
+    for an image with an image of a known size."""
     errors: list[str] = []
     page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.route(_GOOGLE_FONTS_URL, _empty_stylesheet)
     page.route(_FAVICON_URL, _no_content)
+    page.route(_IMAGES_URL, _image)
     return errors
 
 
@@ -464,6 +503,33 @@ def test_the_frame_of_a_page_in_chrome(
     assert (
         Color(measured["pairs"]["theme key in use"][0]).convert("srgb").to_string(hex=True)
         == tokens(theme)["color-phosphor"]
+    )
+
+
+@pytest.mark.browser
+@pytest.mark.live("google-chrome", "node")
+@pytest.mark.parametrize("width", [_NARROW, _WIDE], ids=["400px", "1280px"])
+def test_the_badges_of_a_paragraph_stand_in_a_row_and_a_wide_image_fills_the_text(
+    chrome_page: Page, site_url: str, width: int
+) -> None:
+    """The stylesheet of the UI bundle makes each image a block, so the badges of a paragraph stood
+    in a column (#11280). An image that is wider than the text has the width of the text."""
+    errors = _watch(chrome_page)
+    _open(chrome_page, f"{site_url}/pages/", width=width, theme="light")
+
+    images: dict[str, Any] = chrome_page.evaluate(_IMAGES_JS)
+
+    first, second = images["badges"]
+    wide, text = images["wide"], images["text"]
+    scale = _WIDE_IMAGE_SIZE[1] / _WIDE_IMAGE_SIZE[0]
+    assert errors == []
+    assert first["top"] == pytest.approx(second["top"], abs=_EDGE_TOLERANCE_PX)
+    assert second["left"] > first["right"]
+    assert (wide["left"], wide["right"]) == pytest.approx(
+        (text["left"], text["right"]), abs=_EDGE_TOLERANCE_PX
+    )
+    assert wide["bottom"] - wide["top"] == pytest.approx(
+        (wide["right"] - wide["left"]) * scale, abs=_EDGE_TOLERANCE_PX
     )
 
 

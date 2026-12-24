@@ -183,6 +183,10 @@ def _structured_model_settings(
         or DEFAULT_HTTP_TIMEOUT_SECONDS
     )
     settings: dict[str, Any] = {"timeout": float(effective_timeout)}
+    if timeout:
+        # The caller has a time budget. `timeout` limits one send, and this deadline covers each
+        # send of the call and the wait after an HTTP 429 (#11247).
+        settings["request_timeout"] = float(timeout)
     if completion_limit is not None:
         settings["max_tokens"] = int(completion_limit)
 
@@ -434,7 +438,11 @@ class StructuredOutputMixin:
         context_tag: str | None = None,
         timeout: float | None = None,
     ) -> T:
-        """Send chat request and guarantee validated structured Pydantic output via pydantic-ai."""
+        """Send chat request and guarantee validated structured Pydantic output via pydantic-ai.
+
+        `timeout` limits each model request of the call in total: its sends, and the waits that an
+        HTTP 429 of the gateway asks for. A request that asks again for a valid reply gets a new
+        limit."""
         if schema is None:
             raise StructuredOutputSchemaError("A schema model class must be provided.")
         _guard_sync_event_loop()

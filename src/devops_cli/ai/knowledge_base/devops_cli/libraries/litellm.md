@@ -64,3 +64,5 @@ These checks ran because the 7-day `implement` job grade (`<60`, `26/62 = 0.4194
 5. Emit RFC 3339 UTC timestamps ending in `Z` from `fasta2a` storage classes so `a2a-sdk==1.4.0` Protobuf parsing passes.
 6. Set `UTF8` encoding on the gateway Postgres database so `litellm_proxy_extras` migration checks decode names cleanly.
 7. Run `devops telemetry profile --trace-id <trace-id>` and query Loki logs to verify zero leaked credentials after changes.
+8. Expect HTTP 429 with `retry-after: 60` when a caller key is over its `rpm_limit`. LiteLLM `1.115.0` counts the embedding and chat calls of a key together and refuses a call before its router, so no `num_retries` applies. An agent run waits and sends the call again (`RateLimitWait`, #11247).
+9. Set `default_api_key_rpm_limit` in the `litellm_params` of the embedding deployment to keep a part of the `rpm_limit` of each key for chat calls. A key with its own `model_rpm_limit` ignores the default.

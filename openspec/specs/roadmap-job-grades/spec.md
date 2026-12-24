@@ -85,6 +85,10 @@ Each query of `devops roadmap eval grades` SHALL select the containers `service`
 - **WHEN** Loki holds one `failed` line of `grade_check` and one of `pages_health` in the container `main` of an Argo workflow pod
 - **THEN** the report gives 1 attempt to each of `grade_check` and `pages_health`
 
+#### Scenario: A line of a row that runs in the process of a sweep
+- **WHEN** `devops roadmap sweep` runs the row `retitle`, which reports one result, and Loki holds the stderr of the sweep in the container `main` and the OpenTelemetry copy of the line
+- **THEN** the report gives 1 attempt to `retitle`
+
 #### Scenario: The dashboard reads the same lines
 - **WHEN** a panel of the row `Roadmap Job Success` reads the result lines
 - **THEN** its query starts with the base of the report, and so does each Loki recording rule for the result lines

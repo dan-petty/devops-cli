@@ -141,6 +141,9 @@ class EmbeddingDiskCache:
         ]
         try:
             with self._connection() as conn:
+                # The write lock comes before the read of the length. Without it, each thread that
+                # reads no length removes the rows that another thread wrote after that read.
+                conn.execute("BEGIN IMMEDIATE")
                 if _dimension(conn, model) != dimension:
                     conn.execute(_DROP_MODEL, (model,))
                     conn.execute(_SET_DIMENSION, (model, dimension))

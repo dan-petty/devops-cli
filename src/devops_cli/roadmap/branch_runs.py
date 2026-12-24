@@ -5,6 +5,10 @@ When `roadmap.<job>.branch_runs` is 1 (the default), a job runs one unit on the 
 one Argo Workflow with N parallel branch-run pods on `<branch>-<i>` (each holding a slot of the
 `agent` semaphore) followed by a `judge` step that runs checks first and calls a model only to
 compare usable branch runs.
+
+No row submits this plan yet. `agent` is the lane of the stage Workflows and has 1 slot, and the
+implement Workflows have the lane `implement` (#11248). So N runs in the lane `agent` run one after
+the other, and a row that submits the plan needs a lane of its own.
 """
 
 from __future__ import annotations

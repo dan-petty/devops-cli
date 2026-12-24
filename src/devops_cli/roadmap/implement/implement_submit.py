@@ -1017,10 +1017,10 @@ def run_implement_round(
     waits, the round sets the Status of the items that the Service owns and removes the `status/*`
     and `owner/*` labels of each closed issue (#4660).
 
-    Raises ClusterJobError when the Kubernetes API refuses a call or CronJob `devops-cli-runner`
-    is missing. Raises RoadmapImplementError before any request when `repo` is empty: each
-    counter of the round has the label `repo`, and a series with no repository is read by no
-    rule of a repository (#4703).
+    Raises ClusterJobError when the Kubernetes API refuses a call, other than the patch of a
+    deadline (#11248), or CronJob `devops-cli-runner` is missing. Raises RoadmapImplementError
+    before any request when `repo` is empty: each counter of the round has the label `repo`, and a
+    series with no repository is read by no rule of a repository (#4703).
     """
     if not repo:
         raise RoadmapImplementError(MESSAGES.roadmap.implement_round_no_repo)

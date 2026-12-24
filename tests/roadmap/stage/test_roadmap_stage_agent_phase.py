@@ -7,6 +7,7 @@ change folder from the base and a `StageOutcome`, which holds the end and fixed 
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import signal
@@ -356,6 +357,56 @@ def test_a_client_error_with_a_status_logs_that_status_in_the_stop_line(
     assert len(lines) == 1
     assert all(word in lines[0] for word in ("AIClientError", "401"))
     assert "refused" not in lines[0]
+
+
+def test_a_command_that_does_not_start_in_time_does_not_end_the_stage_run(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The workspace of pydantic-ai raises a plain `TimeoutError` when the host does not start a
+    process in its grace period. The model gets a failed call, and the run goes on (#11240)."""
+    from pydantic_ai.workspaces import _host
+
+    folders = _prepared(store, stage_repo, tmp_path, now=datetime.now(UTC))
+    script = ModelScript(
+        tool_call("shell", command="ls"),
+        say("done"),
+        effects={1: lambda: monkeypatch.setattr(_host, "_SPAWN_GRACE", 0.0)},
+    )
+
+    outcome = _agent(folders, script)
+
+    assert outcome is not None
+    assert (outcome.end, outcome.requests, outcome.tool_calls) == (StageEnd.ENDED, 2, 1)
+
+
+def test_an_error_of_the_workspace_ends_the_stage_run_with_an_outcome(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`publish` reads an outcome with the end `ci_infra`, and not only a failed container. The
+    stop line holds the text of the error, which no other record of the run holds (#11240)."""
+    from pydantic_ai.workspaces import LocalWorkspaceBackend
+
+    async def broken(*_args: object, **_kwargs: object) -> None:
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    folders = _prepared(store, stage_repo, tmp_path, now=datetime.now(UTC))
+    monkeypatch.setattr(LocalWorkspaceBackend, "run", broken)
+
+    outcome = _agent(folders, ModelScript(tool_call("shell", command="ls"), say("done")))
+
+    assert outcome is not None
+    assert (outcome.end, outcome.requests) == (StageEnd.CI_INFRA, 1)
+    assert (folders.out / CONST_ROADMAP_PHASE_OUTCOME_FILE).is_file()
+    output = capsys.readouterr()
+    [line] = [line for line in (output.out + output.err).splitlines() if "stopped" in line]
+    assert all(word in line for word in ("ci_infra", "OSError", "Too many open files"))
 
 
 def test_each_tool_call_of_the_agent_logs_one_line_with_the_tool_and_its_outcome(

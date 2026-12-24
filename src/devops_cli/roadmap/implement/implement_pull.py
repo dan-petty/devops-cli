@@ -237,18 +237,20 @@ def _check_failure_reason(checks: CheckVerdictSummary) -> str:
     return texts.implement_stop_checks_unread
 
 
-def _judge_checks(checks: CheckVerdictSummary) -> Readiness | None:
+def running_check_text(checks: CheckVerdictSummary) -> str:
+    """The message that names the first pending check of the head (#11211)."""
     texts = MESSAGES.roadmap
+    first_pending = next((c for c in checks.items if c.bucket == CheckBucket.PENDING), None)
+    name = first_pending.name if first_pending else ""
+    return texts.draft_check_runs.format(name=name) if name else texts.draft_check_runs_unnamed
+
+
+def _judge_checks(checks: CheckVerdictSummary) -> Readiness | None:
     code = checks.exit_code
     if code == 1:
         return Readiness(Answer.REFUSE, _check_failure_reason(checks))
     if code == 8:
-        first_pending = next((c for c in checks.items if c.bucket == CheckBucket.PENDING), None)
-        name = first_pending.name if first_pending else ""
-        reason = (
-            texts.draft_check_runs.format(name=name) if name else texts.draft_check_runs_unnamed
-        )
-        return Readiness(Answer.WAIT, reason)
+        return Readiness(Answer.WAIT, running_check_text(checks))
     return None
 
 

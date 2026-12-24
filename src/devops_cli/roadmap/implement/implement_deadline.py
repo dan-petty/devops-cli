@@ -26,9 +26,22 @@ it keeps its deadline. A restart of the Service loses nothing.
 
 **Unschedulable.** A Workflow whose pod has had the condition `PodScheduled=False` with the reason
 `Unschedulable` for more than `CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS` ends as for a stall:
-the pod holds a slot of the lane `agent` and writes no log. The report counts the run like a stall,
-so a new attempt follows (#10615). The Workflow also gets the annotation `unschedulable`, so the
-report gives the run the class `unschedulable`, not `timeout` (#10639).
+the pod holds the slot of the lane `implement` and writes no log. The report counts the run like a
+stall, so a new attempt follows (#10615). The Workflow also gets the annotation `unschedulable`, so
+the report gives the run the class `unschedulable`, not `timeout` (#10639). A Workflow that waits
+for another implement Workflow has no pod: the semaphore `implement` queues it, so this rule does
+not end it (#11248).
+
+**Wait for the memory of another job.** The volume of a Workflow is on one node, the node of its
+earlier pods. While that node holds a live pod of a stage, a fix-checks or another implement unit,
+an unschedulable pod can start when that unit ends. So each round counts the wait as progress, and
+the limit above counts from the last such round (#11248). After the stall time, a wait is no
+progress any more. So a pod that can never start on that node ends too, and
+`continuations_per_item` bounds the tries.
+
+**Refused patch.** ValidatingAdmissionPolicy `roadmap-service-workflows` names each annotation of
+this module. When the API refuses the patch of one Job, the Service logs a warning with the item
+and goes on with the next Job. The next round tries the patch again (#11248).
 
 Each change of the deadline is a span `implement.deadline` and a log line.
 """
@@ -52,6 +65,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import RoadmapImplementConfig, load_settings
 from devops_cli.exceptions.k8s import ClusterJobError
+from devops_cli.k8s.cluster_job import ITEM_LABEL
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState
 from devops_cli.lang import MESSAGES
 from devops_cli.telemetry.tracer import get_tracer
@@ -180,15 +194,20 @@ def _stall(
     return DeadlineChange(job.name, deadline, ended, reason)
 
 
-def _unschedulable_for(api: ClusterJobs, job: ClusterJob, moment: float) -> int:
-    """The seconds that a pod of Workflow `job` has been unschedulable, or 0 when none is, or when
-    the API refuses the read: the stall still ends a Workflow that this read cannot judge."""
+def _unschedulable_for(api: ClusterJobs, job: ClusterJob, moment: float) -> tuple[int, bool]:
+    """The seconds that a pod of Workflow `job` has been unschedulable, and whether it is beside
+    another roadmap job: a large pod of one is on the node that holds the volume of the Workflow,
+    which is the node of its earlier pods (#11248). 0 when no pod is unschedulable, or when the API
+    refuses a read: the stall still ends a Workflow that this read cannot judge."""
     try:
         pods = api.job_pods(job.name, workflow=True)
+        since = [p.unschedulable_since for p in pods if p.unschedulable_since is not None]
+        if not since:
+            return 0, False
+        beside_job = not api.large_model_pod_nodes().isdisjoint(p.node for p in pods)
     except ClusterJobError:
-        return 0
-    since = [p.unschedulable_since for p in pods if p.unschedulable_since is not None]
-    return int(moment - min(since).timestamp()) if since else 0
+        return 0, False
+    return int(moment - min(since).timestamp()), beside_job
 
 
 def _watch(
@@ -196,23 +215,24 @@ def _watch(
 ) -> DeadlineChange | None:
     """Read the log of one Job or Workflow and extend its deadline, end it, or leave it. The
     silence of a Workflow counts from the later of its last progress and the start of its newest
-    Pod node: a Workflow that waited for its mutex or semaphore wrote no log then (#10051)."""
+    Pod node: a Workflow that waited for its mutex or semaphore wrote no log then (#10051). A wait
+    for the memory of another roadmap job counts as progress, up to the stall time (#11248)."""
     limits = load_settings().roadmap.implement
     elapsed = max(1, math.ceil(moment - started.timestamp()))
-    if job.workflow and (waited := _unschedulable_for(api, job, moment)) > (
-        CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS
-    ):
-        ended = _stall(api, job, deadline, elapsed, waited, REASON_UNSCHEDULABLE)
-        _record(ended, waited)
-        return ended
     seen = job.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS, "")
     last = _epoch(job.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT), moment)
     if job.pod_started is not None:
         last = max(last, job.pod_started.timestamp())
-    digest = _digest(api, job)
     silence = int(moment - last)
-    if digest and digest != seen:
-        change = _progress(api, job, deadline, elapsed, digest, moment, limits)
+    waited, beside_job = _unschedulable_for(api, job, moment) if job.workflow else (0, False)
+    waits = beside_job and waited < limits.deadline_stall_seconds
+    if not waits and min(waited, silence) > CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS:
+        ended = _stall(api, job, deadline, elapsed, waited, REASON_UNSCHEDULABLE)
+        _record(ended, waited)
+        return ended
+    digest = _digest(api, job)
+    if waits or (digest and digest != seen):
+        change = _progress(api, job, deadline, elapsed, digest or seen, moment, limits)
         if change is not None:
             _record(change)
         return change
@@ -232,7 +252,9 @@ def manage_deadlines(
     alone (#3105). A `Pending` step pod writes no log, so it stalls too (#10051). Return the
     changes of the deadline.
 
-    Raises ClusterJobError when the API refuses a patch.
+    A patch that the API refuses is a warning that names the item, and the other Jobs still get
+    their patch. An error here would count as a failed round of the row, and the row stops for each
+    item of the repository after `service.max_failed_rounds` of them (#11248).
     """
     moment = (now or datetime.now(UTC)).timestamp()
     default_deadline = load_settings().roadmap.implement.deadline_extension_seconds
@@ -246,13 +268,23 @@ def manage_deadlines(
             else (default_deadline if job.workflow else None)
         )
         if (
-            job.state is JobState.RUNNING
-            and is_managed(job)
-            and CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED not in job.annotations
-            and job.started is not None
-            and effective_deadline is not None
-            and (change := _watch(api, job, effective_deadline, job.started, moment))
+            job.state is not JobState.RUNNING
+            or not is_managed(job)
+            or CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED in job.annotations
+            or job.started is None
+            or effective_deadline is None
         ):
+            continue
+        try:
+            change = _watch(api, job, effective_deadline, job.started, moment)
+        except ClusterJobError as error:
+            logger.warning(
+                MESSAGES.roadmap.implement_deadline_refused.format(
+                    job=job.name, number=job.labels.get(ITEM_LABEL, "?"), error=error
+                )
+            )
+            continue
+        if change is not None:
             changes.append(change)
     return tuple(changes)
 

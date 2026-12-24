@@ -175,9 +175,10 @@ def create_pydantic_ai_provider(
             )
             from devops_cli.telemetry.library_spans import instrument_gateway_client
 
-            # The router of the gateway retries a chat call, and `GatewayCallModel` sends it again
-            # only before it reaches the gateway or before its first event, so the client of a chat
-            # group has no retry transport (#5965). A System One call goes through a pass-through
+            # The router of the gateway retries a chat call, and the capabilities of
+            # `ai/models/gateway.py` send it again only before it reaches the gateway, before its
+            # first event or after an HTTP 429, so the client of a chat group has no retry
+            # transport (#5965). A System One call goes through a pass-through
             # route that the gateway does not retry, so its transport keeps the retries.
             retries = 3 if prov_name in _SYSTEM_ONE_NAMES else None
             gateway_client = async_http_client(

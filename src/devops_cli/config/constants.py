@@ -3842,6 +3842,13 @@ CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS: Final[int] = 32_000
 # The attempts of one model request when the output token limit cuts each reply (#10902). A DeepSeek reply that runs to the limit is random: on 2026-12-24, 5 of 36 calls with
 # the messages of 3 failed refine items ran to it, and 31 gave an answer.
 CONST_AI_OUTPUT_LIMIT_ATTEMPTS: Final[int] = 2
+# The window of a request limit of the LLM gateway, which LiteLLM sends as `retry-after`
+# (`rate_limit_window_size`), and the attempts of one model call that gets HTTP 429 (#11247).
+# Each job of the cluster shares the limit of one key. The largest burst that was measured, 329
+# embedding batches at 120 requests each minute (#11229), fills 3 windows in sequence, so a call
+# gets 4 waits.
+CONST_AI_RATE_LIMIT_WINDOW_SECONDS: Final[float] = 60.0
+CONST_AI_RATE_LIMIT_ATTEMPTS: Final[int] = 5
 # The loopback host name (RFC 6761). With the loopback addresses, which `ipaddress` recognises,
 # it names the workstation itself, so a configured service URL may use it without
 # `ai.allow_private_network` (`configured_level`).
@@ -4493,7 +4500,8 @@ CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED: Final[str] = "roadmap.devops-cli/sta
 # Marks a Workflow that the Service ended because its pod stayed unschedulable (#10639).
 CONST_ROADMAP_IMPLEMENT_ANNOTATION_UNSCHEDULABLE: Final[str] = "roadmap.devops-cli/unschedulable"
 # How long the pod of an implement Workflow may stay unschedulable before the Service ends the
-# Workflow and so frees its lane slot (#10615).
+# Workflow and so frees its lane slot (#10615). A wait for the memory of another roadmap job does
+# not count, up to `roadmap.implement.deadline_stall_seconds` (#11248).
 CONST_ROADMAP_IMPLEMENT_UNSCHEDULABLE_SECONDS: Final[int] = 600
 CONST_ROADMAP_RUN_STATE_FILENAME: Final[str] = "schedule.json"
 # The Service's intake record beside schedule.json: what intake decided and left (#1360).

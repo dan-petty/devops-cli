@@ -24,6 +24,7 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_entries import BrainEntry
 from devops_cli.roadmap.brain_index import BrainIndex, Related
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
+from tests.support.embedding_replies import serve
 from tests.support.fakes.process import ProcessAnswer
 from tests.support.gh_process import answer_origin
 from tests.support.git_repo import GIT_REPO_COMMIT, answer_head
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from devops_cli.valkey.cache import ValkeyCacheTier
+    from tests.support.fakes.clock import ClockFake
     from tests.support.fakes.git import GitFake
     from tests.support.fakes.http import WebFake
 
@@ -468,6 +470,28 @@ def test_search_brain_reports_the_docs_source_as_unanswered_when_the_store_is_do
     records, answered = _service()._docs_records("retry budget", REPO, retriever)
 
     assert (retriever, records, answered, embedder.calls) == (None, (), False, [])
+
+
+def test_a_brain_read_that_meets_a_gateway_rate_limit_sends_one_request_and_does_not_wait(
+    qdrant: Any, config: Callable[..., Any], web: WebFake, clock: ClockFake
+) -> None:
+    """The embedding call of a brain read stops at `roadmap.brain.embed_timeout_seconds`. So it
+    does not wait for the rate-limit window of the gateway, and the search answers with no docs
+    (#11229)."""
+    config(
+        ai={
+            "provider": "gateway",
+            "gateway_url": "http://127.0.0.1:4000/v1",
+            "rag": {"enabled": True},
+        },
+        qdrant={"url": "http://192.0.2.10:6333"},
+    )
+    sent = serve(web, lambda _request: httpx2.Response(429, headers={"retry-after": "4"}))
+
+    retriever = _service()._open_retriever()
+    records, answered = _service()._docs_records("retry budget", REPO, retriever)
+
+    assert (records, answered, len(sent), clock.waits) == ((), False, 1, [])
 
 
 def test_search_brain_returns_unavailable_with_no_checkout_and_stores_down(

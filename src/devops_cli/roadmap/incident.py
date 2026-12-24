@@ -45,7 +45,7 @@ if TYPE_CHECKING:
         RoadmapIncidentConfig,
         RoadmapIncidentJobTriggersConfig,
     )
-    from devops_cli.github.client import GitHubClient
+    from devops_cli.github.client import GitHubClient, IssueSearchHit
     from devops_cli.github.session import GitHubSession
 
 logger = logging.getLogger(__name__)
@@ -79,6 +79,12 @@ ALLOWED_ALERT_LABELS: Final[frozenset[str]] = frozenset(
     }
 )
 CI_JOB_TIME_ALERT_NAME: Final[str] = "CIJobTimeOverBudget"
+# The classes of the alerts of the cluster, whose issues `roadmap.incident.issue_repo` moves
+# (#11281). `ci_job_time` is not one: the stage job reads the CI run times of the repository that
+# holds the issue.
+_CLUSTER_ALERT_CLASSES: Final[frozenset[str]] = frozenset(
+    {"critical_alert", "slo_burn", "warning_alert"}
+)
 WATCHDOG_ALERT_NAME: Final[str] = "Watchdog"
 _SLOTH_PAGE_SEVERITY: Final[str] = "page"
 # The error query of a Sloth page alert must count this many over `burn_rate_hours`, so one failed
@@ -113,13 +119,32 @@ _REVERT_COMMIT_RE: Final[re.Pattern[str]] = re.compile(r"^revert\b", re.IGNORECA
 
 @dataclass(frozen=True)
 class Alarm:
-    """The alarm issue of an incident class: its number, and whether this run filed it or
-    commented on it."""
+    """The alarm issue of an incident class: its repository and number, and whether this run filed
+    it or commented on it."""
 
+    repo: str
     number: int
     filed: bool
     commented: bool = False
     body: str = ""
+
+
+@dataclass(frozen=True)
+class EarlierIssues:
+    """The alert issues of `repo`, the repository that got them before
+    `roadmap.incident.issue_repo` named another one (#11281)."""
+
+    repo: str
+    hits: Sequence[IssueSearchHit]
+
+
+def _open_alarm(hits: Sequence[IssueSearchHit], marker: str) -> IssueSearchHit | None:
+    """The oldest open issue of `hits` whose body holds `marker`, or None."""
+    return min(
+        (hit for hit in hits if hit.state == "open" and marker in (hit.body or "")),
+        key=attrgetter("number"),
+        default=None,
+    )
 
 
 def raise_incident_alarm(
@@ -135,6 +160,7 @@ def raise_incident_alarm(
     facts: Mapping[str, Any] | None = None,
     assignees: Sequence[str] = (),
     post_repeat_comment: bool = True,
+    earlier: EarlierIssues | None = None,
 ) -> Alarm:
     """Keep one open issue for each alarm class marker; comment on the open issue on a repeat
     (#5477). The repeat comment is an EVENT whose hash comes from `facts`, so a run that finds the
@@ -146,17 +172,15 @@ def raise_incident_alarm(
     a repeat that the store does not write, so GitHub sends an "assigned" notification for an
     issue that opened before the setting or without the login (#9613). An open issue that has an
     assignee keeps its assignees. GitHub refuses a new issue when it cannot assign a login, so
-    the job checks each login first and logs a warning for a login that GitHub cannot assign."""
-    hits = sorted(
-        (
-            hit
-            for hit in client.search_issue_bodies(repo, search_marker)
-            if hit.state == "open" and marker in (hit.body or "")
-        ),
-        key=attrgetter("number"),
-    )
-    if hits:
-        held = hits[0]
+    the job checks each login first and logs a warning for a login that GitHub cannot assign.
+
+    An open issue of the class in `earlier` stays the issue of the class when `repo` holds none,
+    so a class gets no second issue after `roadmap.incident.issue_repo` changes (#11281)."""
+    held = _open_alarm(client.search_issue_bodies(repo, search_marker), marker)
+    if held is None and earlier is not None:
+        held = _open_alarm(earlier.hits, marker)
+        repo = repo if held is None else earlier.repo
+    if held is not None:
         if assignees and not held.assignees:
             effect = f"the open incident issue #{held.number} stays without this assignee."
             if assignable := _assignable_logins(client, repo, assignees, effect=effect):
@@ -174,13 +198,18 @@ def raise_incident_alarm(
                 ),
                 client=client,
             )
-            return Alarm(number=held.number, filed=False, commented=True, body=held.body or "")
-        return Alarm(number=held.number, filed=False, commented=False, body=held.body or "")
+        return Alarm(
+            repo=repo,
+            number=held.number,
+            filed=False,
+            commented=post_repeat_comment,
+            body=held.body or "",
+        )
     assignable = _assignable_logins(
         client, repo, assignees, effect="the new incident issue opens without this assignee."
     )
     number = client.create_issue(repo, title=title, body=body, labels=labels, assignees=assignable)
-    return Alarm(number=number, filed=True, body=body)
+    return Alarm(repo=repo, number=number, filed=True, body=body)
 
 
 def _assignable_logins(
@@ -221,15 +250,25 @@ class IncidentSignal:
     object_labels: tuple[tuple[str, str], ...] = ()
 
 
+# An issue as GitHub names it in the text of the repository of the run: the number of an issue of
+# that repository, and `owner/name#<number>` for an issue of another one.
+IssueName = int | str
+
+
+def _issue_name(repo: str, number: int, *, seen_from: str) -> IssueName:
+    """The name of issue `number` of `repo` in the text of the repository `seen_from`."""
+    return number if repo == seen_from else f"{repo}#{number}"
+
+
 @dataclass(frozen=True)
 class IncidentRunResult:
     """Outcome of running the incident evaluation pass."""
 
     mode: str
     planned_signals: tuple[IncidentSignal, ...] = ()
-    opened: list[int] | None = None
-    commented: list[int] | None = None
-    closed: list[int] | None = None
+    opened: list[IssueName] | None = None
+    commented: list[IssueName] | None = None
+    closed: list[IssueName] | None = None
 
     def __post_init__(self) -> None:
         if self.closed is None:
@@ -1054,10 +1093,17 @@ def _publish_incident_signals(
     timeline: Sequence[tuple[str, str, str]],
     *,
     commander: str | None,
-) -> tuple[list[int], list[int]]:
-    """File or comment on the incident issue for the newest signal of each class."""
-    opened: list[int] = []
-    commented: list[int] = []
+    issue_repo: str,
+) -> tuple[list[IssueName], list[IssueName]]:
+    """File or comment on the incident issue for the newest signal of each class: of an alert of
+    the cluster in `issue_repo`, and of each other class in `repo` (#11281)."""
+    opened: list[IssueName] = []
+    commented: list[IssueName] = []
+    earlier = (
+        None
+        if issue_repo == repo
+        else EarlierIssues(repo, gh_client.search_issue_bodies(repo, INCIDENT_SEARCH_MARKER))
+    )
     for signal in _newest_signal_of_each_class(signals):
         class_marker = f"<!-- {INCIDENT_SEARCH_MARKER}: {signal.class_key} -->"
         body = _render_incident_body(signal, timeline)
@@ -1072,9 +1118,10 @@ def _publish_incident_signals(
         if signal.episode:
             facts["episode"] = signal.episode
         assignees = (commander,) if (signal.assign_commander and commander) else ()
+        moves = signal.incident_class in _CLUSTER_ALERT_CLASSES
         alarm = raise_incident_alarm(
             gh_client,
-            repo,
+            issue_repo if moves else repo,
             search_marker=INCIDENT_SEARCH_MARKER,
             marker=class_marker,
             title=signal.title,
@@ -1084,20 +1131,21 @@ def _publish_incident_signals(
             facts=facts,
             assignees=assignees,
             post_repeat_comment=signal.post_repeat_comment,
+            earlier=earlier if moves else None,
         )
+        name = _issue_name(alarm.repo, alarm.number, seen_from=repo)
         if alarm.filed:
-            opened.append(alarm.number)
+            opened.append(name)
         elif alarm.commented:
-            commented.append(alarm.number)
-        if _comment_new_warning_objects(gh_client, repo, signals, signal, class_marker, alarm):
-            if alarm.number not in commented and not alarm.filed:
-                commented.append(alarm.number)
+            commented.append(name)
+        if _comment_new_warning_objects(gh_client, signals, signal, class_marker, alarm):
+            if name not in commented and not alarm.filed:
+                commented.append(name)
     return opened, commented
 
 
 def _comment_new_warning_objects(
     client: GitHubClient,
-    repo: str,
     signals: Sequence[IncidentSignal],
     newest: IncidentSignal,
     class_marker: str,
@@ -1120,7 +1168,7 @@ def _comment_new_warning_objects(
             continue
         text = _object_text(labels)
         posted = post_client_job_comment(
-            repo,
+            alarm.repo,
             alarm.number,
             JobComment(
                 job=CommentJob.INCIDENT,
@@ -1154,27 +1202,37 @@ def _has_series(prometheus_url: str, query: str) -> bool:
         raise ConfigurationError(f"prometheus.url: {exc}") from exc
 
 
-def _names_in_closing_pull(client: GitHubClient, repo: str, number: int) -> bool:
-    """Whether an open pull request of `repo` puts a closing keyword before issue `number`."""
-    reference = re.compile(rf"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#{number}\b", re.I)
-    for found in client.search_open_items(repo, f"#{number}", limit=20):
+def _names_in_closing_pull(client: GitHubClient, repo: str, number: int, *, pull_repo: str) -> bool:
+    """Whether an open pull request of `pull_repo` puts a closing keyword before issue `number` of
+    `repo`. A pull request of another repository names the issue as `owner/name#<number>`."""
+    name = f"#{number}" if pull_repo == repo else f"{repo}#{number}"
+    reference = re.compile(
+        rf"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+{re.escape(name)}\b", re.I
+    )
+    for found in client.search_open_items(pull_repo, name, limit=20):
         if found.is_pull_request and reference.search(
-            client.get_pull_status(repo, found.number).body
+            client.get_pull_status(pull_repo, found.number).body
         ):
             return True
     return False
 
 
 def close_quiet_alert_issues(
-    client: GitHubClient, repo: str, *, prometheus_url: str, now: datetime
+    client: GitHubClient,
+    repo: str,
+    *,
+    prometheus_url: str,
+    now: datetime,
+    pull_repos: Sequence[str] = (),
 ) -> list[int]:
     """Close each open alert issue whose alert had no series for 24 hours (#10577).
 
     The issue holds the body of the incident job. The query `max_over_time(ALERTS{alertname=...}[24h])`
     must give no series while the same query for `Watchdog` gives one, so a broken read closes
-    nothing. An open pull request that names the issue with a closing keyword, and a reopen less
-    than 24 hours old, keep it open, and so does a close-after marker in the future (#10579). The comment names the query. The Service files a new issue
-    when the alert fires again."""
+    nothing. An open pull request of `repo` or of `pull_repos` that names the issue with a closing
+    keyword, and a reopen less than 24 hours old, keep it open, and so does a close-after marker in
+    the future (#10579). The comment names the query. The Service files a new issue when the alert
+    fires again."""
     from devops_cli.lang import MESSAGES
     from devops_cli.roadmap.stage.stage_plan_checks import alert_name, is_incident_body
 
@@ -1192,7 +1250,10 @@ def close_quiet_alert_issues(
         reopened = client.last_reopened_at(repo, hit.number)
         if reopened is not None and (now - reopened).total_seconds() < _REOPEN_WAIT_SECONDS:
             continue
-        if _names_in_closing_pull(client, repo, hit.number):
+        if any(
+            _names_in_closing_pull(client, repo, hit.number, pull_repo=pull_repo)
+            for pull_repo in dict.fromkeys((repo, *pull_repos))
+        ):
             continue
         not_before = close_after_time(client.list_issue_comments(repo, hit.number))
         if not_before is not None and now < not_before:
@@ -1227,6 +1288,7 @@ def run_incident_job(
     include_slo_triggers: bool | None = None,
     prometheus_url: str | None = None,
     slo_dir: Path | None = None,
+    issue_repo: str | None = None,
 ) -> IncidentRunResult:
     """Evaluate incident triggers for `repo` and file/comment only in mode `on` (#5477, #8897).
     `include_global_triggers` evaluates Alertmanager triggers of the cluster,
@@ -1237,7 +1299,9 @@ def run_incident_job(
     issue with no assignee, gets `config.commander` as its assignee (#9469, #9613). Each episode
     of a class writes one event comment on its open issue (#9613). A Sloth `page` alert passes the
     low-sample guard of `evaluate_sloth_page_triggers`, which reads `prometheus_url` and the specs
-    of `slo_dir`; a failed count raises after the other signals are reported (#10320)."""
+    of `slo_dir`; a failed count raises after the other signals are reported (#10320).
+    `issue_repo` holds the issues of the cluster alerts, and `repo` holds them when it is None
+    (#11281)."""
     if config.mode == "off":
         return IncidentRunResult(mode=config.mode)
 
@@ -1280,20 +1344,31 @@ def run_incident_job(
         signals.extend(
             evaluate_revert_commit_triggers(session, repo, config.triggers, now=current_time)
         )
-    opened: list[int] = []
-    commented: list[int] = []
+    alert_repo = issue_repo or repo
+    opened: list[IssueName] = []
+    commented: list[IssueName] = []
     if config.mode == "plan":
         _log_planned_signals(signals)
     elif config.mode == "on" and signals:
         timeline = build_incident_timeline(session, repo, config.env_tree_repo, alerts)
         opened, commented = _publish_incident_signals(
-            gh_client, repo, signals, timeline, commander=config.commander
+            gh_client,
+            repo,
+            signals,
+            timeline,
+            commander=config.commander,
+            issue_repo=alert_repo,
         )
-    closed: list[int] = []
+    closed: list[IssueName] = []
     if config.mode == "on" and include_global_triggers and prometheus_url:
-        closed = close_quiet_alert_issues(
-            gh_client, repo, prometheus_url=prometheus_url, now=current_time
-        )
+        homes = tuple(dict.fromkeys((alert_repo, repo)))
+        closed = [
+            _issue_name(home, number, seen_from=repo)
+            for home in homes
+            for number in close_quiet_alert_issues(
+                gh_client, home, prometheus_url=prometheus_url, now=current_time, pull_repos=homes
+            )
+        ]
     if uncounted is not None:
         raise uncounted
     return IncidentRunResult(

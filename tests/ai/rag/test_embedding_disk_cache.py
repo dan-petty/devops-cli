@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import threading
 from array import array
 from datetime import timedelta
 from pathlib import Path
@@ -15,9 +16,10 @@ import pytest
 from fakeredis import FakeServer, FakeValkey
 
 from devops_cli.ai.rag.embedding_disk_cache import EmbeddingDiskCache
-from devops_cli.ai.rag.embeddings import EmbeddingsEngine
+from devops_cli.ai.rag.embeddings import EmbeddingsEngine, EmbeddingsError
 from devops_cli.config.constants import CONST_AI_GATEWAY_SERVED_BY_HEADER
 from devops_cli.config.settings import AIConfig
+from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor as ThreadPoolExecutor
 from devops_cli.telemetry.instruments import EMBEDDING_CACHE_LOOKUPS_TOTAL
 from devops_cli.valkey.client import ValkeyClient
 from tests.support.embedding_replies import (
@@ -25,6 +27,8 @@ from tests.support.embedding_replies import (
     gateway_config,
     gateway_engine,
     inputs,
+    ollama_engine,
+    ollama_reply,
     serve,
 )
 from tests.support.fakes.clock import ClockFake
@@ -76,6 +80,72 @@ def test_a_run_sends_only_the_changed_texts_to_the_model(tmp_path: Path, web: We
         ["one", "two", "three", "four", "five"],
         ["two changed", "five changed"],
     ]
+
+
+def test_a_call_that_meets_a_rate_limit_keeps_the_batches_that_answered(
+    tmp_path: Path, web: WebFake, clock: ClockFake
+) -> None:
+    """A failed call keeps each batch that answered, and the next call sends the rest (#11229)."""
+    texts = ["a", "bb", "ccc", "dddd", "eeeee", "ffffff"]
+    answered: list[httpx2.Request] = []
+    limited = [True]
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if limited[0] and len(answered) >= 2:
+            return httpx2.Response(429, headers={"retry-after": "0"}, text="rate limited")
+        answered.append(request)
+        return _distinct_reply(request)
+
+    web.serve(answer)
+    path = tmp_path / "embeddings.db"
+    config = gateway_config()
+    config.gateway_concurrency = {"embedding": 1}
+    engine = gateway_engine(config, disk_cache=EmbeddingDiskCache(path), batch_size=2)
+
+    with pytest.raises(EmbeddingsError) as raised:
+        engine.embed_texts(texts)
+    limited[0] = False
+    sent_before = len(answered)
+    vectors = engine.embed_texts(texts)
+
+    assert raised.value.status == 429
+    assert [inputs(request) for request in answered[sent_before:]] == [["eeeee", "ffffff"]]
+    assert vectors == [[float(len(text)), 1 / 3, -2.5e-7, 0.1] for text in texts]
+
+
+def test_first_batches_that_threads_write_at_once_all_stay_in_the_file(tmp_path: Path) -> None:
+    """A gateway call writes its first batches from several threads to an empty file. No writer
+    removes the rows of another one as rows of an old vector length (#11229)."""
+    writers = 8
+    texts = [f"text {index}" for index in range(writers)]
+    vectors = [[float(index)] * 4 for index in range(writers)]
+    cache = EmbeddingDiskCache(tmp_path / "embeddings.db")
+    start = threading.Barrier(writers)
+
+    def write(index: int) -> None:
+        start.wait()
+        cache.put_many("model", [(texts[index], vectors[index])])
+
+    with ThreadPoolExecutor(max_workers=writers) as pool:
+        list(pool.map(write, range(writers)))
+
+    assert cache.get_many("model", texts) == vectors
+
+
+def test_a_second_ollama_run_reads_the_vectors_from_disk_and_sends_nothing(
+    tmp_path: Path, web: WebFake
+) -> None:
+    """A batch that an Ollama node answers goes to the disk cache too (#11229)."""
+    sent = serve(web, ollama_reply)
+    path = tmp_path / "embeddings.db"
+    texts = ["alpha", "beta two"]
+
+    first, second = (
+        ollama_engine([SERVING_BACKEND], disk_cache=EmbeddingDiskCache(path)).embed_texts(texts)
+        for _ in range(2)
+    )
+
+    assert (len(sent), second) == (1, first)
 
 
 def test_a_vector_of_another_model_is_a_miss(tmp_path: Path, web: WebFake) -> None:

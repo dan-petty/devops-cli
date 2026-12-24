@@ -388,13 +388,6 @@ The `agent` container of `WorkflowTemplate` `roadmap-stage` SHALL set `PYTEST_XD
 - **WHEN** the manifest is rendered
 - **THEN** `PYTEST_XDIST_AUTO_NUM_WORKERS` on `agent` is `2`, equal to its CPU limit `2`
 
-### Requirement: Stage WorkflowTemplate agent memory
-The `agent` container of `WorkflowTemplate` `roadmap-stage` (`k8s/devops/workflowtemplate-stage.yaml`) SHALL set a 21Gi memory request and a 21Gi memory limit, keeping the limit equal to the request.
-
-#### Scenario: Stage WorkflowTemplate memory equals 21Gi
-- **WHEN** `uv run pre-commit run argo-lint --all-files --hook-stage manual` and `uv run pre-commit run kubeconform --all-files --hook-stage manual` run
-- **THEN** the `agent` container sets both `requests.memory` and `limits.memory` to `21Gi`
-
 ### Requirement: The agent of the stage pod cannot replace the state folder
 `publish` mounts the state volume in the run folder that `agent` writes, while `agent` runs. `agent` SHALL mount its own empty volume read only at `/run/roadmap/state` and SHALL NOT mount the volume `state`. ValidatingAdmissionPolicy `roadmap-service-jobs` SHALL refuse a `roadmap-*` WorkflowTemplate that breaks this rule, also through `containerSet.volumeMounts`, which Argo appends to each container.
 
@@ -429,3 +422,10 @@ The end line of a stage Job SHALL say that the request count is the requests of 
 #### Scenario: A Job ends with a busy window
 - **WHEN** a stage Job ends and the hourly window of the installation holds 3558 requests of a budget of 4000
 - **THEN** the end line reads `The installation sent 3558 GitHub requests in the last hour, of a budget of 4000.` and holds no word `pod` for the count
+
+### Requirement: The stage agent asks for 12Gi of memory
+The `agent` container of `WorkflowTemplate` `roadmap-stage` (`k8s/devops/workflowtemplate-stage.yaml`) SHALL set a 12Gi memory request and a 12Gi memory limit, keeping the limit equal to the request. The size is the highest peak since the bound of the test workers, 7.85 GiB, plus 50 %, rounded up to a whole GiB.
+
+#### Scenario: Stage WorkflowTemplate memory equals 12Gi
+- **WHEN** `uv run pre-commit run argo-lint --all-files --hook-stage manual` and `uv run pre-commit run kubeconform --all-files --hook-stage manual` run
+- **THEN** the `agent` container sets both `requests.memory` and `limits.memory` to `12Gi`

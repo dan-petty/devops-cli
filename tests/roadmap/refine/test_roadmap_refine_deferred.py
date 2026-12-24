@@ -14,13 +14,16 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 from pydantic import ValidationError
 
+from devops_cli.ai.rag.embedding_disk_cache import EmbeddingDiskCache
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.intake.intake_model import (
+    GatewayIntakeModel,
     ModelProposal,
     ProposalRequest,
     UnusableProposalError,
@@ -36,6 +39,8 @@ from devops_cli.roadmap.refine.refine import (
     plan_refine,
 )
 from devops_cli.roadmap.stores.store import (
+    CloseReason,
+    GitHubState,
     IssueRecord,
     Item,
     ItemField,
@@ -43,6 +48,9 @@ from devops_cli.roadmap.stores.store import (
     install_roadmap_store,
     reset_roadmap_store,
 )
+from tests.support.embedding_replies import gateway_config, gateway_engine, gateway_reply, serve
+from tests.support.fakes.clock import ClockFake
+from tests.support.fakes.http import WebFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 pytestmark = [pytest.mark.usefixtures("keyring_store"), pytest.mark.live("git")]
@@ -186,6 +194,28 @@ class _Intake:
         if request.title in self.unusable:
             raise UnusableProposalError("no usable proposal")
         return ModelProposal.model_validate(_PROPOSAL_FIELDS)
+
+
+class _ProposalClient:
+    """The proposal call of `GatewayIntakeModel`: the same proposal for each candidate."""
+
+    def chat_structured(self, system: str, prompt: str, schema: type[Any], **_: Any) -> Any:
+        from tests.support.roadmap_intake import DEFAULT_PROPOSAL
+
+        return schema.model_validate(DEFAULT_PROPOSAL)
+
+
+class _RecordingEmbedder:
+    """The embeddings engine, with the count of the texts and vectors of each `embed_texts` call."""
+
+    def __init__(self, engine: Any) -> None:
+        self._engine = engine
+        self.calls: list[tuple[int, int]] = []
+
+    def embed_texts(self, texts: Sequence[str], *, is_query: bool = False) -> list[list[float]]:
+        vectors = self._engine.embed_texts(list(texts), is_query=is_query)
+        self.calls.append((len(texts), len(vectors)))
+        return vectors
 
 
 def _plan(
@@ -863,3 +893,62 @@ def test_deferred_mixed_batch_with_unconfigured_repo_files_nothing(
         intake_calls,
         any(unconfigured_repo in d and second.title in d for d in refined.step_details),
     ) == (False, NextStep.PERSON, (), [], [], True)
+
+
+def test_deferred_a_large_comparison_set_with_a_gateway_rate_limit_files_the_part(
+    store: _Store, git_repo: Path, tmp_path: Path, web: WebFake, clock: ClockFake
+) -> None:
+    """A refine job files its deferred part over more than 10,000 comparison texts when the
+    gateway permits 120 requests each minute: a gateway 429 waits one rate-limit window (#11229).
+    """
+    for index in range(10_500):
+        store.seed_issue(
+            f"fix(cli): closed item {index}",
+            body=f"A closed comparison text {index}.",
+            state=GitHubState.CLOSED,
+            state_reason=CloseReason.NOT_PLANNED,
+        )
+    window = [clock.monotonic(), 0]
+
+    def gateway(request: httpx2.Request) -> httpx2.Response:
+        now = clock.monotonic()
+        if now - window[0] >= 60.0:
+            window[0], window[1] = now, 0
+        window[1] += 1
+        if window[1] > 120:
+            return httpx2.Response(429, text="Rate limit exceeded: Limit type: requests")
+        return gateway_reply(request)
+
+    serve(web, gateway)
+    config = gateway_config()
+    config.gateway_concurrency = {"embedding": 1}
+    recorder = _RecordingEmbedder(
+        gateway_engine(
+            config,
+            disk_cache=EmbeddingDiskCache(tmp_path / "embeddings.db"),
+            wait_for_rate_limit=True,
+        )
+    )
+    intake = GatewayIntakeModel(config, embedder=recorder, client=_ProposalClient())
+    proposal = _PROPOSAL.model_copy(update={"deferred": [_STORAGE]})
+    from tests.support.roadmap_refine import ApprovingVerifier
+
+    plan = plan_refine(
+        store,
+        repo=REPO,
+        source=git_repo,
+        item_number=1,
+        model=_Proposer(proposal),
+        intake_model=intake,
+        verifier=ApprovingVerifier(),
+    )
+    applied = apply_refine(store, plan)
+
+    filed = [issue for issue in store.issues() if issue.number > 10_501]
+    assert (
+        applied.readied_count,
+        [issue.title for issue in filed],
+        recorder.calls,
+        clock.waits,
+        f"### Moved to new items\n#{filed[0].number}\n" in store.read_issue_body(1),
+    ) == (1, [_STORAGE.title], [(10_502, 10_502)], [60.0, 60.0], True)

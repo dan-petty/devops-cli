@@ -8,7 +8,8 @@
 # The count of keys of `workflowTemplateRef` also refuses `clusterScope`. The controller setting
 # `templateReferencing: Strict` applies to every submitter (ADR 0052). It matches no other user:
 # the CronWorkflows, Argo CD and persons are never evaluated. It uses only standard CEL, so any CEL
-# runner can evaluate the same expressions.
+# runner can evaluate the same expressions. The annotations that an UPDATE may change are the
+# constants `CONST_ROADMAP_IMPLEMENT_ANNOTATION_*` of the code, and a test compares the two (#11248).
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -62,11 +63,11 @@ spec:
         (has(object.metadata.annotations) ? object.metadata.annotations : {}).all(k,
           ((has(oldObject.metadata.annotations) && k in oldObject.metadata.annotations &&
             object.metadata.annotations[k] == oldObject.metadata.annotations[k]) ||
-          k in ["roadmap.devops-cli/progress", "roadmap.devops-cli/progress-at", "roadmap.devops-cli/stalled"])) &&
+          k in ["roadmap.devops-cli/progress", "roadmap.devops-cli/progress-at", "roadmap.devops-cli/stalled", "roadmap.devops-cli/unschedulable"])) &&
         (has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}).all(k,
           (has(object.metadata.annotations) && k in object.metadata.annotations) ||
-          k in ["roadmap.devops-cli/progress", "roadmap.devops-cli/progress-at", "roadmap.devops-cli/stalled"]))
-      message: An UPDATE by roadmap-service may only change the annotations roadmap.devops-cli/progress, roadmap.devops-cli/progress-at, and roadmap.devops-cli/stalled.
+          k in ["roadmap.devops-cli/progress", "roadmap.devops-cli/progress-at", "roadmap.devops-cli/stalled", "roadmap.devops-cli/unschedulable"]))
+      message: An UPDATE by roadmap-service may only change the annotations roadmap.devops-cli/progress, roadmap.devops-cli/progress-at, roadmap.devops-cli/stalled, and roadmap.devops-cli/unschedulable.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

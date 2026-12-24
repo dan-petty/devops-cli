@@ -234,6 +234,40 @@ def test_a_retry_after_header_sets_the_wait(web: WebFake, clock: ClockFake) -> N
     assert (response.status_code, clock.waits) == (200, [6.0])
 
 
+# A caller that waits for the rate-limit window of a service, up to 300 s after a reply.
+_RATE_LIMIT_POLICY = ReadRetryPolicy(
+    methods=frozenset({"POST"}),
+    statuses=frozenset({429}),
+    budget_seconds=30.0,
+    reply_budget_seconds=300.0,
+    retry_after_fallback_seconds=60.0,
+)
+
+
+def test_a_retried_reply_with_no_retry_after_waits_the_fallback(
+    web: WebFake, clock: ClockFake
+) -> None:
+    """A rate limit with no `Retry-After` waits the caller's fallback window (#11229)."""
+    _answer_in_turn(web, httpx2.Response(429), httpx2.Response(200, json=_VECTOR))
+
+    response = http_client(EgressLevel.PUBLIC, retries=_RATE_LIMIT_POLICY).request("POST", _URL)
+
+    assert (response.status_code, len(web.sent), clock.waits) == (200, 2, [60.0])
+
+
+def test_a_failed_connect_or_read_waits_the_backoff_not_the_fallback(
+    web: WebFake, clock: ClockFake
+) -> None:
+    """The fallback is the wait of a retried reply, not of a request that got no reply (#11229)."""
+    _answer_in_turn(web, httpx2.ConnectError("Connection refused"), httpx2.Response(200))
+
+    response = http_client(EgressLevel.PUBLIC, retries=_RATE_LIMIT_POLICY).request("POST", _URL)
+
+    assert (response.status_code, len(web.sent)) == (200, 2)
+    assert len(clock.waits) == 1
+    assert clock.waits[0] < 60.0
+
+
 def test_a_retry_after_past_the_time_bound_gives_the_reply_at_once(
     web: WebFake, clock: ClockFake
 ) -> None:
@@ -258,6 +292,24 @@ def test_slow_attempts_end_at_the_time_bound(web: WebFake, clock: ClockFake) -> 
         _client().get(_URL)
 
     assert len(web.sent) == 2
+
+
+def test_the_time_bound_of_a_reply_does_not_hold_for_a_read_that_timed_out(
+    web: WebFake, clock: ClockFake
+) -> None:
+    """A read that times out after the time bound is not sent again, although a retried reply has
+    a longer bound (#11229)."""
+
+    def slow_timeout(request: httpx2.Request) -> httpx2.Response:
+        clock.shift(120.0)
+        raise httpx2.ReadTimeout("timed out", request=request)
+
+    web.serve(slow_timeout)
+
+    with pytest.raises(httpx2.ReadTimeout, match="timed out"):
+        http_client(EgressLevel.PUBLIC, retries=_RATE_LIMIT_POLICY).request("POST", _URL)
+
+    assert (len(web.sent), clock.waits) == (1, [])
 
 
 def test_the_time_bound_is_shorter_than_the_shortest_command_timeout() -> None:
@@ -309,6 +361,18 @@ def test_a_pooled_client_key_ignores_policy_frozenset_order(web: WebFake) -> Non
         True,
         False,
     )
+
+
+@pytest.mark.parametrize("field", ["reply_budget_seconds", "retry_after_fallback_seconds"])
+def test_a_pooled_client_key_names_the_waits_of_a_retried_reply(web: WebFake, field: str) -> None:
+    """Two policies that differ only in a wait of a retried reply share no client (#11229)."""
+    plain = http_client(EgressLevel.PUBLIC, key="origin", retries=ReadRetryPolicy())
+    waiting, same = (
+        http_client(EgressLevel.PUBLIC, key="origin", retries=ReadRetryPolicy(**{field: 60.0}))
+        for _ in range(2)
+    )
+
+    assert (plain is waiting, waiting is same) == (False, True)
 
 
 # =============================================================================

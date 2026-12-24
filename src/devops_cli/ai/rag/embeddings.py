@@ -463,6 +463,7 @@ class EmbeddingsEngine:
         valkey_client: Any = _DEFAULT_VALKEY,
         batch_size: int = DEFAULT_RAG_EMBEDDING_BATCH_SIZE,
         disk_cache: EmbeddingDiskCache | None = None,
+        wait_for_rate_limit: bool = False,
     ) -> None:
         if ai_config is None:
             try:
@@ -507,6 +508,9 @@ class EmbeddingsEngine:
         self._l2 = self._init_cache_tier(valkey_client)
         # The disk tier, after Valkey: only a caller that keeps vectors between runs gives one.
         self._disk = disk_cache
+        # A gateway batch can wait minutes for the rate limit. Only a caller that embeds a large
+        # set in a job asks for it: a query has a limit of seconds, and its error must come first.
+        self._wait_for_rate_limit = wait_for_rate_limit
         self._configured_batch_size = max(DEFAULT_RAG_EMBEDDING_MIN_BATCH_SIZE, batch_size)
         self._current_batch_size = self._configured_batch_size
         self._consecutive_successes: int = 0
@@ -533,13 +537,26 @@ class EmbeddingsEngine:
         return http_client(level, retries=retries, timeout=timeout)
 
     def _batch_retry_policy(self) -> ReadRetryPolicy:
-        """Retry policy for OpenAI-compatible and gateway embedding POST batches."""
+        """Retry policy for OpenAI-compatible and gateway embedding POST batches.
+
+        A failed connect or read runs again within 30 s of the first attempt, and a direct
+        OpenAI-compatible API also retries its transient statuses in that time. The gateway owns
+        the retries of its statuses, so an engine sends the batch once. An engine that waits for
+        the rate limit is the exception: it retries an HTTP 429 of the gateway within 300 s, after
+        `Retry-After` or one 60 s window (#11229). It has at least `DEFAULT_AI_MAX_RETRIES` retries, because the gateway
+        does not retry the limit of the key and several jobs share this limit. The cluster sets
+        `ai.max_retries` to 1.
+        """
         raw_retries = getattr(self.ai_config, "max_retries", None)
         retries = DEFAULT_AI_MAX_RETRIES if raw_retries is None else max(0, int(raw_retries))
-        statuses: frozenset[int] = (
-            frozenset()
-            if self._is_gateway_provider()
-            else frozenset(
+        is_gateway = self._is_gateway_provider()
+        waits = is_gateway and self._wait_for_rate_limit
+        statuses: frozenset[int] = frozenset()
+        if waits:
+            retries = max(retries, DEFAULT_AI_MAX_RETRIES)
+            statuses = frozenset({HTTPStatus.TOO_MANY_REQUESTS})
+        elif not is_gateway:
+            statuses = frozenset(
                 {
                     HTTPStatus.TOO_MANY_REQUESTS,
                     HTTPStatus.BAD_GATEWAY,
@@ -547,7 +564,6 @@ class EmbeddingsEngine:
                     HTTPStatus.GATEWAY_TIMEOUT,
                 }
             )
-        )
         return ReadRetryPolicy(
             attempts=retries + 1,
             first_wait_seconds=0.5,
@@ -556,6 +572,8 @@ class EmbeddingsEngine:
             budget_seconds=30.0,
             methods=frozenset({"POST"}),
             statuses=statuses,
+            retry_after_fallback_seconds=60.0 if waits else 0.0,
+            reply_budget_seconds=300.0 if waits else None,
         )
 
     def _get_http_client(self) -> httpx2.Client:
@@ -1065,13 +1083,23 @@ class EmbeddingsEngine:
         *,
         is_query: bool = False,
     ) -> None:
-        """Store fresh embeddings in the memory cache, Valkey and the disk cache."""
+        """Store fresh embeddings in the memory cache and Valkey.
+
+        The disk cache already holds each batch: its successful-batch path wrote it (#11229).
+        """
         for miss_idx, sent_text, vector in zip(miss_indices, miss_texts, fresh, strict=True):
             self._cache.put(sent_text, self.model, vector, is_query=is_query)
             self._set_valkey_embedding(sent_text, self.model, vector, is_query=is_query)
             cached[miss_idx] = vector
+
+    def _write_batch_to_disk(self, batch: Sequence[str], vectors: Sequence[list[float]]) -> None:
+        """Write the vectors of one answered batch to the disk cache, before the next batch.
+
+        So a call that fails keeps each batch that answered, and the next call resumes there
+        (#11229). The disk tier is a cache: a write fault turns it off and fails no call.
+        """
         if self._disk is not None:
-            self._disk.put_many(self._disk_cache_model(), list(zip(miss_texts, fresh, strict=True)))
+            self._disk.put_many(self._disk_cache_model(), list(zip(batch, vectors, strict=True)))
 
     def _disk_cache_model(self) -> str:
         """The model key of the disk cache: the provider and the model name that the request sends.
@@ -1116,6 +1144,7 @@ class EmbeddingsEngine:
                 res = client.post(endpoint, json=self._ollama_embed_payload(batch_texts))
             seconds = clock.monotonic() - start_t
             embs = _reply_vectors(res, endpoint, len(batch_texts), _ollama_reply_vectors)
+            self._write_batch_to_disk(batch_texts, embs)
             self._record_embedding_request(
                 res, endpoint, self.model, batch_texts, _ollama_reply_input_tokens, seconds
             )
@@ -1250,6 +1279,7 @@ class EmbeddingsEngine:
             raise
         seconds = clock.monotonic() - started
         vectors = _reply_vectors(res, endpoint, len(batch), _openai_reply_vectors)
+        self._write_batch_to_disk(batch, vectors)
         self._record_embedding_request(
             res, endpoint, model, batch, _openai_reply_input_tokens, seconds
         )

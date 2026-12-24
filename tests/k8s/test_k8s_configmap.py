@@ -837,9 +837,38 @@ def test_every_deepseek_task_sets_a_reasoning_effort(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", ["configmap.yaml", "configmap-sandbox.yaml"])
+def test_every_deepseek_task_gets_the_sampling_of_its_publisher(name: str) -> None:
+    """The publisher of DeepSeek V4.1 Flash recommends `temperature` 1.0 and `top_p` 1.0. With 0.1
+    and 0.95, 12 of 30 review calls ran to the output limit with no answer (#11253). A task that
+    names no model inherits DeepSeek from `ai.model`, so the test reads the resolved task."""
+    ai = Settings.model_validate(_committed_config(name)).ai
+    resolved = {task: ai.for_task(task) for task in type(ai.tasks).model_fields}
+    sampling = {
+        task: (config.temperature, config.top_p)
+        for task, config in resolved.items()
+        if "deepseek" in config.model
+    }
+
+    assert {"refine", "review", "review_defects"} <= sampling.keys()
+    assert {task: pair for task, pair in sampling.items() if pair != (1.0, 1.0)} == {}
+
+
+@pytest.mark.parametrize("name", ["configmap.yaml", "configmap-sandbox.yaml"])
+def test_the_tasks_on_the_local_model_keep_their_sampling(name: str) -> None:
+    """The sampling of DeepSeek does not reach the tasks of the local model (#11253, #10683).
+    Only `intake` sends these values: the alternatives check is an agent run, which sends none."""
+    ai = Settings.model_validate(_committed_config(name)).ai
+
+    assert {
+        task: (ai.for_task(task).temperature, ai.for_task(task).top_p)
+        for task in ("alternatives", "intake")
+    } == dict.fromkeys(("alternatives", "intake"), (0.1, 0.95))
+
+
+@pytest.mark.parametrize("name", ["configmap.yaml", "configmap-sandbox.yaml"])
 def test_the_refine_consolidate_and_review_tasks_cap_a_reply(name: str) -> None:
-    """The model does not obey `reasoning_effort`, so each task whose call asks again for a cut
-    reply caps the reply (#10902)."""
+    """A reply of a reasoning model can run to its output limit with no answer, so each task whose
+    call asks again for a cut reply caps the reply (#10902)."""
     tasks = _committed_config(name)["ai"]["tasks"]
     capped = {
         task: values["max_tokens"] for task, values in tasks.items() if "max_tokens" in values

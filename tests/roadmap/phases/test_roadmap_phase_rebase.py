@@ -8,18 +8,27 @@ import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
+import httpx2
 import pytest
+from pydantic_ai import Agent
 
+from devops_cli.ai import pydantic_ai_bridge
 from devops_cli.config.commands import BIN_UV
+from devops_cli.config.settings import Settings
 from devops_cli.roadmap.phases.rebase import (
     ConflictResolution,
+    ConflictSide,
     ResolvedConflictFile,
     rebase_in_progress,
     rebase_onto,
     rebase_or_abort,
+    resolve_stop_with_model,
 )
+from tests.support.fakes.clock import ClockFake
+from tests.support.fakes.http import WebFake
 from tests.support.fakes.model import ModelFake
 from tests.support.git_calls import git as run_git
+from tests.support.llm_stream_fakes import serve_llm
 
 pytestmark = pytest.mark.live("git")
 
@@ -275,3 +284,38 @@ def test_rebase_resolution_guards_and_delete_apply(tmp_path: Path) -> None:
         operation=OP,
     )
     assert not (repo / "src/remove.py").exists()
+
+
+def test_the_conflict_resolver_waits_for_the_request_limit_of_the_gateway(
+    web: WebFake, clock: ClockFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A call of the resolver that gets HTTP 429 goes again after `retry-after`, and the resolver
+    gives the resolution of the next reply (#11247)."""
+    monkeypatch.setattr(pydantic_ai_bridge, "get_ai_api_key", lambda _settings: "sk-test")
+    message = {"role": "assistant", "content": json.dumps({"resolved": True, "reason": "merged"})}
+    whole = {
+        "id": "chatcmpl-1",
+        "object": "chat.completion",
+        "created": 1,
+        "model": "devops-coder",
+        "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+    }
+    answers = iter(
+        (
+            httpx2.Response(
+                429, headers={"retry-after": "60"}, json={"error": {"message": "full"}}
+            ),
+            httpx2.Response(200, json=whole),
+        )
+    )
+    sent = serve_llm(web, lambda _request: next(answers))
+    settings = Settings()
+    settings.ai.provider = "gateway"
+    settings.ai.gateway_url = "http://gateway.example.com:4000"
+    model = pydantic_ai_bridge.resolve_pydantic_ai_model("devops-coder", settings=settings)
+
+    with Agent.using_sleep(clock.sleep_async):
+        resolution = resolve_stop_with_model(model, [ConflictSide(path="src/app.py")], "")
+
+    assert resolution is not None
+    assert (resolution.resolved, len(sent), clock.waits) == (True, 2, [60.0])

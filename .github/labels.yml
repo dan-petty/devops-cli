@@ -39,7 +39,7 @@
 
 - name: "scope/review"
   color: "DCDCD6"
-  description: "Multi-persona code review engine, verification, and findings"
+  description: "Code review engine, verification, and findings"
 
 - name: "scope/config"
   color: "DCDCD6"

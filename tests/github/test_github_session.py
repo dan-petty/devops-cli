@@ -215,6 +215,55 @@ def test_a_post_is_paced_as_a_mutation_a_get_as_a_read_and_the_quota_read_not_at
     )
 
 
+_QUERY = 'query OpenPulls($name: String!) { repository(owner: "o", name: $name) { id } }'
+_MUTATION = "mutation Close($id: ID!) { closeIssue(input: {issueId: $id}) { clientMutationId } }"
+
+
+@pytest.mark.parametrize(
+    ("body", "paced_as_write"),
+    [
+        ({"query": _QUERY, "variables": {"name": "r"}}, False),
+        ({"query": "{ viewer { login } }"}, False),
+        ({"query": _MUTATION, "variables": {"id": "I1"}}, True),
+        ({"query": f"{_QUERY} {_MUTATION}", "operationName": "OpenPulls"}, False),
+        ({"query": f"{_QUERY} {_MUTATION}", "operationName": "Close"}, True),
+        ({"query": f"{_QUERY} {_MUTATION}"}, True),
+        ({"query": "query {"}, True),
+        ({"variables": {}}, True),
+    ],
+    ids=[
+        "a_query",
+        "a_query_with_no_name",
+        "a_mutation",
+        "the_named_query_of_two_operations",
+        "the_named_mutation_of_two_operations",
+        "two_operations_with_no_name",
+        "a_document_that_does_not_parse",
+        "no_document",
+    ],
+)
+def test_a_graphql_request_is_paced_by_the_operation_that_it_runs(
+    github_api: GitHubApiFake, body: dict[str, Any], paced_as_write: bool
+) -> None:
+    """A query takes no place in the windows of the writes. A body that names no operation that
+    can be read counts as a write."""
+    github_api.route("POST", "/graphql", github_json({"data": {}}))
+    limiter = get_github_rate_limiter()
+    with patch.object(limiter, "acquire", return_value=0.0) as acquire:
+        get_github_session().rest("POST", "/graphql", body=body)
+    paced = [(call.kwargs["subcommand"], call.kwargs["is_mutation"]) for call in acquire.mock_calls]
+    assert paced == [("graphql", paced_as_write)]
+
+
+def test_the_graphql_call_of_the_client_paces_a_query_as_a_read(github_api: GitHubApiFake) -> None:
+    """The client of the session sends its queries through the same pacing."""
+    github_api.route("POST", "/graphql", github_json({"data": {"repository": {"id": "R1"}}}))
+    limiter = get_github_rate_limiter()
+    with patch.object(limiter, "acquire", return_value=0.0) as acquire:
+        get_github_session().client.graphql(_QUERY, {"name": "r"})
+    assert [call.kwargs["is_mutation"] for call in acquire.mock_calls] == [False]
+
+
 def test_a_429_with_retry_after_is_retried_once_after_that_wait(github_api: GitHubApiFake) -> None:
     """A rate-limited answer is retried after the wait GitHub asked for."""
     github_api.route(

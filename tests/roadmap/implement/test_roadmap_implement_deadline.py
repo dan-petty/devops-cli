@@ -8,8 +8,10 @@ none.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -17,7 +19,15 @@ from kubernetes import client
 from kubernetes.client.rest import ApiException
 
 from devops_cli.config.env import setting_variables
-from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE, repository_label
+from devops_cli.k8s.cluster_job import (
+    COMPONENT_LABEL,
+    ITEM_LABEL,
+    JOB_NAME_LABEL,
+    JOB_NAME_LABEL_VALUE,
+    RUNNER_TEMPLATE,
+    WORKFLOW_POD_SELECTOR_LABEL,
+    repository_label,
+)
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.implement.implement_deadline import manage_deadlines
@@ -722,6 +732,191 @@ def test_an_unschedulable_pod_ends_its_workflow_after_ten_minutes(
         STALLED in wf["metadata"]["annotations"],
         UNSCHEDULABLE in wf["metadata"]["annotations"],
     ) == (("Terminate" if stops else None), stops, stops)
+
+
+def _placed_pod(component: str, *, node: str, phase: str = "Running") -> Any:
+    """A pod of a roadmap job that the scheduler placed on `node`."""
+    held = pod(f"{component}-pod", namespace="devops", phase=phase, node_name=node)
+    held.metadata.labels = {JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE, COMPONENT_LABEL: component}
+    return held
+
+
+def _agent_waits_beside(
+    kube: FakeCluster, monkeypatch: pytest.MonkeyPatch, others: list[Any]
+) -> None:
+    """The `prepare` pod of the Workflow bound its volume to `node-a`, and its `agent` pod has been
+    unschedulable since `START`. `others` are the pods of the other roadmap jobs. The answer
+    follows the label selector, as the answer of the API does."""
+    waiting_pod = _unschedulable_pod(START)
+    _pending_pod(kube, waiting_pod)
+    prepare = _placed_pod("roadmap-implement", node="node-a", phase="Succeeded")
+    waiting_pod.metadata.labels = dict(prepare.metadata.labels)
+    for own in (prepare, waiting_pod):
+        own.metadata.labels[WORKFLOW_POD_SELECTOR_LABEL] = _created(kube)["metadata"]["name"]
+
+    def _selected(namespace: str, *, label_selector: str, **_: Any) -> Any:
+        key, _equals, value = label_selector.partition("=")
+        pods = (prepare, waiting_pod, *others)
+        return SimpleNamespace(items=[p for p in pods if p.metadata.labels.get(key) == value])
+
+    monkeypatch.setattr(kube.core, "list_namespaced_pod", _selected)
+
+
+@pytest.mark.parametrize(
+    "component", ["roadmap-fix-checks", "roadmap-stage", "roadmap-implement", "roadmap-infra-apply"]
+)
+def test_a_wait_for_the_memory_of_another_roadmap_job_keeps_the_workflow(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+    monkeypatch: pytest.MonkeyPatch,
+    component: str,
+) -> None:
+    """The node of the volume holds a live pod of another job, so the wait ends with that pod. The
+    Workflow does not end after 10 minutes, so the wait uses no continuation (#11248)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    _agent_waits_beside(kube, monkeypatch, [_placed_pod(component, node="node-a")])
+    now.shift(STALL - 1)
+
+    _round(store, staged_repo)
+
+    wf = _created(kube)
+    assert (wf["spec"].get("shutdown"), STALLED in wf["metadata"]["annotations"]) == (None, False)
+
+
+@pytest.mark.parametrize(("minutes", "stops"), [(9, False), (11, True)])
+def test_the_ten_minutes_count_from_the_end_of_the_wait_for_another_roadmap_job(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+    monkeypatch: pytest.MonkeyPatch,
+    minutes: int,
+    stops: bool,
+) -> None:
+    """The scheduler needs a moment to place the pod after the other pod ended. A round in that
+    moment does not end the Workflow for the time that it waited before (#11248)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    others = [_placed_pod("roadmap-fix-checks", node="node-a")]
+    _agent_waits_beside(kube, monkeypatch, others)
+    now.shift(30 * 60)
+    _round(store, staged_repo)
+    others.clear()
+    now.shift(minutes * 60)
+
+    _round(store, staged_repo)
+
+    assert _created(kube)["spec"].get("shutdown") == ("Terminate" if stops else None)
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        _placed_pod("roadmap-stage", node="node-b"),
+        _placed_pod("roadmap-stage", node="node-a", phase="Succeeded"),
+        _placed_pod("roadmap-review", node="node-a"),
+    ],
+    ids=["another-node", "ended", "small-job"],
+)
+def test_a_pod_that_no_roadmap_job_holds_back_ends_its_workflow(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+    monkeypatch: pytest.MonkeyPatch,
+    other: Any,
+) -> None:
+    """No live pod of a stage, implement or fix-checks job is on the node of the volume, so the end
+    of such a job does not give the pod its memory (#11248)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    _agent_waits_beside(kube, monkeypatch, [other])
+    now.shift(11 * 60)
+
+    _round(store, staged_repo)
+
+    wf = _created(kube)
+    assert (wf["spec"].get("shutdown"), UNSCHEDULABLE in wf["metadata"]["annotations"]) == (
+        "Terminate",
+        True,
+    )
+
+
+def test_a_pod_that_can_never_start_ends_while_other_roadmap_jobs_run_on_its_node(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The node is too small for the pod, and a pod of another job is on it in each round. The wait
+    counts as progress only up to the stall time, so the Workflow does not hold its lane for good
+    (#11248)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    _agent_waits_beside(kube, monkeypatch, [_placed_pod("roadmap-stage", node="node-a")])
+    jobs = ClusterJobs()
+    waited = 0
+
+    while "shutdown" not in _created(kube)["spec"] and waited < CEILING:
+        now.shift(TICK)
+        waited += TICK
+        manage_deadlines(jobs, jobs.list_workflows(LABELS))
+
+    assert STALL < waited <= STALL + 600 + 2 * TICK
+    assert UNSCHEDULABLE in _created(kube)["metadata"]["annotations"]
+
+
+def test_a_refused_patch_of_one_workflow_does_not_stop_the_round_for_the_others(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The API refuses the patch that ends the first Workflow, as an admission policy does. The
+    round ends the second one and does not fail, because a row that fails its limit of rounds
+    stops for each item of the repository. The warning names the item that failed (#11248)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    _pending_pod(kube, _unschedulable_pod(START))
+    refused = _created(kube)
+    other = copy.deepcopy(refused)
+    other["metadata"]["name"] = "devops-cli-implement-other"
+    other["metadata"]["labels"][ITEM_LABEL] = "99"
+    kube.custom_objects.objects[WORKFLOWS].append(other)
+    patch = kube.custom_objects.patch_namespaced_custom_object
+
+    def _refuse_the_first(*args: Any, **kwargs: Any) -> Any:
+        if refused["metadata"]["name"] in args:
+            raise ApiException(status=403, reason="Forbidden")
+        return patch(*args, **kwargs)
+
+    monkeypatch.setattr(kube.custom_objects, "patch_namespaced_custom_object", _refuse_the_first)
+    now.shift(11 * 60)
+
+    _round(store, staged_repo)
+
+    held = kube.custom_objects.objects[WORKFLOWS]
+    (warning,) = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert [workflow["spec"].get("shutdown") for workflow in held] == [None, "Terminate"]
+    assert all(
+        text in warning
+        for text in (
+            f"#{refused['metadata']['labels'][ITEM_LABEL]}",
+            held[0]["metadata"]["name"],
+            "403",
+        )
+    )
 
 
 @pytest.mark.parametrize(
