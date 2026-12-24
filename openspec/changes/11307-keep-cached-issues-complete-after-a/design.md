@@ -16,9 +16,10 @@ the approach:
   instead (`webhooks.py:295-306`).
 - A delivery whose sender is the bot of the App never reaches `deliver`: the route refuses it in
   the refusal of the consumer (`webhooks.py:464-473`), and `_remember_own_delivery_issue`
-  (`webhooks.py:346-381`) is the one place that touches the cache for it. It writes the issue record
-  when `updated_at` is newer than the stored one, and it skips the delivery when the payload carries
-  a comment.
+  (`webhooks.py:346-381`) is the one place that touches the cached issue and the item read model for
+  it. It writes the issue record when `updated_at` is newer than the stored one, it calls
+  `update_item_from_webhook` for an `issues` payload that carries no comment, and it skips the
+  delivery when the payload carries a comment.
 - `forget_issue` (`src/devops_cli/roadmap/stores/brain_issues.py:408-422`) removes one entry, sends
   no GitHub request, counts no result, and sends the removal only when the shared tier takes the
   entries of the repository from the process (`_refusal`, `brain_issues.py:305-366`). Its removal
@@ -76,9 +77,12 @@ field, and the request falls on the first row that reads the issue, not on the r
 
 ### The delivery of the App bot removes the entry too, also when it carries a comment
 
-`_remember_own_delivery_issue` becomes `_forget_own_delivery_issue`: it removes the entry of
-`payload.issue.number` and keeps no `updated_at` comparison and no early return for a comment. Two
-reasons:
+`_remember_own_delivery_issue` becomes `_forget_own_delivery_issue`. It removes the entry of
+`payload.issue.number` with `forget_issue` and keeps no `updated_at` comparison and no early return
+for a comment. When the payload carries no comment, it also calls
+`update_item_from_webhook(repo, "issues", payload.action, payload)`, as
+`_remember_own_delivery_issue` does today (`webhooks.py:374`), so the route also unlinks the item
+hash on the own-write path that returns before `deliver`. Two reasons:
 
 - A comment delivery carries the `issue` object of the issue, and a comment moves `updated_at` and
   may move the comment count. The entry must not stay after it.
@@ -93,8 +97,10 @@ Workflow, so the counters of the delivery do not change.
 
 `update_item_from_webhook` sends `["UNLINK", key]` for each `issues` delivery whose issue carries no
 pull request marker, and adds `["SREM", set_key, str(issue.number)]` only for a delivery of an issue
-that left the repository (`issue_left`, `item_read_model.py:195-199`). The webhook branch that
-builds an `IssueRecord`, the helper `_webhook_labels` and the imports that only they use go.
+that left the repository (`issue_left`, `item_read_model.py:195-199`). `_keep_delivery_issue` calls
+it for each delivery of the roadmap consumer, and `_forget_own_delivery_issue` calls it for the
+App-bot `issues` path that the route refuses before `deliver`. The webhook branch that builds an
+`IssueRecord`, the helper `_webhook_labels` and the imports that only they use go.
 
 The number stays in the open set for a delivery of an open issue, because the issue is still open
 and `list_repos` counts the open set with `SCARD` (`roadmap_reader.py:338`). The reader drops the

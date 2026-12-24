@@ -24,7 +24,8 @@ applies the item rules, such as `roadmap.skip_authors`, to that record (**#11307
   `devops_cli_brain_reads_total` or `devops_cli_brain_writes_total`. The next read of the issue is a
   cache miss, and a miss costs one issue read of GitHub.
 - `update_item_from_webhook` unlinks the item hash of the payload issue in place of writing it, and
-  writes no default value. A delivery of an issue that left the repository keeps its removal of the
+  writes no default value. The route calls it on the delivery path and on the App-bot path, which
+  returns before `deliver`. A delivery of an issue that left the repository keeps its removal of the
   number from the open set.
 - Code deleted: `issue_from_event` of `src/devops_cli/roadmap/stores/brain_issues.py` and, in
   `src/devops_cli/roadmap/stores/item_read_model.py`, the webhook branch that builds an

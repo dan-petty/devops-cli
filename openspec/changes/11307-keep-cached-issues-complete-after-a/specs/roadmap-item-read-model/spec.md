@@ -22,6 +22,12 @@ keep the number of each other delivery, and the next listing round MUST write th
 - **THEN** the item hash holds no field, the open set holds the number, and no GitHub request is
   sent
 
+#### Scenario: An own-write delivery removes the item hash
+- **WHEN** the read model holds a complete item hash of an open item, and a signed `issues`
+  `labeled` delivery whose sender is the bot of the App arrives for that item
+- **THEN** the item hash holds no field, the open set holds the number, the route answers 200 with
+  no Workflow, and no GitHub request is sent
+
 #### Scenario: A deleted delivery takes the number out of the open set
 - **WHEN** the read model holds the item hash and the open number of an item, and a signed `issues`
   `deleted` delivery arrives for that item

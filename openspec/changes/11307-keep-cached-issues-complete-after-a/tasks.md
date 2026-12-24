@@ -42,9 +42,11 @@
   None`. In `_keep_delivery_issue` (`:330`), call `update_item_from_webhook` and then
   `_forget_delivery_issue` for each delivery, with no `issue_left` branch, and keep
   `_remember_delivery_pull_request`. Change `_remember_own_delivery_issue` (`:346`) into
-  `_forget_own_delivery_issue`: it removes the entry when `payload.issue` holds a number, with no
-  comparison of `updated_at` and no early return for a comment, and it keeps no import of
-  `cached_issue`, `issue_from_event` or `remember_issue`. Update the docstrings of the three helpers,
+  `_forget_own_delivery_issue`: when `payload.issue` holds a number, it calls
+  `update_item_from_webhook(repo, "issues", payload.action, payload)` when the payload carries no
+  comment, and it removes the cached issue entry with `forget_issue` with no comparison of
+  `updated_at` and no early return for a comment. It keeps no import of `cached_issue`,
+  `issue_from_event` or `remember_issue`. Update the docstrings of the three helpers,
   of `_own_write_refusal` (`:384`) and of `roadmap_consumer` (`:423-433`): a delivery that carries an
   issue removes its entry. In `src/devops_cli/roadmap/stores/brain_issues.py`, delete
   `issue_from_event` (`:425-448`) and the imports that only it used, and update the module docstring
@@ -68,10 +70,12 @@
   `sub_issues=2`, `sub_issues_completed=1` and a `created_at`, and drive the delivery with
   `_keep_delivery_issue`. Assert that the item hash holds no field, that the number stays in the open
   set, and that no field holds the milestone, the parent or the creation time. Keep the `unlabeled`
-  and `deleted` cases: `deleted` still takes the number out of the open set. Add two cases: a listing
-  round after a delivery writes the hash again with a TTL above 0, and a delivery whose issue carries
-  a pull request marker keeps each key. This test fails on the tree before task 2.2: the hash holds
-  the record of the payload, with an empty milestone and an empty parent.
+  and `deleted` cases: `deleted` still takes the number out of the open set. Add three cases: a
+  listing round after a delivery writes the hash again with a TTL above 0; a delivery whose issue
+  carries a pull request marker keeps each key; and an App-bot `issues` `labeled` delivery through
+  `_forget_own_delivery_issue` removes the hash and keeps the number in the open set. This test
+  fails on the tree before task 2.2: the hash holds the record of the payload, with an empty
+  milestone and an empty parent.
   Verification: `$ uv run pytest -n 4 tests/roadmap/stores/test_item_read_model.py`
 - [ ] 2.2 Implement the removal in `src/devops_cli/roadmap/stores/item_read_model.py`. In
   `update_item_from_webhook` (`:169`), build `commands = [["UNLINK", key]]`, and add
