@@ -1,32 +1,39 @@
-"""The pydantic-ai model and retry capability of a call to a chat group of the LLM gateway (#5965, #11111).
+"""The pydantic-ai model and retry capabilities of a call to a chat group of the LLM gateway (#5965, #11111).
 
 The gateway owns the retries and the fallbacks of a call (`router_settings` of
-`llm/gateway/config.yaml` of the environment tree). The client sends a call again only in two
+`llm/gateway/config.yaml` of the environment tree). The client sends a call again only in three
 cases that no layer of the gateway retries:
 
 - The call did not reach the gateway: its connect failed, or the pool had no free connection.
 - A streamed reply failed before its first event. LiteLLM writes such a failure into the open
   stream, after its status 200, and raises a failure with a 4xx status other than 429 with no
   fallback (`_handle_stream_fallback_error`). An OpenRouter timeout comes in the stream as code 408.
+- The gateway answered HTTP 429 (#11247). LiteLLM checks the request limit of the key before its
+  router gets the call, so it refuses a call over the limit at once, with no retry. The answer
+  has `retry-after: 60`, the window of the limit. An HTTP 429 of a provider has the same status,
+  so it gets the same wait after the retries of the router.
 
-A status that the gateway answers is not sent again, because the gateway retried the call and
+A different status of the gateway is not sent again, because the gateway retried the call and
 tried its fallbacks already. A failure after the first event fails the call once.
 
 `GatewayRetryCapability` subclasses pydantic-ai's `RetryOnModelErrors` with `initial_delay=0`:
 it owns the retry budget and keeps one `request_timeout` deadline across every attempt. For a
 non-streamed call, only `never_sent` errors retry. For a streamed call, `failed_before_first_event`
-errors retry before the first event reaches the caller. `GatewayCallModel` keeps the model's
+errors retry before the first event reaches the caller. `RateLimitWait` is the same class with a
+wait: it sends the call again after `retry-after`, for at most `CONST_AI_RATE_LIMIT_ATTEMPTS`
+sends, and not past that deadline. `GatewayCallModel` keeps the model's
 default settings (`request_timeout`, `max_retries=0`, optional `max_tokens`) and captures
 `served_model` and `served_backend` from response headers.
 
-A cascade or auto model is a `FallbackModel`: `GatewayRetryCapability` sees only its group error,
-so it does not retry a cascade model (#9843 notes that no roadmap job uses these models).
+A cascade or auto model is a `FallbackModel`: the two capabilities see only its group error, so
+they do not retry a cascade model (#9843 notes that no roadmap job uses these models).
 
 The OpenAI SDK under the chat model makes no retry of its own (`ModelSettings.max_retries` 0).
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -37,6 +44,7 @@ from pydantic_ai.capabilities import AbstractCapability, RetryOnModelErrors
 from pydantic_ai.exceptions import (
     ModelAPIError,
     ModelConnectionError,
+    ModelRateLimitError,
     ModelTimeoutError,
     RetryModelRequest,
     UnexpectedModelBehavior,
@@ -53,7 +61,15 @@ from pydantic_ai.settings import ModelSettings, merge_model_settings
 from pydantic_core import from_json
 
 from devops_cli.ai.client.network import gateway_served_backend, gateway_served_model
-from devops_cli.config.constants import CONST_AI_OUTPUT_LIMIT_ATTEMPTS
+from devops_cli.config.constants import (
+    CONST_AI_OUTPUT_LIMIT_ATTEMPTS,
+    CONST_AI_RATE_LIMIT_ATTEMPTS,
+    CONST_AI_RATE_LIMIT_WINDOW_SECONDS,
+)
+from devops_cli.core import clock
+from devops_cli.lang import MESSAGES
+
+logger = logging.getLogger(__name__)
 
 # The transport phases of a failure that sent no request: the connect, and the wait for a free
 # connection of the pool.
@@ -107,6 +123,47 @@ class GatewayRetryCapability(RetryOnModelErrors[Any]):
         return await super().on_model_request_error(
             ctx, request_context=request_context, error=error
         )
+
+
+def refused_by_rate_limit(error: Exception) -> bool:
+    """Whether the gateway answered HTTP 429. An error frame with code 429 inside a stream is no
+    such answer: the router of the gateway retried that call already."""
+    return isinstance(error, ModelRateLimitError) and not error.in_stream
+
+
+class RateLimitWait(RetryOnModelErrors[Any]):
+    """Send a call again after the wait that an HTTP 429 of the gateway asks for (#11247).
+
+    The library obeys `retry-after`, and gives the error to the run when the wait is longer than
+    `max_delay` or ends after the deadline of the call or of the run. An answer with no
+    `retry-after` gets the backoff of the library, which takes off up to a half, so twice the
+    window gives a wait of at least one window.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            retry_on=refused_by_rate_limit,
+            max_attempts=CONST_AI_RATE_LIMIT_ATTEMPTS,
+            initial_delay=2 * CONST_AI_RATE_LIMIT_WINDOW_SECONDS,
+            max_delay=2 * CONST_AI_RATE_LIMIT_WINDOW_SECONDS,
+        )
+
+    async def on_model_request_error(
+        self,
+        ctx: RunContext[Any],
+        *,
+        request_context: ModelRequestContext,
+        error: Exception,
+    ) -> ModelResponse:
+        started = clock.monotonic()
+        try:
+            return await super().on_model_request_error(
+                ctx, request_context=request_context, error=error
+            )
+        except RetryModelRequest:
+            waited = clock.monotonic() - started
+            logger.warning(MESSAGES.ai.gateway_rate_limit_waited.format(seconds=waited))
+            raise
 
 
 def _holds_an_answer(response: ModelResponse) -> bool:
@@ -237,21 +294,24 @@ class GatewayCallModel(WrapperModel):
             gateway_served_backend.reset(backend_token)
 
 
-def gateway_retry_capability(model: Any) -> GatewayRetryCapability | None:
-    """Return `GatewayRetryCapability` when `model` wraps a `GatewayCallModel`, else None."""
+def gateway_retry_capabilities(model: Any) -> tuple[RetryOnModelErrors[Any], ...]:
+    """`GatewayRetryCapability` and `RateLimitWait` when `model` wraps a `GatewayCallModel`, else
+    none."""
     current = model
     while isinstance(current, WrapperModel):
         if isinstance(current, GatewayCallModel):
-            return GatewayRetryCapability(max_retries=current.max_retries)
+            return GatewayRetryCapability(max_retries=current.max_retries), RateLimitWait()
         current = current.wrapped
-    return None
+    return ()
 
 
 __all__ = [
     "CutReplyRetry",
     "GatewayCallModel",
     "GatewayRetryCapability",
+    "RateLimitWait",
     "failed_before_first_event",
-    "gateway_retry_capability",
+    "gateway_retry_capabilities",
     "never_sent",
+    "refused_by_rate_limit",
 ]

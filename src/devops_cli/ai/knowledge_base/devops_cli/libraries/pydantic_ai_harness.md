@@ -103,3 +103,4 @@ coder = Coder(sub_agents=False).visit_and_replace(
 2. **Bound every run.** Use `UsageLimits` for the requests and the tool calls of a run.
 3. **Judge the result outside the model.** Run the checks of the project after the agent returns. Do not ask the model whether it is done.
 4. **Give the run no credential.** `LocalWorkspace` passes only `PATH`, `HOME` and the locale, or the `env` that the caller gives, to a command. Run the agent in a checkout and an environment with no secret.
+5. **Expect a plain `TimeoutError` from a file or shell tool.** `LocalWorkspace` of pydantic-ai 2.84.0 raises it when the host does not start a process in 5 s. The tools of `Coder` give each `WorkspaceError` to the model as a failed call, but this error ends the run. `fail_timed_out_calls` in `roadmap/workspace_timeouts.py` changes it into a failed call (#11240).

@@ -3,6 +3,7 @@ repository. `pre-commit` is faked at the process edge; git runs for real."""
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import subprocess
@@ -23,6 +24,7 @@ from pydantic_ai.models import Model, ModelRequestContext
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.tools import RunContext
+from pydantic_ai.workspaces import WorkspaceUnavailableError
 from pydantic_ai_harness.coder import Coder
 
 from devops_cli.ai.models.task_window import TaskWindowModel
@@ -37,6 +39,7 @@ from devops_cli.roadmap.phases.agent import (
     environment,
     run_agent,
 )
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.git_calls import git, git_for_real
@@ -255,6 +258,91 @@ def test_a_run_names_the_usage_limit_that_stopped_it(
     report = _run(script, repo)
 
     assert (report.failure, report.limit) == (FailureClass.LIMIT_REACHED, setting)
+
+
+def _no_command_starts(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
+    """An effect that makes each start of a command run past the grace period of the workspace, as
+    on a host under load: the real workspace of pydantic-ai then raises a plain `TimeoutError`."""
+    from pydantic_ai.workspaces import _host
+
+    return lambda: monkeypatch.setattr(_host, "_SPAWN_GRACE", 0.0)
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"), [("shell", {"command": "ls"}), ("grep", {"pattern": "install"})]
+)
+def test_a_command_that_does_not_start_in_time_is_a_failed_call_and_the_run_goes_on(
+    repo: Path,
+    process_fake: ProcessFake,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    args: dict[str, Any],
+) -> None:
+    """The model reads the timeout of the workspace as a failed call, and works on (#11240)."""
+    Hooks(process_fake)
+    script = ModelScript(
+        tool_call(tool, **args),
+        say("Done."),
+        effects={1: _no_command_starts(monkeypatch), 2: _commit(repo, "a")},
+    )
+
+    report = _run(script, repo)
+
+    [answer] = [
+        part
+        for message in script.seen[-1]
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+    ]
+    assert (report.reason, report.added, answer.outcome) == ("", True, "failed")
+    assert "did not answer in time" in str(answer.content)
+    assert (report.tools.calls, report.tools.top, report.tools.error_class) == (1, tool, "timeout")
+
+
+def test_commands_that_never_start_end_the_run_at_its_limit(
+    repo: Path,
+    process_fake: ProcessFake,
+    config: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed call counts toward the limits of the run, so a workspace that never answers ends
+    the run with a result and a class (#11240)."""
+    config({"roadmap": {"implement": {"max_requests": 3}}})
+    Hooks(process_fake)
+    script = ModelScript(
+        tool_call("shell", command="ls"), effects={1: _no_command_starts(monkeypatch)}
+    )
+
+    report = _run(script, repo)
+
+    assert (report.failure, report.limit) == (FailureClass.LIMIT_REACHED, "max_requests")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(OSError(errno.EMFILE, "Too many open files"), id="os"),
+        pytest.param(WorkspaceUnavailableError("the workspace is gone"), id="workspace"),
+    ],
+)
+def test_an_error_of_the_workspace_ends_the_run_with_a_reason_and_a_class(
+    repo: Path, process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    """The run cannot go on without its workspace, and its caller gets a report to publish and
+    not an exception that ends the Pod (#11240)."""
+    from pydantic_ai.workspaces import LocalWorkspaceBackend
+
+    async def broken(*_args: Any, **_kwargs: Any) -> None:
+        raise error
+
+    monkeypatch.setattr(LocalWorkspaceBackend, "run", broken)
+    Hooks(process_fake)
+    script = ModelScript(tool_call("shell", command="ls"), say("Done."))
+
+    report = _run(script, repo)
+
+    assert (report.failure, len(script.seen)) == (FailureClass.CI_INFRA, 1)
+    assert type(error).__name__ in report.reason
 
 
 def test_the_agent_allows_six_hook_repair_rounds(
@@ -677,14 +765,18 @@ def test_the_implement_agent_measures_its_history_on_the_window_of_the_task(
     assert _implement_capability_types() <= {type(leaf) for leaf in leaves}
 
 
+@pytest.mark.parametrize("refused", [(), (2,)], ids=["answered", "rate-limited"])
 def test_implement_agent_runs_a_tool_turn_on_the_gateway_model(
     repo: Path,
     tmp_path: Path,
     web: Any,
+    clock: ClockFake,
     monkeypatch: pytest.MonkeyPatch,
+    refused: tuple[int, ...],
 ) -> None:
     """The implement agent completes a tool call and reply through `_Conversation.turn` on the
-    gateway model with full `Coder` capabilities (#9853)."""
+    gateway model with full `Coder` capabilities (#9853). An HTTP 429 of the request limit after
+    the tool call makes the run wait, and its work stays (#11247)."""
     import httpx2
     from pydantic_ai import UsageLimits
 
@@ -740,13 +832,16 @@ def test_implement_agent_runs_a_tool_turn_on_the_gateway_model(
         },
     ]
     calls: list[httpx2.Request] = []
+    bodies = iter(replies)
 
     def serve(request: httpx2.Request) -> httpx2.Response | None:
         if not request.url.path.endswith("/chat/completions"):
             return None
         calls.append(request)
-        body = replies[min(len(calls) - 1, len(replies) - 1)]
-        return as_requested(request, httpx2.Response(200, json=body))
+        if len(calls) in refused:
+            error = {"error": {"message": "Limit type: requests. Current limit: 120"}}
+            return httpx2.Response(429, headers={"retry-after": "60"}, json=error)
+        return as_requested(request, httpx2.Response(200, json=next(bodies)))
 
     web.serve(serve)
 
@@ -756,9 +851,11 @@ def test_implement_agent_runs_a_tool_turn_on_the_gateway_model(
     agent = _build_agent(model, repo, environment(repo, home), WINDOW, _ToolLog(), "implement")
     conversation = _Conversation(agent, model, "implement", UsageLimits(request_limit=5))
 
-    turn = conversation.turn("Read note.txt and reply done.")
+    with Agent.using_sleep(clock.sleep_async):
+        turn = conversation.turn("Read note.txt and reply done.")
 
-    assert (turn.reason, turn.last_message, len(calls)) == ("", "done", 2)
+    assert (turn.reason, turn.last_message, len(calls)) == ("", "done", 2 + len(refused))
+    assert clock.waits == [60.0] * len(refused)
 
 
 def test_alternatives_agent_phase_refuses_app_key_and_github_token(

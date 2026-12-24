@@ -55,6 +55,7 @@ from pydantic_ai.exceptions import (
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
+from pydantic_ai.workspaces import WorkspaceError
 
 from devops_cli.ai.client.models import AICredentialsError
 from devops_cli.ai.client.style_request import with_style_request
@@ -390,8 +391,8 @@ class _Conversation:
         self._attempt = AttemptContext(start_time=0.0)
 
     def turn(self, message: str) -> _Turn:
-        """One turn. A usage limit or a failed model call ends it with its reason. Raises
-        `AICredentialsError` when the model refuses the key."""
+        """One turn. A usage limit, a failed model call or an error of the workspace ends it with
+        its reason. Raises `AICredentialsError` when the model refuses the key."""
         started = time.monotonic()
         sent = len(self.history)
         refused: AICredentialsError | None = None
@@ -424,6 +425,9 @@ class _Conversation:
                     # Raised outside this handler, so a logged traceback holds no reply text.
                     refused = error
                 ended = _Turn(str(error), FailureClass.PROVIDER)
+            except (WorkspaceError, OSError) as exc:
+                reason = f"{type(exc).__name__}: {bounded_text(str(exc))}"
+                ended = _Turn(reason, classify_failure(FailureEvidence(text=reason)))
             finally:
                 seconds = time.monotonic() - started
                 turn_messages = messages[sent:]
@@ -482,14 +486,14 @@ def _build_agent(
     from pydantic_ai_harness.wrap_up_at_limits import WrapUpAtLimits
 
     from devops_cli.roadmap.tool_metrics import observe_tool_calls
+    from devops_cli.roadmap.workspace_timeouts import fail_timed_out_calls
 
     instructions = with_style_request(load_task_prompt(_PROMPT))
     coder = Coder[None](
         instructions=instructions, autonomy="max", repo_context=True, sub_agents=False
     )
-    from devops_cli.ai.models.gateway import gateway_retry_capability
+    from devops_cli.ai.models.gateway import gateway_retry_capabilities
 
-    retry_cap = gateway_retry_capability(model)
     deadline = load_settings().roadmap.implement.request_timeout_seconds
     return Agent(
         TaskWindowModel(model, window),
@@ -500,12 +504,14 @@ def _build_agent(
             request_timeout=deadline,
         ),
         capabilities=[
-            *([retry_cap] if retry_cap is not None else ()),
+            *gateway_retry_capabilities(model),
             LocalWorkspace(checkout, env=env),
             coder,
             Skills[None](_SKILLS_DIR, missing_directories="skip"),
             WrapUpAtLimits[None](),
-            observe_tool_calls(Hooks[None](), row=row, toolset="coder", seen=log.seen),
+            observe_tool_calls(
+                fail_timed_out_calls(Hooks[None]()), row=row, toolset="coder", seen=log.seen
+            ),
         ],
     )
 

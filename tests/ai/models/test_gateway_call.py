@@ -1,9 +1,10 @@
 """A model call to the LLM gateway has one retry layer, the gateway, and one deadline (#5965).
 
-The client sends a call again only when the call did not reach the gateway, or when a streamed
-reply failed before its first event, at most `ai.max_retries` + 1 times. A fake gateway answers
-each call at httpx2's transport interface, so the real pydantic-ai OpenAI model and the OpenAI SDK
-read each reply, and no socket is opened.
+The client sends a call again when the call did not reach the gateway, or when a streamed reply
+failed before its first event, at most `ai.max_retries` + 1 times. It also sends a call again after
+the wait that an HTTP 429 asks for (#11247). A fake gateway answers each call at httpx2's transport
+interface, so the real pydantic-ai OpenAI model and the OpenAI SDK read each reply, and no socket
+is opened.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.exceptions import (
     ModelConnectionError,
     ModelHTTPError,
+    ModelRateLimitError,
     ModelRequestTimeout,
 )
 from pydantic_ai.models.test import TestModel
@@ -27,8 +29,9 @@ from pydantic_ai_harness.compaction import ClearToolResults
 from devops_cli.ai import pydantic_ai_bridge
 from devops_cli.config.settings import AIConfig, Settings
 from devops_cli.roadmap.agent_run import model_call_error
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.http import WebFake
-from tests.support.llm_stream_fakes import OPENAI_DONE, SSE, openai_chunk, sse_data
+from tests.support.llm_stream_fakes import OPENAI_DONE, SSE, as_requested, openai_chunk, sse_data
 
 GATEWAY = "http://example.com:4000/v1"
 REPLY = "the reply"
@@ -97,11 +100,9 @@ async def _drain(_ctx: RunContext[None], events: AsyncIterable[Any]) -> None:
 
 
 def _agent(model: Any, capabilities: list[Any] = ()) -> Agent[None, str]:
-    from devops_cli.ai.models.gateway import gateway_retry_capability
+    from devops_cli.ai.models.gateway import gateway_retry_capabilities
 
-    retry_cap = gateway_retry_capability(model)
-    caps = [*([retry_cap] if retry_cap is not None else ()), *capabilities]
-    return Agent(model, capabilities=caps)
+    return Agent(model, capabilities=[*gateway_retry_capabilities(model), *capabilities])
 
 
 def _stream_run(settings: Settings) -> str:
@@ -190,18 +191,135 @@ def test_each_stream_that_fails_before_its_first_event_is_sent_max_retries_plus_
     assert (raised.value.status_code, len(calls)) == (408, 2)
 
 
-@pytest.mark.parametrize("status", [503, 401])
+@pytest.mark.parametrize("status", [503, 500, 422, 401])
 def test_a_status_of_the_gateway_is_not_sent_again(web: WebFake, status: int) -> None:
-    """The gateway retried a call already when it answers a status, so the client and its SDK
-    send the call one time."""
+    """The gateway retried a call already when it answers a status other than 429, so the client
+    and its SDK send the call one time, also when the answer names a wait. LiteLLM answers 422 for
+    a spent budget."""
     calls = _gateway(
-        web, lambda _r: httpx2.Response(status, json={"error": {"message": "no deployment"}})
+        web,
+        lambda _r: httpx2.Response(
+            status, headers={"retry-after": "1"}, json={"error": {"message": "no deployment"}}
+        ),
     )
 
     with pytest.raises(ModelHTTPError) as raised:
         _stream_run(_settings(max_retries=3))
 
     assert (raised.value.status_code, len(calls)) == (status, 1)
+
+
+def _limited(_request: httpx2.Request, **headers: str) -> httpx2.Response:
+    """The answer of LiteLLM 1.115.0 to a call over the request limit of its key
+    (`handle_rate_limit_error`), whose `retry-after` is the whole window of the limit."""
+    message = "Rate limit exceeded for api_key: x. Limit type: requests. Current limit: 120"
+    return httpx2.Response(429, headers=headers, json={"error": {"message": message}})
+
+
+def _limited_for_a_window(request: httpx2.Request) -> httpx2.Response:
+    return _limited(request, **{"retry-after": "60"})
+
+
+def _run_on(clock: ClockFake, settings: Settings, *, stream: bool) -> str:
+    """The output of one run whose waits go to `clock`."""
+    model = pydantic_ai_bridge.resolve_pydantic_ai_model("devops-coder", settings=settings)
+    with Agent.using_sleep(clock.sleep_async):
+        return _agent(model).run_sync("go", event_stream_handler=_drain if stream else None).output
+
+
+def _whole_or_streamed(request: httpx2.Request) -> httpx2.Response:
+    message = {"role": "assistant", "content": REPLY}
+    body = {
+        "id": "chatcmpl-1",
+        "object": "chat.completion",
+        "created": 1,
+        "model": "devops-coder",
+        "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+    }
+    return as_requested(request, httpx2.Response(200, json=body))
+
+
+@pytest.mark.parametrize("stream", [True, False], ids=["streamed", "whole"])
+def test_a_rate_limit_answer_waits_for_the_reset_and_the_run_goes_on(
+    web: WebFake, clock: ClockFake, caplog: pytest.LogCaptureFixture, stream: bool
+) -> None:
+    """The request limit of a gateway key has a window of 60 s, and LiteLLM refuses a call over it
+    at once. The call goes again after each `retry-after`, more often than `ai.max_retries` lets a
+    failed connect go, and each wait has one line in the log (#11247)."""
+    calls = _gateway(web, _limited_for_a_window, _limited_for_a_window, _whole_or_streamed)
+
+    output = _run_on(clock, _settings(max_retries=0), stream=stream)
+
+    assert (output, len(calls), clock.waits) == (REPLY, 3, [60.0, 60.0])
+    lines = [record.getMessage() for record in caplog.records if "HTTP 429" in record.getMessage()]
+    assert len(lines) == 2
+    assert "60 s" in lines[0]
+
+
+def test_a_rate_limit_answer_with_no_header_waits_a_window(web: WebFake, clock: ClockFake) -> None:
+    """With no `retry-after`, a call that goes again inside the window of 60 s gets the same
+    refusal, so the wait covers a window."""
+    calls = _gateway(web, _limited, _whole_or_streamed)
+
+    output = _run_on(clock, _settings(), stream=True)
+
+    assert (output, len(calls), len(clock.waits)) == (REPLY, 2, 1)
+    assert 60 <= clock.waits[0] <= 120
+
+
+@pytest.mark.parametrize("stream", [True, False], ids=["streamed", "whole"])
+def test_a_rate_limit_that_stays_ends_the_run_after_five_calls(
+    web: WebFake, clock: ClockFake, stream: bool
+) -> None:
+    """The number of waits has a limit, and the run raises the last answer."""
+    calls = _gateway(web, _limited_for_a_window)
+
+    with pytest.raises(ModelRateLimitError, match="Limit type: requests"):
+        _run_on(clock, _settings(max_retries=1), stream=stream)
+
+    assert (len(calls), clock.waits) == (5, [60.0] * 4)
+
+
+@pytest.mark.parametrize(
+    ("header", "deadline"),
+    [
+        pytest.param("60", 30, id="past-the-deadline-of-the-call"),
+        pytest.param("3600", 1200, id="longer-than-the-longest-wait"),
+    ],
+)
+def test_a_rate_limit_wait_that_does_not_fit_ends_the_run_at_once(
+    web: WebFake, clock: ClockFake, header: str, deadline: int
+) -> None:
+    """A wait that ends after `ai.request_timeout_seconds`, or that is longer than two windows,
+    brings no reply, so the run gets the answer at once."""
+    calls = _gateway(web, lambda request: _limited(request, **{"retry-after": header}))
+
+    with pytest.raises(ModelRateLimitError, match="Limit type: requests"):
+        _run_on(clock, _settings(request_timeout_seconds=deadline), stream=True)
+
+    assert (len(calls), clock.waits) == (1, [])
+
+
+def test_a_rate_limit_frame_in_a_stream_goes_again_with_no_wait(
+    web: WebFake, clock: ClockFake
+) -> None:
+    """A 429 inside an open stream is a failure of the provider that the router retried for longer
+    than the keepalive interval. It keeps the rule of each other failure before the first event."""
+    frame = sse_data({"error": {"message": "upstream", "type": "rate_limit", "code": "429"}})
+    calls = _gateway(web, lambda _r: async_reply([KEEPALIVE, frame]))
+
+    with pytest.raises(ModelHTTPError, match="429"):
+        _run_on(clock, _settings(max_retries=1), stream=True)
+
+    assert (len(calls), clock.waits) == (2, [0.0])
+
+
+def test_a_rate_limit_answer_after_a_failed_connect_waits(web: WebFake, clock: ClockFake) -> None:
+    calls = _gateway(web, _refuse, _limited_for_a_window, _whole_or_streamed)
+
+    output = _run_on(clock, _settings(max_retries=1), stream=True)
+
+    assert (output, len(calls), clock.waits) == (REPLY, 3, [0.0, 60.0])
 
 
 def test_a_gateway_chat_model_holds_the_call_deadline_and_no_sdk_retries() -> None:

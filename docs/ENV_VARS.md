@@ -13,7 +13,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_AI_EMBEDDING_OLLAMA_URLS` | `ai.embedding_ollama_urls` | No | Ollama service URLs for direct embeddings (comma-separated) |
 | `DEVOPS_CLI_AI_GATEWAY_URL` | `ai.gateway_url` | No | AI gateway URL |
 | `DEVOPS_CLI_AI_HARDWARE_COST_USD` | `ai.hardware_cost_usd` | No | Cost in USD of the local AI hardware, which `devops ai cost` compares with the savings |
-| `DEVOPS_CLI_AI_MAX_RETRIES` | `ai.max_retries` | No | Maximum retry count for AI requests upon response validation failure. A call to the LLM gateway is also sent at most this many times again, and only when it did not reach the gateway, or when its stream failed before its first event: the gateway retries every other failure |
+| `DEVOPS_CLI_AI_MAX_RETRIES` | `ai.max_retries` | No | Maximum retry count for AI requests upon response validation failure. A call to the LLM gateway is also sent at most this many times again, and only when it did not reach the gateway, or when its stream failed before its first event: the gateway retries every other failure. This count does not apply to HTTP 429: the call waits for `retry-after` and goes again, with a limit of its own |
 | `DEVOPS_CLI_AI_MODEL` | `ai.model` | No | Default AI model name |
 | `DEVOPS_CLI_AI_OLLAMA_MAX_PARALLEL` | `ai.ollama_max_parallel` | No | Maximum parallel requests per Ollama host |
 | `DEVOPS_CLI_AI_OLLAMA_URLS` | `ai.ollama_urls` | No | Ollama service URLs (comma-separated) |

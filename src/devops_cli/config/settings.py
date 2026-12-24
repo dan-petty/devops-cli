@@ -1220,7 +1220,7 @@ class AIConfig(BaseModel):
         default=False, description="Permit private-IP network targets"
     )
     max_retries: Annotated[int, Variable()] = Field(
-        description="Maximum retry count for AI requests upon response validation failure. A call to the LLM gateway is also sent at most this many times again, and only when it did not reach the gateway, or when its stream failed before its first event: the gateway retries every other failure",
+        description="Maximum retry count for AI requests upon response validation failure. A call to the LLM gateway is also sent at most this many times again, and only when it did not reach the gateway, or when its stream failed before its first event: the gateway retries every other failure. This count does not apply to HTTP 429: the call waits for `retry-after` and goes again, with a limit of its own",
         default=DEFAULT_AI_MAX_RETRIES,
         ge=0,
     )
