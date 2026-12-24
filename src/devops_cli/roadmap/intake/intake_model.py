@@ -259,7 +259,10 @@ class GatewayIntakeModel:
         self._budget = self._new_budget()
 
     def _new_budget(self) -> TimeBudget:
-        """A budget of `total_timeout_s` that starts now: one candidate's share of a round (#8395)."""
+        """A budget of `total_timeout_s` that starts now, for the proposals of one candidate.
+
+        `propose` starts it, and starts another one when the call ends (#8395, #11229).
+        """
         return TimeBudget.start(self._config.total_timeout_s, "roadmap.intake.total_timeout_s")
 
     @property
