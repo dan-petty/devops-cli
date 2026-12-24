@@ -22,7 +22,7 @@ The embedding engine SHALL configure its batch `http_client` with `ReadRetryPoli
 - **THEN** the engine sends one POST and raises a transient `EmbeddingsError`
 
 ### Requirement: The comparison set of intake waits for the rate limit of the gateway
-Intake SHALL make the engine of its comparison set with `wait_for_rate_limit`. For a gateway provider, that engine SHALL send a batch again after HTTP 429, when the `Retry-After` delay ends, or after 60 s when the reply gives none. It SHALL start no attempt 300 s or more after the first one (`reply_budget_seconds = 300.0`). A batch that gets no reply SHALL keep the 30 s budget.
+Intake SHALL make the engine of its comparison set with `wait_for_rate_limit`. For a gateway provider, that engine SHALL send a batch again after HTTP 429, when the `Retry-After` delay ends, or after 60 s when the reply gives none. It SHALL start no attempt 300 s or more after the first one (`reply_budget_seconds = 300.0`). It SHALL permit at least 5 attempts, also when `ai.max_retries` is smaller. A batch that gets no reply SHALL keep the 30 s budget.
 
 #### Scenario: Gateway 429 retries after Retry-After
 - **WHEN** the gateway answers an embedding batch POST with HTTP 429 and `Retry-After: 1`, and answers HTTP 200 to the next attempt
@@ -31,6 +31,10 @@ Intake SHALL make the engine of its comparison set with `wait_for_rate_limit`. F
 #### Scenario: Gateway 429 without Retry-After waits one rate-limit window
 - **WHEN** the gateway answers an embedding batch POST with HTTP 429 and no `Retry-After` header, and answers HTTP 200 to the next attempt
 - **THEN** the engine sends the POST again after a 60 s wait and returns the vectors with no error
+
+#### Scenario: Two jobs share the limit of the key
+- **WHEN** `ai.max_retries` is 1, and the gateway answers 4 attempts of an embedding batch POST with HTTP 429 and `Retry-After: 60`, and the fifth with HTTP 200
+- **THEN** the engine sends 5 POSTs, waits 60 s four times and returns the vectors with no error
 
 #### Scenario: A gateway batch that times out is sent once
 - **WHEN** the gateway gives no reply to an embedding batch POST for the 120 s batch timeout

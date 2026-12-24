@@ -539,11 +539,13 @@ class EmbeddingsEngine:
     def _batch_retry_policy(self) -> ReadRetryPolicy:
         """Retry policy for OpenAI-compatible and gateway embedding POST batches.
 
-        A failed connect or read runs again within 30 s, and a direct OpenAI-compatible API also
-        retries its transient statuses in that time. The gateway owns the retries of its statuses,
-        so an engine sends the batch once. An engine that waits for the rate limit is the
-        exception: it retries an HTTP 429 of the gateway within 300 s, after `Retry-After` or one
-        60 s window (#11229).
+        A failed connect or read runs again within 30 s of the first attempt, and a direct
+        OpenAI-compatible API also retries its transient statuses in that time. The gateway owns
+        the retries of its statuses, so an engine sends the batch once. An engine that waits for
+        the rate limit is the exception: it retries an HTTP 429 of the gateway within 300 s, after
+        `Retry-After` or one 60 s window (#11229). It has at least `DEFAULT_AI_MAX_RETRIES` retries, because the gateway
+        does not retry the limit of the key and several jobs share this limit. The cluster sets
+        `ai.max_retries` to 1.
         """
         raw_retries = getattr(self.ai_config, "max_retries", None)
         retries = DEFAULT_AI_MAX_RETRIES if raw_retries is None else max(0, int(raw_retries))
@@ -551,6 +553,7 @@ class EmbeddingsEngine:
         waits = is_gateway and self._wait_for_rate_limit
         statuses: frozenset[int] = frozenset()
         if waits:
+            retries = max(retries, DEFAULT_AI_MAX_RETRIES)
             statuses = frozenset({HTTPStatus.TOO_MANY_REQUESTS})
         elif not is_gateway:
             statuses = frozenset(

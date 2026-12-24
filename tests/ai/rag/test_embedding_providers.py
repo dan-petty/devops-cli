@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from typing import Any
 
@@ -17,6 +18,7 @@ from devops_cli.config.settings import AIConfig
 from tests.support.embedding_replies import (
     answer_posts,
     capture_embedding_posts,
+    gateway_config,
     gateway_engine,
     gateway_reply,
     inputs,
@@ -213,6 +215,29 @@ def test_a_gateway_429_without_retry_after_waits_one_rate_limit_window(
     vecs = engine.embed_texts(["rate limit me"])
 
     assert (len(sent), vecs, clock.waits) == (2, [[0.5] * 4], [60.0])
+
+
+@pytest.mark.parametrize(("limited", "vectors"), [(4, 1), (5, 0)])
+def test_an_engine_that_waits_for_the_rate_limit_has_five_attempts_with_one_ai_retry(
+    clock: ClockFake, web: WebFake, limited: int, vectors: int
+) -> None:
+    """The cluster sets `ai.max_retries` to 1, because the gateway retries its own failures. It
+    does not retry the limit of the key, so jobs that share the key need more windows (#11229)."""
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        if len(sent) <= limited:
+            return httpx2.Response(429, headers={"retry-after": "60"}, text="rate limited")
+        return gateway_reply(request)
+
+    sent = serve(web, answer)
+    config = gateway_config()
+    config.max_retries = 1
+    engine = gateway_engine(config, wait_for_rate_limit=True)
+
+    with contextlib.nullcontext() if vectors else pytest.raises(EmbeddingsError):
+        assert engine.embed_texts(["rate limit me"]) == [[0.5] * 4]
+
+    assert (len(sent), clock.waits) == (5, [60.0] * 4)
 
 
 def test_a_gateway_network_error_waits_the_backoff_not_the_rate_limit_window(
