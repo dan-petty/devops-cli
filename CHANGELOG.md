@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.422.6](https://github.com/dan-petty/devops-cli/compare/v0.422.5...v0.422.6) (2026-12-24)
+
+
+### Bug Fixes
+
+* **roadmap:** hold a delivery on a plan branch before its merge ([#11270](https://github.com/dan-petty/devops-cli/issues/11270)) ([7bd61c3](https://github.com/dan-petty/devops-cli/commit/7bd61c30c6977d3dd231946b6bdfe9e6f4270e66))
+
 ## [0.422.5](https://github.com/dan-petty/devops-cli/compare/v0.422.4...v0.422.5) (2026-12-24)
 
 
