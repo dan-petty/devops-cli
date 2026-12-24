@@ -50,6 +50,7 @@ Add tests in `tests/roadmap/test_roadmap_watch_row.py` with the existing `InMemo
 - The plan title `docs(spec): plan #<issue> <summary>` on the same recorded plan, with `auto_merge=True` and `_PRE_MERGE_TASKS`: assert no comment and no auto-merge mutation. Update `test_the_row_holds_nothing_for_the_plan_pull_request_of_an_item` to give its GraphQL node that plan title (`tests/roadmap/test_roadmap_watch_row.py:2878-2914`).
 - A delivery without a plan record, with `auto_merge=True` and an unfinished step: assert it is held as before.
 - REST fallback under a GraphQL quota hold for a delivery title on a recorded plan with `auto_merge=True` and an unfinished step: route `GET /repos/{REPO}/pulls/{pull}` with `"title": "feat: delivery PR"`, `"auto_merge": {"mergeMethod": "SQUASH"}`, `"node_id": f"PR_{pull}"`, check runs, compare files and the tasks file; assert the same hold, mutation and one comment.
+- REST fallback under a GraphQL quota hold for the plan title `docs(spec): plan #<issue> <summary>` on the same recorded plan, with `auto_merge=True` and `_PRE_MERGE_TASKS`: route the same reads as the delivery REST test; assert no comment and no auto-merge mutation. An empty or omitted title also causes a hold, so only this plan-title REST test catches an omitted `pull_status.title`.
 - A test that calls `_judge_pre_merge` (`src/devops_cli/github/merge_readiness.py:698`) and runs the watch row with the same pull request title and item record for a delivery title and a plan title; assert both hold the delivery and neither holds the plan. `_judge_pre_merge` takes a `_Verdict`, a `pr_data` dict with `title` and `head.sha`, a complete `ChangedFilesRead`, the GitHub session and `applies=True`; the fake route answers the tasks read.
 
 - Chosen: the end-to-end watch-round tests prove the Service behavior and mutation, and the direct gate test pins the agreement from the issue.
@@ -67,7 +68,7 @@ Update the pre-merge paragraph at `docs/ROADMAP_WORKFLOW.md:311` to state that b
 
 - A plan pull request with a title that does not match the plan prefix is now held when its change has an unfinished pre-merge step, just as the readiness gate already holds it. This is the intended agreement; the stage job writes the prefix (`src/devops_cli/roadmap/grounding.py:358-362`).
 - Plan pull requests in existing tests whose GraphQL fixture uses the default `feat: test` title now read the changed files for the hold. Their assertions cover mutations and comments; any fixture that asserts exact request counts will need the plan title. The test task updates the known plan-title fixture.
-- The REST path now uses `PullStatus.title`; a REST fallback test covers the hold behavior so omission of the title on that path is caught.
+- The REST path now uses `PullStatus.title`. An omitted title gives a hold, so the REST fallback tests prove the title path with the pair: the delivery title test asserts a hold and the plan title test asserts no hold.
 
 ## Open Questions
 

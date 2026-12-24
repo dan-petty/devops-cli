@@ -8,7 +8,7 @@ The watch row does not hold the merge of a Service delivery that uses the plan p
 
 - The watch row passes the title of each pull request to `_hold_pre_merge` from both the GraphQL read and the REST fallback, and `_hold_pre_merge` skips a pull request only when its title names a plan, using `plan_issue` (`src/devops_cli/roadmap/grounding.py:365-370`). The item record `is_plan` stays for the other watch-row rules, but it no longer decides the hold.
 - A delivery pull request on the recorded plan branch gets the same pre-merge hold as any other delivery: an unfinished step before the merge turns off an armed auto-merge and posts one comment that names the step, and no merge request is made.
-- New tests cover a delivery title on a recorded plan pull request with armed auto-merge and an unfinished step, a plan title on the same record, a delivery without a plan record, the REST fallback, and agreement with `_judge_pre_merge` for the same title and item record. The existing plan-pull-request test gives its GraphQL node the plan title.
+- New tests cover a delivery title on a recorded plan pull request with armed auto-merge and an unfinished step, a plan title on the same record, a delivery without a plan record, the REST fallback for a delivery title and for a plan title, and agreement with `_judge_pre_merge` for the same title and item record. The existing plan-pull-request test gives its GraphQL node the plan title.
 - `docs/ROADMAP_WORKFLOW.md` states that both gates identify a plan pull request by its title, so a delivery on a plan branch is held while a plan is not.
 - This changes the Service's watch-row behavior, which a consumer observes, so it carries a spec delta. It fits one pull request.
 
