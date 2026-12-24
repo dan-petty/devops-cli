@@ -489,6 +489,13 @@ def _condition(item: Mapping[str, Any], kind: str) -> str | None:
     return next((str(c.get("status")) for c in conditions if c.get("type") == kind), None)
 
 
+def is_control_plane(item: Mapping[str, Any]) -> bool:
+    """Whether the node document `item` is a control-plane node: its labels have
+    `CONST_K8S_CONTROL_PLANE_LABEL` or `node-role.kubernetes.io/master`."""
+    labels = (item.get("metadata") or {}).get("labels") or {}
+    return CONST_K8S_CONTROL_PLANE_LABEL in labels or "node-role.kubernetes.io/master" in labels
+
+
 def node_problems(item: Mapping[str, Any]) -> list[str]:
     """What makes a node unhealthy: it is not Ready, or it has memory, disk or PID pressure."""
     texts = MESSAGES.infra
@@ -506,10 +513,26 @@ def node_problems(item: Mapping[str, Any]) -> list[str]:
 
 @dataclass(frozen=True)
 class Read:
-    """What a `kubectl` read gave: the JSON document, or the problem that stopped the read."""
+    """What a `kubectl` read gave: the JSON document, or the problem that stopped the read, and
+    whether the cluster holds no object of that name."""
 
     document: dict[str, Any] | None
     problem: str | None
+    not_found: bool = False
+
+
+@dataclass(frozen=True)
+class PodNode:
+    """The node of the pod of the process, or the problem that stopped the read of that pod. A
+    `node` of `None` with no `problem` means that the process runs in no pod."""
+
+    node: str | None
+    problem: str | None
+
+
+def _not_found(text: str) -> bool:
+    """Whether the error text of `kubectl` names an object that the cluster does not have."""
+    return "NotFound" in text or "not found" in text.lower()
 
 
 def _items(read: Read) -> list[dict[str, Any]]:
@@ -552,6 +575,7 @@ class Cluster:
                 MESSAGES.infra.apply_kubectl_failed.format(
                     command=" ".join(args), code=result.returncode, detail=detail
                 ),
+                not_found=_not_found(result.stderr or result.stdout),
             )
         try:
             document = json.loads(result.stdout) if result.stdout.strip() else {}
@@ -563,33 +587,24 @@ class Cluster:
         """The JSON of the node `name`."""
         return self._kubectl(get_node_args(name), DEFAULT_INFRA_KUBECTL_TIMEOUT_SECONDS)
 
-    def is_control_plane(self, node: str) -> bool:
-        """Whether `node` is a control-plane node: its labels have
-        `CONST_K8S_CONTROL_PLANE_LABEL` or `node-role.kubernetes.io/master`."""
-        read = self.node(node)
-        if read.problem is not None or not read.document:
-            return False
-        labels = (read.document.get("metadata") or {}).get("labels") or {}
-        return CONST_K8S_CONTROL_PLANE_LABEL in labels or "node-role.kubernetes.io/master" in labels
-
-    def current_pod_node(self) -> str | None:
+    def current_pod_node(self) -> PodNode:
         """The node of the current process pod, from `NODE_NAME` env var, else from reading the
-        pod named in `POD_NAME` or `HOSTNAME`."""
+        pod named in `POD_NAME` or `HOSTNAME`. A pod that the cluster does not have is the answer
+        that the process runs in no pod; another read problem is a `problem`."""
         if env_node := os.environ.get("NODE_NAME"):
-            return env_node
+            return PodNode(env_node, None)
         pod = os.environ.get("POD_NAME") or os.environ.get("HOSTNAME")
         if not pod:
-            return None
+            return PodNode(None, None)
         ns = os.environ.get("POD_NAMESPACE")
         args = (
             ("get", "pod", pod, "-n", ns, "-o", "json") if ns else ("get", "pod", pod, "-o", "json")
         )
         read = self._kubectl(args, DEFAULT_INFRA_KUBECTL_TIMEOUT_SECONDS)
-        if read.problem is None and read.document:
-            node_name = (read.document.get("spec") or {}).get("nodeName")
-            if node_name:
-                return str(node_name)
-        return None
+        if read.problem is not None:
+            return PodNode(None, None if read.not_found else read.problem)
+        node_name = ((read.document or {}).get("spec") or {}).get("nodeName")
+        return PodNode(str(node_name), None) if node_name else PodNode(None, None)
 
     def health(self) -> list[str]:
         """The problems of the cluster: each node that is not Ready or has pressure, and each

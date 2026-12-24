@@ -7,7 +7,8 @@ with these guards for every caller and at every level:
    task, else `full` (`apply_level`). A person may apply every plan. An agent stops before the
    node of its own pod, and before a control-plane node that the plan drains or reboots. It
    applies a control-plane host whose disruptive classes are all `service-restart-nodrain:<unit>`
-   (#7441).
+   (#7441). A read of the node of the host or of the pod of the process that has a problem stops
+   the host before any change.
 2. **Same plan.** The record `plans/<id>/plan.json` exists, its facts give its id again, it
    ended `ok`, it is not older than `infra.plan_max_age_hours`, and the caller gives its playbook,
    limit and tags.
@@ -46,7 +47,7 @@ from __future__ import annotations
 
 import shutil
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -72,7 +73,7 @@ from devops_cli.infra.ansible_facts import (
 )
 from devops_cli.infra.host_keys import write_known_hosts
 from devops_cli.infra.keys import infra_private_key
-from devops_cli.infra.nodes import Cluster, CnpgCluster, parse_node
+from devops_cli.infra.nodes import Cluster, CnpgCluster, is_control_plane, parse_node
 from devops_cli.infra.onboard import OnboardTarget
 from devops_cli.infra.plan import (
     PLAN_FILE,
@@ -681,33 +682,52 @@ class _HostRun:
 _Stop = tuple[ApplyStep, str]
 
 
+def _agent_stop(
+    context: _Context,
+    planned: HostPlan,
+    work: _HostRun,
+    document: Mapping[str, Any],
+    first: ApplyStep,
+) -> _Stop | None:
+    """The step that an agent stops at before the first change of `work`: the read of its pod
+    that has a problem, the node of its own pod, or a control-plane node that the plan drains or
+    reboots. None when the agent goes on."""
+    pod = context.cluster.current_pod_node()
+    if pod.problem is not None:
+        return first, pod.problem
+    own = pod.node == work.node
+    role = MESSAGES.infra.apply_role_own_node if own else MESSAGES.infra.apply_role_control_plane
+    if own or (not skips_drain(planned.disruptive) and is_control_plane(document)):
+        reason = MESSAGES.infra.apply_stop_cluster_node.format(
+            host=planned.host, node=work.node, role=role
+        )
+        return first, reason
+    return None
+
+
 def _apply_alone(context: _Context, planned: HostPlan) -> tuple[HostApply, int]:
     """Apply one disruptive host: read its node, cordon or drain it, change it, and let it settle.
     The first step that stops gives the result, with the node as the step left it. A host whose
     disruptive classes are all no-drain restarts cordons its node and runs neither the drain check
     nor the drain (#6338). An agent stops before the node of its own pod, and before a
     control-plane node that the plan drains or reboots; it applies a no-drain restart of a
-    control-plane node, because the restart keeps the containers of the node (#7441)."""
+    control-plane node, because the restart keeps the containers of the node (#7441). A read of
+    the node or of the pod of the process that has a problem stops the host before any change."""
     cluster = context.cluster
     work = _HostRun(planned=planned, node=context.node(planned.host))
     nodrain = skips_drain(planned.disruptive)
     first = ApplyStep.CORDON if nodrain else ApplyStep.DRAIN_CHECK
-    if context.caller.is_agent:
-        pod_node = cluster.current_pod_node()
-        if pod_node and work.node == pod_node:
-            reason = MESSAGES.infra.apply_stop_cluster_node.format(
-                host=planned.host, node=work.node, role=MESSAGES.infra.apply_role_own_node
-            )
-            return work.result(HostOutcome.STOPPED, step=first, reason=reason), work.changed
-        if not nodrain and cluster.is_control_plane(work.node):
-            reason = MESSAGES.infra.apply_stop_cluster_node.format(
-                host=planned.host, node=work.node, role=MESSAGES.infra.apply_role_control_plane
-            )
-            return work.result(HostOutcome.STOPPED, step=first, reason=reason), work.changed
     read = cluster.node(work.node)
     if read.problem is not None or not read.document:
         reason = read.problem or MESSAGES.infra.apply_no_node.format(node=work.node)
         return work.result(HostOutcome.STOPPED, step=first, reason=reason), work.changed
+    if context.caller.is_agent:
+        stopped = _agent_stop(context, planned, work, read.document, first)
+        if stopped is not None:
+            return (
+                work.result(HostOutcome.STOPPED, step=stopped[0], reason=stopped[1]),
+                work.changed,
+            )
     work.before = parse_node(read.document)
     steps = (_cordon, _change, _settle) if nodrain else (_drain, _change, _settle)
     for step in steps:

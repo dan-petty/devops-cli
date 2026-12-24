@@ -18,12 +18,14 @@ from devops_cli.config.settings import load_settings
 from devops_cli.infra.nodes import (
     Cluster,
     CnpgCluster,
+    PodNode,
     boot_id,
     cnpg_field_in_git,
     critical_alerts,
     drain_args,
     grace_period,
     has_cnpg_ignore_differences,
+    is_control_plane,
     is_evicted,
     is_pinned,
     node_problems,
@@ -72,6 +74,75 @@ def cluster(process_fake: ProcessFake, config: Callable[..., Path]) -> FakeClust
     nodes = FakeCluster.of(FakeNode("node-1"), FakeNode("node-2"))
     nodes.install(process_fake)
     return nodes
+
+
+def test_the_control_plane_guard_reads_the_labels_of_the_node_document() -> None:
+    """The control-plane guard is a pure check of the node document: it reads no cluster (#11297)."""
+    from devops_cli.config.constants import CONST_K8S_CONTROL_PLANE_LABEL
+
+    assert is_control_plane(_node("node-1", {CONST_K8S_CONTROL_PLANE_LABEL: ""}))
+    assert not is_control_plane(_node("node-2"))
+    assert is_control_plane(_node("node-3", {"node-role.kubernetes.io/master": ""}))
+
+
+def _pod_env(monkeypatch: pytest.MonkeyPatch, env: dict[str, str]) -> None:
+    """Remove the environment that names the pod of the process, then set `env`."""
+    for name in ("NODE_NAME", "POD_NAME", "HOSTNAME", "POD_NAMESPACE"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+
+@pytest.mark.parametrize(
+    ("env", "pod_nodes", "failing", "node", "problem"),
+    [
+        pytest.param({"NODE_NAME": "node-2"}, {}, set(), "node-2", None, id="node-name-env"),
+        pytest.param({}, {}, set(), None, None, id="no-pod-name"),
+        pytest.param({"HOSTNAME": "unknown-pod"}, {}, set(), None, None, id="pod-not-found"),
+        pytest.param(
+            {"HOSTNAME": "apply-pod"},
+            {},
+            {"pod"},
+            None,
+            'the read of "pod" failed',
+            id="pod-read-problem",
+        ),
+        pytest.param(
+            {"HOSTNAME": "apply-pod"},
+            {"apply-pod": "node-2"},
+            set(),
+            "node-2",
+            None,
+            id="pod-node",
+        ),
+    ],
+)
+def test_current_pod_node_tells_no_pod_from_a_read_problem(
+    cluster: FakeCluster,
+    monkeypatch: pytest.MonkeyPatch,
+    env: dict[str, str],
+    pod_nodes: dict[str, str],
+    failing: set[str],
+    node: str | None,
+    problem: str | None,
+) -> None:
+    """`current_pod_node` gives the node of the pod of the process, and a read problem as a
+    problem; a pod that the cluster does not hold is the answer that the process runs in no pod
+    (#11297)."""
+    _pod_env(monkeypatch, env)
+    cluster.pod_nodes = pod_nodes
+    cluster.failing = failing
+    nodes = Cluster(KUBE_CONTEXT, load_settings())
+
+    result = nodes.current_pod_node()
+
+    assert result.node == node
+    if problem is None:
+        assert result.problem is None
+    else:
+        assert result.problem is not None
+        assert problem in result.problem
+    assert isinstance(result, PodNode)
 
 
 def test_the_health_gate_does_not_read_a_node_out_of_service(cluster: FakeCluster) -> None:
