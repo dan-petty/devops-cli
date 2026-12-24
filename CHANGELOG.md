@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.422.4](https://github.com/dan-petty/devops-cli/compare/v0.422.3...v0.422.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **security:** renew the Pillow ignore entry of uv audit to 2026-12-28 ([#11234](https://github.com/dan-petty/devops-cli/issues/11234)) ([8d9bab3](https://github.com/dan-petty/devops-cli/commit/8d9bab308c7b3c92cec6b87c2060eb910416220f)), closes [#11235](https://github.com/dan-petty/devops-cli/issues/11235)
+
 ## [0.422.3](https://github.com/dan-petty/devops-cli/compare/v0.422.2...v0.422.3) (2026-12-23)
 
 
