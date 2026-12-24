@@ -694,18 +694,20 @@ def test_crypto_ssh_keys_devcontainer_config_resolution(
     from devops_cli.crypto.ssh_keys import get_ssh_key_prefix
 
     # 1. Project with .devcontainer/config.yaml having ssh.key_prefix
-    proj_dir = tmp_path / "gdot-local-dev"
+    proj_dir = tmp_path / "example-local-dev"
     dev_dir = proj_dir / ".devcontainer"
     dev_dir.mkdir(parents=True)
-    (dev_dir / "config.yaml").write_text("ssh:\n  key_prefix: gdot-local-dev\n", encoding="utf-8")
+    (dev_dir / "config.yaml").write_text(
+        "ssh:\n  key_prefix: example-local-dev\n", encoding="utf-8"
+    )
 
-    sub_dir = proj_dir / "repos" / "gdot-network" / "meraki-prom-exporter"
+    sub_dir = proj_dir / "repos" / "example-network" / "example-exporter"
     sub_dir.mkdir(parents=True)
 
     # Resolving from project root
-    assert get_ssh_key_prefix(proj_dir) == "gdot-local-dev"
+    assert get_ssh_key_prefix(proj_dir) == "example-local-dev"
     # Resolving from submodule/subdirectory
-    assert get_ssh_key_prefix(sub_dir) == "gdot-local-dev"
+    assert get_ssh_key_prefix(sub_dir) == "example-local-dev"
 
     # 2. Project with root-level key_prefix in config.yaml
     root_proj = tmp_path / "root-proj"
