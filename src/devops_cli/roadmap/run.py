@@ -26,7 +26,7 @@ reopened, or a fresh candidate its last round left (`IntakeRecord`, kept beside 
 A batch `roadmap-intake` unit decides at most `DEFAULT_ROADMAP_INTAKE_LIMIT` candidates. The
 intake row of a round only submits that unit, when its due rule says so, and takes no model slot
 (#4567). Refine is due every 7 minutes by default, on a first run (#1515), and by the internal key
-of the check of a P0 or a P1 item (#9817), which no code sends now (#11199). With the check on, a
+of the check of a P0 or a P1 item (#9817, #11199). With the check on, a
 refine round waits for the check of the item with no model call (#9646). Stage is due every 37
 minutes by default and on a first run; no due mark is written between rows (#4565, ADR 0049).
 The rows intake, stage, refine and alternatives read their interval at each round from
@@ -40,8 +40,9 @@ The alternatives row is due every 239 minutes by default, or every
 `roadmap.alternatives.backlog_interval_minutes` while an item has no check, and on a first run.
 It checks at most `roadmap.alternatives.first_pass_limit` items while an item has no check, the
 highest priority first and with no recheck, else `roadmap.alternatives.limit` items after (#2652,
-#9817). An internal key, which no code sends now (#11199), makes the row due for the fast lane: at
-most 4 unchecked P0 or P1 items whose Priority settled. Every clone tracks origin's default branch.
+#9817). An internal key makes the row due for the fast lane: a round gives it when a P0 or P1 item
+that the check can take became eligible after the last success of the row, and the round takes at
+most 4 unchecked P0 or P1 items whose Priority settled (#11199). Every clone tracks origin's default branch.
 
 A webhook delivery makes due the rows whose `batch_keys` hold its event (#11132). The Service
 gives the event to the sweep Workflow that it creates (`sweep.submit_sweep_workflow`). An `issues`
@@ -135,6 +136,7 @@ from devops_cli.github.request_scope import request_scope
 from devops_cli.lang import MESSAGES
 
 # `alternatives_submit` imports `alternatives` (and `pydantic_ai`): import at module level (#2535).
+from devops_cli.roadmap.alternatives import fast_lane_due
 from devops_cli.roadmap.alternatives_submit import run_alternatives_round
 from devops_cli.roadmap.clone_git import default_branch
 from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
@@ -145,6 +147,7 @@ from devops_cli.roadmap.open_row import run_open_round
 # `refine_submit` imports `refine` (and `pydantic_ai`). The Python 3.14 import lock deadlocks when
 # two worker threads import it for the first time together, so import it at module level, in the
 # Service's main thread, before any worker starts (#2535).
+from devops_cli.roadmap.refine.refine import urgent_check_unread
 from devops_cli.roadmap.refine_submit import run_refine_round
 from devops_cli.roadmap.release_comments import comment_releases
 from devops_cli.roadmap.release_feed import GitHubReleaseFeed
@@ -216,17 +219,12 @@ def parse_due_tuple(output: str) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class JobOutcome:
-    """Outcome of running one roadmap job: whether it placed a P0 or a P1 item (intake, #9817),
-    and the project files that the default branch of the
-    repository lacks (stage, #4629). A later row of the round reads the outcome, so `missing` is
-    the record that can start the onboarding of the repository (#4664). `queue` is the size of the queue of the row, which the
-    runner counted from the listing that its round read, or None when it read no listing: the
-    round records it for the backlog rule of the row (#5470). `checked_urgent` says that the
-    alternatives check wrote the check of a P0 or a P1 item, so refine can take it at once
-    (#9817)."""
+    """Outcome of running one roadmap job: the project files that the default branch of the
+    repository lacks (stage, #4629). `missing` is the record that can start the onboarding of the
+    repository (#4664). `queue` is the size of the queue of the
+    row, which the runner counted from the listing that its round read, or None when it read no
+    listing: the round records it for the backlog rule of the row (#5470)."""
 
-    placed_urgent: bool = False
-    checked_urgent: bool = False
     missing: tuple[str, ...] = ()
     queue: int | None = None
 
@@ -259,7 +257,6 @@ class JobRow:
     needs_clone: bool = False
     first_run_due: bool = False
     due_rule: Callable[[DueCheck], bool] | None = None
-    cross_job_predicate: Callable[[Mapping[str, JobOutcome]], bool] | None = None
 
 
 def _resolve_data_dir(data_dir: Path | str | None = None) -> Path:
@@ -660,12 +657,6 @@ def _intake_due(check: DueCheck) -> bool:
     return newest is not None and newest > record.newest
 
 
-def _refine_cross_job(outcomes: Mapping[str, JobOutcome]) -> bool:
-    """Refinement is due in a round where intake placed a P0 or a P1 item."""
-    intake_outcome = outcomes.get("intake")
-    return intake_outcome is not None and intake_outcome.placed_urgent
-
-
 def _run_intake_adapter(
     store: RoadmapStore,
     *,
@@ -849,6 +840,7 @@ def _run_watch_adapter(
     store: RoadmapStore,
     *,
     repo: str,
+    clone_path: Path | None = None,
     repo_dir: Path | None = None,
     now: datetime | None = None,
     dry_run: bool = False,
@@ -856,7 +848,8 @@ def _run_watch_adapter(
     **_: Any,
 ) -> JobOutcome:
     """Watch open plan and delivery pull requests with single-query GraphQL batching, back off
-    failed heads for 30 minutes, and route lifecycle steps (ADR 0049; #5024)."""
+    failed heads for 30 minutes, and route lifecycle steps (ADR 0049; #5024). The row reads the
+    authors of a head branch in its clone when a fix unit would be due (#11293)."""
     target_dir = repo_dir or (
         data_dir / repo.replace("/", "-")
         if data_dir
@@ -871,6 +864,7 @@ def _run_watch_adapter(
         repo_dir=target_dir,
         now=current_time,
         dry_run=dry_run,
+        clone=None if dry_run else _job_clone("watch", clone_path),
     )
     return JobOutcome()
 
@@ -1188,6 +1182,7 @@ NO_MODEL_ROWS: tuple[JobRow, ...] = (
         name="watch",
         interval=timedelta(minutes=DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES),
         runner=_run_watch_adapter,
+        needs_clone=True,
         first_run_due=True,
     ),
     JobRow(
@@ -1268,7 +1263,8 @@ NO_MODEL_ROWS: tuple[JobRow, ...] = (
 )
 """The rows that call no model: the one that refreshes the metrics, the one that submits the
 implement Job, which only talks to the Kubernetes API and GitHub, the one that checks plan drift,
-the one that watches open roadmap pull requests with single-query GraphQL batching and routes lifecycle steps (#5024),
+the one that watches open roadmap pull requests with single-query GraphQL batching and routes
+lifecycle steps, which reads the clone to judge the authors of a head branch (#5024, #11293),
 the one that submits the stage Jobs, which talks to the Kubernetes API and GitHub and reads the clone (#4559),
 the one that deletes the orphan, rejected and App-only branches (#5026),
 the one that opens the pull request of a pushed delivery branch that has none (#5974),
@@ -1299,7 +1295,6 @@ MODEL_ROWS: tuple[JobRow, ...] = (
         runner=_run_refine_adapter,
         needs_clone=True,
         first_run_due=True,
-        cross_job_predicate=_refine_cross_job,
     ),
     JobRow(
         name="alternatives",
@@ -1520,16 +1515,7 @@ def _fetch_filtered_changes(
 
 def _simulate_dry_run(rows: Sequence[JobRow], initially_due: Mapping[str, bool]) -> tuple[str, ...]:
     """Simulate due jobs without executing them."""
-    due_list: list[str] = []
-    simulated_outcomes: dict[str, JobOutcome] = {}
-    for row in rows:
-        is_due = initially_due[row.name]
-        if not is_due and row.cross_job_predicate is not None:
-            is_due = row.cross_job_predicate(simulated_outcomes)
-        if is_due:
-            due_list.append(row.name)
-            simulated_outcomes[row.name] = JobOutcome()
-    return tuple(due_list)
+    return tuple(row.name for row in rows if initially_due[row.name])
 
 
 _FailedRounds = TypeAdapter(
@@ -1878,8 +1864,7 @@ def _person_comment_stamps(
     failed = [
         row.name
         for row in rows
-        if (initially_due[row.name] or row.cross_job_predicate is not None)
-        and failures.holds_failure(repo, row.name)
+        if initially_due[row.name] and failures.holds_failure(repo, row.name)
     ]
     if not failed:
         return {}
@@ -2023,10 +2008,6 @@ def _observe_row(repo: str, lane: str | None, row: str, started: float | None, r
     emit(ROADMAP_ROW_SECONDS, clock.monotonic() - started, labels)
 
 
-def _ignore_row(row: str, outcome: JobOutcome) -> None:
-    """The `after_row` hook of a round that needs none."""
-
-
 def _execute_due_rows(
     rows: Sequence[JobRow],
     initially_due: Mapping[str, bool],
@@ -2043,7 +2024,6 @@ def _execute_due_rows(
     lane: str | None,
     comment_stamps: Mapping[str, datetime],
     cadences: _Cadences,
-    after_row: Callable[[str, JobOutcome], None],
     subjects: Sequence[int] = (),
 ) -> tuple[str, ...]:
     """Execute all due jobs in order with failure tracking, the clone rows in `clone_dirname`.
@@ -2054,11 +2034,9 @@ def _execute_due_rows(
     request. Each row runs in the request scope of its name, so its GitHub requests count under
     it (#2475). Once the Service stops, no due row starts: the round ends with the stop, and the
     rows it did not start stay due for the next pod (#4485). A row with a cadence that succeeds keeps
-    the queue of its outcome in `cadences` (#5470). No row writes a due mark (#4565, ADR 0049). `after_row` gets the name and the outcome of
-    each row that succeeded, after the round counted it (#9817)."""
+    the queue of its outcome in `cadences` (#5470). No row writes a due mark (#4565, ADR 0049)."""
     succeeded_jobs: list[str] = []
     failed_jobs: list[str] = []
-    outcomes: dict[str, JobOutcome] = {}
     clone_path: Path | None = None
     clone_error: Exception | None = None
     clone_jobs: list[str] = []
@@ -2070,10 +2048,9 @@ def _execute_due_rows(
     )
 
     for row in ordered_rows:
-        is_due = initially_due[row.name] or (
-            row.cross_job_predicate is not None and row.cross_job_predicate(outcomes)
-        )
-        if not is_due or failures.suspended(repo, row.name, inputs[row.name], current_time):
+        if not initially_due[row.name] or failures.suspended(
+            repo, row.name, inputs[row.name], current_time
+        ):
             continue
         if service_stopping():
             stop = stop_before(f"row {row.name}")
@@ -2115,8 +2092,8 @@ def _execute_due_rows(
                         subjects=tuple(subjects),
                     )
                 warnings = warned_of()
-            outcomes[row.name] = outcome or JobOutcome()
-            cadences.keep(repo, row.name, outcomes[row.name].queue)
+            outcome = outcome or JobOutcome()
+            cadences.keep(repo, row.name, outcome.queue)
             succeeded_jobs.append(row.name)
             _record_success(repo, schedule_path, row.name, current_time)
             failures.succeeded(repo, row.name)
@@ -2134,7 +2111,6 @@ def _execute_due_rows(
                 repo, lane, row.name, failed_result(exc), failed_severity(exc), failed_class(exc)
             )
             _observe_row(repo, lane, row.name, started, failed_result(exc))
-            outcomes[row.name] = JobOutcome()
             _count_failure(failures, repo, row.name, inputs[row.name], exc, current_time)
             if row.needs_clone and clone_path is None:
                 clone_error = exc
@@ -2144,8 +2120,6 @@ def _execute_due_rows(
                 error_entries.append(([row.name], exc))
             if identity_refused(exc):
                 break
-        else:
-            after_row(row.name, outcomes[row.name])
 
     _raise_for_rows(failed_jobs, error_entries, stop)
     return tuple(succeeded_jobs)
@@ -2174,6 +2148,41 @@ def _raise_for_rows(
     raise RoadmapRunError(msg, failed_jobs=failed_jobs) from cause
 
 
+def _urgent_batch(
+    rows: Sequence[JobRow],
+    store: RoadmapStore,
+    now: datetime,
+    schedule: Mapping[str, datetime],
+) -> dict[tuple[str, str, str], int]:
+    """The internal urgent keys that `rows` declare and that the roadmap store shows (#11199).
+    A round gives `urgent_placed` to the row `alternatives` when an open P0 or P1 item that the
+    check can take became eligible after the last success of the row, and `urgent_checked` to
+    the row `refine` when the check of an open P0 or P1 item was written after the read time of
+    refine on the item, after the last success of the row, and not after the round time. When no
+    row declares one of the
+    two keys, the function reads nothing. Else it reads `store.open_items()` one time for both
+    predicates."""
+    declared = {key for row in rows for key in row.batch_keys}
+    wanted = declared & {CONST_ROADMAP_URGENT_PLACED_KEY, CONST_ROADMAP_URGENT_CHECKED_KEY}
+    if not wanted:
+        return {}
+    items = store.open_items()
+    found: dict[tuple[str, str, str], int] = {}
+    if CONST_ROADMAP_URGENT_PLACED_KEY in wanted and fast_lane_due(
+        store,
+        items,
+        now=now,
+        last_success=schedule.get("alternatives"),
+        retry_days=load_settings().roadmap.alternatives.retry_days,
+    ):
+        found[CONST_ROADMAP_URGENT_PLACED_KEY] = 1
+    if CONST_ROADMAP_URGENT_CHECKED_KEY in wanted and urgent_check_unread(
+        items, now=now, last_success=schedule.get("refine")
+    ):
+        found[CONST_ROADMAP_URGENT_CHECKED_KEY] = 1
+    return found
+
+
 def run_due_jobs(
     repo: str,
     store: RoadmapStore,
@@ -2188,16 +2197,15 @@ def run_due_jobs(
     failures: FailureLedger | None = None,
     lane: str | None = None,
     polls: PollCache | None = None,
-    after_row: Callable[[str, JobOutcome], None] | None = None,
 ) -> tuple[str, ...]:
-    """Evaluate and execute due roadmap jobs, the clone rows in `clone_dirname`. `after_row` gets
-    the name and the outcome of each row that succeeded (#9817).
+    """Evaluate and execute due roadmap jobs, the clone rows in `clone_dirname`.
 
     With no trigger in the batch, rows are judged on no changes, which reads nothing; a round
-    whose rows are all not due reads no more than its changes and the newest issue (#4540).
-    Each row is judged by `schedule.json` as the round found it, and each success is written as
-    it happens. When a row that may run failed a round before, the round reads the newest comments
-    of the repository once, for a comment of a person is new input for such a row (#2754).
+    that holds the row `alternatives` or `refine` also reads the open items one time to judge
+    the two urgent wakes (#11199). Each row is judged by `schedule.json` as the round found it,
+    and each success is written as it happens. When a row that may run failed a round before,
+    the round reads the newest comments of the repository once, for a comment of a person is new
+    input for such a row (#2754).
     """
     from devops_cli.roadmap.state_stores import ScheduleStore
 
@@ -2212,6 +2220,8 @@ def run_due_jobs(
 
     batch_counts = batch.counts if isinstance(batch, TriggerBatch) else dict(batch or {})
     active_batch = {k: v for k, v in batch_counts.items() if v > 0}
+    with step_scope(row=ROUND_ROW, lane=lane):
+        active_batch.update(_urgent_batch(rows, store, current_time, schedule))
 
     quiet = _Poll(
         schedule,
@@ -2267,28 +2277,12 @@ def run_due_jobs(
             comment_stamps,
             cadences,
             subjects=subjects,
-            after_row=after_row or _ignore_row,
         )
 
 
 def repository_is_idle(store: RoadmapStore) -> bool:
     """Whether `store` holds no open issue and no open pull request (#3672)."""
     return not store.open_items() and not store.open_pulls()
-
-
-def _waking_after(
-    repo: str, wake: Callable[[str, tuple[str, str, str]], None] | None
-) -> Callable[[str, JobOutcome], None] | None:
-    """The `after_row` hook that wakes the lanes of refine when the alternatives check wrote the
-    check of a P0 or a P1 item, or None when the lane has no `wake` (#9817)."""
-    if wake is None:
-        return None
-
-    def after_row(row: str, outcome: JobOutcome) -> None:
-        if outcome.checked_urgent:
-            wake(repo, CONST_ROADMAP_URGENT_CHECKED_KEY)
-
-    return after_row
 
 
 __all__ = [

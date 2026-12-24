@@ -34,24 +34,28 @@ for a moved head (#6359). A Job that left no result line has the outcome
 refused checkout, and `none` for each other end: a pod that an eviction or a drain ended with exit
 75, or that left no status. The alert `RoadmapFixChecksJobWithoutResult` reads the three.
 
-**Next attempt.** A unit whose last Job has the outcome `none` gets the next attempt as a new Job,
-named from `<pr>:<head>:<check>#<n>`. The attempts after the first are at most
-`roadmap.implement.continuations_per_item`, and each waits after the end of the last Job, from
-`CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS`, doubled at each attempt, up to
-`CONST_ROADMAP_FIX_CHECKS_RETRY_CAP_SECONDS`. A Job with a result line, or the outcome `error` or
-`deadline`, ends its unit: the step records what it did, and an error or a slow step would come
-again. A new head or another check is a new unit.
+**Next attempt.** A unit whose last round was lost gets the next attempt as a new Job, named from
+`<pr>:<head>:<check>#<n>`. A lost round did not judge the work (`is_lost`, #11284): its Job has the
+outcome `none`, or its result line says `failed` with a class whose action in `ACTION_BY_CLASS` is
+`retry`, such as `provider` for a model gateway that gave no answer. The step then records no end
+of the round. The attempts after the first are at most `roadmap.implement.continuations_per_item`,
+and each waits after the end of the last Job, from `CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS`,
+doubled at each attempt, up to `CONST_ROADMAP_FIX_CHECKS_RETRY_CAP_SECONDS`. Each other result
+line, and the outcome `error` or `deadline`, ends the unit: the step records what it did, and an
+error or a slow step would come again. A new head or another check is a new unit.
 
-**Unit record.** In mode `on`, the round writes the attempt, the outcome and the next allowed time
-of each reported unit in the item record, `fix_checks.units`, keyed by the unit. The runner
-template deletes an ended Job after 24 hours; a unit with no Job takes its last attempt from the
-record, so the cap and the wait do not start again (#6018).
+**Unit record.** In mode `on`, the round writes the attempt, the outcome, the failure class and the
+next allowed time of each reported unit in the item record, `fix_checks.units`, keyed by the unit.
+The runner template deletes an ended Job after 24 hours; a unit with no Job takes its last attempt
+from the record, so the cap and the wait do not start again (#6018). `implement: retry` starts the
+count of an ended unit again (`UnitRecord.restarted`, #11284). The number of the attempt goes on,
+because it names the Job, and the cluster can still keep the Job of the last attempt.
 
 **Mode.** `roadmap.fix_checks.mode`: `off` reads and writes nothing, and `plan` and `on` work as
-above. In mode `plan` the Service writes nothing to GitHub. In mode `on` the Service writes the
-unit record, and the watch row runs the ready path of the step in the Service pod: it can mark a
-repaired draft ready and record `fix_checks.result`. Only the Job of mode `on` pushes a repair or
-posts a comment.
+above. In mode `plan` the Service writes nothing to GitHub, so no unit record holds the class, and
+only the outcome `none` gets the next attempt. In mode `on` the Service writes the unit record, and
+the watch row runs the ready path of the step in the Service pod: it can mark a repaired draft ready
+and record `fix_checks.result`. Only the Job of mode `on` pushes a repair or posts a comment.
 """
 
 from __future__ import annotations
@@ -62,9 +66,16 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Annotated, Any, Final, Self
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+)
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_FIX_CHECKS_JOB_MARGIN_SECONDS,
@@ -99,7 +110,13 @@ from devops_cli.k8s.cluster_job import (
     UNIT_KEY_ANNOTATION,
 )
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState, PodEnd
-from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
+from devops_cli.roadmap.failure import (
+    ACTION_BY_CLASS,
+    FailureAction,
+    FailureClass,
+    FailureEvidence,
+    classify_failure,
+)
 from devops_cli.roadmap.job_launcher import (
     CREATED_AT_ANNOTATION,
     ModelSlots,
@@ -191,15 +208,47 @@ class FixConflictDue:
         return f"{self.pull}:{self.base}:{self.head}"
 
 
+def class_of(value: object) -> FailureClass | None:
+    """The failure class that `value` names, or None. A result line (#8188) and an item record are
+    data: a text that is no class of the table gives no class."""
+    return FailureClass(value) if isinstance(value, str) and value in FailureClass else None
+
+
+def is_lost(outcome: str, failure: FailureClass | None) -> bool:
+    """Whether a round with `outcome` and the class `failure` is lost: it did not judge the work, so
+    the same head gets the next attempt (#11284). A Job with no result line is lost, and so is a
+    round that `failed` with a class whose action in `ACTION_BY_CLASS` is `retry`. The row and the
+    step read this one rule."""
+    if outcome == OUTCOME_NONE:
+        return True
+    retried = failure is not None and ACTION_BY_CLASS[failure] is FailureAction.RETRY
+    return outcome == FixChecksResult.FAILED.value and retried
+
+
 class UnitRecord(BaseModel):
-    """What the item record keeps of one unit (#6018): its last attempt, the outcome of that
-    attempt, and the time (epoch seconds) before which no next attempt starts, 0 for none."""
+    """What the item record keeps of one unit (#6018): its last attempt, the outcome and the failure
+    class of that attempt, and the time (epoch seconds) before which no next attempt starts, 0 for
+    none. `counted_from` is the attempt after which `implement: retry` started the count again, 0
+    for none (#11284). A record of an earlier release holds no class and no such count."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     attempt: int = Field(ge=1)
     outcome: str
     retry_at: int = 0
+    failure: Annotated[FailureClass | None, BeforeValidator(class_of)] = None
+    counted_from: int = Field(default=0, ge=0)
+
+    def goes_on(self, extra: int) -> bool:
+        """Whether the unit gets the next attempt: its count started again and no attempt followed,
+        or its last round was lost and at most `extra` attempts followed the first."""
+        used = self.attempt - self.counted_from
+        return used < 1 or (used <= extra and is_lost(self.outcome, self.failure))
+
+    def restarted(self) -> Self:
+        """The unit after `implement: retry`: it goes on at once, with all its attempts."""
+        update = {"counted_from": self.attempt, "retry_at": 0, "failure": None}
+        return self.model_copy(update=update)
 
 
 _UNITS: Final = TypeAdapter(dict[str, UnitRecord])
@@ -215,6 +264,11 @@ def unit_records(text: str | None) -> dict[str, UnitRecord]:
     except ValidationError:
         logger.warning("The record fix_checks.units is not readable; the round reads no unit")
         return {}
+
+
+def units_text(units: Mapping[str, UnitRecord]) -> str:
+    """The text of `units` for the item record."""
+    return _UNITS.dump_json(dict(units)).decode()
 
 
 def _same_pull_other_head(key: str, other: str, head_index: int = 1) -> bool:
@@ -237,8 +291,7 @@ def with_unit(
         if other != key and not _same_pull_other_head(key, other, head_index)
     }
     kept[key] = record
-    newest = dict(list(kept.items())[-_MAX_UNITS:])
-    return _UNITS.dump_json(newest).decode()
+    return units_text(dict(list(kept.items())[-_MAX_UNITS:]))
 
 
 @dataclass(frozen=True)
@@ -373,9 +426,7 @@ def conflict_units_ended(
     unit = unit_records(units_text).get(f"{pull}:{base}:{head}")
     if unit is None:
         return False
-    if unit.outcome == OUTCOME_NONE:
-        return unit.attempt > extra
-    return unit.outcome not in _CONFLICT_RESOLVED_RESULTS
+    return unit.outcome not in _CONFLICT_RESOLVED_RESULTS and not unit.goes_on(extra)
 
 
 def conflict_unit_ended(record: JobRecord, pull: int, base: str, head: str, extra: int) -> bool:
@@ -394,12 +445,6 @@ class _OutcomeEntry:
     tokens: int | None = None
     reason: str = ""
     failure: FailureClass | None = None
-
-
-def _class_of(value: object) -> FailureClass | None:
-    """The failure class that the key `class` of a result line names (#8188), or None. The row
-    reads the log as data: a text that is no class of the table gives no class."""
-    return FailureClass(value) if isinstance(value, str) and value in FailureClass else None
 
 
 def _result_entry(log: str, step_job: str = _STEP_JOB) -> _OutcomeEntry | None:
@@ -421,7 +466,7 @@ def _result_entry(log: str, step_job: str = _STEP_JOB) -> _OutcomeEntry | None:
                 else None
             )
             reason = str(data.get("reason") or "")
-            return _OutcomeEntry(str(data["result"]), tokens, reason, _class_of(data.get("class")))
+            return _OutcomeEntry(str(data["result"]), tokens, reason, class_of(data.get("class")))
     return None
 
 
@@ -449,11 +494,11 @@ def _pull_of(job: ClusterJob) -> int | None:
     return int(pull) if pull.isdecimal() else None
 
 
-def _retry_at(ended: datetime | None, attempt: int) -> int:
-    """The time (epoch seconds) after which the attempt after `attempt` may start: the end of the
-    Job plus the wait of the module, or 0 when the Job has no end time."""
+def _retry_at(ended: datetime | None, used: int) -> int:
+    """The time (epoch seconds) after which the next attempt may start, after `used` attempts of the
+    count: the end of the Job plus the wait of the module, or 0 when the Job has no end time."""
     wait = min(
-        CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS * 2 ** (attempt - 1),
+        CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS * 2 ** (used - 1),
         CONST_ROADMAP_FIX_CHECKS_RETRY_CAP_SECONDS,
     )
     return int((ended + timedelta(seconds=wait)).timestamp()) if ended else 0
@@ -563,24 +608,34 @@ def _log_reported_job(
 def _record_unit(
     store: RoadmapStore | None,
     job: ClusterJob,
-    outcome: str,
+    entry: _OutcomeEntry,
     *,
     record_key: FixChecksRecordKey | FixConflictRecordKey = FixChecksRecordKey.UNITS,
     head_index: int = 1,
     unlinked_units: dict[int, str] | None = None,
 ) -> None:
-    """Write the attempt, the outcome and the next allowed time of the unit of `job` in the record
-    of its item, as the item holds it now, or in `unlinked_units` for a pull request with no item.
-    A Job with no unit key writes nothing."""
+    """Write the attempt, the outcome, the failure class and the next allowed time of the unit of
+    `job` in the record of its item, as the item holds it now, or in `unlinked_units` for a pull
+    request with no item. A Job with no unit key writes nothing."""
     key = job.annotations.get(UNIT_KEY_ANNOTATION, "")
     if not key:
         return
-    attempt = _attempt(job)
-    record = UnitRecord(
-        attempt=attempt,
-        outcome=outcome,
-        retry_at=_retry_at(job.ended, attempt) if outcome == OUTCOME_NONE else 0,
-    )
+
+    def written(text: str | None) -> str:
+        units = unit_records(text)
+        held = units.get(key)
+        counted_from = held.counted_from if held is not None else 0
+        attempt = _attempt(job)
+        lost = is_lost(entry.outcome, entry.failure)
+        record = UnitRecord(
+            attempt=attempt,
+            outcome=entry.outcome,
+            retry_at=_retry_at(job.ended, attempt - counted_from) if lost else 0,
+            failure=entry.failure,
+            counted_from=counted_from,
+        )
+        return with_unit(units, key, record, head_index=head_index)
+
     item_text = job.labels.get(ITEM_LABEL, "")
     if item_text.isdecimal():
         if store is None:
@@ -588,12 +643,10 @@ def _record_unit(
         item = store.item(int(item_text), fresh=True)
         if item is None:
             return
-        units = unit_records(item.job_record.get(record_key))
-        store.set_marks(item, {record_key: with_unit(units, key, record, head_index=head_index)})
+        store.set_marks(item, {record_key: written(item.job_record.get(record_key))})
         return
     if unlinked_units is not None and (pull := _pull_of(job)) is not None:
-        units = unit_records(unlinked_units.get(pull))
-        unlinked_units[pull] = with_unit(units, key, record, head_index=head_index)
+        unlinked_units[pull] = written(unlinked_units.get(pull))
 
 
 def _report(
@@ -624,7 +677,7 @@ def _report(
             _record_unit(
                 store,
                 job,
-                outcome,
+                entry,
                 record_key=record_key,
                 head_index=head_index,
                 unlinked_units=unlinked_units,
@@ -639,19 +692,22 @@ def _report(
 def _last_try(
     jobs: Sequence[ClusterJob], outcomes: Mapping[str, str], record: UnitRecord | None
 ) -> UnitRecord | None:
-    """The last attempt of a unit: from its last Job in the cluster, or from its unit record when
-    the record holds a later attempt or the TTL deleted the Jobs."""
-    tries: list[UnitRecord] = []
-    if jobs:
-        last = max(jobs, key=_attempt)
-        attempt = _attempt(last)
-        outcome = outcomes.get(last.name) or last.annotations.get(OUTCOME_ANNOTATION, "")
-        tries.append(
-            UnitRecord(attempt=attempt, outcome=outcome, retry_at=_retry_at(last.ended, attempt))
-        )
-    if record is not None:
-        tries.append(record)
-    return max(tries, key=lambda held: held.attempt) if tries else None
+    """The last attempt of a unit: from its unit record, or from its last Job in the cluster when
+    the record holds an earlier attempt or none. The record of the last attempt wins: it holds the
+    failure class and a count that started again, and the annotation of the Job holds neither."""
+    if not jobs:
+        return record
+    last = max(jobs, key=_attempt)
+    attempt = _attempt(last)
+    if record is not None and record.attempt >= attempt:
+        return record
+    counted_from = record.counted_from if record is not None else 0
+    return UnitRecord(
+        attempt=attempt,
+        outcome=outcomes.get(last.name) or last.annotations.get(OUTCOME_ANNOTATION, ""),
+        retry_at=_retry_at(last.ended, attempt - counted_from),
+        counted_from=counted_from,
+    )
 
 
 def _next_attempt(
@@ -662,16 +718,14 @@ def _next_attempt(
     record: UnitRecord | None = None,
 ) -> int | None:
     """The attempt to create for a unit whose Jobs are `jobs` and whose unit record is `record`,
-    or None: 1 with no attempt, else the attempt after the last when it left no result line,
-    within `extra` more attempts and after its wait."""
+    or None: 1 with no attempt, else the attempt after the last when the unit goes on with `extra`
+    more attempts, after its wait."""
     if any(job.state is JobState.RUNNING for job in jobs):
         return None
     last = _last_try(jobs, outcomes, record)
     if last is None:
         return 1
-    if last.outcome != OUTCOME_NONE or last.attempt > extra:
-        return None
-    if now.timestamp() < last.retry_at:
+    if not last.goes_on(extra) or now.timestamp() < last.retry_at:
         return None
     return last.attempt + 1
 
@@ -1014,6 +1068,7 @@ __all__ = [
     "FixConflictDue",
     "FixDue",
     "UnitRecord",
+    "class_of",
     "conflict_unit_ended",
     "conflict_units_ended",
     "fix_args",
@@ -1021,10 +1076,12 @@ __all__ = [
     "fix_conflict_args",
     "fix_conflict_unit",
     "fix_unit",
+    "is_lost",
     "result_of",
     "round_failed",
     "run_fix_checks_round",
     "run_fix_conflict_round",
     "unit_records",
+    "units_text",
     "with_unit",
 ]

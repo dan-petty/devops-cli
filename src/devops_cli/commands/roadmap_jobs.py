@@ -1026,14 +1026,31 @@ def _stage_phase(
 
 
 def _render_roadmap_run_dry_run(target: str) -> None:
-    from devops_cli.roadmap.request_plan import planned_session_read, render_dry_run
+    from devops_cli.dry_run.requests import both
+    from devops_cli.roadmap.request_plan import (
+        StoreRequests,
+        planned_session_read,
+        render_dry_run,
+        within,
+    )
+    from devops_cli.roadmap.stores import github_store as gh
     from devops_cli.roadmap.stores.github_store import newest_issues_path
 
+    store = StoreRequests(target)
+    texts = MESSAGES.roadmap
+    urgent = texts.plan_conditions["urgent_unchecked"]
     reads = [
+        *store.open_items(),
+        *within([store.gh(gh.is_private_args(target), "visibility")], urgent),
+        *within(
+            store.label_changes("<item>"),
+            both(urgent, texts.plan_conditions["check_on"]),
+            repeat=texts.plan_repeat["urgent_item"],
+        ),
         planned_session_read(
             f"/repos/{target}/issues/events",
             "the issue events to judge what jobs are due",
-            repeat=MESSAGES.roadmap.plan_repeat_page,
+            repeat=texts.plan_repeat_page,
         ),
         planned_session_read(
             newest_issues_path(target), "the newest issue to judge whether intake is due"
@@ -1627,11 +1644,6 @@ def _sweep_repository(target: str, listing: IncrementalListing, event: str) -> S
     # step, which runs under the sweep lock, so one sweep at a time writes the snapshot.
     store = get_roadmap_store(target, listing=listing)
 
-    def _remaining_ratio() -> float | None:
-        if windows is None or windows.limit <= 0:
-            return None
-        return max(0.0, (windows.limit - windows.spent()) / windows.limit)
-
     def _check_orphans() -> None:
         now = datetime.now(UTC)
         for item in store.open_items():
@@ -1645,7 +1657,7 @@ def _sweep_repository(target: str, listing: IncrementalListing, event: str) -> S
     return run_sweep_for_repo(
         target,
         due_names=rows_of_event_first(event),
-        remaining_ratio=_remaining_ratio,
+        remaining_ratio=None if windows is None else windows.remaining_ratio,
         orphan_check=_check_orphans,
         step_runner=_run_step,
         event=event,

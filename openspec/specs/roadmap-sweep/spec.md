@@ -196,3 +196,10 @@ The cleanup of absent repositories SHALL take a key under `roadmap:v1:*` for a r
 #### Scenario: A removed repository has a clone folder and a waiting record older than 7 days
 - **WHEN** `devops roadmap sweep` runs with no `--repo`, a repository that the configuration does not name has a waiting record older than 7 days, and its clone folder `roadmap/<owner>/<name>/clone` exists in the data folder
 - **THEN** the command ends with status 0, the clone folder is gone, and the log holds no error of the cleanup
+
+### Requirement: The near-cap skip reads both hourly windows
+`devops roadmap sweep` SHALL skip a low-priority row when less than 15% of the hourly window of all requests is free, or less than 15% of the hourly window of the requests that make content. `RequestWindows.remaining_ratio` SHALL give the smaller one of the two free parts, from 0 to 1.
+
+#### Scenario: A full window of the content requests
+- **WHEN** the hourly window of the content requests is full, and the hourly window of all requests has room
+- **THEN** `remaining_ratio` gives 0, and the sweep skips the row `redeliver`

@@ -1,5 +1,5 @@
 """The intake row of the due table: how a capped round decides its candidates over successive
-polls, and how a placement makes the refine row due (#981).
+polls (#981).
 """
 
 from __future__ import annotations
@@ -113,12 +113,12 @@ def test_a_failed_placement_is_decided_again_after_the_fresh_candidates_and_its_
     )
 
 
-def test_intake_placing_p0_item_makes_no_refine_call_and_refine_is_due_through_cross_job_rule(
+def test_intake_placing_p0_item_sets_the_priority_and_the_round_runs_intake_only(
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """An intake run that places a P0 item makes no refine call directly; the same round's refine
-    row is due through the cross-job rule (#1540)."""
+    """An intake run that places a P0 item runs intake only; the later check wakes alternatives
+    and refine (#1540, #11199)."""
     clock = Clock()
     store = InMemoryRoadmapStore(clock=clock)
     store.seed_file(".github/labels.yml", Path(".github/labels.yml").read_text(encoding="utf-8"))
@@ -168,14 +168,14 @@ def test_intake_placing_p0_item_makes_no_refine_call_and_refine_is_due_through_c
         ran,
         any("refine" in w.lower() for w in intake_warnings),
         item is not None and item.priority,
-    ) == (("intake", "refine"), ["intake", "refine"], False, "P0-Critical")
+    ) == (("intake",), ["intake"], False, "P0-Critical")
 
 
-def test_intake_placing_p0_critical_issue_already_labelled_type_bug_makes_refine_due(
+def test_intake_placing_p0_critical_issue_already_labelled_type_bug_runs_intake_only(
     tmp_path: Path,
 ) -> None:
     """An intake that places a P0-Critical issue already labelled type/bug, so intake adds no
-    type label, makes refine due in the same round (#1540)."""
+    type label, runs intake only; the later check wakes refine (#1540, #11199)."""
     clock = Clock()
     store = InMemoryRoadmapStore(clock=clock)
     store.seed_file(".github/labels.yml", Path(".github/labels.yml").read_text(encoding="utf-8"))
@@ -219,7 +219,7 @@ def test_intake_placing_p0_critical_issue_already_labelled_type_bug_makes_refine
         jobs,
         ran,
         item is not None and item.priority,
-    ) == (("intake", "refine"), ["intake", "refine"], "P0-Critical")
+    ) == (("intake",), ["intake"], "P0-Critical")
 
 
 def test_intake_placing_p2_medium_issue_labelled_type_bug_does_not_make_refine_due(

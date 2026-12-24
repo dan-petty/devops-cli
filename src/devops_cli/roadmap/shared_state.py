@@ -48,6 +48,7 @@ from limits.strategies import MovingWindowRateLimiter
 from devops_cli.config.constants import (
     CONST_ROADMAP_DELIVERY_MARK_SECONDS,
     CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS,
+    CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS,
     CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS,
     CONST_SERVICE_DELIVERY_LRU_CAPACITY,
     CONST_SERVICE_METRIC_BUDGET_HOLDS,
@@ -211,6 +212,11 @@ class SharedState:
         return (before + after) / 2 - (int(seconds) + int(micros) / 1_000_000)
 
 
+def _name(item: RateLimitItem, scope: str) -> str:
+    """The name of a window in the log, such as `content/minute`."""
+    return f"{scope}/{item.GRANULARITY.name}"
+
+
 class RequestWindows:
     """The moving windows of the GitHub requests of one installation, shared by each pod.
 
@@ -261,28 +267,33 @@ class RequestWindows:
             windows.extend((item, _CONTENT) for item in self._content)
         return windows
 
-    def _take(self, content: bool) -> float | None:
-        """Take a place in each window of the request, or give the seconds until each window
-        has room. When another pod takes the last place between the read and the take, the
-        places that this call took stay spent, and it gives 0: a window never holds more than
-        its limit."""
+    def _take(self, content: bool) -> tuple[str, float] | None:
+        """Take a place in each window of the request, or give the full window that has room last,
+        as `<scope>/<granularity>`, and the seconds until then. When another pod takes the last
+        place between the read and the take, the places that this call took stay spent, and it
+        gives 0 seconds: a window never holds more than its limit."""
         windows = self._windows(content)
         with _fails_closed("the request windows"):
             stats = [
                 self._client.call(self._limiter.get_window_stats, item, self.installation, scope)
                 for item, scope in windows
             ]
-            resets = [stat.reset_time for stat in stats if stat.remaining < 1]
+            resets = [
+                (stat.reset_time, _name(item, scope))
+                for (item, scope), stat in zip(windows, stats, strict=True)
+                if stat.remaining < 1
+            ]
             all_spent = self._all[0].amount - stats[0].remaining
             if resets:
                 GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_BUDGET_SPENT, float(all_spent))
                 if not self._holding:
                     self._holding = True
                     GLOBAL_METRICS.increment_counter(CONST_SERVICE_METRIC_BUDGET_HOLDS)
-                return max(max(resets) - time.time(), 0.0)
+                reset_time, window = max(resets)
+                return window, max(reset_time - time.time(), 0.0)
             for item, scope in windows:
                 if not self._client.call(self._limiter.hit, item, self.installation, scope):
-                    return 0.0
+                    return _name(item, scope), 0.0
             self._holding = False
             GLOBAL_METRICS.set_gauge(
                 CONST_SERVICE_METRIC_BUDGET_SPENT, float(min(all_spent + 1, self._all[0].amount))
@@ -291,18 +302,22 @@ class RequestWindows:
 
     def admit(self, *, content: bool = False) -> None:
         """Take the place of one request, or wait until the windows have room. `content` counts
-        the request in the windows of the requests that make content too."""
+        the request in the windows of the requests that make content too. A wait of
+        `CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS` writes one log line that names the full window."""
         from devops_cli.github.request_scope import request_labels
         from devops_cli.telemetry.instruments import SERVICE_BUDGET_WAIT_SECONDS, emit
 
         start = time.perf_counter()
+        waited = 0.0
+        logged = False
         try:
             while True:
                 if self._cut.is_set():
                     raise ServiceStoppingError(MESSAGES.serve.budget_cut)
-                wait = self._take(content)
-                if wait is None:
+                full = self._take(content)
+                if full is None:
                     return
+                window, wait = full
                 if self._closed.is_set():
                     raise ServiceStoppingError(
                         MESSAGES.serve.shared_windows_closed.format(installation=self.installation)
@@ -315,6 +330,18 @@ class RequestWindows:
                     self._closed.wait(seconds)
                 else:
                     self._sleep(seconds)
+                waited += seconds
+                if not logged and waited >= CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS:
+                    logged = True
+                    logger.warning(
+                        MESSAGES.serve.window_wait.format(
+                            window=window,
+                            installation=self.installation,
+                            row=request_labels()["row"],
+                            waited=waited,
+                            seconds=max(0.0, wait - seconds),
+                        )
+                    )
         finally:
             emit(
                 SERVICE_BUDGET_WAIT_SECONDS,
@@ -331,6 +358,14 @@ class RequestWindows:
                 self._limiter.get_window_stats, item, self.installation, scope
             )
         return item.amount - stats.remaining
+
+    def remaining_ratio(self) -> float:
+        """The free part of the fuller one of the two hourly windows, from 0 to 1: all requests, and
+        the requests that make content. The sweep skips its low-priority rows by it (#11266)."""
+        return min(
+            max(0.0, 1 - self.spent(content=content) / item.amount)
+            for item, content in ((self._all[0], False), (self._content[-1], True))
+        )
 
     def clear(self) -> None:
         """Delete each window of the installation. `limits` sends one DEL of the exact key of

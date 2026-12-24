@@ -3754,9 +3754,9 @@ def test_a_round_off_for_want_of_a_provider_runs_the_row_and_checks_nothing(
     config(search={"providers": ["firecrawl"]}, firecrawl={"api_key": None})
     number = _item(store)
 
-    outcome = _alternatives_row().runner(store=store, repo=REPO)
+    _alternatives_row().runner(store=store, repo=REPO)
 
-    assert (outcome.placed_urgent, store.comments_on(number)) == (False, [])
+    assert store.comments_on(number) == []
 
 
 def test_the_row_runs_in_a_round_and_records_its_success_until_the_interval_passes(

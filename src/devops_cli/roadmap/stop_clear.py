@@ -16,6 +16,11 @@ A stop of the implement job sets the Status Blocked and records `implement.stopp
   `oom`, because the Service reads no pod status (#3727). A stop of a step that the runner wrote
   has its own classes and rules, and is no continuation.
 
+A `retry` also gives the same head of a pull request a new fix round (`restart_marks`, #11284): the
+end of the last round goes, and each ended fix-checks unit of the item starts its count of attempts
+again. The caps on the repair rounds and on the failed heads of the pull request stay. A `continue`
+starts no unit again, because the Service itself clears that stop.
+
 A clear removes `implement.stopped`, sets the Status that `derive_status` gives (Ready, or Planned
 when the plan is on the default branch) through the one Status writer (`write_status`), and
 comments the rule that ran.
@@ -37,7 +42,7 @@ import logging
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from pydantic import NonNegativeInt, TypeAdapter, ValidationError
 
@@ -54,6 +59,7 @@ from devops_cli.roadmap.implement.implement import retry_asked_on
 from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.stage.stage import StageFailure, write_each
 from devops_cli.roadmap.status_sync import StatusFacts, job_holds, plan_merged, write_status
+from devops_cli.roadmap.steps.fix_checks import restart_marks
 from devops_cli.roadmap.stores.store import (
     CommentJob,
     CommentKind,
@@ -182,11 +188,12 @@ def _comment(decision: _Decision, item: Item, status: str, limits: ClearLimits) 
     )
 
 
-def _marks(decision: _Decision) -> dict[ImplementRecordKey, str | None]:
-    """What a clear writes in the record with the Status: it removes the stop, its step key, its
-    error, its class, the action left and the failed check. It keeps the log of the check and the
-    conflicted files: the next Job hands them to its first step and clears them (#4071)."""
-    marks: dict[ImplementRecordKey, str | None] = {
+def _marks(decision: _Decision, item: Item) -> dict[Any, str | None]:
+    """What a clear writes in the record of `item` with the Status: it removes the stop, its step
+    key, its error, its class, the action left and the failed check. It keeps the log of the check
+    and the conflicted files: the next Job hands them to its first step and clears them (#4071). A
+    retry also starts the ended fix units again (#11284)."""
+    marks: dict[Any, str | None] = {
         ImplementRecordKey.STOPPED: None,
         ImplementRecordKey.STOP_STEP: None,
         ImplementRecordKey.STOP_ERROR: None,
@@ -196,6 +203,8 @@ def _marks(decision: _Decision) -> dict[ImplementRecordKey, str | None]:
     }
     if decision.rule is ClearRule.CONTINUE:
         marks[ImplementRecordKey.CONTINUATIONS] = str(decision.continuations)
+    else:
+        marks |= restart_marks(item.job_record)
     return marks
 
 
@@ -221,7 +230,7 @@ def _clear_one(
     if (decided := _rule(current, retry, limits)) is None:
         return
     facts = StatusFacts(plan_merged=plan_merged(current, planned))
-    status = write_status(store, current, facts, marks=_marks(decided)).status
+    status = write_status(store, current, facts, marks=_marks(decided, current)).status
     job_key = current.job_record.get(ImplementRecordKey.JOB) or str(current.number)
     store.job_comment(
         CommentTarget.issue(current.number),

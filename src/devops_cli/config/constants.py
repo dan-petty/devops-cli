@@ -4397,8 +4397,8 @@ CONST_ROADMAP_IMPLEMENT_DEADLINE_CAP_SECONDS: Final[int] = 14400
 # limit of the step. ADR 0048 asks at least 300 s.
 CONST_ROADMAP_FIX_CHECKS_JOB_MARGIN_SECONDS: Final[int] = 1800
 CONST_ROADMAP_FIX_CHECKS_JOB_MIN_MARGIN_SECONDS: Final[int] = 300
-# The wait before the next attempt of a fix unit whose Job left no result line doubles from the
-# first value at each attempt, up to the second (#5027).
+# The wait before the next attempt of a fix unit whose last round was lost (`is_lost`, #11284)
+# doubles from the first value at each attempt, up to the second (#5027).
 CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS: Final[int] = 1800
 CONST_ROADMAP_FIX_CHECKS_RETRY_CAP_SECONDS: Final[int] = 7200
 # The run folder of a phased roadmap step (#6601): `prepare` writes the state file in `state/`,
@@ -4532,6 +4532,9 @@ CONST_ROADMAP_WATCH_MAX_DRAFT_CYCLES: int = 3
 CONST_ROADMAP_REDELIVER_LEDGER_FILENAME: Final[str] = "redeliver.json"
 # Marker on comments posted by the watch row (ADR 0049; #5024).
 CONST_ROADMAP_WATCH_MARKER: Final[str] = "<!-- devops roadmap watch -->"
+# Marker on the comment that says why no fix round runs on a branch with a commit by a person
+# (#11293).
+CONST_ROADMAP_WATCH_PERSON_BRANCH_MARKER: Final[str] = "<!-- devops roadmap watch person-branch -->"
 # The releases that the release_comments row comments on: those published within this many hours
 # of a round, out of the newest `CONST_ROADMAP_RELEASE_COMMENTS_LIST` (#2917).
 CONST_ROADMAP_RELEASE_COMMENTS_WINDOW_HOURS: Final[int] = 12
@@ -4564,16 +4567,17 @@ CONST_ROADMAP_INTAKE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
 )
 # The source of a trigger that no GitHub delivery makes (#9817).
 CONST_SERVICE_SOURCE_INTERNAL: Final[str] = "internal"
-# The internal key that makes the alternatives row due: intake placed a P0 or a P1 item.
-# It is no GitHub action, so a plain `opened` never makes the row due (#9817). No code sends the key
-# (#11199).
+# The internal key that makes the alternatives row due: a round gives it when a P0 or a P1 item
+# that the check can take became eligible after the last success of the row. It is no GitHub
+# action, so a plain `opened` never makes the row due (#9817, #11199).
 CONST_ROADMAP_URGENT_PLACED_KEY: Final[tuple[str, str, str]] = (
     CONST_SERVICE_SOURCE_INTERNAL,
     "roadmap",
     "urgent_placed",
 )
-# The internal key that makes the refine row due: the alternatives check of a P0 or a P1 item is
-# written, and the bot write sends no webhook (#9817). No code sends the key (#11199).
+# The internal key that makes the refine row due: a round gives it when the check of a P0 or a P1
+# item was written after the read time of refine on the item and after the last success of the
+# row. The bot write sends no webhook (#9817, #11199).
 CONST_ROADMAP_URGENT_CHECKED_KEY: Final[tuple[str, str, str]] = (
     CONST_SERVICE_SOURCE_INTERNAL,
     "roadmap",
@@ -4714,7 +4718,7 @@ CONST_ROADMAP_P0_PRIORITIES: Final[frozenset[str]] = frozenset(
     {CONST_ROADMAP_CRITICAL_PRIORITY, CONST_ROADMAP_P0_PRIORITY}
 )
 # The Priority values of an urgent item: a P0 item, or a P1 item. A new urgent item gets its
-# alternatives check at once (#9817).
+# alternatives check when its Priority settled (#9817).
 CONST_ROADMAP_URGENT_PRIORITIES: Final[frozenset[str]] = frozenset(
     {*CONST_ROADMAP_P0_PRIORITIES, CONST_ROADMAP_P1_PRIORITY}
 )
@@ -4838,6 +4842,9 @@ CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS: Final[float] = 1.0
 # The shortest wait for a full shared request window. A window holds its oldest entry up to
 # and with its reset time, so a wait of 0 would read the full window again at once (#4563).
 CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS: Final[float] = 0.05
+# The wait of one GitHub request for a full shared request window after which the log gets its one
+# line. Near a full window most requests wait for a second or two, which is no finding (#11266).
+CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS: Final[float] = 10.0
 # The marker of every roadmap job's comment, derived from `CommentJob` (#6200).
 CONST_ROADMAP_FIX_CHECKS_COMMENT_MARKER: Final[str] = "<!-- devops roadmap fix-checks -->"
 CONST_ROADMAP_PR_CONFLICTS_MARKER: Final[str] = "<!-- devops roadmap pr_conflicts -->"

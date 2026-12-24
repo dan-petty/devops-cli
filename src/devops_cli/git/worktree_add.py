@@ -45,7 +45,7 @@ from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.git import GitOperationError
 from devops_cli.git import worktree_inventory
-from devops_cli.git.branch_authors import LOG_FORMAT, person_authors
+from devops_cli.git.branch_authors import LOG_FORMAT, other_author, person_authors
 from devops_cli.git.branch_form import (
     BranchParts,
     branch_name,
@@ -482,7 +482,7 @@ def check_authors(issue: int, branch: str, authors: list[str]) -> None:
         raise _failure(messages.worktrees_add_held_no_commits.format(issue=issue, branch=branch))
     if bot is None:
         raise _failure(messages.worktrees_add_held_no_app.format(issue=issue, branch=branch))
-    if (other := next((author for author in authors if author != bot), None)) is not None:
+    if (other := other_author(authors, bot)) is not None:
         raise _failure(
             messages.worktrees_add_held_by_author.format(
                 issue=issue, branch=branch, author=other, bot=bot

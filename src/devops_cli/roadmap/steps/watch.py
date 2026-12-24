@@ -118,10 +118,10 @@ class WatchState:
     has_live_unit: bool = False
     labels: tuple[str, ...] = ()
     # The hand-off of a delivery draft (#6559): the pull request is the draft of `implement.pr`
-    # that the ready path takes (`takes_ready_path`), with no owner label; mode `on` lets a
-    # fix-checks unit repair; the checks of the head whose unit ended with no repair; and the
-    # pull request is the `implement.pr` of an item that holds a stop, which a person owns until
-    # `implement: retry`.
+    # that the ready path takes (`takes_ready_path`) or that a retry gave back with a failed check
+    # (#11284), with no owner label; mode `on` lets a fix-checks unit repair; the checks of the
+    # head whose unit ended with no repair; and the pull request is the `implement.pr` of an item
+    # that holds a stop, which a person owns until `implement: retry`.
     delivery: bool = False
     repairs: bool = False
     ended_checks: frozenset[str] = frozenset()
@@ -136,6 +136,9 @@ class WatchState:
     review: ReviewNext | None = None
     draft_cycles: int = 0
     required_checks: frozenset[str] | None = None
+    # The first author of the head branch that is not the App, from `branch_person_author`
+    # (#11293). None when the branch holds no commit by a person, or when the row reads no branch.
+    branch_author: str | None = None
 
     @property
     def bot(self) -> bool:
@@ -475,6 +478,22 @@ def _ready_steps(state: WatchState) -> tuple[DueStep, ...]:
     return () if step is None or _owner_holds(state) else (step,)
 
 
+# The steps that a branch with a commit by a person leaves out (#11293): both Jobs write to the
+# branch, and the Service must not add to the work of a person.
+_PERSON_AUTHOR_SKIPPED_STEPS: Final[frozenset[DueStep]] = frozenset(
+    {DueStep.FIX_CHECKS, DueStep.FIX_CONFLICT}
+)
+
+
+def _without_person_branch_steps(
+    state: WatchState, steps: tuple[DueStep, ...]
+) -> tuple[DueStep, ...]:
+    """`steps` without the fix steps that a branch with a commit by a person leaves out (#11293)."""
+    if state.branch_author is None:
+        return steps
+    return tuple(step for step in steps if step not in _PERSON_AUTHOR_SKIPPED_STEPS)
+
+
 def due_steps(state: WatchState) -> tuple[DueStep, ...]:
     """One pure function gives the due steps for a pull request (ADR 0049; #5024).
 
@@ -494,6 +513,9 @@ def due_steps(state: WatchState) -> tuple[DueStep, ...]:
       (#5027); nothing for person PRs
     - MERGED / CLOSED: `status_sync` (plus `cleanup` for bot plan PRs)
     - PENDING / BEHIND / THREADS / HEAD_MOVED: ()
+
+    A branch that holds a commit by a person (`branch_author` is not None) leaves out
+    `fix_checks` and `fix_conflict` (#11293).
     """
     if state.has_live_unit:
         return ()
@@ -505,20 +527,20 @@ def due_steps(state: WatchState) -> tuple[DueStep, ...]:
     is_bot = state.bot
 
     if v.verdict is PRVerdict.READY:
-        return _ready_steps(state) if is_bot else ()
-
-    if v.verdict is PRVerdict.CONFLICT:
-        return _conflict_steps(state)
-
-    if v.verdict is PRVerdict.FAILED:
-        return _failed_steps(state) if is_bot else ()
-
-    if v.verdict in (PRVerdict.MERGED, PRVerdict.CLOSED):
-        if is_bot and state.is_plan:
-            return (DueStep.STATUS_SYNC, DueStep.CLEANUP)
-        return (DueStep.STATUS_SYNC,)
-
-    return ()
+        steps = _ready_steps(state) if is_bot else ()
+    elif v.verdict is PRVerdict.CONFLICT:
+        steps = _conflict_steps(state)
+    elif v.verdict is PRVerdict.FAILED:
+        steps = _failed_steps(state) if is_bot else ()
+    elif v.verdict in (PRVerdict.MERGED, PRVerdict.CLOSED):
+        steps = (
+            (DueStep.STATUS_SYNC, DueStep.CLEANUP)
+            if is_bot and state.is_plan
+            else (DueStep.STATUS_SYNC,)
+        )
+    else:
+        steps = ()
+    return _without_person_branch_steps(state, steps)
 
 
 def _read_watch_state(

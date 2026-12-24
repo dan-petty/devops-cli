@@ -76,6 +76,7 @@ from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.clone_git import default_branch
 from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.fix_checks_row import is_lost
 from devops_cli.roadmap.implement.implement_pull import DraftKind, failed_log, kind_of
 from devops_cli.roadmap.item_comments import SectionForm, fit_comments
 from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, run_agent
@@ -625,7 +626,8 @@ def publish_round(
     repair: Repair,
 ) -> FixChecksReport:
     """The publish of the outcome of the agent phase for the judged round, as the module text
-    says. An outcome that says rebased for a round with no rebase is refused."""
+    says. An outcome that says rebased for a round with no rebase is refused. A lost round writes
+    no mark, so the next attempt runs on the same head and check (`is_lost`, #11284)."""
     with token_permissions_scope(publish_token_permissions(workflows=False)):
         facts = _live_round(store, client, judged)
         if isinstance(facts, FixChecksReport):
@@ -638,7 +640,8 @@ def publish_round(
         if result is FixChecksResult.REBASED and not judged.onto:
             raise PhaseOutputError("The outcome says rebased, and the round made no rebase")
         if result not in _PUSHES:
-            end_round(store, facts, result)
+            if not is_lost(result, failure):
+                end_round(store, facts, result, failure)
             return facts.report(result, _text(outcome.reason), tokens=tokens, failure=failure)
         clone_path = folders.work / CONST_ROADMAP_RUN_MODEL_CLONE_DIRNAME
         published = _push(store, client, facts, repair, clone_path, judged.onto)

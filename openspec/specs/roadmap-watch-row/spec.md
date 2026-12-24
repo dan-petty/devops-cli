@@ -156,7 +156,7 @@ A delivery draft is the draft of `implement.pr` that the ready path takes, with 
 - **THEN** the item is Blocked with the class `conflict`, and it holds one stop comment that names the conflict
 
 #### Scenario: A unit that ended with no repair
-- **WHEN** the fix-checks unit of the head and the failed `Tests & Coverage` check of a drafted delivery draft ended with the result `failed`, in mode `on`
+- **WHEN** the fix-checks unit of the head and the failed `Tests & Coverage` check of a drafted delivery draft ended with the result `failed` and no failure class, in mode `on`
 - **THEN** the item is Blocked with the class `test` and `implement.result` stopped
 
 #### Scenario: A mode other than on
@@ -518,3 +518,113 @@ The watch row SHALL count the review Jobs of a head in `review.tries`. It SHALL 
 #### Scenario: Three review Jobs give no verdict
 - **WHEN** three review Jobs of the head of a green draft end with no verdict
 - **THEN** the item is Blocked with one stop comment of the class `provider`, and the row starts no fourth Job
+
+### Requirement: A branch with a commit by a person gets no fix unit
+The watch row SHALL start no fix-checks Job and no fix-conflict Job for a pull request whose head branch holds a commit past the default branch by an author other than the login of the App (`service.github_app.bot_login`). It SHALL decide this before it creates a Job, for the pull request of an item and for a same-repo pull request that has no roadmap item. A clean merge by a person SHALL NOT count as such a commit.
+
+#### Scenario: A failed check on a branch with a commit by a person
+- **WHEN** the watch row evaluates a bot pull request with a failed check of a fix class whose head branch holds a commit by a person
+- **THEN** `due_steps` returns no `fix_checks` step for it, the row queues no fix-checks unit, and it creates no Job
+
+#### Scenario: A conflict on a branch with a commit by a person
+- **WHEN** the watch row evaluates a trusted same-repo pull request with a merge conflict whose head branch holds a commit by a person
+- **THEN** `due_steps` returns no `fix_conflict` step for it, the row queues no fix-conflict unit, and it creates no Job
+
+#### Scenario: A conflicting pull request that has no roadmap item
+- **WHEN** the watch row evaluates a conflicting same-repo pull request that closes no item whose head branch holds a commit by a person
+- **THEN** the row queues no fix-conflict unit and creates no Job
+
+#### Scenario: A branch read that fails
+- **WHEN** the read of the head branch of a pull request whose fix unit would be due fails
+- **THEN** the row logs a WARNING, keeps the fix unit, and starts the Job, which the guard of its `prepare` container still judges
+
+### Requirement: One comment that says why no fix round runs
+When the watch row skips a fix unit for a commit by a person, it SHALL post one pull-request comment with the marker `<!-- devops roadmap watch person-branch -->` that names the branch and the author. The row SHALL keep one such comment on the pull request and SHALL post no second one.
+
+#### Scenario: The first evaluation of a person's branch
+- **WHEN** the watch row skips a fix unit for a branch whose commit is by a person, and the pull request holds no comment with that marker
+- **THEN** the row posts one comment that names the branch and the author, and creates no Job
+
+#### Scenario: A later evaluation of the same branch
+- **WHEN** a later round of the watch row finds the comment that names the same branch and author
+- **THEN** the row posts no second comment and creates no Job
+
+#### Scenario: Another person commits to the branch
+- **WHEN** a later round of the watch row finds the comment of the branch and the branch now holds the commit of another author
+- **THEN** the row edits that one comment to name the new author, and posts no second one
+
+### Requirement: An App-only branch keeps its fix round
+The watch row SHALL keep the fix-checks and the fix-conflict step for a pull request whose head branch holds no commit past the default branch by an author other than the login of the App, and it SHALL post no comment about the branch for it. A branch whose commits are the App's and clean merges by a person SHALL keep both steps.
+
+#### Scenario: A branch with a commit of the App only
+- **WHEN** the watch row evaluates a bot pull request with a failed check of a fix class whose head branch holds one commit by the App
+- **THEN** the row queues the fix-checks unit, creates its Job, and posts no comment about the branch
+
+#### Scenario: A branch with a commit of the App and a clean merge by a person
+- **WHEN** the head branch holds a commit by the App and a merge commit by a person that changed no file by hand
+- **THEN** the row queues the fix unit as before the change, and the guard of the Job's `prepare` container accepts the branch
+
+#### Scenario: A branch with no commit past the default branch
+- **WHEN** the head branch holds no commit past the default branch
+- **THEN** the row queues the fix unit as before the change
+
+### Requirement: The watch row and the prepare guard share the branch-author rule
+The watch row SHALL read the branch authors with the function that the guard of the fix Jobs' `prepare` container reads, and it SHALL pick the author that is not the App with the same predicate as that guard. `check_authors` and the selection of `implement` SHALL call that one predicate.
+
+#### Scenario: The watch row and the guard agree on both branches
+- **WHEN** a test judges a branch with a commit by a person and a branch with a commit by the App and a clean merge by a person
+- **THEN** the watch row and the guard give the same answer on whether each branch has a commit by a person
+
+### Requirement: A stop after a fix round names the class of the last round
+When the last round of the fix-checks unit of the head had a failure class, the stop of a delivery draft for a failed check or for the reviews SHALL have that class, and its comment SHALL say that the last fix round ended with that class and pushed no change. A lost round SHALL give no stop while an attempt of its unit is left.
+
+#### Scenario: The model gateway ended each round
+- **WHEN** each fix round of a head whose reviews ask for a fix, or whose `Tests & Coverage` check failed, ends `failed` with the class `provider`
+- **THEN** the item stays In Review until the last attempt ended, and the stop then has the class `provider`, and its comment names `provider` and does not say that the last fix changed nothing
+
+#### Scenario: The agent used its limit
+- **WHEN** the fix round of a head whose reviews ask for a fix ends `failed` with the class `limit_reached`
+- **THEN** the item gets one stop with the class `limit_reached`, after one attempt
+
+#### Scenario: The agent changed nothing
+- **WHEN** the fix round of a head whose reviews ask for a fix ends `failed` with no class
+- **THEN** the item gets one stop with the class `no_change_in_fix`
+
+#### Scenario: A cancelled check after a fix round
+- **WHEN** a fix round of the head ended `failed` with a failure class, and a newer run of the check is cancelled
+- **THEN** the item gets one stop with the class `ci_infra`
+
+### Requirement: A retry gives a draft with a failed check back to the watch row
+When no stop and no runner Job holds an item, its draft of `implement.pr` with no owner label SHALL also be a delivery draft while a check of the head failed or was cancelled, but not when `implement.result` is `yielded`. Thus `implement: retry` gives the draft back to the row, for each later head too. The implement Job leaves out such a draft, so the row SHALL stop the item again when no unit repairs the check.
+
+#### Scenario: The unit ends again after a retry
+- **WHEN** `implement: retry` cleared the stop for a failed check, and each new attempt of the unit of the head and the check ends `failed` with the class `provider`
+- **THEN** the item is Blocked again with the class `provider` and a new stop comment, and the next `implement: retry` starts the unit again
+
+#### Scenario: A new head after a retry
+- **WHEN** a person or the restarted unit pushes a new head after `implement: retry`, its `Tests & Coverage` check fails, and its last fix round ends `failed`
+- **THEN** the item is Blocked again with a new stop comment, and with the class of that round, or `test` for a round with no class
+
+#### Scenario: A retry of a stop whose Job left no result
+- **WHEN** `implement: retry` cleared a stop of the kind `job`, so `implement.result` is empty or `skipped`, and each fix round of the failed `Tests & Coverage` check ends `failed` with the class `provider`
+- **THEN** the item is Blocked again with the class `provider` and one new stop comment
+
+#### Scenario: A branch with a commit by a person after a retry
+- **WHEN** `implement: retry` cleared the stop, the `Tests & Coverage` check of the head fails, and the head branch holds a commit by a person
+- **THEN** the row creates no fix Job and does not stop the item, and the one comment on the pull request says why no fix round runs
+
+#### Scenario: A Job runs or waits after a retry
+- **WHEN** after `implement: retry` the fix-checks Job of the failed check runs or waits for a model place, or an implement Job of the item runs, waits or has no report
+- **THEN** the row does not stop the item
+
+#### Scenario: A retry before the report of the last Job
+- **WHEN** the step recorded the end of its round, the row stopped the item, and the owner comments `implement: retry` while the fix-checks Job still runs
+- **THEN** the item gets no stop while that Job runs, and it is Blocked again after the row reported that Job
+
+#### Scenario: A check that no unit takes after a retry
+- **WHEN** `implement: retry` cleared the stop, and a check of the head is cancelled or has a class that no unit repairs
+- **THEN** the item is Blocked again with the class `ci_infra`
+
+#### Scenario: A green draft with a conflict after a retry
+- **WHEN** `implement: retry` cleared the stop, the checks of the head pass, and the draft has a conflict with its base
+- **THEN** the row does not stop the item, and the implement Job takes that draft when its branch holds only commits of the App

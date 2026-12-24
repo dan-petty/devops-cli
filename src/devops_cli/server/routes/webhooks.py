@@ -508,7 +508,8 @@ def _acknowledged(status: str, outcome: str) -> _Reply:
 @dataclass
 class _Delivery:
     """What one request is known by, filled in as it is read, and written to its record and its
-    count. The event and delivery id are the sender's text until the signature checks out."""
+    count. The event, delivery id and repository name are the sender's text until the signature
+    checks out, and the repository name enters the record only after the payload validates."""
 
     provider: WebhookProviderName
     event: str
@@ -658,14 +659,20 @@ def _installation_refusal(
 
 
 def _authenticated_payload(
-    request: Request, provider: WebhookProvider, service_manager: ServiceManager, body: bytes
+    request: Request,
+    provider: WebhookProvider,
+    service_manager: ServiceManager,
+    delivery: _Delivery,
+    body: bytes,
 ) -> GitHubWebhookPayload | _Reply:
     """The body's typed payload once its signature matches the App webhook secret, its
     installation (when present) is configured, and its repository (when present) is managed,
-    or 401/400/403. A signed event of a repository that the Service does not manage gets HTTP 200
-    and starts nothing: GitHub keeps an answer that is not 2xx as a failed delivery, and the row
-    `redeliver` then asks for the same event again (#11242). It counts as rejected, so it does not
-    hide that no event of a managed repository comes (`RoadmapServiceWebhookEventMissing`)."""
+    or 401/400/403. The repository name of the delivery's record comes only from a validly signed
+    and validated payload, so an unsigned request writes no name of its choice into the log. A
+    signed event of a repository that the Service does not manage gets HTTP 200 and starts nothing:
+    GitHub keeps an answer that is not 2xx as a failed delivery, and the row `redeliver` then asks
+    for the same event again (#11242). It counts as rejected, so it does not hide that no event of
+    a managed repository comes (`RoadmapServiceWebhookEventMissing`)."""
     verifier = provider.verifier
     payload_model = cast(type[GitHubWebhookPayload], provider.payload_model)
     signature = request.headers.get(verifier.header)
@@ -675,6 +682,7 @@ def _authenticated_payload(
         payload = payload_model.model_validate_json(body)
     except ValidationError as failure:
         return _rejected(400, invalid_payload_detail(failure))
+    delivery.repo = payload.repository.full_name if payload.repository is not None else None
     if install_reply := _installation_refusal(payload, service_manager):
         return install_reply
     if (
@@ -813,10 +821,9 @@ async def _read_and_route(
     body = await _read_capped_body(request)
     if body is None:
         return _rejected(413, "payload too large")
-    payload = _authenticated_payload(request, provider, service_manager, body)
+    payload = _authenticated_payload(request, provider, service_manager, delivery, body)
     if isinstance(payload, _Reply):
         return payload
-    delivery.repo = payload.repository.full_name if payload.repository is not None else None
     delivery.action = payload.action
     # The route holds blocking calls: the Kubernetes create of a roadmap unit (a connect bound of 5 s
     # and a read bound of 10 s) and the reads of Valkey. A worker thread keeps the event loop free
