@@ -11,7 +11,7 @@ A fix round that the model gateway ended stops the item, and a person cannot sta
 - The step writes no end of a lost round, so the next attempt runs on the same head and check.
 - The unit record keeps the failure class, and the step records the class of a round that ended in `fix_checks.failure`.
 - A stop after a fix round has the class of that round, and its text says so.
-- `implement: retry` starts the count of attempts of each ended fix-checks unit again. The watch row owns a draft with a failed check again after it, so the end of that unit stops the item again.
+- `implement: retry` starts the count of attempts of each ended fix-checks unit again. The watch row owns a draft with a failed check again after it, on the same head and on each new one, so the end of the last unit stops the item again.
 
 The change fits one pull request.
 

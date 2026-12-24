@@ -52,10 +52,10 @@ count of an ended unit again (`UnitRecord.restarted`, #11284). The number of the
 because it names the Job, and the cluster can still keep the Job of the last attempt.
 
 **Mode.** `roadmap.fix_checks.mode`: `off` reads and writes nothing, and `plan` and `on` work as
-above. In mode `plan` the Service writes nothing to GitHub. In mode `on` the Service writes the
-unit record, and the watch row runs the ready path of the step in the Service pod: it can mark a
-repaired draft ready and record `fix_checks.result`. Only the Job of mode `on` pushes a repair or
-posts a comment.
+above. In mode `plan` the Service writes nothing to GitHub, so no unit record holds the class, and
+only the outcome `none` gets the next attempt. In mode `on` the Service writes the unit record, and
+the watch row runs the ready path of the step in the Service pod: it can mark a repaired draft ready
+and record `fix_checks.result`. Only the Job of mode `on` pushes a repair or posts a comment.
 """
 
 from __future__ import annotations

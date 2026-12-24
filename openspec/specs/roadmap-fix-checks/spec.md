@@ -148,7 +148,7 @@ The watch row SHALL read the result line of each ended fix Job once, count it in
 - **THEN** the round reports and counts the outcome `deadline`
 
 ### Requirement: A lost fix round gets the next attempt
-When the last attempt of a unit is a lost round, the watch row SHALL create the next attempt, named from `<pr>:<head>:<check>#<n>`, after a wait of 30 minutes doubled at each attempt up to 2 hours, and at most `roadmap.implement.continuations_per_item` attempts after the first. Each other round SHALL end its unit.
+When the last attempt of a unit is a lost round, the watch row SHALL create the next attempt, named from `<pr>:<head>:<check>#<n>`, after a wait of 30 minutes doubled at each attempt up to 2 hours, and at most `roadmap.implement.continuations_per_item` attempts after the first. Each other round SHALL end its unit. In mode `plan`, only a Job with no result line gets the next attempt, because only the unit record holds the class.
 
 #### Scenario: The next attempt waits
 - **WHEN** a fix Job ended with no result line

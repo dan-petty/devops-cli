@@ -379,16 +379,6 @@ def restart_marks(record: JobRecord) -> dict[FixChecksRecordKey, str | None]:
     return marks
 
 
-def unit_restarted(record: JobRecord, pull: int, head: str) -> bool:
-    """Whether `implement: retry` started a fix unit of head `head` of pull request `pull` again
-    (`restart_marks`, #11284). Each later attempt keeps `counted_from`, so the answer stays the same
-    after the unit ended again."""
-    units = unit_records(record.get(FixChecksRecordKey.UNITS))
-    return any(
-        unit.counted_from > 0 and key.startswith(f"{pull}:{head}:") for key, unit in units.items()
-    )
-
-
 def _check_failed_head(facts: FixRound, check: str) -> FixChecksReport | None:
     """The stop of the cap of heads, or the skip of a head and check whose last round ended with
     no repair, before the log of the check is read (#5983). A new head or another failed check

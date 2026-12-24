@@ -590,17 +590,33 @@ When the last round of the fix-checks unit of the head had a failure class, the 
 - **WHEN** the fix round of a head whose reviews ask for a fix ends `failed` with no class
 - **THEN** the item gets one stop with the class `no_change_in_fix`
 
+#### Scenario: A cancelled check after a fix round
+- **WHEN** a fix round of the head ended `failed` with a failure class, and a newer run of the check is cancelled
+- **THEN** the item gets one stop with the class `ci_infra`
+
 ### Requirement: A retry gives a draft with a failed check back to the watch row
-After `implement: retry` clears the stop of an item, its draft of `implement.pr` with no owner label SHALL also be a delivery draft while the head has a failed or cancelled check and a fix-checks unit that the retry started again. The implement Job leaves out such a draft, so the end of the unit SHALL stop the item again.
+After `implement: retry` clears the stop of an item, its draft of `implement.pr` with no owner label SHALL also be a delivery draft while `implement.result` still says `stopped` and a check of the head failed or was cancelled. This holds for each later head too. The implement Job leaves out such a draft, so the row SHALL stop the item again when no unit repairs the check.
 
 #### Scenario: The unit ends again after a retry
 - **WHEN** `implement: retry` cleared the stop for a failed check, and each new attempt of the unit of the head and the check ends `failed` with the class `provider`
 - **THEN** the item is Blocked again with the class `provider` and a new stop comment, and the next `implement: retry` starts the unit again
 
-#### Scenario: A cancelled check after a retry
-- **WHEN** `implement: retry` started a fix-checks unit of the head again, and the check is cancelled
-- **THEN** the item is Blocked with the class `ci_infra`
+#### Scenario: A new head after a retry
+- **WHEN** a person or the restarted unit pushes a new head after `implement: retry`, its `Tests & Coverage` check fails, and its last fix round ends `failed`
+- **THEN** the item is Blocked again with a new stop comment, and with the class of that round, or `test` for a round with no class
+
+#### Scenario: A Job runs or waits after a retry
+- **WHEN** after `implement: retry` the fix-checks Job of the failed check runs or waits for a model place, or an implement Job of the item runs
+- **THEN** the row does not stop the item
+
+#### Scenario: A retry before the report of the last Job
+- **WHEN** the step recorded the end of its round, the row stopped the item, and the owner comments `implement: retry` while the fix-checks Job still runs
+- **THEN** the item gets no stop while that Job runs, and it is Blocked again after the row reported that Job
+
+#### Scenario: A check that no unit takes after a retry
+- **WHEN** `implement: retry` cleared the stop, and a check of the head is cancelled or has a class that no unit repairs
+- **THEN** the item is Blocked again with the class `ci_infra`
 
 #### Scenario: A green draft with a conflict after a retry
-- **WHEN** `implement: retry` started a fix-checks unit of the head again, the checks of the head pass, and the draft has a conflict with its base
+- **WHEN** `implement: retry` cleared the stop, the checks of the head pass, and the draft has a conflict with its base
 - **THEN** the row does not stop the item, because the implement Job takes that draft
