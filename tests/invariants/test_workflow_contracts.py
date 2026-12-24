@@ -752,8 +752,6 @@ RUNTIME_PREFIX = "fix(deps):"
 # with its reason. Each other package is a package of the bundle.
 NOT_IN_BUNDLE = {
     "@fission-ai/openspec": "checks and archives the changes of openspec/",
-    "style-dictionary": "writes the token files, and the build reads them from git",
-    "typescript": "is the type checker of an editor; Vite removes the types itself",
 }
 
 
@@ -834,10 +832,10 @@ def test_renovate_gives_each_package_of_the_ui_bundle_the_prefix_of_a_release() 
             "pinia has no rule with the prefix `fix(deps):`",
         ),
         (
-            "typescript",
+            "@fission-ai/openspec",
             {},
-            'import ts from "typescript";',
-            "typescript is in `NOT_IN_BUNDLE`, but web/ imports it",
+            'import spec from "@fission-ai/openspec";',
+            "@fission-ai/openspec is in `NOT_IN_BUNDLE`, but web/ imports it",
         ),
     ],
 )

@@ -28,7 +28,7 @@ Each color token holds its contrast rule in `$extensions.devops-cli.contrast`: `
 
 ### Build
 
-Style Dictionary, at the version that `package-lock.json` pins, builds the tokens. `make design-tokens` runs one build for each config of `design/sd/` and `design/sd/hosted/`. Each config sets `log.warnings` to `"error"`, uses the transform group `css`, and uses only the built-in formats `css/variables` (with `outputReferences: true`) and `json/flat`. The group `web` is not used, because it writes `0.5rem` as `0.5px` in `json/flat`. For hosted service UIs with a custom CSS option, the build also combines each Style Dictionary token output under `src/devops_cli/design/hosted/` with its token-only map under `src/devops_cli/design/css/hosted/`.
+Style Dictionary, at the version of the devtools image, builds the tokens. `make design-tokens` runs one build for each config of `design/sd/` and `design/sd/hosted/`. Each config sets `log.warnings` to `"error"`, uses the transform group `css`, and uses only the built-in formats `css/variables` (with `outputReferences: true`) and `json/flat`. The group `web` is not used, because it writes `0.5rem` as `0.5px` in `json/flat`. For hosted service UIs with a custom CSS option, the build also combines each Style Dictionary token output under `src/devops_cli/design/hosted/` with its token-only map under `src/devops_cli/design/css/hosted/`.
 
 | Config | Source | Selector | Outputs |
 | :--- | :--- | :--- | :--- |
@@ -44,14 +44,9 @@ A page selects its theme with the CSS files: `tokens-light.css` on `:root`, `tok
 
 ### Install style dictionary
 
-Style Dictionary is a devDependency of `package.json`, and `package-lock.json` pins it with each package that it needs (#6409). The hook `osv-scanner` audits that lockfile. `make design-tokens` runs `style-dictionary` from `PATH` (provided by `/usr/local/bin` in the devtools image, or `node_modules/.bin` when installed locally, #8137). The devcontainer runs `npm ci --ignore-scripts` at post-create and puts `node_modules/.bin` first on `PATH`. On another host without the devtools image, run:
+The devtools image holds Style Dictionary in `/usr/local/bin`, and `npm/package-lock.json` of dan-petty/devtools pins it with each package that it needs (#8137). The devcontainer builds from that image, and the CI job "Design Tokens" runs in it. `make design-tokens` runs `style-dictionary` from `PATH`. On another host, run the target in the image that `design-tokens.yml` names, or set `STYLE_DICTIONARY` to a copy of the version in that image.
 
-```bash
-npm ci --ignore-scripts
-make design-tokens
-```
-
-Renovate's npm manager proposes each new release of Style Dictionary, and the CI job "Design Tokens" fails when the release changes an output (#4777).
+Renovate moves the image pin of `design-tokens.yml`, and the CI job "Design Tokens" fails when the new version changes an output (#4777).
 
 ### Read the tokens in Python
 
@@ -66,7 +61,7 @@ Renovate's npm manager proposes each new release of Style Dictionary, and the CI
 
 ### Checks
 
-- **The CI job "Design Tokens"** in `.github/workflows/design-tokens.yml` starts on a pull request that changes a file of its native `on.pull_request.paths` filter: `design/`, the lock, `src/devops_cli/design/`, `docs/assets/css/`, `.github/labels.yml`, the `Makefile` or `.github/workflows/design-tokens.yml`. It runs in the devtools image (no `npm ci` step), runs `make design-tokens`, fails when the build changes, adds or removes a file of `docs/assets/css/` or `src/devops_cli/design/`, and runs `tests/design`. It takes less than 1 minute. `make design-tokens` deletes the outputs before it builds them. The job thus also fails for a committed output that no config and no `cat` line of the target writes. When the build stops part-way or finds no `style-dictionary`, `make` prints the error and gives a non-zero exit code, and outputs are missing. To get them back, run `git restore 'docs/assets/css/tokens-*' 'src/devops_cli/design/tokens-*' 'src/devops_cli/design/hosted/*'`.
+- **The CI job "Design Tokens"** in `.github/workflows/design-tokens.yml` starts on a pull request that changes a file of its native `on.pull_request.paths` filter: `design/`, `src/devops_cli/design/`, `docs/assets/css/`, `.github/labels.yml`, the `Makefile` or `.github/workflows/design-tokens.yml`. It runs in the devtools image (no `npm ci` step), runs `make design-tokens`, fails when the build changes, adds or removes a file of `docs/assets/css/` or `src/devops_cli/design/`, and runs `tests/design`. It takes less than 1 minute. `make design-tokens` deletes the outputs before it builds them. The job thus also fails for a committed output that no config and no `cat` line of the target writes. When the build stops part-way or finds no `style-dictionary`, `make` prints the error and gives a non-zero exit code, and outputs are missing. To get them back, run `git restore 'docs/assets/css/tokens-*' 'src/devops_cli/design/tokens-*' 'src/devops_cli/design/hosted/*'`.
 - **`tests/design`** checks with coloraide:
   1. The light and the dark theme hold the same names in the sources, in the flat JSON and in each CSS file.
   2. The `hex` of each source color is the color of its `components`.

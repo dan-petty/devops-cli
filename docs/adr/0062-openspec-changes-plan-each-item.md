@@ -78,3 +78,4 @@ Exit cost: on 2026-12-04, a replacement moves 451 living specs and the active ch
 ## Status History
 
 - 2026-12-08: Supersedes ADR 0010 (#5242).
+- 2026-12-24: Fact out of date: OpenSpec is the one entry of `dependencies` in the root `package.json`, not a devDependency (#11423).

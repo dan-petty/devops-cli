@@ -6433,7 +6433,7 @@ CONST_KB_SHA_DIGEST_LENGTH: Final[int] = 16
 # The folder the pinned OpenSpec plans into, from a checkout's root, and the file that carries the
 # planning conventions for every agent.
 CONST_OPENSPEC_DIR: Final[str] = "openspec"
-# The npm package of OpenSpec, a devDependency of the `package-lock.json` at the root of a checkout
+# The npm package of OpenSpec, which the `package-lock.json` at the root of a checkout pins
 # (#6409), and its key in the `packages` of that lockfile.
 CONST_OPENSPEC_NPM_PACKAGE: Final[str] = "@fission-ai/openspec"
 CONST_OPENSPEC_LOCK_KEY: Final[str] = f"node_modules/{CONST_OPENSPEC_NPM_PACKAGE}"
