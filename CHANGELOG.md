@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.422.9](https://github.com/dan-petty/devops-cli/compare/v0.422.8...v0.422.9) (2026-12-24)
+
+
+### Bug Fixes
+
+* **pr:** do not ask for a new head while CodeQL still runs ([#11287](https://github.com/dan-petty/devops-cli/issues/11287)) ([228c668](https://github.com/dan-petty/devops-cli/commit/228c66871d0eccfaed49b3c69ca9f3efa3173364))
+
 ## [0.422.8](https://github.com/dan-petty/devops-cli/compare/v0.422.7...v0.422.8) (2026-12-24)
 
 
