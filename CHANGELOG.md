@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.423.1](https://github.com/dan-petty/devops-cli/compare/v0.423.0...v0.423.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **monitoring:** warning alert BrainValkeyFallback ([23adedd](https://github.com/dan-petty/devops-cli/commit/23adeddd1d247d157bc03c631079f44cd0e3a450))
+* **monitoring:** warning alert BrainValkeyFallback ([#11292](https://github.com/dan-petty/devops-cli/issues/11292)) ([23adedd](https://github.com/dan-petty/devops-cli/commit/23adeddd1d247d157bc03c631079f44cd0e3a450))
+
 ## [0.423.0](https://github.com/dan-petty/devops-cli/compare/v0.422.9...v0.423.0) (2026-12-24)
 
 
