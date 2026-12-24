@@ -13,6 +13,10 @@ When the filter-based implement selection runs, it SHALL find every open item wi
 - **WHEN** an offline implement selection runs for an open Planned bug item with no `effort/*` label and an active change folder on the default branch, and the model returns `high`
 - **THEN** the selection writes `effort/high` and selects no item with the default effort set
 
+#### Scenario: The Service implement round repairs the effort and creates the Job
+- **WHEN** the Service implement round runs for an open Planned bug item with no `effort/*` label and an active change folder on the default branch, and the model returns `low`
+- **THEN** the round writes `effort/low` and creates one implement Job for the item
+
 ### Requirement: The derived effort comes from the merged change design
 The Effort derivation SHALL use one structured model call on the merged change design of the item: the text of `proposal.md`, `design.md` and `tasks.md` of the active change folder on the default branch, as present. It SHALL NOT use one fixed Effort value or a map from Priority to Effort.
 
