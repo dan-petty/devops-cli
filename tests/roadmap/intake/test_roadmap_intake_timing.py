@@ -9,7 +9,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from devops_cli.ai.rag.embeddings import install_embedder
 from devops_cli.roadmap.failure import StepName
 from devops_cli.roadmap.intake.intake import apply_intake, plan_intake
 from devops_cli.roadmap.intake.intake_model import ModelProposal, ProposalRequest
@@ -19,6 +18,7 @@ from devops_cli.roadmap.intake.timing import (
     append_timing_record,
 )
 from tests.support.fakes.clock import ClockFake
+from tests.support.fakes.model import ModelFake
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_intake import REPO, FakeModel, Roadmap
@@ -238,20 +238,22 @@ def test_intake_timing_command_renders_table_and_medians(
 def test_timing_json_written_when_propose_hits_total_budget(
     opened: Roadmap,
     fake_model: FakeModel,
+    model_fake: ModelFake,
     run_intake: Callable[..., str],
     clock: ClockFake,
     tmp_path: Path,
 ) -> None:
     """An intake run stopped by `RoadmapTimeBudgetError` still writes `--timing-json` (#8395)."""
+    from devops_cli.ai.client.models import AIClientError
 
-    class _SlowEmbedder:
-        def embed_texts(self, texts: list[str], *, is_query: bool = False) -> list[list[float]]:
-            clock.shift(120.0)
-            return fake_model.embed(texts)
+    def slow_proposal(_prompt: str) -> Any:
+        clock.shift(200.0)
+        raise AIClientError("unavailable", status=503)
 
     opened.finished("feat: existing item")
     opened.issue("feat: slow candidate")
-    install_embedder(_SlowEmbedder())
+    model_fake.reset()
+    model_fake.answer(slow_proposal)
     timing_file = tmp_path / "failed-timing.jsonl"
 
     output = run_intake("--timing-json", str(timing_file), "--confirm", exit_code=1)
@@ -260,8 +262,8 @@ def test_timing_json_written_when_propose_hits_total_budget(
     lines = timing_file.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1
     entry = json.loads(lines[0])
-    assert entry["phases"]["embed"] >= 120.0
-    assert entry["total"] >= 120.0
+    assert entry["phases"]["model"] >= 200.0
+    assert entry["total"] >= 200.0
 
 
 def test_intake_timing_renders_p95_row_and_window_for_twenty_runs(

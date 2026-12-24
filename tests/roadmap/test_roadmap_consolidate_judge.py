@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import httpx2
 import pytest
 
 from devops_cli.ai.client.models import StructuredOutputValidationError
@@ -22,7 +23,10 @@ from devops_cli.roadmap.consolidate_judge import (
     Shape,
     ShortlistCase,
 )
+from tests.support.embedding_replies import gateway_engine, serve
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.embeddings import FakeEmbedder
+from tests.support.fakes.http import WebFake
 from tests.support.fakes.model import ModelFake
 
 GATEWAY = "http://example.com:4000"
@@ -171,7 +175,27 @@ def test_an_embedding_that_cannot_reach_the_gateway_names_the_gateway() -> None:
     with pytest.raises(ModelGatewayUnreachableError) as caught:
         GatewayEmbedder(ai, embedder=FakeEmbedder(failing=True)).embed(["a text"])
 
-    assert GATEWAY in str(caught.value)
+    message = str(caught.value)
+    assert (GATEWAY in message, "did not answer" in message) == (True, True)
+
+
+def test_a_gateway_embedding_429_names_the_request_limit(clock: ClockFake, web: WebFake) -> None:
+    """An HTTP 429 of the gateway names the reply and the request limit, not a silent gateway."""
+    serve(
+        web,
+        lambda _req: httpx2.Response(429, text="Rate limit exceeded: Limit type: requests"),
+    )
+    ai = AIConfig(gateway_enabled=True, gateway_url=GATEWAY, allow_private_network=True)
+
+    with pytest.raises(ModelGatewayUnreachableError) as caught:
+        GatewayEmbedder(ai, embedder=gateway_engine(ai)).embed(["a text"])
+
+    message = str(caught.value)
+    assert ("429" in message, "request limit" in message, "did not answer" in message) == (
+        True,
+        True,
+        False,
+    )
 
 
 def test_the_digest_of_a_case_follows_its_texts_and_its_evidence() -> None:

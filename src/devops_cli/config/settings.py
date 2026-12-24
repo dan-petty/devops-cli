@@ -2367,7 +2367,7 @@ class RoadmapIntakeConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         ge=1,
     )
     total_timeout_s: Annotated[int, Variable()] = Field(
-        description="Time budget in seconds for the model calls of one issue; no call starts after it (#8395)",
+        description="Time budget in seconds for the proposal calls of one issue; no call starts after it, and the embedding call does not count (#8395, #11229)",
         default=DEFAULT_ROADMAP_INTAKE_TOTAL_TIMEOUT_S,
         ge=1,
     )

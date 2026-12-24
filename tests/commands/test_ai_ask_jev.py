@@ -261,6 +261,22 @@ def test_a_gateway_failure_exits_non_zero_without_the_key(
     assert _KEY not in result.output
 
 
+def test_a_gateway_rate_limit_names_the_request_limit(
+    cli: Callable[..., Any], jev: WebFake, clock: ClockFake
+) -> None:
+    """The gateway answered HTTP 429, so the error does not say that it did not answer (#11229)."""
+    jev.respond("POST", _URL, 429, {"error": {"message": "Rate limit exceeded"}})
+
+    result = cli("ai", "ask-jev", "noul", "Is it?", "-c", "ctx")
+
+    output = " ".join(result.output.split())
+    assert (
+        result.exit_code != 0,
+        "answered HTTP 429: the request limit is reached" in output,
+        "did not answer" in output,
+    ) == (True, True, False)
+
+
 def test_a_lost_connection_exits_non_zero(
     cli: Callable[..., Any], jev: WebFake, clock: ClockFake
 ) -> None:

@@ -66,6 +66,8 @@ def _retries_pool_key(retries: int | ReadRetryPolicy | ConnectRetryPolicy) -> st
             f"max_wait_seconds={retries.max_wait_seconds},"
             f"jitter_seconds={retries.jitter_seconds},"
             f"budget_seconds={retries.budget_seconds},"
+            f"retry_after_fallback_seconds={retries.retry_after_fallback_seconds},"
+            f"reply_budget_seconds={retries.reply_budget_seconds},"
             f"methods={sorted(retries.methods)},"
             f"statuses={sorted(retries.statuses)})"
         )

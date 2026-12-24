@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Final, cast
 
@@ -80,9 +81,12 @@ class ReadRetryPolicy:
 
     The wait before attempt n + 1 is `first_wait_seconds * 2 ** (n - 1)` plus a jitter of up to
     `jitter_seconds`, at most `max_wait_seconds` with the jitter, and at least the delay of a
-    `Retry-After` header. No attempt starts when the time since the first attempt plus the next
-    wait is `budget_seconds` or more. Only requests whose method is in `methods` and whose failed
-    reply has a status in `statuses` run again.
+    `Retry-After` header. A failed reply with no `Retry-After` header waits at least
+    `retry_after_fallback_seconds`, for a rate limit whose window is fixed. No attempt starts when
+    the time since the first attempt plus the next wait is `budget_seconds` or more. After a
+    failed reply, `reply_budget_seconds` is that bound when it is set, so a caller can wait for a
+    rate limit and still get a failed connect or read soon. Only requests whose method is in
+    `methods` and whose failed reply has a status in `statuses` run again.
     """
 
     attempts: int = 4
@@ -92,6 +96,8 @@ class ReadRetryPolicy:
     budget_seconds: float = 20.0
     methods: frozenset[str] = SAFE_METHODS
     statuses: frozenset[int] = _RETRY_STATUSES
+    retry_after_fallback_seconds: float = 0.0
+    reply_budget_seconds: float | None = None
 
 
 # The policy of the reads of a cluster service. Its waits are 7 s to 10 s in total, and its time
@@ -153,8 +159,7 @@ class ReadRetryTransport(httpx2.BaseTransport):
     def _retrying(self, started: float) -> Retrying:
         """The loop of one request that started at `started` on the clock seam."""
         return Retrying(
-            stop=stop_after_attempt(self._policy.attempts)
-            | StopBeforeDelay(self._policy.budget_seconds, started=started),
+            stop=partial(self._is_over, started=started),
             wait=self._wait,
             retry=retry_if_exception_type(_RETRY_ERRORS)
             | retry_if_result(self._is_transient_reply),
@@ -163,14 +168,35 @@ class ReadRetryTransport(httpx2.BaseTransport):
             sleep=clock.sleep,
         )
 
+    def _is_over(self, state: RetryCallState, *, started: float) -> bool:
+        """Whether the attempts end, or the next wait ends at or after the time bound."""
+        budget = self._policy.budget_seconds
+        if _has_reply(state) and self._policy.reply_budget_seconds is not None:
+            budget = self._policy.reply_budget_seconds
+        stop = stop_after_attempt(self._policy.attempts) | StopBeforeDelay(budget, started=started)
+        return stop(state)
+
     def _wait(self, state: RetryCallState) -> float:
-        """The jittered backoff, or the delay of a `Retry-After` header when it is longer."""
+        """The jittered backoff, at least the delay of a `Retry-After` header, or the fallback.
+
+        The fallback applies only to a retried reply. A failed connect or read has no reply, so
+        it waits the jittered backoff.
+        """
         backoff = float(self._backoff(state))
+        if not _has_reply(state):
+            return backoff
         asked = _retry_after(state)
-        return backoff if asked is None else max(backoff, asked)
+        if asked is not None:
+            return max(backoff, asked)
+        return max(backoff, self._policy.retry_after_fallback_seconds)
 
     def _is_transient_reply(self, response: httpx2.Response) -> bool:
         return response.status_code in self._policy.statuses
+
+
+def _has_reply(state: RetryCallState) -> bool:
+    """Whether the last attempt got a reply, not a failed connect or read."""
+    return state.outcome is not None and not state.outcome.failed
 
 
 def _close_reply(state: RetryCallState) -> None:

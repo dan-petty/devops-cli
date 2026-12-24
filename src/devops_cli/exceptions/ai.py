@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 from devops_cli.config.constants import (
@@ -39,8 +40,26 @@ class TokenCountError(LLMInferenceError):
     error_code = "TOKEN_COUNT_ERROR"
 
 
+def _http_status_of_cause(cause: Exception) -> int | None:
+    """The HTTP status of the reply that `cause` names, or None when it has none.
+
+    An `EmbeddingsError` and an `AIClientError` carry `status`, a pydantic-ai `ModelHTTPError`
+    carries `status_code`, and an `httpx2.HTTPStatusError` carries the reply of the request.
+    """
+    statuses = (
+        getattr(cause, "status", None),
+        getattr(cause, "status_code", None),
+        getattr(getattr(cause, "response", None), "status_code", None),
+    )
+    return next((status for status in statuses if isinstance(status, int)), None)
+
+
 class ModelGatewayUnreachableError(LLMInferenceError):
-    """Raised when a model call through the gateway fails, so the command decided and wrote nothing."""
+    """Raised when a model call through the gateway fails, so the command decided and wrote nothing.
+
+    A cause with HTTP status 429 names the request limit that the gateway reached, because the
+    gateway answered. Another cause says that the gateway did not answer.
+    """
 
     error_code = "MODEL_GATEWAY_UNREACHABLE"
     exit_code = CONST_EXIT_FAILURE
@@ -50,11 +69,15 @@ class ModelGatewayUnreachableError(LLMInferenceError):
 
         safe_gateway = mask_uri_credentials(gateway)
         safe_cause = mask_secrets(str(cause)[:200])
-        super().__init__(
-            f"The model gateway {safe_gateway} did not answer ({type(cause).__name__}: "
-            f"{safe_cause}), so {consequence}. Run it again once the gateway answers.",
-            details={"gateway": safe_gateway},
+        cause_note = f"({type(cause).__name__}: {safe_cause})"
+        message = (
+            f"The model gateway {safe_gateway} answered HTTP 429: the request limit is reached "
+            f"{cause_note}, so {consequence}. Run it again after the request limit resets."
+            if _http_status_of_cause(cause) == HTTPStatus.TOO_MANY_REQUESTS
+            else f"The model gateway {safe_gateway} did not answer {cause_note}, so {consequence}."
+            " Run it again once the gateway answers."
         )
+        super().__init__(message, details={"gateway": safe_gateway})
 
 
 class CapabilityDegradationError(DevOpsCLIError, ValueError):

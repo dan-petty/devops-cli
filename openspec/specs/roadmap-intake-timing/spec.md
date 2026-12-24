@@ -70,11 +70,15 @@ Timing instrumentation MUST leave the label writes, field writes, and reason com
 - **THEN** `chat_structured` receives `timeout=call_timeout_s` and an exhausted budget raises `RoadmapTimeBudgetError` naming `roadmap.intake.total_timeout_s` and `propose`
 
 ### Requirement: Time budget of one issue
-The `total_timeout_s` budget of `GatewayIntakeModel` SHALL bound one issue: it starts at `embed` and again after each `propose`, so a later issue of the same round gets its own budget.
+The `total_timeout_s` budget of `GatewayIntakeModel` SHALL bound one candidate's proposal calls: it SHALL start in `propose` and again after each `propose`, so a slow embed spends none of it and a later candidate of the same round gets its own budget.
 
 #### Scenario: Each issue of a round gets its own budget
 - **WHEN** one `GatewayIntakeModel` serves five proposals that each take 60 s with `total_timeout_s` 120
 - **THEN** all five proposals return and no `RoadmapTimeBudgetError` is raised
+
+#### Scenario: A slow embed spends no proposal budget
+- **WHEN** `embed` takes 200 s with `total_timeout_s` 120 and the proposal client answers at once
+- **THEN** `propose` calls the proposal client and returns its proposal with no error
 
 ### Requirement: Proposal retries and phase error attribution
 `GatewayIntakeModel.propose` SHALL retry retryable non-timeout `AIClientError` HTTP 5xx statuses after `backoff_s` up to `max_attempts`, and raise `ModelGatewayUnreachableError` naming `propose` (and the HTTP status on failure after exhausting attempts or on timeout). `GatewayIntakeModel.embed` SHALL raise `ModelGatewayUnreachableError` naming `embed` on failure.

@@ -72,6 +72,7 @@ _SKIPPED_ATTRIBUTES: Final = ("linguist-vendored",)
 # `embed_texts` call splits the texts at the batch size that the embedder lowered after a timeout.
 # The batch transport retries only network errors within a 30 s budget, and gateway status replies
 # fail after one request, so this retry stays the single backoff layer for Ollama and status errors.
+# The engine of an index does not wait for the rate limit of the gateway, as intake's does (#11229).
 _BATCH_ATTEMPTS: Final = 2
 _BATCH_RETRY_WAIT_SECONDS: Final = 10.0
 _BATCH_RETRY_MAX_WAIT_SECONDS: Final = 60.0
