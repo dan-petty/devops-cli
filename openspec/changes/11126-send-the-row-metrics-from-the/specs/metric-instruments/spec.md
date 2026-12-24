@@ -73,8 +73,8 @@ A row pod SHALL send the reset of a gauge that an earlier pod set, with no memor
 
 #### Scenario: A suspended row fails with another class in a later pod
 
-- **WHEN** a second `FailureLedger` with empty memory records a failure of that row with the class `network`
-- **THEN** it sends 0 with the class `spend_limit`, and it sends the gauges of the class `network`
+- **WHEN** a second `FailureLedger` with empty memory records a failure of that row with the class `provider`
+- **THEN** it sends 0 with the class `spend_limit`, and it sends the gauges of the class `provider`
 
 ### Requirement: A row pod module writes only a declared series
 

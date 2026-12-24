@@ -88,6 +88,25 @@ Each query of `roadmap/project_review/catalog.yaml` and `roadmap/project_review/
 - **WHEN** `promtool test rules` evaluates the same groups with each run of `job="devops-cli"` in error
 - **THEN** `RoadmapServiceRounds` stays quiet
 
+### Requirement: A query reads a missing row pod series as zero
+A row pod sends no series for a result that it did not count. The error query of the rounds SLO and the facts `prometheus.service_slo1` and `prometheus.service_rows_below_objective` SHALL count such a result as 0. `prometheus.implement_failures` SHALL be 0 when an implement Job ended in the window and none failed. `prometheus.implement_runner_jobs` SHALL be 0, and `prometheus.stage_jobs` SHALL have no rows, when the row that counts the Jobs ended in the window and counted none.
+
+#### Scenario: A row with no failed run
+- **WHEN** `promtool test rules` evaluates the `sloth-slo-*-roadmap-service-rounds` groups with successes of a row of `job="roadmap-sweep"` and no series with `result="error"`
+- **THEN** `slo:sli_error:ratio_rate1h` of the row is 0
+
+#### Scenario: A row with only failed runs
+- **WHEN** `uv run pytest tests/roadmap/project_review/test_review_catalog.py` runs the two ratio facts over a row with errors and no series with `result="success"`
+- **THEN** `prometheus.service_rows_below_objective` gives the row at 0, and `prometheus.service_slo1` is 0
+
+#### Scenario: Implement Jobs and no failure
+- **WHEN** `uv run pytest tests/roadmap/project_review/test_review_dispatch.py` reads `prometheus.implement_failures` from a Prometheus that holds the Job counter of the repository and no failure counter
+- **THEN** the fact is `ok` with the value 0
+
+#### Scenario: Rounds and no Job
+- **WHEN** the same command reads the facts from a Prometheus that holds only the rounds of the rows `implement` and `stage`
+- **THEN** `prometheus.implement_runner_jobs` is `ok` with the value 0, `prometheus.stage_jobs` is `ok` with no rows, and `prometheus.implement_failures` is `skipped`
+
 ## REMOVED Requirements
 
 ### Requirement: The Service starts each label set of its counters at zero

@@ -127,7 +127,7 @@ The rule group `roadmap-service-webhooks` SHALL hold the warning alert `RoadmapS
 
 ### Requirement: A gauge of a row pod is read as the value of the newest pod
 
-Each rule and each panel that reads a gauge of the row pods SHALL give the value of the pod that sent the last sample of the label group in the last hour. It SHALL NOT take the maximum over the pods.
+Each rule and each panel that reads one of the 4 gauges that `metric-instruments` declares ("The row pod gauges are declared instruments") SHALL give the value of the pod that sent the last sample of the label group in the last hour. It SHALL NOT take the maximum over the pods.
 
 #### Scenario: A later pod sends 0
 

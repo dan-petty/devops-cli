@@ -68,17 +68,18 @@
   - Verification: `$ uv run pytest -n 4 tests/server/test_counter_series.py tests/telemetry/test_service_counter_series.py -q`
 - [ ] 4.2 Remove from `src/devops_cli/server/counter_series.py` the 10 other prime blocks, the arguments
   `lanes` and `identity`, and the tuples `_SERVICE_JOB_ERROR_CLASSES`, `_SERVICE_JOB_SERIES`,
-  `_STAGE_JOB_SERIES` and `_FIX_CHECKS_JOB_ACTIONS`. Change the call in `server/service.py`.
+  `_STAGE_JOB_SERIES` and `_FIX_CHECKS_JOB_ACTIONS`. Change the call in `server/service.py`, and remove
+  the two job counters from the assertion on `/metrics` in `tests/server/test_server_service.py`.
   - Verification: `$ uv run pytest -n 4 tests/server/test_counter_series.py tests/telemetry/test_service_counter_series.py tests/server/test_server_service.py -q`
-- [ ] 4.3 Remove the constants of the 8 series with no writer from `config/constants.py` and their names
-  from `SERVICE_SERIES_NAMES`. Remove the 9 `GLOBAL_METRICS` writes of `RoundPause`
-  (`server/service.py`) and the write of `cleanup_absent_repositories` with its docstring line
-  (`roadmap/sweep.py`). Delete the assertions on these series. Keep the halt, the hold and the log line.
+- [ ] 4.3 Remove the 9 `GLOBAL_METRICS` writes of `RoundPause` (`server/service.py`) and the write of
+  `cleanup_absent_repositories` with its docstring line (`roadmap/sweep.py`). Delete the assertions on
+  these series. Keep the halt, the hold and the log line. Keep the 8 constants and their names in
+  `SERVICE_SERIES_NAMES` until task 7.5, because the rules and the panels still name them.
   - Verification: `$ uv run pytest -n 4 tests/server/test_service_shared_state.py tests/github/test_service_limits.py tests/github/test_github_app_identity.py tests/roadmap/test_absent_repo_cleanup.py -q`
 
 ## 5. Two tests hold the result
 
-- [ ] 5.1 Write the 3 guard cases of the design in `tests/telemetry/test_row_pod_series.py`.
+- [ ] 5.1 Write the guard cases 1 and 3 of the design in `tests/telemetry/test_row_pod_series.py`.
   - Verification: `$ uv run pytest -n 4 tests/telemetry/test_row_pod_series.py -q`
 - [ ] 5.2 Write `test_a_sweep_of_nine_repositories_stays_inside_the_series_budget`: with
   `KUBERNETES_SERVICE_HOST` set, count one success of each row of `SWEEP_ROWS` for 9 repositories with
@@ -102,11 +103,14 @@
   5.03), and add its case of two sweep pods that each send 0 and 1 (2).
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py -q`
 - [ ] 6.3 Remove `RoadmapServiceIdentityRefused`, `RoadmapServiceRoundsFailing` and
-  `ValkeyRoadmapSentinelMissing` with their cases, and the removed names from `SERVED_SERIES`.
+  `ValkeyRoadmapSentinelMissing` with their cases, and the names of the 8 series with no writer from
+  `SERVED_SERIES`.
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py -q`
 - [ ] 6.4 In `slo_roadmap_service_rounds_tests.yaml`, use `job="roadmap-sweep"` and add a quiet case with
-  each run of `job="devops-cli"` in error. Add the job selector to the two queries of
-  `k8s/devops/monitoring/slos/roadmap-service-rounds.yaml`, and render the Sloth groups.
+  each run of `job="devops-cli"` in error, and a case of two sweep pods with successes and no error
+  series that expects `slo:sli_error:ratio_rate1h` at 0. In
+  `k8s/devops/monitoring/slos/roadmap-service-rounds.yaml`, add the job selector to the two queries and
+  `or <total query> * 0` to the error query. Then render the Sloth groups.
   - Verification: `$ uv run pre-commit run sloth-render --all-files --hook-stage manual && uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py -q`
 
 ## 7. The panels read the pods that send the series
@@ -121,24 +125,43 @@
   `expr` of the present cases. Change the selector of target C of panel 69 in `devops-cli.json`. Group
   panel 36 by `row` and not by `lane`: the title is `Rounds: service rounds per hour by row and result`,
   the legend of A and B is `{{row}} {{result}}`, and the description names the row and result pairs.
-  - Verification: `$ uv run devops grafana dashboards lint k8s/devops/dashboards/roadmap-pipeline.json && uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py -q`
-- [ ] 7.3 In `k8s/devops/dashboards/roadmap-service-telemetry.json`, remove the panels 41, 44, 902, 909 and
-  910, and give panels 43, 54, 60 and 72 the newest-pod read. Change their cases and the test of the
-  Service row.
-  - Verification: `$ uv run devops grafana dashboards lint k8s/devops/dashboards/roadmap-service-telemetry.json && uv run devops grafana dashboards lint k8s/devops/dashboards/devops-cli.json && uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py tests/grafana/test_grafana_dashboards.py tests/grafana/test_service_dashboard.py -q`
+  - Verification: `$ uv run devops grafana dashboards lint k8s/devops/dashboards/devops-cli.json && uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py -q`
+- [ ] 7.3 In `tests/grafana/test_grafana_dashboards.py`, write the failing test
+  `test_the_repository_variables_read_a_series_of_each_sweep`: each variable of the product dashboards
+  that reads a moved counter for the label `repo` also reads `devops_cli_roadmap_row_seconds`, in
+  `definition` and in `query.query`. It must find `repo` and `insight_repo` of `roadmap-pipeline.json`.
+  Then add that series to these two variables.
+  - Verification: `$ uv run devops grafana dashboards lint k8s/devops/dashboards/roadmap-pipeline.json && uv run pytest tests/grafana/test_grafana_dashboards.py -k repository_variables -q`
+- [ ] 7.4 In `k8s/devops/dashboards/roadmap-service-telemetry.json`, remove the panels 41, 44, 902, 909 and
+  910, and give panels 43, 54, 60 and 72 the newest-pod read. Change their cases.
+  - Verification: `$ uv run devops grafana dashboards lint k8s/devops/dashboards/roadmap-service-telemetry.json && uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py -q`
+- [ ] 7.5 No rule and no panel names the 8 series with no writer now. Remove their constants from
+  `config/constants.py`, their names from `SERVICE_SERIES_NAMES` and their last uses in
+  `tests/telemetry/test_telemetry_instruments.py` and in the test of the Service row
+  (`tests/grafana/test_grafana_dashboards.py`). Add the guard case 2 of the design.
+  - Verification: `$ ! git grep -nE "METRIC_(JOB_SECONDS|ROUND_FAILURES|JOB_START_TIMESTAMP|IDENTITY_REFUSED|HALTED|SENTINEL_MISSING|CLOCK_SKEW_SECONDS)|CONST_ROADMAP_ABSENT_REPOSITORIES" -- src tests && uv run pytest -n 4 tests/telemetry/test_telemetry_instruments.py tests/telemetry/test_row_pod_series.py tests/grafana/test_grafana_dashboards.py tests/grafana/test_service_dashboard.py -q`
 
 ## 8. The review facts read the row pods
 
 - [ ] 8.1 In `tests/roadmap/project_review/test_review_catalog.py`, write failing cases of two sweep pods
-  that each send 0 and 1: `prometheus.implement_failures` and `prometheus.stage_successes` give 2. In
-  `tests/telemetry/test_row_pod_series.py`, write the failing test
-  `test_each_range_of_a_row_pod_counter_is_anchored`, which reads each panel, fact and template.
-  - Verification: `$ uv run pytest -n 4 tests/roadmap/project_review/test_review_catalog.py tests/telemetry/test_row_pod_series.py -q`
+  that each send 0 and 1: `prometheus.implement_failures` and `prometheus.stage_successes` give 2. Add a
+  case of a row with only errors: `prometheus.service_rows_below_objective` gives the row at 0, and
+  `prometheus.service_slo1` gives 0. In `tests/telemetry/test_row_pod_series.py`, write the failing test
+  `test_each_range_of_a_row_pod_counter_is_anchored`, which reads each panel, fact and template. In
+  `tests/roadmap/project_review/test_review_dispatch.py`, write the failing test
+  `test_a_shipped_job_fact_with_no_event_reads_as_zero` with the shipped facts and three states: Jobs and
+  no failure (`implement_failures` and `implement_jobs_failed` are `ok` 0), rounds and no Job
+  (`implement_runner_jobs` is `ok` 0, `stage_jobs` is `ok` with no rows, `implement_failures` is
+  `skipped`), and no round (each one is `skipped`).
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/project_review/test_review_catalog.py tests/roadmap/project_review/test_review_dispatch.py tests/telemetry/test_row_pod_series.py -q`
 - [ ] 8.2 Change the expected queries in `tests/roadmap/project_review/`. Then change the 10 facts of
   `catalog.yaml` that read `devops_cli_service_jobs_total` or `devops_cli_service_stage_jobs_total`,
   with their `base`, and the traffic, errors and saturation templates of `sre_signals.py`, to
   `job=~"roadmap-sweep|roadmap-metrics"` with no `container`. Make each range of the 7 counters in the 13
-  facts and the 3 templates `anchored`.
+  facts and the 3 templates `anchored`. Add the zero fill to `prometheus.service_slo1` and
+  `prometheus.service_rows_below_objective`. Change the `base` of `prometheus.implement_failures`,
+  `prometheus.implement_runner_jobs` and `prometheus.stage_jobs` as the design table says, each with a
+  `base_reason`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/project_review/test_review_catalog.py tests/roadmap/project_review/test_review_sre.py tests/roadmap/project_review/test_review_dispatch.py tests/telemetry/test_row_pod_series.py -q`
 
 ## 9. The documents follow the series
@@ -148,8 +171,12 @@
   counter. Add that a count from a short pod needs an `anchored` range. Then write `docs/TELEMETRY.md`
   again. In `docs/CLUSTER.md`, change the text on the job suspension, the recording group, the alert
   table and the section `valkey-roadmap`: it names the removed alerts, the removed gauges and the query
-  of `devops_cli_service_halted`. In `k8s/README.md`, change the SLO row and the alert table.
-  - Verification: `$ uv run devops docs generate && uv run devops docs check`
+  of `devops_cli_service_halted`. Change also the text on the label `lane` (step 17), the check that
+  selects each series with `job="roadmap-service"`, and the step on the suspension of the App
+  installation, which points to `RoadmapServiceIdentityRefused`. In `k8s/README.md`, change the SLO row,
+  the alert table, the paragraph on the recording rules (the round failure counter) and the text on
+  `--init-sentinel`, which points to the removed row `ValkeyRoadmapSentinelMissing`.
+  - Verification: `$ uv run devops docs generate && uv run devops docs check && ! git grep -nE "devops_cli_service_(job_seconds_total|round_failures_total|job_start_timestamp_seconds|identity_refused_total|halted|shared_state_sentinel_missing|clock_skew_seconds)|roadmap_absent_repositories|RoadmapServiceIdentityRefused|RoadmapServiceRoundsFailing|ValkeyRoadmapSentinelMissing" -- docs/CLUSTER.md docs/TELEMETRY.md k8s/README.md`
 
 ## Workflow follow-up
 

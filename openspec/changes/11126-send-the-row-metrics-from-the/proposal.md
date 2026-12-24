@@ -31,6 +31,9 @@ each name in one of three groups:
   They read a gauge as the value of the newest pod.
 - The 14 panels, 13 review facts and 3 review templates of the 7 counters read an `anchored` range.
   A bare `increase()` gives up to 1.5 times the count of a short pod.
+- With no prime in the Service, a result that no pod counted has no series. The rounds SLO, 2 ratio
+  facts, the base of 3 facts and 2 dashboard variables change, so that they still show 0, no rows or
+  each repository (design, "Each reader of a moved counter and its zero case").
 - Two tests hold the result: one fails when a row pod writes an undeclared series, and one fails when
   the row series of a sweep pod pass 150.
 
@@ -43,13 +46,14 @@ the pod counts, because the full prime breaks the series budget (design, "Series
 
 - `metric-instruments`: the row pod series, the zero sample, the reset by a new pod and the guard.
 - `telemetry-series-budget`: the primed counters of the Service and the limit for a sweep pod.
-- `roadmap-service-counters`: the start at zero, the labels of the job counter, the SLO queries and
-  the true total.
+- `roadmap-service-counters`: the start at zero, the labels of the job counter, the SLO queries, the
+  zero of a missing series and the true total.
 - `job-counter-panels`: the `anchored` range of the 7 counters.
 - `grafana-design-colors`: the title of the rounds panel names the row.
 - `roadmap-service-alerts`: the job selectors, the newest-pod read and the alerts that go.
 - `roadmap-service-limits`: a refused identity gives an error line and no count.
 - `roadmap-service-telemetry-dashboard`: the Service row excludes no series.
+- `roadmap-pipeline-dashboard`: the two repository variables read a series of each sweep.
 - `roadmap-stage-size`: the Service no longer starts the implement counters at zero.
 - `roadmap-state/store`: the runbook sentence no longer names the removed alert.
 - `valkey-cache-alerts`: the list of served series loses the round failure counter.

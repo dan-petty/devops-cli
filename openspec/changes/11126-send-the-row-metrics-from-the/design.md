@@ -67,8 +67,9 @@ Each `increase()` and each `rate()` of the 7 counters in a panel or in a review 
 modifier `anchored`, for example `increase(S[$__range] anchored)`. It takes the difference of real
 samples. The alert `AiSpendTelemetryCoverageLow` uses it already (#11104). A search of the plan run
 found 49 ranges in 14 panels, 17 in 13 facts of `catalog.yaml` and 5 in 3 templates of
-`sre_signals.py`. `promtool` 3.17.0 gave these results for the changed queries of the 14 panels and of
-9 facts, with 2 sweep pods that each send 0 and N:
+`sre_signals.py`. The zero fill of 2 facts (below) adds 2 ranges. `promtool` 3.17.0 gave these
+results for the changed queries of the 14 panels and of 9 facts, with 2 sweep pods that each send 0
+and N:
 
 | Query | Bare | `anchored` | True |
 | --- | ---: | ---: | ---: |
@@ -150,7 +151,8 @@ and (
 
 `L` is `repo, row, class` for the two ledger gauges, `repo, class` for the consecutive failures and
 `repo` for the webhook deliveries. The reader puts `max by (L)` around it, or `sum by (repo)` for the
-webhook deliveries. The points of one export have one timestamp, so two codes of one
+webhook alert. Panel 60 keeps `max by (repo, code)` around it, because its legend shows the code. The
+points of one export have one timestamp, so two codes of one
 pod both stay. `promtool` 3.17.0 gave these results in the plan run:
 
 - A webhook gauge of 8 with code 403, then a later pod with 0 and code `none`: the alert stops.
@@ -173,7 +175,7 @@ implement Job ends, so its alert stops 1 hour after the third stop, and the next
 | `RoadmapFixChecksJobWithoutResult` | `job="roadmap-sweep"` |
 | `RoadmapServiceImplementConsecutiveFailures` | `job="roadmap-sweep"`, newest-pod read |
 | `RoadmapServiceWebhookDeliveriesFailed` | `job="roadmap-metrics"`, newest-pod read by `repo`; the `kured` condition stays |
-| `slos/roadmap-service-rounds.yaml` | `job=~"roadmap-sweep\|roadmap-metrics"` in both queries, then a new render |
+| `slos/roadmap-service-rounds.yaml` | `job=~"roadmap-sweep\|roadmap-metrics"` in both queries and the zero fill, then a new render |
 | 10 facts of `catalog.yaml`, 3 templates of `sre_signals.py` | the same selector for the job and stage counters, no `container="service"`, and an `anchored` range |
 | `prometheus.implement_runner_jobs`, `prometheus.implement_failures`, `prometheus.implement_jobs_failed` | an `anchored` range; they select no job |
 | Panels 36, 37, 47, 61, 67 to 71 and 75 of `roadmap-service-telemetry.json`, panels 4 to 6 of `roadmap-pipeline.json` | an `anchored` range |
@@ -185,6 +187,49 @@ The panels of `roadmap-service-telemetry.json` select `job=~"$job"`, and that va
 pods already. Panels 43, 54, 60 and 72 get the newest-pod read. Panel 36 groups by `row` and not by
 `lane`, and its title and legend name the row. Target C of panel 69 in `devops-cli.json` gets the
 selector of the SLO and an `anchored` range.
+
+### Each reader of a moved counter and its zero case
+
+The Service primes each label set at 0 today. After this change, a result that no pod counted has no
+series, and an empty operand makes a ratio empty. A search of `k8s/`, `src/` and `tests/` for the 7
+names, their constants, the recorded series and the SLO series gave these readers:
+
+| Reader | No event in the window | Change |
+| --- | --- | --- |
+| `repo_lane_row:...:increase1h`, `RoadmapServiceJobsFailing` | no recorded series: with no error the alert is quiet, and with errors and no success it fires | none |
+| `RoadmapFixChecksJobWithoutResult`, `RoadmapProviderKeySpendLimit` | no series, so `> 0` is quiet | none |
+| `slos/roadmap-service-rounds.yaml`: its records and alert, panels 103 to 107 of `roadmap-pipeline.json`, `project_review/sre.py` | a row with no failed run has no error ratio, so a mean over hours holds only the hours with a failure | **zero fill** of the error query |
+| `roadmap/incident.py` (error query of the SLO) | the sum of no series is 0 | none |
+| Variables `repo` and `insight_repo` of `roadmap-pipeline.json` | a repository with no Job in the range is not in the list | **read `devops_cli_roadmap_row_seconds` too** |
+| Variable `job` of `roadmap-pipeline.json` | the row `metrics` and the sweep rows give both jobs | none |
+| Variable `repo` of `roadmap-service-telemetry.json` | it reads `devops_cli_roadmap_row_seconds` already | none |
+| Panels 5, 37, 47, 70 and 71 | the text `0` (`noValue`) | none |
+| Panel 4 | a class with Jobs and no success gives 0 (`or ... * 0`), and a class with no Job has no bar | none |
+| Panels 6 and 75 | a class or a repository with no delivered item or no ready pull request has no value, and today `x / 0` | none |
+| Panel 61 | rounds with no error give 0 (`or ... * 0`) | none |
+| Panels 36, 67, 68 and 69, target C of panel 69 in `devops-cli.json` | no line, and the `noValue` text when no line stays | none |
+| `prometheus.service_slo1`, `prometheus.service_rows_below_objective` | a row with only errors has no ratio, so the worst row is not in the list | **zero fill** of the success sum |
+| `prometheus.stage_successes`, `stage_errors`, `stage_peak_hour`, `alternatives_rounds` | 0 when the row ended a round (`base`), else `skipped` | none |
+| `prometheus.implement_failures` | `skipped`, because its `base` is its own counter | **base** `devops_cli_service_implement_jobs_total`: 5 Jobs and no failure give 0, and no Job gives `skipped` |
+| `prometheus.implement_jobs_failed` | the same results with its present `base` | none |
+| `prometheus.implement_runner_jobs`, `prometheus.stage_jobs` | `skipped`, because the `base` is their own counter | **base** the rounds of the row `implement` or `stage`: no Job gives 0 or no rows |
+| `prometheus.service_golden_traffic`, `_errors`, `_saturation` and the 3 templates of `sre_signals.py` | the row `metrics` counts each repository each 15 minutes, and the error ratio has `or ... * 0` | none |
+| `roadmap/failure.py`, `k8s/check.py`, `grafana/pipeline_dashboard.py` | they read the text of a query and no series | none |
+| `tests/server/test_counter_series.py`, `test_server_service.py`, `tests/telemetry/test_service_counter_series.py` | they expect the primes | tasks 4.1 and 4.2 |
+
+The zero fill of a sum `S` with the sum `V` of the runs with result `success` or `error` is
+`S or V * 0`. `promtool` 3.17.0 gave these results in the plan run, and a probe test of the dispatcher
+gave the results of the facts:
+
+- 96 sweep pods in 48 hours, of which 1 failed: the mean of the 1-hour error ratio is 40 % with no
+  fill and 0.85 % with the fill. The budget is 1 %.
+- A row with only errors: `prometheus.service_rows_below_objective` gives no row with no fill, and the
+  row at 0 with the fill.
+
+On the live Prometheus of 2026-12-24, `devops_cli_roadmap_row_seconds` gave the 9 managed
+repositories as values of the label `repo` in 1 hour. The two counters that the variables read today
+gave 7 of them in 7 days and 3 in 24 hours, without the primes of the Service. The 3 changed bases
+need a `base_reason`, because the loader refuses a base that the query does not name.
 
 ### Series with no writer go
 
