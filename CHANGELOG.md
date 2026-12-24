@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.422.5](https://github.com/dan-petty/devops-cli/compare/v0.422.4...v0.422.5) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ai:** repeat a cut DeepSeek reply and cap it ([#11233](https://github.com/dan-petty/devops-cli/issues/11233)) ([31b97df](https://github.com/dan-petty/devops-cli/commit/31b97df5c4b43e7e8ba190c4e8bc19013c14246e)), closes [#10902](https://github.com/dan-petty/devops-cli/issues/10902)
+
 ## [0.422.4](https://github.com/dan-petty/devops-cli/compare/v0.422.3...v0.422.4) (2026-12-24)
 
 
