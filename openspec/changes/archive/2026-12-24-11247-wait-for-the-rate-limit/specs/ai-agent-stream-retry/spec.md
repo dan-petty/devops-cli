@@ -23,7 +23,7 @@ When the gateway answers a model call of an agent run with HTTP 429, the capabil
 - **THEN** the run raises `ModelRateLimitError` after 5 calls and 4 waits
 
 #### Scenario: A wait that does not fit
-- **WHEN** `retry-after` is 60 and the deadline of the call is 30 s, or `retry-after` is 3600
+- **WHEN** `retry-after` is 60 and the deadline of the call is 30 s, or `retry-after` is 300
 - **THEN** the run raises `ModelRateLimitError` after 1 call and no wait
 
 #### Scenario: An error frame in an open stream

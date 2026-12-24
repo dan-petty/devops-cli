@@ -6,8 +6,8 @@
   - Verification: `$ uv run pytest -n 4 tests/ai/models/test_gateway_call.py tests/ai/client/test_agent_factory.py -q`
 - [x] 1.2 Add the tests of an HTTP 429 after a tool call of the implement agent and of the stage agent
   - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py tests/roadmap/stage/test_roadmap_stage_agent.py -k gateway_model -q`
-- [x] 1.3 Add the tests of an intake proposal and of a judge call under a lasting HTTP 429, which fail with no `request_timeout`, and make the time limit of the caller the deadline of the call
-  - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_model_reply.py tests/roadmap/test_roadmap_consolidate_judge.py -k rate_limit -q`
+- [x] 1.3 Add the tests of an intake proposal, of a judge call and of the project review narrative under a lasting HTTP 429, which fail with no `request_timeout`, and make the time limit of the caller the deadline of the call
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_model_reply.py tests/roadmap/test_roadmap_consolidate_judge.py tests/roadmap/project_review/test_narrative.py -k rate_limit -q`
 
 ## 2. The commands that do not start
 

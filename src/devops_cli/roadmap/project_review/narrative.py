@@ -371,7 +371,11 @@ def generate_review_narrative(
     paragraphs: list[NarrativeParagraph] = []
     try:
         for kind, payload in zip(calls, payloads, strict=True):
-            result = agent.run_sync(payload, model_settings={"timeout": timeout_s})
+            # `request_timeout` is the deadline of the call, so a wait for the request limit of the
+            # gateway ends inside it too (#11247).
+            result = agent.run_sync(
+                payload, model_settings={"timeout": timeout_s, "request_timeout": timeout_s}
+            )
             statements: list[Statement] = list(result.output)
             rendered = " ".join(_render_statement(stmt, facts_by_id) for stmt in statements)
             paragraphs.append(

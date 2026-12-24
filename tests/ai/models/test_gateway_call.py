@@ -284,7 +284,7 @@ def test_a_rate_limit_that_stays_ends_the_run_after_five_calls(
     ("header", "deadline"),
     [
         pytest.param("60", 30, id="past-the-deadline-of-the-call"),
-        pytest.param("3600", 1200, id="longer-than-the-longest-wait"),
+        pytest.param("300", 1200, id="longer-than-the-longest-wait"),
     ],
 )
 def test_a_rate_limit_wait_that_does_not_fit_ends_the_run_at_once(

@@ -11,7 +11,8 @@ cases that no layer of the gateway retries:
 - The gateway answered HTTP 429 (#11247). LiteLLM checks the request limit of the key before its
   router gets the call, so it refuses a call over the limit at once, with no retry. The answer
   has `retry-after: 60`, the window of the limit. An HTTP 429 of a provider has the same status,
-  so it gets the same wait after the retries of the router.
+  so it gets the same wait after the retries of the router. The router also answers HTTP 429 when
+  no deployment of a group is available, with its cooldown in `retry-after`.
 
 A different status of the gateway is not sent again, because the gateway retried the call and
 tried its fallbacks already. A failure after the first event fails the call once.
