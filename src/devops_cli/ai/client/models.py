@@ -145,7 +145,7 @@ class AgentLimitReachedError(AIClientError):
 class OutputTokenLimitError(AIClientError):
     """Raised when the output token limit cut a structured reply before it held a valid output.
 
-    pydantic-ai raises `OutputTokenLimitExceeded` for it and sends no retry. The model answered,
+    pydantic-ai raises `OutputTokenLimitExceeded` for the last cut reply. The model answered,
     so the fault is in the reply and not in the provider (#10865). `limit` is the output token
     limit that the call set, or None for the default of the provider. `output_tokens` is the
     count of output tokens of the last reply, or None when the reply gave no usage.

@@ -14,7 +14,9 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
 
 from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.models.gateway import CutReplyRetry
 from devops_cli.ai.spend.ledger import SpendLedger, track_request_spend
+from devops_cli.core.clock import sleep
 from devops_cli.github.request_scope import request_scope
 
 if TYPE_CHECKING:
@@ -65,6 +67,50 @@ def test_build_agent_tracks_spend_for_each_model_request(
     rows = _spend_rows(spend_ledger)
     assert len(rows) == 1
     assert rows[0][:3] == ("chat_test", "chat", "fake")
+
+
+def test_a_cut_reply_that_is_asked_for_again_writes_its_own_spend_record(
+    spend_ledger: SpendLedger,
+) -> None:
+    """The reply that the output token limit cut costs its tokens, so the ledger holds one record
+    for it and one for the reply that answers, each with the seconds of its request (#10902)."""
+    replies = iter(
+        [
+            ModelResponse(
+                parts=[], finish_reason="length", usage=RequestUsage(output_tokens=64000)
+            ),
+            ModelResponse(parts=[TextPart("Second reply")], usage=RequestUsage(output_tokens=7)),
+        ]
+    )
+
+    def reply(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        sleep(0.02)
+        return next(replies)
+
+    agent = build_agent(FunctionModel(reply), name="test_agent", capabilities=[CutReplyRetry()])
+    res = agent.run_sync("Hello")
+
+    with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as db:
+        spent = db.execute(
+            "SELECT completion_tokens, duration_seconds >= 0.02 FROM ai_spend_records"
+        ).fetchall()
+    assert (res.output, sorted(spent)) == ("Second reply", [(7, 1), (64000, 1)])
+
+
+def test_the_retry_of_a_cut_reply_keeps_the_retries_of_the_model_sdk() -> None:
+    """An Ollama model gets its retry of a 503 from the OpenAI SDK, which a `max_retries` of 0 in
+    the settings of the request turns off (#10902)."""
+    seen: list[Any] = []
+
+    def reply(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append((info.model_settings or {}).get("max_retries"))
+        return ModelResponse(parts=[TextPart("Reply")])
+
+    build_agent(FunctionModel(reply), name="test_agent", capabilities=[CutReplyRetry()]).run_sync(
+        "Hello"
+    )
+
+    assert seen == [None]
 
 
 _GATEWAY_URL = "https://llm.example.com/v1"

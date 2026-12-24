@@ -71,6 +71,7 @@ from devops_cli.ai.client.factory import build_agent
 from devops_cli.ai.client.models import AIClientError
 from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.context_budget import count_tokens
+from devops_cli.ai.models.gateway import CutReplyRetry
 from devops_cli.ai.web_search import web_search
 from devops_cli.config.commands import BIN_GIT
 from devops_cli.config.constants import (
@@ -1074,6 +1075,7 @@ def investigate[T: StructuredReply](
         capabilities=[
             PrepareTools(_offering(window, offered, limits_hit)),
             _tool_error_hooks(active_trace),
+            CutReplyRetry(),
             *(compaction(model, window) if window is not None else ()),
             *capabilities,
         ],

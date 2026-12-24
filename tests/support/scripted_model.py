@@ -15,12 +15,20 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelResponse,
     TextPart,
+    ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
 )
 from pydantic_ai.models import ModelRequestParameters, StreamedResponse
-from pydantic_ai.models.function import AgentInfo, DeltaToolCall, DeltaToolCalls, FunctionModel
+from pydantic_ai.models.function import (
+    AgentInfo,
+    DeltaThinkingCalls,
+    DeltaThinkingPart,
+    DeltaToolCall,
+    DeltaToolCalls,
+    FunctionModel,
+)
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RequestUsage
 
@@ -112,7 +120,7 @@ class Script:
 
     async def stream(
         self, messages: list[ModelMessage], info: AgentInfo
-    ) -> AsyncIterator[str | DeltaToolCalls]:
+    ) -> AsyncIterator[str | DeltaToolCalls | DeltaThinkingCalls]:
         """The same answer as a stream, as the investigation asks for it."""
         answer = self(messages, info)
         self.reply_facts = (answer.model_name, answer.finish_reason)
@@ -125,6 +133,8 @@ class Script:
                         tool_call_id=part.tool_call_id,
                     )
                 }
+            elif isinstance(part, ThinkingPart):
+                yield {index: DeltaThinkingPart(content=part.content)}
             elif isinstance(part, TextPart):
                 yield part.content
 

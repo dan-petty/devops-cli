@@ -36,6 +36,7 @@ from devops_cli.ai.client.models import (
     genai_provider_name,
 )
 from devops_cli.ai.client.style_request import with_style_request
+from devops_cli.ai.models.gateway import CutReplyRetry
 from devops_cli.ai.schema_reflection import ViolationText
 from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN,
@@ -316,7 +317,9 @@ def run_structured_output[T: StructuredReply](
     completion_limit: int | None = None,
     is_reasoning: bool = False,
 ) -> tuple[T, str, FinishReason | None]:
-    """Execute one structured pydantic-ai agent run and map errors, metrics, and raw reply."""
+    """Execute one structured pydantic-ai agent run and map errors, metrics, and raw reply.
+
+    `CutReplyRetry` asks again when the output token limit cuts a reply (#10902)."""
     from devops_cli.ai.client import factory
     from devops_cli.ai.spend.stage import resolve_spend_stage
     from devops_cli.roadmap.agent_run import model_call_error
@@ -347,7 +350,7 @@ def run_structured_output[T: StructuredReply](
         output_type=output_type,
         instructions=system,
         retries={"output": effective_retries},
-        capabilities=[Hooks(prepare_model_request=_track_retries)],
+        capabilities=[Hooks(prepare_model_request=_track_retries), CutReplyRetry()],
         request_type="chat_structured",
         stage=resolve_spend_stage(None, getattr(config, "task_name", None)),
         name="structured",

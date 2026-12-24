@@ -34,6 +34,7 @@ from devops_cli.ai.client.structured import (
 )
 from devops_cli.ai.client.unified import LLMClient
 from devops_cli.ai.task_loader import load_task_prompt
+from devops_cli.config.constants import CONST_AI_OUTPUT_LIMIT_ATTEMPTS
 from devops_cli.config.settings import AIConfig
 from devops_cli.models.ai import ChatMessage
 from devops_cli.roadmap.refine.refine import RefinementProposal
@@ -760,8 +761,50 @@ def test_run_structured_output_raises_the_output_limit_error_for_a_reply_the_lim
         answer.output_tokens,
         f"OUTPUT_TOKEN_LIMIT, limit {limit or 'provider default'}, "
         f"{answer.output_tokens} output tokens",
-        1,
+        CONST_AI_OUTPUT_LIMIT_ATTEMPTS,
     )
+
+
+def test_run_structured_output_asks_again_after_a_reply_the_limit_cut() -> None:
+    """A model that reasons until the limit does so at random, so the call takes one new reply to
+    the same messages before it fails (#10902)."""
+    from devops_cli.ai.client.structured import run_structured_output
+
+    fake = ModelFake()
+    fake.answer(
+        ModelAnswer(content="", thinking="loop", finish_reason="length", output_tokens=64000)
+    )
+    fake.answer(ModelAnswer(content='{"title": "done", "score": 7}'))
+
+    report, _raw, _finish = run_structured_output(
+        fake,
+        config=AIConfig(model="fake-model"),
+        system="sys",
+        messages=[ChatMessage(role="user", content="hello")],
+        schema=DemoReport,
+        completion_limit=64000,
+    )
+
+    assert (report.title, report.score, fake.call_count) == ("done", 7, 2)
+
+
+def test_run_structured_output_keeps_a_complete_reply_that_ends_at_the_limit() -> None:
+    """A reply can hold its whole answer and still end with `length`. A new reply could be worse,
+    so the call keeps the first (#10902)."""
+    from devops_cli.ai.client.structured import run_structured_output
+
+    fake = ModelFake()
+    fake.answer(ModelAnswer(content='{"title": "done", "score": 7}  ', finish_reason="length"))
+
+    report, _raw, _finish = run_structured_output(
+        fake,
+        config=AIConfig(model="fake-model"),
+        system="sys",
+        messages=[ChatMessage(role="user", content="hello")],
+        schema=DemoReport,
+    )
+
+    assert (report.title, report.score, fake.call_count) == ("done", 7, 1)
 
 
 # ── Every key of a structured reply schema is required (#9198) ────────────────────────────────

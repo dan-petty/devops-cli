@@ -29,22 +29,31 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from pydantic_ai import RunContext
-from pydantic_ai.capabilities import RetryOnModelErrors
+from pydantic_ai.capabilities import AbstractCapability, RetryOnModelErrors
 from pydantic_ai.exceptions import (
     ModelAPIError,
     ModelConnectionError,
     ModelTimeoutError,
+    RetryModelRequest,
     UnexpectedModelBehavior,
 )
-from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+)
 from pydantic_ai.models import Model, ModelRequestContext, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings, merge_model_settings
+from pydantic_core import from_json
 
 from devops_cli.ai.client.network import gateway_served_backend, gateway_served_model
+from devops_cli.config.constants import CONST_AI_OUTPUT_LIMIT_ATTEMPTS
 
 # The transport phases of a failure that sent no request: the connect, and the wait for a free
 # connection of the pool.
@@ -98,6 +107,57 @@ class GatewayRetryCapability(RetryOnModelErrors[Any]):
         return await super().on_model_request_error(
             ctx, request_context=request_context, error=error
         )
+
+
+def _holds_an_answer(response: ModelResponse) -> bool:
+    """Whether `response` holds tool calls that all have complete arguments, or a complete JSON
+    object, also in a Markdown fence. As in pydantic-ai, a call with no arguments is cut: the
+    limit can end a reply after the name of the tool."""
+    calls = [part.args for part in response.parts if isinstance(part, ToolCallPart)]
+    text = "".join(part.content for part in response.parts if isinstance(part, TextPart))
+    try:
+        for args in calls or [text[text.find("{") : text.rfind("}") + 1]]:
+            if not args:
+                return False
+            if isinstance(args, str):
+                from_json(args)
+    except ValueError:
+        return False
+    return True
+
+
+@dataclass
+class CutReplyRetry(AbstractCapability[Any]):
+    """Send a request again when the output token limit cut its reply before the reply held an
+    answer, at most `CONST_AI_OUTPUT_LIMIT_ATTEMPTS` replies for each step (#10902).
+
+    `RetryOnModelErrors` can do this too, but it judges no streamed reply, and it sets
+    `max_retries` to 0, so an Ollama model loses the retries of its SDK. The event handler of a run
+    (`drain_events`) reads the stream to its end, so a streamed reply can go again here. Do not use
+    this class with `run_stream()`, which cannot take a second stream.
+    """
+
+    _step: int | None = field(default=None, init=False, repr=False)
+    _cut: int = field(default=0, init=False, repr=False)
+
+    async def for_run(self, ctx: RunContext[Any]) -> CutReplyRetry:
+        """A copy for each run, so runs at the same time do not share a count."""
+        return CutReplyRetry()
+
+    async def after_model_request(
+        self,
+        ctx: RunContext[Any],
+        *,
+        request_context: ModelRequestContext,
+        response: ModelResponse,
+    ) -> ModelResponse:
+        if response.finish_reason != "length" or _holds_an_answer(response):
+            return response
+        self._cut = self._cut + 1 if self._step == ctx.run_step else 1
+        self._step = ctx.run_step
+        if self._cut >= CONST_AI_OUTPUT_LIMIT_ATTEMPTS:
+            return response
+        raise RetryModelRequest
 
 
 class GatewayCallModel(WrapperModel):
@@ -188,6 +248,7 @@ def gateway_retry_capability(model: Any) -> GatewayRetryCapability | None:
 
 
 __all__ = [
+    "CutReplyRetry",
     "GatewayCallModel",
     "GatewayRetryCapability",
     "failed_before_first_event",

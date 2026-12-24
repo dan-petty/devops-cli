@@ -8,14 +8,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import ModelResponse, TextPart, ThinkingPart, ToolCallPart
 
 from devops_cli.ai.client.models import (
     AgentLimitReachedError,
     AIClientError,
+    OutputTokenLimitError,
     StructuredOutputValidationError,
 )
 from devops_cli.config.constants import (
+    CONST_AI_OUTPUT_LIMIT_ATTEMPTS,
     CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS,
     CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS,
     CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS,
@@ -200,6 +202,30 @@ def test_a_stopped_judge_raises_limit_reached_and_logs_its_error_result_line(
         True,
         [("error", FailureClass.LIMIT_REACHED.value)],
         True,
+    )
+
+
+def test_a_judge_whose_replies_the_output_limit_cut_raises_the_output_limit_error(
+    tmp_path: Path, store: InMemoryRoadmapStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A judge whose reply and second reply the output token limit cut is a fault of the reply
+    and not of the provider: the class is `output_cap` (#10902)."""
+    cut = ModelResponse(parts=[ThinkingPart(content="loop")], finish_reason="length")
+    script = Script(cut, reports_input=True)
+
+    with caplog.at_level(logging.INFO):
+        with pytest.raises(OutputTokenLimitError, match="stopped with no verdict") as exc_info:
+            _run_judge(store, _source(tmp_path), script)
+
+    lines = [line for line in result_fields(caplog) if line["job"] == "refine_judge"]
+    assert (
+        exc_info.value.step,
+        [(line["result"], line["class"]) for line in lines],
+        len(script.seen),
+    ) == (
+        StepName.JUDGE.value,
+        [("error", FailureClass.OUTPUT_CAP.value)],
+        CONST_AI_OUTPUT_LIMIT_ATTEMPTS,
     )
 
 

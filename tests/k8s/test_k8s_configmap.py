@@ -834,3 +834,17 @@ def test_every_deepseek_task_sets_a_reasoning_effort(name: str) -> None:
 
     assert "refine" in deepseek_tasks
     assert {task: effort for task, effort in deepseek_tasks.items() if not effort} == {}
+
+
+@pytest.mark.parametrize("name", ["configmap.yaml", "configmap-sandbox.yaml"])
+def test_the_refine_consolidate_and_review_tasks_cap_a_reply(name: str) -> None:
+    """The model does not obey `reasoning_effort`, so each task whose call asks again for a cut
+    reply caps the reply (#10902)."""
+    tasks = _committed_config(name)["ai"]["tasks"]
+    capped = {
+        task: values["max_tokens"] for task, values in tasks.items() if "max_tokens" in values
+    }
+
+    assert capped == dict.fromkeys(
+        ("refine", "refine_review", "consolidate", "review", "review_defects"), 64000
+    )

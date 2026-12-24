@@ -97,14 +97,20 @@ data:
           reasoning_effort: medium
         # Refine ran a trial on the local model from 2026-11-16, and returned to DeepSeek on the
         # same day: 2 of its first 8 runs ended with no structured reply (UnexpectedModelBehavior).
+        # The model does not obey `reasoning_effort`, and a reply can run to the output limit of
+        # 131,072 tokens with no answer. The tasks of refine, consolidate and review cap a reply at
+        # 64,000 tokens, and the call asks for a cut reply one more time (#10902). From 2026-12-17
+        # to 2026-12-21, 99% of the good replies had fewer than 65,536 tokens.
         refine:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
           reasoning_effort: medium
+          max_tokens: 64000
         refine_review:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
           reasoning_effort: medium
+          max_tokens: 64000
         # The alternatives check ran a first trial on the local model on 2026-11-16, and returned
         # to DeepSeek on the same day: it passed 8 of 20 runs, and 11 ended with no structured
         # reply (UnexpectedModelBehavior) (#5933). The second trial starts with #10683. In the 7
@@ -122,6 +128,12 @@ data:
           model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
           reasoning_effort: medium
+          max_tokens: 64000
+        # The code gives the model, the window and the effort of the two reviewers.
+        review:
+          max_tokens: 64000
+        review_defects:
+          max_tokens: 64000
         # The agent of the implement job runs on this group (#3573). Its prompts, which hold the
         # code of the repository, leave the cluster to OpenRouter (SECURITY.md rule 13). The
         # window is 256,000 tokens. No provider limit sets it: on 2026-11-19 each fp8 endpoint of
@@ -288,7 +300,7 @@ data:
       # head that passed get the ready mark. The owner chose `on` on 2026-12-23. When a review asks
       # for a fix, the watch row starts a fix-checks Job, and after `rounds` failed rounds the item
       # goes to the inbox. Each review uses at most `token_budget` new tokens. The code gives the
-      # models of the tasks `ai.tasks.review` and `ai.tasks.review_defects`, so this file does not.
+      # models of the tasks `ai.tasks.review` and `ai.tasks.review_defects`.
       review:
         mode: "on"
         rounds: 3
