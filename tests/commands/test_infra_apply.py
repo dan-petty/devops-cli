@@ -844,6 +844,36 @@ def test_an_agent_stops_at_drain_check_when_the_first_read_of_the_node_has_a_pro
     assert not lab.cluster.nodes["node-2"].cordoned
 
 
+def test_the_node_read_of_a_host_with_no_drain_stops_at_cordon(
+    lab: Lab,
+    infra_repo: Path,
+    ansible_installed: Path,
+    agent_caller: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A host whose disruptive classes are all no-drain restarts stops at the step cordon when the
+    read of its node has a problem, and changes no node (#11297)."""
+    _clear_pod_env(monkeypatch)
+    listing = recorded_read("inventory", infra_repo)
+    listing["_meta"]["hostvars"][NODE_3]["devops_infra_restart_nodrain_units"] = ["k3s-agent"]
+    lab.process_fake.answer(
+        [str(ansible_installed / "ansible-inventory")], in_export(json.dumps(listing), infra_repo)
+    )
+    lab.cluster.failing_node_reads["node-3"] = 1
+    plan = lab.plan(NODE_3)
+
+    result = lab.apply_json(plan)
+
+    assert result.exit_code == 1, result.output
+    report = json.loads(result.output)
+    assert report["result"] == "stopped"
+    assert 'the read of node "node-3" failed' in report["reason"]
+    stopped = _hosts(result)[NODE_3]
+    assert (stopped["outcome"], stopped["step"]) == ("stopped", "cordon")
+    assert [step for step in lab.steps if not step.startswith("get ")] == []
+    assert not lab.cluster.nodes["node-3"].cordoned
+
+
 def test_the_control_plane_guard_judges_the_document_of_the_one_read(
     lab: Lab, agent_caller: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
