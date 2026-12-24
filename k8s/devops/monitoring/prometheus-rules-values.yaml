@@ -2293,9 +2293,9 @@ serverFiles:
         rules:
         - record: slo:sli_error:ratio_rate5m
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[5m])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[5m])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[5m])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[5m])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[5m])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2303,9 +2303,9 @@ serverFiles:
             sloth_window: 5m
         - record: slo:sli_error:ratio_rate30m
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[30m])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[30m])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[30m])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[30m])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[30m])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2313,9 +2313,9 @@ serverFiles:
             sloth_window: 30m
         - record: slo:sli_error:ratio_rate1h
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[1h])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[1h])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[1h])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[1h])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[1h])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2323,9 +2323,9 @@ serverFiles:
             sloth_window: 1h
         - record: slo:sli_error:ratio_rate2h
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[2h])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[2h])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[2h])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[2h])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[2h])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2333,9 +2333,9 @@ serverFiles:
             sloth_window: 2h
         - record: slo:sli_error:ratio_rate6h
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[6h])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[6h])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[6h])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[6h])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[6h])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2343,9 +2343,9 @@ serverFiles:
             sloth_window: 6h
         - record: slo:sli_error:ratio_rate1d
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[1d])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[1d])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[1d])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[1d])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[1d])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2353,9 +2353,9 @@ serverFiles:
             sloth_window: 1d
         - record: slo:sli_error:ratio_rate3d
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[3d])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[3d])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[3d])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[3d])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[3d])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2363,9 +2363,9 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[4w])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[4w])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[4w])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[4w])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[4w])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service

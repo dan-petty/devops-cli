@@ -33,7 +33,12 @@ from devops_cli.http.retry import service_error
 from devops_cli.models.prometheus import PrometheusQueryResult
 from devops_cli.prometheus.client import PrometheusClient, PrometheusContentTypeError
 from devops_cli.prometheus.slo_render import DEFAULT_SLO_SPECS_DIR
-from devops_cli.prometheus.slo_specs import SLO_WINDOW_DAYS, SloSpec, load_slo_specs
+from devops_cli.prometheus.slo_specs import (
+    SLO_WINDOW_DAYS,
+    SloSpec,
+    event_count_query,
+    load_slo_specs,
+)
 from devops_cli.roadmap.close_after import close_after_time
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
@@ -709,7 +714,7 @@ class _EventReads:
     def count(self, spec: SloSpec, template: str, window: str, labels: Mapping[str, Any]) -> float:
         """The events that the query `template` of `spec` counts over `window` for the series with
         the labels of `labels` that the total query of the spec groups by."""
-        query = template.replace("{{.window}}", window)
+        query = event_count_query(template, window)
         if query not in self._held:
             try:
                 self._held[query] = self._read(query)
@@ -780,7 +785,7 @@ def _sloth_page_signal(
         )
         return None
     window = f"{round(triggers.burn_rate_hours * 3600)}s"
-    # `increase` extrapolates, so one event can read as a little over 1.
+    # The query counts real samples (#11126), so `round` only makes the float a whole number.
     failed = round(reads.count(spec, spec.error_query, window, labels))
     if failed < _SLOTH_MIN_FAILED_EVENTS:
         logger.info(

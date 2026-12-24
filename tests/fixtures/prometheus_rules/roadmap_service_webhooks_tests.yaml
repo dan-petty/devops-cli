@@ -103,6 +103,25 @@ tests:
         alertname: RoadmapServiceWebhookDeliveriesFailed
         exp_alerts: []
 
+  - name: A later metrics pod reports another code, so the counts of the two pods do not add up
+    interval: 1m
+    input_series:
+      # 4 refusals of the edge from the first pod, then 4 answers 500 from the next pod: the read of
+      # the next pod gives 4, and a read of each code of the last hour would give 8 (#11126).
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", pod="roadmap-metrics-a", repo="example/app", code="403"}'
+        values: '4'
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", pod="roadmap-metrics-b", repo="example/app", code="500"}'
+        values: '_x15 4'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: RoadmapServiceWebhookDeliveriesFailed
+        exp_alerts: []
+    promql_expr_test:
+      - expr: 'sum(last_over_time(devops_cli_service_webhook_delivery_failures[1h]))'
+        eval_time: 16m
+        exp_samples:
+          - value: 8
+
   - name: A kured lock suppresses RoadmapServiceWebhookDeliveriesFailed during and 15m after reboot
     interval: 1m
     input_series:

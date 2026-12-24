@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -431,6 +432,77 @@ def test_a_fact_with_no_series_is_none_only_when_its_base_metric_has_a_series(
         f'group(last_over_time(x_total{{repo="{REPO}"}}[604800s]))',
     ]
     assert present or "x_total" in read.reason
+
+
+OK_ZERO = (FactStatus.OK, 0.0)
+OK_NO_ROWS = (FactStatus.OK, [])
+NO_BASE = (FactStatus.SKIPPED, None)
+
+
+@pytest.mark.parametrize(
+    ("held", "expected"),
+    [
+        # Two implement Jobs ended in the window and none failed.
+        (
+            [("implement_jobs_total",), ("service_jobs_total{job=", 'row="implement"')],
+            {
+                "implement_runner_jobs": (FactStatus.OK, 2.0),
+                "implement_jobs_failed": OK_ZERO,
+                "implement_failures": OK_ZERO,
+                "stage_jobs": NO_BASE,
+            },
+        ),
+        # The rows `implement` and `stage` ended rounds and counted no Job.
+        (
+            [("service_jobs_total{job=", f'row="{row}"') for row in ("implement", "stage")],
+            {
+                "implement_runner_jobs": OK_ZERO,
+                "implement_jobs_failed": NO_BASE,
+                "implement_failures": NO_BASE,
+                "stage_jobs": OK_NO_ROWS,
+            },
+        ),
+        # No row ended a round.
+        (
+            [],
+            {
+                "implement_runner_jobs": NO_BASE,
+                "implement_jobs_failed": NO_BASE,
+                "implement_failures": NO_BASE,
+                "stage_jobs": NO_BASE,
+            },
+        ),
+    ],
+    ids=["jobs-and-no-failure", "rounds-and-no-job", "no-round"],
+)
+def test_a_shipped_job_fact_with_no_event_reads_as_zero(
+    tmp_path: Path,
+    web: WebFake,
+    config: Callable[..., Path],
+    held: list[tuple[str, ...]],
+    expected: dict[str, tuple[FactStatus, object]],
+) -> None:
+    """A row pod sends no series for a result that it did not count (#11126). The base of a fact
+    is a series that the pods send when the count could have grown, so an empty answer is 0 or no
+    rows when that series is there, and the fact is skipped when it is not. `held` names the
+    series that Prometheus holds, each by the parts of its selector."""
+    config(prometheus={"url": PROMETHEUS}, roadmap=ONE_NAMESPACE)
+
+    def answer(query: str) -> httpx2.Response:
+        counts_jobs = "result" not in query and "implement_jobs_total" in query
+        if any(all(part in query for part in series) for series in held):
+            return _vector(({}, 2)) if counts_jobs or query.startswith("group(") else _vector()
+        return _vector()
+
+    web.serve(_by_query(answer))
+    shipped = load_catalog()
+    facts = tuple(f for f in shipped.facts if f.id.removeprefix("prometheus.") in expected)
+
+    reads = read_catalog(replace(shipped, facts=facts, disagreements=()), _context(tmp_path)).facts
+
+    assert {
+        read.id.removeprefix("prometheus."): (read.status, read.value) for read in reads
+    } == expected
 
 
 @pytest.mark.parametrize("shape", ["scalar", "rows"])

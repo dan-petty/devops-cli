@@ -16,7 +16,7 @@ from devops_cli.http.egress import EgressLevel
 from devops_cli.k8s.logql import execute_loki_query, parse_logql_query
 from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
 from devops_cli.prometheus.client import PrometheusClient
-from devops_cli.prometheus.slo_specs import SloSpec, load_slo_specs
+from devops_cli.prometheus.slo_specs import SloSpec, event_count_query, load_slo_specs
 from devops_cli.roadmap.incident import (
     _silence_matches_alert,
     fetch_alertmanager_silences,
@@ -74,8 +74,8 @@ def _collapse(expr: str) -> str:
 
 
 def _render_sloth_query(template: str, span: str, repo: str) -> str:
-    """Replace `{{.window}}` and `{repo}` in a Sloth SLI query template."""
-    return _collapse(template.replace("{{.window}}", span).replace("{repo}", repo))
+    """The event count of a Sloth SLI query template over `span`, with `{repo}` filled."""
+    return _collapse(event_count_query(template, span).replace("{repo}", repo))
 
 
 def _window_span(window: ReviewWindow) -> str:

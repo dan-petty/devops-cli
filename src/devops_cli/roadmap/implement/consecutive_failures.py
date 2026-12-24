@@ -1,6 +1,6 @@
 """Consecutive failures tracking and state persistence (#3069).
 
-The roadmap Service exposes `devops_cli_service_implement_consecutive_failures` with labels
+A sweep pod sends `devops_cli_service_implement_consecutive_failures` over OTLP with the labels
 `repo` and `class`. A failure increments the gauge of that class. A failure is a stop, or a Job
 that failed with no result on an item that the round does not stop, such as an item that closed
 during the run (#8176). A failure of another class or a delivered item resets the earlier gauge to

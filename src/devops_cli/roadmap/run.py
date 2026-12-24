@@ -1800,7 +1800,7 @@ class FailureLedger:
     def _report_locked(
         self, repo: str, job: str, now: datetime | None = None, *, before: str | None = None
     ) -> None:
-        """Show on the Service's /metrics whether `job` failed its limit of rounds in a row, with
+        """Send in the gauges of the row pod whether `job` failed its limit of rounds in a row, with
         the class of its last failure, and the seconds before its next probe round as of `now`
         (0 without `now`, or without a retry time). The series of the class that the job had
         before is set to 0, as the metrics hold no call that removes a series. `before` is the

@@ -139,7 +139,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"error\"}[$__rate_interval])) or sum(rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 0) / sum(rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval]))",
+          "expr": "(sum(rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"error\"}[$__rate_interval] anchored)) or sum(rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 0) / sum(rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored))",
           "legendFormat": "failed rounds",
           "refId": "A"
         },
@@ -159,7 +159,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Rate of Service rounds per hour grouped by lane and outcome result. The lines show the 2 lane and result pairs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
+      "description": "Rate of Service rounds per hour grouped by row and outcome result. The lines show the 2 row and result pairs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -275,7 +275,7 @@
           "placement": "bottom"
         }
       },
-      "title": "Rounds: service rounds per hour by lane and result",
+      "title": "Rounds: service rounds per hour by row and result",
       "type": "timeseries",
       "targets": [
         {
@@ -283,8 +283,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (lane, result) topk(1, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))",
-          "legendFormat": "{{lane}} {{result}}",
+          "expr": "(sum by (row, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600) and on (row, result) topk(1, sum_over_time((sum by (row, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end()))",
+          "legendFormat": "{{row}} {{result}}",
           "refId": "A"
         },
         {
@@ -292,8 +292,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (lane, result) (topk(2, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (lane, result) topk(1, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
-          "legendFormat": "{{lane}} {{result}}",
+          "expr": "(sum by (row, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600) and on (row, result) (topk(2, sum_over_time((sum by (row, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())) unless on (row, result) topk(1, sum_over_time((sum by (row, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())))",
+          "legendFormat": "{{row}} {{result}}",
           "refId": "B"
         },
         {
@@ -301,7 +301,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) unless on (lane, result) topk(2, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "expr": "sum((sum by (row, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600) unless on (row, result) topk(2, sum_over_time((sum by (row, result) (rate(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())))",
           "legendFormat": "Other",
           "refId": "C"
         }
@@ -349,7 +349,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"error\"}[$__range])) > 0",
+          "expr": "sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"error\"}[$__range] anchored)) > 0",
           "instant": true,
           "legendFormat": "{{repo}} {{row}}",
           "refId": "A"
@@ -484,7 +484,7 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
         "y": 17
       },
@@ -543,8 +543,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
+        "w": 12,
+        "x": 12,
         "y": 17
       },
       "id": 40,
@@ -573,7 +573,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "State timeline indicating whether a repository row is currently suspended (1) or active (0).",
+      "description": "State timeline indicating whether a repository row is currently suspended (1) or active (0). Each value comes from the pod that reported last in the hour before it (#11126).",
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -604,8 +604,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
+        "w": 24,
+        "x": 0,
         "y": 25
       },
       "id": 43,
@@ -623,7 +623,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (repo, row) (last_over_time(devops_cli_service_job_suspended{job=~\"$job\",repo=~\"$repo\"}[5m]))",
+          "expr": "max by (repo, row) (last_over_time(devops_cli_service_job_suspended{job=~\"$job\",repo=~\"$repo\"}[1h]) and (max_over_time(timestamp(devops_cli_service_job_suspended{job=~\"$job\",repo=~\"$repo\"})[1h:1m]) == on (repo, row, class) group_left () max by (repo, row, class) (max_over_time(timestamp(devops_cli_service_job_suspended{job=~\"$job\",repo=~\"$repo\"})[1h:1m]))))",
           "legendFormat": "{{repo}} {{row}}",
           "refId": "A"
         }
@@ -1130,7 +1130,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (class) (increase(devops_cli_service_implement_failures_total{job=~\"$job\",repo=~\"$repo\"}[$__range])) > 0",
+          "expr": "sum by (class) (increase(devops_cli_service_implement_failures_total{job=~\"$job\",repo=~\"$repo\"}[$__range] anchored)) > 0",
           "instant": true,
           "legendFormat": "{{class}}",
           "refId": "A"
@@ -1193,7 +1193,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Retry-after delay in seconds for failed jobs grouped by repository, row, and class.",
+      "description": "Retry-after delay in seconds for failed jobs grouped by repository, row, and class. Each value comes from the pod that reported last in the hour before it (#11126).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1222,7 +1222,7 @@
           "values": false
         }
       },
-      "title": "Retry: retry after duration by class in the range",
+      "title": "Retry: retry after duration by class in the last hour",
       "type": "bargauge",
       "targets": [
         {
@@ -1230,7 +1230,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(max by (repo, row, class) (last_over_time(devops_cli_service_job_retry_after_seconds{job=~\"$job\",repo=~\"$repo\"}[$__range]))) > 0",
+          "expr": "max by (repo, row, class) (last_over_time(devops_cli_service_job_retry_after_seconds{job=~\"$job\",repo=~\"$repo\"}[1h]) and (max_over_time(timestamp(devops_cli_service_job_retry_after_seconds{job=~\"$job\",repo=~\"$repo\"})[1h:1m]) == on (repo, row, class) group_left () max by (repo, row, class) (max_over_time(timestamp(devops_cli_service_job_retry_after_seconds{job=~\"$job\",repo=~\"$repo\"})[1h:1m])))) > 0",
           "instant": true,
           "legendFormat": "{{repo}} {{row}} {{class}}",
           "refId": "A"
@@ -1242,7 +1242,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Count of failed webhook deliveries grouped by HTTP error code. The lines show the 2 repository and code pairs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
+      "description": "Count of failed webhook deliveries grouped by HTTP error code. The lines show the 2 repository and code pairs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692). Each value comes from the pod that read the deliveries of the repository last in the hour before it (#11126).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1365,7 +1365,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m]))) and on (repo, code) topk(1, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m])))[$__range:$__interval] @ end()))",
+          "expr": "(max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m]))))) and on (repo, code) topk(1, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m])))))[$__range:$__interval] @ end()))",
           "legendFormat": "{{repo}} {{code}}",
           "refId": "A"
         },
@@ -1374,7 +1374,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m]))) and on (repo, code) (topk(2, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m])))[$__range:$__interval] @ end())) unless on (repo, code) topk(1, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m])))[$__range:$__interval] @ end())))",
+          "expr": "(max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m]))))) and on (repo, code) (topk(2, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m])))))[$__range:$__interval] @ end())) unless on (repo, code) topk(1, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m])))))[$__range:$__interval] @ end())))",
           "legendFormat": "{{repo}} {{code}}",
           "refId": "B"
         },
@@ -1383,7 +1383,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m]))) unless on (repo, code) topk(2, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[5m])))[$__range:$__interval] @ end())))",
+          "expr": "sum((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m]))))) unless on (repo, code) topk(2, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m])))))[$__range:$__interval] @ end())))",
           "legendFormat": "Other",
           "refId": "C"
         }
@@ -1518,7 +1518,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (result) topk(1, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))",
+          "expr": "(sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600) and on (result) topk(1, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end()))",
           "legendFormat": "{{result}}",
           "refId": "A"
         },
@@ -1527,7 +1527,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (result) (topk(2, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (result) topk(1, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "expr": "(sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600) and on (result) (topk(2, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())) unless on (result) topk(1, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())))",
           "legendFormat": "{{result}}",
           "refId": "B"
         },
@@ -1536,7 +1536,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) unless on (result) topk(2, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "expr": "sum((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600) unless on (result) topk(2, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())))",
           "legendFormat": "Other",
           "refId": "C"
         }
@@ -1671,7 +1671,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=~\"created|resumed\"}[$__rate_interval])) * 3600",
+          "expr": "sum(rate(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=~\"created|resumed\"}[$__rate_interval] anchored)) * 3600",
           "legendFormat": "created or resumed",
           "refId": "A"
         },
@@ -1680,7 +1680,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=~\"repaired|ready\"}[$__rate_interval])) * 3600",
+          "expr": "sum(rate(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=~\"repaired|ready\"}[$__rate_interval] anchored)) * 3600",
           "legendFormat": "repaired or ready",
           "refId": "B"
         },
@@ -1689,7 +1689,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result!~\"created|resumed|repaired|ready\"}[$__rate_interval])) * 3600",
+          "expr": "sum(rate(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result!~\"created|resumed|repaired|ready\"}[$__rate_interval] anchored)) * 3600",
           "legendFormat": "none, error, deadline or other",
           "refId": "C"
         }
@@ -1824,7 +1824,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (item_class, result) topk(1, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))",
+          "expr": "(sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600) and on (item_class, result) topk(1, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end()))",
           "legendFormat": "{{item_class}} {{result}}",
           "refId": "A"
         },
@@ -1833,7 +1833,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (item_class, result) (topk(2, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (item_class, result) topk(1, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "expr": "(sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600) and on (item_class, result) (topk(2, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())) unless on (item_class, result) topk(1, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())))",
           "legendFormat": "{{item_class}} {{result}}",
           "refId": "B"
         },
@@ -1842,7 +1842,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) unless on (item_class, result) topk(2, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "expr": "sum((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600) unless on (item_class, result) topk(2, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())))",
           "legendFormat": "Other",
           "refId": "C"
         }
@@ -1891,7 +1891,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~\"$job\",repo=~\"$repo\"}[$__range]))",
+          "expr": "sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~\"$job\",repo=~\"$repo\"}[$__range] anchored))",
           "legendFormat": "{{item_class}}",
           "refId": "A",
           "instant": true
@@ -1941,7 +1941,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__range]))",
+          "expr": "sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__range] anchored))",
           "legendFormat": "{{item_class}}",
           "refId": "A",
           "instant": true
@@ -1953,7 +1953,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Consecutive implement failures in a row by repository and failure class.",
+      "description": "Consecutive implement failures in a row by repository and failure class. Each value comes from the pod that reported last in the hour before it (#11126).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1991,7 +1991,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (repo, class) (last_over_time(devops_cli_service_implement_consecutive_failures{job=~\"$job\",repo=~\"$repo\"}[1h]))",
+          "expr": "max by (repo, class) (last_over_time(devops_cli_service_implement_consecutive_failures{job=~\"$job\",repo=~\"$repo\"}[1h]) and (max_over_time(timestamp(devops_cli_service_implement_consecutive_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m]) == on (repo, class) group_left () max by (repo, class) (max_over_time(timestamp(devops_cli_service_implement_consecutive_failures{job=~\"$job\",repo=~\"$repo\"})[1h:1m]))))",
           "legendFormat": "{{repo}} {{class}}",
           "refId": "A",
           "instant": true
@@ -2023,7 +2023,7 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 24,
         "x": 0,
         "y": 65
       },
@@ -3104,7 +3104,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"ready\"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])))[$__range:$__interval] @ end()))",
+          "expr": "(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval] anchored)) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"ready\"}[$__interval] anchored))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval] anchored)))[$__range:$__interval] @ end()))",
           "legendFormat": "{{repo}}",
           "refId": "A"
         },
@@ -3113,7 +3113,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"ready\"}[$__interval]))) and on (repo) (topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])))[$__range:$__interval] @ end())) unless on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "expr": "(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval] anchored)) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"ready\"}[$__interval] anchored))) and on (repo) (topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval] anchored)))[$__range:$__interval] @ end())) unless on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval] anchored)))[$__range:$__interval] @ end())))",
           "legendFormat": "{{repo}}",
           "refId": "B"
         },
@@ -3122,7 +3122,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval]))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])))[$__range:$__interval] @ end()))) / sum((sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"ready\"}[$__interval]))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "expr": "sum((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval] anchored))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval] anchored)))[$__range:$__interval] @ end()))) / sum((sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"ready\"}[$__interval] anchored))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__interval] anchored)))[$__range:$__interval] @ end())))",
           "legendFormat": "Other",
           "refId": "C"
         }

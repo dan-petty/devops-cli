@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -27,6 +28,9 @@ SLO_RATIO_WINDOWS: Final[tuple[tuple[str, str], ...]] = (
     ("slo:sli_error:ratio_rate3d", "3d"),
     ("slo:sli_error:ratio_rate4w", "4w"),
 )
+# The range selector of an `increase()` call, up to its `]`, when no modifier follows it. A label value
+# can hold parentheses, so the pattern reads a string as one part.
+_INCREASE_RANGE: Final = re.compile(r'\bincrease\((?:[^()"]|"(?:[^"\\]|\\.)*")*\](?=\s*\))')
 # Every recording-rule metric name that Sloth v0.16.0 emits for a 28-day SLO.
 SLO_RECORD_NAMES: Final[tuple[str, ...]] = (
     *(record for record, _ in SLO_RATIO_WINDOWS),
@@ -126,11 +130,24 @@ def load_slo_specs(directory: Path) -> list[SloSpec]:
     return specs
 
 
+def event_count_query(template: str, window: str) -> str:
+    """An SLO query of a spec for a reader that takes its value as a count of events (#11126).
+
+    It fills `{{.window}}` with `window` and makes the range of each `increase()` `anchored`, which
+    takes the difference of real samples. A bare range extrapolates, so it reads the one event of a
+    short pod, a sample of 0 and a sample of 1, as 1.5. The spec keeps the bare range, because
+    `sloth generate` refuses the modifier. A range of `last_over_time()` also stays bare, because
+    Prometheus refuses the modifier there.
+    """
+    return _INCREASE_RANGE.sub(r"\g<0> anchored", template.replace("{{.window}}", window))
+
+
 __all__ = [
     "SLO_RATIO_WINDOWS",
     "SLO_RECORD_NAMES",
     "SLO_WINDOW_DAYS",
     "SloSpec",
+    "event_count_query",
     "load_slo_spec",
     "load_slo_specs",
 ]

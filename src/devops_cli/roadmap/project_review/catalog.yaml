@@ -362,35 +362,41 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      sum(increase(devops_cli_service_jobs_total{job="roadmap-service", container="service",
-      repo="{repo}", result="success"}[{range}])) / sum(increase(devops_cli_service_jobs_total{
-      job="roadmap-service", container="service", repo="{repo}", result=~"success|error"}[{range}]))
+      (sum(increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      repo="{repo}", result="success"}[{range}] anchored)) or
+      sum(increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      repo="{repo}", result=~"success|error"}[{range}] anchored)) * 0) /
+      sum(increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      repo="{repo}", result=~"success|error"}[{range}] anchored))
     shape: scalar
     unit: ratio
     definition: >-
       SLO 1 (SRE Q1) of the repository, all rows: the rounds of the Service rows that ended with
       success over the rounds that ended. A round of a row that starts Jobs, such as stage since
-      #5559, counts its own end, not the end of its Jobs.
+      #5559, counts its own end, not the end of its Jobs. The value is 0 when each round ended with
+      an error.
   - id: prometheus.service_rows_below_objective
     reader: prometheus
     section: service
     query: >-
-      sort((sum by (row) (increase(devops_cli_service_jobs_total{job="roadmap-service",
-      container="service", repo="{repo}", result="success"}[{range}])) / sum by (row)
-      (increase(devops_cli_service_jobs_total{job="roadmap-service", container="service",
-      repo="{repo}", result=~"success|error"}[{range}]))) < 0.99)
+      sort(((sum by (row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      repo="{repo}", result="success"}[{range}] anchored)) or sum by (row)
+      (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      repo="{repo}", result=~"success|error"}[{range}] anchored)) * 0) / sum by (row)
+      (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      repo="{repo}", result=~"success|error"}[{range}] anchored))) < 0.99)
     shape: rows
-    base: 'devops_cli_service_jobs_total{job="roadmap-service", container="service", repo="{repo}"}'
+    base: 'devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", repo="{repo}"}'
     unit: ratio
     definition: SLO 1 (SRE Q2) for each row of the repository below the objective 0.99, by rounds.
   - id: prometheus.stage_successes
     reader: prometheus
     section: service
     query: >-
-      sum(increase(devops_cli_service_jobs_total{job="roadmap-service", container="service",
-      row="stage", repo="{repo}", result="success"}[{range}]))
+      sum(increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      row="stage", repo="{repo}", result="success"}[{range}] anchored))
     shape: scalar
-    base: 'devops_cli_service_jobs_total{job="roadmap-service", container="service", row="stage", repo="{repo}"}'
+    base: 'devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", row="stage", repo="{repo}"}'
     unit: rounds
     definition: >-
       The rounds of the stage row of the repository that ended with success. Since #5559
@@ -400,10 +406,10 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      sum(increase(devops_cli_service_jobs_total{job="roadmap-service", container="service",
-      row="stage", repo="{repo}", result="error"}[{range}]))
+      sum(increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      row="stage", repo="{repo}", result="error"}[{range}] anchored))
     shape: scalar
-    base: 'devops_cli_service_jobs_total{job="roadmap-service", container="service", row="stage", repo="{repo}"}'
+    base: 'devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", row="stage", repo="{repo}"}'
     unit: rounds
     definition: >-
       The rounds of the stage row of the repository that ended with an error. Since #5559
@@ -428,10 +434,10 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      max_over_time((sum(increase(devops_cli_service_jobs_total{job="roadmap-service",
-      container="service", row="stage", repo="{repo}", result=~"success|error"}[1h])))[{range}:5m])
+      max_over_time((sum(increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      row="stage", repo="{repo}", result=~"success|error"}[1h] anchored)))[{range}:5m])
     shape: scalar
-    base: 'devops_cli_service_jobs_total{job="roadmap-service", container="service", row="stage", repo="{repo}"}'
+    base: 'devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", row="stage", repo="{repo}"}'
     unit: rounds
     definition: The most stage rounds of the repository in 1 hour, with a step of 5 minutes (SRE Q16).
   - id: prometheus.stage_item_results
@@ -451,10 +457,14 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      sum by (result) (increase(devops_cli_service_stage_jobs_total{job="roadmap-service",
-      container="service", repo="{repo}"}[{range}]))
+      sum by (result) (increase(devops_cli_service_stage_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      repo="{repo}"}[{range}] anchored))
     shape: rows
-    base: 'devops_cli_service_stage_jobs_total{job="roadmap-service", container="service", repo="{repo}"}'
+    base: 'devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", row="stage", repo="{repo}"}'
+    base_reason: >-
+      A row pod starts the count of a stage Job result when it counts the first Job, so a window
+      with no stage Job has no series of the count. The rounds of the row stage, which count the
+      Jobs, make a window with no Job answer no rows and not skipped (#11126).
     unit: jobs
     definition: >-
       The stage Jobs of the repository that the stage row created or found, and those that it
@@ -463,10 +473,10 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      sum(increase(devops_cli_service_jobs_total{job="roadmap-service", container="service",
-      row="alternatives", repo="{repo}", result="success"}[{range}]))
+      sum(increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      row="alternatives", repo="{repo}", result="success"}[{range}] anchored))
     shape: scalar
-    base: 'devops_cli_service_jobs_total{job="roadmap-service", container="service", row="alternatives", repo="{repo}"}'
+    base: 'devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", row="alternatives", repo="{repo}"}'
     unit: rounds
     definition: >-
       The rounds of the alternatives row of the repository that ended with success. One round
@@ -556,12 +566,16 @@ facts:
   - id: prometheus.implement_runner_jobs
     reader: prometheus
     section: service
-    query: sum(increase(devops_cli_service_implement_jobs_total{repo="{repo}"}[{range}]))
+    query: sum(increase(devops_cli_service_implement_jobs_total{repo="{repo}"}[{range}] anchored))
     shape: scalar
-    base: 'devops_cli_service_implement_jobs_total{repo="{repo}"}'
+    base: 'devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", row="implement", repo="{repo}"}'
+    base_reason: >-
+      A row pod starts the count of an implement Job result when it counts the first Job, so a
+      window with no Job has no series of the count. The rounds of the row implement, which count
+      the Jobs, make a window with no Job answer 0 and not skipped (#11126).
     unit: jobs
     definition: >-
-      The implement Jobs of the repository that the Service counted, all results. The Service
+      The implement Jobs of the repository that the row implement counted, all results. The row
       counts a Job once, when its round reports the Job.
   - id: prometheus.runner_jobs_started
     reader: prometheus
@@ -591,9 +605,13 @@ facts:
   - id: prometheus.implement_failures
     reader: prometheus
     section: service
-    query: sum(increase(devops_cli_service_implement_failures_total{repo="{repo}"}[{range}]))
+    query: sum(increase(devops_cli_service_implement_failures_total{repo="{repo}"}[{range}] anchored))
     shape: scalar
-    base: 'devops_cli_service_implement_failures_total{repo="{repo}"}'
+    base: 'devops_cli_service_implement_jobs_total{repo="{repo}"}'
+    base_reason: >-
+      A row pod starts the count of a failure class when it counts the first failure, so a window
+      with no failed Job has no series of the count. The count of the implement Jobs makes a window
+      with Jobs and no failure answer 0 and not skipped (#11126).
     unit: jobs
     definition: The failed implement Jobs of the repository, from the failure counter.
   - id: prometheus.implement_jobs_failed
@@ -601,7 +619,7 @@ facts:
     section: service
     query: >-
       sum(increase(devops_cli_service_implement_jobs_total{repo="{repo}",
-      result=~"failed|stopped|evicted"}[{range}]))
+      result=~"failed|stopped|evicted"}[{range}] anchored))
     shape: scalar
     base: 'devops_cli_service_implement_jobs_total{repo="{repo}"}'
     unit: jobs
@@ -622,10 +640,10 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      sum(rate(devops_cli_service_jobs_total{job="roadmap-service", container="service",
-      repo="{repo}", result=~"success|error"}[{range}]))
+      sum(rate(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      repo="{repo}", result=~"success|error"}[{range}] anchored))
     shape: scalar
-    base: 'devops_cli_service_jobs_total{job="roadmap-service", container="service", repo="{repo}"}'
+    base: 'devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", repo="{repo}"}'
     unit: reqps
     definition: >-
       Golden signal (traffic, DESIGN C12 d): valid Service row runs per second over the review
@@ -634,14 +652,14 @@ facts:
     reader: prometheus
     section: service
     query: >-
-      (sum(increase(devops_cli_service_jobs_total{job="roadmap-service", container="service",
-      repo="{repo}", result="error"}[{range}])) or sum(increase(devops_cli_service_jobs_total{
-      job="roadmap-service", container="service", repo="{repo}",
-      result=~"success|error"}[{range}])) * 0) / sum(increase(devops_cli_service_jobs_total{
-      job="roadmap-service", container="service", repo="{repo}",
-      result=~"success|error"}[{range}]))
+      (sum(increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      repo="{repo}", result="error"}[{range}] anchored)) or
+      sum(increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      repo="{repo}", result=~"success|error"}[{range}] anchored)) * 0) /
+      sum(increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      repo="{repo}", result=~"success|error"}[{range}] anchored))
     shape: scalar
-    base: 'devops_cli_service_jobs_total{job="roadmap-service", container="service", repo="{repo}"}'
+    base: 'devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", repo="{repo}"}'
     unit: percentunit
     definition: >-
       Golden signal (errors, DESIGN C12 d): share of valid Service row runs that ended with an
@@ -654,8 +672,8 @@ facts:
       namespace=~"{namespaces}", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", container!=""}[{range}])) /
       sum by (pod, container) (kube_pod_container_resource_limits{namespace=~"{namespaces}",
       pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"})) and on ()
-      (sum(increase(devops_cli_service_jobs_total{job="roadmap-service", container="service",
-      repo="{repo}"}[{range}])) >= 0)
+      (sum(increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics",
+      repo="{repo}"}[{range}] anchored)) >= 0)
     shape: scalar
     base: 'container_memory_working_set_bytes{namespace=~"{namespaces}", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+"}'
     unit: percentunit

@@ -217,8 +217,8 @@ def test_an_empty_or_unreadable_list_changes_no_key_and_no_clone(
     assert (_scan_unique_keys(client, "*"), clone_dir.is_dir()) == (keys, True)
 
 
-def test_gauge_counts_waiting_repositories() -> None:
-    """`roadmap_absent_repositories` equals the number of waiting keys."""
+def test_the_result_names_each_waiting_repository() -> None:
+    """The result of the cleanup holds each absent repository that waits for its cleanup."""
     client = valkey_client_on(FakeServer(server_type="valkey"))
     _seed_repo_keys(client, "Acme/One")
     _seed_repo_keys(client, "Acme/Two")
