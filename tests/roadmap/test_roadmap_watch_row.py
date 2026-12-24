@@ -1305,8 +1305,20 @@ def test_after_a_retry_the_row_stops_no_item_whose_fix_job_runs_or_waits(
             {ImplementRecordKey.JOB_STATE: None},
             ("Ready", None, None, 0),
         ),
+        (
+            {"check_conclusion": "CANCELLED"},
+            {ImplementRecordKey.PR: "999"},
+            ("Ready", None, None, 0),
+        ),
     ],
-    ids=["cancelled", "no-unit", "green-with-a-conflict", "left-to-an-agent", "implement-job-runs"],
+    ids=[
+        "cancelled",
+        "no-unit",
+        "green-with-a-conflict",
+        "left-to-an-agent",
+        "implement-job-runs",
+        "another-pull-request",
+    ],
 )
 def test_after_a_retry_the_row_owns_only_a_draft_that_the_implement_job_leaves_out(
     store: InMemoryRoadmapStore,
@@ -1319,8 +1331,8 @@ def test_after_a_retry_the_row_owns_only_a_draft_that_the_implement_job_leaves_o
 ) -> None:
     """The implement Job takes a draft whose checks pass, also with a conflict, so the row does not
     undo the retry there. It leaves out a draft with a failed or cancelled check, so the row stops
-    that item at once when no unit takes the check, but not while an implement Job runs, and not
-    after an implement Job left the item to an agent (#11284)."""
+    that item at once when no unit takes the check, but not while an implement Job runs, not after an
+    implement Job left the item to an agent, and not for another pull request of the item (#11284)."""
     config(roadmap={"fix_checks": {"mode": "on"}})
     issue, pr_num = _drafted_delivery(store)
     _after_retry(store, issue, marks)
