@@ -19,14 +19,14 @@
 
 #### Scenario: A Helm install fails
 - **WHEN** `helm upgrade --install` of release `open-webui` exits 1 with `refused: [/spec/ports] is not valid`, and `devops k8s deploy-stack --stack llm --k8s-dir <tree> --no-push-secrets` runs on a cluster without Argo CD
-- **THEN** the command prints `Failed to install open-webui: refused: [/spec/ports] is not valid`, installs release `qdrant`, prints no `deployed` line and exits 1
+- **THEN** the command prints `Failed to install open-webui: refused: [/spec/ports] is not valid`, installs release `qdrant`, runs the credentials step with `kubectl get pods -n llm -l app.kubernetes.io/name=open-webui`, prints no `deployed` line and exits 1
 
 #### Scenario: A later step stops the deploy
 - **WHEN** `helm upgrade --install` of release `mattermost-operator` exits 1 with `chart pull refused`, `kubectl apply -k <tree>/mattermost` exits 1, and `devops k8s deploy-stack --stack chat --k8s-dir <tree> --no-push-secrets` runs on a cluster without Argo CD
 - **THEN** the command exits 1, and its output holds `Failed to install mattermost-operator: chart pull refused`
 
 ### Requirement: teardown-stack names a failed delete or uninstall and goes on
-`devops k8s teardown-stack` SHALL go on after a failed `helm uninstall` and after a failed delete of the product base, of a build, of a path of `MANIFESTS_BY_STACK`, of a rendered ConfigMap, of a namespace or of the root kustomization. It SHALL print the step and the error text before the next step starts. It SHALL then print no `torn down` line and SHALL exit 1.
+`devops k8s teardown-stack` SHALL go on after a failed `helm uninstall` and after a failed delete of the product base, of a build, of a path of `MANIFESTS_BY_STACK`, of a rendered ConfigMap, of a namespace or of the root kustomization. A failed render of the root kustomization is a failed delete. The command SHALL print the step and the error text before the next step starts. It SHALL then print no `torn down` line and SHALL exit 1.
 
 #### Scenario: A manifest delete is refused
 - **WHEN** `kubectl delete -f <tree>/ingress/open-webui-origins.yaml` exits 1 with `refused: [/spec/ports] is not valid`, and `devops k8s teardown-stack --stack llm --k8s-dir <tree>` runs
@@ -44,28 +44,21 @@
 - **WHEN** `kubectl delete namespace argocd --ignore-not-found` exits 1 with an error text, and `devops k8s teardown-stack --stack infra --k8s-dir <tree>` runs
 - **THEN** the command prints `Failed to delete namespace argocd: <error>`, deletes namespace `otel`, prints no `torn down` line and exits 1
 
-#### Scenario: The delete of the root kustomization is refused
-- **WHEN** `kubectl delete -k <tree> --ignore-not-found` exits 1 with an error text, and `devops k8s teardown-stack --stack all --k8s-dir <tree>` runs
-- **THEN** the command prints `Failed to delete the root kustomization: <error>`, prints no `torn down` line and exits 1
+#### Scenario: The render or the delete of the root kustomization fails
+- **WHEN** `kubectl kustomize <tree>` exits 1 one time and `kubectl delete -f - --ignore-not-found` of its objects exits 1 one time, each with an error text, and `devops k8s teardown-stack --stack all --k8s-dir <tree>` runs each time
+- **THEN** the command prints a line that starts with `Failed to delete the root kustomization: ` and holds the error text, prints no `torn down` line and exits 1
 
 #### Scenario: The deletes of a build and of the product base are refused
 - **WHEN** `kubectl delete -f - --ignore-not-found` exits 1 with an error text, and `devops k8s teardown-stack --stack devops --k8s-dir <tree>` runs
-- **THEN** the command prints `Could not delete the build of Application agents` and `Could not delete the product base: <error>`, prints no `torn down` line and exits 1
+- **THEN** the command prints `Failed to delete the build of Application agents` and `Failed to delete the product base: <error>`, prints no `torn down` line and exits 1
 
-### Requirement: The teardown of an absent release or object has no failed step
-`devops k8s teardown-stack` SHALL give `--ignore-not-found` to each `helm uninstall`, as to each `kubectl delete`, so an absent release or object is no failed step.
+### Requirement: An absent target and a Namespace that always stays are no failed step of the teardown
+`devops k8s teardown-stack` SHALL give `--ignore-not-found` to each `helm uninstall`, as to each `kubectl delete`. It SHALL leave the Namespaces `default`, `kube-system` and `kube-public` out of the delete of the root kustomization, because the API server never deletes them.
 
 #### Scenario: The stack is gone
 - **WHEN** no release and no object of stack `logging` exists, `helm uninstall` and `kubectl delete` exit 0 only with `--ignore-not-found`, and `devops k8s teardown-stack --stack logging --k8s-dir <tree>` runs
 - **THEN** the command prints no failed step, prints `Kubernetes stack (logging) torn down.` and exits 0
 
-### Requirement: A failed read of the served kinds skips no object
-`devops k8s deploy-stack` and `devops k8s teardown-stack` SHALL skip an object for its kind only when `kubectl api-resources` exits 0 and lists no row of the kind. After a failed read, the command SHALL give the object to `kubectl apply` or `kubectl delete`.
-
-#### Scenario: The read fails in the teardown
-- **WHEN** the product base holds a WorkflowTemplate, `kubectl api-resources` exits 1, one time with the row of the kind and one time with no row, and `devops k8s teardown-stack --stack devops --k8s-dir <tree> --product-dir <product>` runs
-- **THEN** the command deletes the WorkflowTemplate with `kubectl delete -f - --ignore-not-found`, prints no warning that the cluster does not serve the kind, and exits 0
-
-#### Scenario: The read fails in the deploy
-- **WHEN** `kubectl api-resources` exits 1 with no row, `kubectl apply -f <tree>/llm/gateway-db.yaml` exits 1 with `no matches for kind`, and `devops k8s deploy-stack --stack llm --k8s-dir <tree> --no-push-secrets` runs on a cluster without Argo CD
-- **THEN** the command prints `Failed to apply manifest gateway-db.yaml: no matches for kind`, prints no `deployed` line and exits 1
+#### Scenario: The root kustomization holds Namespaces that always stay
+- **WHEN** the root kustomization of `<tree>` holds the Namespaces `devops`, `default`, `kube-system` and `kube-public`, and `devops k8s teardown-stack --stack all --k8s-dir <tree>` runs
+- **THEN** `kubectl delete -f - --ignore-not-found` gets only the Namespace `devops`, and the command prints `Kubernetes stack (all) torn down.` and exits 0
