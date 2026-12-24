@@ -96,6 +96,12 @@ spec:
               secretKeyRef:
                 name: devops-cli
                 key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+          - name: DEVOPS_CLI_VALKEY_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: VALKEY_SWEEP_PASSWORD
+                optional: true
           - name: DEVOPS_CLI_ROADMAP_STATE_USER
             value: sweep
           - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD

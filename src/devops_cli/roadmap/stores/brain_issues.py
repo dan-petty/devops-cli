@@ -310,8 +310,9 @@ def _refusal(
     that a read and a write of an entry count; for a private answer without `SWEEP_USER`, existing
     issue keys of `repo` are removed once per answer window (#7298). The answer is `private` of
     the caller, else the answer that the process holds, else the answer of `is_private`, which
-    the cache reads only after Valkey answered (`fallback` and `skipped` when it does not); with
-    none of them the answer is unknown."""
+    the cache reads only after Valkey answered (`fallback` when the shared tier failed to build
+    or its breaker is open, `source` when the process holds no shared tier, and `skipped` for the
+    write in both cases); with none of them the answer is unknown."""
     from devops_cli.config.defaults import (
         DEFAULT_BRAIN_VISIBILITY_FAILURE_TTL_SECONDS,
         DEFAULT_BRAIN_VISIBILITY_TTL_SECONDS,
@@ -339,7 +340,10 @@ def _refusal(
         elif _tier_answers():
             answer = visibility_of(name, is_private)
         else:
-            return BrainRead.FALLBACK, BrainWrite.SKIPPED
+            from devops_cli.valkey.tiered import shared_tier_down
+
+            result = BrainRead.FALLBACK if shared_tier_down() else BrainRead.SOURCE
+            return result, BrainWrite.SKIPPED
     shared = for_user(answer, configured_valkey_user())
     if shared is Visibility.PUBLIC:
         _clear_removal(ref.key)

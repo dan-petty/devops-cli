@@ -179,6 +179,30 @@ tests:
         alertname: BrainValkeyFallback
         exp_alerts: []
 
+  - name: a store whose reads miss fires no BrainValkeyFallback
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_brain_reads_total{job="roadmap-sweep-abc", pod="rs-1", store="issue", result="source"}'
+        values: '0+2x8'
+      - series: 'devops_cli_brain_reads_total{job="roadmap-sweep-abc", pod="rs-1", store="issue", result="shared"}'
+        values: '0+5x8'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: BrainValkeyFallback
+        exp_alerts: []
+
+  - name: a fallback share above 10 percent for 10 minutes fires no BrainValkeyFallback
+    interval: 5m
+    input_series:
+      - series: 'devops_cli_brain_reads_total{job="roadmap-sweep-abc", pod="rs-1", store="issue", result="fallback"}'
+        values: '_x2 2+2x4'
+      - series: 'devops_cli_brain_reads_total{job="roadmap-sweep-abc", pod="rs-1", store="issue", result="shared"}'
+        values: '0+5x6'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: BrainValkeyFallback
+        exp_alerts: []
+
   - name: BrainSyncLagHigh fires over 6h across pod restart and clears when lag recovers
     interval: 5m
     input_series:

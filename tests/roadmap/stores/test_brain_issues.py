@@ -218,6 +218,34 @@ def test_no_visibility_read_while_the_shared_tier_does_not_answer(
     )
 
 
+def test_a_process_with_no_shared_tier_counts_source(
+    shared_valkey: ValkeyCacheTier, otlp: FakeCollector
+) -> None:
+    """A process that holds no shared tier sends no read of the visibility to GitHub: the read
+    counts `source` and the write counts `skipped`."""
+    from devops_cli.valkey.cache import install_shared_cache_tier, reset_shared_cache_tier
+
+    visibility_reads: list[Any] = []
+
+    def is_private() -> bool:
+        visibility_reads.append(REPO)
+        return False
+
+    install_shared_cache_tier(None)
+    try:
+        found = cached_issue(REPO, 6013, is_private=is_private)
+        remember_issue(REPO, _entry(REPO), is_private=is_private)
+    finally:
+        reset_shared_cache_tier()
+
+    assert (found, visibility_reads, _reads(otlp), _writes(otlp)) == (
+        None,
+        [],
+        {("issue", "source"): 1.0},
+        {("issue", "skipped"): 1.0},
+    )
+
+
 def test_a_private_answer_removes_the_issue_keys_of_the_repository(
     shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, otlp: FakeCollector
 ) -> None:
