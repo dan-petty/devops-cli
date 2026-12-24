@@ -1083,6 +1083,97 @@ def test_pr_ready_names_an_absent_code_scanning_result_of_a_pull_request_already
     ) == (1, False, True, True, True), output
 
 
+def test_pr_ready_exits_while_a_check_of_a_pull_request_already_ready_runs(
+    cli: Callable[..., Any], github: _GitHub
+) -> None:
+    """A pull request that is already ready and whose head runs a check exits 8 and names the
+    check, and it never tells the reader to push a new head (#11211)."""
+    github.checks(_check("Analyze (python)", state="IN_PROGRESS", bucket="pending"))
+    github.code_scanning("CodeQL")
+
+    exit_code, output = _ready(cli)
+
+    assert (
+        exit_code,
+        _readied(github),
+        "already marked ready for review" in output,
+        "A check runs: Analyze (python)." in output,
+        "no code scanning result" in output,
+        "Push a new head" in output,
+    ) == (8, False, True, True, False, False), output
+
+
+def test_pr_ready_exits_while_a_check_of_a_pull_request_already_ready_runs_beside_a_failed_check(
+    cli: Callable[..., Any], github: _GitHub
+) -> None:
+    """One failed check does not hide a check that still runs, so the command exits 8 (#11211)."""
+    github.checks(
+        _check("Lint", state="FAILURE", bucket="fail"),
+        _check("Analyze (python)", state="IN_PROGRESS", bucket="pending"),
+    )
+    github.code_scanning("CodeQL")
+
+    exit_code, output = _ready(cli)
+
+    assert (
+        exit_code,
+        "A check runs: Analyze (python)." in output,
+        "no code scanning result" in output,
+        "Push a new head" in output,
+    ) == (8, True, False, False), output
+
+
+def test_pr_ready_names_the_failed_check_read_of_a_pull_request_already_ready(
+    cli: Callable[..., Any], github: _GitHub
+) -> None:
+    """A failed read of the checks exits 1 with its reason, and it names no code scanning
+    blocker, since a check can still run (#11211)."""
+    github.answer(_PR_CHECKS, ProcessAnswer(returncode=1, stderr="HTTP 502: Bad Gateway"))
+    github.code_scanning("CodeQL")
+
+    exit_code, output = _ready(cli)
+
+    assert (
+        exit_code,
+        "HTTP 502: Bad Gateway" in output,
+        "no code scanning result" in output,
+        "Push a new head" in output,
+    ) == (1, True, False, False), output
+
+
+def test_pr_ready_keeps_the_code_scanning_blocker_of_a_pull_request_already_ready_with_no_check(
+    cli: Callable[..., Any], github: _GitHub
+) -> None:
+    """A head that reports no check is not a running check, so the code scanning blocker stays
+    (#11211)."""
+    github.checks()
+    github.code_scanning("CodeQL")
+
+    exit_code, output = _ready(cli)
+
+    assert (
+        exit_code,
+        _readied(github),
+        "no code scanning result from the required tool CodeQL" in output,
+    ) == (1, False, True), output
+
+
+def test_pr_ready_waits_for_no_check_of_a_merged_pull_request(
+    cli: Callable[..., Any], github: _GitHub
+) -> None:
+    """Nothing waits for a merged pull request, so the command reads no check (#11211)."""
+    github.pull(_pr(merged=True))
+    github.checks(_check("Analyze (python)", state="IN_PROGRESS", bucket="pending"))
+
+    exit_code, output = _ready(cli)
+
+    assert (
+        exit_code,
+        "A check runs" in output,
+        any(call.argv[:3] == ("gh", "pr", "checks") for call in github.gh.calls),
+    ) == (0, False, False), output
+
+
 def test_pr_ready_reports_a_draft_that_is_already_ready(
     cli: Callable[..., Any], github: _GitHub
 ) -> None:

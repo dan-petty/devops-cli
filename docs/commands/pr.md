@@ -275,11 +275,12 @@ tool that holds no result on the head blocks, and the blocker gives the fix. Git
 `blocked` state prints as a warning, since a required review comes after ready. `gh pr checks`
 reads the checks. A head commit with no check waits for one, unless the rules of the base
 branch require no check. Then the command says so and marks the pull request ready. On a pull
-request that is already ready, it names each code scanning blocker and exits 1. For an
-implement pull request, it names each unticked task group. Extra `gh pr ready` arguments (such
-as `--undo`) pass through to `gh pr ready`; `--undo` converts a pull request back to draft
-without running readiness checks. It sets the Status of the roadmap item the pull request
-closes to In Review.
+request that is already ready, it names the running check and exits 8 while a check of the
+head is pending, exits 1 with the reason when it cannot read the checks, and otherwise names
+each code scanning blocker and exits 1. For an implement pull request, it names each unticked
+task group. Extra `gh pr ready` arguments (such as `--undo`) pass through to `gh pr ready`;
+`--undo` converts a pull request back to draft without running readiness checks. It sets the
+Status of the roadmap item the pull request closes to In Review.
 
 ```bash
 devops pr ready [OPTIONS] <number>
