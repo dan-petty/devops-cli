@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.settings import AIConfig
 from devops_cli.exceptions import RoadmapPullReviewLimitError
 from devops_cli.roadmap.pr_verdict import PullKind
@@ -74,6 +75,15 @@ def test_each_reviewer_has_its_own_task_and_a_reasoning_effort(
     assert [call["task"] for call in model_fake.factory_calls] == ["review", "review_defects"]
     efforts = [ai.for_task(task).reasoning_effort for task in ("review", "review_defects")]
     assert efforts == ["medium", "medium"]
+
+
+@pytest.mark.parametrize("prompt_file", ["roadmap_review_pull.md", "roadmap_review_defects.md"])
+def test_each_reviewer_is_told_to_quote_code_with_single_quotes(prompt_file: str) -> None:
+    """A double quote ends a text of the JSON reply, so the fix agent got half of a finding
+    (#11263)."""
+    prompt = load_task_prompt(prompt_file)
+    assert "Do not write a double quote inside a text of the reply" in prompt
+    assert "Write a single quote in its place" in prompt
 
 
 def test_a_request_over_the_cap_of_new_tokens_sends_nothing() -> None:

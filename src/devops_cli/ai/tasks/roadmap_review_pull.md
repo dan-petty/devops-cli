@@ -22,4 +22,6 @@ Give one verdict:
 
 Give the reason in at most three sentences. Give the evidence as a list of places: each place names a file of `files` exactly as it shows there, the line in the new file when you know it, and one sentence about what the place shows. A `discard` needs at least one place.
 
+Do not write a double quote inside a text of the reply, because it ends the text. Write a single quote in its place, also when you quote code: `job='x'`.
+
 Return one JSON object and nothing else, with the keys `verdict`, `reason` and `evidence`.
