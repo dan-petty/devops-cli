@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 
 import pytest
@@ -1078,3 +1079,456 @@ def test_find_secret_returns_none_for_clean_text() -> None:
     from devops_cli.security.sanitizer import find_secret
 
     assert find_secret("plain prose on\ntwo clean lines\n") is None
+
+
+# =============================================================================
+# The name of a credential: a prefix, a quoted key, and the formats of more services
+# =============================================================================
+
+# Invented values, in parts, so a secret scanner does not read them as credentials.
+_VALUE = "Zq7" + "XkP2mN9" + "vR4tB8wL"
+_BASIC_PAIR = base64.b64encode(f"ada:{_VALUE}".encode()).decode()
+
+
+@pytest.mark.parametrize("syntax", ["data", "code"])
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        pytest.param(f"DB_PASSWORD={_VALUE}", "DB_PASSWORD=<masked-password>", id="env-password"),
+        pytest.param(f"PGPASSWORD={_VALUE} psql", "PGPASSWORD=<masked-password> psql", id="joined"),
+        pytest.param(f"MYSQL_PWD={_VALUE}", "MYSQL_PWD=<masked-password>", id="env-pwd"),
+        pytest.param(
+            f"export VAULT_TOKEN={_VALUE}", "export VAULT_TOKEN=<masked-token>", id="env-token"
+        ),
+        pytest.param(f"SECRET_KEY={_VALUE}", "SECRET_KEY=<masked-api-key>", id="env-secret-key"),
+        pytest.param(f"APP_SECRET={_VALUE}", "APP_SECRET=<masked-secret>", id="env-secret"),
+        pytest.param(f"db_password: {_VALUE}", "db_password: <masked-password>", id="yaml"),
+        pytest.param(f"dbPassword: {_VALUE}", "dbPassword: <masked-password>", id="camel-case"),
+        pytest.param(
+            f'DB_PASSWORD="{_VALUE}" run', 'DB_PASSWORD="<masked-password>" run', id="quoted-value"
+        ),
+        pytest.param(
+            'DB_PASSWORD="correct horse battery" run',
+            'DB_PASSWORD="<masked-password>" run',
+            id="a-quoted-value-with-spaces",
+        ),
+        pytest.param(
+            f"{{'password': '{_VALUE}'}}", "{'password': '<masked-password>'}", id="python-dict"
+        ),
+        pytest.param(
+            f"'token' => '{_VALUE}'", "'token' => '<masked-token>'", id="an-arrow-after-the-key"
+        ),
+        pytest.param(
+            f"set `DB_TOKEN={_VALUE}`.", "set `DB_TOKEN=<masked-token>`.", id="a-markdown-code-span"
+        ),
+        pytest.param(
+            f"DB_PASSWORD={_VALUE} (rotated)",
+            "DB_PASSWORD=<masked-password> (rotated)",
+            id="a-comment-after-the-value",
+        ),
+        pytest.param(f"DB_PASSWORD:={_VALUE}", "DB_PASSWORD:=<masked-password>", id="colon-equals"),
+        pytest.param(
+            f"{{db_password: {_VALUE}}}", "{db_password: <masked-password>}", id="a-flow-mapping"
+        ),
+        pytest.param(
+            "url?api_key=Zq7XkP2mN9vR&page=2", "url?api_key=<masked-api-key>&page=2", id="a-query"
+        ),
+        pytest.param(
+            f'{{"X-Api-Key":["{_VALUE}"]}}', '{"X-Api-Key":["<masked-api-key>"]}', id="a-list"
+        ),
+        pytest.param(
+            f"{{'password': b'{_VALUE}'}}", "{'password': b'<masked-password>'}", id="bytes"
+        ),
+        pytest.param(f'{{"pwd": "{_VALUE}"}}', '{"pwd": "<masked-password>"}', id="json-pwd"),
+        pytest.param(
+            '{"password": "Zq7XkP2m`!$%"}', '{"password": "<masked-password>"}', id="a-backtick"
+        ),
+        pytest.param(
+            "db_password: 'Zq7XkP2m''N9vR4tB8wL'",
+            "db_password: '<masked-password>'",
+            id="a-yaml-escape",
+        ),
+        pytest.param(
+            "DB_PASSWORD='Zq7XkP2m'\\''N9vR4tB8wL' run",
+            "DB_PASSWORD='<masked-password>' run",
+            id="a-shell-escape",
+        ),
+        pytest.param("client_secret = 9876543210", "client_secret = <masked-secret>", id="digits"),
+        pytest.param(
+            '{"secret": "correct-horse-battery-staple"}',
+            '{"secret": "<masked-secret>"}',
+            id="a-passphrase-in-json",
+        ),
+        pytest.param(
+            "jwt.secret=correct-horse-battery", "jwt.secret=<masked-secret>", id="a-properties-file"
+        ),
+        pytest.param(
+            f'{{"password": "{_VALUE} and mo',
+            '{"password": "<masked-password>',
+            id="a-json-text-cut-in-the-value",
+        ),
+    ],
+)
+def test_the_value_of_a_credential_name_is_masked_and_the_name_stays(
+    text: str, masked: str, syntax: str
+) -> None:
+    """The credential word is the end of the name, whatever stands before it."""
+    assert redact_text(text, syntax=syntax) == masked
+
+
+@pytest.mark.parametrize("syntax", ["data", "code"])
+@pytest.mark.parametrize("indent", [None, 2])
+@pytest.mark.parametrize(
+    ("key", "label"),
+    [
+        ("password", "<masked-password>"),
+        ("db_password", "<masked-password>"),
+        ("token", "<masked-token>"),
+        ("refreshToken", "<masked-token>"),
+        ("client_secret", "<masked-secret>"),
+        ("api_key", "<masked-api-key>"),
+    ],
+)
+@pytest.mark.parametrize(
+    "value", [_VALUE, f"{_VALUE} with spaces", f'{_VALUE}"quoted"', f"it's {_VALUE}\\"]
+)
+def test_the_value_of_a_json_key_is_masked_and_the_text_stays_json(
+    key: str, label: str, value: str, indent: int | None, syntax: str
+) -> None:
+    """This holds for a JSON document, and for a JSON document inside a string of another one."""
+    document = json.dumps({key: value, "n": 1}, indent=indent)
+
+    assert json.loads(redact_text(document, syntax=syntax)) == {key: label, "n": 1}
+
+    inner = json.dumps({key: value, "n": 1})
+    outer = json.loads(redact_text(json.dumps({"log": inner, "n": 2}), syntax=syntax))
+    assert (json.loads(outer["log"]), outer["n"]) == ({key: label, "n": 1}, 2)
+
+
+def test_a_json_number_under_a_password_key_becomes_a_string() -> None:
+    """A mask with no quote marks is not a JSON value."""
+    assert redact_text('{"password": 1234567890}') == '{"password": "<masked-password>"}'
+
+
+@pytest.mark.parametrize("syntax", ["data", "code"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "max_tokens=8192",
+        "total_tokens: 12345678",
+        "token_count=1234567890",
+        "cost_per_token: 0.00000125",
+        '{"price_per_token": 1.25e-06}',
+        "num_password_resets=12345678",
+        "password_hash = hashlib.md5(x)",
+        "password_file=/etc/app/passwd",
+        "ssh_private_key: ~/.ssh/id_ed25519",
+        "has_token: true",
+        '{"has_token": false, "token": null}',
+        "secretName: devops-cli",
+        "secret: devops-cli",
+        'kube_secret_info{secret="devops-cli"}',
+        "Secret: `k8s/app/deployment.yaml:75:envFrom` with",
+        "privateKey: $github-privateKey",
+        "join_token: \"{{ node_token['content'] | trim }}\"",
+        'export VAULT_TOKEN="$(vault print token)"',
+        'export ANTHROPIC_API_KEY="sk-ant-..."',
+        "api_key=get_ai_api_key(settings)",
+        "grep -c '^DB_PASSWORD='",
+        'x{namespace="a", secret="s3-credentials"}',
+        'existingSecret: "postgres-credentials"',
+        "--set auth.existingSecret=postgres-credentials",
+        'secretKey: "admin-password"',
+        "secretKey: .dockerconfigjson",
+        'GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"',
+        "POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it}",
+        "API_KEY=<YOUR_API_KEY>",
+        "create_embedder(ai, api_key=self._api_key)",
+        "if api_token==expected_token:",
+        '{"input_cost_per_token": "0.00000125"}',
+        "Unexpected token: 'end of input'",
+        "a secret: `find_secret` / `redact_text`",
+        "Unknown Secret: devops/infra-ssh-key",
+        "argocd/argocd-notifications-secret: github-appID, github-privateKey",
+        "+ db_password = (sensitive value)",
+        '{"db_password": "(sensitive value)"}',
+        "+ api_token = (known after apply)",
+        '{"API_TOKEN": "<base64 of keyring api_token, else of the live value>"}',
+        "secretKey: admin-password",
+        "vault_token: unexpected status",
+        "DB_PASSWORD=${DB_PASSWORD}",
+        "GH_TOKEN=$GITHUB_TOKEN",
+        "VAULT_TOKEN=<vault-token>",
+        "OLDPWD=/workspaces/project",
+        "The basic authentication scheme is documented",
+        "Basic understanding",
+        "Authorization: Basic authentication",
+    ],
+)
+def test_a_name_that_only_looks_like_a_credential_keeps_its_value(text: str, syntax: str) -> None:
+    """A count, a path, a reference, a resource name and prose are not credentials."""
+    assert redact_text(text, syntax=syntax) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "api_token: SecretStr",
+        "self.api_token = api_token",
+        "client(api_token=github_token)",
+        "db_password = cfg.db_password",
+        'headers = {"token": get_token(st)}',
+        'payload = {"password": cfg.db_password}',
+        "api_key: Option<String>,",
+        "def connect(api_token: str|None=None):",
+        "x_token = config?.apiToken",
+        "$db_password = $this->password;",
+        "db_password := &cfg.Password",
+    ],
+)
+def test_a_name_on_the_right_of_a_credential_name_stays_in_code(text: str) -> None:
+    """A review reads the code as written: an unquoted name or call is not a literal value."""
+    assert redact_text(text, syntax="python") == text
+
+
+@pytest.mark.parametrize("text", ["DB_PASSWORD=correcthorse", "API_TOKEN=Zq7XkP2m.N9vR.4tB8wL"])
+def test_an_unquoted_word_in_a_shell_script_is_a_literal(text: str) -> None:
+    """A shell script has no names on the right of an assignment without a `$`."""
+    name = text.partition("=")[0]
+    label = "<masked-password>" if name == "DB_PASSWORD" else "<masked-token>"
+
+    assert redact_text(text, syntax="bash") == f"{name}={label}"
+
+
+def test_a_json_document_that_a_log_cut_inside_a_string_loses_no_other_field() -> None:
+    """The end of the outer string ends the value, so the fields after it stay."""
+    inner = json.dumps({"password": _VALUE})[:-6]
+    text = json.dumps({"log": inner, "user": "ada", "status": 500})
+
+    assert json.loads(redact_text(text)) == {
+        "log": '{"password": "<masked-password>',
+        "user": "ada",
+        "status": 500,
+    }
+
+
+@pytest.mark.parametrize("after", [{"note": "it's here", "n": 1}, {"n": 1}])
+def test_a_python_dictionary_that_a_log_cut_inside_a_string_loses_no_other_field(
+    after: dict[str, object],
+) -> None:
+    """An apostrophe in a later field is not the mark that ends the value."""
+    text = json.dumps({"log": "{'password': '" + _VALUE, **after})
+
+    assert json.loads(redact_text(text)) == {"log": "{'password': '<masked-password>", **after}
+
+
+def test_a_cut_dictionary_with_no_value_leaves_the_next_field_alone() -> None:
+    """The mark that ends the outer string does not open a value."""
+    text = json.dumps({"log": ["{'password': ", 12345678], "note": "it stays"})
+
+    assert redact_text(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'log.info("password: " + user.password + " end")',
+        'print("db_password=", cfg.db_password, "x")',
+        'read -s -p "Password: " DB_PASS; echo "saved"',
+    ],
+)
+@pytest.mark.parametrize("syntax", ["data", "code"])
+def test_the_mark_that_closes_a_label_opens_no_value(text: str, syntax: str) -> None:
+    """The text between two strings of a program is not a value in quote marks."""
+    assert redact_text(text, syntax=syntax) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        ("DB_PASSWORD=Ab1x)!@#$%^&*", "DB_PASSWORD=<masked-password>"),
+        ("call(db_password=Ab1xCd2y).", "call(db_password=<masked-password>)."),
+        ('SECRET_KEY="correct horse battery staple"', 'SECRET_KEY="<masked-api-key>"'),
+        (f"X-Api-Key:[{_VALUE}]", "X-Api-Key:[<masked-api-key>]"),
+    ],
+)
+def test_a_value_with_marks_or_spaces_is_masked_whole(text: str, masked: str) -> None:
+    """A bracket ends a value only at its end, and a second pass changes nothing."""
+    assert redact_text(text) == masked
+    assert redact_text(masked) == masked
+
+
+@pytest.mark.parametrize(
+    ("secret", "masked"),
+    [
+        ("gh" + "p_" + _VALUE * 2, "<masked-github-token>"),
+        ("sk-" + "ant-" + _VALUE * 2, "<masked-anthropic-key>"),
+        ("sk-" + "proj-" + _VALUE * 2, "<masked-openai-key>"),
+        ("AK" + "IA" + "1234567890ABCDEF", "<masked-aws-key-id>"),
+        ("gl" + "pat-" + _VALUE * 2, "<masked-gitlab-token>"),
+        ("hf" + "_" + _VALUE * 2, "<masked-huggingface-token>"),
+        ("hv" + "s." + _VALUE * 2, "<masked-vault-token>"),
+        ("xo" + "xb-123456789012-123456789012-" + _VALUE, "<masked-slack-token>"),
+        ("AI" + "za" + "SyA1234567890abcdefghijklmnopqrstuv", "<masked-google-api-key>"),
+        ("np" + "m_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8", "<masked-npm-token>"),
+        ("gl" + "sa_" + (_VALUE + _VALUE)[:32] + "_1a2b3c4d", "<masked-grafana-token>"),
+        ("Bearer " + _VALUE, "Bearer <masked-token>"),
+        ("Basic " + _BASIC_PAIR, "Basic <masked-basic-credentials>"),
+    ],
+)
+@pytest.mark.parametrize("line_break", ["\n", "\r\n", "\t"])
+def test_a_credential_after_a_line_break_in_a_json_string_is_masked(
+    secret: str, masked: str, line_break: str
+) -> None:
+    """In JSON text a line break is a backslash and an `n`, and the `n` is no part of the word."""
+    text = json.dumps({"log": f"started{line_break}{secret}"})
+
+    assert json.loads(redact_text(text)) == {"log": f"started{line_break}{masked}"}
+
+
+@pytest.mark.parametrize("syntax", ["data", "code"])
+@pytest.mark.parametrize(
+    ("before", "after", "label"),
+    [
+        ("DB_SECRET='", "'", "<masked-secret>"),
+        ("kubectl create --from-literal=app_secret='", "' -n app", "<masked-secret>"),
+        ("api_key: '", "'", "<masked-api-key>"),
+        ("{'token': '", "', 'n': 1}", "<masked-token>"),
+    ],
+)
+@pytest.mark.parametrize(
+    "document", [{"user": "app", "pin": _VALUE}, [_VALUE, _VALUE], {"pin": _VALUE, "n": 5}]
+)
+def test_a_secret_that_is_a_json_document_is_masked_whole(
+    before: str, after: str, label: str, document: object, syntax: str
+) -> None:
+    """A quote mark and a comma inside the value are not the end of an outer JSON string."""
+    for value in (json.dumps(document), json.dumps(document, separators=(",", ":"))):
+        assert redact_text(f"{before}{value}{after}", syntax=syntax) == f"{before}{label}{after}"
+
+
+@pytest.mark.parametrize("start", [",5", "],3", "}, ", "+"])
+def test_a_password_that_starts_like_the_end_of_a_json_string_is_masked(start: str) -> None:
+    """After a key in `"`, a mark can only open a value."""
+    text = json.dumps({"password": start + _VALUE, "n": 1})
+
+    assert json.loads(redact_text(text)) == {"password": "<masked-password>", "n": 1}
+
+
+@pytest.mark.parametrize(
+    ("text", "syntax"),
+    [
+        ('payload={"q":"api_token="} status=ok msg="done"', "data"),
+        ('{"q": ["api_token="], "note": "it stays"}', "data"),
+        ('url = "client_secret="+clientSecret+"&code="+code', "javascript"),
+        ('url = "client_secret="+clientSecret;', "javascript"),
+        ("D:\\work\\tsk-0142-fix-login-timeout-bug", "data"),
+        ("C:\\repo\\tsk-login-page-redesign-v2\\src", "data"),
+    ],
+)
+def test_text_after_an_empty_value_and_a_windows_path_stay(text: str, syntax: str) -> None:
+    """The end of a string, a joined name and the folder `tsk-...` hold no credential."""
+    assert redact_text(text, syntax=syntax) == text
+
+
+def test_a_hexadecimal_key_after_a_tab_in_a_json_string_is_masked() -> None:
+    """Only short words with hyphens are read as a folder."""
+    text = json.dumps({"log": "key\t" + "sk-" + "0a1b2c3d" * 4})
+
+    assert json.loads(redact_text(text)) == {"log": "key\t<masked-openai-key>"}
+
+
+@pytest.mark.parametrize("length", [24, 25, 26])
+def test_a_token_as_the_user_name_of_basic_authentication_is_masked(length: int) -> None:
+    """`curl -u <token>:` sends an empty password. The colon can be in the last group of 4."""
+    pair = base64.b64encode(f"{(_VALUE * 2)[:length]}:".encode()).decode()
+
+    assert redact_text(f"Authorization: Basic {pair}") == (
+        "Authorization: Basic <masked-basic-credentials>"
+    )
+
+
+@pytest.mark.parametrize("syntax", ["data", "code"])
+@pytest.mark.parametrize(
+    ("before", "secret", "after", "label"),
+    [
+        pytest.param(
+            "Authorization: Basic ", _BASIC_PAIR, "", "<masked-basic-credentials>", id="basic"
+        ),
+        pytest.param(
+            "{'authorization': 'Basic ",
+            _BASIC_PAIR,
+            "'}",
+            "<masked-basic-credentials>",
+            id="basic-in-a-header-dict",
+        ),
+        pytest.param(
+            "Authorization: Basic ",
+            _BASIC_PAIR[:-3],
+            "",
+            "<masked-basic-credentials>",
+            id="basic-that-a-log-cut",
+        ),
+        pytest.param(
+            "bot ",
+            "xo" + "xb-123456789012-123456789012-" + _VALUE + "abcdef",
+            " joined",
+            "<masked-slack-token>",
+            id="slack-bot",
+        ),
+        pytest.param(
+            "app ",
+            "xa" + "pp-1-A0123456789-1234567890123-" + "0a1b2c3d" * 8,
+            " joined",
+            "<masked-slack-token>",
+            id="slack-app",
+        ),
+        pytest.param(
+            "maps?key=",
+            "AI" + "za" + "SyA1234567890abcdefghijklmnopqrstuv",
+            "&q=1",
+            "<masked-google-api-key>",
+            id="google",
+        ),
+        pytest.param(
+            "publish ",
+            "np" + "m_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8",
+            " failed",
+            "<masked-npm-token>",
+            id="npm",
+        ),
+        pytest.param(
+            "login ",
+            "gl" + "sa_" + (_VALUE + _VALUE)[:32] + "_1a2b3c4d",
+            " failed",
+            "<masked-grafana-token>",
+            id="grafana-service-account",
+        ),
+        pytest.param(
+            "login ",
+            "gl" + "c_" + _VALUE + _VALUE + "==",
+            " failed",
+            "<masked-grafana-token>",
+            id="grafana-cloud",
+        ),
+    ],
+)
+def test_the_credential_format_of_a_service_is_masked_without_a_name(
+    before: str, secret: str, after: str, label: str, syntax: str
+) -> None:
+    """The formats come from the rules of gitleaks 8.30.1."""
+    assert redact_text(f"{before}{secret}{after}", syntax=syntax) == f"{before}{label}{after}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "npm_config_registry=https://registry.example.com",
+        "the xoxo-the-happy-team and the glc_name",
+        "pod nginxapp-1-7d9f8c6b5-abcde",
+        "AIza is the prefix of a key",
+    ],
+)
+def test_a_short_word_with_the_prefix_of_a_service_stays(text: str) -> None:
+    """A prefix alone is not a credential."""
+    assert redact_text(text) == text
