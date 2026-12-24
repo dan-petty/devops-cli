@@ -30,7 +30,7 @@ A round SHALL give the row `alternatives` the key `("internal", "roadmap", "urge
 - **THEN** the row `alternatives` is not due by the key
 
 ### Requirement: The alternatives wake fires once for each rise
-An item SHALL become eligible at its last Priority label event plus 600 seconds, at the end of the retry delay of a failed check, or at its creation time when it has no Priority event. A round SHALL give the key to the row `alternatives` only when that time is later than the row's last success, or the row has none. A running check unit SHALL NOT wake the row again.
+An item SHALL become eligible at the later of its last Priority label event plus 600 seconds and the end of the retry delay of its failed check, or at its creation time when it has neither. A round SHALL give the key to the row `alternatives` only when that time is later than the row's last success, or the row has none. A running check unit SHALL NOT wake the row again.
 
 #### Scenario: The check unit is in flight
 - **WHEN** the round at T plus 10 minutes succeeded, the P1 item still holds no check, and a round runs at T plus 15 minutes
@@ -42,6 +42,10 @@ An item SHALL become eligible at its last Priority label event plus 600 seconds,
 
 #### Scenario: A failed check after its retry delay
 - **WHEN** the check of an open P1 item failed at a time F, the row `alternatives` last succeeded before F plus `roadmap.alternatives.retry_days` days, that delay ended, and a round runs
+- **THEN** the row `alternatives` is due with the key
+
+#### Scenario: A new Priority after the retry delay
+- **WHEN** the check of an open item failed, its retry delay ended, the row `alternatives` succeeded after that, the item then got the P1 label at a time L, and a round runs at L plus 10 minutes
 - **THEN** the row `alternatives` is due with the key
 
 ### Requirement: An unread urgent check makes refine due
