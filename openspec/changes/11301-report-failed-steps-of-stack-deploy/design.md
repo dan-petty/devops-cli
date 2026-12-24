@@ -14,7 +14,7 @@ See [proposal.md](proposal.md) for the ignored results. These facts shape the ch
 
 - The output holds each failed step that the command ignores today, with its error text. This is also true when a later step stops the command.
 - After such a step, the command prints no success line and exits 1.
-- A second teardown exits 0 when the first one removed the releases and the objects of the stack. The cluster must still serve the kinds of the root kustomization, the builds and the post-Helm kustomizations.
+- A second teardown exits 0 when the first one removed the releases and the objects of the stack. The kinds of a post-Helm file and the chart kinds of the product base can be absent, because the command checks them first. The cluster must still serve each other kind that the teardown deletes.
 
 **Non-Goals:**
 
@@ -65,7 +65,7 @@ The table of [proposal.md](proposal.md#feasibility) gives the exit codes behind 
 
 - `helm uninstall` of `teardown_stack` gets `--ignore-not-found`. The `helm uninstall` of a Helm recovery in the deploy does not change.
 - On a cluster without the chart, `deploy-stack --stack devops` skips the objects of a chart kind of the product base and exits 0 (`:1445-1466`). The teardown skips the same objects, with the present message `MESSAGES.k8s.post_helm_delete_skipped`. The new helper `_served_documents(documents, kubectl_ctx, warning)` takes the check out of `_apply_product_base_after_helm`, and both commands use it.
-- `_cluster_serves_kind` reads the rows of `kubectl api-resources` for each exit code, so the change deletes the lines `:1229-1230`. `kubectl` prints the row of a served kind also when another API group is down, and then exits 1. With those lines, the new skip would leave the CronWorkflows on the cluster and exit 0. A read with no row still answers `False`. This hides no failure of the teardown: when the API server does not answer, the other `kubectl` steps fail and are reported. The deploy prints its present warning.
+- `_cluster_serves_kind` reads the rows of `kubectl api-resources` for each exit code, so the change deletes the lines `:1229-1230`. `kubectl` prints the row of a served kind also when another API group is down, and then exits 1. With those lines, the new skip would leave the CronWorkflows on the cluster and exit 0. A read with no row still answers `False`, and both commands then print their warning. Such a read exits 1 when it fails, but also when the kind is absent and another API group is down. So the exit code does not separate the two states.
 
 ### The delete of the root kustomization leaves out three Namespaces
 
@@ -91,4 +91,5 @@ The API server refuses each delete of the Namespaces `default`, `kube-system` an
 ## Risks / Trade-offs
 
 - [A captured call shows no output while it runs, and the command drops the output of a successful call, also a warning of the API server.] → The line before each step shows the progress. The Helm install and the build apply already work this way (`:897`, `:834`).
-- [A build or the root kustomization can hold a kind of an operator that is not on the cluster. `kubectl` then deletes the other objects and exits 1. So the teardown exits 1, also the next time.] → The error names the kind. `deploy-stack` stops at the same objects on that cluster (`:834-842`, `:2021`), so the stack was never up as a whole.
+- [A build, the root kustomization or the product base can hold a kind of an operator that is not on the cluster. `k8s/devops` holds one `HTTPRoute` and one `AgentgatewayPolicy`, and `PRODUCT_BASE_POST_HELM_KINDS` holds neither kind. `kubectl` then deletes the other objects and exits 1. So the teardown exits 1, also the next time.] → The error names the kind. `deploy-stack` stops at the same objects on that cluster (`:834-842`, `:1438-1442`, `:2021`), so the stack was never up as a whole.
+- [When only the read of a chart kind fails, the teardown leaves the objects of that kind on the cluster and can exit 0.] → The warning names the kind, and the next teardown deletes the objects. The post-Helm files have the same skip today. When the API server stays down, the later `kubectl` steps fail and are reported. To start the delete after a read with no row is no better: for a stack that is gone, it exits 1 while another API group is down.

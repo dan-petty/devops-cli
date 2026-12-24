@@ -59,6 +59,7 @@ Local stub servers gave these exit codes, with `helm` v4.3.3 and `kubectl` v1.37
 | `kubectl delete -k <tree> --ignore-not-found` of the Namespaces `default`, `kube-system` and `kube-public` | 1, `this namespace may not be deleted` for each one |
 | `kubectl api-resources --api-group=argoproj.io` while `metrics.k8s.io` answers 503 | 1, and it prints the row of each `argoproj.io` kind |
 | `kubectl delete -f - --ignore-not-found` of a CronWorkflow in that state | 0, and the object is deleted |
+| `kubectl api-resources --api-group=argoproj.io` in that state, on a cluster without that group | 1, and it prints no row |
 | `helm repo add qdrant <url>` when the name has the same URL | 0 |
 | `helm repo add qdrant <url>` when the name has another URL | 1, `repository name (qdrant) already exists`; `helm repo update` then exits 0 |
 

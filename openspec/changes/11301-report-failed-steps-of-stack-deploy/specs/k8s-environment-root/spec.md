@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The teardown deletes the build of the product base in reverse
-`devops k8s teardown-stack` SHALL delete the objects of the build of the product base in the reverse order of the applies of `deploy-stack`: first the objects of a chart kind, then the others, each part in reverse. It SHALL warn and skip the objects of a chart kind that the cluster does not serve. A dry run SHALL list each object under `details.product_base_deletes`, in the order of the deletes, and SHALL give the error of a failed build under `details.product_base_failure`.
+`devops k8s teardown-stack` SHALL delete the objects of the build of the product base in the reverse order of the applies of `deploy-stack`: first the objects of a chart kind, then the others, each part in reverse. It SHALL warn and skip the objects of a chart kind that `kubectl api-resources` does not list. A dry run SHALL list each object under `details.product_base_deletes`, in the order of the deletes, and SHALL give the error of a failed build under `details.product_base_failure`.
 
 #### Scenario: The teardown of the fixture product base
 - **WHEN** a dry run of `devops k8s teardown-stack --stack devops --dry-run --product-dir <fixture>` runs on the fixture product base of the deploy test
