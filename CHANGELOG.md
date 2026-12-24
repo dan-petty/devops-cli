@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.423.5](https://github.com/dan-petty/devops-cli/compare/v0.423.4...v0.423.5) (2026-12-24)
+
+
+### Bug Fixes
+
+* **service:** name the repository of a dropped webhook event ([#11347](https://github.com/dan-petty/devops-cli/issues/11347)) ([1eaa672](https://github.com/dan-petty/devops-cli/commit/1eaa672d9a370364269e18fb725859c57562e7de))
+
 ## [0.423.4](https://github.com/dan-petty/devops-cli/compare/v0.423.3...v0.423.4) (2026-12-24)
 
 
