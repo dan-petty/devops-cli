@@ -8,12 +8,13 @@ The fix of the same fault in the readiness path (#10974, closed; pull request #1
 
 ## What Changes
 
-- `devops pr ready` on an already ready pull request reads the checks of the head before it reads the code scanning blockers. While a check of the head is pending, it prints `A check runs: <name>.` and exits 8, and it prints no code scanning blocker and no instruction to push a new head.
+- `devops pr ready` on an already ready pull request reads the checks of the head before it reads the code scanning blockers. While a check of the head is pending, it prints `A check runs: <name>.` and exits 8, also when another check of the head failed, and it prints no code scanning blocker and no instruction to push a new head.
 - A head that reports no check keeps the code scanning answer: the pending stand-in `no checks reported` of `gh pr checks` (`CheckVerdictSummary.reports_nothing`, `src/devops_cli/github/check_verdict.py:132-135`) is not a running check.
-- The pending-check message and the choice of the check name come from one function: `_judge_checks` of `src/devops_cli/roadmap/implement/implement_pull.py:240-252` becomes public as `judge_checks`, and the new ready-path helper calls it, so the draft path and the ready path report the same text.
+- The pending-check message and the choice of the check name come from one function: the pending branch of `_judge_checks` (`src/devops_cli/roadmap/implement/implement_pull.py:240-252`) becomes the public function `running_check_text`, and `_judge_checks` and the new ready-path helper call it, so the draft path and the ready path report the same text.
+- A merged pull request reads no check, because nothing waits for it. `code_scanning_blockers` already returns no blocker for one.
 - The docstring of `devops pr ready` states the behavior for an already ready pull request, and `uv run devops docs generate` rewrites `docs/commands/pr.md` and `docs/MCP_TOOLS.md`.
-- A test in `tests/commands/test_pr.py` covers an already ready pull request with a `code_scanning` rule for CodeQL and a running check, and a head that reports no check.
-- The message and the exit code of `devops pr ready` on an already ready pull request change, which a consumer observes, so the change carries a spec delta on `pr-merge-readiness`. It fits one pull request.
+- A test in `tests/commands/test_pr.py` covers an already ready pull request with a `code_scanning` rule for CodeQL and a running check, the same head with one more check that failed, a head that reports no check, and a merged pull request with a running check.
+- The message and the exit code of `devops pr ready` on an already ready pull request change, which a consumer observes, so the change carries a spec delta on `pr-merge-readiness`, which also limits the exit 1 of the present requirement to a head with no running check. It fits one pull request.
 
 ## Capabilities
 
@@ -43,4 +44,4 @@ Confirmed on `origin/main` `01c0cf355` of this checkout, Python 3.15.3 (`uv 0.13
 
 ## Existing Tool Considered
 
-The alternatives check of 2026-12-23 in the issue body records verdict `none` and names no tool. The need is a fix in the project's own CLI, and the pieces exist: `read_pr_checks` reads the check state of the head through `gh pr checks` (`src/devops_cli/github/check_verdict.py:511-539`), and `_judge_checks` already turns a pending check into the message and the exit-8 answer (`src/devops_cli/roadmap/implement/implement_pull.py:240-252`). The change calls both and adds no dependency. Cost to build, keep and fix: about 1,000-2,000 tokens and under 1 hour, for one helper of about 10 lines and one test. Internal code deleted: none; `_judge_checks` keeps its body and becomes public as `judge_checks`.
+The alternatives check of 2026-12-23 in the issue body records verdict `none` and names no tool. The need is a fix in the project's own CLI, and the pieces exist: `read_pr_checks` reads the check state of the head through `gh pr checks` (`src/devops_cli/github/check_verdict.py:511-539`), and `_judge_checks` already turns a pending check into the message (`src/devops_cli/roadmap/implement/implement_pull.py:240-252`). The change uses both and adds no dependency. Cost to build, keep and fix: about 1,000-2,000 tokens and under 1 hour, for one helper of about 10 lines, one function that moves out of `_judge_checks`, and four tests. Internal code deleted: none.
