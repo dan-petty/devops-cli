@@ -72,12 +72,15 @@
 
 ## 5. The guard test holds the line
 
-- [ ] 5.1 Write `tests/telemetry/test_row_pod_series.py`'s guard cases: `ROW_POD_MODULES` names the
-  seven modules of the design, the `ast` walk collects each `GLOBAL_METRICS` write and fails on a
-  name that is not in `SERVICE_SERIES_NAMES`, a case asserts that the 8 names of
-  `SERVICE_SERIES_NAMES` are each written by a module of the Service process, and a case feeds a
-  synthetic module that writes `GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_IMPLEMENT_TOKENS, 1)`
-  and asserts the failure names the file, the line and the series.
+- [ ] 5.1 Write the guard cases of `tests/telemetry/test_row_pod_series.py`. The `ast` walk reads
+  each `*.py` file below `src/devops_cli/roadmap/` and `src/devops_cli/github/`, with no list of
+  modules, and collects each `GLOBAL_METRICS` write. It fails on a name that is not in
+  `SERVICE_SERIES_NAMES` and on a first argument that is no constant. The case also asserts that
+  the walk found a write in `roadmap/shared_state.py` and one in `roadmap/job_launcher.py`. A
+  second case asserts that the 8 names of `SERVICE_SERIES_NAMES` are each written by a module of
+  the Service process. A third case feeds a synthetic module that writes
+  `GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_IMPLEMENT_TOKENS, 1)` and asserts that the
+  failure names the file, the line and the series.
   - Verification: `$ uv run pytest tests/telemetry/test_row_pod_series.py -q`
 
 ## 6. The series without a writer go, with their alerts and panels

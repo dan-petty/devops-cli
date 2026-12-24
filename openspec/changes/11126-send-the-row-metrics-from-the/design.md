@@ -157,14 +157,16 @@ must not count keeps its job matcher.
 
 `tests/telemetry/test_row_pod_series.py`:
 
-1. A list `ROW_POD_MODULES` names the modules whose code runs in a row pod:
-   `src/devops_cli/roadmap/stage/stage_submit.py`, `roadmap/fix_checks_row.py`,
-   `roadmap/implement/implement_submit.py`, `roadmap/implement/consecutive_failures.py`,
-   `roadmap/run.py`, `roadmap/sweep.py`, `github/hook_deliveries.py`. The test reads each file
-   with `ast` and collects every call of a method of `GLOBAL_METRICS`, with the name of the
-   constant of its first argument. A case fails for each name that is not in
-   `SERVICE_SERIES_NAMES` (a series that only a row pod writes must be a declared instrument), and
-   the message names the file, the line and the series.
+1. The guard reads each `*.py` file below `src/devops_cli/roadmap/` and `src/devops_cli/github/`
+   with `ast`. The code of these two folders runs in the row pods. The guard has no list of
+   modules, because a list omits each module that a later change adds: an earlier form of this
+   plan omitted `roadmap/shared_state.py` and `roadmap/job_launcher.py`. The guard collects every
+   call of a method of `GLOBAL_METRICS`, with the name of the constant of its first argument. A
+   case fails for each name that is not in `SERVICE_SERIES_NAMES` (a series that only a row pod
+   writes must be a declared instrument), and for a first argument that is no constant of
+   `config/constants.py`. The message names the file, the line and the series. A second assertion
+   says that the walk found a write in `roadmap/shared_state.py` and one in
+   `roadmap/job_launcher.py`, so a walk that reads no file cannot pass.
 2. A case walks `SERVICE_SERIES_NAMES` and asserts that each name is written by a module of the
    Service process: the `GLOBAL_METRICS` calls of `server/counter_series.py`,
    `server/service.py`, `server/routes/webhooks.py`, `server/routes/telemetry.py`,
