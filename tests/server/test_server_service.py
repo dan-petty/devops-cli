@@ -193,37 +193,28 @@ def test_webhook_authentication_rejections(caplog: pytest.LogCaptureFixture) -> 
 
 def test_an_event_of_an_unmanaged_repository_is_acknowledged_and_starts_nothing() -> None:
     """GitHub keeps an answer that is not 2xx as a failed delivery, and the row `redeliver` then
-    asks for the same event again (#11242)."""
-    received: list[TriggerBatch] = []
+    asks for the same event again (#11242). The event counts as rejected, so the alert
+    `RoadmapServiceWebhookEventMissing` does not take it for an event of a managed repository."""
+    received: list[tuple[str, str, str]] = []
     app = create_service_app(
-        jobs={LANE: received.append},
-        settings=_make_settings(repos=["example-org/repo1"]),
+        settings=_make_settings(repos=[REPO_A]),
         webhook_secret="secret-1",
+        consumers=[_recording_consumer(frozenset({"issues"}), received)],
     )
-    payload = json.dumps(
-        {"repository": {"full_name": "example-org/unmanaged"}, "action": "opened"}
-    ).encode("utf-8")
-    headers = {
-        "Content-Type": "application/json",
-        CONST_GH_WEBHOOK_EVENT_HEADER: "issues",
-        CONST_GH_WEBHOOK_DELIVERY_HEADER: "deliv-unmanaged",
-    }
+    unmanaged = _event_payload() | {"repository": {"full_name": "example-org/unmanaged"}}
 
     with TestClient(app) as client:
-        signed = client.post(
-            "/webhooks/github",
-            content=payload,
-            headers={**headers, CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(payload, "secret-1")},
-        )
-        forged = client.post(
-            "/webhooks/github",
-            content=payload,
-            headers={**headers, CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(payload, "secret-2")},
-        )
+        signed = _github_post(client, "issues", unmanaged, "unmanaged-1")
+        counted = _delivery_series(client)
+        forged = _github_post(client, "issues", unmanaged, "unmanaged-2", secret="secret-2")
 
-    assert (signed.status_code, signed.json()) == (200, {"status": "unmanaged_repository"})
+    assert (signed.status_code, signed.json(), received) == (
+        200,
+        {"status": "unmanaged_repository"},
+        [],
+    )
+    assert counted == {("github", "issues", "rejected"): 1.0}
     assert forged.status_code == 401
-    assert [batch for batch in received if set(batch.counts) != {("poll", "", "")}] == []
 
 
 def test_app_level_webhook_events_without_repository() -> None:
