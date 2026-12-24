@@ -2,15 +2,15 @@
 
 ## Context
 
-`pre_commit()` (`src/devops_cli/roadmap/phases/agent.py:293-310`) returns the exit status and the
-masked tail of the output of `pre-commit`. `_hooks_failure()` (`agent.py:326-360`) prints
-`agent_hooks_ran` with only `stage` and `status` (`agent.py:353`), then returns `_HookFailure` with
-the output. `_checked()` puts that output in `agent_repair_request` (`agent.py:583`).
+`pre_commit()` (`src/devops_cli/roadmap/phases/agent.py:295-312`) returns the exit status and the
+masked tail of the output of `pre-commit`. `_hooks_failure()` (`agent.py:327-361`) prints
+`agent_hooks_ran` with only `stage` and `status` (`agent.py:354`), then returns `_HookFailure` with
+the output. `_checked()` puts that output in `agent_repair_request` (`agent.py:585`).
 
 The message templates are at `src/devops_cli/lang/en/messages.py:3746` (`agent_hooks_ran`) and
-`:3752-3755` (`agent_repair_request`). The gate runs `trusted_config()` (`agent.py:314-323`), which
+`:3752-3755` (`agent_repair_request`). The gate runs `trusted_config()` (`agent.py:315-324`), which
 reads `.pre-commit-config.yaml` from `request.default_ref`, and `_hooks_failure()` runs
-`git reset --hard HEAD` at `agent.py:338`. The default branch configuration defines
+`git reset --hard HEAD` at `agent.py:339`. The default branch configuration defines
 `root-untracked-files` at `.pre-commit-config.yaml:128-141`, which reads
 `git ls-files --others --exclude-standard` from the checkout.
 
@@ -49,27 +49,31 @@ The installed package writes `- hook id:` before `- exit code:` in each failed h
 
 ## Decisions
 
-### D1. Pair `- hook id:` and `- exit code:` lines from the hook output
+### D1. Pair `- hook id:` and `- exit code:` lines of one failed hook block
 
 Add `_failed_hooks(output: str) -> tuple[tuple[str, int], ...]` to
 `src/devops_cli/roadmap/phases/agent.py`. It scans `output.splitlines()` in order and holds at most
-one pending hook id. Each stripped line that starts with `- hook id:` sets the pending hook id to
-the remaining text. Each stripped line that starts with `- duration:` leaves the pending id in
-place, because `pre-commit` writes `- duration:` between `- hook id:` and `- exit code:` when it
-prints durations (`pre_commit/commands/run.py:218-224`). Each stripped line that starts with
-`- exit code:` with a pending id parses the remaining text as an integer; when that succeeds, it
-appends `(hook_id, code)`. It clears the pending id in every case, also when the integer parse
-fails. Any other stripped line clears the pending id, because the metadata block holds only the
-`- duration:` line between `- hook id:` and `- exit code:`.
+one pending hook id. A failed hook block starts at a stripped line that matches the pre-commit
+failed status line: at least one `.` directly before the final `Failed`
+(`pre_commit/commands/run.py:41-43`, `:186`, `:208-215`). Only the next stripped line can set the
+pending hook id, and only when it starts with `- hook id:`; the remaining text is the id. Each
+stripped line that starts with `- duration:` leaves the pending id in place, because `pre-commit`
+writes `- duration:` between `- hook id:` and `- exit code:` when it prints durations
+(`pre_commit/commands/run.py:218-224`). Each stripped line that starts with `- exit code:` with a
+pending id parses the remaining text as an integer; when that succeeds, it appends
+`(hook_id, code)`.
+It clears the pending id in every case, also when the integer parse fails. Any other stripped line
+clears the pending id, because the metadata block holds only the `- duration:` line between
+`- hook id:` and `- exit code:`.
 
-Hook output cannot pair with a pending id. A hook that fails only because it modified files prints
-`- hook id:` and `- files were modified by this hook`, with no `- exit code:` line
-(`pre_commit/commands/run.py:215-227`). The `- files were modified by this hook` line or the
-following empty line clears the pending id before the output of the hook starts. A line
-`- exit code:` inside that output therefore gives no pair. A verbose passed hook also prints
-`- hook id:` with no `- exit code:`, and its following `- duration:` line or the next hook line
-clears or replaces the pending id. These cases match the issue definition, which takes names and
-codes from the two lines of one failed hook block.
+A `- hook id:` line or a `- exit code:` line in hook output gives no pair. Hook output starts after
+the blank line that follows the metadata block (`pre_commit/commands/run.py:230-233`), so such a
+line is not the next line after a failed status line. A hook that fails only because it modified
+files prints `- hook id:` and `- files were modified by this hook`, with no `- exit code:` line
+(`pre_commit/commands/run.py:217-228`); the `- files were modified by this hook` line clears the
+pending id. A verbose passed hook prints `- hook id:` after a `Passed` status line, which gives no
+pending id. These cases match the issue definition, which takes names and codes from the two lines
+of one failed hook block.
 
 ### D2. Put the hook list in a suffix of the existing message
 
@@ -91,7 +95,7 @@ that file does not repair a failure. It also says that `git reset --hard` does n
 that no commit holds, and that the agent must remove such a file from the checkout when a hook
 names it, in particular `root-untracked-files`. The placeholders stay `{check}` and `{output}`.
 
-The text carries both facts in the one message that `_checked()` formats at `agent.py:583`, so
+The text carries both facts in the one message that `_checked()` formats at `agent.py:585`, so
 every repair round reaches the agent with them and no new call site is needed.
 
 ## Rejected alternatives
@@ -117,10 +121,11 @@ every repair round reaches the agent with them and no new call site is needed.
   hook for that case; the agent still gets the full output in the repair request. This follows the
   `- hook id:` and `- exit code:` definition in #11296.
 - Hook output is data and can print lines that look like `- hook id:` or `- exit code:`. The parser
-  clears a pending id at the first line outside the hook metadata block, so such output gives no
-  wrong pair with a preceding modified-files hook. It limits a name to the rest of one stripped
-  line and a code to an integer, and the log line keeps no other output text. The displayed name
-  still comes from the default branch hook configuration in the normal case.
+  sets a pending id only from the line after a failed status line, so metadata lines in hook output
+  give no pair. It limits a name to the rest of one stripped line and a code to an integer, and the
+  log line keeps no other output text. The displayed name still comes from the default branch hook
+  configuration in the normal case. A hook output that also copies a complete failed status line
+  before the metadata lines is indistinguishable from a real block by text alone.
 
 ## Migration Plan
 

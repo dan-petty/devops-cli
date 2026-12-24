@@ -4,14 +4,20 @@
 
 ### Requirement: A failed hook run names each failed hook and its exit code
 When a `pre-commit` run fails, the agent log line SHALL name each failed hook with its exit code,
-taken from the `- hook id:` and `- exit code:` lines of the run output, in the form
-`<hook id> (<exit code>)`. The line SHALL hold no other text of the run output.
+taken from the `- hook id:` and `- exit code:` lines of the failed hook block that follows a
+`Failed` status line, in the form `<hook id> (<exit code>)`. The line SHALL hold no other text of
+the run output.
 
 #### Scenario: Two failed hooks and one passed hook
 - **WHEN** a hook run fails with output that holds two failed `- hook id:` entries with
   `- exit code:` lines and one passed hook
 - **THEN** the printed `agent_hooks_ran` line names both failed hook ids with their exit codes,
   omits the passed hook, and holds no other hook output text
+
+#### Scenario: Hook output holds metadata-like lines
+- **WHEN** the output of a failed hook holds a `- hook id:` line and an `- exit code:` line
+- **THEN** the printed `agent_hooks_ran` line names only the hooks of the blocks that follow a
+  `Failed` status line, and holds no text of the hook output
 
 ### Requirement: A passing hook run keeps the existing line
 A hook run that passes SHALL write the same agent log line as before this change, with no hook

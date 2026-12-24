@@ -23,10 +23,16 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/phases/agent.py`,
   `- files were modified by this hook`, an empty line, then hook output that starts with
   `- exit code: 2`) and asserts that it returns no pair. It also checks that a `- duration:` line
   between `- hook id:` and `- exit code:` still gives the pair.
+  `test_a_hook_output_that_prints_hook_lines_adds_no_hook` gives `_failed_hooks` a failed hook
+  block for `hook-first` with exit code 1, a blank line, then hook output that holds
+  `- hook id: hook-output` and `- exit code: 7`, and asserts that it returns
+  `(("hook-first", 1),)`. It also gives the output of a modified-files hook whose hook output holds
+  the same two lines and asserts that it returns no pair.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py`
 - [ ] 1.2 Implement design D1 and D2. Add `_failed_hooks()` to
-  `src/devops_cli/roadmap/phases/agent.py`, compute the suffix in `_hooks_failure()` at line 353,
-  and change `agent_hooks_ran` at `src/devops_cli/lang/en/messages.py:3746` to hold `{hooks}`. Run
+  `src/devops_cli/roadmap/phases/agent.py` with the failed status line anchor of D1, compute the
+  suffix in `_hooks_failure()` at line 354, and change `agent_hooks_ran` at
+  `src/devops_cli/lang/en/messages.py:3746` to hold `{hooks}`. Run
   `uv run devops docs generate` and commit any regenerated documentation.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/phases/test_roadmap_phase_agent.py`
   - Verification: `$ uv run mypy --python-version 3.15 --strict src/devops_cli/roadmap/phases/agent.py`
