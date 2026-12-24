@@ -1573,7 +1573,7 @@ def sweep_cmd(
                     f"skipped_budget={len(result.skipped_budget)} failed={len(result.failed)}\n"
                 )
     if not repo.strip():
-        _run_absent_repo_cleanup(targets, service_state_dir())
+        _run_absent_repo_cleanup(targets, service_state_dir().parent)
     _raise_for_failed_parts(failed)
 
 

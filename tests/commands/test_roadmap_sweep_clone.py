@@ -21,6 +21,7 @@ from devops_cli.config.constants import CONST_GITHUB_CLONE_URL
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap import sweep
 from devops_cli.roadmap.run import JobOutcome, JobRow, repo_clone_path
+from devops_cli.roadmap.shared_state import SENTINEL_KEY
 from devops_cli.roadmap.sweep import absent_repo_waiting_key, cleanup_absent_repositories
 from devops_cli.telemetry import service_status
 from devops_cli.telemetry.instruments import PROJECT_COMMITS, PROJECT_STARS
@@ -156,3 +157,33 @@ def test_the_cleanup_keeps_the_clone_of_a_repository_that_is_not_absent(
 
     assert (result.cleaned, result.removed_clones) == ((), ())
     assert (cloned[0] / ".git").is_dir()
+
+
+def test_the_sweep_cleanup_skips_a_window_key_and_deletes_the_clone_of_a_removed_repository(
+    cli: Callable[..., Any],
+    cloned: list[Path],
+    isolate_data_dir: Path,
+    roadmap_state_valkey: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The cleanup skips a shared request window key and deletes the clone of a removed repository
+    after the 7-day wait (#11222)."""
+    client = roadmap_state_valkey.client
+    client.set(SENTINEL_KEY, NOW.isoformat())
+    window_key = "roadmap:v1:limits:LIMITER/abc/all/4000/1/hour"
+    client.set(window_key, "1")
+    gone = RepoRef("Zeta/Gone")
+    record = {
+        "repo": gone.key,
+        "first_absent_at": (datetime.now(UTC) - timedelta(days=8)).isoformat(),
+    }
+    client.set(absent_repo_waiting_key(gone), json.dumps(record))
+    clone = repo_clone_path(isolate_data_dir, gone.key)
+    (clone / ".git").mkdir(parents=True)
+
+    result = cli("roadmap", "sweep")
+
+    assert result.exit_code == 0, result.output
+    assert not clone.exists()
+    assert "Absent repository cleanup failed after sweep" not in caplog.text
+    assert client.get(window_key) == "1"
