@@ -668,14 +668,14 @@ tests:
     input_series:
       # Pod a counts 3 failures from minute 0 to minute 3, then stays at 3. Pod b starts at zero at
       # minute 10 (#3495) and counts 2 failures by minute 12.
-      - series: 'devops_cli_service_implement_failures_total{job="roadmap-service", pod="a", repo="example/app", class="ci_infra"}'
+      - series: 'devops_cli_service_implement_failures_total{job="roadmap-sweep", pod="a", repo="example/app", class="ci_infra"}'
         values: '0+1x3 3x40'
-      - series: 'devops_cli_service_implement_failures_total{job="roadmap-service", pod="b", repo="example/app", class="ci_infra"}'
+      - series: 'devops_cli_service_implement_failures_total{job="roadmap-sweep", pod="b", repo="example/app", class="ci_infra"}'
         values: '_x10 0+1x2 2x40'
     promql_expr_test:
       # The range is anchored, so increase() takes the samples that the range holds and
       # extrapolates nothing: the sum reads 5 where the counts are 5 (#11126).
-      - expr: sum(increase(devops_cli_service_implement_failures_total{job="roadmap-service", class="ci_infra"}[1h] anchored))
+      - expr: sum(increase(devops_cli_service_implement_failures_total{job="roadmap-sweep", class="ci_infra"}[1h] anchored))
         eval_time: 50m
         exp_samples:
           - labels: '{}'
@@ -684,19 +684,22 @@ tests:
   - name: Two sweep pods that each send 0 and 1 add 2 in the anchored range
     interval: 1m
     input_series:
-      # Each sweep pod primes its label set at 0 and counts 1, and ends (#11126). The anchored
-      # range takes the samples that it holds, so the two pods give 2 and no extrapolation.
-      - series: 'devops_cli_service_stage_jobs_total{job="roadmap-sweep", pod="a", repo="example/app", result="failed", class="spend_limit"}'
-        values: '0 1 1'
-      - series: 'devops_cli_service_stage_jobs_total{job="roadmap-sweep", pod="b", repo="example/app", result="failed", class="spend_limit"}'
-        values: '_ _ 0 1 1 1'
+      # Each sweep pod sends 0 and then 1 for its label set, and ends (#11126). The anchored range
+      # takes the samples that it holds, so the two pods give 2, and a bare range gives 3.
+      - series: 'devops_cli_service_implement_failures_total{job="roadmap-sweep", pod="a", repo="example/app", class="ci_infra"}'
+        values: '_x4 0 1'
+      - series: 'devops_cli_service_implement_failures_total{job="roadmap-sweep", pod="b", repo="example/app", class="ci_infra"}'
+        values: '_x24 0 1'
     promql_expr_test:
-      - expr: sum(increase(devops_cli_service_stage_jobs_total{job="roadmap-sweep", class="spend_limit"}[1h] anchored))
-        eval_time: 6m
+      - expr: sum(increase(devops_cli_service_implement_failures_total{job="roadmap-sweep", class="ci_infra"}[1h] anchored))
+        eval_time: 50m
         exp_samples:
           - labels: '{}'
             value: 2
 
+  # A state record that the Service could not write (#4048). The gauge is 1 while the last write of
+  # the record failed and 0 after the next good write. The rule waits 15 minutes, so a fault that
+  # the next write repairs does not alert.
   - name: A record that stays unwritten for 15 minutes fires with its name; a repaired record and another job do not count
     interval: 1m
     input_series:
@@ -901,16 +904,19 @@ tests:
               summary: "A fix-checks Job of example/slow ended with no result line in the last hour"
               description: "The pod of the Job wrote no result line. After an eviction, a drain or a kill (result none) the watch row starts the next attempt within roadmap.implement.continuations_per_item; after an exit 1 (result error) or the end by its deadline (result deadline) it starts none. Read the Job with kubectl get jobs -n devops -l app.kubernetes.io/component=roadmap-fix-checks (docs/CLUSTER.md, Roadmap service)."
 
+  # The count of stops of one failure class in a row (#6039). Three or more fire at once for the
+  # repository and the class, a count of 2 and of 0 stay quiet, a new pod that sends the same value
+  # keeps the alert, and the series of a workstation and of the Service's own job do not count.
   - name: Three consecutive implement failures of one class fire; two, zero and a workstation do not
     interval: 1m
     input_series:
-      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", repo="example/app", class="plan_defect", pod="roadmap-service-a"}'
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", repo="example/app", class="plan_defect", pod="roadmap-sweep-a"}'
         values: '0 1 2 3 3 3 _ _ _ _'
-      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", repo="example/app", class="plan_defect", pod="roadmap-service-b"}'
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", repo="example/app", class="plan_defect", pod="roadmap-sweep-b"}'
         values: '_ _ _ _ _ _ 3 3 3 3'
-      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", repo="example/two", class="test", pod="roadmap-service-a"}'
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", repo="example/two", class="test", pod="roadmap-sweep-a"}'
         values: '2x10'
-      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", repo="example/zero", class="lint", pod="roadmap-service-a"}'
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", repo="example/zero", class="lint", pod="roadmap-sweep-a"}'
         values: '0x10'
       - series: 'devops_cli_service_implement_consecutive_failures{job="devops-cli", repo="example/workstation", class="test"}'
         values: '5x10'

@@ -24,6 +24,7 @@ from markdown_it import MarkdownIt
 
 from devops_cli.ai.client import models
 from devops_cli.config.constants import (
+    CONST_K8S_SERVICE_HOST_ENV,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT,
 )
 from devops_cli.exceptions.k8s import ClusterJobError
@@ -62,6 +63,7 @@ from devops_cli.telemetry.instruments import (
     SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL,
     SERVICE_IMPLEMENT_TOKENS_TOTAL,
 )
+from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.kubernetes import (
     FakeCluster,
@@ -1854,6 +1856,49 @@ def test_job_reporting_emits_pipeline_outcome_metrics_and_repair_rounds_and_toke
     assert _implement_jobs("fix", "succeeded") - before_jobs == 1
     assert _repair_rounds_count("fix") - before_repairs == 3
     assert _tokens_count("fix") - before_tokens == 1500
+
+
+def test_a_pod_sends_zero_and_then_the_count_of_each_counter_of_a_failed_implement_job(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    otlp: FakeCollector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In a cluster pod, `increase()` loses a count that no point of 0 comes before (#11126)."""
+    monkeypatch.setenv(CONST_K8S_SERVICE_HOST_ENV, "192.0.2.10")
+    number = seed_staged(store, title="fix(roadmap): count each result once")
+    _round(store, staged_repo)
+    store.set_field(
+        _held(store, number),
+        ItemField.STATUS,
+        "Blocked",
+        marks={
+            ImplementRecordKey.STOPPED: "group 1",
+            ImplementRecordKey.FAILURE: "plan_defect",
+            ImplementRecordKey.REPAIR_ROUNDS: "1",
+            ImplementRecordKey.SPEND: _spend_of(1200),
+        },
+    )
+    _end(kube, "Failed")
+    otlp.clear()
+
+    _round(store, staged_repo)
+
+    of_class = {"repo": STAGE_REPO, "item_class": "fix"}
+    for instrument, labels, count in (
+        (
+            SERVICE_IMPLEMENT_JOBS_TOTAL,
+            {**of_class, "size_bucket": "none", "result": "failed"},
+            1.0,
+        ),
+        (SERVICE_IMPLEMENT_FAILURES_TOTAL, {"repo": STAGE_REPO, "class": "plan_defect"}, 1.0),
+        (SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL, of_class, 1.0),
+        (SERVICE_IMPLEMENT_TOKENS_TOTAL, of_class, 1200.0),
+    ):
+        assert otlp.points(instrument.name) == [(labels, 0.0), (labels, count)]
+        assert instrument.name not in GLOBAL_METRICS.export_prometheus_text()
 
 
 def test_a_stop_that_the_runner_wrote_and_exited_zero_counts_once_as_a_stopped_attempt(

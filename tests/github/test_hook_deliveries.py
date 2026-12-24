@@ -19,6 +19,7 @@ from devops_cli.config.defaults import (
 from devops_cli.exceptions import GitHubOperationError
 from devops_cli.github.hook_deliveries import report_delivery_failures, reset_delivery_reads
 from devops_cli.telemetry.instruments import SERVICE_WEBHOOK_DELIVERY_FAILURES
+from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import API, GitHubApiFake, github_json
 from tests.support.fakes.otlp import FakeCollector, gauge_value
@@ -166,19 +167,23 @@ def test_app_deliveries_filter_to_repository_and_ignore_repository_routes(
 
 def test_a_good_read_that_finds_no_failure_sends_a_zero_sample(
     app_deliveries: _AppHookDeliveriesFake,
-    clock: ClockFake,
+    otlp: FakeCollector,
 ) -> None:
-    """A good read that finds no failed delivery sends a sample of 0 under the code `none`, so
-    the gauge shows the newest pod found no failure (#11126)."""
-    app_deliveries.seed((1, 1, 403, REPO), (2, 2, 403, REPO))
+    """The metrics pod that finds no failed delivery sends 0 with the code `none`. It knows no code
+    of an earlier pod, so it cannot send 0 for that code (#11126)."""
+    app_deliveries.seed(*((number, 1, 403, REPO) for number in range(8)))
     report_delivery_failures(REPO, NOW, REPO_ID)
-    before = _failures("403")
-    _hold_ends(clock)
+    reset_delivery_reads()
 
-    app_deliveries.seed((3, -12, 202, REPO), (4, 3, 202, REPO))
+    app_deliveries.seed((8, -12, 202, REPO), (9, 3, 202, REPO))
     failed = report_delivery_failures(REPO, NOW + timedelta(minutes=13), REPO_ID)
 
-    assert (before, dict(failed), _failures("none")) == (2.0, {}, 0.0)
+    assert dict(failed) == {}
+    assert otlp.points(SERVICE_WEBHOOK_DELIVERY_FAILURES.name) == [
+        ({"repo": REPO, "code": "403"}, 8.0),
+        ({"repo": REPO, "code": "none"}, 0.0),
+    ]
+    assert SERVICE_WEBHOOK_DELIVERY_FAILURES.name not in GLOBAL_METRICS.export_prometheus_text()
 
 
 def test_a_read_counts_across_pages_since_last_good_read(

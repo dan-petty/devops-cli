@@ -1574,9 +1574,9 @@ class FailureLedger:
     failed probe round sets a new retry time, and a success clears the job's record. A poll or a
     webhook alone brings no new input, so a failing job costs one round for each wait and not one
     for each round (#11132). With a `record`, the ledger is kept in that file at each change and
-    read back when the ledger is made, so a restart of the Service keeps it (#2474). The Service's
-    /metrics shows each job that failed its limit of rounds in a row, with the class of its last
-    failure (#2475).
+    read back when the ledger is made, so a restart of the Service keeps it (#2474). The row pod
+    sends a gauge over OTLP for each job that failed its limit of rounds in a row, with the class
+    of its last failure (#2475, #11126).
 
     The ledger also holds the cause of each failed round: the value of its failure class, for the
     log line that suspends a job. The record keeps the causes, so a restart does not make them

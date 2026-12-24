@@ -59,7 +59,7 @@ from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.tracer import reset_tracer
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import GitHubApiFake, github_json
-from tests.support.fakes.otlp import FakeCollector
+from tests.support.fakes.otlp import FakeCollector, gauge_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.fakes.valkey import valkey_client_on
 from tests.support.service_stop import stop_error
@@ -643,7 +643,7 @@ def test_the_failure_file_of_an_earlier_version_loads_and_the_ledger_writes_caus
     kept = FailureLedger(limit=3, record=record)
     assert kept.suspended(REPO_A, "refine", "abc", START)
     assert (
-        _exported_gauge(
+        gauge_value(
             otlp,
             SERVICE_JOB_SUSPENDED.name,
             {"repo": REPO_A, "row": "refine", "class": "unknown"},
@@ -692,18 +692,8 @@ def _gauge(name: str, labels: dict[str, str] | None = None) -> float:
     return GLOBAL_METRICS.get_gauge_value(name, labels=labels)
 
 
-def _exported_gauge(otlp: FakeCollector, name: str, labels: Mapping[str, str]) -> float | None:
-    """The value of the newest point of the gauge `name` with `labels`, or None."""
-    points = [
-        value
-        for attributes, value in otlp.points(name)
-        if all(str(attributes.get(key)) == item for key, item in labels.items())
-    ]
-    return points[-1] if points else None
-
-
 def _suspended_metric(otlp: FakeCollector) -> float | None:
-    return _exported_gauge(
+    return gauge_value(
         otlp,
         SERVICE_JOB_SUSPENDED.name,
         {"repo": REPO_A, "row": "intake", "class": "ci_infra"},

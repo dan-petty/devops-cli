@@ -58,11 +58,7 @@ def test_prime_service_counters_holds_counter_cardinality_within_budget() -> Non
     prime_service_counters(NINE_REPOS)
 
     over_budget = {
-        family.name: sum(
-            1
-            for sample in family.samples
-            if sample.name == family.name.removesuffix("_base") + "_total"
-        )
+        family.name: sum(1 for sample in family.samples if sample.name == f"{family.name}_total")
         for family in GLOBAL_METRICS.registry.collect()
         if family.type == "counter"
     }

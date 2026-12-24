@@ -2041,8 +2041,8 @@ CONST_SERVICE_METRIC_STATE_UNKEPT: Final[str] = "devops_cli_service_state_unkept
 CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES: Final[str] = (
     "devops_cli_service_webhook_delivery_failures"
 )
-# Counts the stops of the implement job by failure `class` (#3065). The Service counts when a round
-# reports the Job that ended, because the pod of a runner Job is not scraped.
+# Counts the stops of the implement job by failure `class` (#3065). The row pod that reports the
+# ended Job sends the series over OTLP (#11126).
 CONST_SERVICE_METRIC_IMPLEMENT_FAILURES: Final[str] = "devops_cli_service_implement_failures_total"
 # Counts the runner Jobs that the implement row reports, by `repo`, `item_class` and `result` (#3069):
 # `succeeded`, `failed`, `stopped` (a stop that the runner wrote), `evicted` and `gone` (#10639).

@@ -37,9 +37,6 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
     CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
     CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
-    CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
-    CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
-    CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
     CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,
     CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
     CONST_SERVICE_METRIC_JOB_SUSPENDED,
@@ -229,7 +226,7 @@ ARGO_WORKFLOWS_GROUP = "argo-workflows"
 DEVOPS_CLI_COMMANDS_GROUP = "devops-cli-commands"
 # The rules over project brain upkeep, reads, sync lag, and durable storage (#4699).
 PROJECT_BRAIN_GROUP = "project-brain"
-# The rules over valkey-roadmap availability and sentinel presence (#4563).
+# The rule over valkey-roadmap availability (#4563).
 VALKEY_ROADMAP_GROUP = "valkey-roadmap"
 # The rule over the commands that the Valkey cache tier refused (#9201).
 VALKEY_CACHE_GROUP = "valkey-cache"
@@ -438,17 +435,13 @@ SERVED_SERIES = frozenset(
         # The stage Jobs that the stage row reports and the implement failures by class (#6821).
         CONST_SERVICE_METRIC_STAGE_JOBS,
         CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
-        CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
-        CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
-        CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
         # The stops of one failure class in a row, by repository and class (#6039).
         CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
         # The suspended rows and the seconds before each runs again (#4065).
         CONST_SERVICE_METRIC_JOB_SUSPENDED,
         CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
         "devops_cli_service_state_unkept",
-        # The Job creates that the API refused, which the gauge of the job launcher sets, and the
-        # rounds that failed before any row ran, which the Service increments (#9201).
+        # The Job creates that the API refused, which the gauge of the job launcher sets (#9201).
         CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
         # GitHub's record of the failed deliveries of the hooks, set by the metrics row (#5017).

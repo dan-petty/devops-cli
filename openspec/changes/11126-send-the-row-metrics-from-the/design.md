@@ -80,7 +80,9 @@ and N:
 
 A ratio uses the form too, so that one test holds one rule. The recorded series of the SLO keep the bare
 range, because Prometheus records the SLO as a ratio. The rules of the row pod counters use the form
-too, and give the same alerts with a bare range, because an alert compares the value with 0.
+too. The record `repo_lane_row:devops_cli_service_jobs_total:increase1h` gives 2 for two pods that
+count 1 each, and 3 with a bare range. The alerts are the same with a bare range, because an alert
+compares the value with 0.
 
 An `anchored` range takes the start value from a sample less than 5 minutes before the window. The
 present cases of panels 36 and 69 hold one sample each 15 minutes, which no row pod sends, so their

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from devops_cli.config.constants import (
+    CONST_K8S_SERVICE_HOST_ENV,
     CONST_ROADMAP_OWNER_SERVICE,
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
 )
@@ -324,6 +325,24 @@ def test_the_row_makes_no_model_call_and_no_model_clone(
     outcome = STAGE_ROW.runner(store=store, repo=STAGE_REPO, clone_path=stage_repo.clone)
 
     assert (outcome, len(_workflows(kube))) == (JobOutcome(queue=1), 1)
+
+
+def test_a_pod_sends_zero_and_then_one_for_the_stage_job_that_it_counts(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    kube: FakeCluster,
+    otlp: FakeCollector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In a cluster pod, `increase()` loses a count that no point of 0 comes before (#11126)."""
+    monkeypatch.setenv(CONST_K8S_SERVICE_HOST_ENV, "192.0.2.10")
+    seed_stageable(store)
+
+    _round(store, stage_repo)
+
+    labels = {"repo": STAGE_REPO, "result": "created", "class": "none"}
+    assert otlp.points(SERVICE_STAGE_JOBS_TOTAL.name) == [(labels, 0.0), (labels, 1.0)]
+    assert SERVICE_STAGE_JOBS_TOTAL.name not in GLOBAL_METRICS.export_prometheus_text()
 
 
 def test_a_round_with_no_repository_is_refused_before_any_request(

@@ -4,7 +4,9 @@ A row pod runs the rows of one sweep, or the metrics of each repository, and end
 scrapes it, so a series that it writes to `GLOBAL_METRICS` is lost. The guards of this module read
 the source of `roadmap/` and `github/`: each series there is a declared instrument, or a series
 that the Service process also writes. The other tests hold the zero sample before a count, the
-number of series of one sweep pod, and the `anchored` range of each query of a count.
+labels of the gauges, the number of series of one sweep pod, and the `anchored` range of each
+query of a count. The test of a writer that needs a cluster or GitHub is in the test file of that
+writer: `stage`, `watch`, `implement` and the failed deliveries.
 """
 
 from __future__ import annotations
@@ -21,8 +23,10 @@ import pytest
 import yaml
 
 from devops_cli.config import constants
+from devops_cli.roadmap.failure import FailureClass, retry_after
+from devops_cli.roadmap.implement.consecutive_failures import ConsecutiveFailures
 from devops_cli.roadmap.project_review import sre_signals
-from devops_cli.roadmap.run import JobRow, run_due_jobs
+from devops_cli.roadmap.run import FailureLedger, JobRow, run_due_jobs
 from devops_cli.roadmap.sweep import SWEEP_ROWS
 from devops_cli.telemetry.instruments import (
     SERVICE_FIX_CHECKS_JOBS_TOTAL,
@@ -209,6 +213,52 @@ def test_a_workstation_sends_no_zero_sample(
     monkeypatch.delenv(constants.CONST_K8S_SERVICE_HOST_ENV, raising=False)
 
     assert _stage_row_points(seeded_store, tmp_path, otlp) == [(LABELS, 1.0)]
+
+
+def test_a_count_with_no_label_gets_its_zero_sample(
+    otlp: FakeCollector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(constants.CONST_K8S_SERVICE_HOST_ENV, "192.0.2.10")
+
+    emit_primed(SERVICE_JOBS_TOTAL, 1.0, {})
+
+    assert otlp.points(SERVICE_JOBS_TOTAL.name) == [({}, 0.0), ({}, 1.0)]
+
+
+# ── The gauges ────────────────────────────────────────────────────────────────
+
+
+def test_the_ledger_sends_the_suspension_and_the_wait_of_a_row(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """The round that reaches the limit sends 1 and the seconds before the next probe round."""
+    ledger = FailureLedger(limit=1, record=tmp_path / "failures.json")
+
+    ledger.failed(REPO, "implement", "input", FailureClass.PROVIDER.value, NOW)
+
+    labels = {"repo": REPO, "row": "implement", "class": "provider"}
+    wait = retry_after(FailureClass.PROVIDER.value).total_seconds()
+    assert wait > 0
+    assert otlp.points(SERVICE_JOB_SUSPENDED.name) == [(labels, 1.0)]
+    assert otlp.points(SERVICE_JOB_RETRY_AFTER_SECONDS.name) == [(labels, wait)]
+    served = GLOBAL_METRICS.export_prometheus_text()
+    assert SERVICE_JOB_SUSPENDED.name not in served
+    assert SERVICE_JOB_RETRY_AFTER_SECONDS.name not in served
+
+
+def test_the_third_stop_in_a_row_sends_three_consecutive_failures(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    tracker = ConsecutiveFailures(record=tmp_path / "consecutive.json")
+
+    for _ in range(3):
+        tracker.failed(REPO, FailureClass.PLAN_DEFECT.value)
+
+    labels = {"repo": REPO, "class": "plan_defect"}
+    assert otlp.points(SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES.name) == [(labels, 3.0)]
+    assert (
+        SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES.name not in GLOBAL_METRICS.export_prometheus_text()
+    )
 
 
 # ── The series budget of a sweep pod ──────────────────────────────────────────

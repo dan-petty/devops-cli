@@ -238,10 +238,10 @@ def keep_state_record(record: Path, kind: StateRecord, payload: object) -> None:
 class RoundPause:
     """Round-start gate backed by `SharedState` in `valkey-roadmap` (#1400, #1532, #4563).
 
-    Reads `round_hold` and `clock_skew` from `valkey-roadmap` at the start of each round, writes
-    GraphQL holds (`hold_graphql`) and identity halts (`halt`) through `SharedState`, and reports
-    the halt, clock skew and missing-sentinel gauges. Fails closed (`SharedStateUnavailableError`,
-    exit 75) when `valkey-roadmap` does not answer within `wait_seconds` or lacks its sentinel.
+    Reads `round_hold` and `clock_skew` from `valkey-roadmap` at the start of each round, and writes
+    GraphQL holds (`hold_graphql`) and identity halts (`halt`) through `SharedState`. Fails closed
+    (`SharedStateUnavailableError`, exit 75) when `valkey-roadmap` does not answer within
+    `wait_seconds` or lacks its sentinel.
     """
 
     def __init__(

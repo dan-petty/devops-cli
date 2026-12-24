@@ -21,6 +21,7 @@ import pytest
 import yaml
 
 from devops_cli.config.constants import (
+    CONST_K8S_SERVICE_HOST_ENV,
     CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS,
 )
 from devops_cli.config.settings import RoadmapImplementConfig, load_settings
@@ -53,6 +54,7 @@ from devops_cli.roadmap.job_launcher import launch, model_slots, runner_job
 from devops_cli.roadmap.steps.fix_checks import restart_marks
 from devops_cli.roadmap.stores.store import FixChecksRecordKey, ItemField
 from devops_cli.telemetry.instruments import SERVICE_FIX_CHECKS_JOBS_TOTAL
+from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.kubernetes import FakeCluster, pod, status, terminated
 from tests.support.fakes.otlp import FakeCollector, counter_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -276,6 +278,25 @@ def test_a_new_head_is_a_new_unit(kube: FakeCluster) -> None:
     result = _round((moved,))
 
     assert (len(_jobs(kube)), len(result.created)) == (2, 1)
+
+
+def test_a_pod_sends_zero_and_then_one_for_the_ended_fix_checks_job(
+    kube: FakeCluster, otlp: FakeCollector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In a cluster pod, `increase()` loses a count that no point of 0 comes before (#11126)."""
+    monkeypatch.setenv(CONST_K8S_SERVICE_HOST_ENV, "192.0.2.10")
+    _round()
+    (job,) = _jobs(kube)
+    _end(job)
+    kube.core.answers["list_namespaced_pod"] = [pod(f"{job['metadata']['name']}-x1", "devops")]
+    kube.core.answers["read_namespaced_pod_log"] = f"{PLANNED_LINE}\n"
+    otlp.clear()
+
+    _round(())
+
+    labels = {"repo": REPO, "result": "planned"}
+    assert otlp.points(SERVICE_FIX_CHECKS_JOBS_TOTAL.name) == [(labels, 0.0), (labels, 1.0)]
+    assert SERVICE_FIX_CHECKS_JOBS_TOTAL.name not in GLOBAL_METRICS.export_prometheus_text()
 
 
 # ── The model limit ──────────────────────────────────────────────────────────────────────

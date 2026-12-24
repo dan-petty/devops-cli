@@ -8,8 +8,8 @@ with no `_bucket`, `_sum` or `_count` series (#792); a dashboard reads it with
 `histogram_quantile`, `histogram_avg` and `histogram_count`. Dashboards query only the metrics
 defined here; `tests/test_telemetry_instruments.py` checks each query.
 The series that the Service serves on its `/metrics` route, such as
-`devops_cli_service_implement_jobs_total` with the labels `repo`, `item_class`, `size_bucket` and `result`,
-are declared in the config constants and are no instrument of this module.
+`devops_cli_service_triggers_total`, are declared in the config constants and are no instrument
+of this module. `SERVICE_SERIES_NAMES` holds their names.
 """
 
 from __future__ import annotations
@@ -1553,9 +1553,7 @@ def prime_counter(instrument: Instrument, label_sets: Iterable[Mapping[str, Any]
     tracer.flush()
 
 
-def emit_primed(
-    instrument: Instrument, value: float, attributes: dict[str, Any] | None = None
-) -> None:
+def emit_primed(instrument: Instrument, value: float, attributes: dict[str, Any]) -> None:
     """Send a zero sample of the label set, and then send `value` for that label set.
 
     A cluster pod starts a new series when it counts, and `increase()` loses the first count
@@ -1563,7 +1561,7 @@ def emit_primed(
     """
     from devops_cli.core.caller import runs_in_cluster
 
-    if runs_in_cluster() and attributes:
+    if runs_in_cluster():
         prime_counter(instrument, [attributes])
     emit(instrument, value, attributes)
 

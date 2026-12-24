@@ -7,6 +7,7 @@ Prometheus scrapes a row pod.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from pathlib import Path
 from typing import Any
@@ -14,59 +15,58 @@ from typing import Any
 import pytest
 
 from devops_cli.exceptions import RoadmapRunError, SharedStateUnavailableError
+from devops_cli.exceptions.git import GitNetworkError
 from devops_cli.roadmap.run import JobRow, run_due_jobs
 from devops_cli.telemetry.instruments import SERVICE_JOBS_TOTAL
 from tests.support.fakes.otlp import FakeCollector, counter_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import NOW, REPO
 
-REPO_DIR = REPO.replace("/", "__")
 ROW = "probe"
 
 
-def _row(runner: Any, name: str = ROW) -> tuple[JobRow, ...]:
-    return (JobRow(name=name, interval=None, runner=runner, first_run_due=True),)
+def _row(runner: Any) -> tuple[JobRow, ...]:
+    return (JobRow(name=ROW, interval=None, runner=runner, first_run_due=True),)
 
 
-def _counts(otlp: FakeCollector) -> dict[str, Any]:
-    """The value of each label set of the job counter that the round sent."""
-    return {
-        tuple(sorted(str(attributes.get(key)) for key in ("result", "severity", "class"))): value
-        for attributes, value in otlp.points(SERVICE_JOBS_TOTAL.name)
-    }
-
-
+@pytest.mark.parametrize(
+    ("ends_with", "result", "severity", "klass"),
+    [
+        (None, "success", "ok", "none"),
+        ("a warning", "success", "warning", "none"),
+        (GitNetworkError("the remote hung up"), "error", "handled_error", "network"),
+        (RuntimeError("the row broke"), "error", "unhandled_error", "ci_infra"),
+    ],
+    ids=["clean", "warning", "designed_failure", "other_exception"],
+)
 def test_a_row_counts_its_severity_beside_its_result(
-    seeded_store: InMemoryRoadmapStore, tmp_path: Path, otlp: FakeCollector
+    ends_with: Exception | str | None,
+    result: str,
+    severity: str,
+    klass: str,
+    seeded_store: InMemoryRoadmapStore,
+    tmp_path: Path,
+    otlp: FakeCollector,
 ) -> None:
-    """A row that ends with a warning logs it and counts `success` with the severity `warning`; a
-    row that ends clean counts `success` with the severity `ok` (#10631)."""
+    """A row that ends clean is `ok`, one that logged a WARNING is `warning`, a designed failure is
+    `handled_error` with its class, and any other exception is `unhandled_error` (#10631)."""
 
-    def warns(**_: Any) -> Any:
-        logging.getLogger("devops_cli.roadmap.run").warning("the probe found a slow repository")
-        return None
+    def runner(**_: Any) -> None:
+        if isinstance(ends_with, Exception):
+            raise ends_with
+        if ends_with is not None:
+            logging.getLogger("devops_cli.roadmap.run").warning("the probe logs %s", ends_with)
 
-    def quiet(**_: Any) -> None:
-        return None
+    failed = isinstance(ends_with, Exception)
+    with pytest.raises(RoadmapRunError) if failed else contextlib.nullcontext():
+        run_due_jobs(REPO, seeded_store, table=_row(runner), data_dir=tmp_path, now=NOW)
 
-    run_due_jobs(REPO, seeded_store, table=_row(warns), data_dir=tmp_path, now=NOW)
-    with_warning = _counts(otlp)
-    otlp.clear()
-    run_due_jobs(
-        REPO,
-        seeded_store,
-        table=_row(quiet, "second"),
-        data_dir=tmp_path,
-        now=NOW,
-    )
-
-    assert (
-        with_warning,
-        counter_value(otlp, SERVICE_JOBS_TOTAL.name, {"row": "second", "severity": "ok"}),
-    ) == (
-        {("none", "success", "warning"): 1.0},
-        1.0,
-    )
+    assert otlp.points(SERVICE_JOBS_TOTAL.name) == [
+        (
+            {"repo": REPO, "row": ROW, "result": result, "severity": severity, "class": klass},
+            1.0,
+        )
+    ]
 
 
 def test_a_row_that_a_shared_state_outage_ends_counts_as_held_and_not_as_error(

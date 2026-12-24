@@ -27,14 +27,13 @@ serverFiles:
       # The router keeps its own job, so its series stay on job="roadmap-service" and get no rule
       # here. Each name follows the `level:metric:operations` form of the Prometheus naming
       # practice. The sums drop the job label, so one recorded series holds the series of the
-      # Service and of each row pod, before and after the move. A range that counts is `anchored`:
-      # a row pod sends its series over OTLP and then ends (#11126).
+      # Service and of each row pod, before and after the move.
       - name: roadmap-service-recording
         rules:
           # The failed jobs of one row, beside the successful ones: the alert compares the two
-          # results of one repo and row, so the rule keeps the result label (#4574). The range is
-          # `anchored`: a row pod counts its label set once and then ends, and the first count of a
-          # short series counts only with an anchored range (#11126).
+          # results of one repo and row, so the rule keeps the result label (#4574). A row pod sends
+          # 0 and then its count, and ends. The range is `anchored`, so the record gives the true
+          # count: a bare range extrapolates 0 and 1 to 1.5 (#11126).
           - record: repo_lane_row:devops_cli_service_jobs_total:increase1h
             expr: >-
               sum by (repo, row, result) (increase(devops_cli_service_jobs_total{job=~"roadmap-service|roadmap-.+"}[1h] anchored))
@@ -112,6 +111,9 @@ serverFiles:
               summary: "Less than 10% of the GitHub {{ $labels.resource }} budget remains for {{ $labels.job }}"
               description: "The remaining GitHub budget of the resource {{ $labels.resource }} for {{ $labels.job }} stayed under 10% of its limit for 10 minutes, so the requests of the roadmap Service or of a stage Job wait or fail. Lower service.github_requests_per_hour or remove a repository from service.repos, then run devops k8s deploy-stack --stack devops (docs/CLUSTER.md, Roadmap service)."
           # When all jobs of one row of a repository fail in one hour, alert after 30 minutes (#4574).
+          # No pod sends 0 for a result that it did not count, so the recorded successes end 1 hour
+          # after the last one. The ranges are 5 minutes, because a longer one keeps the last value
+          # of the ended series (#11126).
           - alert: RoadmapServiceJobsFailing
             expr: >-
               sum by (repo, row) (last_over_time(repo_lane_row:devops_cli_service_jobs_total:increase1h{result="error"}[5m])) > 0
@@ -128,8 +130,7 @@ serverFiles:
           # the next attempt within its cap; with `error` when the command exited 1, and with
           # `deadline` when its deadline ended it (#6018), which get no attempt. The watch row pod
           # sends the counter over OTLP, so the rule reads the job of the sweep pods (#11126). The
-          # pod primes its label set at 0 and the range is `anchored`, so increase() counts the
-          # first one.
+          # pod sends 0 before its count, so increase() counts the first one.
           - alert: RoadmapFixChecksJobWithoutResult
             expr: sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job="roadmap-sweep", result=~"none|error|deadline"}[1h] anchored)) > 0
             for: 0m
@@ -366,8 +367,8 @@ serverFiles:
               description: "The roadmap Service did not run the row {{ $labels.row }} of {{ $labels.repo }} for 3 hours, because it failed its limit of rounds in a row (setting service.max_failed_rounds) with the failure class {{ $labels.class }}. The row runs one probe round when its retry time comes, or at once when its input changes. The gauge devops_cli_service_job_retry_after_seconds shows the seconds before the next probe round (docs/CLUSTER.md, Roadmap service)."
           # A model call that the provider refused because its key reached its spend limit (#6821).
           # A stage Job or an implement Job stops for it, and the Service reads the class
-          # spend_limit from the error line of the log of the Job. The jobs counter of a row of the
-          # Service has no class, so the signal of a row is its suspended gauge. The stage and
+          # spend_limit from the error line of the log of the Job. The signal of a row is its
+          # suspended gauge, which stays at 1 while the row waits. The stage and
           # implement row pods send their counters over OTLP, so the two counts read the job of the
           # sweep pods, and the gauge is the recorded gauge of the newest pod (#11126). The provider
           # names the cause, and each model call fails until a person acts, so the alert has no
@@ -1581,8 +1582,7 @@ serverFiles:
               summary: "Weekly project brain spend exceeded 1.20 USD"
               description: "The 7-day project brain spend across brain_* rows exceeded 1.20 USD ({{ $value | printf \"%.2f\" }} USD). Check the brain spend 7 days panel on the Project Brain dashboard and verify weekly_cap_usd (k8s/README.md, Alerting)."
       # Shared coordination store valkey-roadmap (#4563): fires when the Valkey exporter reports
-      # redis_up == 0 for 5 minutes or when the roadmap Service observes roadmap:v1:sentinel
-      # missing (coordination keys fail closed with exit 75).
+      # redis_up == 0 for 5 minutes (coordination keys fail closed with exit 75).
       - name: valkey-roadmap
         rules:
           - alert: ValkeyRoadmapDown
