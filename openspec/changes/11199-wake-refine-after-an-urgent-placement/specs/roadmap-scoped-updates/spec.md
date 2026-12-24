@@ -34,7 +34,7 @@ While the alternatives check is on, a round SHALL give the row `alternatives` th
 - **THEN** the row `alternatives` is not due by the key
 
 ### Requirement: The alternatives wake fires once for each rise
-An item SHALL become eligible at the later of its last Priority label event plus 600 seconds and the end of the retry delay of its failed check, or at its creation time when it has neither. A round SHALL give the key to the row `alternatives` only when that time is later than the row's last success, or the row has none. A running check unit SHALL NOT wake the row again.
+An item SHALL become eligible at the later of its last Priority label event plus 600 seconds and the end of the retry delay of its failed check, or at its creation time when it has neither. A round SHALL give the key to the row `alternatives` only when that time is later than the row's last success, or the row has none. After a round of the row succeeded at or after that time, a running check unit SHALL NOT wake the row again.
 
 #### Scenario: The check unit is in flight
 - **WHEN** the round at T plus 10 minutes succeeded, the P1 item still holds no check, and a round runs at T plus 15 minutes
@@ -52,15 +52,19 @@ An item SHALL become eligible at the later of its last Priority label event plus
 - **WHEN** the check of an open item failed, its retry delay ended, the row `alternatives` succeeded after that, the item then got the P1 label at a time L, and a round runs at L plus 10 minutes
 - **THEN** the row `alternatives` is due with the key
 
-### Requirement: An item with no time or a malformed record wakes no row
-An item with no Priority label event, no failed check and no creation time SHALL wake no row. An item whose job record holds a malformed time or a malformed result of the check SHALL wake no row. Such an item SHALL NOT end the round, and the round SHALL judge the other items.
+### Requirement: An item that a key cannot judge does not give that key
+An item with no Priority label event, no failed check and no creation time, or with a malformed `alternatives.failed_at`, SHALL NOT give the key `urgent_placed`. For that key, a malformed `alternatives.checked_at` SHALL count as a check. An item with a malformed `alternatives.checked_at`, `alternatives.job_result` or `refine.read_at` SHALL NOT give the key `urgent_checked`. Such an item SHALL NOT end the round, and the round SHALL judge the other items.
 
 #### Scenario: An item with no time
 - **WHEN** an open P1 item with the status New has no check, no Priority label event, no failed check and no creation time, the row `alternatives` has no last success, and a round runs
 - **THEN** the batch of the row `alternatives` does not hold the key `("internal", "roadmap", "urgent_placed")`
 
+#### Scenario: A malformed failure time
+- **WHEN** an open P1 item with the status New has no check, no Priority label event and a malformed `alternatives.failed_at`, it was created after the last success of the row `alternatives`, every row is fresh by its interval, and a round runs
+- **THEN** the round does not fail, and the row `alternatives` is not due by the key
+
 #### Scenario: A malformed result of the check
-- **WHEN** an open P1 item holds a check time, a malformed result of the check and no read time of refine, every row is fresh by its interval, and a round runs
+- **WHEN** an open P1 item holds a check time, a malformed result of the check and no read time of refine, the row `refine` last succeeded before that check time, every row is fresh by its interval, and a round runs
 - **THEN** the round does not fail, and the row `refine` is not due
 
 #### Scenario: A malformed record next to an unread check
@@ -90,7 +94,7 @@ A round SHALL give the row `refine` the key of an unread urgent check only when 
 - **THEN** the row `refine` is not due by the key
 
 #### Scenario: A check after the last round of refine
-- **WHEN** an open P1 item holds an alternatives check written at a time T and no read time of refine, the row `refine` last succeeded at T minus 1 hour, and every row is fresh by its interval
+- **WHEN** an open P1 item holds an alternatives check written at a time T and no read time of refine, the row `refine` last succeeded at T minus 5 minutes, every row is fresh by its interval, and a round runs at T
 - **THEN** the row `refine` is due with the key `("internal", "roadmap", "urgent_checked")` in its batch
 
 #### Scenario: A round of refine while the check ran
