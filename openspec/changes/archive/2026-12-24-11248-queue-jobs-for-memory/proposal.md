@@ -9,7 +9,7 @@ The row `implement` of a repository fails while the pod of an implement Workflow
 - The policy names the 4 annotations that the code writes. A test compares the policy with the constants.
 - The implement Workflows get a semaphore key of their own, `implement`, with the value 1. The key `agent` stays for the stage Workflows and goes from 2 to 1. Argo queues the next Workflow of a lane before it makes a pod.
 - The `agent` container of the stage pod gets 12 Gi of memory in place of 21 Gi. A stage pod then fits beside an implement pod while the largest node has 35.6 GiB free for the two.
-- The 10 minutes of an unschedulable pod do not count while a live stage, fix-checks or other implement pod is on the node of the Workflow. This holds up to the stall time.
+- The 10 minutes of an unschedulable pod do not count while a live stage, fix-checks, infra-apply or other implement pod is on the node of the Workflow. This holds up to the stall time.
 - A refused patch of one Workflow is a warning that names its item. The round goes on with the other items.
 
 ## Capabilities

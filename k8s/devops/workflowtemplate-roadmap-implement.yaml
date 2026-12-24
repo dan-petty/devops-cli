@@ -53,9 +53,10 @@ spec:
   automountServiceAccountToken: false
   executor:
     serviceAccountName: argo-executor
-  # Workflow-level deadline covers wait for the item mutex plus execution. The Service extends it
-  # on log progress and terminates a Workflow whose newest step pod is silent for the stall time,
-  # a `Pending` pod included (`implement_deadline.py`, #3063, #10051).
+  # The Workflow deadline counts from the time that the Workflow holds its mutex and its semaphore
+  # slot: a queued Workflow has no start time. The Service extends it on log progress and
+  # terminates a Workflow whose newest step pod is silent for the stall time, a `Pending` pod
+  # included (`implement_deadline.py`, #3063, #10051).
   activeDeadlineSeconds: 14400
   ttlStrategy:
     secondsAfterCompletion: 86400

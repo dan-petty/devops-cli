@@ -223,7 +223,7 @@ The Service SHALL end a managed implement Workflow with `spec.shutdown: Terminat
 - **THEN** the Workflow has no `spec.shutdown` field
 
 ### Requirement: A wait for the memory of another roadmap job is progress
-An unschedulable pod of an implement Workflow waits for another roadmap job when a live pod of a stage, a fix-checks or another implement unit is on the node of an earlier pod of the Workflow. Each round SHALL then keep its time as the last progress and SHALL NOT end the Workflow, so the wait uses no continuation of the item. After `roadmap.implement.deadline_stall_seconds` of wait, the Service SHALL count the wait as progress no more, so a pod that can never start ends too.
+An unschedulable pod of an implement Workflow waits for another roadmap job when a live pod of a stage, a fix-checks, an infra-apply or another implement unit is on the node of an earlier pod of the Workflow. Each round SHALL then keep its time as the last progress and SHALL NOT end the Workflow, so the wait uses no continuation of the item. After `roadmap.implement.deadline_stall_seconds` of wait, the Service SHALL count the wait as progress no more, so a pod that can never start ends too.
 
 #### Scenario: Another roadmap job holds the memory
 - **WHEN** The test `test_a_wait_for_the_memory_of_another_roadmap_job_keeps_the_workflow` in `tests/roadmap/implement/test_roadmap_implement_deadline.py` runs a round 1 second before the stall time, and a live pod of a stage, a fix-checks or another implement unit is on the node of `prepare`

@@ -762,7 +762,9 @@ def _agent_waits_beside(
     monkeypatch.setattr(kube.core, "list_namespaced_pod", _selected)
 
 
-@pytest.mark.parametrize("component", ["roadmap-fix-checks", "roadmap-stage", "roadmap-implement"])
+@pytest.mark.parametrize(
+    "component", ["roadmap-fix-checks", "roadmap-stage", "roadmap-implement", "roadmap-infra-apply"]
+)
 def test_a_wait_for_the_memory_of_another_roadmap_job_keeps_the_workflow(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,
