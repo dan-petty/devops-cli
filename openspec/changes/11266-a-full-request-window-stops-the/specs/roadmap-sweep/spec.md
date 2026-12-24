@@ -18,9 +18,24 @@ A sweep row, and the orphan check before the first row, SHALL each wait at most 
 - **WHEN** a test fills the hourly window of all requests, and the orphan check of a sweep sends one request that must wait longer than 60 seconds
 - **THEN** `orphan_check` is in `SweepResult.deferred` after at most 60 seconds of the fake clock, and the sweep starts its first row
 
+### Requirement: A refused wait ends the row, whatever its handlers do
+After a request of a sweep row passed the wait limit, each later request of that row SHALL raise `RequestWindowWaitTimeout` at once, also when the window has room again. When the runner of the row returns although a wait was refused, the round SHALL raise the timeout before it records the success of the row. Such a row SHALL be deferred, and `schedule.json` SHALL hold no success of that round.
+
+#### Scenario: A row whose handler keeps the timeout
+- **WHEN** a test fills the hourly window of the write requests and runs the real row `onboard`, whose `_guarded` turns each error into a report row
+- **THEN** `onboard` is in `SweepResult.deferred` and not in `SweepResult.ran`, and `schedule.json` holds no success of `onboard`
+
+#### Scenario: A row with a fallback
+- **WHEN** a test fills the hourly window of all requests and runs the real row `watch`, whose first GraphQL query passes the wait limit
+- **THEN** `watch` is in `SweepResult.deferred`, and the fake GitHub gets no REST request after the query
+
 ### Requirement: The wait limit ends a row and not one item
-A row that writes its items through `write_each`, and the row `open`, SHALL end at the first `RequestWindowWaitTimeout`. Such a row SHALL NOT record the timeout as the failure of one item, and SHALL NOT try its next item.
+A row that writes its items through `write_each`, and the row `open`, SHALL end at the first `RequestWindowWaitTimeout`. Such a row SHALL NOT record the timeout as the failure of one item, and SHALL NOT try its next item. `write_each` SHALL log each failure of an earlier item before it raises the timeout.
 
 #### Scenario: The write of one item passes the wait limit
 - **WHEN** the Status sync of the row `implement` has two items to write, and the first write raises `RequestWindowWaitTimeout`
 - **THEN** the second item gets no write, `implement` is in `SweepResult.deferred`, no row is in `SweepResult.failed`, the next row runs, and the command ends with status 0
+
+#### Scenario: An earlier item failed before the timeout
+- **WHEN** the Status sync of the row `implement` has two items to write, the first write fails with a `GitHubOperationError`, and the second write raises `RequestWindowWaitTimeout`
+- **THEN** `implement` is in `SweepResult.deferred`, and the log holds one warning with the number of the first item and the class of its error

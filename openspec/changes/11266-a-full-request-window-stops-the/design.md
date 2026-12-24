@@ -18,7 +18,7 @@ See `proposal.md` - Why. The pieces that the change joins:
 ## Decisions
 
 ### The wait limit travels in the request scope as one shared budget
-Add `RequestWaitBudget` to `src/devops_cli/github/request_scope.py`. It is a small mutable object that holds `limit_seconds`, the total `waited_seconds` that its requests charged, and a lock. Its `reserve(seconds)` method adds the slice to `waited_seconds` and returns `True`, or returns `False` when the addition would pass `limit_seconds`. `RequestScope` (`src/devops_cli/github/request_scope.py:29`) gains `wait_budget: RequestWaitBudget | None = None`, with `compare=False`, because the budget is mutable state and not part of the scope's value.
+Add `RequestWaitBudget` to `src/devops_cli/github/request_scope.py`. It is a small mutable object that holds `limit_seconds`, the total `waited_seconds` that its requests charged, and a lock. Its `reserve(seconds)` method adds the slice to `waited_seconds` and returns `True`, or returns `False` when the addition would pass `limit_seconds`. A refused reserve also sets `refused`, and nothing clears it: the budget of a row is spent one time. `RequestScope` (`src/devops_cli/github/request_scope.py:29`) gains `wait_budget: RequestWaitBudget | None = None`, with `compare=False`, because the budget is mutable state and not part of the scope's value.
 
 `request_scope` gains the keyword `wait_limit_seconds: float | None = None`. When the caller gives it, the block gets a new `RequestWaitBudget` of that limit. When the caller does not give it, the block keeps the budget of the enclosing scope. Add `request_wait_budget()` next to `request_labels()`. `request_labels()` keeps giving the two metric labels only, because the label sets of the metrics are bounded (`src/devops_cli/github/request_scope.py:60`).
 
@@ -47,7 +47,7 @@ Rejected: log at the info level. The root logger of a sweep pod has the level WA
 Rejected: log each sleep slice. A wait of 40 seconds writes 40 lines, and the reader cannot find the start of the wait.
 
 ### The limit counts the time that the row waited
-`admit` reads `request_wait_budget()`. Before it sleeps each wait slice of `seconds`, it calls `budget.reserve(seconds)`. When the call returns `False`, the total waited seconds of the budget plus the slice would pass the limit, so `admit` raises `RequestWindowWaitTimeout` before it sleeps, and the row waited at most 60 seconds and not one slice more. When the call returns `True`, `admit` sleeps the slice. A later waiting request of the same row starts with the seconds that the earlier requests left in the budget, so the sum of the waits of each request of the row is at most 60 seconds. A scope with no budget keeps the wait with no limit. Counting the slices that the requests of the row asked to wait for makes the limit the same under a faked clock (`tests/support/fakes/clock.py`, `ClockFake.sleep`) as under the real one.
+`admit` reads `request_wait_budget()`. Before it sleeps each wait slice of `seconds`, it calls `budget.reserve(seconds)`. When the call returns `False`, the total waited seconds of the budget plus the slice would pass the limit, so `admit` raises `RequestWindowWaitTimeout` before it sleeps, and the row waited at most 60 seconds and not one slice more. `admit` also reads the budget before it takes a place: with a refused budget it raises the same error at once, also when the windows have room again. When the call returns `True`, `admit` sleeps the slice. A later waiting request of the same row starts with the seconds that the earlier requests left in the budget, so the sum of the waits of each request of the row is at most 60 seconds. A scope with no budget keeps the wait with no limit. Counting the slices that the requests of the row asked to wait for makes the limit the same under a faked clock (`tests/support/fakes/clock.py`, `ClockFake.sleep`) as under the real one.
 
 Rejected: keep the total in `admit`, one local total for each request. A row with two waiting requests can wait 60 seconds in the first request and again in the second request, so the row passes its limit and the sweep deadline still stops the sweep.
 
@@ -57,12 +57,25 @@ A deferred row is not at fault, so it is no failed round of its job: `_count_fai
 
 Rejected: return `False` from `admit`. The gate callback `set_request_gate(windows.admit)` and each call site expect no return value, so a request could not tell a refused admit from a granted one.
 
-### The timeout ends the row and not one item
-Add `RequestWindowWaitTimeout` to `STOP_THE_RUN` in `src/devops_cli/roadmap/stage/stage.py:1757`. The budget of the row is spent, so each later item would get the same error. `write_each`, the row `open` and the other readers of the tuple then raise the timeout, `run_due_jobs` puts it in its group, and the sweep defers the row.
+### One check ends the row, whatever its handlers do
+Many handlers inside a row turn a `DevOpsCLIError` into a result and go on. Examples are `_guarded` of the row `onboard` (`src/devops_cli/github/onboard/run.py:115`), `probe_rulesets` (`src/devops_cli/github/onboard/settings_rows.py:184`) and the REST fallback of `_process_poll` in the row `watch` (`src/devops_cli/roadmap/watch_row.py:1515`). Such a row would end as a success, `schedule.json` would hold that success, and the work of the row would wait for its next interval, which is 241 minutes for `onboard`.
+
+The budget holds the fact that a wait was refused, so no handler has to know the error. Add `raise_if_wait_refused()` to `src/devops_cli/github/request_scope.py`. It raises `RequestWindowWaitTimeout` when the budget of the present scope was refused, and does nothing for a scope with no budget. Three places call it:
+
+- `admit`, before it takes a place and after a refused reserve. The row then sends no more requests: the REST fallback of `watch` gets the same error at its first request, and `onboard` writes no issue with a false reason.
+- `_execute_due_rows` (`src/devops_cli/roadmap/run.py:2107`), in the `request_scope` of the row, directly after the runner returns and before the round records the success. A row whose handler kept the error then has no success in `schedule.json`.
+- `run_sweep_for_repo`, after the orphan check and after the reread of a row.
+
+A row that ends with an error of its own, which has no timeout as its cause, stays a failed row.
+
+Rejected: raise the timeout again in each handler. Each review of this plan found one more such handler, and a new handler would bring the fault back with no failed test.
+
+### The timeout ends the loop over the items
+Add `RequestWindowWaitTimeout` to `STOP_THE_RUN` in `src/devops_cli/roadmap/stage/stage.py:1757`. Without it, `write_each` and the row `open` record the timeout as the failure of an item, do the same for each later item, and raise an error of their own, so the row is a failed row. With it, they raise the timeout, `run_due_jobs` puts it in its group, and the sweep defers the row.
+
+`write_each` can hold failures of earlier items at that moment, and `raise_for_failed` does not run after the raise. So `write_each` logs one warning for each failure that it holds, with the item number, the error class and the reason, before it raises an error of `STOP_THE_RUN`. The next round tries these items again. The row `open` logs each failure already (`src/devops_cli/roadmap/open_row.py:265`).
 
 `StageWriter._recording` (`src/devops_cli/roadmap/stage/stage.py:2170`) stays as it is and records nothing at a timeout, as it does for an outage of `valkey-roadmap`. A record is a write of its own, and it would wait for the same full window.
-
-Two more handlers record an error for one item: `RefineWriter._apply_or_record` (`src/devops_cli/roadmap/refine/refine.py:7844`) and `_record_failed_check_in` (`src/devops_cli/roadmap/intake/intake.py:1935`). They run in the Jobs of `refine` and `intake`, which have no wait limit. The two rows of the sweep only submit these Jobs, so the handlers do not change.
 
 Rejected: give `write_each` the timeout through `also_stop` at each call. There are 12 calls, and a new call that misses the argument would make a deferred row a failed one again.
 
@@ -90,6 +103,8 @@ Rejected: change `should_skip_near_cap` to take two ratios. It puts the knowledg
 - [A deferred row's row runner may have written a partial result before it waited] → The request that times out raises inside the row, and the row records no success: `run_due_jobs` keeps the row out of `succeeded_jobs` (`src/devops_cli/roadmap/run.py:2120`), so the next round runs the row again on its due schedule.
 - [The limit is one budget for each row, so many rows that wait add up: the orphan check and the 12 rows that are not low priority could wait 780 seconds in total, which is more than the deadline of 600 seconds] → The window moves, so it gets room while the first rows wait. The longest wait of one request in a day of measurement was 197 seconds, which is 4 rows. The log now names each wait, so a sweep that still ends at the deadline shows the cause.
 - [A full window writes one WARNING line for each request that waits, also in a stage Job or a router round] → The hourly windows cap the count of these lines at the count of requests, and each line is a real wait.
+- [After a refused wait, the row can send no request, also not one that restores a state after a failed step] → A stop of the Service refuses these requests in the same way today (`ServiceStoppingError` of `admit`), and the deadline that this change replaces ended the whole pod at that point. The next round reads the present state again.
+- [The row `watch` ends as deferred in place of a round over REST] → The first request of the row reads the open pull requests and waits for the window of all requests only, when a GraphQL query counts as a read (#11288). A wait of 60 seconds there means that the REST reads have no room too.
 - [The 60-second limit is a constant and not a setting] → The issue puts the limits in the config out of scope; the constant sits beside the other wait constants of the window.
 
 ## Open Questions
