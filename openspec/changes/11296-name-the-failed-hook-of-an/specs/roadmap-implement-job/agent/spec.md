@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: The line of a failed hook run names each failed hook
-When `pre-commit` reports a failed hook, the agent log line SHALL name each failed hook as `<hook id> (<exit code>)`. A hook that failed only because it changed files SHALL have `files modified` in place of the exit code. The names and codes SHALL come only from the lines directly below a `Failed` status line in the full output, before the cut for the agent. The line SHALL hold no other text of the output.
+When `pre-commit` reports a failed hook, the agent log line SHALL name each failed hook as `<hook id> [<exit code>]`. A hook that failed only because it changed files SHALL have `files modified` in place of the exit code. The names and codes SHALL come only from the lines directly below a `Failed` status line in the full output, before the cut for the agent. The line SHALL hold no other text of the output.
 
 #### Scenario: Two failed hooks and one passed hook
 - **WHEN** a hook run fails and its output holds two failed hooks and one passed hook
@@ -15,7 +15,7 @@ When `pre-commit` reports a failed hook, the agent log line SHALL name each fail
 
 #### Scenario: A hook that only changed files
 - **WHEN** `hook-modified` fails only because it changed files, and its output starts with `- exit code: 2`
-- **THEN** the line names `hook-modified (files modified)`
+- **THEN** the line names `hook-modified [files modified]`
 
 #### Scenario: Hook output that looks like metadata
 - **WHEN** the output of a failed hook holds a `- hook id:` line and an `- exit code:` line
@@ -28,6 +28,17 @@ A hook run with the exit status 0 SHALL write `agent: the hooks of the stage <st
 - **WHEN** a hook run ends with the exit status 0 and its output holds the text of a failed hook
 - **THEN** the line is `agent: the hooks of the stage <stage> exited 0`
 
+### Requirement: The hook list keeps the class of a stop
+The failure classifier SHALL give the log line of a failed `check-merge-conflict` hook the class `lint`, and the log line of a failed `mypy` hook the class `types`.
+
+#### Scenario: The hook that finds conflict markers
+- **WHEN** the classifier reads the log line of a run in which only the hook `check-merge-conflict` failed
+- **THEN** the class is `lint`
+
+#### Scenario: The type checker
+- **WHEN** the classifier reads the log line of a run in which only the hook `mypy` failed
+- **THEN** the class is `types`
+
 ### Requirement: The repair request names the default branch hook configuration
 The repair request SHALL state that the gate reads `.pre-commit-config.yaml` from the default branch, so an edit in the checkout does not repair a failure.
 
@@ -36,8 +47,8 @@ The repair request SHALL state that the gate reads `.pre-commit-config.yaml` fro
 - **THEN** the request names `.pre-commit-config.yaml` and the default branch, and states that an edit of the file does not repair the failure
 
 ### Requirement: The repair request names the untracked file cause
-The repair request SHALL state that `git reset --hard` does not remove a file that no commit holds. It SHALL name `root-untracked-files`, and tell the agent to remove such a file when a hook names it.
+The repair request SHALL state that `git reset --hard` does not remove an untracked file. It SHALL name `root-untracked-files`. When a hook names an untracked file, it SHALL tell the agent to commit the file if it belongs to the task, else to remove it.
 
-#### Scenario: Repair request names untracked file removal
+#### Scenario: Repair request names the untracked file
 - **WHEN** a hook fails and the agent gets a repair request
-- **THEN** the request names `git reset --hard` and `root-untracked-files`, and tells the agent to remove a file that no commit holds when a hook names it
+- **THEN** the request states that `git reset --hard` does not remove an untracked file, names `root-untracked-files`, and tells the agent to commit the file if it belongs to the task, else to remove it
