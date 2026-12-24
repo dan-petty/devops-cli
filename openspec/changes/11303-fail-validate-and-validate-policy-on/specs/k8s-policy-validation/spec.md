@@ -40,6 +40,10 @@ The OPA policy parser SHALL mark a rule result as `fail` only when the rule name
 - **WHEN** a test parses OPA eval output whose value holds `allow: true` and `deny: false`, and output whose value holds `deny: true`
 - **THEN** the allow result is `pass` in the first output and the deny result is `fail` in the second output
 
+#### Scenario: OPA deny value that is a list
+- **WHEN** a test parses OPA eval output whose value holds `deny: ["root user is not allowed"]`, and output whose value holds `deny: []`
+- **THEN** the deny result is `fail` in the first output and `pass` in the second output
+
 #### Scenario: OPA query value for the deny rule alone
 - **WHEN** a test parses OPA eval output whose value is `true`, and output whose value is `false`
 - **THEN** the first result is a `deny` rule with status `fail` and the second is a `deny` rule with status `pass`
