@@ -4573,6 +4573,11 @@ class RoadmapMessages:
         "Next step: resolve the blocker above, or inspect the draft with "
         "`devops pr check-readiness {number} --repo {repo}`."
     )
+    watch_person_branch_comment: str = (
+        "Pull request #{number} on branch `{branch}` holds a commit by {author}. The watch row "
+        "starts no fix round, because the fix Jobs do not add to the work of a person. Push the "
+        "fix to the branch yourself, or remove your commit from it."
+    )
     watch_pre_merge_comment: str = (
         "The watch row holds the merge of pull request #{number} at commit `{head}`. Its change "
         "names these steps before the merge, which have not run, or which the row cannot read:"
