@@ -76,7 +76,7 @@ The single prioritized pool of items in no milestone. Intake puts every new item
 _Avoid_: icebox, triage queue
 
 **Critical fix**:
-A P0 item that fixes a defect, a security advisory or a regression (a defect whose introducing commit is cited). Intake hands it to refinement at once.
+A P0 item that fixes a defect, a security advisory or a regression (a defect whose introducing commit is cited). After intake places it, the alternatives check takes it when its Priority settles, and refinement takes it after that check.
 _Avoid_: hotfix, P0 item
 
 **Release**:
