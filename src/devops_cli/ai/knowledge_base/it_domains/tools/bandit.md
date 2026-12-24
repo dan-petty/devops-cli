@@ -62,7 +62,9 @@ bandit -r src/ -f json -o bandit-report.json
 | Rule ID | Name | Description |
 | :--- | :--- | :--- |
 | **B105-B107** | Hardcoded Passwords | Detects hardcoded password strings or tokens. |
-| **B301-B303** | Insecure Crypto/Hashes | Detects usage of MD5, SHA1, or weak ciphers. |
+| **B301** | `pickle` | Detects deserialization with `pickle` or a module that wraps it, such as `dill` and `shelve`. |
+| **B302** | `marshal` | Detects deserialization with `marshal`. |
+| **B303** | Weak hash | Detects usage of MD2, MD4, MD5 or SHA1. |
 | **B324** | Insecure Hashlib | Flagging hashlib usage without `usedforsecurity=False`. |
 | **B602** | Shell Injection | Detects `subprocess.Popen` or `subprocess.run` with `shell=True`. |
 | **B608** | Hardcoded SQL Expressions | Detects SQL query strings constructed with formatting. |
