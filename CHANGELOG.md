@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.423.4](https://github.com/dan-petty/devops-cli/compare/v0.423.3...v0.423.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **k8s:** collect the orphans of the implement agent ([#11331](https://github.com/dan-petty/devops-cli/issues/11331)) ([2a6c2dc](https://github.com/dan-petty/devops-cli/commit/2a6c2dc7fc8531da9a920369fa248d898a1c9438)), closes [#11329](https://github.com/dan-petty/devops-cli/issues/11329)
+* **k8s:** let the agent pods install packages again ([#11317](https://github.com/dan-petty/devops-cli/issues/11317)) ([8e61f22](https://github.com/dan-petty/devops-cli/commit/8e61f2219ca7481053e154de405eafb6fc509fde)), closes [#11302](https://github.com/dan-petty/devops-cli/issues/11302)
+
 ## [0.423.3](https://github.com/dan-petty/devops-cli/compare/v0.423.2...v0.423.3) (2026-12-24)
 
 
