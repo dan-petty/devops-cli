@@ -375,7 +375,13 @@ repos:
       # clones each remote base into `TMPDIR` and keeps the clone when a signal stops it, so the
       # render gets a folder of its own, which the EXIT trap removes. Each signal trap exits, so a
       # stopped hook fails and does not go on (#9775). `bash` with `pipefail` fails when kustomize
-      # fails, and a 0-resource summary fails closed (#9806).
+      # fails, and a 0-resource summary fails closed (#9806). The schemas come from
+      # raw.githubusercontent.com, which refuses a client that sends too many requests. So
+      # `-cache` keeps each schema on the disk, and `Static Analysis` restores that folder between
+      # its runs. The one location template sends each built-in group to the Kubernetes schemas and
+      # each other group to the CRD catalog, so no request asks a location that does not hold the
+      # schema: kubeconform keeps no answer 404 (#11380). A built-in group that the list does not
+      # name fails the hook with "could not find schema": add it to the list.
       - id: kubeconform
         name: kubeconform (rendered product base k8s/devops)
         entry: bash -c
@@ -387,7 +393,10 @@ repos:
             trap 'exit 129' HUP
             trap 'exit 130' INT
             trap 'exit 143' TERM
-            out=$(TMPDIR="$d" kubectl kustomize k8s/devops | kubeconform -strict -summary -schema-location default -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/b50f3fbc45169a14b6d2d3f767b32fd96ef4a3fa/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" -)
+            cache="${XDG_CACHE_HOME:-$HOME/.cache}/kubeconform"
+            mkdir -p "$cache" || exit 1
+            schemas='https://raw.githubusercontent.com/{{if eq .Group "v1" "admissionregistration.k8s.io" "apps" "batch" "networking.k8s.io" "policy" "rbac.authorization.k8s.io" "scheduling.k8s.io"}}yannh/kubernetes-json-schema/master/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}{{else}}datreeio/CRDs-catalog/b50f3fbc45169a14b6d2d3f767b32fd96ef4a3fa/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}{{end}}.json'
+            out=$(TMPDIR="$d" kubectl kustomize k8s/devops | kubeconform -strict -summary -cache "$cache" -schema-location "$schemas" -)
             rc=$?
             printf '%s\n' "$out"
             [ "$rc" -eq 0 ] || exit "$rc"

@@ -110,9 +110,17 @@ The hook `ast-grep-scan` of `.pre-commit-config.yaml` SHALL set `require_serial:
 - **WHEN** a person runs `uv run pre-commit run ast-grep-scan --all-files --hook-stage manual`
 - **THEN** the command exits 0 and its log holds no `exit code: 124`
 
-### Requirement: The Static Analysis check concludes success on main
-After this change merges, the required check `Static Analysis` of `.github/workflows/ci.yml` SHALL conclude `success` on `main`.
+### Requirement: The kubeconform hook keeps its schemas
+The hook `kubeconform` of `.pre-commit-config.yaml` SHALL keep each downloaded schema in a cache folder and SHALL ask only the location that holds the schema of a group. The job `Static Analysis` SHALL restore this folder between its runs. A resource with no schema SHALL fail the hook.
 
-#### Scenario: Read the latest Static Analysis check run on main
-- **WHEN** a person runs `uv run devops gh api repos/dan-petty/devops-cli/commits/main/check-runs --jq '[.check_runs[] | select(.name == "Static Analysis")] | sort_by(.started_at) | last | .conclusion'` after the merge
-- **THEN** the command prints `success`
+#### Scenario: The schema host does not answer
+- **WHEN** the cache folder holds the schema of each kind of `k8s/devops`, and a person runs `HTTPS_PROXY=http://127.0.0.1:1 NO_PROXY=github.com uv run pre-commit run kubeconform --all-files --hook-stage manual`
+- **THEN** the hook passes
+
+#### Scenario: An empty cache and no schema host
+- **WHEN** the same command runs with `XDG_CACHE_HOME` set to an empty folder
+- **THEN** the hook fails and names each schema that it could not download
+
+#### Scenario: A wrong field
+- **WHEN** a manifest of `k8s/devops` holds a field that its schema does not name
+- **THEN** the hook fails and names the resource and the field
