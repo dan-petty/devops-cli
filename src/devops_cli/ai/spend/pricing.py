@@ -258,15 +258,24 @@ def _normalize_model_name(model: str) -> str:
     return clean
 
 
-def _extract_param_size_b(model: str) -> int | None:
-    """Extract parameter count in billions from model name, e.g. '70b' -> 70, '1.5b' -> 1."""
-    match = re.search(r"(?:^|[-_:a-z])(\d+(?:\.\d+)?)b(?:\b|[-_:])", model.lower())
-    if match:
-        try:
-            return int(float(match.group(1)))
-        except ValueError:
-            return None
-    return None
+_PARAM_SIZE_RE = re.compile(
+    r"(?:^|[-_:a-z])(?:(?P<factor>\d+)x)?"
+    r"(?:(?P<billions>\d+(?:\.\d+)?)b|(?P<millions>\d{2,})m)(?:\b|[-_:])"
+)
+
+
+def _extract_param_size_b(model: str) -> float | None:
+    """Extract parameter count in billions from a model name, e.g. '70b' -> 70.0, '270m' -> 0.27."""
+    match = _PARAM_SIZE_RE.search(model.lower())
+    if not match:
+        return None
+    if match["billions"] is not None:
+        size_b = float(match["billions"])
+    else:
+        size_b = float(match["millions"]) / 1000.0
+    if match["factor"] is not None:
+        size_b *= int(match["factor"])
+    return size_b
 
 
 def _is_local_provider(provider: str | None) -> bool:
@@ -733,17 +742,32 @@ class PricingRegistry:
             _warn_ignored(f"failed to parse providers: {exc}")
 
     def _load_persisted_overrides(self) -> None:
-        """Load user custom pricing overrides file."""
+        """Load the user custom pricing overrides file, keeping each valid entry."""
         if not self.overrides_path.is_file():
             return
         try:
             raw = json.loads(self.overrides_path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                for k, v in raw.items():
-                    if isinstance(v, dict):
-                        self._overrides[k.lower()] = ModelPricing.model_validate(v)
-        except Exception:  # noqa: BLE001
-            self._overrides = {}
+        except (OSError, ValueError) as exc:
+            logger.warning("Ignoring pricing override file %s: %s", self.overrides_path, exc)
+            return
+        if not isinstance(raw, dict):
+            logger.warning(
+                "Ignoring pricing override file %s: the content is no JSON object",
+                self.overrides_path,
+            )
+            return
+        for name, entry in raw.items():
+            try:
+                pricing = ModelPricing.model_validate(entry)
+            except ValueError as exc:
+                logger.warning(
+                    "Ignoring invalid pricing override for '%s' in %s: %s",
+                    name,
+                    self.overrides_path,
+                    exc,
+                )
+                continue
+            self._overrides[name.lower()] = pricing
 
     def _get_override_pricing(self, model: str, server: str | None) -> ModelPricing | None:
         """Resolve the price of a hosted group or a custom pricing override, for model or server.

@@ -101,6 +101,17 @@ def reset_model_dimension_cache() -> None:
     _MODEL_DIMENSION_CACHE.clear()
 
 
+def _known_embedding_dimension(model: str) -> int | None:
+    """Return the dimension of the longest known name that `model` holds, or None."""
+    normalized = model.lower().replace(":", "-")
+    matches = [
+        (len(name), dimension)
+        for name, dimension in CONST_KNOWN_EMBEDDING_DIMENSIONS.items()
+        if name in normalized
+    ]
+    return max(matches)[1] if matches else None
+
+
 # =============================================================================
 # In-Memory SHA-256 Keyed Embedding LRU Cache
 # =============================================================================
@@ -708,9 +719,9 @@ class EmbeddingsEngine:
     def _valkey_key(self, text: str, model: str, *, is_query: bool = False) -> str:
         """Generate namespaced deterministic Valkey cache key; hashes text after prompt is applied.
 
-        The key holds the provider and the model name that the request sends, as the disk tier
-        does (#4569): a direct OpenAI request sends another name than the gateway for the same
-        configured model, and one vector is no hit for the other."""
+        The key holds the provider and the configured model name, as the disk tier does (#4569):
+        a direct request and the gateway can answer one name with different models, so one vector
+        is no hit for the other."""
         sent_text = self._apply_model_prefix([text], is_query=is_query)[0]
         h = hashlib.sha256(
             f"{self._disk_cache_model()}\x00{model}\x00{sent_text}".encode()
@@ -817,11 +828,10 @@ class EmbeddingsEngine:
         if resolved is not None:
             self._record_dimension(resolved)
             return resolved
-        model_clean = self.model.lower().split(":")[0].strip()
-        for known_name, known_dim in CONST_KNOWN_EMBEDDING_DIMENSIONS.items():
-            if known_name in model_clean:
-                self._record_dimension(known_dim)
-                return known_dim
+        known = _known_embedding_dimension(self.model)
+        if known is not None:
+            self._record_dimension(known)
+            return known
         return DEFAULT_DRY_RUN_EMBEDDING_DIMENSION
 
     def _record_dimension(self, dim: int) -> None:
@@ -1102,16 +1112,12 @@ class EmbeddingsEngine:
             self._disk.put_many(self._disk_cache_model(), list(zip(batch, vectors, strict=True)))
 
     def _disk_cache_model(self) -> str:
-        """The model key of the disk cache: the provider and the model name that the request sends.
+        """The model key of the disk cache: the provider and the configured model name.
 
-        A direct OpenAI request sends another name than the gateway for the same configured model,
-        so the vectors of the one are no hit for the other (#4546).
+        A direct request and the gateway can answer one name with different models, so the
+        provider keeps the vectors of the one apart from the vectors of the other (#4546).
         """
-        provider = self.ai_config.provider.lower()
-        is_gateway = self._is_gateway_provider()
-        if is_gateway or provider in ("openai", "copilot"):
-            return f"{provider}/{self._openai_request_model(is_gateway)}"
-        return f"{provider}/{self.model}"
+        return f"{self.ai_config.provider.lower()}/{self.model}"
 
     def embed_query(self, text: str) -> list[float]:
         """Generate vector embedding for a single search query with LRU cache acceleration."""
@@ -1251,21 +1257,6 @@ class EmbeddingsEngine:
 
         return str(openai.OpenAI(api_key="none").base_url).rstrip("/")
 
-    def _resolve_openai_endpoint_and_model(
-        self, base_url: str, is_gateway: bool
-    ) -> tuple[str, str]:
-        endpoint = (
-            f"{base_url}/embeddings" if base_url.endswith("/v1") else f"{base_url}/v1/embeddings"
-        )
-        return endpoint, self._openai_request_model(is_gateway)
-
-    def _openai_request_model(self, is_gateway: bool) -> str:
-        """The model name that an OpenAI-compatible request sends for the configured model."""
-        model = str(self.model)
-        if not is_gateway and model in ("all-minilm", "qwen3-embedding:0.6b"):
-            return "text-embedding-3-small"
-        return model
-
     def _embed_single_openai_batch(
         self, endpoint: str, headers: dict[str, str], model: str, batch: list[str]
     ) -> list[list[float]]:
@@ -1323,7 +1314,10 @@ class EmbeddingsEngine:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
 
-        endpoint, model = self._resolve_openai_endpoint_and_model(base_url, is_gateway)
+        endpoint = (
+            f"{base_url}/embeddings" if base_url.endswith("/v1") else f"{base_url}/v1/embeddings"
+        )
+        model = str(self.model)
         try:
             batch_size = max(DEFAULT_RAG_EMBEDDING_MIN_BATCH_SIZE, self._current_batch_size)
             batches = [texts[i : i + batch_size] for i in range(0, len(texts), batch_size)]

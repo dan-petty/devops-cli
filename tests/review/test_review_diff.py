@@ -190,3 +190,70 @@ def test_is_secret_scan_only_follows_generated_inventory_dynamically(
         (*CONST_DOCS_INVENTORY[CONST_DOCS_CLASS_GENERATED], "docs/EXTRA_GENERATED.md"),
     )
     assert is_secret_scan_only("docs/EXTRA_GENERATED.md") is True
+
+
+@pytest.mark.parametrize(
+    ("block", "path", "hunks"),
+    [
+        (
+            "diff --git a/docs/my guide.md b/docs/my guide.md\n"
+            "--- a/docs/my guide.md\t\n"
+            "+++ b/docs/my guide.md\t\n"
+            "@@ -1 +1 @@\n",
+            "docs/my guide.md",
+            [(1, 1)],
+        ),
+        (
+            "diff --git a/old.py b/my b/file.py\n+++ b/my b/file.py\n@@ -1 +1 @@\n",
+            "my b/file.py",
+            [(1, 1)],
+        ),
+        (
+            "diff --git a/old.py b/new name.py\n@@ -1 +1 @@\n",
+            "new name.py",
+            [(1, 1)],
+        ),
+        (
+            "diff --git a/old.py b/old.py\n+++ /dev/null\n@@ -1 +1 @@\n",
+            "old.py",
+            [(1, 1)],
+        ),
+        (
+            'diff --git "a/caf\\303\\251.md" "b/caf\\303\\251.md"\n@@ -1 +1 @@\n',
+            '"b/caf\\303\\251.md"',
+            [(1, 1)],
+        ),
+        (
+            "diff --git one.py one.py\n@@ -1 +1 @@\n",
+            "one.py",
+            [(1, 1)],
+        ),
+        (
+            "diff --git i/one.py w/one.py\n@@ -1 +1 @@\n",
+            "w/one.py",
+            [(1, 1)],
+        ),
+    ],
+)
+def test_each_file_block_gives_its_path_and_its_hunks(
+    block: str, path: str, hunks: list[tuple[int, int]]
+) -> None:
+    """Each file block keeps its whole target path and its own hunks."""
+    diff = ("diff --git a/mod1.py b/mod1.py\n+++ b/mod1.py\n@@ -1 +1 @@\n") + block
+
+    assert diff_file_names(diff) == ["mod1.py", path]
+    assert extract_file_diff_hunks([diff]) == {"mod1.py": [(1, 1)], path: hunks}
+
+
+def test_the_added_lines_of_a_path_with_a_space_keep_the_path() -> None:
+    """A target path with a space gives its added lines the whole path."""
+    diff = "diff --git a/my guide.md b/my guide.md\n@@ -0,0 +1 @@\n+a line\n"
+
+    assert extract_added_diff_lines(diff) == {("my guide.md", 1)}
+
+
+def test_an_added_line_that_reads_like_a_target_line_does_not_rename_its_file() -> None:
+    """A `+++ b/x` line after the first hunk is an added line, not a target path."""
+    diff = "diff --git a/x.py b/x.py\n+++ b/x.py\n@@ -1 +1 @@\n+real\n+++ b/x\n"
+
+    assert extract_added_diff_lines(diff) == {("x.py", 1)}

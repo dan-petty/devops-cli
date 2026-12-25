@@ -559,6 +559,10 @@ class PrometheusErrorMessages:
     )
     expr_too_long: str = "PromQL expression exceeds maximum length of {max_len} characters."
     invalid_promql: str = "Invalid PromQL expression: {errors}"
+    invalid_duration: str = (
+        "Invalid Prometheus duration '{value}'. Use whole numbers with the units y, w, d, h, m, s "
+        "and ms in this order, such as 1h30m, or a number of seconds."
+    )
     unexpected_content_type: str = "Unexpected Content-Type '{content_type}' from Prometheus API."
     query_failed: str = "Query failed: {error}"
     invalid_time_option: str = (

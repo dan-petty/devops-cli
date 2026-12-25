@@ -447,6 +447,8 @@ def test_query_range_omitted_end_plans_now_timestamp(cli: Callable[..., Any], we
         ("query-range", "--start", "not-a-time"),
         ("query-range", "--start", "-3600"),
         ("query-range", "--start", "1e3"),
+        ("query-range", "--start", "1M"),
+        ("query-range", "--start", "2H"),
         ("query-range", "--end", "bad-end"),
         ("analyze", "--start", "not-a-time"),
     ],

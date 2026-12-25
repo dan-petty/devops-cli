@@ -551,3 +551,51 @@ def test_cli_sandbox_logs_nonexistent_identifier_clean_exit(
         1,
         "✗ Sandbox instance 'nonexistent-id' not found\n",
     )
+
+
+@pytest.mark.parametrize(
+    ("header", "message"),
+    [
+        (
+            "thread 'main' panicked at src/main.rs:2:5:",
+            "thread 'main' panicked at src/main.rs:2:5:",
+        ),
+        (
+            "thread 'main' (12345) panicked at src/main.rs:2:5:",
+            "thread 'main' (12345) panicked at src/main.rs:2:5:",
+        ),
+        (
+            "thread 'main' panicked at src/my file.rs:2:5:",
+            "thread 'main' panicked at src/my file.rs:2:5:",
+        ),
+        (
+            "thread 'main' panicked at 'assertion failed', src/lib.rs:10:5",
+            "assertion failed",
+        ),
+        (
+            "thread 'main' panicked at explicit panic, src/main.rs:2:5",
+            "explicit panic",
+        ),
+        (
+            "thread 'main' panicked at invalid time 12:34:56: bad, src/main.rs:2:5",
+            "invalid time 12:34:56: bad",
+        ),
+        (
+            "thread 'main' panicked at expected a, got b, src/main.rs:2:5",
+            "expected a, got b",
+        ),
+    ],
+)
+def test_each_rust_panic_header_gives_one_incident(header: str, message: str) -> None:
+    """Each Rust panic header form gives one incident with its message and header line."""
+    incidents = detect_panics(
+        ["Starting", header, "stack backtrace:"],
+        instance_id="inst-rust",
+        container_id="cont-rust",
+    )
+
+    assert len(incidents) == 1
+    incident = incidents[0]
+    assert incident.panic_type == PanicType.RUST_PANIC
+    assert incident.message == message
+    assert incident.stacktrace[0] == header

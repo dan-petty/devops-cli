@@ -24,7 +24,7 @@ The disk cache SHALL key each vector by the provider, the model name that the em
 - **THEN** the second run sends the text to the model
 
 #### Scenario: A direct OpenAI request and the gateway
-- **WHEN** a run with the provider `openai` and no gateway embeds a text for the model `qwen3-embedding:0.6b`, so that the request names `text-embedding-3-small`, and a second run embeds the same text through the gateway
+- **WHEN** a run with the provider `openai` and no gateway embeds a text for the model `qwen3-embedding:0.6b`, so that the request names `qwen3-embedding:0.6b`, and a second run embeds the same text for the same model through the gateway
 - **THEN** the second run sends the text to the model
 
 #### Scenario: A second run gets the same vectors
