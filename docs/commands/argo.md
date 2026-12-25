@@ -24,7 +24,7 @@ devops argo cd fleet COMMAND [ARGS]...
 
 #### `devops argo cd fleet sync`
 
-**Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency.**
+**Request the sync of an application on each named cluster, with bounded concurrency.**
 
 ```bash
 devops argo cd fleet sync [OPTIONS] <app_name>
@@ -40,7 +40,7 @@ devops argo cd fleet sync [OPTIONS] <app_name>
 
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--clusters`, `-c` | `string` | `dev,staging,prod` | Comma-separated list of target cluster names (e.g. dev,staging,prod) |
+| `--clusters`, `-c` | `string` | - | Comma-separated list of target cluster names (e.g. dev,staging,prod) |
 | `--fleet` | `string` | `default-fleet` | Fleet identifier group name |
 | `--concurrency`, `-p` | `integer` | `3` | Maximum concurrent cluster synchronization workers |
 | `--prune` | `boolean` | - | Allow deletion of resources omitted from the source repository. |
@@ -479,31 +479,6 @@ devops argo rollouts restart [OPTIONS] <name>
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--namespace`, `-n` | `string` | `default` | Kubernetes namespace. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
-### `devops argo rollouts analyze`
-
-**Evaluate metric rollback gates and trigger automated rollback on threshold violation.**
-
-```bash
-devops argo rollouts analyze [OPTIONS] <name>
-```
-
-**Arguments:**
-
-| Argument | Type | Required | Description |
-| :--- | :--- | :--- | :--- |
-| `<name>` | `string` | Yes | Rollout name. |
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `--namespace`, `-n` | `string` | `default` | Kubernetes namespace. |
-| `--error-rate-threshold`, `-e` | `float` | `1.0` | Maximum allowable HTTP 5xx error rate percentage before triggering automated rollback |
-| `--auto-abort` / `--no-auto-abort` | `boolean` | `True` | Automatically trigger rollout abort when metric analysis violates threshold |
-| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
-| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

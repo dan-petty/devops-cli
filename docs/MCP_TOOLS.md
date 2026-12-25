@@ -36,8 +36,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`ai_test_gen`](#ai_test_gen) | `true` | Generate failing pytest unit test scaffolds for functions or source files. |
 | [`argo_cd_applications_get`](#argo_cd_applications_get) | `true` | devops argo cd applications get: Show the sync and health of an Argo CD application, and check each image it pins.  An image the application pins as `<image>:<tag>@<digest>` in its kustomize images is checked against the digest its tag names in the registry now. Without --watch, the command exits 1 when the status cannot be read, a tag names another digest, or a registry gives no digest. |
 | [`argo_cd_applications_list`](#argo_cd_applications_list) | `true` | devops argo cd applications list: List all ArgoCD applications.  The Repo column shows the first source of an Application with several sources. A failed read of Argo CD, such as a refused token, ends the command with the error and a non-zero exit status. With --watch, a failed refresh shows the error in place of the table, and the next refresh reads again. |
-| [`argo_cd_fleet_sync`](#argo_cd_fleet_sync) | `false` | Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency. |
-| [`argo_rollouts_analyze`](#argo_rollouts_analyze) | `false` | Evaluate metric rollback gates and trigger automated rollback on threshold violation. |
+| [`argo_cd_fleet_sync`](#argo_cd_fleet_sync) | `false` | Request the sync of an application on each named cluster, with bounded concurrency. |
 | [`brain_add`](#brain_add) | `false` | Add a pending proposal to the project brain, as the client ws-1. |
 | [`brain_digest`](#brain_digest) | `true` | Print the start digest of one harness: the entries of the client from other harnesses. |
 | [`brain_feedback`](#brain_feedback) | `false` | Mark a brain entry as stale or wrong, or confirm it, as the client ws-1. The mark is a pending proposal. |
@@ -607,7 +606,7 @@ refresh reads again.
 
 ### `argo_cd_fleet_sync`
 
-Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency.
+Request the sync of an application on each named cluster, with bounded concurrency.
 
 **Annotations:** `readOnlyHint: false`
 
@@ -616,28 +615,11 @@ Synchronize an application across a fleet of Kubernetes clusters with bounded co
 | Parameter | Type | Required | Default | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | `app_name` | `string` | Yes | - | Application name. |
-| `clusters` | `string` | No | `dev,staging,prod` | Comma-separated list of target cluster names (e.g. dev,staging,prod) |
+| `clusters` | `string` | Yes | - | Comma-separated list of target cluster names (e.g. dev,staging,prod) |
 | `fleet_name` | `string` | No | `default-fleet` | Fleet identifier group name |
 | `concurrency` | `integer` | No | `3` | Maximum concurrent cluster synchronization workers |
 | `prune` | `boolean` | No | `False` | Allow deletion of resources omitted from the source repository. |
 | `force` | `boolean` | No | `False` | Force execution ignoring non-blocking warnings. |
-| `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
-| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-
-### `argo_rollouts_analyze`
-
-Evaluate metric rollback gates and trigger automated rollback on threshold violation.
-
-**Annotations:** `readOnlyHint: false`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-| :--- | :--- | :--- | :--- | :--- |
-| `name` | `string` | Yes | - | Rollout name. |
-| `namespace` | `string` | No | `default` | Kubernetes namespace. |
-| `error_rate_threshold` | `number` | No | `1.0` | Maximum allowable HTTP 5xx error rate percentage before triggering automated rollback |
-| `auto_abort` | `boolean` | No | `True` | Automatically trigger rollout abort when metric analysis violates threshold |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 

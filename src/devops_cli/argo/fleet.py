@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from devops_cli.argo.client import resolve_argocd_endpoint
 from devops_cli.argo.sync import build_sync_request_body
+from devops_cli.config.constants import CONST_ARGO_SYNC_STATUS_REQUESTED
 from devops_cli.config.defaults import (
     DEFAULT_ARGO_FLEET_CONCURRENCY,
     DEFAULT_ARGO_FLEET_NAME,
@@ -62,27 +63,14 @@ def sync_single_target(
     cluster: str,
     prune: bool = False,
     force: bool = False,
-    dry_run: bool = False,
 ) -> ArgoFleetAppTarget:
-    """Synchronize an application on a single cluster target with timing and error isolation."""
+    """Request the sync of an application on one cluster, with timing and error isolation.
+
+    Argo CD answers when it accepts the request, not when the sync ends, so an accepted request
+    gives the status `Sync requested`.
+    """
     start_time = time.monotonic()
     target_app = resolve_cluster_app_name(app_name, cluster)
-
-    if dry_run:
-        duration = round(time.monotonic() - start_time, 2)
-        target = ArgoFleetAppTarget(
-            app_name=target_app,
-            cluster=cluster,
-            status="Synced",
-            message="Dry run simulation succeeded",
-            duration_seconds=duration,
-        )
-        GLOBAL_METRICS.record_histogram(
-            "devops_cli_argo_target_sync_duration_seconds",
-            duration,
-            labels={"cluster": cluster, "status": "Synced"},
-        )
-        return target
 
     with trace_span("argo.fleet.sync_target", {"app": target_app, "cluster": cluster}):
         try:
@@ -91,8 +79,8 @@ def sync_single_target(
             target = ArgoFleetAppTarget(
                 app_name=target_app,
                 cluster=cluster,
-                status="Synced",
-                message="Application synced successfully",
+                status=CONST_ARGO_SYNC_STATUS_REQUESTED,
+                message="Argo CD accepted the request",
                 duration_seconds=duration,
             )
         except Exception as exc:  # noqa: BLE001
@@ -115,16 +103,14 @@ def sync_single_target(
 
 def sync_fleet(
     app_name: str,
-    clusters: list[str] | None = None,
+    clusters: list[str],
     fleet_name: str = DEFAULT_ARGO_FLEET_NAME,
     prune: bool = False,
     force: bool = False,
     max_concurrency: int = DEFAULT_ARGO_FLEET_CONCURRENCY,
-    dry_run: bool = False,
 ) -> ArgoFleetSyncResult:
-    """Coordinate bounded concurrent multi-cluster application synchronization."""
+    """Request the sync of an application on each named cluster, with bounded concurrency."""
     with trace_span("argo.fleet.sync", {"app": app_name, "fleet": fleet_name}):
-        target_clusters = clusters or ["dev", "staging", "prod"]
         targets: list[ArgoFleetAppTarget] = []
 
         bounded_concurrency = max(1, min(max_concurrency, 10))
@@ -137,16 +123,15 @@ def sync_fleet(
                     cluster,
                     prune,
                     force,
-                    dry_run,
                 ): cluster
-                for cluster in target_clusters
+                for cluster in clusters
             }
             for future in as_completed(futures):
                 targets.append(future.result())
 
         targets.sort(key=lambda t: t.cluster)
-        total_synced = sum(1 for t in targets if t.status == "Synced")
-        total_failed = sum(1 for t in targets if t.status != "Synced")
+        total_requested = sum(1 for t in targets if t.status == CONST_ARGO_SYNC_STATUS_REQUESTED)
+        total_failed = len(targets) - total_requested
         is_success = total_failed == 0
 
         GLOBAL_METRICS.increment_counter(
@@ -158,7 +143,7 @@ def sync_fleet(
         return ArgoFleetSyncResult(
             fleet_name=fleet_name,
             targets=targets,
-            total_synced=total_synced,
+            total_requested=total_requested,
             total_failed=total_failed,
             success=is_success,
         )

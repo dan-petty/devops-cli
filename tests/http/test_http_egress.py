@@ -33,7 +33,6 @@ from devops_cli.ai.spend.pricing import PricingRegistry
 from devops_cli.ai.web_search import DuckDuckGoProvider, FirecrawlProvider
 from devops_cli.argo.fleet import sync_single_target
 from devops_cli.argo.gitops import trigger_argocd_sync
-from devops_cli.argo.rollouts import evaluate_rollout_gate
 from devops_cli.cloudflare.client import CloudflareClient
 from devops_cli.commands import ai_gateway, argo, grafana, prometheus
 from devops_cli.config.defaults import (
@@ -888,9 +887,6 @@ def _k8s_service_calls() -> dict[str, Callable[[], Any]]:
         "argo cd gitops": _with_env(
             _argocd_env(token="argocd-test"), lambda: trigger_argocd_sync("web")
         ),
-        "rollout metric gate": _with_env(
-            prometheus_env, lambda: evaluate_rollout_gate("web", auto_abort=False, dry_run=True)
-        ),
         "argo cd token mint": _with_env(
             _argocd_env(password="admin-pw"), lambda: get_or_mint_argocd_token(load_settings())
         ),
@@ -961,7 +957,6 @@ def _k8s_service_levels(flag: bool) -> dict[str, EgressLevel]:
         "argo cd command": configured,
         "argo cd fleet": configured,
         "argo cd gitops": configured,
-        "rollout metric gate": configured,
         "argo cd token mint": configured,
         "grafana token mint": configured,
         "stack token check": configured,

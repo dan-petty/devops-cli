@@ -51,18 +51,6 @@ def resolve_argocd_base_url(settings: Any | None = None) -> str:
         return str(url).rstrip("/")
 
 
-def resolve_prometheus_base_url(settings: Any | None = None) -> str:
-    """Extract clean Prometheus base URL from settings or return placeholder."""
-    if settings is None:
-        from devops_cli.config.settings import load_settings
-
-        settings = load_settings()
-    url = getattr(getattr(settings, "prometheus", None), "url", None)
-    if not url:
-        return "https://<prometheus-url>"
-    return str(url).rstrip("/")
-
-
 def plan_argocd_token(base_url: str | None = None) -> PlannedRequest:
     """Plan token session request for Argo CD authentication."""
     base = base_url or resolve_argocd_base_url()
@@ -292,37 +280,6 @@ def plan_argo_rollouts_restart(
             stdin=json.dumps({"spec": {"restartAt": "<restart-timestamp>"}}),
         )
     ]
-
-
-def plan_argo_rollouts_analyze(
-    name: str,
-    namespace: str = DEFAULT_K8S_NAMESPACE,
-    error_rate_threshold: float = 1.0,
-    auto_abort: bool = True,
-    prom_url: str | None = None,
-) -> list[PlannedRequest]:
-    """Plan evaluating metric rollback gates for an Argo Rollout."""
-    base_prom = prom_url or resolve_prometheus_base_url()
-    query = (
-        f'sum(rate(http_requests_total{{status=~"5..",app="{name}"}}[2m])) / '
-        f'sum(rate(http_requests_total{{app="{name}"}}[2m])) * 100'
-    )
-    requests = [
-        PlannedRequest(
-            method="GET",
-            target=f"{base_prom}/api/v1/query?query={query}",
-        )
-    ]
-    if auto_abort:
-        requests.append(
-            PlannedRequest(
-                method="CustomObjectsApi.patch_namespaced_custom_object",
-                target=f"argoproj.io/v1alpha1/namespaces/{namespace}/rollouts/{name}",
-                stdin=json.dumps({"spec": {"abort": True}}),
-                condition="metric analysis violates threshold",
-            )
-        )
-    return requests
 
 
 def plan_argo_rollouts_list(

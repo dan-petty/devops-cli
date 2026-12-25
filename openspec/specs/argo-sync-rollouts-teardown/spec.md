@@ -31,13 +31,6 @@ Rollout promote and abort operations SHALL apply status updates directly to the 
 - **WHEN** a rollout promotion is requested for a rollout where spec.paused is true
 - **THEN** the main resource is patched with `{"spec": {"paused": false}}` and the status subresource is patched to clear pause conditions
 
-### Requirement: Rollout mutation failure handling
-When a Rollout control-plane mutation is rejected by the Kubernetes API server, the mutation helper SHALL return false. When an automated rollout analysis gate abort fails, the evaluation SHALL report an `abort_failed` action.
-
-#### Scenario: Refused abort patch yields abort_failed gate action
-- **WHEN** a metric threshold fails during gate evaluation and the abort status patch is rejected by the API server
-- **THEN** the rollout gate outcome action is `abort_failed`
-
 ### Requirement: Fail-closed cluster Argo CD management check
 The system SHALL check whether a cluster is managed by Argo CD by reading the `cluster` Application custom resource in the `argocd` namespace via `ArgoCRDService`. An HTTP 404 response SHALL allow teardown to proceed. Any other error response or existing resource SHALL refuse teardown and display the failure reason.
 
@@ -96,3 +89,32 @@ When Argo CD answers an API request of `devops argo cd applications sync` with a
 #### Scenario: HTTP 403 is not a refused token
 - **WHEN** Argo CD answers the sync request with HTTP 403 and the keyring holds `argocd_password`
 - **THEN** the command sends no session request, exits with status 1, and prints one error line that holds `HTTP 403`
+
+### Requirement: A sync command reports the request and not the end of the sync
+When Argo CD accepts the sync request of `devops argo cd fleet sync`, or of `devops argo cd gitops sync` in the mode `api`, the command SHALL give the status `Sync requested` in its table and in its JSON output, and SHALL not say `Synced`. The `status` label of `devops_cli_argo_target_sync_duration_seconds` and `devops_cli_argo_gitops_sync_total` SHALL hold the same words. When Argo CD refuses the request, the status SHALL be `Failed` and the command SHALL exit with status 1.
+
+#### Scenario: Argo CD accepts the requests of a fleet sync
+- **WHEN** `devops argo cd fleet sync web --clusters dev,staging` runs and Argo CD answers each sync request with HTTP 200
+- **THEN** the command exits with status 0, the table and the JSON output give `Sync requested` for each cluster, and the JSON output counts them in `total_requested`
+
+#### Scenario: Argo CD accepts the request of a GitOps sync
+- **WHEN** `devops argo cd gitops sync --app-name root-app` runs and Argo CD answers the sync request with HTTP 200
+- **THEN** the command exits with status 0 and gives `Sync requested`, and `devops_cli_argo_gitops_sync_total` counts 1 with the `status` label `Sync requested`
+
+#### Scenario: Argo CD refuses the request
+- **WHEN** one of the two commands runs and Argo CD answers the sync request with HTTP 403
+- **THEN** the command gives the status `Failed` and exits with status 1
+
+### Requirement: A fleet sync touches only the clusters that a person names
+`devops argo cd fleet sync` SHALL have no default for `--clusters`. When the option is absent or holds no cluster name, a run and a dry run SHALL exit with status 2, name the option in the error, and send no request.
+
+#### Scenario: No cluster is named
+- **WHEN** `devops argo cd fleet sync web` runs with no `--clusters`, with `--clusters ""` or with `--clusters ,`, with and without `--dry-run`
+- **THEN** the command exits with status 2, the error names `--clusters`, and Argo CD gets no request
+
+### Requirement: A refused Rollout mutation ends the command with status 1
+When the Kubernetes API server refuses the mutation of `devops argo rollouts promote`, `devops argo rollouts abort` or `devops argo rollouts restart`, the command SHALL print one error line that names the Rollout and its namespace, and exit with status 1.
+
+#### Scenario: A refused status patch
+- **WHEN** `devops argo rollouts promote frontend` or `devops argo rollouts abort frontend` runs and the API server answers the status patch with HTTP 503
+- **THEN** the command exits with status 1 and prints an error that names `frontend`

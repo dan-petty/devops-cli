@@ -82,7 +82,7 @@ Each AI service client of these requirements SHALL resolve the host one time, at
 - **THEN** the socket gets neither the host name nor `169.254.169.254`
 
 ### Requirement: The Grafana, Prometheus and Argo CD clients dial at the configured level
-The `devops grafana`, `devops prometheus` and `devops argo cd applications` commands, the Argo CD fleet sync, the Argo CD GitOps sync, the rollout metric gate, and the Argo CD and Grafana token calls SHALL dial loopback and public addresses. They SHALL dial private addresses only when `ai.allow_private_network` is true.
+The `devops grafana`, `devops prometheus` and `devops argo cd applications` commands, the Argo CD fleet sync, the Argo CD GitOps sync, and the Argo CD and Grafana token calls SHALL dial loopback and public addresses. They SHALL dial private addresses only when `ai.allow_private_network` is true.
 
 #### Scenario: A configured client without the flag
 - **WHEN** `ai.allow_private_network` is false, and the host of `grafana.url`, `prometheus.url` or `argocd.url` answers `127.0.0.1` and then `192.0.2.10`

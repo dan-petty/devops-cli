@@ -24,7 +24,10 @@ from typing import TYPE_CHECKING, Literal
 
 from devops_cli.argo.client import resolve_argocd_endpoint
 from devops_cli.argo.sync import build_sync_request_body
-from devops_cli.config.constants import CONST_GIT_NAME_STATUS_TWO_PATH_LETTERS
+from devops_cli.config.constants import (
+    CONST_ARGO_SYNC_STATUS_REQUESTED,
+    CONST_GIT_NAME_STATUS_TWO_PATH_LETTERS,
+)
 from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.config.settings import load_settings
 from devops_cli.core import clock
@@ -395,8 +398,9 @@ def trigger_argocd_sync(
                 resp.raise_for_status()
 
             duration = round(time.monotonic() - start, 3)
-            status_text: Literal["Synced", "Triggered"] = (
-                "Triggered" if sync_mode == "webhook" else "Synced"
+            # Argo CD answers when it accepts the request, not when the sync ends.
+            status_text: Literal["Sync requested", "Triggered"] = (
+                "Triggered" if sync_mode == "webhook" else CONST_ARGO_SYNC_STATUS_REQUESTED
             )
             GLOBAL_METRICS.increment_counter(
                 "devops_cli_argo_gitops_sync_total",
@@ -408,7 +412,7 @@ def trigger_argocd_sync(
                 changed_files=files_str,
                 status=status_text,
                 sync_mode=sync_mode,
-                message=f"GitOps synchronization {status_text.lower()} successfully",
+                message="Argo CD accepted the request",
                 duration_seconds=duration,
                 timestamp=now,
                 success=True,

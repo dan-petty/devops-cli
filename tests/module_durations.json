@@ -286,7 +286,6 @@
   "tests/argo/test_argo_plans.py": 0.1,
   "tests/argo/test_gitops_fuzzing.py": 1.9,
   "tests/argo/test_image_pins.py": 0.3,
-  "tests/argo/test_rollouts.py": 0.1,
   "tests/argo/test_workflows.py": 0.2,
   "tests/cloudflare/test_client.py": 0.6,
   "tests/cloudflare/test_dns.py": 0.3,
