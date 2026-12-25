@@ -20,7 +20,7 @@ A round of the `watch` row with no delivered pull request number SHALL query all
 - **THEN** it issues one GraphQL request to retrieve open pull request details and check runs
 
 ### Requirement: Watch maintains a ledger with failed head backoff
-The watch row SHALL keep a ledger recording the pull request number, head SHA, verdict, and next read time. It SHALL NOT re-read checks for a failed head within 30 minutes unless the head commit or base branch moves. When an exception ends the fix-checks round, the ledger SHALL hold no new next read time for a due pull request whose Job did not start and that the round did not hold on purpose.
+The watch row SHALL keep a ledger recording the pull request number, head SHA, verdict, and next read time. It SHALL NOT re-read checks for a failed head within 30 minutes unless the head commit or base branch moves. A due pull request that got no Job because an exception ended the fix-checks round, or because GitHub did not give its head, SHALL have no new next read time. One that the round holds on purpose SHALL keep it.
 
 #### Scenario: Failed head is not re-read within 30 minutes
 - **WHEN** a pull request head has failed checks and 10 minutes have elapsed
@@ -37,6 +37,14 @@ The watch row SHALL keep a ledger recording the pull request number, head SHA, v
 #### Scenario: A stop signal in the fix-checks round
 - **WHEN** `AttemptKilled` is raised at the first start, between two starts, or after the API made the second Job
 - **THEN** `AttemptKilled` propagates, the ledger holds no `next_read_at` for each pull request whose start did not end, and the next round leaves one Job for each pull request
+
+#### Scenario: GitHub does not give the head before the start
+- **WHEN** the read of the current head of a due pull request fails before the start of its fix Job
+- **THEN** the round starts the Jobs of the other due pull requests, the ledger holds no `next_read_at` for that pull request, and a round 5 minutes later starts its Job
+
+#### Scenario: The pull request is closed or its head moved
+- **WHEN** the read before the start gives a closed pull request or another head
+- **THEN** the round starts no Job and the entry keeps its `next_read_at`
 
 ### Requirement: The due_steps pure function routes pull request states
 `due_steps(state)` SHALL return the due actions of a pull request and `()` when held by a live unit. Unclaimed ready bot PRs with failed required checks or conflicts SHALL return `draft` while `draft_cycles < 3` and `stop` at cycle 3 (`#5505`). For `CONFLICT`, stopped items, forks, and untrusted authors SHALL return `()`; other trusted same-repo PRs SHALL route to `fix_conflict` (or `stop` for unowned delivery drafts), with no conflict comment.

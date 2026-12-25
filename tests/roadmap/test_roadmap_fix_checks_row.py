@@ -26,6 +26,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import RoadmapImplementConfig, load_settings
 from devops_cli.exceptions import ConfigurationError
+from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.k8s import ClusterJobError, ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
@@ -908,6 +909,37 @@ def test_a_refused_start_settles_only_the_pull_requests_with_a_fix_job(
 
     assert "HTTP 500 Refused" in str(error.value)
     assert settled == {DUE.pull, started.pull}
+
+
+def test_a_head_that_github_does_not_give_leaves_only_its_pull_request_unsettled(
+    kube: FakeCluster,
+) -> None:
+    """The round starts the Jobs of the other pull requests, and the watch row reads the checks of
+    the unsettled one again in its next round (#11681)."""
+    unread, moved = (FixDue(pull=pull, head=HEAD, check=CHECK, item=pull) for pull in (8, 9))
+    settled: set[int] = set()
+
+    def head_of(pull: int) -> str | None:
+        if pull == unread.pull:
+            raise GitHubOperationError("502 Bad Gateway", operation="get_pull_status")
+        return None if pull == moved.pull else HEAD
+
+    run_fix_checks_round(
+        REPO, (unread, moved, DUE), now=NOW, jobs=ClusterJobs(), head_of=head_of, settled=settled
+    )
+
+    assert (settled, len(_jobs(kube))) == ({moved.pull, DUE.pull}, 1)
+
+
+def test_a_round_that_is_off_settles_each_due_pull_request(kube: FakeCluster, config: Any) -> None:
+    """With the mode `off` a due pull request keeps its backoff, so the watch row does not read its
+    checks in each round."""
+    config(roadmap={"fix_checks": {"mode": "off"}})
+    settled: set[int] = set()
+
+    run_fix_checks_round(REPO, (DUE,), now=NOW, jobs=ClusterJobs(), settled=settled)
+
+    assert (settled, _jobs(kube)) == ({DUE.pull}, [])
 
 
 def _wait_limit() -> timedelta:

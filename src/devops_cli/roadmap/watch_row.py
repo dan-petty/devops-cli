@@ -8,8 +8,8 @@ holds nothing. After the ledger is written, the row runs the fix-checks units of
 it starts a fix Job for each bot pull request that `due_steps` routes to `fix_checks`, and reports
 the fix Jobs that ended (`fix_checks_row.py`, #5027). A Kubernetes or a configuration error stops
 only that round: the row logs and counts it and gives its result (#6018). When an exception ends the
-round before the Job of a due pull request starts, the ledger keeps no failed-head backoff for that
-pull request (#11665). A delivery draft that a
+round before the Job of a due pull request starts (#11665), or GitHub does not give the head of that
+pull request (#11681), the ledger keeps no failed-head backoff for it. A delivery draft that a
 fix Job repaired, or whose implement Job ended at the draft (#6559), and whose checks pass gets
 the ready path of the step `fix-checks` once for each head, and only the ready path: a check that
 fails between the two reads gives `skipped`. The row leaves a delivery draft whose implement Job
@@ -1858,23 +1858,27 @@ def _restore_due_fix_entries(
 
 
 def _run_fix_checks(ctx: _WatchContext, ledger_path: Path) -> FixChecksRound:
-    """Start the due fix-checks Jobs. When an exception ends the round, each due pull request that
-    got no Job loses its new failed-head backoff, so the next round starts its Job (#11665). The poll
-    was complete, so the entry keeps the marks of the steps that the poll made."""
+    """Start the due fix-checks Jobs. Each due pull request that got no Job, because an exception
+    ended the round (#11665) or GitHub did not give its head (#11681), loses its new failed-head
+    backoff, so the next round starts its Job. The poll was complete, so the entry keeps the marks
+    of the steps that the poll made."""
     settled: set[int] = set()
     try:
         return run_fix_checks_round(
             ctx.repo, ctx.fix_due, now=ctx.current_time, store=ctx.store, settled=settled
         )
-    except BaseException as error:
-        for due in ctx.fix_due:
-            entry = ctx.recorded_pulls.get(due.pull)
-            if entry is not None and due.pull not in settled:
-                entry.next_read_at = None
-        WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
-        if isinstance(error, (KubernetesError, ConfigurationError)):
-            return round_failed(ctx.repo, error)
-        raise
+    except (KubernetesError, ConfigurationError) as error:
+        return round_failed(ctx.repo, error)
+    finally:
+        missed = [
+            entry
+            for due in ctx.fix_due
+            if due.pull not in settled and (entry := ctx.recorded_pulls.get(due.pull)) is not None
+        ]
+        for entry in missed:
+            entry.next_read_at = None
+        if missed:
+            WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
 
 
 def _run_conflict_round(

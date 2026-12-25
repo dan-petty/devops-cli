@@ -173,7 +173,13 @@ def _route_graphql(api: GitHubApiFake, nodes: list[dict[str, Any]]) -> None:
 
 
 def _route_open_pull(
-    api: GitHubApiFake, pull: int, head_ref: str, head: str, *, draft: bool = False
+    api: GitHubApiFake,
+    pull: int,
+    head_ref: str,
+    head: str,
+    *,
+    draft: bool = False,
+    state: str = "open",
 ) -> None:
     api.route(
         "GET",
@@ -181,7 +187,7 @@ def _route_open_pull(
         github_json(
             {
                 "number": pull,
-                "state": "open",
+                "state": state,
                 "draft": draft,
                 "merged": False,
                 "head": {"sha": head, "ref": head_ref},
@@ -530,7 +536,10 @@ def test_an_uninterrupted_watch_round_writes_the_failed_and_ready_ledger_entries
     api, _process = github_api_and_gh
     config(roadmap={"fix_checks": {"mode": "on"}})
 
-    def fix_round(repo: str, due: Sequence[Any], **kwargs: Any) -> FixChecksRound:
+    def fix_round(
+        repo: str, due: Sequence[Any], *, settled: set[int], **kwargs: Any
+    ) -> FixChecksRound:
+        settled.update(one.pull for one in due)
         return FixChecksRound()
 
     monkeypatch.setattr(watch_row, "run_fix_checks_round", fix_round)
@@ -547,6 +556,26 @@ def test_an_uninterrupted_watch_round_writes_the_failed_and_ready_ledger_entries
         (NOW + timedelta(minutes=30)).isoformat(),
     )
     assert (pulls[pull_b].verdict, pulls[pull_b].next_read_at) == ("ready", None)
+
+
+def _failed_drafts(
+    api: GitHubApiFake, cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, *titles: str
+) -> tuple[InMemoryRoadmapStore, list[int]]:
+    """The store and the numbers of delivery drafts whose required check failed, one for each of
+    `titles`, on a cluster that can start their fix Jobs."""
+    monkeypatch.setattr(watch_row, "run_review_round", lambda *args, **kwargs: ReviewRound())
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
+        cronjob_template(RUNNER_TEMPLATE)
+    ]
+    store = InMemoryRoadmapStore(repo=REPO)
+    drafts = [_delivery_draft(store, title, drafted=True) for title in titles]
+    _route_graphql(
+        api, [_draft_node(pull, issue, HEAD_FAIL, passed=False) for issue, pull in drafts]
+    )
+    route_compare_files(api, REPO, "main", HEAD_FAIL, merge_base="c" * 40)
+    for issue, pull in drafts:
+        _route_open_pull(api, pull, f"feat/{issue}-deliv", HEAD_FAIL, draft=True)
+    return store, [pull for _issue, pull in drafts]
 
 
 def _end_a_job_start(
@@ -600,19 +629,7 @@ def test_a_due_check_fix_with_no_job_starts_in_the_next_round(
     second Job of a pull request (#11665)."""
     api, _process = github_api_and_gh
     config(roadmap={"fix_checks": {"mode": "on"}})
-    monkeypatch.setattr(watch_row, "run_review_round", lambda *args, **kwargs: ReviewRound())
-    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
-        cronjob_template(RUNNER_TEMPLATE)
-    ]
-    store = InMemoryRoadmapStore(repo=REPO)
-    drafts = [_delivery_draft(store, title, drafted=True) for title in ("Issue A", "Issue B")]
-    pulls = [pull for _issue, pull in drafts]
-    _route_graphql(
-        api, [_draft_node(pull, issue, HEAD_FAIL, passed=False) for issue, pull in drafts]
-    )
-    route_compare_files(api, REPO, "main", HEAD_FAIL, merge_base="c" * 40)
-    for issue, pull in drafts:
-        _route_open_pull(api, pull, f"feat/{issue}-deliv", HEAD_FAIL, draft=True)
+    store, pulls = _failed_drafts(api, cluster, monkeypatch, "Issue A", "Issue B")
     ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
     _end_a_job_start(monkeypatch, cluster, start, error, made=made)
 
@@ -639,3 +656,48 @@ def test_a_due_check_fix_with_no_job_starts_in_the_next_round(
     assert sorted(
         job["metadata"]["annotations"][UNIT_KEY_ANNOTATION] for job in _fix_jobs(cluster)
     ) == sorted(f"{pull}:{HEAD_FAIL}:Tests & Coverage" for pull in pulls)
+
+
+@pytest.mark.parametrize(
+    ("status", "state", "head", "in_backoff", "jobs"),
+    [
+        pytest.param(502, "open", HEAD_FAIL, False, 1, id="unread"),
+        pytest.param(200, "closed", HEAD_FAIL, True, 0, id="closed"),
+        pytest.param(200, "open", HEAD_PASS, True, 0, id="moved"),
+    ],
+)
+def test_a_due_check_fix_whose_head_is_unread_starts_in_the_next_round(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+    status: int,
+    state: str,
+    head: str,
+    in_backoff: bool,
+    jobs: int,
+) -> None:
+    """A pull request whose head GitHub does not give before the start of its fix Job keeps no
+    failed-head backoff, so the next round starts the Job (#11681). A pull request that is closed
+    or that has another head gets no Job and keeps its backoff."""
+    api, _process = github_api_and_gh
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    store, (pull,) = _failed_drafts(api, cluster, monkeypatch, "Issue A")
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    _route_open_pull(api, pull, "feat/deliv", head, draft=True, state=state)
+    if status != 200:
+        api.route("GET", f"/repos/{REPO}/pulls/{pull}", github_json({}, status=status))
+
+    watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+
+    backoff = (NOW + timedelta(minutes=30)).isoformat()
+    assert (_fix_jobs(cluster), WatchLedger.read(ledger_path).pulls[pull].next_read_at) == (
+        [],
+        backoff if in_backoff else None,
+    )
+    _route_open_pull(api, pull, "feat/deliv", HEAD_FAIL, draft=True)
+
+    watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW + timedelta(minutes=5))
+
+    assert len(_fix_jobs(cluster)) == jobs
