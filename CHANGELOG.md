@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.424.13](https://github.com/dan-petty/devops-cli/compare/v0.424.12...v0.424.13) (2026-12-25)
+
+
+### Bug Fixes
+
+* **sandbox:** report a failed removal in stop and chaos ([#11494](https://github.com/dan-petty/devops-cli/issues/11494)) ([df09dad](https://github.com/dan-petty/devops-cli/commit/df09dad58c7eef714ef21a6c1b20737171d244c9))
+
 ## [0.424.12](https://github.com/dan-petty/devops-cli/compare/v0.424.11...v0.424.12) (2026-12-25)
 
 
