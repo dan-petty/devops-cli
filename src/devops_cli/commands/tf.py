@@ -24,7 +24,7 @@ from devops_cli.config.defaults import (
 from devops_cli.core.binaries import check_binary
 from devops_cli.core.cli import new_typer
 from devops_cli.core.process import run_subprocess
-from devops_cli.core.repo import find_worktree_root, main_worktree_root
+from devops_cli.core.repo import find_repo_root, related_checkouts
 from devops_cli.core.validation import validate_dir
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
@@ -1030,23 +1030,26 @@ def _confirm_deploy_without_checkout_state(
     auto_approve: bool,
     dry_run: bool = False,
 ) -> None:
-    """Stop a deploy from a linked worktree that would start from empty local state.
+    """Stop a deploy that would start from empty local state while another checkout holds it.
 
     The provider configurations keep their state in an untracked `terraform.tfstate` beside
     them, and `git worktree add` copies no untracked file, so a worktree's provider directory
     lacks the main checkout's state and `apply` there plans to create every resource again.
-    When the main checkout's directory holds local resource state and this one does not, an
-    auto-approved deploy stops and any other asks first; a dry run only warns. A remote
-    backend's cached configuration is not local state, so a remote backend never stops it.
+    The same is true the other way, and between two worktrees. The workspace around a `repos/`
+    clone counts too: a deploy in the clone ran there before. When one of these holds local
+    resource state and this directory does not, an auto-approved deploy stops and any other asks
+    first; a dry run only warns. A state file of zero bytes counts in another checkout, where a
+    first deploy can run at this moment, but not in this one. A remote backend's cached
+    configuration is not local state, so it stops no deploy elsewhere, and a backend configured
+    only here does not lift the stop.
     """
     from devops_cli.tf.analysis import holds_local_resource_state
 
-    checkout_dir = _get_cloud_dir(provider, main_worktree_root(repo_root))
-    if (
-        checkout_dir == cloud_dir
-        or holds_local_resource_state(cloud_dir)
-        or not holds_local_resource_state(checkout_dir)
-    ):
+    if holds_local_resource_state(cloud_dir, count_empty=False):
+        return
+    others = (_get_cloud_dir(provider, root) for root in related_checkouts(repo_root))
+    checkout_dir = next(filter(holds_local_resource_state, others), None)
+    if checkout_dir is None:
         return
     print_warning(
         MESSAGES.tf.deploy_cloud_state_in_checkout.format(path=cloud_dir, checkout=checkout_dir),
@@ -1076,7 +1079,7 @@ def deploy_cloud(
     Runs `tofu init` and `tofu apply` in `tf/examples/<provider>` of the infra checkout that holds
     the working folder, with `<provider>.tfvars.example` there as the default variable file.
     """
-    repo_root = find_worktree_root(Path.cwd())
+    repo_root = find_repo_root(Path.cwd())
     cloud_dir = _get_cloud_dir(provider, repo_root)
     if not cloud_dir.is_dir():
         raise ValidationError(
