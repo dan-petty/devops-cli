@@ -1822,6 +1822,20 @@ def _process_poll(ctx: _WatchContext, owner: str, name: str, default_branch: str
     _collect_closed_discard_reviews(ctx)
 
 
+def _restore_due_fix_entries(
+    ctx: _WatchContext, prior_pulls: Mapping[int, WatchLedgerEntry]
+) -> None:
+    """Restore the ledger entry that each due fix-checks pull request held before a poll that
+    stopped, so the ledger keeps no new verdict, step mark or failed-head backoff for it, and the
+    next round starts its `fix_checks` Job (#11633). A pull request that held no entry gets none."""
+    for due in ctx.fix_due:
+        prior = prior_pulls.get(due.pull)
+        if prior is None:
+            ctx.recorded_pulls.pop(due.pull, None)
+        else:
+            ctx.recorded_pulls[due.pull] = prior
+
+
 def _run_conflict_round(
     ctx: _WatchContext,
     default_branch: str,
@@ -1947,9 +1961,13 @@ def watch_round(
         failed_heads=[],
         clone=clone,
     )
+    prior_pulls = {pull: entry.model_copy() for pull, entry in ctx.recorded_pulls.items()}
 
     try:
         _process_poll(ctx, owner, name, default_branch)
+    except BaseException:
+        _restore_due_fix_entries(ctx, prior_pulls)
+        raise
     finally:
         WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
 
