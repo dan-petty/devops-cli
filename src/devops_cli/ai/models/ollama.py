@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Any, Literal
+from functools import partial
+from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import urlsplit, urlunsplit
 
 if TYPE_CHECKING:
@@ -112,22 +113,30 @@ def create_ollama_provider(
 
     normalized_url = normalize_ollama_base_url(raw_url)
     resolved_api_key = api_key or os.environ.get("OLLAMA_API_KEY")
+    from pydantic_ai.providers.ollama import OllamaProvider
+
     if openai_client is None and http_client is None:
         import httpx2
         from pydantic_ai.models import DEFAULT_HTTP_TIMEOUT
 
+        from devops_cli.ai.providers import provider_of_own_client
         from devops_cli.config.defaults import DEFAULT_AI_CONNECT_TIMEOUT_SECONDS
         from devops_cli.http.egress import configured_level
         from devops_cli.http.entry import async_http_client
 
-        http_client = async_http_client(
-            configured_level(ai_config),
-            timeout=httpx2.Timeout(
-                DEFAULT_HTTP_TIMEOUT, connect=DEFAULT_AI_CONNECT_TIMEOUT_SECONDS
+        return cast(
+            "OllamaProvider",
+            provider_of_own_client(
+                partial(OllamaProvider, base_url=normalized_url, api_key=resolved_api_key),
+                partial(
+                    async_http_client,
+                    configured_level(ai_config),
+                    timeout=httpx2.Timeout(
+                        DEFAULT_HTTP_TIMEOUT, connect=DEFAULT_AI_CONNECT_TIMEOUT_SECONDS
+                    ),
+                ),
             ),
         )
-
-    from pydantic_ai.providers.ollama import OllamaProvider
 
     return OllamaProvider(
         base_url=normalized_url,
