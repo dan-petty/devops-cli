@@ -111,7 +111,7 @@ ROUTES: Final[tuple[Route, ...]] = (
         "PUT",
         "/repos/{repo}/immutable-releases",
         RouteOwner.COMMAND,
-        "turn on immutable releases",
+        "turn on immutable releases (integrations/terraform-provider-github#2746)",
     ),
     Route(
         "code-scanning",
@@ -119,7 +119,7 @@ ROUTES: Final[tuple[Route, ...]] = (
         "PATCH",
         "/repos/{repo}/code-scanning/default-setup",
         RouteOwner.COMMAND,
-        "CodeQL default setup",
+        "CodeQL default setup (integrations/terraform-provider-github#3315)",
     ),
     Route(
         "code-quality",
@@ -216,7 +216,7 @@ ROUTES: Final[tuple[Route, ...]] = (
         "POST",
         "/repos/{repo}/rulesets",
         RouteOwner.COMMAND,
-        "ruleset quality",
+        "ruleset quality (integrations/terraform-provider-github#3664)",
     ),
     Route(
         "pull-ready",

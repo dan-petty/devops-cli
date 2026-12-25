@@ -86,6 +86,7 @@ A private repository on the Free plan gets no release flow and no repository sec
 - Good, because each change shows in a saved plan before the apply, also a removal.
 - Bad, because a person applies each change that `devops tf converge` refuses.
 - Bad, because five API calls stay until the provider holds their settings.
+- Bad, because the nightly drift check of the roots writes a difference only to the log of its pod, so no alert tells the owner that a person changed a setting on GitHub. A later change adds the alert.
 
 ### Confirmation
 
