@@ -12,4 +12,4 @@ The sandbox panic detector SHALL recognise the Rust panic header that Rust 1.73 
 
 #### Scenario: New and old panic lines
 - **WHEN** the test detects panics in logs with `thread 'main' panicked at src/main.rs:2:5:`, with `thread 'main' panicked at src/my file.rs:2:5:` and with `thread 'main' panicked at 'assertion failed', src/lib.rs:10:5`
-- **THEN** all logs give one `RUST_PANIC` incident, and each new header keeps its file and location, including the path with a space, in the incident.
+- **THEN** all logs give one `RUST_PANIC` incident, each new header keeps its file and location, including the path with a space, in the incident, and the old quoted header gives `assertion failed` as its message and keeps `src/lib.rs:10:5` in the incident.

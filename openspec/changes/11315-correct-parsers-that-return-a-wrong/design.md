@@ -59,11 +59,13 @@ Give `src/devops_cli/review/diff.py` two small helpers:
 
 `_RE_RUST_START` (`src/devops_cli/sandbox/logs.py:52-54`) becomes:
 
-`^thread '.*' panicked at (?:'(.*)', (.*)|(.+?:\d+:\d+):(?:\s*(.*))?)$`
+`^thread '.*' panicked at (?:'(?P<old_message>.*)', (?P<old_location>.*)|(?P<new_location>.+?:\d+:\d+):(?:\s*(?P<new_message>.*))?)$`
 
-Group 1 is the old quoted message, group 2 the old location, group 3 the new location and group 4 an optional message on the new header line. The group 3 pattern uses `.+?` and not `[^\s]+`, so a source path with a space such as `src/my file.rs:2:5` matches. `_extract_rust_panic_message` (`logs.py:192-194`) returns `(match.group(1) or match.group(4) or raw).strip()`, so the old test keeps its message and the new header keeps the header as its message. The new form is the header that Rust 1.73 and later print (`thread 'main' panicked at src/main.rs:2:5:`); the old quoted form stays matched.
+Each group has a name. The alternation moves the old location from group 3 of the pattern today to the second group, so a positional read of it gives another text. The names keep the old message, the old location, the new location and the message of the new header line readable, and no reader of the match depends on a group number.
 
-Sample source: https://github.com/rust-lang/rust/blob/1.73.0/library/std/src/panicking.rs is the Rust 1.73 panic header source, and the issue capture is `thread 'main' panicked at src/main.rs:2:5:` with the panic message on the next line. The first test of the Rust group uses that capture and a capture with a source path that has a space, and the existing old-form test stays.
+`_extract_rust_panic_message` (`logs.py:192-194`) is the only reader of a group of `_RE_RUST_START`. It returns `(match["old_message"] or match["new_message"] or raw).strip()`. An old quoted header keeps its message, and its location stays in `incident.stacktrace[0]`, which holds the header line. A new header keeps the header line as its message. The `new_location` pattern uses `.+?` and not `[^\s]+`, so a source path with a space such as `src/my file.rs:2:5` matches. The new form is the header that Rust 1.73 and later print (`thread 'main' panicked at src/main.rs:2:5:`); the old quoted form stays matched.
+
+Sample source: https://github.com/rust-lang/rust/blob/1.73.0/library/std/src/panicking.rs is the Rust 1.73 panic header source, and the issue capture is `thread 'main' panicked at src/main.rs:2:5:` with the panic message on the next line. The first test of the Rust group uses that capture and a capture with a source path that has a space. A second test proves that an old quoted header keeps its message and its location, and the existing old-form test stays.
 
 ### 7. Embedding dimensions and request model
 
