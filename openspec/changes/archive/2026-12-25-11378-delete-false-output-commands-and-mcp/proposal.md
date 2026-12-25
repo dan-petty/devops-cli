@@ -42,12 +42,13 @@ None. The change removes behavior and adds no requirement.
 - `command-dry-run-class`: the requirements `local-ai-tools-no-external-request`, `local-ai-controller-harness-no-external-request` and `config-no-external-request` list the commands of each dry-run class; each holds one deleted command fewer.
 - `lint-nesting-cap`: the requirement `The architecture spec verifier has no indentation rule` describes the deleted command `devops ai spec` and is removed.
 - `docs-site`: the requirement `Diagram generator emits flowchart` describes the deleted module `src/devops_cli/ai/diagram.py` and its test and is removed.
+- `ai-checkout-root`: the requirement `The code maps read the checkout they run in` names the deleted command `devops ai diagram` no more.
 
 ## Impact
 
 - Code: `src/devops_cli/commands/ai.py`, `src/devops_cli/commands/config.py`, `src/devops_cli/core/audit.py`, `src/devops_cli/ai/ai_plans.py`, `src/devops_cli/ai/mcp/server.py`, `src/devops_cli/ai/mcp/path_confinement.py`, `src/devops_cli/config/constants.py`, `src/devops_cli/lang/en/help.py`, `src/devops_cli/ai/knowledge_base/it_domains/topics/model_governance_routing_and_curation.md`. Deleted: `src/devops_cli/ai/spec/`, `src/devops_cli/ai/diagram.py`, `src/devops_cli/ai/chaos/`, `src/devops_cli/commands/ai_chaos.py`.
 - Tests: the three test files of the deleted code, the deleted parts of nine test files that stay, the three rows of `tests/module_durations.json` and the MCP tool listing snapshot.
-- Documents: the four generated pages under `docs/`, and the three specs above. One spec file, `openspec/specs/lint-nesting-cap/spec.md`, has its Purpose sentence corrected by hand.
+- Documents: the four generated pages under `docs/`, and the four specs above. One spec file, `openspec/specs/lint-nesting-cap/spec.md`, has its Purpose sentence corrected by hand.
 - No new dependency, option, setting, manifest or message catalog entry.
 
 ## Feasibility

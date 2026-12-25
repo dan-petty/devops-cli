@@ -326,10 +326,8 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("ai", "ast", "parse"), 60.0, True, True),
     (("ai", "ask-jev"), 60.0, True, True),
     (("ai", "benchmark"), 300.0, True, False),
-    (("ai", "chaos-model"), 300.0, False, False),
     (("ai", "constellation"), 30.0, True, True),
     (("ai", "cost", "report"), 30.0, True, True),
-    (("ai", "diagram"), 60.0, True, False),
     (("ai", "failover"), 60.0, False, False),
     (("ai", "fetch-page"), 120.0, True, False),
     (("ai", "gateway", "failover"), 30.0, False, True),
@@ -937,7 +935,6 @@ CONST_KEYRING_PACKAGES: Final[tuple[str, ...]] = ("gnome-keyring", "dbus-x11")
 CONST_KEYRING_BACKUP_COUNT: Final[int] = 10
 
 # ── Specifications, Load Testing & Chaos ──────────────────────────────────────
-CONST_SPECS_DIR_NAME = ".devops/specs"
 # Review-specific conventions a project keeps for devops ai review: read in full, beside the
 # general conventions file, by the personas and the verifier.
 # Declarative path classes configuration file for review routing and tool scoping (#1047).
@@ -956,7 +953,6 @@ CONST_DEFAULT_PATH_CLASSES: Final[dict[str, tuple[str, ...]]] = {
     "iac": ("k8s/**", "helm/**", "Dockerfile*", "Containerfile*", "*.tf", "*.tfvars"),
     "docs": ("docs/**", "*.md", "*.rst", "LICENSE*", "NOTICE*"),
 }
-CONST_SPECS_DIR_PATH = Path(CONST_SPECS_DIR_NAME)
 # ── OpenTofu & Infrastructure ──────────────────────────────────────────────────
 CONST_TF_DIR_NAME = "tf"
 CONST_TF_DIR_PATH = Path(CONST_TF_DIR_NAME)

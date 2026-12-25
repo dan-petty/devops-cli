@@ -16,11 +16,9 @@ from devops_cli.commands.ai import (
     ai_main,
     bundle_models,
     config,
-    diagram_cmd,
     pack_context_cmd,
     read_cmd,
     repomap_cmd,
-    spec_verify_cmd,
     token_count,
 )
 from devops_cli.commands.ai import (
@@ -59,7 +57,6 @@ LOCAL_AI_COMMANDS: list[tuple[str, Any, list[str]]] = [
     ("ai bundle-models", bundle_models, ["--dry-run", "ai", "bundle-models"]),
     ("ai config", config, ["--dry-run", "ai", "config"]),
     ("ai constellation", run_constellation_cmd, ["--dry-run", "ai", "constellation"]),
-    ("ai diagram", diagram_cmd, ["--dry-run", "ai", "diagram"]),
     (
         "ai failover",
         run_failover_cmd,
@@ -86,7 +83,6 @@ LOCAL_AI_COMMANDS: list[tuple[str, Any, list[str]]] = [
     ("ai read", read_cmd, ["--dry-run", "ai", "read", "pyproject.toml"]),
     ("ai repomap", repomap_cmd, ["--dry-run", "ai", "repomap"]),
     ("ai resume", run_resume_cmd, ["ai", "resume", "--dry-run"]),
-    ("ai spec", spec_verify_cmd, ["--dry-run", "ai", "spec"]),
     ("ai test-gen", cmd_test_gen, ["--dry-run", "ai", "test-gen", "src/devops_cli/main.py"]),
     ("ai token-count", token_count, ["--dry-run", "ai", "token-count", "pyproject.toml"]),
 ]
@@ -143,13 +139,11 @@ def test_controller_commands_mutation_suppressed_in_dry_run(
 READ_ONLY_COMMANDS = [
     ["ai", "ast", "graph", "--dry-run"],
     ["ai", "ast", "parse", "src/devops_cli/main.py", "--dry-run"],
-    ["ai", "diagram", "--dry-run"],
     ["ai", "harness", "offload", "--dry-run"],
     ["ai", "harness", "run", "inspect model", "--dry-run"],
     ["ai", "pack-context", "src/devops_cli/main.py", "--dry-run"],
     ["ai", "read", "pyproject.toml", "--dry-run"],
     ["ai", "repomap", "--dry-run"],
-    ["ai", "spec", "--dry-run"],
     ["ai", "test-gen", "src/devops_cli/main.py", "--dry-run"],
 ]
 
