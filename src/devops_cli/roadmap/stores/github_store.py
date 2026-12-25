@@ -443,6 +443,26 @@ class _DirectoryEntryPayload(BaseModel):
     type: str
 
 
+class _TreeEntryPayload(BaseModel):
+    """One entry of the GraphQL answer for a directory. `text` is None for a binary file, and
+    `truncated` says that it is not the whole text."""
+
+    path: str
+    type: str
+    text: str | None = Field(default=None, validation_alias=AliasPath("object", "text"))
+    truncated: bool = Field(default=False, validation_alias=AliasPath("object", "isTruncated"))
+
+
+class _TreePayload(BaseModel):
+    entries: list[_TreeEntryPayload]
+
+
+class _FileTextsPayload(BaseModel):
+    """The GraphQL answer for the files of a directory: None when it is not there."""
+
+    tree: _TreePayload | None = Field(validation_alias=AliasPath("data", "repository", "object"))
+
+
 class _IsPrivatePayload(BaseModel):
     is_private: bool = Field(validation_alias=AliasPath("data", "repository", "isPrivate"))
 
@@ -688,6 +708,7 @@ _EVENT = TypeAdapter(_EventPayload)
 _ISSUE_EVENT = TypeAdapter(_IssueEventPayload)
 _BLOCKER = TypeAdapter(_BlockerPayload)
 _DIRECTORY = TypeAdapter(list[_DirectoryEntryPayload])
+_FILE_TEXTS = TypeAdapter(_FileTextsPayload)
 _IS_PRIVATE = TypeAdapter(_IsPrivatePayload)
 _REPOSITORY_PAYLOAD = TypeAdapter(_RepositoryPayload)
 
@@ -736,6 +757,8 @@ _NEWEST_ISSUES_PAGE = 10
 # symlink and a submodule have others.
 _FILE_ENTRY = "file"
 _DIR_ENTRY = "dir"
+# The `type` that GraphQL gives an entry of a directory that is a file.
+_BLOB_ENTRY = "blob"
 
 _ESCAPED_RATE_LIMIT = GRAPHQL_RATE_LIMIT_SELECTION.replace("{", "{{").replace("}", "}}")
 _REPOSITORY = (
@@ -764,6 +787,13 @@ _CLOSURES_QUERY = _REPOSITORY.format(
         "... on ClosedEvent { createdAt stateReason duplicateOf { "
         "... on Issue { number } ... on PullRequest { number } } } "
         "... on ReopenedEvent { createdAt } } } }"
+    ),
+)
+_FILE_TEXTS_QUERY = _REPOSITORY.format(
+    params=", $expression: String!",
+    selection=(
+        "object(expression: $expression) { ... on Tree { entries { path type "
+        "object { ... on Blob { text isTruncated } } } } }"
     ),
 )
 _BODY_EDITS_LIMIT = 3
@@ -1075,6 +1105,12 @@ def repository_search_path(query: str, limit: int) -> str:
 def is_private_args(repo: str) -> list[str]:
     """The `gh` arguments that query whether `repo` is private."""
     return repository_query_args(repo, _IS_PRIVATE_QUERY)
+
+
+def file_texts_args(repo: str, directory: str) -> list[str]:
+    """The `gh` arguments that read the text of each file directly in `directory` on the default
+    branch, in one request (#11445)."""
+    return repository_query_args(repo, _FILE_TEXTS_QUERY, expression=f"HEAD:{directory}")
 
 
 def closures_args(repo: str, number: Number) -> list[str]:
@@ -2009,6 +2045,29 @@ class GitHubRoadmapStore(RoadmapStore):
         entries = self._validate(text, _DIRECTORY, where)
         return sorted(entry.path for entry in entries if entry.type == _FILE_ENTRY)
 
+    def repository_file_texts(
+        self, directory: str, *, wanted: Callable[[str], bool]
+    ) -> dict[str, str]:
+        """The text of each file directly in `directory` on the default branch whose path is
+        `wanted`, in the order of their paths, from one GraphQL request (#11445). A wanted file
+        whose text the answer does not hold whole is read from the contents. A directory that is not
+        there raises as a missing file does, and a path that is a file is malformed."""
+        what = f"the files of {directory}"
+        tree = self._read(file_texts_args(self._repo, directory), _FILE_TEXTS, what).tree
+        if tree is None:
+            raise GitHubFileNotFoundError(
+                f"{self._repo} has no {directory} at the default branch.",
+                operation="roadmap.read",
+                details={"repo": self._repo, "path": directory},
+            )
+        return {
+            entry.path: self.repository_file(entry.path)
+            if entry.text is None or entry.truncated
+            else entry.text
+            for entry in sorted(tree.entries, key=lambda entry: entry.path)
+            if entry.type == _BLOB_ENTRY and wanted(entry.path)
+        }
+
     def repository_directories(self, directory: str, *, ref: str | None = None) -> list[str]:
         """The sorted paths of the folders directly in `directory` on `ref`, from the same contents
         request as `repository_files` (#8471). A directory that is not there raises as a missing
@@ -2617,6 +2676,7 @@ __all__ = [
     "commit_args",
     "create_issue_args",
     "delete_branch_args",
+    "file_texts_args",
     "is_private_args",
     "issue_args",
     "issue_edit",

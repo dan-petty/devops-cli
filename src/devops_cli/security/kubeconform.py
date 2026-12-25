@@ -7,7 +7,7 @@ import json
 import logging
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Final
 
 from devops_cli.ai.review_schema import Finding
 from devops_cli.config.constants import (
@@ -21,6 +21,7 @@ from devops_cli.config.defaults import (
     DEFAULT_SECURITY_SCANNER_TIMEOUT_SECONDS,
 )
 from devops_cli.core.repo import list_repo_files
+from devops_cli.core.serialization import YAML_SAFE_LOADER
 from devops_cli.lang import MESSAGES
 from devops_cli.review.manifests import manifest_object_key
 from devops_cli.security.base import BaseSecurityScanner, ScanOutcome
@@ -28,6 +29,10 @@ from devops_cli.security.kubelinter import manifest_location
 from devops_cli.telemetry import trace_span
 
 logger = logging.getLogger(__name__)
+
+# The suffixes of a YAML file that the adapter gives to kubeconform when it does not parse. A JSON
+# file is not YAML, and #11303 names YAML files.
+_UNPARSEABLE_YAML_SUFFIXES: Final[frozenset[str]] = frozenset({".yaml", ".yml"})
 
 
 def _parse_documents(f: Path) -> list[Any] | None:
@@ -76,15 +81,62 @@ def is_kubernetes_manifest(path: Path | str) -> bool:
         return False
 
 
+def _has_api_version_key(node: Any) -> bool:
+    """Report whether a composed YAML document is a mapping with the top-level key `apiVersion`."""
+    import yaml
+
+    return isinstance(node, yaml.MappingNode) and any(
+        isinstance(key, yaml.ScalarNode) and key.value == "apiVersion" for key, _ in node.value
+    )
+
+
+def _is_unparseable_yaml(path: Path) -> bool:
+    """Report whether a YAML file does not parse and is not a Helm template.
+
+    `_parse_documents` also returns `None` for correct YAML that PyYAML cannot construct, such as
+    an `mkdocs.yml` with a `!!python/name:` tag or a GitLab CI file with a `!reference` tag.
+    kubeconform reports each of those as `statusError` with `missing 'kind' key`, which would be a
+    HIGH finding for a correct file. So the file qualifies only when `yaml.compose_all` cannot
+    compose it, or when it composes a document with the top-level key `apiVersion`, which is a
+    manifest that PyYAML cannot construct (#11303).
+    """
+    import yaml
+
+    if not (path.is_file() and path.suffix.lower() in _UNPARSEABLE_YAML_SUFFIXES):
+        return False
+    try:
+        if path.stat().st_size > CONST_MAX_INSPECT_FILE_SIZE_BYTES:
+            return False
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    if _parse_documents(path) is not None:
+        return False
+    if "{{" in text and "}}" in text:
+        return False
+    try:
+        documents = list(yaml.compose_all(text, Loader=YAML_SAFE_LOADER))
+    except yaml.YAMLError:
+        return True
+    return any(_has_api_version_key(document) for document in documents)
+
+
 def kubernetes_manifests(target: Path) -> list[Path]:
-    """The Kubernetes manifests of `target` that kubeconform validates: the target when it is a
-    manifest, else each manifest below it that git lists and does not ignore.
+    """The files of `target` that kubeconform validates: the target when it is a manifest, else
+    each Kubernetes manifest below it that git lists and does not ignore, and each YAML file that
+    does not parse and is not a Helm template.
 
     kubeconform reads each YAML and JSON file of a directory that it is given, and reports each
     file that is not a manifest as a resource that it could not validate. A Helm values file, a
-    Helm template, a workflow and a dashboard are such files (#2214).
+    Helm template, a workflow and a dashboard are such files (#2214). A YAML file that does not
+    parse is no manifest, but kubeconform reports it as `statusError`, so it becomes a finding
+    (#11303).
     """
-    return [path for path in list_repo_files(target) if is_kubernetes_manifest(path)]
+    return [
+        path
+        for path in list_repo_files(target)
+        if is_kubernetes_manifest(path) or _is_unparseable_yaml(path)
+    ]
 
 
 def _kubeconform_finding(resource: dict[str, Any]) -> Finding:
@@ -145,8 +197,9 @@ class KubeconformScanner(BaseSecurityScanner):
     gating: ClassVar[bool] = True
 
     def is_applicable(self, target_path: Any, **kwargs: Any) -> tuple[bool, str]:
-        """Applicable where the target holds a Kubernetes manifest."""
-        if any(is_kubernetes_manifest(path) for path in list_repo_files(Path(target_path))):
+        """Applicable where the target holds a Kubernetes manifest or a YAML file that does not
+        parse and is not a Helm template."""
+        if kubernetes_manifests(Path(target_path)):
             return True, ""
         return False, MESSAGES.scan.kubeconform_not_applicable
 
@@ -158,7 +211,8 @@ class KubeconformScanner(BaseSecurityScanner):
         schema_locations: Sequence[str] = (),
         **kwargs: Any,
     ) -> list[str]:
-        """The kubeconform command that validates the manifests of the target, each by its path."""
+        """The kubeconform command that validates the manifests of the target, and each YAML file
+        that does not parse, each by its path."""
         cmd = [self.binary_name, "-output", "json", "-kubernetes-version", k8s_version]
         if strict:
             cmd.append("-strict")

@@ -482,6 +482,8 @@ class GitHubFake:
             return {"data": {"repository": {"issue": {"timelineItems": connection}}}}
         if "isPrivate" in query:
             return {"data": {"repository": {"isPrivate": False}}}
+        if "... on Tree" in query:
+            return {"data": {"repository": {"object": None}}}
         raise AssertionError(f"no fake for the GraphQL request: {query[:120]}")
 
     # ── REST ──

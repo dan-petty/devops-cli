@@ -17,7 +17,11 @@ import pytest
 
 from devops_cli.ai.review_schema import Finding
 from devops_cli.security.base import ScanOutcome
-from devops_cli.security.kubeconform import KubeconformScanner, run_kubeconform_validation
+from devops_cli.security.kubeconform import (
+    KubeconformScanner,
+    kubernetes_manifests,
+    run_kubeconform_validation,
+)
 from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer
 from tests.support.paths import FIXTURES
@@ -259,6 +263,110 @@ def test_a_target_with_no_manifest_is_not_applicable_and_starts_no_kubeconform(
     assert (outcome, scanner_fake.runs) == (
         ScanOutcome("not_applicable", [], "No Kubernetes manifest in the target"),
         [],
+    )
+
+
+def test_an_unparseable_yaml_file_is_a_manifest_of_the_target(
+    tmp_path: Path, git: Callable[..., None]
+) -> None:
+    """A YAML file that does not parse and is not a Helm template goes to kubeconform with each
+    manifest, and a Helm template stays out (#11303)."""
+    tree = tmp_path / "tree"
+    manifests = tree / "k8s"
+    (manifests / "chart" / "templates").mkdir(parents=True)
+    git(tree, "init", "-q")
+    (manifests / "app.yaml").write_text(_MANIFESTS, encoding="utf-8")
+    broken = manifests / "broken.yaml"
+    broken.write_text("bad: [unclosed\n", encoding="utf-8")
+    helm = manifests / "chart" / "templates" / "deploy.yaml"
+    helm.write_text(_NOT_MANIFESTS["k8s/chart/templates/deploy.yaml"], encoding="utf-8")
+
+    assert kubernetes_manifests(tree) == [manifests / "app.yaml", broken]
+
+
+def test_kubeconform_gets_an_unparseable_yaml_file_and_starts_for_it_alone(
+    scanner_fake: ScannerFake, tmp_path: Path, git: Callable[..., None]
+) -> None:
+    """kubeconform reports a YAML file that does not parse as `statusError`. So it gets the file
+    beside each manifest, and a target with only such a file is applicable (#11303)."""
+    tree = tmp_path / "tree"
+    manifests = tree / "k8s"
+    manifests.mkdir(parents=True)
+    git(tree, "init", "-q")
+    (manifests / "app.yaml").write_text(_MANIFESTS, encoding="utf-8")
+    broken = manifests / "broken.yaml"
+    broken.write_text("bad: [unclosed\n", encoding="utf-8")
+    scanner_fake.script("kubeconform", ToolAnswer(stdout='{\n  "resources": []\n}\n'))
+
+    run_kubeconform_validation(manifests)
+
+    assert scanner_fake.runs[0].argv[6:] == [str(manifests / "app.yaml"), str(broken)]
+
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    git(alone, "init", "-q")
+    (alone / "broken.yaml").write_text("bad: [unclosed\n", encoding="utf-8")
+
+    outcome = run_kubeconform_validation(alone)
+
+    assert (outcome, scanner_fake.runs[1].argv[6:]) == (
+        ScanOutcome("ran", []),
+        [str(alone / "broken.yaml")],
+    )
+
+
+def test_a_large_or_unreadable_yaml_file_goes_to_no_kubeconform(
+    tmp_path: Path, git: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`is_kubernetes_manifest` and the helper of #11303 read no file that is larger than
+    `CONST_MAX_INSPECT_FILE_SIZE_BYTES` or that cannot be read."""
+    import devops_cli.security.kubeconform as kubeconform
+
+    git(tmp_path, "init", "-q")
+    (tmp_path / "unreadable.yaml").write_text("bad: [unclosed\n", encoding="utf-8")
+    (tmp_path / "unreadable.yaml").chmod(0)
+    try:
+        assert kubernetes_manifests(tmp_path) == []
+    finally:
+        (tmp_path / "unreadable.yaml").chmod(0o644)
+        (tmp_path / "unreadable.yaml").unlink()
+
+    (tmp_path / "large.yaml").write_text("bad: [unclosed and longer than ten bytes\n")
+    monkeypatch.setattr(kubeconform, "CONST_MAX_INSPECT_FILE_SIZE_BYTES", 10)
+
+    assert kubernetes_manifests(tmp_path) == []
+
+
+def test_only_the_yaml_files_that_do_not_parse_and_are_no_helm_template_go_to_kubeconform(
+    scanner_fake: ScannerFake, tmp_path: Path, git: Callable[..., None]
+) -> None:
+    """A YAML file that PyYAML cannot load is no manifest when it composes as correct YAML. Such
+    a file, an `mkdocs.yml` with a `!!python/name:` tag, a GitLab CI file with a `!reference` tag
+    and a values file with a tab before a comment would become a HIGH finding. Only a file that
+    does not compose, or that composes a document with the key `apiVersion`, goes to
+    kubeconform (#11303)."""
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    git(tree, "init", "-q")
+    files = {
+        "broken.yaml": "bad: [unclosed\n",
+        "configmap.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: c\ndata:\n  op: =\n",
+        "mkdocs.yml": "site_name: docs\nplugins:\n  - foo: !!python/name:bar.baz\n",
+        ".gitlab-ci.yml": (
+            "setup:\n  script:\n    - !reference [.setup, script]\n    - echo 'apiVersion: v1'\n"
+        ),
+        "values.yaml": "replicaCount: 2\t# note\nimage:\n  tag: 1.27.0\n",
+        "chart/templates/deploy.yaml": _NOT_MANIFESTS["k8s/chart/templates/deploy.yaml"],
+    }
+    for name, text in files.items():
+        (tree / name).parent.mkdir(parents=True, exist_ok=True)
+        (tree / name).write_text(text, encoding="utf-8")
+    scanner_fake.script("kubeconform", ToolAnswer(stdout='{\n  "resources": []\n}\n'))
+
+    run_kubeconform_validation(tree)
+
+    assert sorted(scanner_fake.runs[0].argv[6:]) == sorted(
+        [str(tree / "broken.yaml"), str(tree / "configmap.yaml")]
     )
 
 

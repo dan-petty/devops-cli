@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.424.7](https://github.com/dan-petty/devops-cli/compare/v0.424.6...v0.424.7) (2026-12-25)
+
+
+### Bug Fixes
+
+* **k8s:** fail validate and validate-policy on bad input ([#11450](https://github.com/dan-petty/devops-cli/issues/11450)) ([78f82ac](https://github.com/dan-petty/devops-cli/commit/78f82acfd37f6ffa0a2c48f902c444f96235ceba))
+* **roadmap:** read a job record key with one enum lookup ([#11440](https://github.com/dan-petty/devops-cli/issues/11440)) ([040a5c6](https://github.com/dan-petty/devops-cli/commit/040a5c63e9216b42aa240a822adba254e7c005ab)), closes [#11437](https://github.com/dan-petty/devops-cli/issues/11437)
+* **roadmap:** read all ADRs with one GitHub request ([#11449](https://github.com/dan-petty/devops-cli/issues/11449)) ([f0b0c6e](https://github.com/dan-petty/devops-cli/commit/f0b0c6efcf09d652d3adb2981557fabde04b8380)), closes [#11445](https://github.com/dan-petty/devops-cli/issues/11445)
+* **security:** read the whole JSON item after a key ([#11444](https://github.com/dan-petty/devops-cli/issues/11444)) ([18646e2](https://github.com/dan-petty/devops-cli/commit/18646e21407800628e8a7553baeacc814937cab8))
+
 ## [0.424.6](https://github.com/dan-petty/devops-cli/compare/v0.424.5...v0.424.6) (2026-12-25)
 
 

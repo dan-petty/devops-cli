@@ -296,6 +296,12 @@ _NAMED_VALUE_MIN_LENGTH = 8
 # The end of a JSON string with the next part of the document after it. A log can cut a Python
 # dictionary inside the string, and then a value in it has no closing mark.
 _JSON_STRING_END = r'"[}\]]*(?:,[^\S\r\n]?(?:["{\[]|-?\d|true|false|null)|(?<=[}\]])(?:\s|\Z))'
+# The rest of a JSON key after its closing mark, as in `{"token=": [5]}`: a colon, and an item with no
+# quote marks or the brackets before an item in quote marks. The mark of such a key opens no value.
+_JSON_KEY_END = (
+    r""":(?:[\[{]+\s*[}\]]"""
+    r"""|[\[{]*(?:(?:-?\d[\d.eE+-]*|true|false|null)\s*[,}\]]|\\*["']))"""
+)
 # A name that ends in a credential word, its separator and its value, on one line. The word is the
 # end of the name, so `DB_PASSWORD`, `PGPASSWORD` and `dbPassword` match, and `max_tokens`,
 # `password_file` and `secretName` do not. `OLDPWD` is a path, and the value of `existingSecret` and
@@ -337,7 +343,9 @@ _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
         |(?(key_quote)(?P<cut>(?>(?:(?!"[^\S\r\n]?(?:[,}\]\r\n]|\Z)|(?P=open))
           (?:\\\\\\[^\r\n]|\\[^\r\n]|(?!(?P=mark))[^\\\r\n]))+))|(?!))
       )
-      |(?P<unclosed>(?(key_escape)\\|\\?)["'](?!:))?(?!<masked-)
+      |(?P<unclosed>(?(key_escape)\\|\\?)["'](?!"""
+    + _JSON_KEY_END
+    + r"""))?(?!<masked-)
       # A bracket ends a bare value after a key in quote marks, as in `{"password": 12345678}`. The
       # next parameter of a query ends each bare value, and the next line of a JSON string does.
       (?P<bare>(?:(?!&[\w.-]{1,40}=|"""

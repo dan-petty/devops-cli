@@ -5030,9 +5030,6 @@ class RoadmapMessages:
             "reference_path": "path/of/the/file",
             "reference_sha": "head-commit",
             "documentation_page": "<documentation host>/<page>",
-            # No angle brackets: the contents request percent-encodes them, and the name has the
-            # form of an ADR file name.
-            "adr_file": "NNNN-name.md",
             "item": "<item>",
             "blocker": "<blocking item>",
             "path": "<cited path>",
@@ -5059,6 +5056,7 @@ class RoadmapMessages:
     plan_targets: dict[str, str] = field(
         default_factory=lambda: {
             "file": "{path} at {ref}",
+            "file_texts": "the text of each file in {path}",
             "directories": "the folders of {path} on the default branch",
             "milestones": "every milestone",
             "check_runs": "the check runs of the head commit of an open draft of a job",
@@ -5239,7 +5237,6 @@ class RoadmapMessages:
             ),
             "evidence": "for each piece of evidence the model cites",
             "alternatives_item": "for each item the run checks, at most --limit",
-            "adr_file": "for each file of the directory, once a run",
             "retitle_item": (
                 "for each item with a long title or an unlisted title type, at most --limit"
             ),

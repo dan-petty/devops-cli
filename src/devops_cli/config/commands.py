@@ -306,20 +306,27 @@ def build_kyverno_validate_cmd(
     manifest_path: Path | str,
     policy_path: Path | str | None = None,
 ) -> list[str]:
-    """Build a Kyverno CLI validate command for Kubernetes admission policies."""
+    """Build a Kyverno CLI validate command for Kubernetes admission policies.
+
+    `--policy-report` with `--output-format json` requests the JSON policy report that the parser
+    reads. `--output` names a file or a folder for the generated resources (#11303).
+    """
     cmd = [BIN_KYVERNO, "apply"]
     if policy_path:
         cmd.append(str(policy_path))
-    cmd.extend(["--resource", str(manifest_path), "--output", "json"])
+    cmd.extend(["--resource", str(manifest_path), "--policy-report", "--output-format", "json"])
     return cmd
 
 
 def build_opa_eval_cmd(
     data_path: Path | str,
     input_path: Path | str | None = None,
-    query: str = "data",
+    query: str = "data.deny",
 ) -> list[str]:
-    """Build an Open Policy Agent (OPA) eval command."""
+    """Build an Open Policy Agent (OPA) eval command.
+
+    The query names the `deny` rule alone, so `allow` does not fail the check (#11303).
+    """
     cmd = [BIN_OPA, "eval", "--data", str(data_path), "--format", "json"]
     if input_path:
         cmd.extend(["--input", str(input_path)])

@@ -402,6 +402,8 @@ def k8s_validate(
     resolved = resolve_format(output_format, json_output=json_output)
     if resolved != CONST_OUTPUT_FORMAT_TABLE:
         emit_serialized([f.model_dump() for f in findings], resolved)
+        if findings:
+            raise typer.Exit(1)
         return
 
     if not findings:
@@ -409,6 +411,7 @@ def k8s_validate(
         return
 
     print(format_k8s_schema_table(findings, target_path.name or str(target_path)))
+    raise typer.Exit(1)
 
 
 @dry_run_class("no-external-request")
