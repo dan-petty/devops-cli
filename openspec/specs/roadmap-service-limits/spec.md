@@ -17,7 +17,7 @@ When a round fails because GitHub refused the Service's identity, the Service SH
 - **THEN** the Service starts later rounds as usual
 
 ### Requirement: Requests stay under an hourly budget
-The Service SHALL check `service.github_requests_per_hour` for each GitHub request where the request is sent, SHALL make a request that the last hour has no room for wait until the window has room, SHALL start no round while the window is full, SHALL run the held triggers as one round for each lane of each repository when the window has room, and SHALL poll no faster than the budget pays for at the measured cost of a round.
+The Service SHALL check `service.github_requests_per_hour` for each GitHub request where the request is sent, in the window of its rate-limit resource, SHALL make a request that the last hour has no room for wait until the window has room, SHALL start no round while the window is full, SHALL run the held triggers as one round for each lane of each repository when the window has room, and SHALL poll no faster than the budget pays for at the measured cost of a round.
 
 #### Scenario: A spent budget
 - **WHEN** the requests of the last hour are as many as the budget
@@ -25,7 +25,7 @@ The Service SHALL check `service.github_requests_per_hour` for each GitHub reque
 
 #### Scenario: A round that would pass the budget
 - **WHEN** a round has sent requests up to the budget and sends one more
-- **THEN** the request waits until the window has room, and the Service sends no more than the budget in any hour
+- **THEN** the request waits until the window has room, and the Service sends no more requests of that resource than the budget in any hour
 
 #### Scenario: A costly round
 - **WHEN** the rounds of one poll cost more than the budget pays for at the configured interval

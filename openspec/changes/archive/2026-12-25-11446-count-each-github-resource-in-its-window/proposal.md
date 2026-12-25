@@ -30,8 +30,9 @@ GraphQL and search requests take 19 % of the window. The jobs waited 2,000 to 11
 
 - `roadmap-state/coordination`: the windows of an installation and the line of a long wait.
 - `roadmap-sweep`: the near-cap skip and the key in the scenario of the cleanup.
-- `roadmap-service-limits`: the spent requests are the ones of `core`, and a hold of a window counts one time.
-- `roadmap-stage/job`: the request alert of the stage Jobs reads `core`.
+- `roadmap-service-limits`: the spent requests are the ones of `core`, a hold of a window counts one time, and the budget holds for each resource.
+- `roadmap-stage/job`: the request alert of the stage Jobs reads `core`, and the end line names the REST requests.
+- `roadmap-task-row`: the scenario of one spent read names the resource `core`.
 
 ## Impact
 
