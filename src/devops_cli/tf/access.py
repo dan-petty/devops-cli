@@ -15,7 +15,10 @@ from devops_cli.config.constants import (
     CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS,
     CONST_TF_GITHUB_READER_SLUG,
 )
-from devops_cli.config.defaults import DEFAULT_TF_GITHUB_CORE_BUDGET_FLOOR
+from devops_cli.config.defaults import (
+    DEFAULT_TF_GITHUB_CORE_BUDGET_FLOOR,
+    DEFAULT_TF_INTERRUPT_GRACE_SECONDS,
+)
 from devops_cli.core.caller import is_agent_caller
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.exceptions.git import GitHubUnauthenticatedError
@@ -32,6 +35,10 @@ TF_GITHUB_READER_INSTALLATION_ID_KEY: Final[str] = "tf.github_reader.installatio
 TF_GITHUB_READER_PRIVATE_KEY_KEY: Final[str] = "tf.github_reader.private_key"
 _AGENT_PLAN_ALLOWED_ACTIONS: Final[frozenset[str]] = frozenset(
     {"plan", "show", "output", "state:list", "state:show"}
+)
+_STATE_WRITE_VERBS: Final[frozenset[str]] = frozenset({"apply", "destroy", "import"})
+_STATE_READ_ACTIONS: Final[frozenset[str]] = frozenset(
+    {"state", "state:list", "state:show", "state:pull"}
 )
 # `plan-stack` of WorkflowTemplate `github-settings-drift` joins the path to the root of its clone.
 _DRIFT_STACK_PREFIX: Final[str] = "tf/github/"
@@ -151,6 +158,17 @@ def tf_guard_action(verb: str, extra_args: Sequence[str] = ()) -> str:
     if _has_flag(extra_args, "show-sensitive"):
         suffixes.append("sensitive")
     return "+".join([base, *suffixes])
+
+
+def tf_interrupt_grace(args: Sequence[str]) -> float | None:
+    """The `interrupt_grace` of `run_subprocess` for `tofu <args>`: the time to save the state for a
+    command that writes it, and None for each other command. `tofu` loses a resource in flight at
+    a second signal, and SIGKILL leaves the lock on the state."""
+    verb, *rest = args
+    action = tf_guard_action(verb, rest).partition("+")[0]
+    if verb in _STATE_WRITE_VERBS or (verb == "state" and action not in _STATE_READ_ACTIONS):
+        return DEFAULT_TF_INTERRUPT_GRACE_SECONDS
+    return None
 
 
 def refuse_agent_sensitive_read(detail: str, *, key: str = TF_AGENT_ACCESS_KEY) -> NoReturn:
