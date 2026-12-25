@@ -32,7 +32,6 @@ from devops_cli import exceptions
 from devops_cli.ai.client import AIClientError, network
 from devops_cli.config.constants import (
     CONST_SERVICE_FAILURES_FILENAME,
-    CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
 )
@@ -754,23 +753,15 @@ def _suspended_metric(otlp: FakeCollector) -> float | None:
     )
 
 
-def _budget_report() -> tuple[float, float, float]:
-    """The window limit and spent requests as gauges, and the holds counted."""
-    return (
-        _gauge(CONST_SERVICE_METRIC_BUDGET_LIMIT),
-        _gauge(CONST_SERVICE_METRIC_BUDGET_SPENT),
-        GLOBAL_METRICS.get_counter_value(CONST_SERVICE_METRIC_BUDGET_HOLDS),
-    )
-
-
-def test_the_shared_windows_report_limit_spent_and_holds(clock: ClockFake) -> None:
-    """The gauges follow the shared window and a hold counts once when a wait begins."""
+def test_the_shared_windows_report_limit_and_spent(clock: ClockFake) -> None:
+    """The gauges hold the limit, and the requests that the window holds at a report."""
     windows = _windows(_shared_server(), 2, clock=clock)
     _send(windows, 2)
-    windows.close()
-    with pytest.raises(exceptions.ServiceStoppingError, match="does not wait"):
-        windows.admit()
-    assert _budget_report() == (2.0, 2.0, 1.0)
+    windows.report_spent()
+    assert (
+        _gauge(CONST_SERVICE_METRIC_BUDGET_LIMIT),
+        _gauge(CONST_SERVICE_METRIC_BUDGET_SPENT),
+    ) == (2.0, 2.0)
 
 
 def test_two_waits_at_the_same_time_count_one_time(clock: ClockFake) -> None:
@@ -858,6 +849,6 @@ def test_budget_wait_is_observed_in_request_windows_admit(
     ]
     assert len(points) == 1
     attrs, count, total = points[0]
-    assert attrs == {"row": "watch"}
+    assert attrs == {"repo": REPO_A, "row": "watch"}
     assert count == 1
     assert total > 0.0

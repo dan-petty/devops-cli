@@ -53,7 +53,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_WINDOW_WAIT_LOG_SECONDS,
     CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS,
     CONST_SERVICE_DELIVERY_LRU_CAPACITY,
-    CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
 )
@@ -226,12 +225,6 @@ def _name(item: RateLimitItem, scope: str) -> str:
     return f"{scope}/{item.GRANULARITY.name}"
 
 
-def _report_spent(resource: str, spent: int) -> None:
-    """Report the spent requests of the budget, which are the ones of `core`."""
-    if resource == _CORE:
-        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_BUDGET_SPENT, float(spent))
-
-
 class RequestWindows:
     """The moving windows of the GitHub requests of one installation, shared by each pod.
 
@@ -278,7 +271,6 @@ class RequestWindows:
         self._waiting = 0
         self._wait_started = 0.0
         self._waited = 0.0
-        self._holding: set[str] = set()
         GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_BUDGET_LIMIT, float(limits.per_hour))
 
     @property
@@ -330,20 +322,12 @@ class RequestWindows:
                 for (item, scope), stat in zip(windows, stats, strict=True)
                 if stat.remaining < 1
             ]
-            spent = self._hourly.amount - stats[0].remaining
             if resets:
-                _report_spent(resource, spent)
-                full = {name for _, name in resets}
-                if not full & self._holding:
-                    GLOBAL_METRICS.increment_counter(CONST_SERVICE_METRIC_BUDGET_HOLDS)
-                self._holding |= full
                 reset_time, window = max(resets)
                 return window, max(reset_time - time.time(), 0.0)
             for item, scope in windows:
                 if not self._client.call(self._limiter.hit, item, self.installation, scope):
                     return _name(item, scope), 0.0
-            self._holding -= {_name(item, scope) for item, scope in windows}
-            _report_spent(resource, min(spent + 1, self._hourly.amount))
         return None
 
     def admit(self, *, content: bool = False, resource: str = _CORE) -> None:
@@ -399,7 +383,7 @@ class RequestWindows:
             emit(
                 SERVICE_BUDGET_WAIT_SECONDS,
                 max(0.0, time.perf_counter() - start),
-                {"row": request_labels()["row"]},
+                request_labels(),
             )
 
     def spent(self, *, content: bool = False) -> int:
@@ -411,6 +395,11 @@ class RequestWindows:
                 self._limiter.get_window_stats, item, self.installation, scope
             )
         return item.amount - stats.remaining
+
+    def report_spent(self) -> None:
+        """Set the gauge of the spent requests to the count of the shared window. The Service does
+        this each minute, because Prometheus scrapes no pod that sends the requests (#11670)."""
+        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_BUDGET_SPENT, float(self.spent()))
 
     def remaining_ratio(self) -> float:
         """The free part of the fuller one of two hourly windows, from 0 to 1: the requests of

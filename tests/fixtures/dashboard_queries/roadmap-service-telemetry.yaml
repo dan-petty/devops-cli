@@ -806,3 +806,23 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 100
+
+  # Each minute 1 request of the refine pod ends a wait of 10 s, and 1 request of the sweep pod ends
+  # a wait of 5 s: 900 s in one hour, where RoadmapServiceGitHubRequestsHigh starts to fire (#11670).
+  - name: the roadmap pods send the waits for the request window each minute
+    shape: sparse_counter
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_budget_wait_seconds{job="roadmap-refine", repo="example/one", row="refine"}'
+        values: '{{schema:0 count:0 sum:0}}+{{schema:0 count:1 sum:10 buckets:[1]}}x30'
+      - series: 'devops_cli_service_budget_wait_seconds{job="roadmap-sweep", repo="other", row="other"}'
+        values: '{{schema:0 count:0 sum:0}}+{{schema:0 count:1 sum:5 buckets:[1]}}x30'
+    promql_expr_test:
+      - panel: "Saturation: waits for the GitHub request window"
+        ref_id: A
+        variables: { __interval: 1m, job: '.*' }
+        expr: 'sum(histogram_sum(rate(devops_cli_service_budget_wait_seconds{job=~"$job"}[$__rate_interval]))) * 3600'
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 900

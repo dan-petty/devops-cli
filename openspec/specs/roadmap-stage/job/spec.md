@@ -225,7 +225,7 @@ An end of a stage Job with the class `timeout` or `plan_defect` SHALL count towa
 - **THEN** the item holds the failure class `provider` and no count toward the split
 
 ### Requirement: The rules read the series of the stage Jobs
-The rules on model requests, GitHub writes or throttles SHALL select `job=~"roadmap-service|roadmap-stage"`. The rules on web searches, `RoadmapServiceToolUnused` and the writes of `RoadmapServiceSelfDeliveriesHigh` SHALL select `job=~"roadmap-service|roadmap-.+"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone. `RoadmapStageGitHubRequestsHigh` SHALL compare the `core` requests of a stage `instance` with 90% of `devops_cli_service_budget_limit_requests{job="roadmap-service"}`.
+The rules on model requests, GitHub writes or throttles SHALL select `job=~"roadmap-service|roadmap-stage"`. The rules on web searches, `RoadmapServiceToolUnused` and the writes of `RoadmapServiceSelfDeliveriesHigh` SHALL select `job=~"roadmap-service|roadmap-.+"`. `RoadmapServiceGitHubRequestsHigh` SHALL read `roadmap-.+`. `RoadmapStageGitHubRequestsHigh` SHALL compare the `core` requests of a stage `instance` with 90% of `devops_cli_service_budget_limit_requests{job="roadmap-service"}`.
 
 #### Scenario: A rule reads the series of a stage Job
 - **WHEN** `promtool test rules` evaluates 300 GitHub requests of the Service and 300 of a stage Job in an hour, with `devops_cli_service_budget_limit_requests{job="roadmap-service"}` of 500
