@@ -30,7 +30,7 @@ from pydantic_ai_harness.coder import Coder
 
 from devops_cli.ai.models.task_window import TaskWindowModel
 from devops_cli.core.process import build_subprocess_env
-from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
 from devops_cli.roadmap.phases.agent import (
     AgentReport,
     AgentRequest,
@@ -102,10 +102,12 @@ class Hooks:
         process_fake: ProcessFake,
         failing: tuple[int, ...] = (),
         output: str = "hook says no\n",
+        passing_output: str = "",
     ) -> None:
         self.calls: list[list[str]] = []
         self.environments: list[dict[str, str]] = []
         self.output = output
+        self.passing_output = passing_output
         self.configs: list[str] = []
         self.failing = failing
         process_fake.answer("git", ProcessAnswer(side_effect=git_for_real))
@@ -126,7 +128,9 @@ class Hooks:
             config = Path(argv[argv.index("--config") + 1])
             self.configs.append(config.read_text(encoding="utf-8"))
             code = 1 if len(self.configs) in self.failing else 0
-        return subprocess.CompletedProcess(argv, code, stdout=self.output if code else "")
+        return subprocess.CompletedProcess(
+            argv, code, stdout=self.output if code else self.passing_output
+        )
 
     def stages(self) -> list[str]:
         return [c[c.index("--hook-stage") + 1] for c in self.calls if c[0] == "run"]
@@ -214,6 +218,182 @@ def test_a_failed_hook_goes_back_to_the_same_conversation(
     assert "Add the sample." in _prompts(script)
     assert "hook says no" in _prompts(script)
     assert hooks.stages() == ["pre-commit", "pre-commit", "pre-push"]
+
+
+def _failed_block(hook: str, code: int = 1, output: str = "") -> str:
+    """One failed block of a pre-commit run, as pre-commit prints it."""
+    lines = [
+        f"{hook}.............................................................Failed",
+        f"- hook id: {hook}",
+        f"- exit code: {code}",
+        "",
+    ]
+    if output:
+        lines.append(output)
+    return "\n".join(lines) + "\n"
+
+
+_FAILED_HOOK_CASES = [
+    pytest.param(
+        "hook-pass..............................................................Passed\n"
+        + _failed_block("hook-first", 1)
+        + _failed_block("hook-second", 2),
+        ": hook-first [1], hook-second [2]",
+        id="two failed hooks and one passed hook",
+    ),
+    pytest.param(
+        _failed_block("hook-first", 1, output="x" * 3500) + _failed_block("hook-second", 2),
+        ": hook-first [1], hook-second [2]",
+        id="the first failed hook prints more than 3000 characters",
+    ),
+    pytest.param(
+        "hook-modified.....................................................Failed\n"
+        "- hook id: hook-modified\n"
+        "- files were modified by this hook\n"
+        "\n"
+        "- exit code: 2\n",
+        ": hook-modified [files modified]",
+        id="a hook that only changed files",
+    ),
+    pytest.param(
+        "hook-first.......................................................Failed\n"
+        "- hook id: hook-first\n"
+        "- exit code: 1\n"
+        "\n"
+        "- hook id: hook-output\n"
+        "- exit code: 7\n",
+        ": hook-first [1]",
+        id="hook output that looks like metadata",
+    ),
+    pytest.param(
+        "mypy[strict].....................................................Failed\n"
+        "- hook id: mypy[strict]\n"
+        "- duration: 0s\n"
+        "- exit code: -9\n",
+        ": mypy[strict] [-9]",
+        id="a hook with a duration line and a signal exit code",
+    ),
+    pytest.param(
+        "hook-first.......................................................Failed\n"
+        "- hook id: hook-first\n"
+        "- duration: 0s\n"
+        "\n"
+        "some text with no code line\n",
+        "",
+        id="no complete failed block",
+    ),
+]
+
+
+@pytest.mark.parametrize(("output", "hooks"), _FAILED_HOOK_CASES)
+def test_a_failed_hook_line_names_each_failed_hook(
+    repo: Path,
+    process_fake: ProcessFake,
+    capsys: pytest.CaptureFixture[str],
+    output: str,
+    hooks: str,
+) -> None:
+    Hooks(process_fake, failing=(1,), output=output)
+    script = ModelScript(
+        say("Done."),
+        say("Fixed."),
+        effects={1: _commit(repo, "a"), 2: _commit(repo, "b")},
+    )
+
+    _run(script, repo)
+
+    captured = capsys.readouterr()
+    failed = [
+        line
+        for line in (captured.out + captured.err).splitlines()
+        if line.startswith("agent: the hooks of the stage pre-commit exited 1")
+    ]
+    assert failed == [f"agent: the hooks of the stage pre-commit exited 1{hooks}"]
+    request = _prompts(script)
+    full = output.strip()
+    cut = full[-3000:]
+    assert request.endswith(cut)
+    if len(full) > len(cut):
+        assert full[: len(full) - len(cut)] not in request
+
+
+def test_a_passing_hook_line_names_no_hook(
+    repo: Path, process_fake: ProcessFake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    failing = _failed_block("hook-first", 1) + _failed_block("hook-second", 2)
+    Hooks(process_fake, passing_output=failing)
+    script = ModelScript(say("Done."), effects={1: _commit(repo, "a")})
+
+    report = _run(script, repo)
+
+    assert report.reason == ""
+    captured = capsys.readouterr()
+    lines = [
+        line
+        for line in (captured.out + captured.err).splitlines()
+        if line.startswith("agent: the hooks of the stage")
+    ]
+    assert lines == [
+        "agent: the hooks of the stage pre-commit exited 0",
+        "agent: the hooks of the stage pre-push exited 0",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("hook", "expected"),
+    [
+        ("check-merge-conflict", FailureClass.LINT),
+        ("mypy", FailureClass.TYPES),
+    ],
+)
+def test_a_failed_hook_line_keeps_the_class_of_the_stop(
+    repo: Path,
+    process_fake: ProcessFake,
+    capsys: pytest.CaptureFixture[str],
+    hook: str,
+    expected: FailureClass,
+) -> None:
+    Hooks(process_fake, failing=(1,), output=_failed_block(hook, 1))
+    script = ModelScript(
+        say("Done."),
+        say("Fixed."),
+        effects={1: _commit(repo, "a"), 2: _commit(repo, "b")},
+    )
+
+    _run(script, repo)
+
+    captured = capsys.readouterr()
+    failed = [
+        line
+        for line in (captured.out + captured.err).splitlines()
+        if line.startswith("agent: the hooks of the stage pre-commit exited 1")
+    ]
+    assert len(failed) == 1
+    log = failed[0]
+    assert f"exited 1: {hook} [1]" in log
+    assert classify_failure(FailureEvidence(text=log, exit_status=1)) == expected
+
+
+def test_the_repair_request_states_the_two_facts_of_the_gate(
+    repo: Path, process_fake: ProcessFake
+) -> None:
+    Hooks(process_fake, failing=(1,))
+    script = ModelScript(
+        say("Done."),
+        say("Fixed."),
+        effects={1: _commit(repo, "a"), 2: _commit(repo, "b")},
+    )
+
+    _run(script, repo)
+
+    request = _prompts(script)
+    assert "reads `.pre-commit-config.yaml` from the default branch" in request
+    assert "does not repair the failure, unless a hook reports an error in that file" in request
+    assert (
+        "`git reset --hard` runs before the hooks and does not remove an untracked file" in request
+    )
+    assert "`root-untracked-files`" in request
+    assert "commit the file if it belongs to the task, else remove it from the checkout" in request
 
 
 def test_the_run_stops_when_the_repair_rounds_are_spent(
