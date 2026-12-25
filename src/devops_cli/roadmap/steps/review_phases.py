@@ -6,7 +6,8 @@ Each phase runs in its own container of `devops-cli-runner` and exchanges files 
   (`rule_judgement`), clones the repository into `work/`, writes `state/state.json` and, when the
   model must decide, `work/input.json`, and returns one JSON result line.
 - `agent` (AI key only, no App key, no `state/` mount) reads `work/input.json`, asks
-  `ReviewJudge` for each of the two reviewers, and writes `out/verdict.json` and `out/summary.json`.
+  `ReviewJudge` for each of the two reviewers, checks the replies about a plan against the clone
+  (`review_confirm.settled_replies`), and writes `out/verdict.json` and `out/summary.json`.
 - `publish` (App key, `--work` and `--work/state` mounted read-only) reads `state/state.json` and
   `out/verdict.json` as data (`read_run_file`, `read_output`), reconstructs model verdicts against
   `state.files` (`combined_judgement`), writes the verdict label, COMMENT review, and next action
@@ -16,7 +17,7 @@ Each phase runs in its own container of `devops-cli-runner` and exchanges files 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from devops_cli.ai.client.models import AgentLimitReachedError
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_GITHUB_CLONE_URL,
@@ -40,6 +42,7 @@ from devops_cli.exceptions.roadmap import PhaseOutputError, RoadmapPullReviewLim
 from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.job_result import attempt_context
 from devops_cli.roadmap.phases.checkout import clone_branch
 from devops_cli.roadmap.phases.files import (
     AgentSummary,
@@ -76,6 +79,7 @@ from devops_cli.roadmap.steps.review_facts import (
     Reviewer,
     ReviewFacts,
     ReviewReply,
+    SettledReply,
     read_case,
     read_facts,
 )
@@ -206,10 +210,10 @@ class ReviewInput(_PhaseModel):
 
 class ReviewVerdictFile(_PhaseModel):
     """`out/verdict.json`, written by `agent` and read as data by `publish`: the reply of each
-    reviewer, or the error of the call that failed."""
+    reviewer, for a plan after the confirm run, or the error of the call that failed."""
 
     status: Literal["ok", "limit_reached", "failed"] = "ok"
-    replies: dict[Reviewer, ReviewReply] = Field(default_factory=dict)
+    replies: dict[Reviewer, SettledReply | ReviewReply] = Field(default_factory=dict)
     error: str = ""
 
 
@@ -451,6 +455,7 @@ def agent_phase(
 ) -> ReviewPhaseReport | None:
     """`--phase agent`: ask `ReviewJudge` for each reviewer on `work/input.json`, one call after
     the other and with no reply of one in the request of the other, and write `out/verdict.json`.
+    For a plan, the search and the confirm run of `review_confirm` settle the replies first.
 
     Makes no GitHub call and reads no `state/` file. Returns None when `prepare` left no
     `work/input.json` (early end or rule verdict).
@@ -464,24 +469,36 @@ def agent_phase(
 
         judge = GatewayReviewJudge()
     limit = ""
-    with tallied_run() as tally:
+    case = inputs.to_case()
+    with tallied_run() as tally, attempt_context() as attempt:
         try:
-            replies = {each: judge.judge(inputs.to_case(), each) for each in Reviewer}
+            asked = {each: judge.judge(case, each) for each in Reviewer}
+            replies: Mapping[Reviewer, SettledReply | ReviewReply] = asked
+            if case.kind is PullKind.PLAN:
+                from devops_cli.roadmap.steps.review_confirm import settled_replies
+
+                replies = settled_replies(
+                    case, asked, source=Path(inputs.checkout), head=inputs.head
+                )
         except RoadmapPullReviewLimitError as exc:
             verdict = ReviewVerdictFile(status="limit_reached", error=str(exc))
             limit = "token_budget"
+        except AgentLimitReachedError as exc:
+            verdict = ReviewVerdictFile(status="limit_reached", error=mask_secrets(str(exc)))
+            limit = exc.limit.replace(" ", "_")
         except DevOpsCLIError as exc:
             verdict = ReviewVerdictFile(
                 status="failed",
                 error=f"The model call failed: {mask_secrets(str(exc))}",
             )
         else:
-            verdict = ReviewVerdictFile(status="ok", replies=replies)
+            verdict = ReviewVerdictFile(status="ok", replies=dict(replies))
 
     out = folders.make_out()
     write_json(out / REVIEW_VERDICT_FILE, verdict)
     write_json(out / CONST_ROADMAP_PHASE_SUMMARY_FILE, AgentSummary())
-    write_run_counts(out, tally.counts(stop_reason=verdict.status, limit=limit))
+    counts = tally.counts(stop_reason=verdict.status, limit=limit, tool_calls=attempt.tool_calls)
+    write_run_counts(out, counts)
     return ReviewPhaseReport(
         phase="agent",
         repo=inputs.repo,

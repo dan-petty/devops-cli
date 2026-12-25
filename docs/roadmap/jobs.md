@@ -22,7 +22,7 @@
 | implement | One item, as the runner Job | The sweep, when `due_jobs` names implement for the item | [Implement](implement.md) |
 | `fix-checks` | One head and one failed check of a bot pull request | `due_steps` of `watch`: the verdict FAILED, with the class test, lint, types or plan defect, or a green head whose reviews ask for a fix (the check `roadmap review`) | `openspec/specs/roadmap-fix-checks/spec.md` |
 | `fix-conflict` | One base and one head of an open same-repo pull request from a trusted author or a bot | `due_steps` of `watch`: the verdict CONFLICT | `openspec/specs/roadmap-fix-conflict/spec.md` |
-| review | One green pull request head, a draft too, with two reviewers, as Job `review-<pull>-<head>` (`-<n>` for a later try) from CronJob `devops-cli-runner` | `WatchRoundResult.review_due` when `roadmap.review.mode` is `plan` or `on` | `src/devops_cli/roadmap/review_row.py`, [Roadmap workflow](../ROADMAP_WORKFLOW.md) |
+| review | One green pull request head, a draft too, with two reviewers (for a plan, [two more runs](#the-review-of-a-plan) follow), as Job `review-<pull>-<head>` (`-<n>` for a later try) from CronJob `devops-cli-runner` | `WatchRoundResult.review_due` when `roadmap.review.mode` is `plan` or `on` | `src/devops_cli/roadmap/review_row.py`, [Roadmap workflow](../ROADMAP_WORKFLOW.md) |
 | `project-review` | Up to 3 due complete ISO weeks across `service.repos`, or one on-demand version range `A..B` | The schedule `7 * * * *` (UTC); manual submit with `-p window=A..B` | `openspec/specs/roadmap-project-review/run/spec.md` |
 
 The sweep runs the short rows and starts the fix Jobs (#5027, #5028). The function `due_jobs` in `src/devops_cli/roadmap/due.py` incorporates `due_steps` in `src/devops_cli/roadmap/steps/watch.py` for a pull request (#5504). A CronWorkflow is not a unit, so only the router and the sweep create units.
@@ -45,6 +45,24 @@ The sweep runs the short rows and starts the fix Jobs (#5027, #5028). The functi
 - With `--dry-run`, a step sends no request.
 - A short step, such as `watch` or `ready`, runs in the sweep, because a pod for each tick costs more than the work.
 - `push` and `open` run in the unit of their producer: stage, implement, `fix-checks` and `fix-conflict`. `push` holds the latest default branch at each push, refuses a push that only catches up, and pushes with `--force-with-lease` on the head that its caller saw. `open` reads the open pull request of the head and the base before it creates one.
+
+## The review of a plan
+
+The diff of a plan pull request holds no code, so the two reviewers of the step `review` cannot check what they say about the code. The phase `agent` of the Job then makes two more model runs for a plan (`src/devops_cli/roadmap/steps/review_confirm.py`). Each run reads the clone at the head of the pull request with `search_code`, `list_files` and `read_file`, and it can write nothing.
+
+1. **The search** looks for texts that stay in the repository and say the opposite after the change. Its blocking claims join the statements of the review for defects.
+2. **The confirm run** gets each statement of the reviews that ask for a fix. It says whether the files confirm the statement, and whether the defect is blocking or small. The phase makes this run only when there is a statement.
+
+A review keeps needs fix only for the statements that the confirm run confirms as blocking, and its text names them. When its reply leaves out a statement, the run gets one more turn. The answers of both turns count, and a statement that still has no answer counts as confirmed. A review with no confirmed statement becomes mergeable, and its text names the statements that were not confirmed. The confirm run decides only needs fix: a discard and an issue changed stand. A run that stops, fails or goes over its budget is a failed review. It gives no verdict, and the watch row starts the next review Job (at most three for one head).
+
+Each run has the model of the task `ai.tasks.review_defects` and this budget: 60 model requests, 120 tool calls and `roadmap.review.token_budget` tokens, summed over its requests and replies. The trial on 34 plans had this cost for one run:
+
+| Run | Input tokens (median, most) | Model requests (median) | Seconds (median, most) |
+| :--- | :--- | :--- | :--- |
+| Search | 3,100,000 and 6,800,000 | 47 | 375 and 684 |
+| Confirm | 165,000 and 2,194,000 | 5 | 46 and 384 |
+
+A pull request with code gets the two reviewers only. So does a plan in a call without `--phase`, because that call has no clone.
 
 ## The close-after marker of an alert issue
 

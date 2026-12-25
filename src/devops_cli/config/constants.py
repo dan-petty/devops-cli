@@ -649,6 +649,9 @@ CONST_MCP_UNDECLARED_PARAMETER_ECHO_LENGTH: Final[int] = 64
 # log keeps CONST_REDACTED_LOG_VALUE in their place (#899).
 CONST_FASTMCP_OPERATIONS_LOGGER: Final[str] = "fastmcp.server.mixins.mcp_operations"
 CONST_REDACTED_LOG_VALUE: Final[str] = "<redacted>"
+# The mask of a private host name or address that `mask_private_hosts` writes (#3032). The incident
+# step reads it to tell a masked alert label from a real one (#11327).
+CONST_MASKED_HOST: Final[str] = "<masked-host>"
 # A parameter name that holds one of these words suggests a secret value (SECURITY.md rule 12,
 # #3222). `key_values` is the `KEY=VALUE` list of `vault set`. The words match as substrings of the
 # lower-case name.
@@ -4101,6 +4104,11 @@ CONST_ROADMAP_REFINE_INVESTIGATION_MAX_TOOL_CALLS: Final[int] = 150
 # model requests. The run stops at these counts, and a stopped review approves no item.
 CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS: Final[int] = 20
 CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS: Final[int] = 30
+# The budget of one run with tools of the review of a plan: the search for opposite texts and the
+# confirm run. The trial on 34 plans had these counts: the median search made 47 requests and 85
+# reads, 16 of 70 searches used all 60 requests, and the median confirm run made 5 requests.
+CONST_ROADMAP_REVIEW_PLAN_MAX_REQUESTS: Final[int] = 60
+CONST_ROADMAP_REVIEW_PLAN_MAX_TOOL_CALLS: Final[int] = 120
 CONST_ROADMAP_REFINE_INVESTIGATION_TURN_CALLS: Final[int] = 4
 # The retries the model gets for a tool call or an answer that breaks its schema.
 CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES: Final[int] = 2

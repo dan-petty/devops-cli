@@ -15,6 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 SRC_ROOT = REPO_ROOT / "src" / "devops_cli"
 
 _INVESTIGATION_MODULE = "roadmap/refine/refine_investigation.py"
+_CONFIRM_MODULE = "roadmap/steps/review_confirm.py"
 _JUDGE_MODULE = "roadmap/refine/refine_judge.py"
 _INVESTIGATION_CALLER = "roadmap/refine/refine.py"
 _DIRECT_AGENT_MODULES = (
@@ -97,12 +98,19 @@ def test_each_build_agent_call_names_its_agent() -> None:
 
 
 def test_each_investigate_call_names_its_agent() -> None:
-    """Each `investigate` call passes a string literal name."""
-    named = {
-        module: _literal_names(_calls(module, "investigate"), module)
-        for module in _modules()
-        if _calls(module, "investigate")
-    }
+    """Each `investigate` call passes a string literal name, except the one call of the search and
+    of the confirm run of a plan review, which passes the literal `name` of its two callers."""
+    named: dict[str, list[str | None]] = {}
+    for module in _modules():
+        calls = _calls(module, "investigate")
+        if not calls:
+            continue
+        if module == _CONFIRM_MODULE:
+            assert [
+                ast.unparse(argument) for argument in map(_name_argument, calls) if argument
+            ] == ["name"]
+            calls = _calls(module, "_run")
+        named[module] = _literal_names(calls, module)
 
     assert named == {
         "roadmap/alternatives.py": ["alternatives_check"],
@@ -110,6 +118,7 @@ def test_each_investigate_call_names_its_agent() -> None:
         "roadmap/refine/refine.py": ["refine_investigation"],
         "roadmap/refine/refine_judge.py": ["refine_judge"],
         "roadmap/resolve_answer.py": ["resolve_answer"],
+        "roadmap/steps/review_confirm.py": ["review_search", "review_confirm"],
         "roadmap/task_agent.py": ["task_agent"],
     }
 

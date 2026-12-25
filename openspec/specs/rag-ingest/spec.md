@@ -234,11 +234,15 @@ The template `ingest` of the ingest WorkflowTemplate MUST set a `retryStrategy` 
 - **THEN** the template `ingest` of WorkflowTemplate `rag-ingest` holds `retryStrategy.limit: "3"`, `retryStrategy.expression: asInt(lastRetry.exitCode) == 75` and `retryStrategy.backoff.duration: 30s`
 
 ### Requirement: The lag alert fires on a missing freshness series
-The `RagIngestBehind` alert MUST fire when Prometheus has no series `devops_cli_rag_ingest_last_success_timestamp_seconds`, as before the first ingest run that reports a success. Its annotations MUST name the repository when the alert has a `repo` label, and MUST say that the series is missing when it has none.
+The `RagIngestBehind` alert MUST fire with no `repo` label when Prometheus holds no sample of `devops_cli_rag_ingest_last_success_timestamp_seconds` in the last hour, as before the first ingest run that reports a success. Its annotations MUST name the repository when the alert has a `repo` label, and MUST say that the last hour holds no sample of the series when it has none.
 
 #### Scenario: No freshness series
 - **WHEN** `promtool test rules` evaluates the group `rag-ingest` with no series of the freshness metric
-- **THEN** `RagIngestBehind` fires with no `repo` label, and its description says that Prometheus has no series `devops_cli_rag_ingest_last_success_timestamp_seconds`
+- **THEN** `RagIngestBehind` fires with no `repo` label, and its description says that Prometheus has no sample of `devops_cli_rag_ingest_last_success_timestamp_seconds` in the last hour
+
+#### Scenario: Samples only older than the lookback
+- **WHEN** `promtool test rules` evaluates the group `rag-ingest` with a series whose samples are all older than one hour
+- **THEN** `RagIngestBehind` fires with no `repo` label, and its description says that Prometheus has no sample of `devops_cli_rag_ingest_last_success_timestamp_seconds` in the last hour
 
 #### Scenario: Stale success of a repository
 - **WHEN** `promtool test rules` evaluates the group with a freshness series of one repository that is older than 360 seconds
@@ -352,3 +356,14 @@ A pass SHALL give each point of its repository the visibility that it reads, als
 #### Scenario: An index run during a pass
 - **WHEN** a pass reads `owner/repo` as private, and `index_workspace` stores a file of `owner/repo` with `visibility` `public` after the rewrite of that pass
 - **THEN** that pass can end with a public point, and the next pass that reads it as private sets each point to `private`, also at the same head
+
+### Requirement: The lag alert reads the freshness series over a one-hour lookback
+The `RagIngestBehind` rule SHALL read `devops_cli_rag_ingest_last_success_timestamp_seconds` with a lookback of one hour in both parts of its expression, so a repository whose last success is older than 360 seconds fires with its `repo` label also when Prometheus holds no sample in the last 5 minutes.
+
+#### Scenario: A stale series with a success 330 seconds old
+- **WHEN** `promtool test rules` evaluates the group `rag-ingest` with a series whose last sample is stale and whose last success is 330 seconds before the evaluation
+- **THEN** `RagIngestBehind` does not fire
+
+#### Scenario: A stale series with a success 700 seconds old
+- **WHEN** `promtool test rules` evaluates the group `rag-ingest` with a series whose last sample is stale and whose last success is 700 seconds before the evaluation
+- **THEN** `RagIngestBehind` fires with the `repo` label of that repository

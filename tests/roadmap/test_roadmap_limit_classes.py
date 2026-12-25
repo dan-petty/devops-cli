@@ -123,6 +123,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "guard",
         "the tool calls of one review of a refine proposal",
     ),
+    "CONST_ROADMAP_REVIEW_PLAN_MAX_REQUESTS": (
+        "guard",
+        "the requests of one search or confirm run of the review of a plan, as measured",
+    ),
+    "CONST_ROADMAP_REVIEW_PLAN_MAX_TOOL_CALLS": (
+        "guard",
+        "the tool calls of one search or confirm run of the review of a plan, as measured",
+    ),
     "CONST_ROADMAP_REFINE_INVESTIGATION_TURN_CALLS": (
         "kept",
         "the calls one turn can make; sets when the tools go",

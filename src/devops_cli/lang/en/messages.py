@@ -4250,12 +4250,12 @@ class RoadmapMessages:
         "issue was filed names it:\n\n{changes}\n\nThe stage job closes this issue and plans no "
         "change. The incident job files a new issue when the alert fires again."
     )
-    # The close of an alert issue whose alert did not fire for 24 hours (#10577).
+    # The close of an alert issue whose alert did not fire for 24 hours (#10577, #11327).
     incident_closed_quiet_alert: str = (
-        "The alert `{alert}` did not fire in the last 24 hours. The query "
-        '`max_over_time(ALERTS{{alertname="{alert}"}}[24h])` gave no series, and the query '
-        "for `Watchdog` gave a series, so the read works. The incident job closes this issue. "
-        "It files a new issue when the alert fires again."
+        "The alert `{alert}` did not fire for the class of this issue in the last 24 hours. The "
+        "query `{query}` gave no series, and the query for `Watchdog` gave a series, so the read "
+        "works. The incident job closes this issue. It files a new issue when the alert fires "
+        "again."
     )
     incident_issue_repo_not_managed: str = (
         "roadmap.incident.issue_repo names {repo}, which service.repos does not hold. The Service "

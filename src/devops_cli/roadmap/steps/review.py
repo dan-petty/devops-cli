@@ -31,6 +31,11 @@ of the pull request. A reply is a proposal: the step keeps only evidence that na
 diff, and a discard with no such evidence becomes needs fix. `review_judge.py` holds the cap of new
 tokens, `roadmap.review.token_budget`.
 
+**A plan.** The diff of a plan holds no code. So the phase `agent` of the review Job makes two more
+runs for a plan, which read the clone of the head (`review_confirm.py`): a search for texts that say
+the opposite after the change, and a confirm run that decides which statements of the reviews keep
+needs fix. A call without `--phase` has no clone, so it asks only the two reviewers.
+
 **Guards.** `roadmap.review.mode` `off` sends no request. The step skips a pull request whose head
 moved from `--head`, or whose item a live Job holds (`job_holds` or `stage.job`). It stops on a pull
 request of a person and on a claim label (`claim_labels`, which leaves out `owner/service`). The
@@ -104,6 +109,7 @@ from devops_cli.roadmap.steps.review_facts import (
     Reviewer,
     ReviewFacts,
     ReviewReply,
+    SettledReply,
     issue_of_path,
     pull_kind_of,
     read_case,
@@ -362,12 +368,12 @@ def rule_judgement(facts: ReviewFacts) -> Judgement | Waiting | None:
     return _open_work(facts)
 
 
-def model_judgement(facts: ReviewFacts, reply: ReviewReply) -> Judgement:
+def model_judgement(facts: ReviewFacts, reply: ReviewReply | SettledReply) -> Judgement:
     """The verdict of `reply` for the pull request of `facts`. Only evidence that names a file of
     the diff stays, and a discard with no such evidence becomes needs fix."""
     known = set(facts.files)
     evidence = tuple(
-        f"`{safe(each.path, 300)}{f':{each.line}' if each.line else ''}`: {safe(each.note, 300)}"
+        f"`{safe(each.path, 300)}{f':{each.line}' if each.line else ''}`: {safe(each.note)}"
         for each in reply.evidence
         if each.path in known
     )
@@ -388,7 +394,9 @@ def model_judgement(facts: ReviewFacts, reply: ReviewReply) -> Judgement:
     return Judgement(Verdict.NEEDS_FIX, reason, evidence, source="model")
 
 
-def combined_judgement(facts: ReviewFacts, replies: Mapping[Reviewer, ReviewReply]) -> Judgement:
+def combined_judgement(
+    facts: ReviewFacts, replies: Mapping[Reviewer, ReviewReply | SettledReply]
+) -> Judgement:
     """The verdict of the pull request from the replies of all reviewers: the strongest one, so the
     pull request is mergeable only when each reviewer says so (#5521)."""
     reviews = tuple((each, model_judgement(facts, replies[each])) for each in Reviewer)

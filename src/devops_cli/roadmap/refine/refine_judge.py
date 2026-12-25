@@ -161,12 +161,12 @@ def _run_review_with_tools(
             number=given.number, repo=repo, reason=reason
         )
         logger.warning(message)
-        raise _stopped_error(outcome, message)
+        raise stopped_error(outcome, message, task="refine_review")
     return list(outcome.findings), tuple(trace.tool_answers)
 
 
-def _stopped_error(outcome: InvestigationStopped, message: str) -> AIClientError:
-    """Map a stopped review run to a typed `AIClientError` with step `judge`."""
+def stopped_error(outcome: InvestigationStopped, message: str, *, task: str) -> AIClientError:
+    """Map a stopped review run of the task `task` to a typed `AIClientError` with step `judge`."""
     cause = outcome.cause.reason
     if (
         cause in (StopReason.BUDGET_EXHAUSTED, StopReason.WINDOW_STARVED)
@@ -186,7 +186,7 @@ def _stopped_error(outcome: InvestigationStopped, message: str) -> AIClientError
     if cause is StopReason.OUTPUT_LIMIT:
         return OutputTokenLimitError(
             message,
-            limit=load_settings().ai.for_task("refine_review").max_tokens,
+            limit=load_settings().ai.for_task(task).max_tokens,
             step=StepName.JUDGE.value,
         )
     return AIClientError(message, step=StepName.JUDGE.value)
