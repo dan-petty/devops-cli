@@ -56,17 +56,17 @@ Add `review_records: ReviewRecordsSummary | None = None` to `WatchState` (`src/d
 
 In `_evaluate_pull` (`src/devops_cli/roadmap/watch_row.py:553-700`), after it builds `state`, compute `steps = due_steps(state)`. When `DueStep.READY` is in `steps`, call `read_pr_review_records(ctx.repo, pr_number, head=head_sha)`. On success set `state = replace(state, review_records=summary)` and compute `steps = due_steps(state)` again. On `(DevOpsCLIError, OSError)` log a warning that names the pull request and error, and remove `DueStep.READY` from `steps`, so a failed record read sends no ready mark. The rest of the round uses that `state` and those `steps`.
 
-The watch row reads comments only for a pull request that the preliminary `due_steps` routes to `READY`; a pull request that is failed, pending, conflicting, behind, stopped, claimed or held by a verdict label sends no comments read. `_ready_plan` still reads the draft fresh with `read_ready_draft`, whose `read_draft` reads the records of the head again, so a record that appears before the mark still holds it. In that case it returns before it posts the draft-readiness comment and before it writes `ready_head`: the next round reads the record and logs the lens.
+The watch row reads comments only for a pull request that the preliminary `due_steps` routes to `READY`; a pull request that is failed, pending, conflicting, behind, stopped or held by a verdict label sends no comments read. `_ready_plan` still reads the draft fresh with `read_ready_draft`, whose `read_draft` reads the records of the head again, so a record that appears before the mark still holds it. In that case it returns before it posts the draft-readiness comment and before it writes `ready_head`: the next round reads the record and logs the lens.
 
 The row reads the records of a draft only (`state.draft`), because a pull request that is ready needs no ready mark.
 
-`ready_head` of the ledger says that the row judged a head, and the row does not judge that head again. The ready path of `fix-checks` can write it while a record holds the head. So `_with_review_records` clears `ready_head` when a lens is open. Then a later `clean` record of the lens lets the row mark the same head ready.
+`ready_head` of the ledger says that the row judged a head, and the row does not judge that head again. A refusal for an open record is no judgement: `FixChecksReport.held_by_record` is true for it, and `_ready_after_fix` then writes no `ready_head`. A person can also change a ready pull request back to a draft and record `defects` for a head that the ledger already holds. So `_with_review_records` clears `ready_head` when a lens is open. In both cases, a later `clean` record of the lens lets the row mark the same head ready.
 
 ### Only a trusted account gives a record
 
 The repository is public, and any account can comment. `read_pr_review_records` gives the comments to `trusted_replies` (`src/devops_cli/roadmap/trust.py`) before it parses them: an author with write access, or the bot of the Service App. This is the rule of each other job that reads a comment. `IssueComment` of the client gets the property `author_login` for it. Thus an outside comment gives no hold and no clean lens.
 
-`_parse_payload` gives no record for a line that `json.loads` refuses with any `ValueError` or a `RecursionError`, for `commands` that are no list, and for a time that has no value in UTC. Before, one such line ended the watch round.
+`_parse_payload` gives no record for a line that `json.loads` refuses with any `ValueError` or a `RecursionError`, for `commands` that are no list, and for a time that has no value in UTC. Before, some of these lines ended `devops pr merge-check` with an error.
 
 ### Review step asks draft_readiness before the mark
 

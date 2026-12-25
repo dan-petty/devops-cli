@@ -20,6 +20,10 @@ The watch row SHALL read the review records of a green draft only. When a record
 - **WHEN** the first read of the round returns no record, and the read before the ready mark returns a `defects` record for the head
 - **THEN** the row leaves the pull request a draft and posts no comment, and the round after a `clean` record of that lens marks the same head ready
 
+#### Scenario: A record that only the ready path of a delivery reads
+- **WHEN** the ready path of the step `fix-checks` reads a `defects` record that the row did not read, and the read of the next round fails
+- **THEN** the round after a `clean` record of that lens marks the same head ready
+
 #### Scenario: A ready pull request
 - **WHEN** a green pull request of the Service is not a draft
 - **THEN** the row sends no read of its comments

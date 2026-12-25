@@ -1996,6 +1996,67 @@ def test_a_record_that_appears_after_the_row_read_holds_the_draft_until_a_clean_
     assert (cleared.marked_ready, _ready_calls(gh)) == ((pull,), [str(pull)])
 
 
+@pytest.mark.parametrize("failed_read", [False, True], ids=["next-round", "failed-read-between"])
+def test_a_record_that_appears_in_the_ready_path_of_a_delivery_is_no_judgement_of_its_head(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+    config: Any,
+    failed_read: bool,
+) -> None:
+    """The ready path of the step `fix-checks` reads a `defects` record that the row did not see.
+    The ledger does not count the head as judged, so the row marks it ready after the `clean`
+    record, also when no round between them could read the records (#11455)."""
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    _, gh = github_api_and_gh
+    issue, pull = _drafted_delivery(store)
+    branch = f"feat/{issue}-deliv"
+    tasks = f"openspec/changes/archive/2026-12-25-{issue}-sample/tasks.md"
+    _route_draft(
+        github_api, pull, branch, tasks=(tasks, "# Tasks\n\n## 1. Do it\n\n- [x] 1.1 Do it\n")
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pull}",
+        github_json(
+            {
+                "state": "open",
+                "draft": True,
+                "title": "feat(roadmap): add the sample",
+                "body": f"Closes #{issue}",
+                "head": {"sha": HEAD_PASS, "ref": branch},
+                "base": {"ref": "main", "repo": {"default_branch": "main"}},
+                "user": {"login": "devops-cli-service[bot]"},
+                "labels": [{"name": "verdict/mergeable"}],
+            }
+        ),
+    )
+    passed = {"id": 1, "name": "Tests & Coverage", "status": "completed", "conclusion": "success"}
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/commits/{HEAD_PASS}/check-runs?per_page=100",
+        github_json({"total_count": 1, "check_runs": [passed]}),
+    )
+    held = github_json([_defects_record()])
+    failed = [github_json({"message": "Not Found"}, status=404)] if failed_read else []
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/issues/{pull}/comments?per_page=100",
+        github_json([]),
+        held,
+        *failed,
+        github_json([_defects_record(), _clean_record()]),
+    )
+    nodes = [_green_node(pull, issue, "verdict/mergeable")] * 3
+
+    results = _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, nodes)
+
+    expected = [(), (), (pull,)] if failed_read else [(), (pull,), ()]
+    assert [found.marked_ready for found in results] == expected
+    assert _ready_calls(gh) == [str(pull)]
+
+
 def test_a_held_head_is_judged_again_after_a_clean_record(
     store: InMemoryRoadmapStore,
     github_api: GitHubApiFake,

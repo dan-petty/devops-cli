@@ -1135,8 +1135,8 @@ def _ready_after_fix(ctx: _WatchContext, item: Item, pull: int, head: str) -> bo
         ctx.store, ctx.repo, pull, head=head, confirm=mode == "on", ready_only=True
     )
     # The head counts as judged only once the path gave a report, so an error leaves it for the
-    # next round (#6559).
-    if entry is not None:
+    # next round (#6559). A review record that holds the head is no judgement of it (#11455).
+    if entry is not None and not report.held_by_record:
         entry.ready_head = head
     logger.info("The ready path of fix-checks on %s#%d: %s", ctx.repo, pull, report.to_json())
     return report.result is FixChecksResult.READY
