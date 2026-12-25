@@ -224,6 +224,7 @@ def _clear_one(
     retry = retry_asked_on(store, item)
     if _rule(item, retry, limits) is None:
         return
+    # Fresh read: clear the stop of the item as another lane holds it now.
     current = store.item(item.number, fresh=True)
     if current is None or not is_service_stop(current):
         return

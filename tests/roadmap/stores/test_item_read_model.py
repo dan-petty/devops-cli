@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import fnmatch
-import json
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +17,7 @@ from devops_cli.models.webhooks import (
     GitHubWebhookPayload,
     WebhookIssue,
     WebhookLabel,
+    WebhookPullRequest,
     WebhookRepository,
 )
 from devops_cli.roadmap.stores.item_read_model import (
@@ -35,7 +35,7 @@ from devops_cli.roadmap.stores.listing_snapshot import (
     reset_held_listings,
 )
 from devops_cli.roadmap.stores.store import GitHubState, IssueRecord, ItemField
-from devops_cli.server.routes.webhooks import _keep_delivery_issue
+from devops_cli.server.routes.webhooks import _forget_own_delivery_issue, _keep_delivery_issue
 from devops_cli.valkey.cache import (
     ValkeyCacheTier,
     install_roadmap_state_tier,
@@ -78,8 +78,13 @@ def _sample_record(
         body=body,
         state=state,
         labels=labels,
+        milestone="v1",
         pull_request=pull_request,
+        created_at=datetime(2026, 12, 1, 12, 0, tzinfo=UTC),
         updated_at=updated_at or datetime(2026, 12, 14, 12, 0, tzinfo=UTC),
+        parent=8,
+        sub_issues=2,
+        sub_issues_completed=1,
         job_record={ItemField.STATUS: "Ready"},
     )
 
@@ -207,77 +212,115 @@ def test_atomic_rename_replaces_open_set_without_del_and_leaves_no_temp_key() ->
     assert dels == []
 
 
-def test_webhook_labeled_delivery_updates_item_hash_and_refreshes_ttl_with_no_github_request() -> (
-    None
-):
-    """Requirements: Signed `issues` `labeled` delivery updates hash from `label.name`, `state`,
-    `title`, and `updated_at` with no GitHub request, and refreshes TTL to 86400s."""
-    state_server = FakeServer()
-    state_client = valkey_client_on(state_server)
-    install_roadmap_state_tier(ValkeyCacheTier(state_client))
-
-    t1 = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
-    t2 = t1 + timedelta(minutes=10)
-
-    # First write from listing round.
-    assert write_listing_read_model(
-        CANONICAL_REPO, [_sample_record(4582, title="Old title", updated_at=t1)]
-    )
-    key = item_key(CANONICAL_REPO, 4582)
-    # Simulate 10 minutes passing by shrinking TTL before webhook write.
-    state_client.expire(key, ITEM_READ_MODEL_TTL_SECONDS - 600)
-    assert state_client._valkey.ttl(key) <= ITEM_READ_MODEL_TTL_SECONDS - 600
-
-    # Signed `issues` labeled delivery arrives 10 minutes later.
-    payload = GitHubWebhookPayload(
-        action="labeled",
+def _delivery(
+    number: int,
+    *,
+    action: str = "labeled",
+    state: str = "open",
+    pull_request: WebhookPullRequest | None = None,
+) -> GitHubWebhookPayload:
+    """A signed `issues` delivery about issue `number`, with the state of `state` and the pull
+    request marker of `pull_request`."""
+    return GitHubWebhookPayload(
+        action=action,
         repository=WebhookRepository(full_name=CANONICAL_REPO, private=False),
         issue=WebhookIssue(
-            number=4582,
+            number=number,
             title="New title",
             body=f'{SECRET_BODY}\n<!-- devops-roadmap-record {{"Priority": "P1-High"}} -->',
-            state="open",
+            state=state,
             labels=(WebhookLabel(name="status/ready"),),
-            updated_at=t2,
+            pull_request=pull_request,
+            updated_at=datetime(2026, 12, 14, 12, 10, tzinfo=UTC),
         ),
         label=WebhookLabel(name="priority/p1-high"),
     )
-    _keep_delivery_issue(CANONICAL_REPO, "issues", "labeled", payload)
 
-    stored = state_client._valkey.hgetall(key)
-    assert stored["title"] == "New title"
-    assert stored["state"] == "open"
-    assert stored["updated_at"] == t2.isoformat()
-    assert set(json.loads(stored["labels"])) == {"status/ready", "priority/p1-high"}
-    assert stored["priority"] == "P1-High"
-    assert "body" not in stored
-    assert all(SECRET_BODY not in v for v in stored.values())
-    assert state_client._valkey.ttl(key) > ITEM_READ_MODEL_TTL_SECONDS - 60
 
-    # Unlabeled removes the label; deleted removes from set and unlinks hash.
-    unlabeled_payload = GitHubWebhookPayload(
-        action="unlabeled",
-        repository=WebhookRepository(full_name=CANONICAL_REPO, private=False),
-        issue=WebhookIssue(
-            number=4582,
-            title="New title",
-            state="open",
-            labels=(WebhookLabel(name="status/ready"), WebhookLabel(name="priority/p1-high")),
-            updated_at=t2,
-        ),
-        label=WebhookLabel(name="priority/p1-high"),
+def test_a_webhook_delivery_removes_the_item_hash() -> None:
+    """Requirements: a signed `issues` delivery removes each field of the item hash and sends no
+    GitHub request, the open set follows the state of the payload, and a listing round writes
+    the hash again (#11307)."""
+    state_client = valkey_client_on(FakeServer())
+    install_roadmap_state_tier(ValkeyCacheTier(state_client))
+    key = item_key(CANONICAL_REPO, 4582)
+    set_key = open_items_key(CANONICAL_REPO)
+
+    def _held() -> tuple[dict[str, str], set[str]]:
+        return (
+            state_client._valkey.hgetall(key),
+            set(state_client._valkey.smembers(set_key)),
+        )
+
+    assert write_listing_read_model(CANONICAL_REPO, [_sample_record(4582, title="Old title")])
+    complete, _ = _held()
+    assert (complete["milestone"], complete["parent"], complete["sub_issues"]) == ("v1", "8", "2")
+    assert complete["created_at"] != ""
+
+    # A labeled delivery removes each field of the hash and keeps the number in the open set.
+    _keep_delivery_issue(CANONICAL_REPO, "issues", "labeled", _delivery(4582))
+    assert _held() == ({}, {"4582"})
+
+    # An unlabeled delivery removes the hash in the same way.
+    assert write_listing_read_model(CANONICAL_REPO, [_sample_record(4582)])
+    _keep_delivery_issue(CANONICAL_REPO, "issues", "unlabeled", _delivery(4582, action="unlabeled"))
+    assert _held() == ({}, {"4582"})
+
+    # A deleted delivery takes the number out of the open set.
+    assert write_listing_read_model(CANONICAL_REPO, [_sample_record(4582)])
+    assert update_item_from_webhook(
+        CANONICAL_REPO, "issues", "deleted", _delivery(4582, action="deleted")
     )
-    assert update_item_from_webhook(CANONICAL_REPO, "issues", "unlabeled", unlabeled_payload)
-    assert json.loads(state_client._valkey.hget(key, "labels") or "[]") == ["status/ready"]
+    assert _held() == ({}, set())
 
-    left_payload = GitHubWebhookPayload(
-        action="deleted",
-        repository=WebhookRepository(full_name=CANONICAL_REPO, private=False),
-        issue=WebhookIssue(number=4582, title="New title", state="open"),
+    # A closed delivery takes the number out of the open set.
+    assert write_listing_read_model(CANONICAL_REPO, [_sample_record(4582)])
+    assert update_item_from_webhook(
+        CANONICAL_REPO, "issues", "closed", _delivery(4582, action="closed", state="closed")
     )
-    assert update_item_from_webhook(CANONICAL_REPO, "issues", "deleted", left_payload)
+    assert _held() == ({}, set())
+
+    # An opened delivery of a new issue puts its number into the open set, with no hash.
+    assert update_item_from_webhook(
+        CANONICAL_REPO, "issues", "opened", _delivery(4583, action="opened")
+    )
+    new_key = item_key(CANONICAL_REPO, 4583)
+    assert not state_client._valkey.exists(new_key)
+    assert set(state_client._valkey.smembers(set_key)) == {"4583"}
+
+    # A listing round after a delivery writes the hash again, with a TTL above 0.
+    assert write_listing_read_model(CANONICAL_REPO, [_sample_record(4583)])
+    restored = state_client._valkey.hgetall(new_key)
+    assert (restored["milestone"], restored["parent"]) == ("v1", "8")
+    assert state_client._valkey.ttl(new_key) > 0
+
+    # A delivery whose issue carries a pull request marker keeps each key.
+    assert not update_item_from_webhook(
+        CANONICAL_REPO,
+        "issues",
+        "labeled",
+        _delivery(4583, pull_request=WebhookPullRequest(number=4583)),
+    )
+    assert state_client._valkey.exists(new_key)
+    assert set(state_client._valkey.smembers(set_key)) == {"4583"}
+
+    # An App-bot `issues` delivery removes the hash and keeps the number in the open set.
+    _forget_own_delivery_issue(CANONICAL_REPO, _delivery(4583))
+    assert not state_client._valkey.exists(new_key)
+    assert set(state_client._valkey.smembers(set_key)) == {"4583"}
+
+
+def test_an_issue_delivery_writes_no_field_that_the_payload_lacks() -> None:
+    """Requirement: a delivery writes no default for milestone, parent, author or comment count,
+    because it writes no field of the hash at all (#11307)."""
+    state_client = valkey_client_on(FakeServer())
+    install_roadmap_state_tier(ValkeyCacheTier(state_client))
+    key = item_key(CANONICAL_REPO, 4582)
+
+    assert update_item_from_webhook(CANONICAL_REPO, "issues", "labeled", _delivery(4582))
+
     assert not state_client._valkey.exists(key)
-    assert "4582" not in state_client._valkey.smembers(open_items_key(CANONICAL_REPO))
+    assert "4582" in state_client._valkey.smembers(open_items_key(CANONICAL_REPO))
 
 
 def test_valkey_error_logs_one_warning_and_does_not_stop_listing_or_delivery(

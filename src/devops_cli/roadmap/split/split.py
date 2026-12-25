@@ -44,6 +44,7 @@ from devops_cli.roadmap.stores.store import (
     SplitRecordKey,
     StageRecordKey,
 )
+from devops_cli.roadmap.title_labels import requested_labels
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.run import FailureLedger
@@ -499,11 +500,13 @@ def _file_part(
     priority = parent.priority or "P2-Medium"
     value = parent.value or "Medium"
     effort = parent.effort or "Medium"
+    type_label = requested_labels(part.title)[0]
     decision = IntakeDecision(
         subject=Subject(title=part.title, body=candidate.filed_body(), new=candidate),
         outcome=Outcome.PLACE,
         parent=parent.number,
         priority=priority,
+        labels=(type_label,) if type_label else (),
         fields=(
             (ItemField.STATUS, "New"),
             (ItemField.PRIORITY, priority),

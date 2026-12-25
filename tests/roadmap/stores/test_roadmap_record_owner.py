@@ -16,8 +16,6 @@ from typing import Any
 
 import pytest
 
-from devops_cli.models.webhooks import WebhookIssue
-from devops_cli.roadmap.stores.brain_issues import issue_from_event
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.store import (
     ItemField,
@@ -131,13 +129,6 @@ def _github_listing(held: dict[str, Any]) -> tuple[dict[Any, Any], bool]:
     return dict(item.job_record), item.foreign_record
 
 
-def _event(held: dict[str, Any]) -> tuple[dict[Any, Any], bool]:
-    """What the brain keeps for the issue of an issue event."""
-    issue = WebhookIssue(number=7, title="An item", body=_body(held))
-    record = issue_from_event(REPO, issue).record
-    return dict(record.job_record), record.foreign_record
-
-
 def _memory(held: dict[str, Any]) -> tuple[dict[Any, Any], bool]:
     """What the in-memory store reads for one item."""
     store = InMemoryRoadmapStore(repo=REPO)
@@ -148,7 +139,7 @@ def _memory(held: dict[str, Any]) -> tuple[dict[Any, Any], bool]:
 
 
 READERS = pytest.mark.parametrize(
-    "reader", [_github_item, _github_listing, _event, _memory], ids=lambda reader: reader.__name__
+    "reader", [_github_item, _github_listing, _memory], ids=lambda reader: reader.__name__
 )
 
 

@@ -177,6 +177,7 @@ def _read_back(store: RoadmapStore, done: StatusWrite) -> None:
     """Read the issue of `done` again, and raise when its label is not the written Status. The
     read is of the issue, not of the Item: intake writes New before the Priority that makes the
     issue an Item."""
+    # Fresh read: check a Status write against GitHub, not against the entry.
     back = store.issue(done.number, fresh=True)
     found = item_of(back).status if back is not None else None
     if found == done.status:
@@ -256,6 +257,7 @@ def sync_status(store: RoadmapStore, item: Item, facts: StatusFacts) -> str | No
     status = derive_status(facts)
     if status == item.status:
         return None
+    # Fresh read: keep a change of a person or another lane before this write.
     current = store.item(item.number, fresh=True)
     if current is None or current.status != item.status or not owns_sync_status(current):
         return None
@@ -290,6 +292,7 @@ def _sync_one(
 ) -> None:
     work_open = _work_is_open(item, pulls)
     if work_open and item.status in _WRITTEN_FROM:
+        # Fresh read: read the plan draft that a stage job wrote after the listing.
         # The stage job can record its plan draft after the sweep listed the item.
         current = store.item(item.number, fresh=True)
         work_open = current is not None and _work_is_open(current, pulls)
@@ -333,6 +336,7 @@ def clear_closed_labels(store: RoadmapStore, number: int) -> None:
     """Remove each `status/*` and each `owner/*` label of issue `number`, with one label removal
     request for each, and keep every other label. The issue is read again first: an issue that is
     open, or gone, keeps its labels."""
+    # Fresh read: keep the labels of an issue that is open or gone.
     issue = store.issue(number, fresh=True)
     if issue is None or issue.state is not GitHubState.CLOSED:
         return
