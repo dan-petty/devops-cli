@@ -225,11 +225,15 @@ An end of a stage Job with the class `timeout` or `plan_defect` SHALL count towa
 - **THEN** the item holds the failure class `provider` and no count toward the split
 
 ### Requirement: The rules read the series of the stage Jobs
-Each Service rule on model requests, GitHub writes, throttles or web searches SHALL select `job=~"roadmap-service|roadmap-stage"`. `RoadmapServiceToolUnused` and the writes of `RoadmapServiceSelfDeliveriesHigh` SHALL select `job=~"roadmap-service|roadmap-.+"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone. `RoadmapStageGitHubRequestsHigh` SHALL compare the `core` requests of each stage `instance` with 90% of `devops_cli_service_budget_limit_requests{job="roadmap-service"}`.
+The rules on model requests, GitHub writes or throttles SHALL select `job=~"roadmap-service|roadmap-stage"`. The rules on web searches, `RoadmapServiceToolUnused` and the writes of `RoadmapServiceSelfDeliveriesHigh` SHALL select `job=~"roadmap-service|roadmap-.+"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone. `RoadmapStageGitHubRequestsHigh` SHALL compare the `core` requests of a stage `instance` with 90% of `devops_cli_service_budget_limit_requests{job="roadmap-service"}`.
 
 #### Scenario: A rule reads the series of a stage Job
 - **WHEN** `promtool test rules` evaluates 300 GitHub requests of the Service and 300 of a stage Job in an hour, with `devops_cli_service_budget_limit_requests{job="roadmap-service"}` of 500
 - **THEN** neither request alert fires
+
+#### Scenario: A Web-search rule reads each roadmap Job
+- **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
+- **THEN** each rule on `devops_cli_web_searches_total` uses `job=~"roadmap-service|roadmap-.+"`, and no rule on `devops_cli_web_searches_total` uses `job=~"roadmap-service|roadmap-stage"` or `job="roadmap-service"`
 
 #### Scenario: A stage Job near the shared budget
 - **WHEN** `promtool test rules` evaluates 960 GitHub requests of a stage Job in an hour with `devops_cli_service_budget_limit_requests{job="roadmap-service"}` of 500

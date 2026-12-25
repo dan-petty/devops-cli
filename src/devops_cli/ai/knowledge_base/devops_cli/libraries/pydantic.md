@@ -71,7 +71,8 @@ In `devops-cli`:
 3. **Model Serialization**:
    - `model.model_dump()`: Returns clean Python dictionary.
    - `model.model_dump_json(indent=2)`: Returns formatted JSON string.
-   - `Model.model_validate(data)`: Strictly validates incoming dict/JSON.
+   - `Model.model_validate(data)`: Validates a Python object, such as a dict. It converts types by default, so `"1"` passes for an `int` field. Strict mode needs `strict=True`.
+   - `Model.model_validate_json(text)`: Validates a JSON string.
 
 ---
 

@@ -334,6 +334,7 @@ writes by name.
 | `devops_cli_service_job_suspended` | Gauge | `1` | Whether a row waits for its next probe round after it failed its limit of rounds, by repo, row and class. |
 | `devops_cli_service_job_retry_after_seconds` | Gauge | `1` | Seconds before the next probe round of a row that waits, by repo, row and class. |
 | `devops_cli_service_implement_consecutive_failures` | Gauge | `1` | Implement Jobs of a repository that failed in a row with one class, by repo and class. |
+| `devops_cli_service_implement_hold_start_timestamp_seconds` | Gauge | `s` | Unix timestamp of the start of the hold of the implement lane of a repository (#11389), by repo and class. A round sends it only while the lane is held. |
 | `devops_cli_service_webhook_delivery_failures` | Gauge | `1` | Unresolved failed App webhook deliveries in the window, by repo and code. |
 
 No process sends local savings in USD. `devops_cli_ai_tokens_total{local="true"}`

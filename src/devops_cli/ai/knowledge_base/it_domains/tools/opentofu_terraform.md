@@ -91,7 +91,7 @@ tofu import aws_s3_bucket.data_lake my-bucket-name
 
 1. **Always Plan Before Apply**: Generate a plan file (`-o <name>.tfplan`) and review all additions, modifications, and destructions before applying.
 2. **Lock Provider Versions**: Always declare required provider versions explicitly in `versions.tf` (`required_providers`).
-3. **Use Remote State with Locking**: For team environments, configure remote state storage (S3 + DynamoDB, GCS, or Azure Blob) with state locking enabled.
+3. **Use Remote State with Locking**: For team environments, configure remote state storage (S3, GCS, or Azure Blob) with state locking enabled. For the S3 backend, OpenTofu prefers the lock in S3 (`use_lockfile = true`). The lock in DynamoDB (`dynamodb_table`) still works.
 4. **Environment Isolation**: Keep environment states separated by workspace or directory structures rather than sharing single state files.
 
 ---

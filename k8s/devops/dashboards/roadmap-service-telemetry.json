@@ -2053,6 +2053,59 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
+      "description": "The time since the hold of the implement lane of a repository began, by repository and failure class (#11389). A round sends the start time only while the lane is held, so the value stays for 1 hour after the last round of the hold.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "min": 0,
+          "unit": "s",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 73
+      },
+      "id": 919,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "time() - max by (repo, class) (last_over_time(devops_cli_service_implement_hold_start_timestamp_seconds{job=~\"$job\",repo=~\"$repo\"}[1h]))",
+          "instant": true,
+          "legendFormat": "{{repo}} {{class}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Implement: time since the start of the lane hold by repository",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "description": "Running roadmap row pods (Service Jobs and Argo Workflows) grouped by component and repository, showing repo='all' when a workflow pod carries no repository labels.",
       "fieldConfig": {
         "defaults": {

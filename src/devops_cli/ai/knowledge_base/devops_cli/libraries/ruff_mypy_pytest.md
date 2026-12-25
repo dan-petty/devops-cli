@@ -32,7 +32,7 @@ tags:
 **Ruff**, **Mypy**, and **Pytest** form the foundational three-pillar quality assurance suite powering the quality gate of `make lint` and `make test`.
 - **Ruff**: An extremely fast Python linter and formatter written in Rust that replaces Flake8, Black, isort, and pyupgrade, running 10x–100x faster than traditional tools.
 - **Mypy**: The static type checker validating 100% strict type safety across all function signatures with `mypy --strict`.
-- **Pytest**: The industry-standard testing framework combined with `pytest-xdist` (multi-core parallel testing), `pytest-cov` ($\ge 90\%$ coverage enforcement), `pytest-asyncio`, `pytest-mock`, and `pytest-randomly` (shuffled repeat runs of the changed tests in `ci.yml`, blocked in every other run).
+- **Pytest**: The industry-standard testing framework combined with `pytest-xdist` (multi-core parallel testing), `pytest-cov` (the coverage floor `fail_under` in `pyproject.toml`), `pytest-asyncio`, `pytest-mock`, and `pytest-randomly` (shuffled repeat runs of the changed tests in `ci.yml`, blocked in every other run).
 
 ---
 
@@ -50,7 +50,7 @@ tags:
 ## 4. Key Concepts & Core Patterns
 
 1. **Ruff Ruleset Configuration (`pyproject.toml`)**:
-   - Ruff selects `E`, `F`, `I`, `N`, `W`, `UP`, `B`, `RUF`, and `ASYNC`, plus selected codes (`C901`, `PGH004`, `PGH003`, `RUF100`, `SIM115`, `SIM222`, `PT011`, `PT015`, `PT017`), with full configuration defined in `pyproject.toml`.
+   - `[tool.ruff.lint]` in `pyproject.toml` sets the selected and the ignored rules. Its comments give the reasons.
 2. **Strict Mypy Invariants**:
    - Disallows untyped `def` functions.
    - Enforces Pydantic model type checking via `pydantic.mypy` plugin.
@@ -84,4 +84,4 @@ uv run pytest -n auto --cov=src --cov-report=term-missing
 
 1. **Zero Type Errors Permitted**: All modified modules must pass `mypy --strict` with zero errors.
 2. **Test Conventions**: What devops-cli's tests may double, where they go and what they assert is set in [`docs/TESTING.md`](../../../../../../docs/TESTING.md).
-3. **Maintain $\ge 90\%$ Code Coverage**: Every new feature or refactor must supply corresponding unit tests to prevent coverage drops below the mandatory threshold.
+3. **Maintain the Code Coverage**: Every new feature or refactor must supply corresponding unit tests to prevent coverage drops below `fail_under` in `pyproject.toml`.
