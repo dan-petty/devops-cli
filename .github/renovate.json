@@ -84,7 +84,7 @@
       ]
     },
     {
-      "description": "pydantic-ai, its slim and harness packages move in one pull request, because pydantic-ai-harness pins pydantic-ai-slim (#8173). fastmcp is not in the group: pydantic-ai-slim caps fastmcp-slim, a group is one branch, and the pull request of a branch that uv cannot lock does not open (#9574), so an unlockable fastmcp would hold pydantic-ai too (#9587). fastmcp has its own branch. When uv could not lock it, Renovate tries again only with a new version, after a conflict, or when a person deletes the branch. A major version stays in the group: Renovate puts it into a branch of its own by default, and uv can lock neither branch then (#11421).",
+      "description": "pydantic-ai, its slim and harness packages move in one pull request, because pydantic-ai-harness pins pydantic-ai-slim (#8173). fastmcp is not in the group: pydantic-ai-slim caps fastmcp-slim, a group is one branch, and the pull request of a branch that uv cannot lock does not open (#9574), so an unlockable fastmcp would hold pydantic-ai too (#9587). fastmcp has its own branch. When uv could not lock it, Renovate tries again with a new version, after a conflict, or when a person deletes the branch. A major version stays in the group: Renovate puts it into a branch of its own by default, and uv can lock neither branch then (#11421).",
       "matchPackageNames": ["pydantic-ai", "pydantic-ai-slim", "pydantic-ai-harness"],
       "groupName": "pydantic-ai",
       "separateMajorMinor": false
