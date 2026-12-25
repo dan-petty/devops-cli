@@ -25,7 +25,7 @@ When the gateway answers an embedding batch POST of the ingest with HTTP 429, th
 - **THEN** the command exits 0, the three embedding POSTs of the batch each hold the same three texts, `ClockFake` records two waits of 60 s, and the index holds one point for each of the three files
 
 ### Requirement: A down gateway stops the ingest after three failed batches in a row
-The wait of the ingest SHALL change only the retried status 429, the 300 s reply budget and the attempts of the transport, which are five: a batch whose gateway answers HTTP 503 SHALL fail each attempt after one POST. The run SHALL stop when three batches in a row fail each attempt with a transient error, and the pass SHALL exit 75.
+The wait of the ingest SHALL change only the retried status 429, the 60 s wait for a reply with no `Retry-After`, the 300 s reply budget and the attempts of the transport, which are five: a batch whose gateway answers HTTP 503 SHALL fail each attempt after one POST. The run SHALL stop when three batches in a row fail each attempt with a transient error, and the pass SHALL exit 75.
 
 #### Scenario: The gateway answers 503 after the first batch
 - **WHEN** a test runs `devops ai rag ingest` for a repository of 160 one-chunk files with `ai.gateway_concurrency.embedding` at 1, and the fake gateway answers HTTP 200 to the dimension probe POST and to the one embedding POST of the first batch, and HTTP 503 to each later embedding POST of a batch

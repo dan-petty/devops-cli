@@ -7,7 +7,7 @@
 
 ## 2. The texts
 
-- [x] 2.1 Correct the RAG article of the knowledge base, `docs/SERVICE_PATTERNS.md` (CL2), `k8s/README.md` (row `RagIngestBehind` and section "RAG ingest"), the comment in `src/devops_cli/ai/rag/indexer.py` and the spec `rag-ingest`.
+- [x] 2.1 Correct `ARCHITECTURE.md` (the rule on service clients), the RAG article of the knowledge base, `docs/SERVICE_PATTERNS.md` (CL2), `k8s/README.md` (row `RagIngestBehind` and section "RAG ingest"), the comment in `src/devops_cli/ai/rag/indexer.py` and the spec `rag-ingest`.
   - Verification: `$ uv run pre-commit run rumdl-check --all-files`
 
 ## Workflow follow-up
