@@ -217,6 +217,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_COMMENT_MARKERS,
     CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_READY,
+    CONST_ROADMAP_TASK_TYPE,
     CONST_ROADMAP_URGENT_PRIORITIES,
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_REFINE_LIMIT
@@ -6538,6 +6539,15 @@ def _joined(text: str) -> str:
     return " ".join(text.split())
 
 
+def _deferral_dependencies(item: Item, part: DeferredPart, source_repo: str) -> str:
+    """The `## Dependencies` block of a deferred `task` part, which holds the new issue until its
+    source issue closes (#11481). A part of another type gets no block."""
+    if commit_type(_joined(part.title)) != CONST_ROADMAP_TASK_TYPE:
+        return ""
+    ref = ref_text(f"{source_repo}#{item.number}" if source_repo else item.number)
+    return f"\n\n## Dependencies\n\n- {ref}"
+
+
 def _deferral_body(item: Item, part: DeferredPart, urls: set[str], *, source_repo: str = "") -> str:
     """Format the split issue body from structured `DeferredPart` fields with explicit headings (#8475, #8458)."""
     split_from = (
@@ -6547,13 +6557,14 @@ def _deferral_body(item: Item, part: DeferredPart, urls: set[str], *, source_rep
         if source_repo
         else MESSAGES.roadmap.refine_deferred_split_from.format(number=item.number)
     )
+    dependencies = _deferral_dependencies(item, part, source_repo)
     problem = sanitize_text(part.problem.strip(), urls)
     why_deferred = sanitize_text(part.why_deferred.strip(), urls)
     criteria = "\n".join(
         f"- {sanitize_text(_joined(criterion), urls)}" for criterion in part.acceptance_criteria
     )
     return (
-        f"{split_from}\n\n## Problem\n{problem}\n\n"
+        f"{split_from}{dependencies}\n\n## Problem\n{problem}\n\n"
         f"## Why deferred\n{why_deferred}\n\n"
         f"## Acceptance criteria\n{criteria}"
     )
