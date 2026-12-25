@@ -3464,7 +3464,7 @@ def test_a_start_failure_counts_no_attempt_of_its_item(
         record.get("implement.failure"),
         record.get("implement.result"),
         record.get("implement.continuations"),
-    ) == (("In Progress", "3"), status, (None, []), "failed", "2", None, None, None, None)
+    ) == (("In Progress", "3"), status, (None, []), "failed", "2", None, None, None, "1")
     assert (
         _failures("job_start_failed") - before[0],
         _implement_jobs("fix", "failed") - before[1],
@@ -3563,9 +3563,14 @@ def _two_disjoint_items(store: InMemoryRoadmapStore, repo: StageRepo) -> tuple[i
 
 
 def test_three_start_failures_in_a_row_hold_the_lane(
-    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    config: Callable[..., Path],
 ) -> None:
     """The fourth Job does not start, and the item stays eligible (#11389)."""
+    config(roadmap={"implement": {"continuations_per_item": 4}})
     number = _ready_item(store)
     _roll(kube, DIGEST_A)
     _round(store, staged_repo)
@@ -3716,3 +3721,40 @@ def test_the_record_of_a_created_job_holds_the_digest_of_the_runner_image(
     _round(store, staged_repo)
 
     assert _record(store, number)["implement.job_digest"] == DIGEST_A
+
+
+def test_one_item_whose_jobs_all_fail_at_their_start_leaves_the_lane_to_the_next_item(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    """The item uses its 2 continuations and the next Job is a stop, so the test Job of the held
+    lane runs on the other item. A model call of that Job ends the hold (#11389)."""
+    faulty, other = _two_disjoint_items(store, stage_repo)
+    for number in (faulty, other):
+        store.set_field(_held(store, number), ItemField.STATUS, "Ready")
+    _roll(kube, DIGEST_A)
+    _round(store, stage_repo)
+    for index in range(3):
+        _fail_at_the_start(store, stage_repo, kube, index=index)
+    record = _record(store, faulty)
+    held = get_consecutive_failures().hold(STAGE_REPO)
+    _roll(kube, DIGEST_B)
+
+    _round(store, stage_repo)
+    store.set_marks(_held(store, other), {ImplementRecordKey.SPEND: _spend_of(40)})
+    _fail_at_the_start(store, stage_repo, kube, log="FAILED tests/test_bar.py\n", index=3)
+
+    assert [job["metadata"]["labels"][ITEM_LABEL] for job in _creates(kube)] == [
+        *[str(faulty)] * 3,
+        str(other),
+    ]
+    assert (
+        _held(store, faulty).status,
+        record["implement.stopped"],
+        record["implement.failure"],
+        record["implement.continuations"],
+        record["implement.attempts"],
+    ) == ("Blocked", "job", "job_start_failed", "2", "1")
+    assert held is not None
+    assert get_consecutive_failures().hold(STAGE_REPO) is None
+    comments = [c for c in _comments(store, faulty) if "`job_start_failed`" in c]
+    assert ["(continuation " in c for c in comments] == [True, True, False]

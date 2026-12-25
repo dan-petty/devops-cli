@@ -4075,8 +4075,8 @@ class RoadmapMessages:
     implement_job_report_start_failed: str = (
         "\n\nFailure class: `{failure_class}`.\n\nThe Job failed at its start and recorded no "
         "result and no token. It counts no attempt of this item, and the Service takes the item "
-        "again with no `implement: retry`. After {stops} such Jobs in a row, the Service holds the "
-        "implement lane of the repository."
+        "again with no `implement: retry` (continuation {used} of {limit}). After {stops} such Jobs "
+        "in a row, the Service holds the implement lane of the repository."
     )
     implement_job_report_stalled: str = (
         "\n\nThe Job made no progress for {seconds} seconds, so the Service ended it by its "

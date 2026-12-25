@@ -481,9 +481,9 @@ def _tracker_lines(explained: Explanation) -> list[str]:
 
 
 def render_explanation(explained: Explanation) -> str:
-    """The explanation as the report of the command: the issue, then one line for each job, the
-    line of the hold of the implement lane, the lines of the stop of the item, the line of the effort set, and the command that follows the
-    run of the item."""
+    """The explanation as the report of the command: the issue, then one line for each job, the line
+    of the hold of the implement lane, the lines of the stop of the item, the line of the effort
+    set, and the command that follows the run of the item."""
     texts = MESSAGES.roadmap
     title = (
         texts.explain_title.format(

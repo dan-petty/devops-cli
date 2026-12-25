@@ -39,7 +39,7 @@ The round SHALL list the comments of a Blocked stop only when the `updated_at` o
 - **THEN** the next round lists the comments of that issue only, and clears its stop
 
 ### Requirement: The Service counts the failures by class
-When a round reports a Job that left a stop, the Service SHALL add 1 to `devops_cli_service_implement_failures_total` with the labels `class` and `repo` of the round. A Job with no result SHALL get the class of the tail of its log. The report SHALL name that class and the action left, and the round SHALL record the class in `implement.failure`. A Job of the class `job_start_failed` SHALL add 1 with no `implement.failure`. A Job that ended with a result SHALL add nothing.
+When a round reports a Job that left a stop, the Service SHALL add 1 to `devops_cli_service_implement_failures_total` with the labels `class` and `repo` of the round. A Job with no result SHALL get the class of the tail of its log. The report SHALL name that class and the action left, and the round SHALL record the class in `implement.failure`. A Job of the class `job_start_failed` that is no stop SHALL add 1 with no `implement.failure`. A Job that ended with a result SHALL add nothing.
 
 #### Scenario: A stop of the runner
 - **WHEN** a round of `example/app` reports a Job whose item holds the stop with the class `parser`
@@ -54,7 +54,7 @@ When a round reports a Job that left a stop, the Service SHALL add 1 to `devops_
 - **THEN** no counter changes
 
 #### Scenario: A Job that failed at its start
-- **WHEN** a round of `example/app` reports a Job of the class `job_start_failed`
+- **WHEN** a round of `example/app` reports a Job of the class `job_start_failed` that is no stop
 - **THEN** the counter for `job_start_failed` and `example/app` grows by 1, and the record holds no `implement.failure`
 
 ### Requirement: One shared definition lookup reports a definition at a commit
@@ -413,16 +413,21 @@ When a comment `implement: retry` clears a stop, the clear SHALL remove the end 
 - **THEN** the class is `types`, as before
 
 ### Requirement: A Job that fails at its start is no attempt of its item
-For a Job of the class `job_start_failed`, the round SHALL give back the attempt that the create counted in `implement.attempts`. It SHALL write no `implement.stopped`, no `implement.failure` and no `roadmap job result:` line. It SHALL set the item back to Ready, or to Planned when the plan is on the default branch. The comment SHALL name the class and SHALL say that the item needs no `implement: retry`.
+For a Job of the class `job_start_failed`, the round SHALL give back the attempt in `implement.attempts` and add 1 to `implement.continuations`. It SHALL write no `implement.stopped`, no `implement.failure` and no `roadmap job result:` line. It SHALL set the item to Ready, or to Planned when the plan is on the default branch. The comment SHALL say that the item needs no `implement: retry`. With `roadmap.implement.continuations_per_item` continuations used, the Job SHALL be a stop.
 
 #### Scenario: A Staged item
 - **WHEN** the record holds 2 attempts, a round creates a Job for a Staged item, and the Job fails with the class `job_start_failed`
-- **THEN** the item is Ready, `implement.attempts` is `2`, and the record holds no `implement.stopped` and no `implement.failure`
+- **THEN** the item is Ready, `implement.attempts` is `2`, `implement.continuations` is `1`, and the record holds no `implement.stopped` and no `implement.failure`
 - **AND** the log of the round holds no `roadmap job result:` line for the Job
 
 #### Scenario: A Planned item
 - **WHEN** the plan of the item is on the default branch and its Job fails with the class `job_start_failed`
 - **THEN** the item is Planned
+
+#### Scenario: One item whose Jobs all fail at their start
+- **WHEN** `roadmap.implement.continuations_per_item` is 2, and the Jobs of the first due item fail three times with the class `job_start_failed`
+- **THEN** the third report sets the item to Blocked with `implement.failure` `job_start_failed`, and its comment gives `implement: retry` as the action
+- **AND** the test Job of the held lane takes the next due item
 
 #### Scenario: A closed item
 - **WHEN** the item closed during the run and its Job fails with the class `job_start_failed`

@@ -188,7 +188,7 @@ from devops_cli.roadmap.status_sync import (
     sync_statuses,
     write_status,
 )
-from devops_cli.roadmap.stop_clear import clear_stops
+from devops_cli.roadmap.stop_clear import ClearLimits, clear_stops, next_continuation
 from devops_cli.roadmap.stores.store import (
     CommentJob,
     CommentKind,
@@ -380,6 +380,16 @@ def _failure_of(
     return classify_failure(evidence)
 
 
+def _start_continuation(item: Item, failure: FailureClass | None) -> int | None:
+    """The count of continuations of an item whose Job failed at its start and that the Service
+    takes again, or None. After `roadmap.implement.continuations_per_item` of them, the next such
+    Job is a stop, so one faulty item cannot hold the lane of its repository without end
+    (#11389)."""
+    if failure is not FailureClass.JOB_START_FAILED:
+        return None
+    return next_continuation(item, ClearLimits.from_settings())
+
+
 def _comment(
     name: str,
     state: str,
@@ -390,6 +400,7 @@ def _comment(
     digest: str | None,
     stall: str | None = None,
     evicted: str = "",
+    continuation: int | None = None,
 ) -> str:
     texts = MESSAGES.roadmap
     shown = texts.implement_job_report_digest.format(digest=digest) if digest else ""
@@ -417,9 +428,12 @@ def _comment(
         body += texts.implement_job_report_evicted.format(message=evicted)
     if not stopped or failure is None:
         return body
-    if failure is FailureClass.JOB_START_FAILED:
+    if continuation is not None:
         return body + texts.implement_job_report_start_failed.format(
-            failure_class=failure.value, stops=CONST_ROADMAP_IMPLEMENT_START_FAILURE_STOPS
+            failure_class=failure.value,
+            used=continuation,
+            limit=ClearLimits.from_settings().continuations,
+            stops=CONST_ROADMAP_IMPLEMENT_START_FAILURE_STOPS,
         )
     return body + texts.implement_job_report_stopped.format(failure=failure_lines(failure))
 
@@ -513,6 +527,7 @@ def _report(
         tokens=new_tokens,
         unschedulable=unschedulable,
     )
+    continuation = _start_continuation(item, failure)
     digest = _record(item, ImplementRecordKey.JOB_DIGEST)
     if stops or ended is None:
         store.job_comment(
@@ -530,6 +545,7 @@ def _report(
                     digest=digest,
                     stall=stall,
                     evicted=pod.message if pod.reason == CONST_K8S_REASON_EVICTED else "",
+                    continuation=continuation,
                 ),
                 facts={
                     "kind": "submit_stop",
@@ -541,14 +557,19 @@ def _report(
         )
     attempt_n = current_attempt(item, CheckoutJob.IMPLEMENT)
     result = _attempt_result(item)
-    marks = _release_marks(item, state, result, failure)
+    marks = _release_marks(item, state, result, free=continuation is not None)
     service_release(store, item.number, marks)
     if stops and failure is not None:
         item = _fresh(store, item.number, repo=repo)
         if failure is FailureClass.SPEND_LIMIT and ERRORS.ai.gateway_budget_spend_limit in log:
             write_status(store, item, StatusFacts(plan_merged=plan_merged(item, planned)))
-        elif failure is FailureClass.JOB_START_FAILED and _settles_as_stop(item):
-            write_status(store, item, StatusFacts(plan_merged=plan_merged(item, planned)))
+        elif continuation is not None and _settles_as_stop(item):
+            write_status(
+                store,
+                item,
+                StatusFacts(plan_merged=plan_merged(item, planned)),
+                marks={ImplementRecordKey.CONTINUATIONS: str(continuation)},
+            )
         elif _settles_as_stop(item):
             write_status(
                 store,
@@ -593,20 +614,20 @@ def _report(
         tokens=new_tokens,
         digest=digest,
     )
-    if failure is not FailureClass.JOB_START_FAILED:
+    if continuation is None or failure is not FailureClass.JOB_START_FAILED:
         _report_result_line(repo, item, name, ended, result, failure, new_tokens, attempt_n)
 
 
 def _release_marks(
-    item: Item, state: str, result: str, failure: FailureClass | None
+    item: Item, state: str, result: str, *, free: bool
 ) -> dict[ImplementRecordKey, str | None]:
-    """Build the marks written by `service_release` at the end of an implement Job. A Job that
-    failed at its start gives back the attempt that its create counted (#11389)."""
+    """Build the marks written by `service_release` at the end of an implement Job. A `free` Job,
+    which failed at its start and is no stop, gives back the attempt of its create (#11389)."""
     marks: dict[ImplementRecordKey, str | None] = {ImplementRecordKey.JOB_STATE: state}
     if result in SUCCESS_RESULTS[RoadmapJob.IMPLEMENT]:
         marks[ImplementRecordKey.ATTEMPTS] = "0"
     attempt = current_attempt(item, CheckoutJob.IMPLEMENT)
-    if failure is FailureClass.JOB_START_FAILED and attempt is not None:
+    if free and attempt is not None:
         marks[ImplementRecordKey.ATTEMPTS] = str(attempt - 1)
     if (spend := _spend_tokens(item)) > 0:
         marks[ImplementRecordKey.SPEND_COUNTED] = str(spend)

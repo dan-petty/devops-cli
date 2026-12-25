@@ -75,7 +75,7 @@ The round SHALL record the name of the Workflow in `implement.job` and the diges
 - **THEN** `implement.job_digest` of item 1 holds that digest
 
 ### Requirement: A Job that leaves its item eligible stops the item
-When a reported Job leaves its item neither In Review nor stopped, and its result is not `drafted` or `yielded`, the round SHALL set the item Blocked and record `implement.stopped` as `job`, except for a left-out Job that counts no attempt and for a Job of the class `job_start_failed`. No Job SHALL be created for a stopped item before a clear rule runs.
+When a reported Job leaves its item neither In Review nor stopped, and its result is not `drafted` or `yielded`, the round SHALL set the item Blocked and record `implement.stopped` as `job`, except for a left-out Job that counts no attempt and for a Job of the class `job_start_failed` with a continuation left. No Job SHALL be created for a stopped item before a clear rule runs.
 
 #### Scenario: A Job that failed
 - **WHEN** the Job of an item has the condition Failed with a class other than `job_start_failed`, the item is In Progress, the record holds no `implement.result`, and no continuation applies to it
@@ -84,8 +84,12 @@ When a reported Job leaves its item neither In Review nor stopped, and its resul
 - **AND** the next round creates no Job for the item
 
 #### Scenario: A Job that failed at its start
-- **WHEN** the Job of an In Progress item fails with the class `job_start_failed`
+- **WHEN** the Job of an In Progress item fails with the class `job_start_failed`, and `implement.continuations` is less than `roadmap.implement.continuations_per_item`
 - **THEN** the item is not Blocked, `implement.stopped` is not set, and the next round takes the item again when the lane is not held
+
+#### Scenario: A Job that failed at its start with no continuation left
+- **WHEN** the Job of an item fails with the class `job_start_failed`, and `implement.continuations` is equal to `roadmap.implement.continuations_per_item`
+- **THEN** the item is Blocked, `implement.stopped` is `job`, and the next Job of the lane takes another due item
 
 ### Requirement: The report reads the result of a Job
 The round SHALL read `implement.result` when it reports a Job that ended. A Job with the result `drafted` or `yielded` SHALL cause no stop of the item, and `skipped` follows the rules for a left-out Job. A Job with no result SHALL get its stop and its class from the Status of the item and the tail of its log, with `classify_failure`, on evidence that holds the result and the new tokens of the Job.

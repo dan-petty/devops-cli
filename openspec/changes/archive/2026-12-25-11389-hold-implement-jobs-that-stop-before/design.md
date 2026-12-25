@@ -101,13 +101,15 @@ A `ClusterJobError` of the read gives a warning and None. The living spec and th
 
 ### Decision 7: a Job that failed at its start is no attempt
 
-In `_report`, for the class `job_start_failed`:
+In `_report`, for the class `job_start_failed` while the item has a continuation left (`_start_continuation`, with `next_continuation` of `src/devops_cli/roadmap/stop_clear.py`):
 
 - `_release_marks` gives back the attempt: `implement.attempts` gets the number of the attempt minus 1. The first attempt gives `0`, because the record cannot show that the key was absent before. `current_attempt` reads both in the same way. The other marks do not change, so `implement.skips` goes as at each other end of a Job.
-- When the item settles as a stop, the round writes the Status with `StatusFacts(plan_merged=plan_merged(item, planned))`. So a Staged item goes back to Ready and a Planned item to Planned. The round writes no `implement.stopped` and no `implement.failure`. A closed item gets no Status, as today. An item that changed during the report does not settle as a stop, and the existing branch reads its class again. So a stop that the runner wrote in that time keeps its class.
+- When the item settles as a stop, the round writes the Status with `StatusFacts(plan_merged=plan_merged(item, planned))`. So a Staged item goes back to Ready and a Planned item to Planned. The round writes no `implement.stopped` and no `implement.failure`, and it adds 1 to `implement.continuations`. A closed item gets no Status, as today. An item that changed during the report does not settle as a stop, and the existing branch reads its class again. So a stop that the runner wrote in that time keeps its class.
 - The comment names the class, says that the Job is no attempt, and names the count that holds the lane (`implement_job_report_start_failed`).
 - `devops_cli_service_implement_jobs_total` and `devops_cli_service_implement_failures_total` count the Job as today, and `failed` writes the record of Decision 4.
 - The round writes no result line (`_report_result_line`), because that line is the record of an attempt. The line `implement attempt:` of `log_implement_attempt` stays, with the class.
+
+With no continuation left, the Job is a stop: Blocked, `implement.stopped` `job`, the class in `implement.failure`, and the result line. Without this bound, a probe with one faulty item gave 12 Jobs in a row on that item, and the second due item never ran. A new limit only for start failures was refused: the existing setting already means "Jobs that the Service starts again by itself for one item".
 
 ### Decision 8: what a person and an alert can see
 
@@ -122,8 +124,8 @@ In `_report`, for the class `job_start_failed`:
 
 ## Risks / Trade-offs
 
-- **A crash after a model call can get the class.** The runner writes `implement.spend` only together with `implement.result`, in the phase `publish`. So a Job that made a model call and then failed with an unexpected error, before that write, also shows no result and 0 tokens. Its item is no longer Blocked, and only the hold limits the Jobs: 3, and then 1 each hour or for each new image. A record of the spend at a crash would close this gap, and it needs an issue of its own.
-- **One item can hold the lane.** If the content of one item causes the error, that item stays the first due item and each test Job runs on it. The alert fires at the third Job. An agent then claims the item or fixes the cause.
+- **A crash after a model call can get the class.** The runner writes `implement.spend` only together with `implement.result`, in the phase `publish`. So a Job that made a model call and then failed with an unexpected error, before that write, also shows no result and 0 tokens. The hold and the continuations of the item limit such Jobs: the item is Blocked after `roadmap.implement.continuations_per_item` of them. A record of the spend at a crash would close this gap, and it needs an issue of its own.
+- **A fault of the whole lane blocks some items.** Each item that takes test Jobs uses its continuations, and then it is Blocked. A fault of 8 hours blocks about 2 to 4 items, not the 23 of 2026-12-14. Each of them needs one `implement: retry` comment.
 - **A failure of another class keeps the hold.** An out-of-memory kill or an eviction of a test Job also records 0 tokens, so the hold lasts 1 more hour.
 - **A Job with the result `yielded` ends the hold.** `delivered` clears the record for each Job with no failure class, as today. If the fault is still there, 3 more Jobs start before the next hold.
 - **Two images.** A release that pins the WorkflowTemplate and the CronJob to different digests could start a test Job on the old image. The one kustomize entry prevents this.
