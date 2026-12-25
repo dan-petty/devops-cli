@@ -13,12 +13,16 @@
 - **WHEN** a test runs `devops k8s validate <folder>` with no `--schema-location`
 - **THEN** the kubeconform command contains no `-schema-location` argument and keeps the default schema location of kubeconform
 
-### Requirement: Kustomization file gives no finding
-`devops k8s validate` SHALL report no finding for a kustomization file of group `kustomize.config.k8s.io` and SHALL exit 0 when the remaining documents are valid.
+### Requirement: Kustomization document gives no finding
+`devops k8s validate` SHALL report no finding for a kustomization document of group `kustomize.config.k8s.io`, whatever its file name, and SHALL exit 0 when the remaining documents are valid.
 
 #### Scenario: A correct Pod beside a kustomization file
 - **WHEN** a test runs `devops k8s validate` on a folder with a correct Pod manifest and a `kustomization.yaml` holding `apiVersion: kustomize.config.k8s.io/v1beta1` and `kind: Kustomization`
-- **THEN** the command exits 0, reports no finding for `Kustomization`, and the kubeconform command contains an `-ignore-filename-pattern` regular expression that matches `kustomization.yaml`
+- **THEN** the command exits 0, reports no finding for `Kustomization`, and the kubeconform command contains no path of the kustomization file
+
+#### Scenario: A correct Pod beside a kustomization document with another file name
+- **WHEN** a test runs `devops k8s validate` on a folder with a correct Pod manifest and `base.yaml` holding `apiVersion: kustomize.config.k8s.io/v1beta1` and `kind: Kustomization`
+- **THEN** the command exits 0, reports no finding for `Kustomization`, and the kubeconform command contains no path of `base.yaml`
 
 ### Requirement: Unknown kind stays a finding
 `devops k8s validate` SHALL keep a document whose kind has no schema in the default location or in any given `--schema-location` as a finding and SHALL exit 1. The finding SHALL name the document and report that its schema was not found.
