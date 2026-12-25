@@ -533,6 +533,87 @@ def test_a_file_with_only_kustomization_documents_is_no_manifest_of_the_target(
     assert kubernetes_manifests(tmp_path) == [tmp_path / "mixed.yaml", tmp_path / "pod.yaml"]
 
 
+_CHART = "apiVersion: v2\nname: web\nversion: 1.0.0\n"
+
+
+def test_a_helm_chart_yaml_is_no_manifest_of_the_target(
+    tmp_path: Path, git: Callable[..., None]
+) -> None:
+    """Helm needs `apiVersion` and no `kind` in `Chart.yaml`. So the adapter leaves the file out,
+    and kubeconform gets no file that it cannot validate (#11582)."""
+    git(tmp_path, "init", "-q")
+    ok = tmp_path / "ok.yaml"
+    ok.write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n", encoding="utf-8"
+    )
+    chart = tmp_path / "chart" / "Chart.yaml"
+    chart.parent.mkdir()
+    chart.write_text(_CHART, encoding="utf-8")
+
+    assert kubernetes_manifests(tmp_path) == [ok]
+
+
+def test_the_kubeconform_command_holds_no_helm_chart_yaml(
+    tmp_path: Path, git: Callable[..., None]
+) -> None:
+    """The command validates the remaining manifest and gives kubeconform no `Chart.yaml`."""
+    git(tmp_path, "init", "-q")
+    ok = tmp_path / "ok.yaml"
+    ok.write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n", encoding="utf-8"
+    )
+    chart = tmp_path / "chart" / "Chart.yaml"
+    chart.parent.mkdir()
+    chart.write_text(_CHART, encoding="utf-8")
+
+    command = KubeconformScanner().build_command(tmp_path)
+
+    assert (str(ok) in command, [item for item in command if item.endswith("Chart.yaml")]) == (
+        True,
+        [],
+    )
+
+
+def test_a_target_with_only_a_helm_chart_yaml_is_not_applicable(
+    tmp_path: Path, git: Callable[..., None]
+) -> None:
+    """No manifest is left for kubeconform, so the adapter is not applicable."""
+    git(tmp_path, "init", "-q")
+    chart = tmp_path / "chart" / "Chart.yaml"
+    chart.parent.mkdir()
+    chart.write_text(_CHART, encoding="utf-8")
+
+    assert KubeconformScanner().is_applicable(tmp_path) == (
+        False,
+        "No Kubernetes manifest in the target",
+    )
+
+
+def test_a_document_with_api_version_and_no_kind_in_another_file_stays(
+    tmp_path: Path, git: Callable[..., None]
+) -> None:
+    """Only the file name `Chart.yaml` identifies a Helm chart metadata file. A file with another
+    name and no `kind` stays a finding (#11582)."""
+    git(tmp_path, "init", "-q")
+    other = tmp_path / "other.yaml"
+    other.write_text("apiVersion: v1\nname: web\n", encoding="utf-8")
+
+    assert kubernetes_manifests(tmp_path) == [other]
+
+
+def test_a_chart_yaml_that_holds_a_manifest_document_with_a_kind_stays(
+    tmp_path: Path, git: Callable[..., None]
+) -> None:
+    """A `Chart.yaml` that holds a cluster object is a manifest of the target."""
+    git(tmp_path, "init", "-q")
+    chart = tmp_path / "Chart.yaml"
+    chart.write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n", encoding="utf-8"
+    )
+
+    assert kubernetes_manifests(tmp_path) == [chart]
+
+
 @pytest.mark.parametrize(
     ("documents", "skips"),
     [

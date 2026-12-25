@@ -54,21 +54,24 @@
       "commitMessagePrefix": "fix(deps):"
     },
     {
-      "description": "An update of a base image of the root Dockerfile is a fix, so release-please releases it. The devtools image is the base of the runner image. The Python, uv and Node images are the bases of the Service and MCP server images. Other updates stay chore and release nothing alone.",
+      "description": "An update of a base image of the root Dockerfile is a fix, so release-please releases it. The devtools image is the base of the runner image. The Python, uv and Node images are the bases of the Service and MCP server images. Other updates stay chore and release nothing alone. Renovate opens 2 pull requests in a run and takes each patch update first, so an update of a base image has a priority, here and in the rule of its group (#11586).",
       "matchManagers": ["dockerfile"],
       "matchFileNames": ["Dockerfile"],
+      "prPriority": 1,
       "commitMessagePrefix": "fix(deps):"
     },
     {
       "description": "The uv image of the Dockerfile and the setup-uv version inputs. The builds of the Service and MCP server images use that image. The runner image gets uv from the devtools image. The uv image is a fix by the base image rule. A group takes the prefix of its first update, so the group sets the prefix itself.",
       "matchPackageNames": ["astral-sh/uv", "ghcr.io/astral-sh/uv"],
       "groupName": "uv",
+      "prPriority": 1,
       "commitMessagePrefix": "fix(deps):"
     },
     {
       "description": ".node-version and the node image. The node image of the Dockerfile is a fix by the base image rule. A group takes the prefix of its first update, so the group sets the prefix itself.",
       "matchPackageNames": ["node"],
       "groupName": "node",
+      "prPriority": 1,
       "commitMessagePrefix": "fix(deps):",
       "allowedVersions": "<25.0.0"
     },
@@ -76,6 +79,7 @@
       "description": "Every Python 3.<minor> place. A new minor gets its own branch so digest and patch updates continue without delay.",
       "matchPackageNames": ["python"],
       "groupName": "python runtime",
+      "prPriority": 1,
       "commitMessagePrefix": "fix(deps):",
       "separateMultipleMinor": true,
       "allowedVersions": "<3.16.0",
@@ -98,6 +102,7 @@
       "description": "The devtools image of .devcontainer/Dockerfile, of the root Dockerfile and of each workflow that names it, for each manager: one pull request moves every reference. The runner image builds FROM the image, so the update is a fix. A group takes the prefix of its first update, so the group sets the prefix itself.",
       "matchPackageNames": ["ghcr.io/dan-petty/devtools"],
       "groupName": "devtools",
+      "prPriority": 1,
       "commitMessagePrefix": "fix(deps):"
     },
     {

@@ -408,8 +408,7 @@ def test_resolve_measures_a_repo_that_has_no_eligible_item_without_a_clone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A repository with no eligible item gets no clone, and a live run still marks its answered
-    items whose 7 days ended, as the run of one repository did before #8884. The packaged gold
-    score lets the live run start."""
+    items whose 7 days ended, as the run of one repository did before #8884."""
     monkeypatch.setenv("DEVOPS_CLI_USER_DATA_ROOT", str(tmp_path / "data"))
     config(service={"repos": [_ONE]}, roadmap={"resolve": {"mode": "on"}})
     store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=3))
@@ -420,6 +419,7 @@ def test_resolve_measures_a_repo_that_has_no_eligible_item_without_a_clone(
     _install_repo_stores({_ONE: store})
     monkeypatch.chdir(tmp_path)
 
+    monkeypatch.setattr("devops_cli.roadmap.resolve_measure.live_run_problem", lambda: None)
     result = cli("roadmap", "resolve")
 
     assert result.exit_code == 0, result.output
