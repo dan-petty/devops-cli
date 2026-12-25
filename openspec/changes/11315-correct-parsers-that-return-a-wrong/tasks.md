@@ -51,9 +51,9 @@ Kind: behavior. Reads: `src/devops_cli/review/diff.py`, `src/devops_cli/ai/revie
 
 Kind: behavior. Reads: `src/devops_cli/core/gitignore.py`. Changes: `src/devops_cli/core/gitignore.py`, `tests/core/test_gitignore_evaluation.py`.
 
-- [ ] 4.1 Write `test_a_bad_ignore_line_keeps_the_valid_patterns` in `tests/core/test_gitignore_evaluation.py`, over the bad lines `!`, `[z-a]` and `[[:digit:]]`. The `.gitignore` holds `*.log`, the bad line and `!keep.log`. The test asserts that `is_ignored` gives `True` for `a.log`, and `False` for `keep.log` and `a.py`.
+- [ ] 4.1 Write `test_a_bad_ignore_line_keeps_the_valid_patterns` in `tests/core/test_gitignore_evaluation.py`, over the bad lines `!`, `[z-a]` and `[[:digit:]]`. The `.gitignore` holds `*.log`, the bad line and `!keep.log`. The test asserts that `is_ignored` gives `True` for `a.log`, and `False` for `keep.log` and `a.py`. In the same file, write the guard `test_an_ignore_file_that_the_engine_refuses_keeps_the_parent_rules`: the root `.gitignore` holds `*.foo`, `d/.gitignore` holds 6,000 lines `file<number>.txt`, and `is_ignored` gives `True` for `d/a.foo`. It passes before the change and after it.
   - Verification: `$ uv run pytest -n 4 tests/core/test_gitignore_evaluation.py -k bad_ignore_line` (each case fails)
-- [ ] 4.2 In `src/devops_cli/core/gitignore.py`, make `_compile` check each line, log a debug record for a line that raises, and compile the valid lines one time, as in `design.md` decision 5. Keep `except Exception` with `# noqa: BLE001`.
+- [ ] 4.2 In `src/devops_cli/core/gitignore.py`, make `_compile` check each line, log a debug record for a line that raises, and compile the valid lines one time, as in `design.md` decision 5. When this last compile raises, log a debug record and return `None`. Keep `except Exception` with `# noqa: BLE001`.
   - Verification: `$ uv run pytest -n 4 tests/core/test_gitignore_evaluation.py tests/core/test_gitignore_performance.py`
   - Verification: `$ uv run mypy src/devops_cli/core/gitignore.py`
 

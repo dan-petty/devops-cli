@@ -23,9 +23,9 @@ See proposal.md for the motivation and the ten wrong values. The affected functi
 
 ### 1. Prometheus duration grammar
 
-The grammar is `ParseDuration` of `prometheus/common` (`model/time.go`): whole numbers, the units `y`, `w`, `d`, `h`, `m`, `s` and `ms` in this order, each at most one time, case-sensitive. One regex holds these rules:
+The grammar is `ParseDuration` of `prometheus/common` (`model/time.go`): whole numbers, the units `y`, `w`, `d`, `h`, `m`, `s` and `ms` in this order, each at most one time, case-sensitive. One regex holds these rules. It uses `[0-9]`, because `\d` also matches the digits of other scripts:
 
-`(?:(?P<y>\d+)y)?(?:(?P<w>\d+)w)?(?:(?P<d>\d+)d)?(?:(?P<h>\d+)h)?(?:(?P<m>\d+)m)?(?:(?P<s>\d+)s)?(?:(?P<ms>\d+)ms)?`
+`(?:(?P<y>[0-9]+)y)?(?:(?P<w>[0-9]+)w)?(?:(?P<d>[0-9]+)d)?(?:(?P<h>[0-9]+)h)?(?:(?P<m>[0-9]+)m)?(?:(?P<s>[0-9]+)s)?(?:(?P<ms>[0-9]+)ms)?`
 
 `parse_duration` reads a text that is not empty with `fullmatch` and adds `int(number) * _DURATION_UNITS[unit]` for each group that matched. A text that `_UNIX_TIMESTAMP_RE` matches in full, such as `90` or `1.5`, is a number of seconds. Any other text raises `ValidationError(ERRORS.prometheus.invalid_duration.format(value=text))`, which is a `ValueError`. A readable duration over `MAX_DURATION_SECONDS` (365 days) still raises `DurationTooLongError`. That class is a `ValueError` and no `ValidationError`, so a caller handles both.
 
@@ -42,7 +42,7 @@ The text of `PrometheusErrorMessages.invalid_duration`: "Invalid Prometheus dura
 
 `_strip_strings` (`src/devops_cli/prometheus/promql.py`) masks string literals and keeps the length of the text. The same loop now masks a comment: with no open quote, a `#` and each character after it become a space, up to the newline. A `#` in a string stays a part of the string.
 
-`_check_durations` finds the range selectors in the masked text but reads their content from the raw text, so `rate(up[5m # window` with `])` on the next line stays an error. It now reads the masked text and loses its parameter `expression`. A string in a range selector is still an error, with the message for an empty selector. `_TOKEN_REGEX` already has a group for comments, so the selector scan stays as it is.
+`_check_durations` finds the range selectors in the masked text but reads their content from the raw text, so `rate(up[5m # window` with `])` on the next line stays an error. It now reads the masked text and loses its parameter `expression`. A range selector that holds only a string is still an error, with the message for an empty selector. `_TOKEN_REGEX` already has a group for comments, so the selector scan stays as it is.
 
 ### 3. Diff file names and hunks
 
@@ -64,12 +64,13 @@ The fallback to the fourth word is necessary. `src/devops_cli/ai/review/runner.p
 
 The factor multiplies the size, `b` is billions, and `m` is one thousandth of a billion. The `m` needs two digits or more: `glm-4-9b-chat-1m` and `qwen2.5-turbo-1m` name a context length of one million tokens. A model with less than ten million parameters then has no size, as today.
 
-`evaluate_model_capability` (`src/devops_cli/ai/capability.py`) returns `float | None`, and `candidate_tier_b` of `CapabilityDegradationError` (`src/devops_cli/exceptions/ai.py`) takes a float, or `mypy` fails. The failover error formats the size with `:g`, so it still shows `7B` and not `7.0B`. The tests use `evaluate_model_capability`, because the parser is private.
+`evaluate_model_capability` (`src/devops_cli/ai/capability.py`) returns `float | None`, and `candidate_tier_b` of `CapabilityDegradationError` (`src/devops_cli/exceptions/ai.py`) takes a float, or `mypy` fails. The failover error formats the size with `:g`, so it still shows `7B` and not `7.0B`. The warning of `--force` keeps `%s`, because its value can be `unknown`, and shows `7.0B`. The tests use `evaluate_model_capability`, because the parser is private.
 
 ### 5. Gitignore lines
 
 `_compile` (`src/devops_cli/core/gitignore.py`) calls `pathspec.PathSpec.from_lines(CONST_GITIGNORE_PATTERN_STYLE, [line])` for each line, logs a debug record for a line that raises, and then compiles the valid lines one time. It returns `None` when no line is valid.
 
+- The last compile has the same `except Exception`. The regex engine can refuse the whole list although each line is valid alone: `re2` raises `failed to compile Set` from about 2,850 lines, dependent on the patterns. `_compile` then logs a debug record and returns `None`, as today. Without this `except`, `_cached_spec` stores nothing: each file compiles the list again, and the rules of the parent folders are lost.
 - The `except` catches `Exception` with `# noqa: BLE001`, as the code of today does. `!` raises `GitIgnorePatternError`, `[z-a]` raises `re.PatternError` and `[[:digit:]]` raises the error of the regex engine that `pathspec` loads. With a narrow `except`, one such line stops `is_ignored` with an error.
 - One compile of the valid lines is linear. `PathSpec.__add__` for each line is quadratic: 1,000 lines took 3.3 s, against 0.1 s with one compile. The base takes 0.05 s.
 
@@ -110,8 +111,9 @@ The tests use `PricingRegistry` and `get_pricing`.
 ## Risks / Trade-offs
 
 - An uppercase unit in a dashboard or in a `--start` value worked before and is an error now. Prometheus refuses the same text.
-- A user with the provider `openai`, no gateway and the default embedding model gets an error until the user sets `ai.tasks.embedding.model`. Before, the index held vectors of another model than the configured one.
+- A user with the provider `openai` or `copilot`, no gateway and the default embedding model gets an error until the user sets `ai.tasks.embedding.model`. Before, the index held vectors of another model than the configured one.
 - A `diff --git` header with ` b/` in the path itself and no `+++ b/` line, such as an empty file `my b/file.py`, gives the part after the last ` b/`. A block with changed text has the `+++ b/` line.
+- A quoted path that also has a space, such as `"b/a x.py"`, still gives a wrong name, as today.
 - A model name with a context length of ten million tokens or more, such as `-10m`, and no size gives a small size. The failover gate then refuses the model, and `--force` permits it.
 - An invalid ignore line is still only a debug record, because Git also gives no message for such a line.
 
