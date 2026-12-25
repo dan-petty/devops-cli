@@ -2591,6 +2591,10 @@ class DevcontainerMessages:
     state_reason_secret: str = "Line {line} holds a secret ({label})."
     state_left_out: str = "Left out {path}: {reason} Move it yourself."
     state_kept_newer: str = "Kept {path}: it is newer than the file of the archive."
+    state_kept: str = (
+        "Kept {path}: an import does not replace this file. To get the file of the archive, move "
+        "yours away and run the command again."
+    )
     state_backup: str = "The replaced files are in {path}."
     export_state_done: str = (
         "Wrote {count} files to {path}. The notes are private: delete the archive after the import."

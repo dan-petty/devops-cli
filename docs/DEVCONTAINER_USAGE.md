@@ -313,6 +313,8 @@ Agents keep their settings and memory notes in the home folder, not in the repos
 5. Delete the archive on both workstations.
 
 - **A new checkout path**: each `--map` new path must be an existing folder on the workstation. If it is not, `import-state` exits 1 and writes no file. The output of an import and of a `--dry-run` names each memory folder that gets files.
+- **A workspace folder with no git repository**: give `--workspace <folder>` to both commands, and the archive also holds its files if the folder is in no git repository: `config.yaml`, `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.vscode/`, `.devcontainer/`, and the settings, skills, agents, commands, hooks and rules in `.claude/`. An import keeps an existing `config.yaml` and names it. To get the archived one, move yours away and run the import again.
+- **A pipe**: `export-state -` writes the archive to stdout, and `import-state -` reads it from stdin.
 - **An existing file**: `import-state` copies a file to the folder that it prints before it replaces the file. It replaces `settings.json` even if the file on the new workstation is newer. It keeps a memory note that is newer, and names it.
 - **A kept `MEMORY.md`**: Claude Code reads this index at the start of a session. If the import kept a newer index, add a line for each restored note.
 - **A preview**: both commands have `--dry-run`, which writes no file, and `--json`.

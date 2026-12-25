@@ -444,6 +444,10 @@ class DevcontainerErrorMessages:
     state_map_missing_new: str = (
         "The new path {path} of --map is no folder on this workstation. No file changed."
     )
+    state_workspace_missing: str = (
+        "The archive holds files of a workspace folder. Give the folder for them with --workspace: "
+        "it must exist, and it cannot be the home folder or in a git repository. No file changed."
+    )
 
 
 @dataclass(frozen=True)

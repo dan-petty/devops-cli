@@ -1161,11 +1161,25 @@ class DevcontainerCommandHelp:
         "Write the settings and memory notes of the agents to an archive for a new workstation. "
         "The archive holds no credential."
     )
-    export_archive: str = "The tar.gz file to write. It must not exist."
+    export_archive: str = (
+        "The tar.gz file to write. It must not exist. `-` writes the archive to stdout and the "
+        "messages to stderr."
+    )
+    export_workspace: str = (
+        "Add the settings and agent files of this workspace folder. A folder in a git repository "
+        "adds nothing."
+    )
     import_state: str = (
         "Restore the settings and memory notes of the agents from an archive of export-state."
     )
-    import_archive: str = "The archive that export-state wrote."
+    import_archive: str = (
+        "The archive that export-state wrote. `-` reads it from stdin and writes the messages to "
+        "stderr."
+    )
+    import_workspace: str = (
+        "The workspace folder that gets the workspace files of the archive. An existing "
+        "config.yaml stays."
+    )
     import_map: str = (
         "The path of a checkout on the old workstation and on this one. The memory folder of the "
         "project gets the name for the new path (repeatable)."

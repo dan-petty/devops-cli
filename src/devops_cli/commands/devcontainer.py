@@ -6,11 +6,12 @@ import json
 import logging
 import os
 import shutil
+import sys
 import tempfile
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -60,16 +61,18 @@ from devops_cli.exceptions import AgentStateError, DevOpsCLIError
 from devops_cli.git.operations import iter_workspace_repos
 from devops_cli.lang import ERRORS, HELP, MESSAGES
 from devops_cli.output import (
+    get_stderr_console,
     print_error,
     print_info,
     print_success,
     print_table,
     print_warning,
     write_json_file,
+    write_stderr,
     write_stdout,
     write_text_file,
 )
-from devops_cli.output.serialization import emit_serialized
+from devops_cli.output.serialization import emit_serialized, serialize
 from devops_cli.telemetry.tracer import trace_span
 
 logger = logging.getLogger(__name__)
@@ -1555,11 +1558,31 @@ def bootstrap_k8s_cmd(
             )
 
 
+# =============================================================================
+# Commands: devops devcontainer export-state, import-state
+# =============================================================================
+
+_STREAM = "-"  # The archive argument that names stdin or stdout.
+
+
+def _print_left_out(export: agent_state.StateExport, console: Any = None) -> None:
+    for item in export.left_out:
+        message = MESSAGES.devcontainer.state_left_out.format(path=item.path, reason=item.reason)
+        print_warning(message, console=console)
+
+
+def _left_out_rows(export: agent_state.StateExport) -> list[dict[str, str]]:
+    return [{"path": item.path, "reason": item.reason} for item in export.left_out]
+
+
 @app.command("export-state", help=HELP.devcontainer.export_state)
 @dry_run_class("no-external-request")
 @trace_span("devcontainer.export-state")
 def export_state(
     archive: Annotated[Path, typer.Argument(help=HELP.devcontainer.export_archive)],
+    workspace: Annotated[
+        Path | None, typer.Option("--workspace", "-w", help=HELP.devcontainer.export_workspace)
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
     json_output: Annotated[
         bool, typer.Option("--json", "-j", help=HELP.options.json_output)
@@ -1567,31 +1590,31 @@ def export_state(
 ) -> None:
     """Write the settings and memory notes of the agents to an archive, and no credential."""
     dry_run = dry_run or is_dry_run()
-    if archive.exists():
+    streams = str(archive) == _STREAM
+    if not streams and archive.exists():
         raise AgentStateError(ERRORS.devcontainer.state_archive_exists.format(path=archive))
-    export = agent_state.collect_state()
-    if not export.files:
-        raise AgentStateError(ERRORS.devcontainer.state_nothing_to_export)
-    if not dry_run:
+    export = agent_state.collect_state(workspace)
+    if streams and not dry_run:
+        sys.stdout.buffer.write(agent_state.pack_archive(export.files))
+        sys.stdout.buffer.flush()
+    elif not dry_run:
         agent_state.write_archive(archive, export.files)
 
     rebuild = agent_state.rows_of(agent_state.StateKind.REBUILD)
     credentials = agent_state.rows_of(agent_state.StateKind.CREDENTIAL)
     if json_output:
-        emit_serialized(
-            {
-                "archive": str(archive),
-                "dry_run": dry_run,
-                "files": [str(file.name) for file in export.files],
-                "left_out": [
-                    {"path": item.path, "reason": item.reason} for item in export.left_out
-                ],
-                "rebuild": [{"path": row.path, "reason": row.reason} for row in rebuild],
-                "credentials": [{"path": row.path, "reason": row.reason} for row in credentials],
-            },
-            "json",
-        )
+        payload = {
+            "archive": str(archive),
+            "dry_run": dry_run,
+            "files": [str(file.name) for file in export.files],
+            "left_out": _left_out_rows(export),
+            "rebuild": [{"path": row.path, "reason": row.reason} for row in rebuild],
+            "credentials": [{"path": row.path, "reason": row.reason} for row in credentials],
+        }
+        write = write_stderr if streams else write_stdout
+        write(serialize(payload, "json") + "\n")
         return
+    console = get_stderr_console() if streams else None
     print_table(
         title=MESSAGES.devcontainer.state_table_title,
         columns=[
@@ -1600,17 +1623,67 @@ def export_state(
             MESSAGES.devcontainer.state_col_next,
         ],
         rows=[(row.path, row.kind.value, row.reason) for row in (*rebuild, *credentials)],
+        console=console,
     )
-    for item in export.left_out:
-        print_warning(
-            MESSAGES.devcontainer.state_left_out.format(path=item.path, reason=item.reason)
-        )
+    _print_left_out(export, console)
     done = (
         MESSAGES.devcontainer.export_state_dry_run
         if dry_run
         else MESSAGES.devcontainer.export_state_done
     )
-    print_success(done.format(count=len(export.files), path=archive))
+    print_success(done.format(count=len(export.files), path=archive), console=console)
+
+
+def _import_files(
+    files: tuple[agent_state.StateFile, ...],
+    source: str,
+    *,
+    checkout_map: list[str] | None,
+    workspace: Path | None,
+    dry_run: bool,
+    json_output: bool,
+    console: Any = None,
+) -> None:
+    """Write `files` of `source` for the new checkout paths, and report each one."""
+    moves = [agent_state.CheckoutMove.parse(text) for text in checkout_map or []]
+    steps = agent_state.plan_import(files, moves, workspace)
+    backup = None if dry_run else agent_state.apply_import(steps)
+
+    if json_output:
+        emit_serialized(
+            {
+                "archive": source,
+                "dry_run": dry_run,
+                "backup": str(backup) if backup else None,
+                "files": [
+                    {"path": str(step.file.name), "status": step.status.value} for step in steps
+                ],
+            },
+            "json",
+        )
+        return
+    text = MESSAGES.devcontainer
+    status = agent_state.ImportStatus
+    kept_texts = {status.KEPT_NEWER: text.state_kept_newer, status.KEPT: text.state_kept}
+    for step in steps:
+        if step.status in kept_texts:
+            print_warning(kept_texts[step.status].format(path=step.target), console=console)
+    if backup:
+        print_info(text.state_backup.format(path=backup), console=console)
+    for folder in agent_state.target_memory_folders(steps):
+        print_info(text.import_state_memory_folder.format(path=folder), console=console)
+    counts = Counter(step.status for step in steps)
+    done = text.import_state_dry_run if dry_run else text.import_state_done
+    print_success(
+        done.format(
+            path=source,
+            added=counts[status.ADDED],
+            replaced=counts[status.REPLACED],
+            unchanged=counts[status.UNCHANGED],
+            kept=counts[status.KEPT_NEWER] + counts[status.KEPT],
+        ),
+        console=console,
+    )
 
 
 @app.command("import-state", help=HELP.devcontainer.import_state)
@@ -1622,49 +1695,22 @@ def import_state(
         list[str] | None,
         typer.Option("--map", metavar="OLD=NEW", help=HELP.devcontainer.import_map),
     ] = None,
+    workspace: Annotated[
+        Path | None, typer.Option("--workspace", "-w", help=HELP.devcontainer.import_workspace)
+    ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
     json_output: Annotated[
         bool, typer.Option("--json", "-j", help=HELP.options.json_output)
     ] = False,
 ) -> None:
     """Restore the settings and memory notes of an archive, for the new checkout paths."""
-    dry_run = dry_run or is_dry_run()
-    moves = [agent_state.CheckoutMove.parse(text) for text in checkout_map or []]
-    steps = agent_state.plan_import(agent_state.read_archive(archive), moves)
-    backup = None if dry_run else agent_state.apply_import(steps)
-
-    if json_output:
-        emit_serialized(
-            {
-                "archive": str(archive),
-                "dry_run": dry_run,
-                "backup": str(backup) if backup else None,
-                "files": [
-                    {"path": str(step.file.name), "status": step.status.value} for step in steps
-                ],
-            },
-            "json",
-        )
-        return
-    for step in steps:
-        if step.status is agent_state.ImportStatus.KEPT_NEWER:
-            print_warning(MESSAGES.devcontainer.state_kept_newer.format(path=step.target))
-    if backup:
-        print_info(MESSAGES.devcontainer.state_backup.format(path=backup))
-    for folder in agent_state.target_memory_folders(steps):
-        print_info(MESSAGES.devcontainer.import_state_memory_folder.format(path=folder))
-    counts = Counter(step.status for step in steps)
-    done = (
-        MESSAGES.devcontainer.import_state_dry_run
-        if dry_run
-        else MESSAGES.devcontainer.import_state_done
-    )
-    print_success(
-        done.format(
-            path=archive,
-            added=counts[agent_state.ImportStatus.ADDED],
-            replaced=counts[agent_state.ImportStatus.REPLACED],
-            unchanged=counts[agent_state.ImportStatus.UNCHANGED],
-            kept=counts[agent_state.ImportStatus.KEPT_NEWER],
-        )
+    streams = str(archive) == _STREAM
+    _import_files(
+        agent_state.read_archive(archive, sys.stdin.buffer.read() if streams else None),
+        str(archive),
+        checkout_map=checkout_map,
+        workspace=workspace,
+        dry_run=dry_run or is_dry_run(),
+        json_output=json_output,
+        console=get_stderr_console() if streams else None,
     )
