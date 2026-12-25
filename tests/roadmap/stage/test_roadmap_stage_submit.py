@@ -19,9 +19,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from devops_cli.config.constants import (
+    CONST_K8S_SERVICE_HOST_ENV,
     CONST_ROADMAP_OWNER_SERVICE,
     CONST_ROADMAP_STAGE_COMMENT_MARKER,
-    CONST_SERVICE_METRIC_STAGE_JOBS,
 )
 from devops_cli.config.settings import RoadmapConfig
 from devops_cli.exceptions import RoadmapStageError
@@ -42,9 +42,11 @@ from devops_cli.roadmap.stage.stage_job import JobCheckIn
 from devops_cli.roadmap.stage.stage_left_out import LeftOutKind
 from devops_cli.roadmap.stage.stage_submit import job_name_of, run_stage_round
 from devops_cli.roadmap.stores.store import Item, StageRecordKey
+from devops_cli.telemetry.instruments import SERVICE_STAGE_JOBS_TOTAL
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.github import github_json
 from tests.support.fakes.kubernetes import api_exception, pod
+from tests.support.fakes.otlp import FakeCollector, counter_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_job_result import result_fields
 from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO, StageRepo, seed_stageable
@@ -68,9 +70,14 @@ OTHER_KEY_JOB = "devops-cli-stage-roadmap-1-0000000000"
 DEADLINE_MESSAGE = "Step exceeded its deadline"
 
 
+_OTLP: FakeCollector | None = None
+
+
 @pytest.fixture(autouse=True)
-def counters() -> None:
-    """Each test reads the counters of its own round."""
+def counters(otlp: FakeCollector) -> None:
+    """Each test reads the counters of its own round from the OTLP export."""
+    global _OTLP
+    _OTLP = otlp
     GLOBAL_METRICS.reset()
 
 
@@ -255,9 +262,11 @@ def _round(store: InMemoryRoadmapStore, repo: StageRepo, *, now: datetime = NOW)
 
 
 def _counted(result: str, failure: str = "none") -> float:
-    return GLOBAL_METRICS.get_counter(
-        CONST_SERVICE_METRIC_STAGE_JOBS,
-        labels={"repo": STAGE_REPO, "result": result, "class": failure},
+    assert _OTLP is not None
+    return counter_value(
+        _OTLP,
+        SERVICE_STAGE_JOBS_TOTAL.name,
+        {"repo": STAGE_REPO, "result": result, "class": failure},
     )
 
 
@@ -316,6 +325,24 @@ def test_the_row_makes_no_model_call_and_no_model_clone(
     outcome = STAGE_ROW.runner(store=store, repo=STAGE_REPO, clone_path=stage_repo.clone)
 
     assert (outcome, len(_workflows(kube))) == (JobOutcome(queue=1), 1)
+
+
+def test_a_pod_sends_zero_and_then_one_for_the_stage_job_that_it_counts(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    kube: FakeCluster,
+    otlp: FakeCollector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In a cluster pod, `increase()` loses a count that no point of 0 comes before (#11126)."""
+    monkeypatch.setenv(CONST_K8S_SERVICE_HOST_ENV, "192.0.2.10")
+    seed_stageable(store)
+
+    _round(store, stage_repo)
+
+    labels = {"repo": STAGE_REPO, "result": "created", "class": "none"}
+    assert otlp.points(SERVICE_STAGE_JOBS_TOTAL.name) == [(labels, 0.0), (labels, 1.0)]
+    assert SERVICE_STAGE_JOBS_TOTAL.name not in GLOBAL_METRICS.export_prometheus_text()
 
 
 def test_a_round_with_no_repository_is_refused_before_any_request(

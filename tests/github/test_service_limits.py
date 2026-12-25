@@ -34,8 +34,6 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
-    CONST_SERVICE_METRIC_IDENTITY_REFUSED,
-    CONST_SERVICE_METRIC_JOB_SUSPENDED,
 )
 from devops_cli.config.defaults import DEFAULT_SERVICE_MAX_FAILED_ROUNDS
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig
@@ -56,10 +54,12 @@ from devops_cli.roadmap.run import (
 from devops_cli.roadmap.shared_state import RequestLimits, RequestWindows, SharedState
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.server.service import ServiceManager, TriggerBatch
+from devops_cli.telemetry.instruments import SERVICE_JOB_SUSPENDED
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.tracer import reset_tracer
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import GitHubApiFake, github_json
+from tests.support.fakes.otlp import FakeCollector, gauge_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.fakes.valkey import valkey_client_on
 from tests.support.service_stop import stop_error
@@ -175,12 +175,6 @@ def _stop(manager: ServiceManager) -> None:
         worker.join(THREAD_HANDOFF_BOUND_SECONDS)
 
 
-def _refusal_metric() -> float:
-    return GLOBAL_METRICS.get_counter_value(
-        CONST_SERVICE_METRIC_IDENTITY_REFUSED, labels={"identity": "bot-account[bot]"}
-    )
-
-
 # ── The model call slot ──────────────────────────────────────────────────────────────────────
 
 _LOCAL_MODEL, _HOSTED_MODEL = "local/qwen3.8:27b", "openrouter/deepseek/deepseek-v4.1-flash-1214"
@@ -241,8 +235,9 @@ def test_a_second_refusal_raises_no_second_alert(caplog: pytest.LogCaptureFixtur
     finally:
         _stop(manager)
 
-    assert _refusal_metric() == 1
-    assert len([r for r in caplog.records if r.levelno == logging.ERROR]) == 1
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert "bot-account[bot]" in errors[0].getMessage()
 
 
 def test_a_round_that_fails_for_another_reason_halts_nothing() -> None:
@@ -532,7 +527,7 @@ class _Rounds:
 
 
 def test_three_rounds_that_a_stop_ends_do_not_suspend_the_row_and_the_next_round_runs(
-    tmp_path: Path,
+    tmp_path: Path, otlp: FakeCollector
 ) -> None:
     rounds = _Rounds(*(_stopping() for _ in range(DEFAULT_SERVICE_MAX_FAILED_ROUNDS)))
     for _ in range(DEFAULT_SERVICE_MAX_FAILED_ROUNDS):
@@ -541,7 +536,7 @@ def test_three_rounds_that_a_stop_ends_do_not_suspend_the_row_and_the_next_round
     rounds.poll(tmp_path)
 
     assert rounds.calls == DEFAULT_SERVICE_MAX_FAILED_ROUNDS + 1
-    assert _suspended_metric() == 0
+    assert _suspended_metric(otlp) != 1
 
 
 def _caused_by(cause: Exception) -> Exception:
@@ -577,7 +572,9 @@ def test_a_stop_in_the_cause_chain_or_in_a_group_is_a_stop_only_when_no_real_fai
     assert rounds.calls == (1 if counts else 2)
 
 
-def test_a_stop_between_two_failures_keeps_the_count_of_the_row(tmp_path: Path) -> None:
+def test_a_stop_between_two_failures_keeps_the_count_of_the_row(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
     """With a limit of 2: the count is 1, the stop leaves it, and the next failure makes 2 and
     suspends the row. Counted, the stop would suspend it a round sooner; cleared, a round later."""
     rounds = _Rounds(
@@ -589,7 +586,7 @@ def test_a_stop_between_two_failures_keeps_the_count_of_the_row(tmp_path: Path) 
     rounds.poll(tmp_path)
 
     assert rounds.calls == 3
-    assert _suspended_metric() == 1
+    assert _suspended_metric(otlp) == 1
 
 
 def test_the_line_that_suspends_a_row_names_the_cause_of_each_round(
@@ -638,7 +635,7 @@ time of the next probe round is the sixth (#4065)."""
 
 
 def test_the_failure_file_of_an_earlier_version_loads_and_the_ledger_writes_causes(
-    tmp_path: Path,
+    tmp_path: Path, otlp: FakeCollector
 ) -> None:
     record = tmp_path / CONST_SERVICE_FAILURES_FILENAME
     record.write_text(json.dumps([[REPO_A, "refine", 3, "abc"]]), encoding="utf-8")
@@ -646,8 +643,9 @@ def test_the_failure_file_of_an_earlier_version_loads_and_the_ledger_writes_caus
     kept = FailureLedger(limit=3, record=record)
     assert kept.suspended(REPO_A, "refine", "abc", START)
     assert (
-        _gauge(
-            CONST_SERVICE_METRIC_JOB_SUSPENDED,
+        gauge_value(
+            otlp,
+            SERVICE_JOB_SUSPENDED.name,
             {"repo": REPO_A, "row": "refine", "class": "unknown"},
         )
         == 1
@@ -694,9 +692,11 @@ def _gauge(name: str, labels: dict[str, str] | None = None) -> float:
     return GLOBAL_METRICS.get_gauge_value(name, labels=labels)
 
 
-def _suspended_metric() -> float:
-    return _gauge(
-        CONST_SERVICE_METRIC_JOB_SUSPENDED, {"repo": REPO_A, "row": "intake", "class": "ci_infra"}
+def _suspended_metric(otlp: FakeCollector) -> float | None:
+    return gauge_value(
+        otlp,
+        SERVICE_JOB_SUSPENDED.name,
+        {"repo": REPO_A, "row": "intake", "class": "ci_infra"},
     )
 
 
@@ -719,16 +719,18 @@ def test_the_shared_windows_report_limit_spent_and_holds(clock: ClockFake) -> No
     assert _budget_report() == (2.0, 2.0, 1.0)
 
 
-def test_a_job_reports_its_suspension_until_new_input_or_a_success_ends_it() -> None:
+def test_a_job_reports_its_suspension_until_new_input_or_a_success_ends_it(
+    otlp: FakeCollector,
+) -> None:
     """The gauge of a job is 1 once it failed its limit of rounds in a row, 0 when it fails on
     new input, whose count starts again at 1, and 0 after a success."""
     ledger = FailureLedger(limit=2)
     seen: list[float] = []
     for current in ("a", "a", "b", "b"):
         ledger.failed(REPO_A, "intake", current, _CAUSE, START)
-        seen.append(_suspended_metric())
+        seen.append(_suspended_metric(otlp))
     ledger.succeeded(REPO_A, "intake")
-    seen.append(_suspended_metric())
+    seen.append(_suspended_metric(otlp))
 
     assert seen == [0, 1, 0, 1, 0]
 

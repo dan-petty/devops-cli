@@ -86,7 +86,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES,
     CONST_RUNNER_PHASE_PREPARE,
     CONST_RUNNER_PHASE_PUBLISH,
-    CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import (
@@ -136,7 +135,11 @@ from devops_cli.roadmap.stores.store import (
     FixConflictRecordKey,
     JobRecord,
 )
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.instruments import (
+    SERVICE_FIX_CHECKS_JOBS_TOTAL,
+    Instrument,
+    emit_primed,
+)
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import RoadmapImplementConfig
@@ -477,10 +480,10 @@ def result_of(log: str, step_job: str = _STEP_JOB) -> str | None:
 
 
 def _count(
-    repo: str, result: str, metric: str | None = CONST_SERVICE_METRIC_FIX_CHECKS_JOBS
+    repo: str, result: str, metric: Instrument | None = SERVICE_FIX_CHECKS_JOBS_TOTAL
 ) -> None:
     if metric is not None:
-        GLOBAL_METRICS.increment_counter(metric, labels={"repo": repo, "result": result})
+        emit_primed(metric, 1.0, {"repo": repo, "result": result})
 
 
 def _attempt(job: ClusterJob) -> int:
@@ -524,7 +527,7 @@ class _FixSpec:
     label: str
     wait_setting: str
     max_wait_minutes: int
-    metric: str | None = None
+    metric: Instrument | None = None
     check_head: bool = False
 
 
@@ -666,7 +669,7 @@ def _report(
     record_key = spec.record_key if spec is not None else FixChecksRecordKey.UNITS
     head_index = spec.head_index if spec is not None else 1
     job_kind = spec.job_kind if spec is not None else RoadmapJob.FIX_CHECKS
-    metric = spec.metric if spec is not None else CONST_SERVICE_METRIC_FIX_CHECKS_JOBS
+    metric = spec.metric if spec is not None else SERVICE_FIX_CHECKS_JOBS_TOTAL
     reported: dict[str, str] = {}
     for job in held:
         if job.state is JobState.RUNNING or OUTCOME_ANNOTATION in job.annotations:
@@ -752,7 +755,7 @@ def _expire(
         if spec is not None
         else load_settings().roadmap.fix_checks.max_wait_minutes
     )
-    metric = spec.metric if spec is not None else CONST_SERVICE_METRIC_FIX_CHECKS_JOBS
+    metric = spec.metric if spec is not None else SERVICE_FIX_CHECKS_JOBS_TOTAL
     deleted: list[str] = []
     for job in jobs:
         if not stale(job, now):
@@ -908,7 +911,7 @@ def run_fix_checks_round(
         label="fix-checks",
         wait_setting="roadmap.fix_checks.max_wait_minutes",
         max_wait_minutes=settings.fix_checks.max_wait_minutes,
-        metric=CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
+        metric=SERVICE_FIX_CHECKS_JOBS_TOTAL,
         check_head=True,
     )
     return _run_fix_round(
@@ -962,7 +965,7 @@ def round_failed(
     repo: str,
     error: Exception,
     *,
-    metric: str | None = CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
+    metric: Instrument | None = SERVICE_FIX_CHECKS_JOBS_TOTAL,
     label: str = "fix-checks",
 ) -> FixChecksRound:
     """Log and count the error that stopped a fix round of `repo`: the Kubernetes API
@@ -984,7 +987,7 @@ class _Queue:
         repo: str,
         slots: ModelSlots,
         *,
-        metric: str | None = CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
+        metric: Instrument | None = SERVICE_FIX_CHECKS_JOBS_TOTAL,
     ) -> None:
         self.api = api
         self.repo = repo

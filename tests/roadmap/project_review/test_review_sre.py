@@ -141,6 +141,37 @@ def test_three_bad_events_in_five_events_gives_burn_60_and_low_sample_without_in
     assert sre.incident is None
 
 
+def test_each_slo_query_of_the_review_counts_real_samples(web: WebFake, tmp_path: Path) -> None:
+    """The review reads the events of an SLO as a count, so each of its SLO queries uses an
+    `anchored` range. A bare range reads the 1 event of a short pod as 1.5 (#11126)."""
+    slo_dir = tmp_path / "slos"
+    _write_slo_spec(slo_dir, objective=99.0)
+    sent: list[str] = []
+
+    def _answer(
+        query: str, _params: dict[str, str]
+    ) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
+        sent.append(query)
+        return []
+
+    web.serve(_prom_router(_answer))
+
+    evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=slo_dir,
+        commits=[],
+        tags=[],
+        now=END,
+    )
+
+    slo_queries = [query for query in sent if "increase(svc_" in query]
+    assert slo_queries != []
+    assert [query for query in slo_queries if "] anchored)" not in query] == []
+
+
 def test_nineteen_events_with_high_burn_rate_stays_low_sample_with_no_incident(
     web: WebFake, tmp_path: Path
 ) -> None:

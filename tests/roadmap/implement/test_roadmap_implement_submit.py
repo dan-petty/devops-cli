@@ -24,12 +24,8 @@ from markdown_it import MarkdownIt
 
 from devops_cli.ai.client import models
 from devops_cli.config.constants import (
+    CONST_K8S_SERVICE_HOST_ENV,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT,
-    CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
-    CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
-    CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
-    CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
-    CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
 )
 from devops_cli.exceptions.git import GitHubRateLimitError
 from devops_cli.exceptions.k8s import ClusterJobError
@@ -64,6 +60,13 @@ from devops_cli.roadmap.stores.store import (
     ItemField,
     StageRecordKey,
 )
+from devops_cli.telemetry.instruments import (
+    SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES,
+    SERVICE_IMPLEMENT_FAILURES_TOTAL,
+    SERVICE_IMPLEMENT_JOBS_TOTAL,
+    SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL,
+    SERVICE_IMPLEMENT_TOKENS_TOTAL,
+)
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.kubernetes import (
@@ -75,6 +78,7 @@ from tests.support.fakes.kubernetes import (
     terminated,
     waiting,
 )
+from tests.support.fakes.otlp import FakeCollector, counter_value, gauge_value
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import (
     cronjob_template,
@@ -109,6 +113,16 @@ MARKER = "<!-- devops roadmap implement -->"
 SECOND_PULL = 6
 NO_PLANS = PlannedChanges("main", {}, {})
 A_TOKEN = "ghs_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"  # a fake token for the masking test
+
+
+_TEST_OTLP: FakeCollector | None = None
+
+
+@pytest.fixture(autouse=True)
+def _collector(otlp: FakeCollector) -> None:
+    """Each test reads the implement counters of its own round from the OTLP export."""
+    global _TEST_OTLP
+    _TEST_OTLP = otlp
 
 
 @pytest.fixture
@@ -513,6 +527,28 @@ def test_a_job_that_a_person_starts_after_the_plan_gets_no_second_job_from_the_r
     )
 
 
+def test_a_round_takes_a_staged_item_while_another_item_is_in_review(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    """The plan draft of the item is open, and the item in In Review makes the Status sweep read
+    the open pull requests. The sweep leaves the staged item, so the round creates its Job
+    (#11405)."""
+    staged = seed_staged(store, status="New")
+    in_review = seed_staged(store, status="New")
+    for number, label in ((staged, "Ready"), (in_review, "In Review")):
+        pull = store.seed_pull("plan", head_ref=branch_of(number), draft=True)
+        marks = {StageRecordKey.PR: str(pull)}
+        store.set_field(_held(store, number), ItemField.STATUS, label, marks=marks)
+        route_pull_status(api, pull=pull, branch=branch_of(number))
+
+    _round(store, staged_repo)
+
+    assert (
+        [_workflow_params(job)["item"] for job in _jobs(kube)],
+        _held(store, in_review).status,
+    ) == ([str(staged)], "In Review")
+
+
 def test_a_job_that_finished_its_item_is_recorded_with_no_second_report(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
@@ -766,60 +802,57 @@ def test_a_job_that_failed_stops_an_item_that_is_in_progress_and_no_job_is_made_
     ) == ("Blocked", "failed", "job", True, True, 1)
 
 
+def _otlp() -> FakeCollector:
+    """The OTLP export of the running test, which holds the counters of the row pod."""
+    assert _TEST_OTLP is not None
+    return _TEST_OTLP
+
+
 def _failures(failure_class: str, repo: str = STAGE_REPO) -> float:
-    """The count of the Service's counter of failures for `failure_class` in `repo` (#3495)."""
-    collector = GLOBAL_METRICS._collectors.get(CONST_SERVICE_METRIC_IMPLEMENT_FAILURES)
-    if collector is None:
-        return 0.0
-    expected = CONST_SERVICE_METRIC_IMPLEMENT_FAILURES
-    return sum(
-        float(sample.value)
-        for family in collector.collect()
-        for sample in family.samples
-        if sample.name == expected
-        and sample.labels.get("class") == failure_class
-        and sample.labels.get("repo") == repo
+    """The count of the counter of failures for `failure_class` in `repo` (#3495)."""
+    return counter_value(
+        _otlp(),
+        SERVICE_IMPLEMENT_FAILURES_TOTAL.name,
+        {"class": failure_class, "repo": repo},
     )
 
 
 def _implement_jobs(item_class: str, result: str, repo: str = STAGE_REPO) -> float:
     """The count of runner Jobs reported with `item_class` and `result` in `repo` (#3069)."""
-    collector = GLOBAL_METRICS._collectors.get(CONST_SERVICE_METRIC_IMPLEMENT_JOBS)
-    if collector is None:
-        return 0.0
-    expected = CONST_SERVICE_METRIC_IMPLEMENT_JOBS
-    return sum(
-        float(sample.value)
-        for family in collector.collect()
-        for sample in family.samples
-        if sample.name == expected
-        and sample.labels.get("repo") == repo
-        and sample.labels.get("item_class") == item_class
-        and sample.labels.get("result") == result
+    return counter_value(
+        _otlp(),
+        SERVICE_IMPLEMENT_JOBS_TOTAL.name,
+        {"repo": repo, "item_class": item_class, "result": result},
     )
 
 
 def _repair_rounds_count(item_class: str, repo: str = STAGE_REPO) -> float:
     """The count of repair rounds for `item_class` in `repo` (#3069)."""
-    return GLOBAL_METRICS.get_counter(
-        CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
-        labels={"repo": repo, "item_class": item_class},
+    return counter_value(
+        _otlp(),
+        SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL.name,
+        {"repo": repo, "item_class": item_class},
     )
 
 
 def _tokens_count(item_class: str, repo: str = STAGE_REPO) -> float:
     """The count of tokens for `item_class` in `repo` (#3069)."""
-    return GLOBAL_METRICS.get_counter(
-        CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
-        labels={"repo": repo, "item_class": item_class},
+    return counter_value(
+        _otlp(),
+        SERVICE_IMPLEMENT_TOKENS_TOTAL.name,
+        {"repo": repo, "item_class": item_class},
     )
 
 
 def _consecutive_failures_count(failure_class: str, repo: str = STAGE_REPO) -> float:
     """The consecutive failures gauge for `failure_class` in `repo` (#3069)."""
-    return GLOBAL_METRICS.get_gauge(
-        CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
-        labels={"repo": repo, "class": failure_class},
+    return (
+        gauge_value(
+            _otlp(),
+            SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES.name,
+            {"repo": repo, "class": failure_class},
+        )
+        or 0.0
     )
 
 
@@ -1853,6 +1886,49 @@ def test_job_reporting_emits_pipeline_outcome_metrics_and_repair_rounds_and_toke
     assert _implement_jobs("fix", "succeeded") - before_jobs == 1
     assert _repair_rounds_count("fix") - before_repairs == 3
     assert _tokens_count("fix") - before_tokens == 1500
+
+
+def test_a_pod_sends_zero_and_then_the_count_of_each_counter_of_a_failed_implement_job(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    otlp: FakeCollector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In a cluster pod, `increase()` loses a count that no point of 0 comes before (#11126)."""
+    monkeypatch.setenv(CONST_K8S_SERVICE_HOST_ENV, "192.0.2.10")
+    number = seed_staged(store, title="fix(roadmap): count each result once")
+    _round(store, staged_repo)
+    store.set_field(
+        _held(store, number),
+        ItemField.STATUS,
+        "Blocked",
+        marks={
+            ImplementRecordKey.STOPPED: "group 1",
+            ImplementRecordKey.FAILURE: "plan_defect",
+            ImplementRecordKey.REPAIR_ROUNDS: "1",
+            ImplementRecordKey.SPEND: _spend_of(1200),
+        },
+    )
+    _end(kube, "Failed")
+    otlp.clear()
+
+    _round(store, staged_repo)
+
+    of_class = {"repo": STAGE_REPO, "item_class": "fix"}
+    for instrument, labels, count in (
+        (
+            SERVICE_IMPLEMENT_JOBS_TOTAL,
+            {**of_class, "size_bucket": "none", "result": "failed"},
+            1.0,
+        ),
+        (SERVICE_IMPLEMENT_FAILURES_TOTAL, {"repo": STAGE_REPO, "class": "plan_defect"}, 1.0),
+        (SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL, of_class, 1.0),
+        (SERVICE_IMPLEMENT_TOKENS_TOTAL, of_class, 1200.0),
+    ):
+        assert otlp.points(instrument.name) == [(labels, 0.0), (labels, count)]
+        assert instrument.name not in GLOBAL_METRICS.export_prometheus_text()
 
 
 def test_a_stop_that_the_runner_wrote_and_exited_zero_counts_once_as_a_stopped_attempt(

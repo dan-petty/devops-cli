@@ -1621,7 +1621,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"succeeded\"}[$__range])) or sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__range])) * 0) / clamp_min(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__range])), 1)",
+          "expr": "(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"succeeded\"}[$__range] anchored)) or sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__range] anchored)) * 0) / clamp_min(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\"}[$__range] anchored)), 1)",
           "instant": true,
           "legendFormat": "{{item_class}}",
           "refId": "A"
@@ -1671,7 +1671,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~\"$job\",repo=~\"$repo\"}[$__range]))",
+          "expr": "sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~\"$job\",repo=~\"$repo\"}[$__range] anchored))",
           "instant": true,
           "legendFormat": "{{item_class}}",
           "refId": "A"
@@ -1721,7 +1721,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__range])) / sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"succeeded\"}[$__range]))",
+          "expr": "sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~\"$job\",repo=~\"$repo\"}[$__range] anchored)) / sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~\"$job\",repo=~\"$repo\",result=\"succeeded\"}[$__range] anchored))",
           "instant": true,
           "legendFormat": "{{item_class}}",
           "refId": "A"
@@ -2405,7 +2405,7 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "definition": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total\"}, repo)",
+        "definition": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total|devops_cli_roadmap_row_seconds\"}, repo)",
         "hide": 0,
         "includeAll": true,
         "label": "Repository",
@@ -2414,7 +2414,7 @@
         "options": [],
         "query": {
           "qryType": 1,
-          "query": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total\"}, repo)",
+          "query": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total|devops_cli_roadmap_row_seconds\"}, repo)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 2,
@@ -2447,7 +2447,7 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "definition": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total\"}, repo)",
+        "definition": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total|devops_cli_roadmap_row_seconds\"}, repo)",
         "hide": 0,
         "includeAll": false,
         "label": "Insight repository",
@@ -2456,7 +2456,7 @@
         "options": [],
         "query": {
           "qryType": 1,
-          "query": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total\"}, repo)",
+          "query": "label_values({__name__=~\"devops_cli_roadmap_stage_total|devops_cli_service_implement_jobs_total|devops_cli_roadmap_row_seconds\"}, repo)",
           "refId": "PrometheusVariableQueryEditor-VariableQuery-InsightRepo"
         },
         "refresh": 2,

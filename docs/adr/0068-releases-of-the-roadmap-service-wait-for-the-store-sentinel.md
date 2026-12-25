@@ -69,3 +69,4 @@ Chosen option: "A start gate in the readiness of the pod", because the standard 
 ## Status History
 
 2026-12-12: Amends ADR 0047, sections Rules of the shared state and Consequences (#9468).
+2026-12-24: Fact out of date: sections Decision Outcome and Consequences, the alert `ValkeyRoadmapSentinelMissing` went, because no process wrote its series. No alert tells of a missing sentinel; `KubeDeploymentRolloutStuck` and `KubePodNotReady` still tell of a rollout that the gate holds (#11126).

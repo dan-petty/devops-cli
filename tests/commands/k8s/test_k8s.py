@@ -2931,7 +2931,7 @@ def test_deploy_stack_applies_the_credential_free_sandbox_config_map(
     isolate_devops_cli_config: Path, make_cluster: ClusterFactory
 ) -> None:
     """The devops stack applies the credential-free copy of the config right after the ConfigMap
-    itself, so the planner run Job mounts a config that holds no credential key (#4147)."""
+    itself, and that copy holds no credential key (#4147)."""
     _configure_service(isolate_devops_cli_config)
     cluster = make_cluster(argo=False)
     res = _deploy(cluster, "--stack", "devops", "--domain", _DOMAIN)

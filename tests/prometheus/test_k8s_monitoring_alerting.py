@@ -21,6 +21,7 @@ and a test holds each file within a budget of rule evaluations.
 
 from __future__ import annotations
 
+import re
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -34,16 +35,12 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
-    CONST_SERVICE_METRIC_IDENTITY_REFUSED,
     CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
     CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
     CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,
     CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
-    CONST_SERVICE_METRIC_JOB_START_TIMESTAMP,
     CONST_SERVICE_METRIC_JOB_SUSPENDED,
     CONST_SERVICE_METRIC_JOBS,
-    CONST_SERVICE_METRIC_ROUND_FAILURES,
-    CONST_SERVICE_METRIC_SENTINEL_MISSING,
     CONST_SERVICE_METRIC_STAGE_JOBS,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
@@ -105,6 +102,7 @@ ROADMAP_SERVICE_MODEL_REQUESTS_RULE_TESTS = (
 ROADMAP_SERVICE_RECORDING_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "roadmap_service_recording_tests.yaml"
 )
+ROADMAP_ROW_PODS_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_row_pods_tests.yaml"
 ROADMAP_SERVICE_WEBHOOKS_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "roadmap_service_webhooks_tests.yaml"
 )
@@ -161,7 +159,8 @@ SLO_BRAIN_MCP_LATENCY_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "slo_brain_mcp_latency_tests.yaml"
 )
 # The Sloth spec of the runner Jobs SLO, whose two event queries #10339 changed.
-SLO_RUNNER_JOBS_DURATION_SPEC = K8S / "devops" / "monitoring" / "slos" / "runner-jobs-duration.yaml"
+SLO_SPECS = K8S / "devops" / "monitoring" / "slos"
+SLO_RUNNER_JOBS_DURATION_SPEC = SLO_SPECS / "runner-jobs-duration.yaml"
 
 ROADMAP_SERVICE_GROUP = "roadmap-service"
 # The row work series that the group records for its alerts, the dashboards and the start page
@@ -190,6 +189,10 @@ ROADMAP_SERVICE_GROUP_TESTS = (
     (ROADMAP_SERVICE_GROUP, ROADMAP_SERVICE_MODEL_REQUESTS_RULE_TESTS),
     (ROADMAP_SERVICE_GROUP, ROADMAP_SWEEP_STALLED_RULE_TESTS),
     (ROADMAP_SERVICE_RECORDING_GROUP, ROADMAP_SERVICE_RECORDING_RULE_TESTS),
+    (
+        (ROADMAP_SERVICE_RECORDING_GROUP, ROADMAP_SERVICE_GROUP),
+        ROADMAP_ROW_PODS_RULE_TESTS,
+    ),
     (ROADMAP_SERVICE_WEBHOOKS_GROUP, ROADMAP_SERVICE_WEBHOOKS_RULE_TESTS),
     (ROADMAP_SERVICE_ACTIVITY_GROUP, ROADMAP_SERVICE_ACTIVITY_RULE_TESTS),
     (ROADMAP_SERVICE_ACTIVITY_GROUP, ROADMAP_SERVICE_ACTIVITY_HOURLY_RULE_TESTS),
@@ -223,7 +226,7 @@ ARGO_WORKFLOWS_GROUP = "argo-workflows"
 DEVOPS_CLI_COMMANDS_GROUP = "devops-cli-commands"
 # The rules over project brain upkeep, reads, sync lag, and durable storage (#4699).
 PROJECT_BRAIN_GROUP = "project-brain"
-# The rules over valkey-roadmap availability and sentinel presence (#4563).
+# The rule over valkey-roadmap availability (#4563).
 VALKEY_ROADMAP_GROUP = "valkey-roadmap"
 # The rule over the commands that the Valkey cache tier refused (#9201).
 VALKEY_CACHE_GROUP = "valkey-cache"
@@ -426,9 +429,7 @@ SERVED_SERIES = frozenset(
         # is a native histogram under the instrument's own name.
         CONST_SERVICE_METRIC_BUDGET_LIMIT,
         CONST_SERVICE_METRIC_BUDGET_SPENT,
-        CONST_SERVICE_METRIC_IDENTITY_REFUSED,
         CONST_SERVICE_METRIC_JOBS,
-        CONST_SERVICE_METRIC_JOB_START_TIMESTAMP,
         # The fix-checks Jobs that the watch row starts and reports (#5027).
         CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
         # The stage Jobs that the stage row reports and the implement failures by class (#6821).
@@ -440,11 +441,8 @@ SERVED_SERIES = frozenset(
         CONST_SERVICE_METRIC_JOB_SUSPENDED,
         CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
         "devops_cli_service_state_unkept",
-        # The Job creates that the API refused, which the gauge of the job launcher sets, and the
-        # rounds that failed before any row ran, which the Service increments (#9201).
+        # The Job creates that the API refused, which the gauge of the job launcher sets (#9201).
         CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,
-        CONST_SERVICE_METRIC_ROUND_FAILURES,
-        CONST_SERVICE_METRIC_SENTINEL_MISSING,
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
         # GitHub's record of the failed deliveries of the hooks, set by the metrics row (#5017).
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
@@ -970,6 +968,77 @@ def test_the_runner_jobs_duration_sli_counts_only_the_jobs_that_ended_in_the_win
         True,
         True,
     )
+
+
+# A range selector of `increase()` or `last_over_time()`: the function, and the modifier after it.
+_EVENT_RANGE = re.compile(
+    r'\b(increase|last_over_time)\((?:[^()"]|"(?:[^"\\]|\\.)*")*\[[^\]]+\]([^()]*)\)'
+)
+
+
+@pytest.mark.live("promtool")
+def test_an_event_count_query_counts_each_pod_once(tmp_path: Path) -> None:
+    """`event_count_query` fills the window of each shipped SLO query and makes each `increase()`
+    range `anchored`, so 14 sweep pods that each send 0 and 1 and end are 14 events, and 1 of them
+    that failed is 1 failed event. The bare range of the spec gives 21 and 1.5, and 1.5 rounds to
+    the 2 failed events of an incident (#11126). A `last_over_time()` range stays bare, because
+    Prometheus refuses the modifier there."""
+    from devops_cli.prometheus.slo_specs import event_count_query, load_slo_specs
+
+    specs = {spec.sloth_id: spec for spec in load_slo_specs(SLO_SPECS)}
+    queries = {
+        (sloth_id, side): event_count_query(template, "3h")
+        for sloth_id, spec in specs.items()
+        for side, template in (("error", spec.error_query), ("total", spec.total_query))
+    }
+    ranges = {
+        (key, *found) for key, query in queries.items() for found in _EVENT_RANGE.findall(query)
+    }
+
+    assert {key for key, *_ in ranges} == set(queries)
+    assert {(function, modifier) for _, function, modifier in ranges} == {
+        ("increase", " anchored"),
+        ("last_over_time", ""),
+    }
+    assert [key for key, query in queries.items() if ".window" in query] == []
+
+    pods = [
+        {
+            "series": "devops_cli_service_jobs_total{"
+            f'job="roadmap-sweep", instance="pod-{pod}", repo="example/app", row="refine", '
+            f'result="{"error" if pod == 0 else "success"}"}}',
+            "values": f"_x{pod * 10 + 1} 0 1",
+        }
+        for pod in range(14)
+    ]
+    counts = {"error": 1, "total": 14}
+    cases = tmp_path / "event-counts.yaml"
+    cases.write_text(
+        yaml.safe_dump(
+            {
+                "evaluation_interval": "1m",
+                "tests": [
+                    {
+                        "interval": "1m",
+                        "input_series": pods,
+                        "promql_expr_test": [
+                            {
+                                "expr": queries["roadmap-service-rounds", side],
+                                "eval_time": "175m",
+                                "exp_samples": [
+                                    {"labels": '{repo="example/app", row="refine"}', "value": count}
+                                ],
+                            }
+                            for side, count in counts.items()
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = promtool("test", "rules", cases)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_sloth_generate_command_names_spec_period_and_output(tmp_path: Path) -> None:

@@ -14,7 +14,6 @@ import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -1380,344 +1379,39 @@ def test_the_grades_score_the_label_that_the_step_wrote(world: World) -> None:
     assert grade.score == 0.5
 
 
-def test_review_starts_one_scan_job_per_head_and_waits_while_it_runs(world: World) -> None:
-    """The review row starts one scan Job for a judged head and waits with no verdict while the
-    scan Job runs (ADR 0076, #8730)."""
-    from devops_cli.roadmap.steps.review import ScanStatus
-
-    class _RunningScanner:
-        def __init__(self) -> None:
-            self.calls: list[tuple[str, int, str]] = []
-
-        def check_or_start(self, repo: str, pull: int, head: str, base: str) -> ScanStatus:
-            self.calls.append((repo, pull, head))
-            return ScanStatus(running=True, job_name=f"devops-cli-scan-{pull}-{head[:12]}")
-
-    pull = world.pull(world.item())
-    judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
-    scanner = _RunningScanner()
-
-    report = run_review(
-        world.store,
-        REPO,
-        pull,
-        confirm=True,
-        judge=judge,
-        mode="on",
-        scanner=scanner,
-    )
-
-    assert report.result is ReviewResult.WAIT
-    assert report.verdict is None
-    assert scanner.calls == [(REPO, pull, HEAD)]
-    assert judge.cases == []
-    assert world.comments() == []
-
-
-def test_review_gives_needs_fix_for_high_or_critical_scan_finding_on_changed_line(
+def test_the_posted_reviews_hold_the_verdict_the_evidence_and_the_next_step_alone(
     world: World,
 ) -> None:
-    """An admitted `high` or `critical` finding on a changed line from the scan Job pod log gives
-    `needs fix` with the finding as evidence and no model call (ADR 0053, ADR 0076, #8730)."""
-    from devops_cli.roadmap.steps.review import ScanFinding, ScanStatus
+    """The review of a rule and the two reviews of the models hold these lines and no other
+    section, so a cluster review names no scanner (ADR 0081)."""
+    ruled = world.pull(world.item(), runs=(("Tests", "success"), ("Static Analysis", "failure")))
+    world.run(ruled, mode="on", confirm=True)
+    judged = world.pull(world.item())
+    judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE), defects=_reply(ReplyVerdict.NEEDS_FIX, CODE))
+    world.run(judged, judge, mode="on", confirm=True)
 
-    class _CompletedScanner:
-        def check_or_start(self, repo: str, pull: int, head: str, base: str) -> ScanStatus:
-            return ScanStatus(
-                running=False,
-                job_name=f"devops-cli-scan-{pull}-{head[:12]}",
-                findings=(
-                    ScanFinding(
-                        file=CODE,
-                        line=12,
-                        severity="HIGH",
-                        producer="bandit",
-                        rule_id="B602",
-                        title="subprocess call with shell=True",
-                        on_changed_line=True,
-                    ),
-                    ScanFinding(
-                        file=CODE,
-                        line=3,
-                        severity="LOW",
-                        producer="semgrep",
-                        rule_id="style.note",
-                        title="minor style note",
-                        on_changed_line=True,
-                    ),
-                ),
-            )
-
-    pull = world.pull(world.item())
-    judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
-
-    report = run_review(
-        world.store,
-        REPO,
-        pull,
-        confirm=True,
-        judge=judge,
-        mode="on",
-        scanner=_CompletedScanner(),
+    ruled_text, issue, defects = (
+        "\n".join(line for line in each["body"].splitlines() if not line.startswith("<!--"))
+        for each in world.reviews()
     )
-
-    assert report.result is ReviewResult.JUDGED
-    assert report.verdict is Verdict.NEEDS_FIX
-    assert judge.cases == []
-    assert any("bandit" in e and CODE in e for e in report.evidence)
-    [review_entry] = world.reviews()
-    assert "minor style note" in review_entry["body"]
-
-
-def test_review_lists_non_blocking_scan_findings_in_comment_review(world: World) -> None:
-    """Admitted findings that are not `high`/`critical` on a changed line do not trigger `needs fix`
-    and are listed in the COMMENT review alongside the verdict (ADR 0076, #8730)."""
-    from devops_cli.roadmap.steps.review import ScanFinding, ScanStatus
-
-    class _CompletedScanner:
-        def check_or_start(self, repo: str, pull: int, head: str, base: str) -> ScanStatus:
-            return ScanStatus(
-                running=False,
-                job_name=f"devops-cli-scan-{pull}-{head[:12]}",
-                findings=(
-                    ScanFinding(
-                        file=CODE,
-                        line=8,
-                        severity="MEDIUM",
-                        producer="semgrep",
-                        rule_id="sec.medium",
-                        title="medium advisory note",
-                        on_changed_line=True,
-                    ),
-                ),
-            )
-
-    pull = world.pull(world.item())
-    judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
-
-    report = run_review(
-        world.store,
-        REPO,
-        pull,
-        confirm=True,
-        judge=judge,
-        mode="on",
-        scanner=_CompletedScanner(),
+    result = (
+        "Result of the two reviews: Needs fix (`verdict/fix-implementation`), failed round 1 of 3. "
+        "Next step: the watch row starts a fix by an agent."
     )
-
-    assert report.result is ReviewResult.JUDGED
-    assert report.verdict is Verdict.MERGEABLE
-    issue, defects = (each["body"] for each in world.reviews())
-    assert "medium advisory note" not in issue
-    assert "medium advisory note" in defects
-
-
-def test_scan_job_unit_and_launcher_build_and_respect_pause(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """`ScanUnit`, `scan_job`, and `launch_scan` build a scan Job with `/repo/...` args and refuse
-    when maintenance pause is active (ADR 0076, #8730)."""
-    import yaml
-
-    from devops_cli.exceptions.k8s import ClusterJobError
-    from devops_cli.github.repo_ref import RepoRef
-    from devops_cli.k8s.cluster_job import PLANNER_TEMPLATE, scan_job_name
-    from devops_cli.roadmap import job_launcher as jl
-    from devops_cli.roadmap.job_launcher import ScanUnit, launch_scan, scan_job
-
-    cronjob = yaml.safe_load(
-        (
-            Path(__file__).resolve().parents[3] / "k8s/devops/roadmap-service/cronjob-scan-run.yaml"
-        ).read_text(encoding="utf-8")
+    assert ruled_text == (
+        "**Verdict: Needs fix** (`verdict/fix-implementation`), failed round 1 of 3, "
+        f"head {HEAD[:12]}.\n\nReason: 1 check(s) failed on the head.\n\nEvidence:\n"
+        "- check `Static Analysis` failed\n\nNext step: the watch row starts fix-checks."
     )
-    unit = ScanUnit(
-        repo=RepoRef(REPO),
-        pull=42,
-        head="ABCDEF1234567890",
-        base="main",
-        worktree_rel=".data/roadmap/example/project/scan-worktrees/abcdef123456",
+    assert issue == (
+        f"**Review 1 of 2, against the issue and the plan: Mergeable**, head {HEAD[:12]}.\n\n"
+        f"Reason: The diff misses task 1.2.\n\n{result}"
     )
-    assert unit.job_name == scan_job_name(42, "ABCDEF1234567890")
-    assert unit.job_name == "devops-cli-scan-42-abcdef123456"
-
-    manifest = scan_job(cronjob, unit)
-    assert manifest["metadata"]["name"] == unit.job_name
-    args = manifest["spec"]["template"]["spec"]["containers"][0]["args"]
-    assert args == [
-        "review",
-        "branch",
-        "--repo",
-        "/repo/.data/roadmap/example/project/scan-worktrees/abcdef123456",
-        "--base",
-        "main",
-        "--static-scan-only",
-    ]
-
-    created: list[dict[str, Any]] = []
-
-    class _FakeJobs:
-        def create(self, args: list[str], **kwargs: Any) -> str:
-            created.append({"args": args, **kwargs})
-            return str(kwargs["name"])
-
-    monkeypatch.setattr(jl, "is_service_poll_paused", lambda: False)
-    job_name = launch_scan(_FakeJobs(), unit, cronjob=cronjob)  # type: ignore[arg-type]
-    assert job_name == unit.job_name
-    assert len(created) == 1
-    assert created[0]["template"] == PLANNER_TEMPLATE
-    assert created[0]["args"] == args
-
-    monkeypatch.setattr(jl, "is_service_poll_paused", lambda: True)
-    with pytest.raises(ClusterJobError, match="pause"):
-        launch_scan(_FakeJobs(), unit, cronjob=cronjob)  # type: ignore[arg-type]
-
-
-def test_emit_and_parse_scan_findings_log_roundtrip(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """`emit_scan_findings_line` tags findings against changed lines of `git diff` and
-    `parse_scan_findings_log` parses valid lines while skipping malformed payloads (ADR 0076)."""
-    import subprocess
-    from types import SimpleNamespace
-
-    from devops_cli.roadmap.steps.review import (
-        SCAN_FINDINGS_MARKER,
-        emit_scan_findings_line,
-        parse_scan_findings_log,
+    assert defects == (
+        f"**Review 2 of 2, for defects: Needs fix**, head {HEAD[:12]}.\n\n"
+        f"Reason: The diff misses task 1.2.\n\nEvidence:\n- `{CODE}:3`: The task is not done."
+        f"\n\n{result}"
     )
-
-    def _git(*args: str) -> None:
-        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
-
-    _git("init", "-b", "main")
-    _git("config", "user.name", "Test")
-    _git("config", "user.email", "test@example.com")
-    (tmp_path / "app.py").write_text("x = 1\ny = 2\n", encoding="utf-8")
-    _git("add", "app.py")
-    _git("commit", "-m", "base")
-    (tmp_path / "app.py").write_text("x = 1\ny = 2\nz = 3\n", encoding="utf-8")
-    _git("add", "app.py")
-    _git("commit", "-m", "head")
-
-    results = [
-        SimpleNamespace(
-            findings=[
-                SimpleNamespace(
-                    location="app.py:3-4",
-                    citation_line=None,
-                    severity="high",
-                    producer="bandit",
-                    rule_id="B602",
-                    title="shell=True",
-                ),
-                SimpleNamespace(
-                    location="app.py",
-                    citation_line=1,
-                    severity="low",
-                    producer="semgrep",
-                    rule_id="style.old",
-                    title="unchanged line",
-                ),
-                SimpleNamespace(
-                    location="other.py",
-                    citation_line=None,
-                    severity="medium",
-                    producer="trivy",
-                    rule_id="TRIVY-1",
-                    title="file without line",
-                ),
-            ]
-        )
-    ]
-
-    emit_scan_findings_line(results, repo_path=tmp_path, base="HEAD~1")
-    out = capsys.readouterr().out
-    malformed_log = (
-        f"noise line\n{SCAN_FINDINGS_MARKER}{{not-json\n"
-        f'{SCAN_FINDINGS_MARKER}{{"not": "a list"}}\n{out}'
-    )
-    parsed = parse_scan_findings_log(malformed_log)
-    assert len(parsed) == 3
-    assert (parsed[0].file, parsed[0].line, parsed[0].severity, parsed[0].on_changed_line) == (
-        "app.py",
-        3,
-        "HIGH",
-        True,
-    )
-    assert (parsed[1].file, parsed[1].line, parsed[1].on_changed_line) == ("app.py", 1, False)
-    assert (parsed[2].file, parsed[2].line, parsed[2].on_changed_line) == ("other.py", None, False)
-
-
-def test_cluster_review_scanner_starts_waits_and_reads_findings(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`ClusterReviewScanner` starts a missing scan Job, tolerates 409, waits while running, and
-    reads `DEVOPS_CLI_SCAN_FINDINGS=` from `pods/log` once finished (ADR 0076, #8730)."""
-    from types import SimpleNamespace
-
-    from devops_cli.exceptions.k8s import ClusterJobExistsError
-    from devops_cli.k8s.cluster_job import scan_job_name
-    from devops_cli.k8s.cluster_job_api import JobState
-    from devops_cli.roadmap import job_launcher as jl
-    from devops_cli.roadmap import run as roadmap_run
-    from devops_cli.roadmap.steps.review import SCAN_FINDINGS_MARKER, ClusterReviewScanner
-
-    data_dir = tmp_path / ".data"
-    worktree = data_dir / "roadmap" / "example" / "project" / "scan-worktrees" / "abcdef123456"
-    worktree.mkdir(parents=True)
-    name = scan_job_name(7, "abcdef1234567890")
-
-    monkeypatch.setattr(roadmap_run, "ensure_checkout", lambda repo, d: data_dir / "clone")
-    monkeypatch.setattr(roadmap_run, "ensure_scan_worktree", lambda c, h, pull=None: worktree)
-
-    class _FakeClusterJobs:
-        def __init__(self) -> None:
-            self.listed: list[Any] = []
-            self.log = ""
-            self.raise_exists = False
-            self.launched: list[Any] = []
-
-        def list_jobs(self, selector: dict[str, str]) -> list[Any]:
-            return list(self.listed)
-
-        def log_tail(self, job_name: str, lines: int) -> str:
-            return self.log
-
-    fake_jobs = _FakeClusterJobs()
-
-    def _fake_launch(api: Any, unit: Any) -> str:
-        fake_jobs.launched.append(unit)
-        if fake_jobs.raise_exists:
-            raise ClusterJobExistsError(unit.job_name)
-        return str(unit.job_name)
-
-    monkeypatch.setattr(jl, "launch_scan", _fake_launch)
-    scanner = ClusterReviewScanner(jobs=fake_jobs, data_dir=data_dir)
-
-    # 1. Missing job -> creates and returns running=True.
-    status_start = scanner.check_or_start(REPO, 7, "abcdef1234567890", "main")
-    assert (status_start.running, status_start.job_name, len(fake_jobs.launched)) == (True, name, 1)
-
-    # 2. Race with 409 -> returns running=True without failing.
-    fake_jobs.raise_exists = True
-    status_race = scanner.check_or_start(REPO, 7, "abcdef1234567890", "main")
-    assert status_race.running is True
-
-    # 3. Running job -> returns running=True without re-launching.
-    fake_jobs.listed = [SimpleNamespace(name=name, state=JobState.RUNNING)]
-    status_running = scanner.check_or_start(REPO, 7, "abcdef1234567890", "main")
-    assert (status_running.running, len(fake_jobs.launched)) == (True, 2)
-
-    # 4. Finished job -> reads pods/log and parses findings.
-    fake_jobs.listed = [SimpleNamespace(name=name, state=JobState.SUCCEEDED)]
-    fake_jobs.log = (
-        f'{SCAN_FINDINGS_MARKER}[{{"file":"src/a.py","line":5,"severity":"HIGH",'
-        f'"producer":"bandit","rule_id":"B602","title":"shell","on_changed_line":true}}]\n'
-    )
-    status_done = scanner.check_or_start(REPO, 7, "abcdef1234567890", "main")
-    assert status_done.running is False
-    assert len(status_done.findings) == 1
-    assert status_done.findings[0].rule_id == "B602"
 
 
 @dataclass

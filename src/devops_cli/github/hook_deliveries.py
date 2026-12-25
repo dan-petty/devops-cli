@@ -15,7 +15,6 @@ from pydantic import BaseModel, TypeAdapter
 
 from devops_cli.config.constants import (
     CONST_SERVICE_HOOK_DELIVERY_CACHE_SIZE,
-    CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
     CONST_URL_GITHUB_API_BASE,
 )
 from devops_cli.config.defaults import (
@@ -28,11 +27,13 @@ from devops_cli.core import clock
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.github.app_installation import GitHubApp, app_get_page, configured_app
 from devops_cli.github.repo_ref import RepoRef
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.instruments import SERVICE_WEBHOOK_DELIVERY_FAILURES, emit
 
 logger = logging.getLogger(__name__)
 
 _API_ORIGIN = httpx2.URL(CONST_URL_GITHUB_API_BASE).origin
+_NO_CODE = "none"
+"""The `code` label of the sample of a good read that finds no failed delivery."""
 
 
 class HookDelivery(BaseModel):
@@ -59,7 +60,6 @@ class _Listing:
     read_at: datetime
 
 
-_set_codes: dict[str, set[str]] = {}
 _read_at: dict[str, datetime] = {}
 _listings: TTLCache[str, _Listing] = TTLCache(
     maxsize=CONST_SERVICE_HOOK_DELIVERY_CACHE_SIZE,
@@ -71,10 +71,8 @@ repository, so the repositories of a round share one read (#4118)."""
 _listings_lock = threading.Lock()
 
 
-def reset_set_codes() -> None:
-    """Forget the codes set, the time of each read and the held list, as a new process has made no
-    read."""
-    _set_codes.clear()
+def reset_delivery_reads() -> None:
+    """Forget the time of each read and the held list, as a new process has made no read."""
     _read_at.clear()
     with _listings_lock:
         _listings.clear()
@@ -188,26 +186,24 @@ def report_delivery_failures(repo: str, now: datetime, repo_id: int) -> Counter[
     app = _service_app(ref.display.partition("/")[0])
     listing = _listing(app, ref, start, now)
     failed = _failures_of(listing, repo_id, start)
-    gone = _set_codes.get(ref.key, set()) - failed.keys()
-    for code in sorted(gone):
-        _set_gauge(ref, code, 0.0)
     for code, count in sorted(failed.items()):
         _set_gauge(ref, code, float(count))
-    _set_codes[ref.key] = set(failed)
+    if not failed:
+        _set_gauge(ref, _NO_CODE, 0.0)
     _read_at[ref.key] = listing.read_at
     return failed
 
 
 def _set_gauge(repo: RepoRef, code: str, value: float) -> None:
-    GLOBAL_METRICS.set_gauge(
-        CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
+    emit(
+        SERVICE_WEBHOOK_DELIVERY_FAILURES,
         value,
-        labels={"repo": repo.key, "code": code},
+        {"repo": repo.key, "code": code},
     )
 
 
 __all__ = [
     "HookDelivery",
     "report_delivery_failures",
-    "reset_set_codes",
+    "reset_delivery_reads",
 ]

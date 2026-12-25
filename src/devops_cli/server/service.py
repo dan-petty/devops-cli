@@ -45,10 +45,6 @@ from devops_cli.config.constants import (
     CONST_SERVICE_JOB_PROBE_SECONDS,
     CONST_SERVICE_LANE_DEFAULT,
     CONST_SERVICE_LANE_IMPLEMENT_DEADLINE,
-    CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS,
-    CONST_SERVICE_METRIC_HALTED,
-    CONST_SERVICE_METRIC_IDENTITY_REFUSED,
-    CONST_SERVICE_METRIC_SENTINEL_MISSING,
     CONST_SERVICE_METRIC_STATE_UNKEPT,
     CONST_SERVICE_PROBE_PATHS,
     CONST_SERVICE_SHARED_STATE_WAIT_SECONDS,
@@ -241,10 +237,10 @@ def keep_state_record(record: Path, kind: StateRecord, payload: object) -> None:
 class RoundPause:
     """Round-start gate backed by `SharedState` in `valkey-roadmap` (#1400, #1532, #4563).
 
-    Reads `round_hold` and `clock_skew` from `valkey-roadmap` at the start of each round, writes
-    GraphQL holds (`hold_graphql`) and identity halts (`halt`) through `SharedState`, and reports
-    the halt, clock skew and missing-sentinel gauges. Fails closed (`SharedStateUnavailableError`,
-    exit 75) when `valkey-roadmap` does not answer within `wait_seconds` or lacks its sentinel.
+    Reads `round_hold` and `clock_skew` from `valkey-roadmap` at the start of each round, and writes
+    GraphQL holds (`hold_graphql`) and identity halts (`halt`) through `SharedState`. Fails closed
+    (`SharedStateUnavailableError`, exit 75) when `valkey-roadmap` does not answer within
+    `wait_seconds` or lacks its sentinel.
     """
 
     def __init__(
@@ -273,18 +269,7 @@ class RoundPause:
 
     def _record_halt_state(self, halted: bool) -> None:
         with self._lock:
-            first = halted and not self._halted
             self._halted = halted
-        if self._shared_state is not None:
-            GLOBAL_METRICS.set_gauge(
-                CONST_SERVICE_METRIC_HALTED,
-                1.0 if halted else 0.0,
-                labels={"installation": self._shared_state.installation},
-            )
-        if first:
-            GLOBAL_METRICS.increment_counter(
-                CONST_SERVICE_METRIC_IDENTITY_REFUSED, labels={"identity": self._identity}
-            )
 
     def halted(self) -> bool:
         """Whether GitHub refused the identity, so no round starts again."""
@@ -313,20 +298,12 @@ class RoundPause:
                 "at": self._clock().isoformat(),
             }
             self._shared_state.halt(json.dumps(halt))
-            GLOBAL_METRICS.set_gauge(
-                CONST_SERVICE_METRIC_HALTED,
-                1.0,
-                labels={"installation": self._shared_state.installation},
-            )
         if first:
             logger.error(
                 MESSAGES.serve.identity_refused.format(
                     identity=self._identity, repo=repo, kind=type(exc).__name__, error=exc
                 ),
                 extra={"repo": repo, "identity": self._identity},
-            )
-            GLOBAL_METRICS.increment_counter(
-                CONST_SERVICE_METRIC_IDENTITY_REFUSED, labels={"identity": self._identity}
             )
 
     def after(self, exc: Exception, repo: str) -> None:
@@ -367,7 +344,6 @@ class RoundPause:
                 hold = self._shared_state.round_hold()
             except SharedStateUnavailableError as exc:
                 if exc.details.get("key") == SENTINEL_KEY:
-                    GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_SENTINEL_MISSING, 1.0)
                     raise
                 if waited >= self._wait_seconds or (stop_event is not None and stop_event.is_set()):
                     raise
@@ -383,7 +359,6 @@ class RoundPause:
                     clock.sleep(step)
                 waited += step
             else:
-                GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_SENTINEL_MISSING, 0.0)
                 return hold
 
     def before_round(self, stop_event: threading.Event | None = None) -> str | None:
@@ -398,7 +373,6 @@ class RoundPause:
         hold = self._read_round_hold_with_wait(stop_event)
         self._record_halt_state(hold == "halt")
         skew = self._shared_state.clock_skew()
-        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS, abs(skew))
         logger.info("Shared state clock skew: %.3fs", skew)
         return hold
 
@@ -413,11 +387,8 @@ class RoundPause:
                 return self._halted
         try:
             hold = self._shared_state.round_hold()
-        except SharedStateUnavailableError as exc:
-            if exc.details.get("key") == SENTINEL_KEY:
-                GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_SENTINEL_MISSING, 1.0)
+        except SharedStateUnavailableError:
             return False
-        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_SENTINEL_MISSING, 0.0)
         self._record_halt_state(hold == "halt")
         return hold is not None
 
@@ -544,11 +515,7 @@ class ServiceManager:
         )
         self.workers: dict[tuple[str, str], Any] = {}
         _ = valkey_free_lanes
-        prime_service_counters(
-            sorted(ref.key for ref in self.configured_repos),
-            config.lanes,
-            identity=config.github_app.bot_login or "unknown",
-        )
+        prime_service_counters(sorted(ref.key for ref in self.configured_repos))
         prime_state_gauges()
         # The catalogue loads every decision point, so it loads here, not at module import.
         from devops_cli.roadmap.decision_point import prime_decision_point_counters

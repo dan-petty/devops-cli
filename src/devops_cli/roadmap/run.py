@@ -58,7 +58,6 @@ import hashlib
 import json
 import logging
 import shlex
-import shutil
 import subprocess
 import threading
 from collections import deque
@@ -97,9 +96,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_WATCH_LEDGER_FILENAME,
     CONST_SERVICE_CAUSE_UNKNOWN,
     CONST_SERVICE_JOB_RESULT_SUCCESS,
-    CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
-    CONST_SERVICE_METRIC_JOB_SUSPENDED,
-    CONST_SERVICE_METRIC_JOBS,
 )
 from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
@@ -111,7 +107,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES,
-    DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
 )
 from devops_cli.config.settings import RowCadenceConfig, load_settings
 from devops_cli.core import clock
@@ -183,10 +178,13 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_ROW_INTERVAL_SECONDS,
     ROADMAP_ROW_QUEUE_ITEMS,
     ROADMAP_ROW_SECONDS,
+    SERVICE_JOB_RETRY_AFTER_SECONDS,
+    SERVICE_JOB_SUSPENDED,
+    SERVICE_JOBS_TOTAL,
     emit,
+    emit_primed,
 )
 from devops_cli.telemetry.logging_bridge import counted_warnings
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.severity import SEVERITY_LABEL, Severity, run_severity
 from devops_cli.telemetry.tracer import trace_span
 
@@ -545,74 +543,6 @@ def ensure_checkout(
             operation=_git_subcommand_name(exc.cmd),
         ) from exc
     return clone_dir
-
-
-def ensure_scan_worktree(
-    clone_path: Path,
-    head: str,
-    *,
-    pull: int | None = None,
-    remote_ref: str | None = None,
-) -> Path:
-    """Create a detached worktree of `head` beside `clone_path` using relative gitdir paths
-    (ADR 0076, #8730).
-
-    The clone stays on its default branch. Using `--relative-paths` ensures the worktree's `.git`
-    pointer resolves identically whether claim `roadmap-service-home` is mounted at `/home/devops`
-    in the Service or read-only at `/repo` in the scan Job.
-    """
-    short = head.lower()[:12]
-    worktree_dir = clone_path.parent / "scan-worktrees" / short
-    ref_to_fetch = remote_ref or (f"refs/pull/{pull}/head" if pull is not None else head)
-    try:
-        run_subprocess(
-            ["git", "-C", str(clone_path), "fetch", "--no-tags", "origin", ref_to_fetch],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-        )
-        if worktree_dir.exists():
-            run_subprocess(
-                ["git", "-C", str(clone_path), "worktree", "remove", "--force", str(worktree_dir)],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-            )
-            shutil.rmtree(worktree_dir, ignore_errors=True)
-        run_subprocess(
-            ["git", "-C", str(clone_path), "worktree", "prune"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-        )
-        worktree_dir.parent.mkdir(parents=True, exist_ok=True)
-        run_subprocess(
-            [
-                "git",
-                "-C",
-                str(clone_path),
-                "worktree",
-                "add",
-                "--detach",
-                "--relative-paths",
-                str(worktree_dir),
-                head,
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-        )
-    except subprocess.CalledProcessError as exc:
-        reason = str(exc.stderr or exc.stdout or "").strip()
-        raise GitOperationError(
-            mask_secrets(f"{shlex.join(exc.cmd)} failed: {reason}"),
-            operation=_git_subcommand_name(exc.cmd),
-        ) from exc
-    return worktree_dir
 
 
 def model_clone(repo: str) -> Path:
@@ -1534,6 +1464,16 @@ _KeptRounds = TypeAdapter(list[tuple[str, str, int, str, list[str], datetime | N
 """The record that the ledger writes: each entry holds its causes and its retry time."""
 
 
+def class_of_causes(causes: Sequence[str]) -> str:
+    """The `class` label of the gauges of a job that failed: the last cause when it is a failure
+    class, else `unknown`."""
+    last = causes[-1] if causes else CONST_SERVICE_CAUSE_UNKNOWN
+    try:
+        return FailureClass(last).value
+    except ValueError:
+        return CONST_SERVICE_CAUSE_UNKNOWN
+
+
 class FailureLedger:
     """How many rounds in a row each roadmap job failed, and the input it failed on (#2161).
 
@@ -1545,9 +1485,9 @@ class FailureLedger:
     failed probe round sets a new retry time, and a success clears the job's record. A poll or a
     webhook alone brings no new input, so a failing job costs one round for each wait and not one
     for each round (#11132). With a `record`, the ledger is kept in that file at each change and
-    read back when the ledger is made, so a restart of the Service keeps it (#2474). The Service's
-    /metrics shows each job that failed its limit of rounds in a row, with the class of its last
-    failure (#2475).
+    read back when the ledger is made, so a restart of the Service keeps it (#2474). The row pod
+    sends a gauge over OTLP for each job that failed its limit of rounds in a row, with the class
+    of its last failure (#2475, #11126).
 
     The ledger also holds the cause of each failed round: the value of its failure class, for the
     log line that suspends a job. The record keeps the causes, so a restart does not make them
@@ -1682,8 +1622,10 @@ class FailureLedger:
         client = self._active_client()
         entry_name = failure_entry_prefix(job, item)
         with self._lock:
+            before: str | None = None
             if client is not None:
                 prev_rounds, failed_on, prev_causes, _ = read_failure_entry(client, repo, job, item)
+                before = class_of_causes(prev_causes) if prev_rounds > 0 else None
                 reset_count = prev_rounds >= self._limit and failed_on != current
                 next_rounds = 1 if reset_count else prev_rounds + 1
                 retry_at = now + retry_after(cause) if next_rounds >= self._limit else None
@@ -1703,7 +1645,7 @@ class FailureLedger:
                 self._failed[(repo, entry_name)] = (rounds, current, retry_at)
                 self._causes[(repo, entry_name)] = deque(causes_list, maxlen=self._limit)
                 if item is None:
-                    self._report_locked(repo, job, now)
+                    self._report_locked(repo, job, now, before=before)
                 return rounds
             rounds, failed_on, _ = self._failed.get((repo, entry_name), (0, None, None))
             rounds = rounds + 1 if failed_on == current or rounds < self._limit else 1
@@ -1736,18 +1678,25 @@ class FailureLedger:
             return (CONST_SERVICE_CAUSE_UNKNOWN,) * (min(rounds, self._limit) - len(known)) + known
 
     def succeeded(self, repo: str, job: str, *, item: int | None = None) -> None:
-        """Clear the record of `job` (or `(job, item)`)."""
-        from devops_cli.roadmap.state_stores import clear_failure_entry, failure_entry_prefix
+        """Clear the record of `job` (or `(job, item)`), and send 0 for the class of the entry
+        that goes."""
+        from devops_cli.roadmap.state_stores import (
+            clear_failure_entry,
+            failure_entry_prefix,
+            read_failure_entry,
+        )
 
         client = self._active_client()
         entry_name = failure_entry_prefix(job, item)
         with self._lock:
             self._causes.pop((repo, entry_name), None)
             if client is not None:
+                rounds, _, causes, _ = read_failure_entry(client, repo, job, item)
+                before = class_of_causes(causes) if rounds > 0 else None
                 existed = clear_failure_entry(client, repo, job, item)
                 local_existed = self._failed.pop((repo, entry_name), None) is not None
                 if (existed or local_existed) and item is None:
-                    self._report_locked(repo, job)
+                    self._report_locked(repo, job, before=before)
                 return
             if self._failed.pop((repo, entry_name), None) is not None:
                 self._keep_locked()
@@ -1757,25 +1706,23 @@ class FailureLedger:
     def _class_label_locked(self, repo: str, job: str) -> str:
         """The failure class of the last round of `job` as the `class` label of its gauges: the
         last cause when it is a class, else `unknown`; the caller holds the lock."""
-        known = self._causes.get((repo, job))
-        last = known[-1] if known else CONST_SERVICE_CAUSE_UNKNOWN
-        try:
-            return FailureClass(last).value
-        except ValueError:
-            return CONST_SERVICE_CAUSE_UNKNOWN
+        return class_of_causes(tuple(self._causes.get((repo, job), ())))
 
-    def _report_locked(self, repo: str, job: str, now: datetime | None = None) -> None:
-        """Show on the Service's /metrics whether `job` failed its limit of rounds in a row, with
+    def _report_locked(
+        self, repo: str, job: str, now: datetime | None = None, *, before: str | None = None
+    ) -> None:
+        """Send in the gauges of the row pod whether `job` failed its limit of rounds in a row, with
         the class of its last failure, and the seconds before its next probe round as of `now`
         (0 without `now`, or without a retry time). The series of the class that the job had
-        before is set to 0, as the metrics hold no call that removes a series. The caller holds
-        the lock, or the ledger is still being made."""
+        before is set to 0, as the metrics hold no call that removes a series. `before` is the
+        class that the entry of the store had, which a new pod cannot read from its memory. The
+        caller holds the lock, or the ledger is still being made."""
         key = (repo, job)
         entry = self._failed.get(key)
-        before = self._labels.get(key)
+        previous = before if before is not None else self._labels.get(key)
         label = None if entry is None else self._class_label_locked(repo, job)
-        if before is not None and before != label:
-            self._set_gauges(repo, job, before, 0.0, 0.0)
+        if previous is not None and previous != label:
+            self._set_gauges(repo, job, previous, 0.0, 0.0)
         if entry is None or label is None:
             self._labels.pop(key, None)
             return
@@ -1787,10 +1734,8 @@ class FailureLedger:
     @staticmethod
     def _set_gauges(repo: str, job: str, label: str, suspended: float, seconds: float) -> None:
         labels = {"repo": repo, "row": job, "class": label}
-        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_JOB_SUSPENDED, suspended, labels=labels)
-        GLOBAL_METRICS.set_gauge(
-            CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS, seconds, labels=labels
-        )
+        emit(SERVICE_JOB_SUSPENDED, suspended, labels)
+        emit(SERVICE_JOB_RETRY_AFTER_SECONDS, seconds, labels)
 
     def _keep_locked(self) -> None:
         """Write the ledger to its record, if it has one; the caller holds the lock."""
@@ -1972,27 +1917,24 @@ def _row_span(repo: str, row_name: str) -> Iterator[None]:
 
 def _count_job(
     repo: str,
-    lane: str | None,
     row: str,
     result: str,
     severity: Severity,
     failure_class: str = NO_FAILURE_CLASS,
 ) -> None:
-    """Count one job that ended under its repository, lane, row, result, severity and failure
-    class (#3495, #10631, #10640). A run with no lane, such as one of the command line, counts no
-    job."""
-    if lane is not None:
-        GLOBAL_METRICS.increment_counter(
-            CONST_SERVICE_METRIC_JOBS,
-            labels={
-                "repo": repo,
-                "lane": lane,
-                "row": row,
-                "result": result,
-                SEVERITY_LABEL: severity.value,
-                "class": failure_class,
-            },
-        )
+    """Count one job that ended under its repository, row, result, severity and failure class
+    (#3495, #10631, #10640)."""
+    emit_primed(
+        SERVICE_JOBS_TOTAL,
+        1.0,
+        {
+            "repo": repo,
+            "row": row,
+            "result": result,
+            SEVERITY_LABEL: severity.value,
+            "class": failure_class,
+        },
+    )
 
 
 def _observe_row(repo: str, lane: str | None, row: str, started: float | None, result: str) -> None:
@@ -2061,7 +2003,6 @@ def _execute_due_rows(
             clone_jobs.append(row.name)
             _count_job(
                 repo,
-                lane,
                 row.name,
                 failed_result(clone_error),
                 failed_severity(clone_error),
@@ -2099,7 +2040,6 @@ def _execute_due_rows(
             failures.succeeded(repo, row.name)
             _count_job(
                 repo,
-                lane,
                 row.name,
                 CONST_SERVICE_JOB_RESULT_SUCCESS,
                 run_severity(warnings=warnings),
@@ -2107,9 +2047,7 @@ def _execute_due_rows(
             _observe_row(repo, lane, row.name, started, CONST_SERVICE_JOB_RESULT_SUCCESS)
         except Exception as exc:  # noqa: BLE001
             failed_jobs.append(row.name)
-            _count_job(
-                repo, lane, row.name, failed_result(exc), failed_severity(exc), failed_class(exc)
-            )
+            _count_job(repo, row.name, failed_result(exc), failed_severity(exc), failed_class(exc))
             _observe_row(repo, lane, row.name, started, failed_result(exc))
             _count_failure(failures, repo, row.name, inputs[row.name], exc, current_time)
             if row.needs_clone and clone_path is None:

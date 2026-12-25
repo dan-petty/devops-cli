@@ -51,24 +51,24 @@ _LATENCY_QUANTILE_TEMPLATE: Final[str] = (
     'container="service", repo="{repo}", result="success"}}[{window}])))'
 )
 _TRAFFIC_TEMPLATE: Final[str] = (
-    'sum(rate(devops_cli_service_jobs_total{{job="roadmap-service", '
-    'container="service", repo="{repo}", result=~"success|error"}}[{window}]))'
+    'sum(rate(devops_cli_service_jobs_total{{job=~"roadmap-sweep|roadmap-metrics", '
+    'repo="{repo}", result=~"success|error"}}[{window}] anchored))'
 )
 _ERRORS_TEMPLATE: Final[str] = (
-    '(sum(increase(devops_cli_service_jobs_total{{job="roadmap-service", '
-    'container="service", repo="{repo}", result="error"}}[{window}])) '
-    'or sum(increase(devops_cli_service_jobs_total{{job="roadmap-service", '
-    'container="service", repo="{repo}", result=~"success|error"}}[{window}])) * 0) '
-    '/ sum(increase(devops_cli_service_jobs_total{{job="roadmap-service", '
-    'container="service", repo="{repo}", result=~"success|error"}}[{window}]))'
+    '(sum(increase(devops_cli_service_jobs_total{{job=~"roadmap-sweep|roadmap-metrics", '
+    'repo="{repo}", result="error"}}[{window}] anchored)) '
+    'or sum(increase(devops_cli_service_jobs_total{{job=~"roadmap-sweep|roadmap-metrics", '
+    'repo="{repo}", result=~"success|error"}}[{window}] anchored)) * 0) '
+    '/ sum(increase(devops_cli_service_jobs_total{{job=~"roadmap-sweep|roadmap-metrics", '
+    'repo="{repo}", result=~"success|error"}}[{window}] anchored))'
 )
 _SATURATION_TEMPLATE: Final[str] = (
     "max(sum by (pod, container) (max_over_time(container_memory_working_set_bytes{{"
     f"{_SERVICE_CONTAINERS}}}}}[{{window}}])) / sum by (pod, container) "
     f'(kube_pod_container_resource_limits{{{{namespace=~"{{namespaces}}", pod=~"{_SERVICE_PODS}", '
     'resource="memory"}})) and on () '
-    '(sum(increase(devops_cli_service_jobs_total{{job="roadmap-service", '
-    'container="service", repo="{repo}"}}[{window}])) >= 0)'
+    '(sum(increase(devops_cli_service_jobs_total{{job=~"roadmap-sweep|roadmap-metrics", '
+    'repo="{repo}"}}[{window}] anchored)) >= 0)'
 )
 
 # A request or a limit of the Service containers. The first `str.format` fills the kind, the pods
