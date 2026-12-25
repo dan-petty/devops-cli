@@ -255,10 +255,12 @@ repos:
       # is `always`, so the scan sets `--no-color`. The hook prints the rule and the place. It leaves
       # out the path of a file when that path holds the match. `always_run` is for a range with no
       # changed file, such as a commit and its revert.
+      # gitleaks needs some seconds of CPU to start on a busy host, so the two scans of a push run at
+      # the same time (#11574). The first one writes its redacted output to a temporary file.
       # pre-commit runs the hook for the first ref of a push that has new commits, and for no other.
       - id: gitleaks-domain
         name: gitleaks-domain (scan staged changes or pushed commits for the configured domain)
-        entry: timeout 5 sh -c
+        entry: timeout 8 sh -c
         args:
           - |
             config="${GITLEAKS_DOMAIN_CONFIG:-.data/gitleaks/domain.toml}"
@@ -287,6 +289,10 @@ repos:
             git rev-parse --verify --quiet "$base" >/dev/null || base="--remotes=${PRE_COMMIT_REMOTE_NAME:-origin}"
             range="$(git rev-parse "$to" --not "$base")" || exit 1
             range="$(echo $range)"
+            scan() { gitleaks "$@" --redact --no-banner --no-color --log-level error --config "$config" 2>&1; }
+            found="$(mktemp)" || exit 1
+            trap 'rm -f "$found"' EXIT
+            scan git --verbose --log-opts="--no-color --diff-merges=remerge $range" >"$found" &
             texts="$(
               printf '%s\n' "name of the ref" "$PRE_COMMIT_REMOTE_BRANCH" "message of the tag"
               git cat-file tag "$to" 2>/dev/null | sed '1,/^$/d'
@@ -295,10 +301,10 @@ repos:
               git log -U0 --no-color --cc --min-parents=3 --format='resolution of commit %H' $range
             )"
 
-            scan() { gitleaks "$@" --redact --no-banner --no-color --log-level error --config "$config" 2>&1; }
             status=0
-            diffs="$(scan git --verbose --log-opts="--no-color --diff-merges=remerge $range")" || status=1
             report="$(printf '%s\n' "$texts" | scan stdin --report-format json --report-path -)" || status=1
+            wait "$!" || status=1
+            diffs="$(cat "$found")" || status=1
             [ "$status" -eq 0 ] && [ -z "$diffs" ] && [ "$report" = "[]" ] && exit 0
 
             diffs="$(printf '%s\n' "$diffs" | grep -E '^(RuleID|File|Commit): | (ERR|FTL) ')"
