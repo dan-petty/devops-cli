@@ -2,6 +2,37 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.426.0](https://github.com/dan-petty/devops-cli/compare/v0.425.1...v0.426.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **argo:** report sync as requested and drop rollout analysis ([#11479](https://github.com/dan-petty/devops-cli/issues/11479))
+
+### Bug Fixes
+
+* **ai:** print real dry-run plans and report incomplete searches ([#11498](https://github.com/dan-petty/devops-cli/issues/11498)) ([2be79be](https://github.com/dan-petty/devops-cli/commit/2be79be61b4856e3870186a284647210a6a8f1d7)), refs [#11379](https://github.com/dan-petty/devops-cli/issues/11379) [#11385](https://github.com/dan-petty/devops-cli/issues/11385)
+* **ai:** read the checkout a command runs in, not its workspace ([#11511](https://github.com/dan-petty/devops-cli/issues/11511)) ([963aec3](https://github.com/dan-petty/devops-cli/commit/963aec345b48b406143b9977fa990547bdeb8c3a)), refs [#11482](https://github.com/dan-petty/devops-cli/issues/11482)
+* **argo:** report sync as requested and drop rollout analysis ([#11479](https://github.com/dan-petty/devops-cli/issues/11479)) ([46ee941](https://github.com/dan-petty/devops-cli/commit/46ee94105816e49ef25253bd3352acf251b5bb74)), refs [#11306](https://github.com/dan-petty/devops-cli/issues/11306) [#11386](https://github.com/dan-petty/devops-cli/issues/11386)
+* **cli:** run uv, new, test run and two scans in the checkout in use ([#11518](https://github.com/dan-petty/devops-cli/issues/11518)) ([0f79061](https://github.com/dan-petty/devops-cli/commit/0f79061685fedd0fefe0b21bd5b2dec257808cf0)), refs [#11485](https://github.com/dan-petty/devops-cli/issues/11485)
+* **cli:** stop invented results in falco, aibom and telemetry test ([#11484](https://github.com/dan-petty/devops-cli/issues/11484)) ([f9690b7](https://github.com/dan-petty/devops-cli/commit/f9690b7b96538397b001eca0ff7639f802e3eb06)), refs [#11383](https://github.com/dan-petty/devops-cli/issues/11383) [#11384](https://github.com/dan-petty/devops-cli/issues/11384) [#11388](https://github.com/dan-petty/devops-cli/issues/11388)
+* **k8s:** give prepare the room of the agent pod ([#11515](https://github.com/dan-petty/devops-cli/issues/11515)) ([4f321e6](https://github.com/dan-petty/devops-cli/commit/4f321e6c5a02be4398df9dfa176f81f1c67dc629)), refs [#11509](https://github.com/dan-petty/devops-cli/issues/11509)
+* **k8s:** let k8s validate take a schema location ([#11471](https://github.com/dan-petty/devops-cli/issues/11471)) ([f308d1e](https://github.com/dan-petty/devops-cli/commit/f308d1ebe64d982f13cc889534b04c6519bca504))
+* **k8s:** run the split and docs rows as the state user sweep ([#11501](https://github.com/dan-petty/devops-cli/issues/11501)) ([b863658](https://github.com/dan-petty/devops-cli/commit/b86365865acbc6c29d408672d65a90c1ee7b6834)), refs [#11475](https://github.com/dan-petty/devops-cli/issues/11475)
+* **roadmap:** correct the ready retry and the person cause ([#11476](https://github.com/dan-petty/devops-cli/issues/11476)) ([faf8e8b](https://github.com/dan-petty/devops-cli/commit/faf8e8b0e5d966b0d9f45b696f13a42487338f29))
+* **roadmap:** end a stopped split and do not repeat an ended one ([#11546](https://github.com/dan-petty/devops-cli/issues/11546)) ([9102515](https://github.com/dan-petty/devops-cli/commit/91025151ab363ce71bf05e359d536f866ad7c5b1)), refs [#11491](https://github.com/dan-petty/devops-cli/issues/11491) [#11496](https://github.com/dan-petty/devops-cli/issues/11496)
+* **roadmap:** end each grade-check issue and read its baseline ([#11514](https://github.com/dan-petty/devops-cli/issues/11514)) ([ae1328f](https://github.com/dan-petty/devops-cli/commit/ae1328fcd63ffbe72e53da5f76ae21981aedfbac)), refs [#11399](https://github.com/dan-petty/devops-cli/issues/11399) [#11401](https://github.com/dan-petty/devops-cli/issues/11401)
+* **roadmap:** end the sweep when a row swallows the stop ([#11550](https://github.com/dan-petty/devops-cli/issues/11550)) ([6be660d](https://github.com/dan-petty/devops-cli/commit/6be660df85830eaff3a6502b04614901f990c233)), refs [#11456](https://github.com/dan-petty/devops-cli/issues/11456)
+* **roadmap:** file deferred parts in other repositories ([#11473](https://github.com/dan-petty/devops-cli/issues/11473)) ([4f0e264](https://github.com/dan-petty/devops-cli/commit/4f0e2644dcc8b8ce02829cfc8b2d0714a5abf697))
+* **roadmap:** give a failed review call the class of its error ([#11474](https://github.com/dan-petty/devops-cli/issues/11474)) ([84dfd05](https://github.com/dan-petty/devops-cli/commit/84dfd05c1e93a1206a51a5ae2487f2a306b17d2f))
+* **roadmap:** keep the state of a brain entry in restore-entries ([#11548](https://github.com/dan-petty/devops-cli/issues/11548)) ([4f020bc](https://github.com/dan-petty/devops-cli/commit/4f020bc9e93a584048cb32b097642951def814cf)), refs [#11537](https://github.com/dan-petty/devops-cli/issues/11537)
+* **roadmap:** match a quoted title to trusted issues only ([#11534](https://github.com/dan-petty/devops-cli/issues/11534)) ([6f51de7](https://github.com/dan-petty/devops-cli/commit/6f51de7bcf6feef30738c078a612d2a58a766a46)), refs [#11483](https://github.com/dan-petty/devops-cli/issues/11483)
+* **sandbox:** check a gRPC target with the health protocol ([#11544](https://github.com/dan-petty/devops-cli/issues/11544)) ([af70ae6](https://github.com/dan-petty/devops-cli/commit/af70ae6c2b802b347530b314e5e9897662a9acd4))
+* **security:** find the gitleaks-domain config and scan each push ([#11503](https://github.com/dan-petty/devops-cli/issues/11503)) ([cd3854f](https://github.com/dan-petty/devops-cli/commit/cd3854f85e8f8c3877797b3100cf613fcc943af1)), refs [#11478](https://github.com/dan-petty/devops-cli/issues/11478) [#11480](https://github.com/dan-petty/devops-cli/issues/11480)
+* **security:** keep the JSON text around a masked URL or API key ([#11533](https://github.com/dan-petty/devops-cli/issues/11533)) ([46f111f](https://github.com/dan-petty/devops-cli/commit/46f111f85dfa317ecba42409de7c3a38b21579fb)), refs [#11350](https://github.com/dan-petty/devops-cli/issues/11350) [#11397](https://github.com/dan-petty/devops-cli/issues/11397)
+* **terraform:** deploy the infra checkout that deploy-cloud runs in ([#11522](https://github.com/dan-petty/devops-cli/issues/11522)) ([7bb8a0f](https://github.com/dan-petty/devops-cli/commit/7bb8a0f8bda3fa7ffa826860164b3eaf468d50c3)), refs [#11487](https://github.com/dan-petty/devops-cli/issues/11487) [#11489](https://github.com/dan-petty/devops-cli/issues/11489)
+* **terraform:** show the plan, and let a stopped tofu save its state ([#11507](https://github.com/dan-petty/devops-cli/issues/11507)) ([86a76f0](https://github.com/dan-petty/devops-cli/commit/86a76f0062e0e0e26ac901ba6e2699ad75b3818d)), refs [#11486](https://github.com/dan-petty/devops-cli/issues/11486) [#11477](https://github.com/dan-petty/devops-cli/issues/11477)
+
 ## [0.425.1](https://github.com/dan-petty/devops-cli/compare/v0.425.0...v0.425.1) (2026-12-25)
 
 
