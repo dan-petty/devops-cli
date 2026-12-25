@@ -2090,10 +2090,12 @@ Refine roadmap items to Ready: investigate open questions with tools that read t
 | `repo` | `string` | No | - | Repository as owner/name (default: this checkout's origin). |
 | `source` | `string` | No | `.` | Path to the repository checkout (defaults to current directory). |
 | `item` | `integer` | No | - | Specific issue number to refine instead of selecting by priority. Refine refines it when it is open and New or Ready, even when nothing changed since its last round, whoever opened it, and however many comments refine wrote on it. It does not refine an item whose title type the branch types do not list. |
-| `job_item` | `integer` | No | - | Issue number for a cluster refine pod. Refines the item only when the rules of a round still take it, and writes what the selection owes it when they make it wait. It excludes --item. Without --source, makes a blobless clone of the repository in the data folder to read the file tree and the commit times of the cited paths. |
+| `job_item` | `integer` | No | - | Issue number for a cluster refine pod. Refines the item only when the rules of a round still take it, and writes what the selection owes it when they make it wait. It excludes --item. Without --source, makes a blobless clone of the repository in the data folder to read the file tree and the commit times of the cited paths. A cluster pod runs the unit in 5 containers, one for each --phase. |
 | `limit` | `integer` | No | `7` | Maximum number of items to refine in this run (default 7). |
 | `dry_run` | `boolean` | No | `False` | Make no request and change no git ref: print what refine would plan and run, with placeholders. |
 | `confirm` | `boolean` | No | `False` | Refine the items and write the proposed designs to GitHub. Without it, refine prints its plan only. |
+| `phase` | `string (prepare, agent, read, judge, publish)` | No | - | Run one phase of the --job-item unit on the run folder of --work, in this order: prepare, agent, read, judge and publish. agent and judge ask the model, and refuse to start when the environment holds the GitHub App key or a GitHub token. Only publish writes the result. It needs --confirm. |
+| `work` | `string` | No | - | The run folder of a phase: state/, work/, out/ and verdict/. |
 
 ### `roadmap_run`
 

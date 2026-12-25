@@ -1,18 +1,20 @@
-# Roadmap refine WorkflowTemplate (#4568, ADR 0049, ADR 0022). The `refine` row of the roadmap
-# Service submits one Workflow of this template for each item that the rules of a round take, and
-# its `spec` holds only `workflowTemplateRef` and `arguments` (admission policy
-# `roadmap-service-workflows`, #6592). The row makes no model call: the unit judges its item
-# again with the rules of a round and writes the result as `RefineWriter` does.
+# Roadmap refine WorkflowTemplate (#4568, #10265, ADR 0049, ADR 0061, ADR 0022). The `refine` row of
+# the roadmap Service submits one Workflow of this template for each item that the rules of a round
+# take, and its `spec` holds only `workflowTemplateRef` and `arguments` (admission policy
+# `roadmap-service-workflows`, #6592). The row makes no model call.
 #
-# One container holds the model key and the GitHub App key, as `roadmap-intake` and `roadmap-split`
-# do. The calls of refine have no shell, and the tools only read the clone, so the three phases of
-# ADR 0061 give no gain (design of #4568). Each resource value stays a literal here: the
-# memory-fit check reads the largest request from the template (#10655, #10535).
+# Five containers run one after the other in one pod, one for each `--phase`: `prepare`, `agent`,
+# `read`, `judge` and `publish`. `agent` drafts the plan and `judge` reviews it. They hold only
+# `DEVOPS_CLI_AI_API_KEY` from Secret `devops-jobs-llm-key`, and they do not mount the volume
+# `state` (admission policy `roadmap-service-jobs`). `prepare`, `read` and `publish` hold the GitHub
+# App key and the Valkey passwords, and make no call of a language model. `read` is between the two
+# model phases, because the reads of GitHub that the review needs depend on the draft. `publish`
+# reads the outputs of the model phases as data, and writes only on its item and on the issues of
+# its deferred parts, with a cap for each kind of write.
 #
 # The pod carries `valkey-client: "true"` for `valkey-roadmap` as ACL user `sweep`,
 # `browser-client: "true"` for the browser server, and `app.kubernetes.io/component:
-# roadmap-refine` for NetworkPolicy `searxng-refine-clients` on TCP 8080. It reads the research
-# index with the token of Secret `qdrant-research-token` (`optional: true`, ADR 0066).
+# roadmap-refine` for NetworkPolicy `searxng-refine-clients` on TCP 8080.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -86,93 +88,436 @@ spec:
           roadmap.devops-cli/item: "{{workflow.parameters.item}}"
         annotations:
           roadmap.devops-cli/repository: "{{workflow.parameters.repository}}"
+      # Exit 75 means "try again later" in this project, so only that code retries. Argo records no
+      # exit code for an init container: the node message reads `prepare: Error (exit code 75)`, so
+      # the expression reads the message as well (#10603).
       retryStrategy:
         limit: "3"
-        expression: "asInt(lastRetry.exitCode) == 75"
-      container:
-        image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
-        imagePullPolicy: IfNotPresent
-        command: [devops]
-        args:
-          - roadmap
-          - refine
-          - --repo
-          - "{{workflow.parameters.repo}}"
-          - --job-item
-          - "{{workflow.parameters.item}}"
-          - --confirm
-        securityContext:
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-          capabilities:
-            drop:
-              - ALL
-        env:
-          - name: DEVOPS_CLI_AI_API_KEY
-            valueFrom:
-              secretKeyRef:
-                name: devops-jobs-llm-key
-                key: api-key
-          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
-            valueFrom:
-              secretKeyRef:
-                name: devops-cli
-                key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
-          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY
-            value: "{{workflow.parameters.repo}}"
-          - name: DEVOPS_CLI_VALKEY_PASSWORD
-            valueFrom:
-              secretKeyRef:
-                name: devops-cli
-                key: VALKEY_SWEEP_PASSWORD
-                optional: true
-          - name: DEVOPS_CLI_ROADMAP_STATE_USER
-            value: sweep
-          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
-            valueFrom:
-              secretKeyRef:
-                name: valkey-roadmap-auth
-                key: sweep
-          - name: DEVOPS_CLI_QDRANT_API_KEY
-            valueFrom:
-              secretKeyRef:
-                name: qdrant-research-token
-                key: api-key
-                optional: true
-          - name: DEVOPS_CLI_CONFIG
-            value: /config/devops-cli.yaml
-          - name: DEVOPS_CLI_CONFIG_OVERRIDE
-            value: /config/overrides.yaml
-          - name: DEVOPS_CLI_DATA_DIR
-            value: /home/devops/.data
-          - name: OTEL_SERVICE_NAME
-            value: roadmap-refine
-          - name: OTEL_RESOURCE_ATTRIBUTES
-            value: service.instance.id={{workflow.name}}
-          - name: K8S_CONTEXT
-            value: homelab-k3s
-          - name: POD_NAMESPACE
-            value: devops
-        volumeMounts:
-          - name: tmp
-            mountPath: /tmp
-          - name: home
-            mountPath: /home/devops
-          - name: config
-            mountPath: /config
-            readOnly: true
-        resources:
-          requests:
-            cpu: 250m
-            memory: 512Mi
-          limits:
-            cpu: "2"
-            memory: 2Gi
+        expression: >-
+          asInt(lastRetry.exitCode) == 75 || lastRetry.message matches "exit code 75[)]$"
+      # The kubelet starts an init container after the one before it ended, so an exit 75 of
+      # `prepare` or `read` reaches the message. An init container keeps the pod Pending, and
+      # `KubePodNotReady` fires after 15 minutes (#10284). So `judge` is the first container of the
+      # `containerSet`, and the pod is Running while the review runs. Argo reads only the exit code
+      # of the container named `main`, so `publish` has that name. The requests of `judge` and
+      # `main` add up, so each has half of the request of the pod.
+      initContainers:
+        - name: prepare
+          image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+          imagePullPolicy: IfNotPresent
+          command: [devops]
+          args:
+            - roadmap
+            - refine
+            - --repo
+            - "{{workflow.parameters.repo}}"
+            - --job-item
+            - "{{workflow.parameters.item}}"
+            - --confirm
+            - --phase
+            - prepare
+            - --work
+            - /run/roadmap
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: devops-cli
+                  key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+            - name: DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY
+              value: "{{workflow.parameters.repo}}"
+            - name: DEVOPS_CLI_VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: devops-cli
+                  key: VALKEY_SWEEP_PASSWORD
+                  optional: true
+            - name: DEVOPS_CLI_ROADMAP_STATE_USER
+              value: sweep
+            - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: valkey-roadmap-auth
+                  key: sweep
+            - name: DEVOPS_CLI_CONFIG
+              value: /config/devops-cli.yaml
+            - name: DEVOPS_CLI_CONFIG_OVERRIDE
+              value: /config/overrides.yaml
+            - name: DEVOPS_CLI_DATA_DIR
+              value: /home/devops/.data
+            - name: OTEL_SERVICE_NAME
+              value: roadmap-refine
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.instance.id={{workflow.name}}
+            - name: K8S_CONTEXT
+              value: homelab-k3s
+            - name: POD_NAMESPACE
+              value: devops
+          volumeMounts:
+            - name: run
+              mountPath: /run/roadmap
+            - name: work
+              mountPath: /run/roadmap/work
+            - name: state
+              mountPath: /run/roadmap/state
+            - name: prepare-tmp
+              mountPath: /tmp
+            - name: prepare-home
+              mountPath: /home/devops
+            - name: config
+              mountPath: /config
+              readOnly: true
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+        - name: agent
+          image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+          imagePullPolicy: IfNotPresent
+          command: [devops]
+          args:
+            - roadmap
+            - refine
+            - --repo
+            - "{{workflow.parameters.repo}}"
+            - --job-item
+            - "{{workflow.parameters.item}}"
+            - --confirm
+            - --phase
+            - agent
+            - --work
+            - /run/roadmap
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: DEVOPS_CLI_AI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: devops-jobs-llm-key
+                  key: api-key
+            # The clone is blobless, so git would fetch an old blob from GitHub when a command reads it.
+            # A model phase makes no GitHub request, so git refuses that fetch here.
+            - name: GIT_NO_LAZY_FETCH
+              value: "1"
+            - name: DEVOPS_CLI_CONFIG
+              value: /config/devops-cli.yaml
+            - name: DEVOPS_CLI_CONFIG_OVERRIDE
+              value: /config/overrides.yaml
+            - name: DEVOPS_CLI_DATA_DIR
+              value: /home/devops/.data
+            - name: OTEL_SERVICE_NAME
+              value: roadmap-refine
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.instance.id={{workflow.name}}
+            - name: K8S_CONTEXT
+              value: homelab-k3s
+            - name: POD_NAMESPACE
+              value: devops
+          volumeMounts:
+            - name: run
+              mountPath: /run/roadmap
+            - name: work
+              mountPath: /run/roadmap/work
+              readOnly: true
+            - name: agent-tmp
+              mountPath: /tmp
+            - name: agent-home
+              mountPath: /home/devops
+            - name: config
+              mountPath: /config
+              readOnly: true
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+        - name: read
+          image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+          imagePullPolicy: IfNotPresent
+          command: [devops]
+          args:
+            - roadmap
+            - refine
+            - --repo
+            - "{{workflow.parameters.repo}}"
+            - --job-item
+            - "{{workflow.parameters.item}}"
+            - --confirm
+            - --phase
+            - read
+            - --work
+            - /run/roadmap
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: devops-cli
+                  key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+            - name: DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY
+              value: "{{workflow.parameters.repo}}"
+            - name: DEVOPS_CLI_VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: devops-cli
+                  key: VALKEY_SWEEP_PASSWORD
+                  optional: true
+            - name: DEVOPS_CLI_ROADMAP_STATE_USER
+              value: sweep
+            - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: valkey-roadmap-auth
+                  key: sweep
+            - name: DEVOPS_CLI_CONFIG
+              value: /config/devops-cli.yaml
+            - name: DEVOPS_CLI_CONFIG_OVERRIDE
+              value: /config/overrides.yaml
+            - name: DEVOPS_CLI_DATA_DIR
+              value: /home/devops/.data
+            - name: OTEL_SERVICE_NAME
+              value: roadmap-refine
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.instance.id={{workflow.name}}
+            - name: K8S_CONTEXT
+              value: homelab-k3s
+            - name: POD_NAMESPACE
+              value: devops
+          volumeMounts:
+            - name: run
+              mountPath: /run/roadmap
+            - name: work
+              mountPath: /run/roadmap/work
+            - name: state
+              mountPath: /run/roadmap/state
+            - name: read-tmp
+              mountPath: /tmp
+            - name: read-home
+              mountPath: /home/devops
+            - name: config
+              mountPath: /config
+              readOnly: true
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+      containerSet:
+        containers:
+          - name: judge
+            image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+            imagePullPolicy: IfNotPresent
+            command: [devops]
+            args:
+              - roadmap
+              - refine
+              - --repo
+              - "{{workflow.parameters.repo}}"
+              - --job-item
+              - "{{workflow.parameters.item}}"
+              - --confirm
+              - --phase
+              - judge
+              - --work
+              - /run/roadmap
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                  - ALL
+            env:
+              - name: DEVOPS_CLI_AI_API_KEY
+                valueFrom:
+                  secretKeyRef:
+                    name: devops-jobs-llm-key
+                    key: api-key
+              - name: GIT_NO_LAZY_FETCH
+                value: "1"
+              - name: DEVOPS_CLI_CONFIG
+                value: /config/devops-cli.yaml
+              - name: DEVOPS_CLI_CONFIG_OVERRIDE
+                value: /config/overrides.yaml
+              - name: DEVOPS_CLI_DATA_DIR
+                value: /home/devops/.data
+              - name: OTEL_SERVICE_NAME
+                value: roadmap-refine
+              - name: OTEL_RESOURCE_ATTRIBUTES
+                value: service.instance.id={{workflow.name}}
+              - name: K8S_CONTEXT
+                value: homelab-k3s
+              - name: POD_NAMESPACE
+                value: devops
+            volumeMounts:
+              - name: run
+                mountPath: /run/roadmap
+              - name: work
+                mountPath: /run/roadmap/work
+                readOnly: true
+              - name: judge-state
+                mountPath: /run/roadmap/state
+                readOnly: true
+              - name: judge-tmp
+                mountPath: /tmp
+              - name: judge-home
+                mountPath: /home/devops
+              - name: config
+                mountPath: /config
+                readOnly: true
+            resources:
+              requests:
+                cpu: 125m
+                memory: 256Mi
+              limits:
+                cpu: "2"
+                memory: 2Gi
+          - name: main
+            dependencies: [judge]
+            image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+            imagePullPolicy: IfNotPresent
+            command: [devops]
+            args:
+              - roadmap
+              - refine
+              - --repo
+              - "{{workflow.parameters.repo}}"
+              - --job-item
+              - "{{workflow.parameters.item}}"
+              - --confirm
+              - --phase
+              - publish
+              - --work
+              - /run/roadmap
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                  - ALL
+            env:
+              - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+                valueFrom:
+                  secretKeyRef:
+                    name: devops-cli
+                    key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+              - name: DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY
+                value: "{{workflow.parameters.repo}}"
+              - name: DEVOPS_CLI_VALKEY_PASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: devops-cli
+                    key: VALKEY_SWEEP_PASSWORD
+                    optional: true
+              - name: DEVOPS_CLI_ROADMAP_STATE_USER
+                value: sweep
+              - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: valkey-roadmap-auth
+                    key: sweep
+              - name: DEVOPS_CLI_CONFIG
+                value: /config/devops-cli.yaml
+              - name: DEVOPS_CLI_CONFIG_OVERRIDE
+                value: /config/overrides.yaml
+              - name: DEVOPS_CLI_DATA_DIR
+                value: /home/devops/.data
+              - name: OTEL_SERVICE_NAME
+                value: roadmap-refine
+              - name: OTEL_RESOURCE_ATTRIBUTES
+                value: service.instance.id={{workflow.name}}
+              - name: K8S_CONTEXT
+                value: homelab-k3s
+              - name: POD_NAMESPACE
+                value: devops
+            volumeMounts:
+              - name: run
+                mountPath: /run/roadmap
+                readOnly: true
+              - name: work
+                mountPath: /run/roadmap/work
+                readOnly: true
+              - name: state
+                mountPath: /run/roadmap/state
+                readOnly: true
+              - name: publish-tmp
+                mountPath: /tmp
+              - name: publish-home
+                mountPath: /home/devops
+              - name: config
+                mountPath: /config
+                readOnly: true
+            resources:
+              requests:
+                cpu: 125m
+                memory: 256Mi
+              limits:
+                cpu: "2"
+                memory: 2Gi
       volumes:
-        - name: tmp
-          emptyDir: {}
-        - name: home
-          emptyDir: {}
+        - name: run
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: work
+          emptyDir:
+            sizeLimit: 4Gi
+        - name: state
+          emptyDir:
+            sizeLimit: 512Mi
+        - name: judge-state
+          emptyDir:
+            sizeLimit: 1Mi
+        - name: prepare-tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: prepare-home
+          emptyDir:
+            sizeLimit: 512Mi
+        - name: agent-tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: agent-home
+          emptyDir:
+            sizeLimit: 512Mi
+        - name: read-tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: read-home
+          emptyDir:
+            sizeLimit: 512Mi
+        - name: judge-tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: judge-home
+          emptyDir:
+            sizeLimit: 512Mi
+        - name: publish-tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: publish-home
+          emptyDir:
+            sizeLimit: 512Mi
         - name: config
           projected:
             sources:

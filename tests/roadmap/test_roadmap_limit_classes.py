@@ -204,6 +204,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "guard",
         "the most bytes of each JSON output of the agent phase that publish reads as data (#6601)",
     ),
+    "CONST_ROADMAP_REFINE_STATE_MAX_BYTES": (
+        "kept",
+        "the memory of a refine phase that reads a file of a phase with the App key (#10265)",
+    ),
     "CONST_ROADMAP_DOCS_AUDIT_GROUPS_MAX_BYTES": (
         "guard",
         "the most bytes of the docs-audit groups that publish reads as data (#9270)",

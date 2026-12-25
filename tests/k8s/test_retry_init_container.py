@@ -13,7 +13,7 @@ import pytest
 import yaml
 
 MANIFESTS = Path(__file__).resolve().parents[2] / "k8s" / "devops"
-RETRYING_INIT_TEMPLATES = ("roadmap-alternatives", "roadmap-resolve")
+RETRYING_INIT_TEMPLATES = ("roadmap-alternatives", "roadmap-refine", "roadmap-resolve")
 
 
 @pytest.mark.parametrize("name", RETRYING_INIT_TEMPLATES)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 from devops_cli.k8s.cluster_secrets import CLUSTER_SECRETS
@@ -25,6 +26,7 @@ JOB_MANIFESTS_USING_JOBS_LLM_KEY = (
     "workflowtemplate-roadmap-brain.yaml",
     "workflowtemplate-roadmap-docs.yaml",
     "workflowtemplate-roadmap-implement.yaml",
+    "workflowtemplate-roadmap-refine.yaml",
     "workflowtemplate-roadmap-resolve.yaml",
     "workflowtemplate-roadmap-split.yaml",
     "workflowtemplate-roadmap-usage-errors.yaml",
@@ -98,9 +100,9 @@ def test_admission_policy_refuses_github_credential_or_envfrom_on_roadmap_workfl
     None
 ):
     """ValidatingAdmissionPolicy `roadmap-service-jobs` admits valid `roadmap-*` WorkflowTemplates
-    (`workflowtemplate-roadmap-alternatives.yaml`, `workflowtemplate-stage.yaml`) and refuses any
-    `roadmap-*` WorkflowTemplate whose `agent` container reads a GitHub credential or uses
-    `envFrom` (#5506)."""
+    (`workflowtemplate-roadmap-alternatives.yaml`, `workflowtemplate-stage.yaml`,
+    `workflowtemplate-roadmap-refine.yaml`) and refuses any `roadmap-*` WorkflowTemplate whose
+    container `agent` or `judge` reads a GitHub credential or uses `envFrom` (#5506, #10265)."""
     import copy
 
     import celpy
@@ -125,7 +127,11 @@ def test_admission_policy_refuses_github_credential_or_envfrom_on_roadmap_workfl
     def _admits(doc: dict[str, Any]) -> bool:
         return bool(program.evaluate({"object": json_to_cel(doc)}))
 
-    for rel in ("workflowtemplate-roadmap-alternatives.yaml", "workflowtemplate-stage.yaml"):
+    for rel in (
+        "workflowtemplate-roadmap-alternatives.yaml",
+        "workflowtemplate-roadmap-refine.yaml",
+        "workflowtemplate-stage.yaml",
+    ):
         template_doc = yaml.safe_load((DEVOPS_K8S / rel).read_text(encoding="utf-8"))
         assert _admits(template_doc) is True, rel
 
@@ -164,14 +170,35 @@ def test_admission_policy_refuses_github_credential_or_envfrom_on_roadmap_workfl
         _set_agent(refused).update(change)
         assert _admits(refused) is False, change
 
+    refine = yaml.safe_load(
+        (DEVOPS_K8S / "workflowtemplate-roadmap-refine.yaml").read_text(encoding="utf-8")
+    )
+    for name in ("agent", "judge"):
+        for extra in (
+            {"env": [_APP_KEY_ENV]},
+            {"envFrom": [{"secretRef": {"name": "devops-cli"}}]},
+        ):
+            refused = copy.deepcopy(refine)
+            _phase_container(refused, name).update(extra)
+            assert _admits(refused) is False, (name, extra)
 
-def test_admission_policy_refuses_a_container_set_agent_that_can_replace_the_state_folder() -> None:
-    """`agent` writes the run folder that holds the mount point of the state folder. In a
-    `containerSet` the container of `publish` mounts the state volume while `agent` still runs, so
-    `agent` could rename that folder and write its own state file (ADR 0061). Its own read-only
-    mount there makes the rename fail, and `roadmap-service-jobs` refuses a template without it.
-    Argo appends the `volumeMounts` of the `containerSet` to each container, so the policy refuses
-    the state volume there too (#10284)."""
+
+@pytest.mark.parametrize(
+    ("manifest", "phase"),
+    [
+        ("workflowtemplate-stage.yaml", "agent"),
+        ("workflowtemplate-roadmap-refine.yaml", "judge"),
+    ],
+)
+def test_admission_policy_refuses_a_container_set_agent_that_can_replace_the_state_folder(
+    manifest: str, phase: str
+) -> None:
+    """A model phase writes the run folder that holds the mount point of the state folder. In a
+    `containerSet` the container of `publish` mounts the state volume while that phase still runs,
+    so the phase could rename that folder and write its own state file (ADR 0061). Its own
+    read-only mount there makes the rename fail, and `roadmap-service-jobs` refuses a template
+    without it. Argo appends the `volumeMounts` of the `containerSet` to each container, so the
+    policy refuses the state volume there too (#10284, #10265)."""
     import copy
 
     import celpy
@@ -191,24 +218,24 @@ def test_admission_policy_refuses_a_container_set_agent_that_can_replace_the_sta
     )
     env = celpy.Environment()
     program = env.program(env.compile(rule))
-    stage = yaml.safe_load((DEVOPS_K8S / "workflowtemplate-stage.yaml").read_text(encoding="utf-8"))
+    template = yaml.safe_load((DEVOPS_K8S / manifest).read_text(encoding="utf-8"))
 
     def _admits(doc: dict[str, Any]) -> bool:
         return bool(program.evaluate({"object": json_to_cel(doc)}))
 
     def _state_mount(doc: dict[str, Any]) -> dict[str, Any]:
-        mounts = _set_agent(doc)["volumeMounts"]
+        mounts = _phase_container(doc, phase)["volumeMounts"]
         return next(m for m in mounts if m["mountPath"] == "/run/roadmap/state")
 
-    missing, writable, shared, set_wide = (copy.deepcopy(stage) for _ in range(4))
-    _set_agent(missing)["volumeMounts"].remove(_state_mount(missing))
+    missing, writable, shared, set_wide = (copy.deepcopy(template) for _ in range(4))
+    _phase_container(missing, phase)["volumeMounts"].remove(_state_mount(missing))
     _state_mount(writable)["readOnly"] = False
     _state_mount(shared)["name"] = "state"
     set_wide["spec"]["templates"][0]["containerSet"]["volumeMounts"] = [
         {"name": "state", "mountPath": "/run/state"}
     ]
 
-    assert [_admits(doc) for doc in (stage, missing, writable, shared, set_wide)] == [
+    assert [_admits(doc) for doc in (template, missing, writable, shared, set_wide)] == [
         True,
         False,
         False,
@@ -221,6 +248,14 @@ def _set_agent(template_doc: dict[str, Any]) -> dict[str, Any]:
     """The `agent` container of the `containerSet` of WorkflowTemplate `roadmap-stage`."""
     containers = template_doc["spec"]["templates"][0]["containerSet"]["containers"]
     return next(c for c in containers if c["name"] == "agent")
+
+
+def _phase_container(doc: dict[str, Any], name: str) -> dict[str, Any]:
+    """The container `name` of a WorkflowTemplate with one template, of its init containers or of
+    its `containerSet`."""
+    (template,) = doc["spec"]["templates"]
+    containers = [*template.get("initContainers", []), *template["containerSet"]["containers"]]
+    return next(c for c in containers if c["name"] == name)
 
 
 def _agent_container(doc: dict[str, Any]) -> dict[str, Any]:

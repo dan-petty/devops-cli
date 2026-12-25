@@ -4500,6 +4500,18 @@ CONST_GITHUB_AGENT_REFUSED_ENV: Final[tuple[str, ...]] = (
 # The URL that a job clones a GitHub repository `owner/name` from.
 CONST_GITHUB_CLONE_URL: Final[str] = "https://github.com/{repo}.git"
 CONST_ROADMAP_PHASE_JSON_MAX_BYTES: Final[int] = 1024 * 1024
+# The files of the refine unit on its five phases (#10265). `prepare` and `read` each write one file
+# in `state/` for `publish`, and one in `work/` for the model phase after it. `agent` writes
+# `out/draft.json` and `judge` writes `verdict/review.json`.
+CONST_ROADMAP_REFINE_DECISION_FILE: Final[str] = "decision.json"
+CONST_ROADMAP_REFINE_DRAFT_FILE: Final[str] = "draft.json"
+CONST_ROADMAP_REFINE_REVIEW_FILE: Final[str] = "review.json"
+CONST_ROADMAP_REFINE_VERDICT_DIR: Final[str] = "verdict"
+# The most bytes that a phase of refine reads of a file that a phase with the App key wrote. For a
+# deferred part it holds each issue that intake compares: devops-cli had 5062 issues with a mean
+# body of 7.5 KB on 2026-12-25, about 45 MB. The outputs of the model phases keep the limit of
+# `CONST_ROADMAP_PHASE_JSON_MAX_BYTES`.
+CONST_ROADMAP_REFINE_STATE_MAX_BYTES: Final[int] = 256 * 1024 * 1024
 # The git modes of a symbolic link and of a gitlink, which `publish` refuses in a new or changed
 # entry, and the file that names the submodules (#3702).
 CONST_GIT_LINK_MODES: Final[frozenset[str]] = frozenset({"120000", "160000"})
