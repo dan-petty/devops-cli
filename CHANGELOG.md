@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.425.0](https://github.com/dan-petty/devops-cli/compare/v0.424.13...v0.425.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **config:** the settings `data.logs_dir`, `roadmap.brain.deny_bytes_max`, `roadmap.brain.jobdigest_bytes_max`, `service.poll_interval_seconds` and `service.poll_interval_idle_seconds` are removed, and a file that still holds one loads and ignores it. The keys `min_attempts`, `max_days` and `reason` of an entry of `roadmap.model_trials` are removed, and an entry that still holds one stops the settings from loading, so remove it by hand. `devops ai analyze pr` no longer accepts `--update-all` or `-u`, and `devops repos worktrees add` no longer accepts `--scratch-max-age`.
+
+### Bug Fixes
+
+* **config:** connect or remove settings with no reader ([#11513](https://github.com/dan-petty/devops-cli/issues/11513)) ([44abefb](https://github.com/dan-petty/devops-cli/commit/44abefbd10f0e9c0f763e056417ab6e1df46c18f))
+
 ## [0.424.13](https://github.com/dan-petty/devops-cli/compare/v0.424.12...v0.424.13) (2026-12-25)
 
 
