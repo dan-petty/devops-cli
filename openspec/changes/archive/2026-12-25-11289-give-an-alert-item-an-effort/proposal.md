@@ -8,8 +8,8 @@ The implement job never takes an item that the incident step filed from an alert
 
 - Each implement round gives each planned bug item with no effort the effort of the size of its plan, before it waits for a Job and before it plans. The Service measures the size when it stages the plan (`stage.size`).
 - At most 5 tasks give `Low`, 6 to 20 tasks give `Medium`, and more than 20 tasks give `High`.
-- The round takes an item that is Planned, and an item that is Ready with a recorded plan pull request.
-- An effort that the item holds stays. An item with no measured plan gets no effort.
+- The round takes an item that is Ready or Planned and whose record names its plan pull request.
+- An effort that the item holds stays. An item with no measured plan gets no effort, and the size of a rejected plan gives none.
 - The row `watch` leaves the green plan draft of such an item to implement when the size of the plan gives an effort of the set.
 - The error of a row that cannot write a label now names the labels of the items, and not only their Status.
 
