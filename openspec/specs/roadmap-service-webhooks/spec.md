@@ -109,16 +109,16 @@ The roadmap consumer SHALL refuse a `release` delivery before any GitHub request
 - **THEN** each delivery is answered with `CONST_SERVICE_STATUS_RELEASE_REFUSED`, no Workflow exists, and the fake GitHub client records no request
 
 ### Requirement: A delivery gives the visibility of its repository
-The model `WebhookRepository` SHALL parse the optional `private` field of the delivery repository.
-The roadmap consumer SHALL take the visibility from that field, else from the held answer of the
-visibility check, and as unknown when it has neither. It SHALL remove the cached issue entry only
-for a public repository or a private one under the ACL user `sweep`, SHALL remove nothing for an
-unknown visibility, and SHALL send no GitHub request.
+`WebhookRepository` SHALL parse the optional `private` field of a delivery. The roadmap consumer
+SHALL take visibility from that field, else the held answer of the visibility check, else unknown.
+It SHALL remove the cached issue entry for a public repository or a private repository under the ACL
+user `sweep`. For a private repository without `sweep`, it SHALL remove existing repository keys once
+per private answer. It SHALL remove nothing for an unknown visibility, and send no GitHub request.
 
 #### Scenario: A delivery of a private repository writes no key
 - **WHEN** the roadmap consumer receives a signed `issues` delivery whose payload holds
   `private: true` and an own-write `issues` delivery of the same repository, the process sends no
-  ACL user, and the `valkey_server` fake holds no key of the repository
+  ACL user, and the `valkey_server` fake holds a complete entry of the issue
 - **THEN** the first delivery is answered with HTTP 202 and creates a sweep, the `valkey_server`
   fake holds no key, and no sample of `devops_cli_brain_writes_total{store="issue"}` with the
   result `private` or `unknown` rises
