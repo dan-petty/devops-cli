@@ -251,7 +251,7 @@ The Status family SHALL hold `status/new`, `status/ready`, `status/planned`, `st
 - **THEN** its Item has the Status `Planned`
 
 ### Requirement: The Service sets the Status from the job record
-One function SHALL derive the Status of an item, in this order: New while it waits for refine, In Review while its pull request is ready, In Progress while a Job holds it or its pull request is open, Blocked while the record holds `implement.stopped`, Planned when its plan is on the default branch, else Ready. The sweep of the rows `implement`, `stage` and `watch` SHALL write it only for an open item that holds Ready or Planned. Only a clear rule of the row `implement` SHALL end Blocked.
+One function SHALL derive the Status of an item, in this order: New while it waits for refine, In Review while its pull request is ready, In Progress while a Job or a pull request works on it, Blocked while the record holds `implement.stopped`, Planned when its plan is on the default branch, else Ready. The sweep of the rows `implement`, `stage` and `watch` SHALL write it for no item that is New, Blocked or closed. Only a clear rule of the row `implement` SHALL end Blocked.
 
 #### Scenario: A round from staging to a closed issue
 - **WHEN** an item is staged, its plan is merged, a Job is made for it, the Job marks its pull request ready, and the issue closes
@@ -270,7 +270,7 @@ One function SHALL derive the Status of an item, in this order: New while it wai
 - **THEN** the next sweep replaces the label with `status/blocked`
 
 #### Scenario: An item in another Status
-- **WHEN** an item is New, In Progress, In Review or Blocked
+- **WHEN** an item is New or Blocked, or it is In Progress or In Review and holds an owner, a Job or an open pull request
 - **THEN** no sweep changes its label
 
 #### Scenario: The order of the facts
@@ -436,3 +436,18 @@ The roadmap store SHALL apply one start-of-body test to each issue that it lists
 #### Scenario: A body that quotes the marker
 - **WHEN** the body of an issue holds other text and then `<!-- devops roadmap onboard -->`, and the issue holds `priority/p2-medium`
 - **THEN** the Items hold that issue
+
+### Requirement: The plan draft of a staged item is no work on the item
+The Status sweep SHALL NOT count the recorded plan pull request of a Ready or Planned item as a pull request that works on the item. It SHALL count each other open pull request whose branch names the item.
+
+#### Scenario: A staged item next to an item in review
+- **WHEN** a Ready bug item has an open plan draft, a second item with no owner holds In Review with an open pull request, and an implement round runs
+- **THEN** the round creates one implement Job for the first item, and the second item keeps In Review
+
+#### Scenario: A pull request that a person opened by hand
+- **WHEN** a sweep reads an item in In Review with an open pull request, and a Ready item and a Planned item that each have an open pull request other than their recorded plan
+- **THEN** the sweep sets the Ready item and the Planned item to In Progress
+
+#### Scenario: A plan draft that is recorded after the listing
+- **WHEN** the stage job opens and records the plan draft after the sweep listed the item and before the sweep reads the open pull requests
+- **THEN** the item keeps its Status
