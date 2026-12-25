@@ -3,17 +3,153 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from fakeredis import FakeServer
 
 from devops_cli.exceptions.validation import ValidationError
+from devops_cli.roadmap.brain_gate import GateOrigin
 from devops_cli.roadmap.brain_purge import restore_entries, validate_loopback_url
-from devops_cli.roadmap.brain_store import deny_key, entries_key, rev_key
+from devops_cli.roadmap.brain_store import (
+    deny_key,
+    entries_key,
+    entries_of,
+    expire_entries,
+    pending_key,
+    rev_key,
+)
+from devops_cli.valkey.client import ValkeyClient
 from tests.support.fakes.valkey import valkey_client_on
 
 _NOW = datetime(2026, 12, 22, 4, 0, tzinfo=UTC)
+_REPO = "acme/widgets"
+
+
+def _snapshot_record(state: str, **changes: Any) -> dict[str, Any]:
+    """An entry of a job as the writer function and the lifecycle leave it, with the lifecycle
+    `state`."""
+    changed = (_NOW - timedelta(days=10)).isoformat()
+    record: dict[str, Any] = {
+        "schema": 1,
+        "identifier": f"{state}-1",
+        "rev": "r1",
+        "kind": "lesson",
+        "title": "Run the tests in shards",
+        "body": "One run of all tests takes too much memory.",
+        "scope": _REPO,
+        "visibility": "private",
+        "gate_private": True,
+        "review_state": "pending_review",
+        "links": [{"ref": "gh:acme/widgets#7", "checked": False}],
+        "origin_class": "job",
+        "provenance": {"client": "job", "adapter": "devops-cli"},
+        "marks": ["action"],
+        "state": state,
+        "topic": "check:tests",
+        "variants": [{"rev": "r1", "body": "One run", "runs": ["run-1", "run-2"]}],
+        "created_at": (_NOW - timedelta(days=90)).isoformat(),
+        "valid_from": (_NOW - timedelta(days=90)).isoformat(),
+        "updated_at": changed,
+    }
+    if state != "active":
+        record["invalid_at"] = changed
+    return record | changes
+
+
+@pytest.fixture
+def live(monkeypatch: pytest.MonkeyPatch) -> ValkeyClient:
+    """The live store, empty, which is also the store of the writer function."""
+    client = valkey_client_on(FakeServer(server_type="valkey"))
+    monkeypatch.setattr("devops_cli.roadmap.brain_store.store_client", lambda: client)
+    return client
+
+
+@pytest.fixture
+def snap() -> ValkeyClient:
+    """The store of the snapshot, empty."""
+    return valkey_client_on(FakeServer(server_type="valkey"))
+
+
+def _hold(client: ValkeyClient, record: dict[str, Any]) -> None:
+    """Put `record` in the entries hash of its scope."""
+    key = entries_key(record["scope"])
+    client.execute("HSET", key, record["identifier"], json.dumps(record))
+
+
+def _restore(live: ValkeyClient, snap: ValkeyClient) -> int:
+    """Restore the entries of `snap`, and give the number of the restored entries."""
+    result = restore_entries("redis://127.0.0.1:6379/0", live_client=live, snapshot_client=snap)
+    return result.restored_entries
+
+
+@pytest.mark.parametrize("state", ["active", "stale", "retired"])
+@pytest.mark.parametrize("held", ["empty", "healthy", "damaged"])
+def test_a_restored_entry_is_the_record_of_the_snapshot(
+    live: ValkeyClient, snap: ValkeyClient, state: str, held: str
+) -> None:
+    """Each field of the entry stays, the state, the dates, the variants, the topic and the origin
+    class too, on an empty store and on a store that holds the entry (#11537). A field that only
+    the damaged entry holds goes."""
+    record = _snapshot_record(state)
+    _hold(snap, record)
+    if held == "healthy":
+        _hold(live, record)
+    if held == "damaged":
+        wrong = {"body": "?", "state": "retired", "invalid_at": "2020-01-01T00:00:00+00:00"}
+        _hold(live, record | wrong | {"recorded_in": "docs/wrong.md"})
+
+    restored = _restore(live, snap)
+
+    entries = entries_of(_REPO, client=live)
+    waiting = live.execute("EXISTS", pending_key(GateOrigin.CURATOR, _REPO))
+    assert (restored, entries, waiting) == (1, {record["identifier"]: record}, 0)
+    assert live.execute("HGET", rev_key(), _REPO) == "1"
+
+
+def test_a_restore_keeps_a_field_and_a_schema_that_this_release_does_not_name(
+    live: ValkeyClient, snap: ValkeyClient
+) -> None:
+    record = _snapshot_record("active", schema=2, x_future={"a": 1}, review_state="refused")
+    _hold(snap, record)
+
+    _restore(live, snap)
+
+    assert entries_of(_REPO, client=live) == {record["identifier"]: record}
+
+
+def test_a_restore_starts_the_lifecycle_of_an_entry_from_its_dates_in_the_snapshot(
+    live: ValkeyClient, snap: ValkeyClient
+) -> None:
+    """An entry that was stale for 60 days and one that was retired for 30 days at the time of the
+    snapshot leave with the next expiry. The restore starts no new period."""
+    old = (_NOW - timedelta(days=60)).isoformat()
+    _hold(snap, _snapshot_record("stale", invalid_at=old))
+    _hold(snap, _snapshot_record("retired", updated_at=old))
+    _restore(live, snap)
+
+    expired = expire_entries(live, _REPO, _NOW, max_changes=10)
+
+    assert (expired.retired, expired.deleted) == (1, 1)
+
+
+def test_a_restore_puts_an_entry_in_the_scope_of_its_hash_in_the_snapshot(
+    live: ValkeyClient, snap: ValkeyClient
+) -> None:
+    """The entry moved to the owner scope after the snapshot. The restore puts it back, and one
+    hash holds it."""
+    record = _snapshot_record("active")
+    _hold(snap, record)
+    _hold(live, record | {"scope": "owner"})
+
+    restored = _restore(live, snap)
+
+    assert (restored, entries_of(_REPO, client=live), entries_of("owner", client=live)) == (
+        1,
+        {record["identifier"]: record},
+        {},
+    )
 
 
 def test_restore_refuses_non_loopback_url_with_zero_requests() -> None:
@@ -91,7 +227,6 @@ def test_restore_syncs_snapshot_keeps_purged_denies_and_leaves_coordination_keys
         "redis://127.0.0.1:6379/0",
         live_client=live,
         snapshot_client=snap,
-        now=_NOW,
     )
 
     assert res.restored_entries == 1
