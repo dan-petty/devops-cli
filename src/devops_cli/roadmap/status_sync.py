@@ -23,9 +23,11 @@ Ready or Planned, and only when the label equals the Status that a job last reco
 person set, or added next to the recorded one, has another value than the record, so it stays
 (ADR 0042). The sweep works from the cached listing of its round, which may be minutes old. So
 `sync_status` reads the issue again just before it writes, and skips an item that changed or closed
-since the cached read: the next round decides again. An item that is New, In Progress, In Review or
-Blocked is never written by the sweep: a person, the runner Job or the tools of a pull request set
-those, and the Service must not turn them back.
+since the cached read: the next round decides again. An item that is New or Blocked is never written
+by the sweep: a person, the runner Job or the tools of a pull request set those, and the Service
+must not turn them back. An item in In Progress or In Review with no owner, no Job and no open pull
+request goes back to Ready or Planned (#8937). An open pull request does not move a Ready or Planned
+item: the open pull request of a staged item is its plan draft (#11405).
 
 **What a closed issue holds.** A closed issue is done, so it holds no `status/*` and no `owner/*`
 label (ADR 0042). `clear_closed_issues` removes them: each round of the row `implement` calls it, and
@@ -266,24 +268,19 @@ class StatusSynced:
     failed: tuple[StageFailure, ...] = ()
 
 
-def _sync_one(
-    store: RoadmapStore,
-    item: Item,
-    merged: bool,
-    written: dict[int, str],
-    *,
-    pull_open: bool = False,
-) -> None:
-    status = sync_status(store, item, facts_of(item, plan_merged=merged, pull_open=pull_open))
+def _sync_one(store: RoadmapStore, item: Item, merged: bool, written: dict[int, str]) -> None:
+    status = sync_status(store, item, facts_of(item, plan_merged=merged))
     if status is not None:
         written[item.number] = status
 
 
 def sync_statuses(store: RoadmapStore, *, repo: str, planned: PlannedChanges) -> StatusSynced:
     """Set the Status of each item of `repo` that the sync owns, from the plans on the default
-    branch, open pull requests, and the record. An item that fails does not stop the others; a
-    rate limit and each error of `STOP_THE_RUN` stop the sweep. A sweep reads and writes only for
-    an item whose Status it changes."""
+    branch and the record. An open pull request keeps an item in In Progress or In Review, and it
+    does not move a Ready or Planned item: the open pull request of a staged item is its plan
+    draft, on which no Job works yet (#11405). An item that fails does not stop the others; a rate
+    limit and each error of `STOP_THE_RUN` stop the sweep. A sweep reads and writes only for an
+    item whose Status it changes."""
     # `stage.py` imports this module for its Status writes, so the loop of its writes is imported
     # only when a sweep runs: an import at the top would make a cycle.
     from devops_cli.roadmap.stage.stage import write_each
@@ -299,17 +296,7 @@ def sync_statuses(store: RoadmapStore, *, repo: str, planned: PlannedChanges) ->
             if (issue := issue_of_branch(pull.head_ref)) is not None
         }
     writes = [
-        (
-            item,
-            partial(
-                _sync_one,
-                store,
-                item,
-                plan_merged(item, planned),
-                written,
-                pull_open=item.number in open_pull_issues,
-            ),
-        )
+        (item, partial(_sync_one, store, item, plan_merged(item, planned), written))
         for item in candidates
         if not (item.status in _DELIVERY_STATUSES and item.number in open_pull_issues)
     ]
