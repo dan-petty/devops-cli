@@ -242,6 +242,7 @@ def check_in(
     the item reads now."""
     if job is None:
         return None
+    # Fresh read: read the check-out that the Service wrote.
     item = store.item(number, fresh=True)
     if item is None or item.job_record.get(StageRecordKey.JOB) != job:
         return None
@@ -337,6 +338,7 @@ def _return_for_split(
             },
         ),
     )
+    # Fresh read: check the owner of the item after its return, before the release.
     held = store.item(item.number, fresh=True)
     if held is not None and held.owner == CONST_ROADMAP_OWNER_SERVICE:
         service_release(store, item.number, {})
@@ -394,6 +396,7 @@ def known_job(store: RoadmapStore, number: int, job: str | None) -> bool:
     when the Job does not check in. A Job that a person starts has no check-out."""
     if job is None:
         return False
+    # Fresh read: read the attempt of a stage Job of another process.
     held = store.item(number, fresh=True)
     return held is not None and held.job_record.get(StageRecordKey.JOB) == job
 
@@ -425,6 +428,7 @@ def stage_error_end(
     """Handle a project error during planning: log its result line and return an evicted run if
     the class is retryable, else re-raise."""
     failure = failure_class_of(exc)
+    # Fresh read: count the attempt across unit and row retries.
     held = store.item(item, fresh=True) if known else None
     still_known = (
         held is not None and job is not None and held.job_record.get(StageRecordKey.JOB) == job
@@ -501,6 +505,7 @@ def finish_stage_job(
     result = stage_results(plan, applied).get(item, StageResult.SKIPPED)
     failure_class = _attempt_failure(plan, applied, item)
     if _retries(failure_class):
+        # Fresh read: count the attempt across unit and row retries.
         held = store.item(item, fresh=True) if known else None
         still_known = (
             held is not None and job is not None and held.job_record.get(StageRecordKey.JOB) == job

@@ -425,7 +425,7 @@ def test_fresh_issue_read_revalidates_cached_entry_with_etag(
 def test_fresh_item_read_bypasses_fresh_cache_without_etag(
     shared_valkey: ValkeyCacheTier, valkey_server: FakeServer
 ) -> None:
-    """`item(n, fresh=True)` reads live GitHub even when a webhook wrote an entry with no ETag (#7063)."""
+    """`item(n, fresh=True)` reads live GitHub even when the stored entry holds no ETag."""
     now = datetime.now(UTC)
     stale = IssueRecord(
         number=6013,

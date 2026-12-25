@@ -296,6 +296,7 @@ def _free_skip(item: Item) -> bool:
 
 
 def _fresh(store: RoadmapStore, number: int, *, repo: str = "") -> Item:
+    # Fresh read: read live state after a runner Job of another process.
     held = store.item(number, fresh=True)
     if held is None:
         target_repo = repo or getattr(store, "repo", getattr(store, "_repo", ""))
@@ -1024,6 +1025,7 @@ def _submit_selected_targets(
 def _give_effort(store: RoadmapStore, item: Item) -> None:
     """Write the effort that `item` lacks. The issue is read again first, as `sync_status` does: an
     item that a person changed or closed since the listing of the round is left as it is."""
+    # Fresh read: keep an item that a person changed or closed since the listing.
     current = store.item(item.number, fresh=True)
     if current is None or (effort := missing_effort(current)) is None:
         return

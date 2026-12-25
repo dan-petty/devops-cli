@@ -280,7 +280,15 @@ class WorkloadSandboxRunner:
                     (f"Container execution timed out after {self.config.timeout}s: {exc}"),
                 )
             finally:
-                engine.remove_container(container_id, force=True)
+                try:
+                    engine.remove_container(container_id, force=True)
+                except DockerError as removal_exc:
+                    logger.warning(
+                        "Failed to remove sandbox container %s during cleanup: %s",
+                        container_id,
+                        removal_exc,
+                        exc_info=True,
+                    )
 
             return WorkloadSandboxResult(
                 exit_code=exit_code,

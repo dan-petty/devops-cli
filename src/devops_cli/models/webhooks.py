@@ -162,13 +162,3 @@ class GitHubWebhookPayload(BaseModel):
                     seen.add(rel)
                     paths.append(rel)
         return tuple(paths)
-
-    @property
-    def says_issue_left(self) -> bool:
-        """Whether this is the payload of an `issues` delivery that says that its issue left the
-        repository (`issue_left`), for a reader that has no event name: it holds an issue and no
-        comment, and its action is `transferred` or `deleted`. The delivery of a deleted comment
-        holds its comment."""
-        return (
-            self.issue is not None and self.comment is None and self.action in _ISSUE_LEFT_ACTIONS
-        )

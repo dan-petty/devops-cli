@@ -59,7 +59,8 @@ the approach:
 
 `_forget_delivery_issue(repo, payload)` removes the entry when `payload.issue` holds a number, and
 the route calls it for each delivery that the roadmap consumer takes, whatever the event or the
-action. A comment that the route refuses (`refuse_comment`) reaches no consumer, so its entry stays. The
+action. A refused comment of another sender (`refuse_comment`) reaches no consumer, so its entry
+stays. The
 `issue_left` branch of `_keep_delivery_issue` disappears with it, and `_remember_delivery_issue`
 and `issue_from_event` are deleted.
 
@@ -145,7 +146,7 @@ tree before the change the hash holds the defaults.
 ### The calls with `fresh=True` all stay, and each states another reason
 
 The census: `git grep -n "fresh=True" src/devops_cli/roadmap src/devops_cli/commands
-src/devops_cli/server` gives 24 lines in `src/devops_cli/roadmap` and 0 in `commands` and `server`.
+src/devops_cli/server` gives 25 lines in `src/devops_cli/roadmap` and 0 in `commands` and `server`.
 `git blame` on each line gives the commit that added it, and no commit of that set writes the
 webhook cache. Each reason below names what the read protects; a `fresh=True` read exists for the
 webhook fault only where a caller must skip a record that a delivery wrote, and no such caller is in

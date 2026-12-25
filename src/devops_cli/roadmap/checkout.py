@@ -181,6 +181,7 @@ def _parse_time(raw: str | None) -> datetime | None:
 
 def _read_target(store: RoadmapStore, number: int) -> Item | None:
     """Read an item or unplaced issue candidate freshly as an `Item`."""
+    # Fresh read: another lane can claim the item before this check-out write.
     issue = store.issue(number, fresh=True)
     return None if issue is None else item_of(issue)
 
