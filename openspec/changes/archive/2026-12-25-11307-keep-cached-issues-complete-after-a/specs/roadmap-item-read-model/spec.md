@@ -13,7 +13,8 @@ The webhook router MUST remove the item hash `roadmap:v1:item:<owner>/<name>:<n>
 `roadmap_state_tier()` for each signed `issues` delivery that carries an issue with no pull request
 marker, with no GitHub request, and MUST NOT write a hash record from the payload. The open
 set MUST follow the payload: it holds the number of an open issue, and not the number of an issue
-that is closed or that left the repository. The next listing round MUST write the hash again.
+that is closed or that left the repository. The next listing round MUST write the hash of an open
+issue again.
 
 #### Scenario: A labeled delivery removes the item hash
 - **WHEN** the read model holds a complete item hash of an open item, with a milestone, a parent, a

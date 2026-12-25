@@ -262,11 +262,15 @@ A save SHALL compress only the records that it sends to Valkey: none for an olde
 - **THEN** the compressor gets the JSON of issue 2, then the JSON of issues 3, 2 and 1, the `valkey_server` fake holds only the snapshot key, and the shared snapshot holds the records of the save
 
 ### Requirement: The brain holds the issue that a row reads
-The project brain SHALL hold one entry for each issue that a roadmap row reads in a Service repository that the shared tier takes from the process (a public repository, and a private repository under the `sweep` ACL user), with the title, body, labels, state, update time and job record of that issue.
+The project brain SHALL hold one entry for each issue that a roadmap row reads in a Service
+repository that the shared tier takes from the process (a public repository, and a private
+repository under the `sweep` ACL user), with the title, body, labels, state, update time and job
+record of that issue.
 
 #### Scenario: A stored issue comes back
-- **WHEN** A row asks the brain for an issue of a public repository that a fake webhook has written.
-- **THEN** The brain gives the title, body, labels, state, update time and job record of that issue, and the fake GitHub client receives no request.
+- **WHEN** A store writes the entry of an issue of a public repository.
+- **THEN** The brain gives the title, body, labels, state, update time and job record of that
+  issue, and the fake GitHub client receives no request.
 
 ### Requirement: A row reads the cached issue before GitHub
 Each row MUST read the brain entry of an issue before it reads the issue from GitHub, and MUST read the issue from GitHub only on a miss, for a write, when the entry is older than one hour, or when the caller asks for live state with `fresh=True`. The visibility read of the repository is no read of the issue: a process sends it at most one time in the lifetime of its answer.
@@ -335,13 +339,6 @@ After an out-of-process Job completes (`implement_submit._fresh`, `stage_job.che
 #### Scenario: Read back checks live GitHub even when Valkey has a fresh entry
 - **WHEN** `status_sync._read_back` verifies a Status write while the brain holds an entry younger than one hour.
 - **THEN** `status_sync._read_back` reads with `fresh=True` against GitHub rather than trusting the unverified cache entry alone.
-
-### Requirement: Webhook issue caching decodes job records
-`issue_from_event` SHALL decode the split job record dictionary through `decode_job_record` before constructing `IssueRecord`, normalizing integer `implement.repair_rounds` values and filtering unknown or malformed record keys.
-
-#### Scenario: An issue webhook carries integer repair rounds and an unknown key
-- **WHEN** a signed `issues` or `issue_comment` webhook arrives for an issue whose body holds `implement.repair_rounds` as an integer and an unknown or malformed key
-- **THEN** the webhook returns HTTP 202 and the cached `IssueRecord.job_record` holds the string value for `implement.repair_rounds` without raising a validation error
 
 ### Requirement: A private repository's issue entries are shared only under the sweep user
 The issue cache SHALL take repository visibility from the listing snapshot check. Without the `sweep` ACL user, a process SHALL send no entry command for a private or unknown repository, SHALL remove existing repository keys once per private answer so none stay past 1 hour after turning private, and SHALL keep no entry in memory.
@@ -413,16 +410,42 @@ The store SHALL use a brain entry only when its record names the requested numbe
 - **WHEN** the `valkey_server` fake holds an entry of issue 7 of `acme/widgets` that is older than one hour, and the fake GitHub answers the read with `If-None-Match` with status 304
 - **THEN** `issue(7)` returns the record of the entry
 
-### Requirement: A delivery that says that an issue left removes its entry
-For a delivery `issues` with the action `transferred` or `deleted`, the roadmap consumer of the webhook route SHALL remove the brain entry of the issue of the delivery before it creates the sweep of the delivery, and SHALL write no entry from the payload of the delivery. For such a delivery whose sender is the bot of the App, the route SHALL remove the entry, SHALL write none and SHALL create no Workflow.
+### Requirement: A delivery that carries an issue removes its cached entry
+For each delivery that it takes, and each own write of the App bot, whose payload carries an
+issue with a number, the roadmap consumer of the webhook route SHALL remove that brain entry
+before it creates the intake unit or the sweep of the delivery, and SHALL write no entry from the
+payload. It SHALL send no GitHub request for the delivery.
+
+#### Scenario: A newer delivery over a complete entry
+- **WHEN** the `valkey_server` fake holds a complete entry of issue 42 of a public repository, with
+  3 comments, a milestone, a parent, a sub-issue count, an author login and an author association,
+  and a signed delivery `issues` with the action `labeled` comes for issue 42 with a newer
+  `updated_at`
+- **THEN** `cached_issue` returns None for issue 42, no record of the fake holds 0 comments, no
+  milestone, no parent or no author, and the fake GitHub client records no request
 
 #### Scenario: A transferred issue and a deleted issue
-- **WHEN** a signed delivery `issues` with the action `labeled` wrote the entry of issue 42 of a public repository, and a signed delivery `issues` with the action `transferred`, or with the action `deleted`, comes for issue 42
-- **THEN** the route answers 202, the shared tier holds no entry of issue 42 when the Service creates the sweep and after
+- **WHEN** the `valkey_server` fake holds an entry of issue 42 of a public repository, and a signed
+  delivery `issues` with the action `transferred`, or with the action `deleted`, comes for issue 42
+- **THEN** the route answers 202, and the shared tier holds no entry of issue 42 when the Service
+  creates the sweep and after
 
 #### Scenario: A delivery of the App itself
-- **WHEN** a signed delivery `issues` with the action `transferred`, or with the action `deleted`, whose sender is the bot of the App comes for issue 42, one time while the shared tier holds no entry of issue 42 and one time while it holds one
-- **THEN** the route answers 200 each time, the shared tier holds no entry of issue 42 after each delivery, and no Workflow exists
+- **WHEN** a signed delivery whose sender is the bot of the App comes for issue 42, one time while
+  the shared tier holds no entry of issue 42 and one time while it holds one, and each of the
+  events `issues` and `issue_comment`
+- **THEN** the route answers 200 each time, the shared tier holds no entry of issue 42 after each
+  delivery, and no Workflow exists
+
+#### Scenario: A comment delivery of a person
+- **WHEN** the `valkey_server` fake holds an entry of issue 42 of a public repository, and a signed
+  delivery `issue_comment` whose sender is a person with write access comes for issue 42
+- **THEN** the fake holds no entry of issue 42 after the delivery
+
+#### Scenario: A delivery with no issue number
+- **WHEN** a signed delivery `pull_request` whose payload holds no issue, and a signed delivery
+  whose payload carries no `issue` field, come for a public repository whose entry the fake holds
+- **THEN** the fake keeps the entry
 
 ### Requirement: A private answer removes the issue keys of the repository
 When the visibility check gives private for a process that sends no `sweep` ACL user, the issue cache SHALL remove each key `valkey:roadmap:v1:issue:<owner>/<name>:<number>` of that repository using `SCAN` with `COUNT 500` within a budget of 5 s and 10,000 keys followed by `UNLINK`, so the shared tier holds no issue record of a repository later than 1 hour after it becomes private unless the process sends `sweep`.

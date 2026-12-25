@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.424.13](https://github.com/dan-petty/devops-cli/compare/v0.424.12...v0.424.13) (2026-12-25)
+
+
+### Bug Fixes
+
+* **sandbox:** report a failed removal in stop and chaos ([#11494](https://github.com/dan-petty/devops-cli/issues/11494)) ([df09dad](https://github.com/dan-petty/devops-cli/commit/df09dad58c7eef714ef21a6c1b20737171d244c9))
+
+## [0.424.12](https://github.com/dan-petty/devops-cli/compare/v0.424.11...v0.424.12) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** keep cached issues complete after a webhook ([90e7bd3](https://github.com/dan-petty/devops-cli/commit/90e7bd3aab5365524a1573bcf09eefbf70abf026))
+* **roadmap:** keep cached issues complete after a webhook ([#11470](https://github.com/dan-petty/devops-cli/issues/11470)) ([90e7bd3](https://github.com/dan-petty/devops-cli/commit/90e7bd3aab5365524a1573bcf09eefbf70abf026))
+
+## [0.424.11](https://github.com/dan-petty/devops-cli/compare/v0.424.10...v0.424.11) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** give each split part the type label of its title ([#11472](https://github.com/dan-petty/devops-cli/issues/11472)) ([ed50baa](https://github.com/dan-petty/devops-cli/commit/ed50baa3f89df1efc346dab427f8e88bf93b55ba))
+
 ## [0.424.10](https://github.com/dan-petty/devops-cli/compare/v0.424.9...v0.424.10) (2026-12-25)
 
 

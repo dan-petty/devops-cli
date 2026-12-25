@@ -610,8 +610,10 @@ def _named(judge: _Judge, store: RoadmapStore, number: int) -> ImplementPlanPart
     """The selection of `--item`: the item when the job may take it, else why not. The item is
     read from GitHub, not from a cache: the round judges it again before it creates a Job
     (#8001)."""
+    # Fresh read: the round judges the item from GitHub, not from a cache.
     item = store.item(number, fresh=True)
     if item is None:
+        # Fresh read: the round judges the item from GitHub, not from a cache.
         return (), (LeftOut(number, no_item_reason(store.issue(number, fresh=True))),)
     if item.state is not GitHubState.OPEN:
         return (), (_left(item, MESSAGES.roadmap.item_left_closed),)

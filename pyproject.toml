@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.424.10"
+version = "0.424.13"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.15"
@@ -138,7 +138,7 @@ dev = [
     # `cz check` in the job `Semantic PR title`, with `[tool.commitizen]`. The hooks of
     # .pre-commit-config.yaml run the same release.
     "commitizen==4.21.1",
-    "types-psutil==7.2.2.20261217",
+    "types-psutil==7.2.2.20261223",
     "pytest-env==1.11.2",
     # Evaluates the CEL rules of the admission policy `roadmap-service-jobs` in the tests of the
     # sizes of the runner Jobs (#9813).
