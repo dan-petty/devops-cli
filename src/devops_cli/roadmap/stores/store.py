@@ -310,6 +310,7 @@ class StageRecordKey(StrEnum):
     removal or a rejection clears them (`STAGE_JOB_KEYS`). `stage.size` holds the plan size
     (`groups`, `tasks`, `requirements`, `paths`) as JSON (#4815); a removal and a rejection keep
     it (`STAGE_PLAN_KEYS` and `STAGE_REMOVAL_KEYS` omit it), and the next plan overwrites it. The
+    implement round reads the effort that a planned bug item lacks from it (#11289). The
     stage row of the Service checks in
     for a Job that ended with no check-in (#4559), and records each eviction that it frees in
     `stage.evictions`, the hash of the body and the count as JSON."""

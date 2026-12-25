@@ -8,8 +8,8 @@ An agent apply must stop before a drain of a control-plane node and before a dis
 
 - The apply reads the node of a disruptive host one time before the agent guards. A read that has a problem stops the host at the step of the first change, `drain check`, or `cordon` for a host with no drain, with the read problem as the reason, and no node changes. That read replaces the second read at `apply.py:707`.
 - The control-plane guard becomes the pure function `is_control_plane(item)` of `src/devops_cli/infra/nodes.py` and checks the document of that one read. It reads no cluster, so it cannot disagree with the apply.
-- `Cluster.current_pod_node` returns `PodNode(node, problem)` in place of `str | None`. A `problem` stops an agent apply at that same step. A pod that the cluster does not have (`NotFound`, such as the `HOSTNAME` of a workstation) is the answer "this process runs in no pod": no node and no problem. An agent on a workstation therefore still applies.
-- `Read` of `src/devops_cli/infra/nodes.py` gains `not_found`, which `_kubectl` sets from the error text of `kubectl`, as `src/devops_cli/k8s/credentials.py:128` already reads it.
+- `Cluster.current_pod_node` returns `PodNode(node, problem)` in place of `str | None`. A `problem` stops an agent apply at that same step. A pod that the cluster does not have (`pods "<name>" not found`, such as the `HOSTNAME` of a workstation) is the answer "this process runs in no pod": no node and no problem. An agent on a workstation therefore still applies.
+- `Read` of `src/devops_cli/infra/nodes.py` gains `error`, the error text of `kubectl`. Only the text that names the pod of the process as absent is the answer "no pod"; each other error text, and a pod read that gives no node, is a `problem`.
 - `FakeCluster` of `tests/support/infra.py` gains `failing_node_reads` (the first reads of a node that fail) and `pod_nodes` (the node of a named pod), so an offline test drives a failed node read and a pod read that gives a node. The tests of the failed node read and of the failed pod read in `tests/commands/test_infra_apply.py` fail on the code before this change.
 - The help of `devops infra apply`, the module docstring of `src/devops_cli/infra/apply.py`, the term of `CONTEXT.md` and the rule of `SECURITY.md` say that a read that has a problem stops the apply. `docs/commands/infra.md` and `docs/CLI_REFERENCE.md` follow from `devops docs generate`.
 - Code deleted: `Cluster.is_control_plane`, a method that read the cluster to answer, and the return of a bare `None` of `Cluster.current_pod_node`.
@@ -28,12 +28,13 @@ None. The guards of the apply belong to the capability that already holds them.
 
 ## Impact
 
-- `src/devops_cli/infra/nodes.py` (`Read.not_found`, `_kubectl`, `is_control_plane`, `PodNode`, `current_pod_node`).
+- `src/devops_cli/infra/nodes.py` (`Read.error`, `_kubectl`, `is_control_plane`, `PodNode`, `current_pod_node`).
 - `src/devops_cli/infra/apply.py` (`_apply_alone`, its docstring and the module docstring).
 - `src/devops_cli/lang/en/help.py` (the help text `apply`).
 - Tests: `tests/support/infra.py` (`FakeCluster`), `tests/commands/test_infra_apply.py` and `tests/infra/test_nodes.py`.
 - Documents: `CONTEXT.md`, `SECURITY.md`, and the generated `docs/commands/infra.md` and `docs/CLI_REFERENCE.md`.
-- No new dependency, no new message, no manifest and no cluster change. The identity of the `infra-apply` runner Job already reads pods cluster-wide (`k8s/devops/infra-apply-rbac.yaml:34-36`), and its pods set `POD_NAMESPACE` (`k8s/devops/runner-sizes/base/cronjob-runner.yaml:98`), so the pod read of the guard works in the cluster.
+- `src/devops_cli/lang/en/messages.py` (`apply_pod_no_node`, the reason of a pod read that gives no node).
+- No new dependency, no manifest and no cluster change. The identity of the `infra-apply` runner Job already reads pods cluster-wide (`k8s/devops/infra-apply-rbac.yaml:34-36`), and its pods set `POD_NAMESPACE` (`k8s/devops/runner-sizes/base/cronjob-runner.yaml:98`), so the pod read of the guard works in the cluster.
 
 ## Feasibility
 

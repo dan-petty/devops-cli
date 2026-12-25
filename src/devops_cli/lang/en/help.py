@@ -959,7 +959,8 @@ class InfraCommandHelp:
         "writes an audit record. An agent needs the agent access level safe for a plan with no "
         "disruptive change and no unchecked task, else full; an agent applies only a commit of "
         "the default branch, or at full the head of an open pull request, and only with host "
-        "key checks on. An agent stops before the node of its own pod. On a control-plane node, "
+        "key checks on. An agent stops before the node of its own pod, and stops the apply when the "
+        "read of the node or of its pod has a problem. On a control-plane node, "
         "an agent applies only a host whose disruptive classes are all "
         "service-restart-nodrain:<unit>, and it stops before a drain or a reboot of that node. "
         "An agent runs the command as one plain command: the project allow rule "
@@ -1159,6 +1160,19 @@ class DevcontainerCommandHelp:
     run_all: str = "Execute all DevContainer lifecycle tasks."
     bootstrap_k8s: str = "Execute Minikube startup in the background."
     stack: str = f"Kubernetes stack to deploy: {' | '.join(CONST_K8S_VALID_STACKS)}."
+    export_state: str = (
+        "Write the settings and memory notes of the agents to an archive for a new workstation. "
+        "The archive holds no credential."
+    )
+    export_archive: str = "The tar.gz file to write. It must not exist."
+    import_state: str = (
+        "Restore the settings and memory notes of the agents from an archive of export-state."
+    )
+    import_archive: str = "The archive that export-state wrote."
+    import_map: str = (
+        "The path of a checkout on the old workstation and on this one. The memory folder of the "
+        "project gets the name for the new path (repeatable)."
+    )
 
 
 @dataclass(frozen=True)

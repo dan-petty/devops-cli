@@ -167,11 +167,11 @@ The rule group `roadmap-service-webhooks` in `k8s/devops/monitoring/prometheus-r
 - **THEN** the command exits 0 and the case shows no firing series for `RoadmapServiceWebhooksRejected`
 
 ### Requirement: The Service's activity has its own alert group
-The rule group `roadmap-service-activity` in `k8s/devops/monitoring/prometheus-rules-values.yaml`, apart from the group `roadmap-service`, SHALL hold the warning alerts `RoadmapServiceGitHubWritesHigh`, `RoadmapServiceSelfDeliveriesHigh`, `RoadmapServiceWebSearchRefused` and `RoadmapServiceAlternativesNotSearching`. promtool SHALL accept them. Each SHALL select only the Service's job and point to the section "Roadmap service" of `docs/CLUSTER.md`.
+The rule group `roadmap-service-activity` SHALL hold these warning alerts in `k8s/devops/monitoring/prometheus-rules-values.yaml`: `RoadmapServiceGitHubWritesHigh`, `RoadmapServiceSelfDeliveriesHigh`, `RoadmapServiceWebSearchRefused` and `RoadmapServiceAlternativesNotSearching`. Each selector SHALL select only `roadmap-service` or a `roadmap-` Job, and each `devops_cli_web_searches_total` selector SHALL use `job=~"roadmap-service|roadmap-.+"`. Each description SHALL point to `docs/CLUSTER.md`.
 
 #### Scenario: The selectors of the group
 - **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
-- **THEN** each `devops_cli_` selector uses `job="roadmap-service"`
+- **THEN** each `devops_cli_` selector uses `job="roadmap-service"`, `job=~"roadmap-service|roadmap-stage"` or `job=~"roadmap-service|roadmap-.+"`, and each selector of `devops_cli_web_searches_total` uses `job=~"roadmap-service|roadmap-.+"`
 
 ### Requirement: A burst of writes or of own deliveries warns
 
@@ -226,7 +226,7 @@ The rule group `roadmap-service-activity` in `k8s/devops/monitoring/prometheus-r
 - **THEN** `RoadmapServiceSelfDeliveriesHigh` stays quiet
 
 ### Requirement: A refused web search warns
-`RoadmapServiceWebSearchRefused` SHALL fire, by `backend` and `result`, when a search provider of the Service got HTTP 402 or 429 in the last hour in `devops_cli_web_searches_total`, also when its series started in the hour. The summary and the description SHALL name the provider.
+`RoadmapServiceWebSearchRefused` SHALL fire, by `backend` and `result`, when a search provider of the Service got HTTP 402 or 429 in the last hour in `devops_cli_web_searches_total` of the job `roadmap-service` or a `roadmap-` Job, also when its series started in the hour. The summary and the description SHALL name the provider.
 
 #### Scenario: The first Firecrawl 402
 - **WHEN** `promtool test rules` evaluates a new series of searches with the backend `firecrawl` and the result `402` and the value 1
@@ -239,6 +239,10 @@ The rule group `roadmap-service-activity` in `k8s/devops/monitoring/prometheus-r
 #### Scenario: An older 402 series with no new refusal
 - **WHEN** `promtool test rules` evaluates a 402 series that does not grow in the hour
 - **THEN** `RoadmapServiceWebSearchRefused` stays quiet
+
+#### Scenario: A 429 in the refine job
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of `tests/fixtures/prometheus_rules/roadmap_service_activity_tests.yaml` with a 429 series of the job `roadmap-refine`
+- **THEN** the command exits 0, and the case shows that `RoadmapServiceWebSearchRefused` fires with the backend and the result `429`
 
 ### Requirement: The item ages have their own alert group
 The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alert `RoadmapServiceItemStuck`. promtool SHALL accept it. Each `devops_cli_` selector of the group SHALL have `job="roadmap-service"`. The description SHALL point to the section "Roadmap service" of `docs/CLUSTER.md`. That section SHALL say what to do.
@@ -342,7 +346,7 @@ The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rule
 - **THEN** the alert stays quiet for that tool
 
 ### Requirement: No alternatives search with unchecked items warns
-`RoadmapServiceAlternativesNotSearching` SHALL fire, by `repo`, after 1 hour in which the last value of `devops_cli_roadmap_alternatives_unchecked_items` in 7 days is above 0 and the Service has sent no web search in 3 days, of any `backend` and `result`, also when no search series exists. The count of searches SHALL add the first value of a series that starts in the 3 days. The summary SHALL name the repository and the count of items.
+`RoadmapServiceAlternativesNotSearching` SHALL fire, by `repo`, after 1 hour in which the last value of `devops_cli_roadmap_alternatives_unchecked_items` in 7 days is above 0 and no job `roadmap-service` or `roadmap-` Job has sent a web search in 3 days, of any `backend` and `result`, also when no search series exists. The count of searches SHALL add the first value of a series that starts in the 3 days. The summary SHALL name the repository and the count of items.
 
 #### Scenario: Three days with no search
 - **WHEN** `promtool test rules` evaluates a gauge of 2 for `example/app`, a `402` series that does not grow, and no `ok` series
@@ -371,6 +375,18 @@ The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rule
 #### Scenario: An old gauge
 - **WHEN** `promtool test rules` evaluates a gauge whose last sample is 180 hours old, and no search series
 - **THEN** the alert stays quiet, and it fires when the last sample is 100 hours old
+
+#### Scenario: Searches only in the alternatives job
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of `tests/fixtures/prometheus_rules/roadmap_service_activity_hourly_tests.yaml` that records searches only for the job `roadmap-alternatives` over 3 days
+- **THEN** the command exits 0, and the case shows that `RoadmapServiceAlternativesNotSearching` does not fire
+
+#### Scenario: Searches only in the refine job
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of `tests/fixtures/prometheus_rules/roadmap_service_activity_hourly_tests.yaml` that records searches only for the job `roadmap-refine` over 3 days
+- **THEN** the command exits 0, and the case shows that `RoadmapServiceAlternativesNotSearching` does not fire
+
+#### Scenario: No search in 3 days in any roadmap job
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of `tests/fixtures/prometheus_rules/roadmap_service_activity_hourly_tests.yaml` with no search series of the job `roadmap-service` or a `roadmap-` Job over 3 days
+- **THEN** the command exits 0, and the case shows that `RoadmapServiceAlternativesNotSearching` fires with the repository
 
 ### Requirement: A state record that stays unwritten warns
 `RoadmapServiceStateUnkept` SHALL be an alert of the group `roadmap-service` with warning severity. It SHALL fire after 15 minutes while `devops_cli_service_state_unkept` of the job `roadmap-service` is above 0 for a `record`, and its summary and description SHALL name the record. Its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name the alert and say what to check.

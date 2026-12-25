@@ -135,3 +135,56 @@ def test_find_secret_returns_none_iff_redact_text_leaves_text_unchanged(
     if finding is not None:
         assert finding.line >= 1
         assert finding.label.startswith("<masked-")
+
+
+@given(
+    prefix=st.sampled_from(["", "db_", "X-", "app", "a.b."]),
+    word=st.sampled_from(["password", "PASSWORD", "Token", "secret", "api_key", "passphrase"]),
+    value=st.text(max_size=40),
+    number=st.integers(),
+    cut=st.integers(min_value=0, max_value=30),
+    syntax=syntaxes,
+)
+def test_json_with_a_credential_name_stays_json_and_masking_it_twice_changes_nothing(
+    prefix: str, word: str, value: str, number: int, cut: int, syntax: str
+) -> None:
+    """This holds for a value of any text, for a number, and for a document inside a string, also
+    when a log cut the inner document at any place."""
+    name = prefix + word
+    document = json.dumps({name: value, f"other_{word}": number, "n": 1})
+    nested = json.dumps({"log": document[:-cut] if cut else document, "n": 1})
+
+    once = mask_secrets(document, syntax=syntax)
+    once_nested = mask_secrets(nested, syntax=syntax)
+
+    assert json.loads(once)["n"] == 1
+    assert json.loads(once_nested)["n"] == 1
+    assert cut or json.loads(json.loads(once_nested)["log"])["n"] == 1
+    assert mask_secrets(once, syntax=syntax) == once
+    assert mask_secrets(once_nested, syntax=syntax) == once_nested
+
+
+@given(
+    name=st.sampled_from(["DB_PASSWORD", "vault_token", "clientSecret", "OPENAI_API_KEY"]),
+    secret=st.text(alphabet=_ALPHANUMERIC, min_size=24, max_size=48).filter(
+        lambda text: any(char.isdigit() for char in text) and not text.isdigit()
+    ),
+    form=st.sampled_from(
+        [
+            "{}={}",
+            "{}:={}",
+            "{}: {}",
+            "export {}={} next",
+            '{}="{}"',
+            "{{'{}': '{}'}}",
+            '{{"{}": "{}"}}',
+        ]
+    ),
+    syntax=syntaxes,
+)
+def test_no_part_of_a_named_secret_survives(name: str, secret: str, form: str, syntax: str) -> None:
+    """Each form of an assignment masks the whole value and keeps the name."""
+    masked = mask_secrets(form.format(name, secret), syntax=syntax)
+
+    assert (secret[:6] in masked, secret[-6:] in masked, name in masked) == (False, False, True)
+    assert mask_secrets(masked, syntax=syntax) == masked

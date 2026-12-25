@@ -257,6 +257,27 @@ tests:
         alertname: RoadmapServiceWebSearchRefused
         exp_alerts: []
 
+  - name: A refused 429 of the refine job fires for an hour
+    interval: 1m
+    input_series:
+      # The refine row runs in its own Job, job="roadmap-refine" (#11323).
+      - series: 'devops_cli_web_searches_total{backend="firecrawl", job="roadmap-refine", result="429"}'
+        values: '_x30 1x30'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: RoadmapServiceWebSearchRefused
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              backend: firecrawl
+              result: "429"
+            exp_annotations:
+              summary: "The provider firecrawl refused web searches of the roadmap Service with HTTP 429 in the last hour"
+              description: "The provider firecrawl refused a web search of the roadmap Service with HTTP 429: 402 when the account has no credits, 429 at its rate limit. The search goes on to the next provider (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 125m
+        alertname: RoadmapServiceWebSearchRefused
+        exp_alerts: []
+
   - name: One more refused 429 of an older series fires; an older series with no new refusal does not
     interval: 1m
     input_series:

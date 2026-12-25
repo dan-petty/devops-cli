@@ -423,6 +423,24 @@ class DevcontainerErrorMessages:
         "move {path} to a backup file and run 'devops devcontainer unlock-keyring'."
     )
     keyring_not_created: str = "The keyring could not be created or reached over D-Bus."
+    state_archive_exists: str = "{path} already exists. Give the path of a new file."
+    state_nothing_to_export: str = (
+        "Found no agent state that an archive can hold. The settings and memory notes of Claude Code "
+        "and Kilo are missing, or each file is a link or holds a secret."
+    )
+    state_archive_unreadable: str = "Cannot read the archive {path}: {reason}"
+    state_member_refused: str = (
+        "Refused the archive: {member} is not a file that export-state writes. No file changed."
+    )
+    state_map_form: str = "Give --map as OLD=NEW with two absolute paths, not {value}."
+    state_map_unused: str = (
+        "The archive holds no memory folder for the checkout {path}. No file changed."
+    )
+    state_path_too_long: str = (
+        "Claude Code shortens the folder name of a checkout path over {limit} characters, so the "
+        "name for {path} is not known. Use a shorter path."
+    )
+    state_path_twice: str = "Two files of the archive go to {path}. No file changed."
 
 
 @dataclass(frozen=True)
