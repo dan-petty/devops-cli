@@ -1,6 +1,6 @@
 ## 1. Behavior: a delivery removes the cached issue entry
 
-- [ ] 1.1 Add the regression test to `tests/server/routes/test_webhooks_brain.py`, and change the tests of
+- [x] 1.1 Add the regression test to `tests/server/routes/test_webhooks_brain.py`, and change the tests of
   the file that assert a webhook-written entry. `_deliver` (`:402`) and `_Service`/`_app`
   (`:58-100`) already drive a signed delivery with a fake tier. The fixture `github_api` is the fake GitHub client, and
   `remember_issue(..., private=False)` seeds an entry with each field.
@@ -38,7 +38,7 @@
     with no `private` removes nothing while the process holds no visibility answer, and removes the
     seeded entry after `visibility_of(REPO, lambda: False)`.
   Verification: `$ uv run pytest -n 4 tests/server/routes/test_webhooks_brain.py`
-- [ ] 1.2 Implement the route in `src/devops_cli/server/routes/webhooks.py`. Replace
+- [x] 1.2 Implement the route in `src/devops_cli/server/routes/webhooks.py`. Replace
   `_remember_delivery_issue` (`:283`) and `_forget_delivery_issue` (`:295`) with one
   `_forget_delivery_issue(repo, payload)` that removes the entry of `payload.issue.number` with
   `forget_issue` and `private = payload.repository.private if payload.repository is not None else
@@ -57,7 +57,7 @@
   and the docstring of `forget_issue` (`:408-420`) to say that a webhook delivery of an issue of the
   repository removes the entry. Update the module docstring of `test_webhooks_brain.py` too. Run `uv run ruff check --fix` on both files for the import order.
   Verification: `$ uv run pytest -n 4 tests/server/routes/test_webhooks_brain.py tests/roadmap/stores/test_brain_issues.py && uv run mypy src/devops_cli/server/routes/webhooks.py src/devops_cli/roadmap/stores/brain_issues.py`
-- [ ] 1.3 Delete the reader that used `issue_from_event`: remove the import at
+- [x] 1.3 Delete the reader that used `issue_from_event`: remove the import at
   `tests/roadmap/stores/test_roadmap_record_owner.py:20`, the helper `_event` (`:134-138`) and its
   entry in the `READERS` parametrization (`:150`). In
   `tests/roadmap/stores/test_github_store_brain.py:428`, change the docstring of
@@ -67,7 +67,7 @@
 
 ## 2. Behavior: the item read model removes the item hash of a delivery
 
-- [ ] 2.1 Change the webhook test of `tests/roadmap/stores/test_item_read_model.py`
+- [x] 2.1 Change the webhook test of `tests/roadmap/stores/test_item_read_model.py`
   (`test_webhook_labeled_delivery_updates_item_hash_and_refreshes_ttl_with_no_github_request`,
   `:217`) into `test_a_webhook_delivery_removes_the_item_hash`. Write a complete record with
   `write_listing_read_model`, whose `_sample_record` (`:63`) gains `milestone="v1"`, `parent=8`,
@@ -83,7 +83,7 @@
   fails on the tree before task 2.2: the hash holds the record of the payload, with an empty
   milestone and an empty parent.
   Verification: `$ uv run pytest -n 4 tests/roadmap/stores/test_item_read_model.py`
-- [ ] 2.2 Implement the removal in `src/devops_cli/roadmap/stores/item_read_model.py`. In
+- [x] 2.2 Implement the removal in `src/devops_cli/roadmap/stores/item_read_model.py`. In
   `update_item_from_webhook` (`:169`), build `commands = [["UNLINK", key]]`, and add
   `["SREM", set_key, str(issue.number)]` when `issue_left(event, action)` holds (`:195`) or
   `issue.state` is `closed`, else `["SADD", set_key, str(issue.number)]`. The payload carries the
@@ -98,7 +98,7 @@
 
 ## 3. Review: the calls with `fresh=True` keep only other reasons
 
-- [ ] 3.1 State the reason of each call with `fresh=True` in a comment. Run
+- [x] 3.1 State the reason of each call with `fresh=True` in a comment. Run
   `git grep -n "fresh=True" src/devops_cli/roadmap src/devops_cli/commands src/devops_cli/server` and
   compare each line with the table of `design.md`. The table names the function of each call; the line
   numbers move with each merge. For each call, read its function, and write one comment line directly
@@ -109,7 +109,7 @@
 
 ## 4. Documents: a delivery removes the entry
 
-- [ ] 4.1 Correct step 25 of `docs/CLUSTER.md`, which holds the sentence "The roadmap consumer writes
+- [x] 4.1 Correct step 25 of `docs/CLUSTER.md`, which holds the sentence "The roadmap consumer writes
   the issue from incoming webhook payloads into the cache before it creates a unit or a sweep", the
   sentence about the own-write refresh, and the sentence that names `fresh=True` callers. Write that
   the consumer removes the cached issue entry of each delivery that carries an issue, that the

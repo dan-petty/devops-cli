@@ -1010,6 +1010,7 @@ def _record_skip(store: RoadmapStore, number: int) -> ImplementResult | None:
     counts no stop (#8001). Only the Job that the record names and that no round reported writes
     it, and only on a record with no result: a Job that a person starts has no record of its
     own."""
+    # Fresh read: keep a skipped result that a round already reported.
     held = store.item(number, fresh=True)
     if held is None or not job_holds(held) or held.job_record.get(ImplementRecordKey.RESULT):
         return None

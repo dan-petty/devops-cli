@@ -469,6 +469,7 @@ def _fresh_due_items(store: RoadmapStore, limit: int) -> Iterator[Item]:
     person (#11348)."""
     due = [it for it in store.open_items() if is_premise_due(it)][: max(0, limit)]
     for listed in due:
+        # Fresh read: keep the whole body that a repair or a person wrote.
         item = store.item(listed.number, fresh=True)
         if item is not None and is_premise_due(item):
             yield item

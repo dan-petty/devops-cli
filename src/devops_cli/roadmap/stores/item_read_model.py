@@ -11,6 +11,12 @@ writes each open item to its hash key and atomically swaps the set of open issue
 
 GitHub stays the source of truth: any Valkey error logs one warning line and lets the listing round
 or webhook delivery continue.
+
+A signed `issues` delivery writes no field of an item hash: the `WebhookIssue` of the payload
+holds 8 fields of the issue only, so each other field would take a default that looks real
+(#11307). `update_item_from_webhook` unlinks the hash instead, keeps the open set in step with
+the state of the payload, and sends no GitHub request. The next listing round writes the hash
+again.
 """
 
 from __future__ import annotations
@@ -28,16 +34,13 @@ from devops_cli.models.webhooks import GitHubWebhookPayload, issue_left
 from devops_cli.roadmap.stores.store import (
     GitHubState,
     IssueRecord,
-    decode_job_record,
     field_values,
-    split_record,
-    written_elsewhere,
 )
 from devops_cli.valkey.cache import ValkeyCacheTier, roadmap_state_tier
 
 logger = logging.getLogger(__name__)
 
-# One-day TTL for each item hash, refreshed on every listing round and every `issues` delivery.
+# One-day TTL for each item hash, refreshed on every listing round.
 ITEM_READ_MODEL_TTL_SECONDS: Final[int] = 86_400
 
 _KIND_ITEM: Final = "item"
@@ -174,9 +177,12 @@ def update_item_from_webhook(
     *,
     tier: ValkeyCacheTier | None = None,
 ) -> bool:
-    """Update the item read model from a signed `issues` webhook delivery with no GitHub request.
+    """Remove the item hash of a signed `issues` webhook delivery and keep the open set in step
+    with the state of the payload, with no GitHub request (#11307).
 
-    Logs one warning line on any Valkey error and returns False without stopping the delivery.
+    The payload holds 8 fields of the issue only, so no field of the hash comes from it: the
+    delivery unlinks the hash, and the next listing round writes it again. Logs one warning line
+    on any Valkey error and returns False without stopping the delivery.
     """
     if event != "issues" or payload is None:
         return False
@@ -192,33 +198,11 @@ def update_item_from_webhook(
     key = item_key(ref, issue.number)
     set_key = open_items_key(ref)
 
-    if issue_left(event, action):
-        commands: list[Sequence[Any]] = [
-            ["SREM", set_key, str(issue.number)],
-            ["UNLINK", key],
-        ]
+    commands: list[Sequence[Any]] = [["UNLINK", key]]
+    if issue_left(event, action) or issue.state.lower() == "closed":
+        commands.append(["SREM", set_key, str(issue.number)])
     else:
-        _, raw_record = split_record(issue.body)
-        foreign = written_elsewhere(raw_record, number=issue.number)
-        decoded = {} if foreign else decode_job_record(raw_record, issue=f"#{issue.number}")
-        state = GitHubState.CLOSED if issue.state.lower() == "closed" else GitHubState.OPEN
-        record = IssueRecord(
-            number=issue.number,
-            title=issue.title,
-            url=f"https://github.com/{ref.display}/issues/{issue.number}",
-            body="",
-            state=state,
-            state_reason=issue.state_reason,
-            labels=_webhook_labels(action, payload),
-            updated_at=issue.updated_at,
-            job_record=decoded,
-            foreign_record=foreign,
-        )
-        commands = [
-            _hset_command(key, item_hash_fields(record)),
-            ["EXPIRE", key, ITEM_READ_MODEL_TTL_SECONDS],
-            ["SADD" if state is GitHubState.OPEN else "SREM", set_key, str(issue.number)],
-        ]
+        commands.append(["SADD", set_key, str(issue.number)])
 
     try:
         state_tier.client.pipeline(commands)

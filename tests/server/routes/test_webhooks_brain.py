@@ -1,10 +1,12 @@
-"""The project-brain cache of GitHub issues written by webhook delivery (#6013, #7292).
+"""The project-brain cache of GitHub issues and the Valkey item read model after a webhook
+delivery (#6013, #7292, #11307).
 
-The roadmap consumer writes the issue of each delivery of a public repository to the shared tier
-before it creates a Workflow, so a row that runs for that delivery reads the new state with no
-request. The visibility comes from the delivery (`repository.private`), else from the answer that
-the process holds, and never from a GitHub read of the route. The issue of a private repository
-reaches the shared tier only when the process sends the `sweep` ACL user.
+A delivery whose payload carries an issue removes the cached issue entry and the item hash. The
+`WebhookIssue` of the payload holds 8 fields of the issue only, so the route writes no record from
+it, and the next read of the issue is a cache miss that reads GitHub. The visibility comes from
+the delivery (`repository.private`), else from the answer that the process holds, and never from
+a GitHub read of the route. The issue of a private repository reaches the shared tier only when
+the process uses the `sweep` ACL user.
 """
 
 from __future__ import annotations
@@ -31,7 +33,8 @@ from devops_cli.config.constants import (
 )
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.shared_state import DeliveryMarks
-from devops_cli.roadmap.stores.brain_issues import cached_issue
+from devops_cli.roadmap.stores.brain_issues import CachedIssue, cached_issue, remember_issue
+from devops_cli.roadmap.stores.store import IssueRecord
 from devops_cli.server.routes.webhooks import (
     create_webhook_router,
     roadmap_consumer,
@@ -39,6 +42,7 @@ from devops_cli.server.routes.webhooks import (
 
 if TYPE_CHECKING:
     from devops_cli.valkey.cache import ValkeyCacheTier
+    from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.otlp import FakeCollector
 
 pytestmark = pytest.mark.usefixtures("keyring_store", "cluster")
@@ -100,10 +104,76 @@ def _sign(body: bytes, secret: str) -> str:
     return f"{CONST_GH_WEBHOOK_SIGNATURE_PREFIX}{digest}"
 
 
-def test_a_labeled_issue_event_writes_the_entry_before_the_wake(
+def _complete_issue(number: int = 42) -> CachedIssue:
+    """A complete cached issue of `number`, with each field that a webhook payload lacks."""
+    return CachedIssue(
+        record=IssueRecord(
+            number=number,
+            title="Tracked work",
+            url=f"https://github.com/{REPO}/issues/{number}",
+            body="Issue body content",
+            labels=("status/ready", "type/feature"),
+            milestone="v1",
+            author_login="alice",
+            author_association="OWNER",
+            comments=3,
+            parent=8,
+            sub_issues=2,
+            sub_issues_completed=1,
+            created_at=datetime(2026, 11, 20, tzinfo=UTC),
+            updated_at=datetime(2026, 11, 20, tzinfo=UTC),
+        ),
+        etag='W/"etag-1"',
+        checked_at=datetime(2026, 11, 20, tzinfo=UTC),
+    )
+
+
+def _seed(number: int = 42) -> CachedIssue:
+    """Store a complete cached issue of `number` in the shared tier, with no GitHub request."""
+    entry = _complete_issue(number)
+    remember_issue(REPO, entry, private=False)
+    return entry
+
+
+def _post(
+    client: TestClient,
+    event: str,
+    payload: Mapping[str, Any],
+    delivery: str,
+) -> Any:
+    """Deliver `payload` as event `event` of `REPO`, signed with the secret of `_Service`."""
+    body = json.dumps(payload).encode("utf-8")
+    return client.post(
+        "/webhooks/github",
+        content=body,
+        headers={
+            "Content-Type": "application/json",
+            CONST_GH_WEBHOOK_EVENT_HEADER: event,
+            CONST_GH_WEBHOOK_DELIVERY_HEADER: delivery,
+            CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(body, SECRET),
+        },
+    )
+
+
+def test_an_issue_delivery_with_a_newer_updated_at_removes_a_complete_entry(
+    github_api: GitHubApiFake, shared_valkey: ValkeyCacheTier, valkey_server: FakeServer
+) -> None:
+    """A delivery of a newer `updated_at` removes a complete entry, and no record with default
+    comments, milestone, parent or author stays behind (#11307)."""
+    seeded = _seed()
+    assert seeded.record.comments == 3
+    assert cached_issue(REPO, 42, private=False) == seeded
+
+    status = _deliver(_Service(), {"full_name": REPO, "private": False})
+
+    assert (status, cached_issue(REPO, 42, private=False), github_api.requested) == (202, None, [])
+
+
+def test_a_labeled_issue_event_removes_the_entry_before_the_wake(
     shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A labeled issue event writes the entry and submits a roadmap-sweep Workflow (#4574)."""
+    """A labeled issue event removes the cached entry before it submits a roadmap-sweep
+    Workflow (#11307, #4574)."""
     service = _Service()
     app = _app(service)
     sweeps: list[tuple[str, Any]] = []
@@ -111,9 +181,7 @@ def test_a_labeled_issue_event_writes_the_entry_before_the_wake(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
         lambda repo, **_: sweeps.append((repo, cached_issue(repo, 42, private=False))),
     )
-
-    updated_at_str = "2026-11-23T22:18:00Z"
-    expected_updated_at = datetime(2026, 11, 23, 22, 18, 0, tzinfo=UTC)
+    _seed()
 
     payload = {
         "repository": {"full_name": REPO, "private": False},
@@ -124,155 +192,64 @@ def test_a_labeled_issue_event_writes_the_entry_before_the_wake(
             "title": "Cached issue from webhook",
             "body": "Issue body content",
             "state": "open",
-            "updated_at": updated_at_str,
+            "updated_at": "2026-11-23T22:18:00Z",
             "labels": [{"name": "status/ready"}, {"name": "type/feature"}],
         },
     }
 
-    body = json.dumps(payload).encode("utf-8")
     with TestClient(app) as client:
-        response = client.post(
-            "/webhooks/github",
-            content=body,
-            headers={
-                "Content-Type": "application/json",
-                CONST_GH_WEBHOOK_EVENT_HEADER: "issues",
-                CONST_GH_WEBHOOK_DELIVERY_HEADER: "delivery-42",
-                CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(body, SECRET),
-            },
-        )
+        response = _post(client, "issues", payload, "delivery-42")
 
     assert response.status_code == 202
     assert len(sweeps) == 1
     assert sweeps[0][0] == REPO
-
-    # The entry must have been written before the sweep wake was submitted
-    cached_at_wake = sweeps[0][1]
-    assert cached_at_wake is not None, "cache was not written before submit_sweep_workflow"
-    assert cached_at_wake.record.number == 42
-    assert "status/ready" in cached_at_wake.record.labels
-    assert "type/feature" in cached_at_wake.record.labels
-    assert cached_at_wake.record.title == "Cached issue from webhook"
-    assert cached_at_wake.record.body == "Issue body content"
-    assert cached_at_wake.record.updated_at == expected_updated_at
-
-    # The entry in the tier matches
-    current = cached_issue(REPO, 42, private=False)
-    assert current is not None
-    assert current == cached_at_wake
+    # The entry must be gone before the sweep wake was submitted
+    assert sweeps[0][1] is None
+    assert cached_issue(REPO, 42, private=False) is None
 
 
-def test_an_issue_event_with_int_repair_rounds_decodes_the_job_record(
+def test_a_comment_delivery_removes_the_entry_of_its_issue(
     shared_valkey: ValkeyCacheTier, valkey_server: FakeServer
 ) -> None:
-    """An issue webhook decodes integer record fields via `decode_job_record` without failing validation (#7110)."""
+    """An `issue_comment` delivery of a person with write access removes the cached entry of its
+    issue, and a record block of its body reaches no decode (#11307)."""
     service = _Service()
     app = _app(service)
+    _seed(44)
 
-    body = json.dumps(
-        {
-            "repository": {"full_name": REPO, "private": False},
-            "action": "labeled",
-            "sender": {"login": "alice"},
-            "issue": {
-                "number": 43,
-                "title": "Issue with int repair rounds",
-                "body": 'Body text\n\n<!-- devops-roadmap-record {"implement.repair_rounds": 0, "Status": "Ready", "unknown.future_key": 7} -->',
-                "state": "open",
-                "updated_at": "2026-11-25T06:00:00Z",
-                "labels": [{"name": "status/ready"}],
-            },
-        }
-    ).encode("utf-8")
+    payload = {
+        "repository": {"full_name": REPO, "private": False},
+        "action": "created",
+        "sender": {"login": "alice"},
+        "issue": {
+            "number": 44,
+            "title": "Comment on issue with malformed field",
+            "body": 'Body text\n\n<!-- devops-roadmap-record {"implement.repair_rounds": 2, "refine.next_step": 999} -->',
+            "state": "open",
+            "updated_at": "2026-11-25T06:05:00Z",
+        },
+        "comment": {
+            "body": "Person note",
+            "author_association": "COLLABORATOR",
+            "created_at": "2026-11-25T06:05:00Z",
+        },
+    }
+
     with TestClient(app) as client:
-        response = client.post(
-            "/webhooks/github",
-            content=body,
-            headers={
-                "Content-Type": "application/json",
-                CONST_GH_WEBHOOK_EVENT_HEADER: "issues",
-                CONST_GH_WEBHOOK_DELIVERY_HEADER: "delivery-43",
-                CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(body, SECRET),
-            },
-        )
+        response = _post(client, "issue_comment", payload, "delivery-44")
 
-    assert response.status_code == 202
-    entry = cached_issue(REPO, 43, private=False)
-    assert entry is not None
-    assert entry.record.job_record == {"implement.repair_rounds": "0", "Status": "Ready"}
+    assert (response.status_code, cached_issue(REPO, 44, private=False)) == (202, None)
 
 
-def test_a_comment_event_with_int_repair_rounds_and_malformed_field_decodes_cleanly(
+def test_an_own_write_issue_webhook_removes_the_cache_entry(
     shared_valkey: ValkeyCacheTier, valkey_server: FakeServer
 ) -> None:
-    """An issue_comment webhook decodes integer repair rounds and drops non-string record fields (#7110)."""
-    service = _Service()
-    app = _app(service)
-
-    body = json.dumps(
-        {
-            "repository": {"full_name": REPO, "private": False},
-            "action": "created",
-            "sender": {"login": "alice"},
-            "issue": {
-                "number": 44,
-                "title": "Comment on issue with malformed field",
-                "body": 'Body text\n\n<!-- devops-roadmap-record {"implement.repair_rounds": 2, "refine.next_step": 999} -->',
-                "state": "open",
-                "updated_at": "2026-11-25T06:05:00Z",
-            },
-            "comment": {
-                "body": "Person note",
-                "author_association": "COLLABORATOR",
-                "created_at": "2026-11-25T06:05:00Z",
-            },
-        }
-    ).encode("utf-8")
-    with TestClient(app) as client:
-        response = client.post(
-            "/webhooks/github",
-            content=body,
-            headers={
-                "Content-Type": "application/json",
-                CONST_GH_WEBHOOK_EVENT_HEADER: "issue_comment",
-                CONST_GH_WEBHOOK_DELIVERY_HEADER: "delivery-44",
-                CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(body, SECRET),
-            },
-        )
-
-    assert response.status_code == 202
-    entry = cached_issue(REPO, 44, private=False)
-    assert entry is not None
-    assert entry.record.job_record == {"implement.repair_rounds": "2"}
-
-
-def test_newer_own_write_issue_webhook_updates_cache_and_creates_no_workflow(
-    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer
-) -> None:
-    """A newer App-bot `issues` webhook refreshes `brain-issue` and creates no Workflow (#7063)."""
+    """An App-bot `issues` webhook removes the cached entry and creates no Workflow (#11307)."""
     from devops_cli.config.constants import CONST_SERVICE_STATUS_OWN_WRITE
-    from devops_cli.roadmap.stores.brain_issues import CachedIssue, remember_issue
-    from devops_cli.roadmap.stores.store import IssueRecord
 
     service = _Service()
     app = _app(service)
-    older_time = datetime(2026, 11, 23, 22, 18, 0, tzinfo=UTC)
-    newer_time = datetime(2026, 11, 23, 22, 20, 0, tzinfo=UTC)
-    remember_issue(
-        REPO,
-        CachedIssue(
-            record=IssueRecord(
-                number=42,
-                title="Tracked work",
-                url=f"https://github.com/{REPO}/issues/42",
-                labels=("priority/p1-high", "status/in-progress", "owner/service"),
-                updated_at=older_time,
-            ),
-            etag='W/"etag-1"',
-            checked_at=older_time,
-        ),
-        private=False,
-    )
+    _seed()
 
     payload = {
         "repository": {"full_name": REPO, "private": False},
@@ -287,101 +264,83 @@ def test_newer_own_write_issue_webhook_updates_cache_and_creates_no_workflow(
             "labels": [{"name": "priority/p1-high"}, {"name": "status/in-review"}],
         },
     }
-    body = json.dumps(payload).encode("utf-8")
     with TestClient(app) as client:
-        response = client.post(
-            "/webhooks/github",
-            content=body,
-            headers={
-                "Content-Type": "application/json",
-                CONST_GH_WEBHOOK_EVENT_HEADER: "issues",
-                CONST_GH_WEBHOOK_DELIVERY_HEADER: "delivery-own-new",
-                CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(body, SECRET),
-            },
-        )
+        response = _post(client, "issues", payload, "delivery-own-new")
 
     assert response.status_code == 200
     assert response.json() == {"status": CONST_SERVICE_STATUS_OWN_WRITE}
     assert service.triggers == []
-
-    current = cached_issue(REPO, 42, private=False)
-    assert current is not None
-    assert current.record.labels == ("priority/p1-high", "status/in-review")
-    assert current.record.updated_at == newer_time
+    assert cached_issue(REPO, 42, private=False) is None
 
 
-def test_stale_or_comment_own_write_webhook_keeps_newer_cache_entry(
+def test_an_own_write_comment_webhook_removes_the_cache_entry(
+    shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An App-bot `issue_comment` webhook removes the cached entry of its issue and creates no
+    Workflow (#11307)."""
+    from devops_cli.config.constants import CONST_SERVICE_STATUS_OWN_WRITE
+
+    sweeps: list[str] = []
+    monkeypatch.setattr(
+        "devops_cli.roadmap.sweep.submit_sweep_workflow",
+        lambda repo, **_: sweeps.append(repo),
+    )
+    service = _Service()
+    app = _app(service)
+    _seed()
+
+    payload = {
+        "repository": {"full_name": REPO, "private": False},
+        "action": "created",
+        "sender": {"login": "service-bot[bot]"},
+        "issue": {
+            "number": 42,
+            "title": "Tracked work",
+            "body": "Stale payload",
+            "state": "open",
+            "updated_at": "2026-11-23T22:21:00Z",
+            "labels": [{"name": "priority/p1-high"}, {"name": "status/in-progress"}],
+        },
+        "comment": {
+            "body": "Job ended",
+            "author_association": "NONE",
+            "created_at": "2026-11-23T22:21:00Z",
+        },
+    }
+    with TestClient(app) as client:
+        reply = _post(client, "issue_comment", payload, "delivery-own-comment")
+
+    assert (reply.status_code, reply.json()) == (200, {"status": CONST_SERVICE_STATUS_OWN_WRITE})
+    assert (cached_issue(REPO, 42, private=False), sweeps) == (None, [])
+
+
+def test_an_own_write_pull_request_webhook_keeps_the_issue_entry(
     shared_valkey: ValkeyCacheTier, valkey_server: FakeServer
 ) -> None:
-    """An own-write webhook with an equal or older `updated_at`, or with a comment, does not
-    overwrite a fresher cached entry (#7063)."""
+    """An App-bot `pull_request` webhook that carries no issue keeps the cached issue entry
+    (#11307)."""
     from devops_cli.config.constants import CONST_SERVICE_STATUS_OWN_WRITE
-    from devops_cli.roadmap.stores.brain_issues import CachedIssue, remember_issue
-    from devops_cli.roadmap.stores.store import IssueRecord
 
     service = _Service()
     app = _app(service)
-    current_time = datetime(2026, 11, 23, 22, 20, 0, tzinfo=UTC)
-    kept = CachedIssue(
-        record=IssueRecord(
-            number=42,
-            title="Tracked work",
-            url=f"https://github.com/{REPO}/issues/42",
-            labels=("priority/p1-high", "status/in-review"),
-            updated_at=current_time,
-        ),
-        etag='W/"keep-etag"',
-        checked_at=current_time,
-    )
-    remember_issue(REPO, kept, private=False)
+    seeded = _seed()
 
+    payload = {
+        "repository": {"full_name": REPO, "private": False},
+        "action": "opened",
+        "sender": {"login": "service-bot[bot]"},
+        "pull_request": {
+            "number": 43,
+            "title": "Pull request of the Service",
+            "state": "open",
+            "updated_at": "2026-11-23T22:21:00Z",
+        },
+    }
     with TestClient(app) as client:
-        for delivery_id, extra, stamp in (
-            ("delivery-same-second", {}, "2026-11-23T22:20:00Z"),
-            ("delivery-older", {}, "2026-11-23T22:19:00Z"),
-            (
-                "delivery-comment",
-                {
-                    "comment": {
-                        "body": "Job ended",
-                        "author_association": "NONE",
-                        "created_at": "2026-11-23T22:21:00Z",
-                    }
-                },
-                "2026-11-23T22:21:00Z",
-            ),
-        ):
-            payload = {
-                "repository": {"full_name": REPO, "private": False},
-                "action": "edited" if not extra else "created",
-                "sender": {"login": "service-bot[bot]"},
-                "issue": {
-                    "number": 42,
-                    "title": "Tracked work",
-                    "body": "Stale payload",
-                    "state": "open",
-                    "updated_at": stamp,
-                    "labels": [{"name": "priority/p1-high"}, {"name": "status/in-progress"}],
-                },
-                **extra,
-            }
-            event_name = "issue_comment" if extra else "issues"
-            raw = json.dumps(payload).encode("utf-8")
-            reply = client.post(
-                "/webhooks/github",
-                content=raw,
-                headers={
-                    "Content-Type": "application/json",
-                    CONST_GH_WEBHOOK_EVENT_HEADER: event_name,
-                    CONST_GH_WEBHOOK_DELIVERY_HEADER: delivery_id,
-                    CONST_GH_WEBHOOK_SIGNATURE_HEADER: _sign(raw, SECRET),
-                },
-            )
-            assert reply.status_code == 200
-            assert reply.json() == {"status": CONST_SERVICE_STATUS_OWN_WRITE}
+        reply = _post(client, "pull_request", payload, "delivery-own-pull")
 
-    current = cached_issue(REPO, 42, private=False)
-    assert current == kept
+    assert (reply.status_code, reply.json()) == (200, {"status": CONST_SERVICE_STATUS_OWN_WRITE})
+    assert cached_issue(REPO, 42, private=False) == seeded
 
 
 def _keys(server: FakeServer) -> list[str]:
@@ -443,51 +402,56 @@ def test_a_delivery_of_a_private_repository_writes_no_key(
     otlp: FakeCollector,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A delivery of a private repository submits a sweep wake and writes no key to the shared
-    tier while the process sends no ACL user (#7292, #4574)."""
+    """A delivery of a private repository submits a sweep wake and removes the shared key while
+    the process uses no `sweep` ACL user (#7292, #4574, #11307)."""
     sweeps: list[str] = []
     monkeypatch.setattr(
         "devops_cli.roadmap.sweep.submit_sweep_workflow",
         lambda repo, **_: sweeps.append(repo),
     )
     service = _Service(reads_at_wake=False)
+    _seed()
 
     statuses = (
         _deliver(service, {"full_name": REPO, "private": True}),
         _deliver(service, {"full_name": REPO, "private": True}, sender="service-bot[bot]"),
     )
+    writes = _issue_writes(otlp)
 
-    assert (statuses, sweeps, _keys(valkey_server), _issue_writes(otlp)) == (
-        (202, 200),
-        [REPO],
-        [],
-        {"private": 2.0},
-    )
+    assert (statuses, sweeps, _keys(valkey_server)) == ((202, 200), [REPO], [])
+    assert not ({"private", "unknown"} & set(writes))
 
 
 def test_a_delivery_of_a_private_repository_is_shared_under_the_sweep_user(
     shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, config: Callable[..., Path]
 ) -> None:
-    """While the process sends the `sweep` ACL user, the issue of a delivery of a private
-    repository reaches the shared tier, under the roadmap prefix."""
+    """While the process uses the `sweep` ACL user, a delivery of a private repository removes
+    the shared key of its issue."""
     from devops_cli.roadmap.stores.visibility import SWEEP_USER
 
     config(valkey={"username": SWEEP_USER})
+    _seed()
+    held = _keys(valkey_server)
 
     status = _deliver(_Service(reads_at_wake=False), {"full_name": REPO, "private": True})
 
-    assert (status, _keys(valkey_server)) == (202, ["valkey:roadmap:v1:issue:owner/repo:42"])
+    assert (held, status, _keys(valkey_server)) == (
+        ["valkey:roadmap:v1:issue:owner/repo:42"],
+        202,
+        [],
+    )
 
 
 def test_a_delivery_with_no_visibility_uses_the_answer_that_the_process_holds(
     shared_valkey: ValkeyCacheTier, valkey_server: FakeServer, otlp: FakeCollector
 ) -> None:
     """A delivery that does not carry the visibility of its repository sends no GitHub read. It
-    writes no key while the process holds no answer of the visibility check, and counts
-    `unknown`. After a public answer of the check, the next delivery writes the issue."""
+    removes no key while the process holds no answer of the visibility check. After a public
+    answer of the check, the next delivery removes the entry."""
     from devops_cli.roadmap.stores.visibility import visibility_of
 
     service = _Service(reads_at_wake=False)
+    _seed()
     with_no_answer = (_deliver(service, {"full_name": REPO}), _keys(valkey_server))
 
     visibility_of(REPO, lambda: False)
@@ -495,12 +459,13 @@ def test_a_delivery_with_no_visibility_uses_the_answer_that_the_process_holds(
         _deliver(service, {"full_name": REPO}, sender="bob"),
         _keys(valkey_server),
     )
+    writes = _issue_writes(otlp)
 
-    assert (with_no_answer, with_a_public_answer, _issue_writes(otlp)) == (
-        (202, []),
+    assert (with_no_answer, with_a_public_answer) == (
         (202, ["valkey:roadmap:v1:issue:owner/repo:42"]),
-        {"unknown": 1.0, "shared": 1.0},
+        (202, []),
     )
+    assert "unknown" not in writes
 
 
 @pytest.mark.parametrize("action", ["transferred", "deleted"])
@@ -516,32 +481,30 @@ def test_a_delivery_of_an_issue_that_left_removes_its_entry_and_creates_a_sweep(
     )
     service = _Service()
     public = {"full_name": REPO, "private": False}
-    written = _deliver(service, public)
-    held = cached_issue(REPO, 42, private=False)
+    held = _seed()
 
     removed = _deliver(service, public, action=action)
 
-    assert held is not None
-    assert (written, removed, cached_issue(REPO, 42, private=False)) == (202, 202, None)
-    assert [repo for repo, _ in sweeps] == [REPO, REPO]
-    assert sweeps[1][1] is None
+    assert cached_issue(REPO, 42, private=False) is None
+    assert (removed, sweeps[0][1]) == (202, None)
+    assert [repo for repo, _ in sweeps] == [REPO]
+    assert held.record.comments == 3
 
 
 @pytest.mark.parametrize("action", ["transferred", "deleted"])
 def test_a_delivery_of_the_app_for_an_issue_that_left_writes_no_entry(
     shared_valkey: ValkeyCacheTier, action: str
 ) -> None:
-    """The route refuses a delivery whose sender is the bot of the App, and it brings the entry
-    of the issue up to date from such a payload. For the action `transferred` or `deleted` the
-    issue is no issue of the repository now: the route writes no entry from the payload, removes
-    the entry that the tier holds, and creates no Workflow."""
+    """The route refuses a delivery whose sender is the bot of the App, and it removes the entry
+    that the tier holds for the issue of such a payload. It writes no entry from the payload and
+    creates no Workflow."""
     public = {"full_name": REPO, "private": False}
     own = _Service()
     bot = own.bot_login or ""
 
     with_no_entry = _deliver(own, public, sender=bot, action=action)
     after_the_first = cached_issue(REPO, 42, private=False)
-    _deliver(_Service(), public)
+    _seed()
     held = cached_issue(REPO, 42, private=False)
     again = _Service()
     with_an_entry = _deliver(again, public, sender=bot, action=action)
