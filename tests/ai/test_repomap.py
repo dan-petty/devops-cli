@@ -24,6 +24,7 @@ from devops_cli.ai.repomap import (
     parse_file_symbols,
     render_repo_map_text,
 )
+from tests.support.workspace_clone import make_workspace_clone
 
 
 def test_symbol_node_to_dict() -> None:
@@ -201,10 +202,25 @@ def test_polyglot_to_file_node_success(tmp_path: Path) -> None:
     ts_file.write_text(ts_code, encoding="utf-8")
 
     node = _polyglot_to_file_node(ts_file, tmp_path)
-    # TreeSitterEngine may or may not return symbols depending on grammar availability
-    if node is not None:
-        assert node.path == "service.ts"
-        assert len(node.symbols) > 0
+
+    assert node == FileMapNode(
+        path="service.ts",
+        line_count=3,
+        symbols=[
+            SymbolNode(
+                name="ServiceManager",
+                kind="class",
+                line_number=1,
+                signature="export class ServiceManager {",
+            ),
+            SymbolNode(
+                name="initialize",
+                kind="method",
+                line_number=2,
+                signature="initialize(): void {}",
+            ),
+        ],
+    )
 
 
 def test_is_file_excluded(tmp_path: Path) -> None:
@@ -419,3 +435,20 @@ def test_repomap_maps_the_nested_worktree_it_runs_in(
     mapped = [node.path for node in generate_repo_map()]
 
     assert mapped == ["src/worktree_only.py"]
+
+
+def test_repomap_maps_the_clone_it_runs_in_and_not_the_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify `devops ai repomap` maps the clone under `repos/`, or the worktree of the clone,
+    that it runs in. A workspace that is no git checkout is still mapped when it runs there."""
+    mapped = {}
+    for name, tree in make_workspace_clone(tmp_path)._asdict().items():
+        monkeypatch.chdir(tree)
+        mapped[name] = [node.path for node in generate_repo_map()]
+
+    assert mapped == {
+        "workspace": ["src/ignored/built.py", "src/workspace_only.py"],
+        "clone": ["src/clone_only.py"],
+        "worktree": ["src/worktree_only.py"],
+    }

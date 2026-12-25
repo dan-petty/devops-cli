@@ -129,7 +129,8 @@ def test_drift_check_token_asks_only_drift_permissions_and_reaches_tofu(
     assert token_calls
     for req in token_calls:
         body = json.loads(req.content or b"{}")
-        assert body["permissions"] == CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS
+        # The stack is in one repository and holds the settings of each repository of the owner.
+        assert body == {"permissions": CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS}
 
     assert "tf_github_reader_private_key" not in keyring_store.secret_reads()
 

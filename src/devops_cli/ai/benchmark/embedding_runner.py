@@ -20,7 +20,7 @@ from devops_cli.ai.benchmark.embedding_tasks import (
     EmbeddingEvalPair,
 )
 from devops_cli.ai.benchmark.labels import server_label
-from devops_cli.ai.benchmark.model_spec import parse_model_spec
+from devops_cli.ai.benchmark.model_spec import configured_provider, parse_model_spec
 from devops_cli.ai.benchmark.retrieval_metrics import rank_corpus, score_retrieval
 from devops_cli.ai.benchmark.runner import _get_benchmarks_base_dir, _key_for_endpoint
 from devops_cli.ai.rag.embeddings import EmbeddingsEngine
@@ -31,18 +31,6 @@ from devops_cli.config.constants import (
     CONST_MAX_ERROR_DETAIL_LENGTH,
 )
 from devops_cli.config.defaults import (
-    DEFAULT_DRY_RUN_EMBEDDING_CATEGORIES,
-    DEFAULT_DRY_RUN_EMBEDDING_DIMENSION,
-    DEFAULT_DRY_RUN_EMBEDDING_LATENCY_P50,
-    DEFAULT_DRY_RUN_EMBEDDING_LATENCY_P95,
-    DEFAULT_DRY_RUN_EMBEDDING_MARGIN,
-    DEFAULT_DRY_RUN_EMBEDDING_MRR,
-    DEFAULT_DRY_RUN_EMBEDDING_NDCG,
-    DEFAULT_DRY_RUN_EMBEDDING_OVERALL_SCORE,
-    DEFAULT_DRY_RUN_EMBEDDING_RECALL,
-    DEFAULT_DRY_RUN_EMBEDDING_SEPARATION,
-    DEFAULT_DRY_RUN_EMBEDDING_THROUGHPUT_CHARS,
-    DEFAULT_DRY_RUN_EMBEDDING_THROUGHPUT_ITEMS,
     DEFAULT_EMBEDDING_BENCHMARK_CONCURRENCY,
     DEFAULT_EMBEDDING_BENCHMARK_MODELS,
     DEFAULT_EMBEDDING_BENCHMARK_SAMPLE_COUNT,
@@ -227,7 +215,6 @@ class EmbeddingBenchmarkRunner:
         models: list[str] | None = None,
         settings: Settings | None = None,
         provider: str | None = None,
-        is_dry_run: bool | None = None,
         concurrency: int = DEFAULT_EMBEDDING_BENCHMARK_CONCURRENCY,
         servers: list[str] | None = None,
         document_path: Path | None = None,
@@ -238,7 +225,6 @@ class EmbeddingBenchmarkRunner:
         self.settings = settings or load_settings()
         self.provider = provider or self.settings.ai.provider
         self.session_id = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-        self._is_dry_run_override = is_dry_run
         if self.provider == "gateway":
             self.servers = servers or (
                 [self.settings.ai.gateway_url] if self.settings.ai.gateway_url else []
@@ -251,14 +237,6 @@ class EmbeddingBenchmarkRunner:
         self.sample_count = sample_count
         self._print_lock = threading.Lock()
 
-    @property
-    def is_dry_run_active(self) -> bool:
-        if self._is_dry_run_override is not None:
-            return self._is_dry_run_override
-        from devops_cli.dry_run.state import is_dry_run
-
-        return is_dry_run()
-
     def _engine_for_model(self, model_name: str, server_url: str | None = None) -> EmbeddingsEngine:
         """Instantiate an EmbeddingsEngine configured for the specified model and server.
 
@@ -267,9 +245,7 @@ class EmbeddingBenchmarkRunner:
         """
         from pydantic import ValidationError as PydanticValidationError
 
-        from devops_cli.ai.benchmark.model_spec import parse_model_spec
         from devops_cli.exceptions import ValidationError
-        from devops_cli.http.urls import get_url_origin
 
         endpoint = server_url
         clean_model, explicit_endpoint = parse_model_spec(model_name)
@@ -281,16 +257,9 @@ class EmbeddingBenchmarkRunner:
 
         resolved_provider = self.provider
         if endpoint:
-            endpoint_origin = get_url_origin(endpoint)
-            ollama_origins = {
-                origin for u in self.settings.ai.ollama_urls if (origin := get_url_origin(u))
-            }
-            gateway_origin = get_url_origin(self.settings.ai.gateway_url or "")
-            if endpoint_origin and endpoint_origin in ollama_origins:
-                resolved_provider = "ollama"
-            elif endpoint_origin and gateway_origin and endpoint_origin == gateway_origin:
-                resolved_provider = "gateway"
-            elif self.provider == "gateway":
+            configured = configured_provider(self.settings.ai, endpoint)
+            resolved_provider = configured or self.provider
+            if configured is None and self.provider == "gateway":
                 raise ValidationError(
                     f"Embedding benchmark endpoint '{server_label(endpoint)}' does not match "
                     f"configured gateway_url '{server_label(self.settings.ai.gateway_url or '')}'. "
@@ -353,34 +322,6 @@ class EmbeddingBenchmarkRunner:
             print_info(
                 f"[bold][accent]⏳ Benchmarking:[/accent][/bold] {clean_model} [muted]on {server}[/muted]...",
                 prefix=False,
-            )
-
-        if self.is_dry_run_active:
-            dim = DEFAULT_DRY_RUN_EMBEDDING_DIMENSION
-            return EmbeddingBenchmarkResult(
-                model=clean_model,
-                server=server,
-                dimension=dim,
-                recall_at_1=DEFAULT_DRY_RUN_EMBEDDING_RECALL,
-                recall_at_3=DEFAULT_DRY_RUN_EMBEDDING_RECALL,
-                recall_at_5=DEFAULT_DRY_RUN_EMBEDDING_RECALL,
-                mrr=DEFAULT_DRY_RUN_EMBEDDING_MRR,
-                ndcg_at_5=DEFAULT_DRY_RUN_EMBEDDING_NDCG,
-                mean_cosine_margin=DEFAULT_DRY_RUN_EMBEDDING_MARGIN,
-                separation_score=DEFAULT_DRY_RUN_EMBEDDING_SEPARATION,
-                latency_ms_p50=DEFAULT_DRY_RUN_EMBEDDING_LATENCY_P50,
-                latency_ms_p95=DEFAULT_DRY_RUN_EMBEDDING_LATENCY_P95,
-                throughput_items_per_sec=DEFAULT_DRY_RUN_EMBEDDING_THROUGHPUT_ITEMS,
-                throughput_chars_per_sec=DEFAULT_DRY_RUN_EMBEDDING_THROUGHPUT_CHARS,
-                overall_score=DEFAULT_DRY_RUN_EMBEDDING_OVERALL_SCORE,
-                is_normalized=True,
-                category_accuracies={
-                    cat: DEFAULT_DRY_RUN_EMBEDDING_RECALL
-                    for cat in DEFAULT_DRY_RUN_EMBEDDING_CATEGORIES
-                },
-                memory_kb_per_vector=round(
-                    (dim * CONST_FP32_BYTES_PER_ELEMENT) / CONST_KILOBYTE_BYTES, 2
-                ),
             )
 
         # Any failed request fails the run: no later request is sent, and only the latencies
@@ -458,7 +399,7 @@ class EmbeddingBenchmarkRunner:
         health_score = 100.0 if (dimension > 0 and is_normalized) else 50.0
         overall = (quality_score * 0.6) + (perf_score * 0.3) + (health_score * 0.1)
 
-        mem_kb = round((dimension * 4) / 1024, 2)
+        mem_kb = round((dimension * CONST_FP32_BYTES_PER_ELEMENT) / CONST_KILOBYTE_BYTES, 2)
 
         with self._print_lock:
             print_info(
@@ -513,7 +454,7 @@ class EmbeddingBenchmarkRunner:
             is_normalized=False,
         )
 
-    def _load_corpus(self) -> tuple[list[SectionRetrievalTask], list[str], str]:
+    def load_corpus(self) -> tuple[list[SectionRetrievalTask], list[str], str]:
         """The retrieval tasks, the corpus they rank and a line describing the corpus's source."""
         if self.code_path:
             eval_tasks, corpus = load_code_chunk_corpus(self.code_path, self.sample_count)
@@ -540,7 +481,7 @@ class EmbeddingBenchmarkRunner:
 
     def run(self) -> EmbeddingBenchmarkReport:
         """Execute parallel benchmark across all candidate embedding models and servers."""
-        eval_tasks, corpus, corpus_summary = self._load_corpus()
+        eval_tasks, corpus, corpus_summary = self.load_corpus()
 
         # Build Cartesian product of (model, server) if multiple servers provided
         target_runs: list[tuple[str, str]] = []
@@ -588,7 +529,6 @@ class EmbeddingBenchmarkRunner:
             models=results,
             server_benchmarks=server_summaries,
             recommendations=recommendations,
-            is_dry_run=self.is_dry_run_active,
         )
 
         self._save_report(report)

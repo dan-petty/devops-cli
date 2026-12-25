@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -24,14 +25,14 @@ from devops_cli.config.defaults import (
 from devops_cli.core.binaries import check_binary
 from devops_cli.core.cli import new_typer
 from devops_cli.core.process import run_subprocess
-from devops_cli.core.repo import find_worktree_root, main_worktree_root
+from devops_cli.core.repo import find_repo_root, related_checkouts
 from devops_cli.core.validation import validate_dir
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.requests import render_request_plan
 from devops_cli.exceptions.tools import DependencyError, SubprocessError
 from devops_cli.exceptions.validation import ValidationError
-from devops_cli.lang import HELP, MESSAGES
+from devops_cli.lang import ERRORS, HELP, MESSAGES
 from devops_cli.models.tf import (
     TFCostBreakdownResult,
     TFLintResult,
@@ -78,6 +79,11 @@ _TF_PASSTHROUGH_SETTINGS: Final[dict[str, Any]] = {
     "allow_extra_args": True,
     "ignore_unknown_options": False,
 }
+
+# The limit of a `tofu` child that a person answers: one week, in effect none. It counts from the
+# start of the child, so a slow answer uses up its time, and the stop at a limit cuts off an apply
+# that has begun. The person ends the run with Ctrl+C. One module reads it, so it stays here.
+_ANSWERED_RUN_TIMEOUT_SECONDS: Final = 7 * 24 * 3600.0
 
 app = new_typer(
     help=HELP.tf.app,
@@ -135,18 +141,57 @@ def _prepare_tf_stack_run(target: Path, *, action: str, dry_run: bool) -> dict[s
     return prepare_tf_stack_run(target, action=action, dry_run=dry_run)
 
 
+def _person_can_answer() -> bool:
+    """Whether a person sits at the terminal that a child inherits: descriptor 0, not `sys.stdin`.
+    An agent tool can run a command in a pseudo terminal. It keeps the captured output, where
+    secrets are masked, and it does not wait for an answer that nobody gives."""
+    from devops_cli.core.caller import is_agent_caller
+
+    return os.isatty(0) and not is_agent_caller()
+
+
 def _run_tofu(
-    cmd: Sequence[str], target: Path, env: dict[str, str] | None = None, *, show: bool = True
+    cmd: Sequence[str],
+    target: Path,
+    env: dict[str, str] | None = None,
+    *,
+    show: bool = True,
+    asks: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """Run one OpenTofu command in `target`. A child that exits non-zero stops the command with
     its error lines and its exit code (#9323). `check=True` keeps the error flag and the masked
     error sample on the span of the failed child. A child that exits 0 has its output shown, as
-    `tofu` shows it, unless the caller sets `show=False` to read the output itself (#9327)."""
+    `tofu` shows it, unless the caller sets `show=False` to read the output itself (#9327).
+
+    A child that `asks` for an approval gets the terminal of a person, who sees the plan and the
+    question before the answer. Its output is then on the terminal as `tofu` writes it, not masked
+    and not in the error. With no person at a terminal it reads an empty input: OpenTofu then stops
+    and does not wait.
+
+    A child that writes the state gets one interrupt at a stop, and time to save the state
+    (`tf_interrupt_grace`). Its captured output is then shown: it says which resources are done."""
+    from devops_cli.core.process import stopped_child_stderr, stopped_child_stdout
+    from devops_cli.core.sigint_hold import SigintHold
+    from devops_cli.tf.access import tf_interrupt_grace
     from devops_cli.tf.analysis import tofu_failure
 
+    on_terminal = asks and _person_can_answer()
+    grace = tf_interrupt_grace(cmd[1:])
+    # The terminal sends Ctrl+C to `tofu` too. The hold keeps the runner from stopping the child as
+    # well: OpenTofu takes a second signal as the order to give up, and loses a resource in flight.
+    hold = SigintHold.start() if on_terminal else SigintHold()
     try:
         result = run_subprocess(
-            list(cmd), cwd=target, env=env, check=True, timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
+            list(cmd),
+            input="" if asks and not on_terminal else None,
+            cwd=target,
+            env=env,
+            capture_output=not on_terminal,
+            check=True,
+            timeout=_ANSWERED_RUN_TIMEOUT_SECONDS
+            if on_terminal
+            else DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+            interrupt_grace=grace,
         )
         if show:
             write_stdout(result.stdout or "")
@@ -157,10 +202,18 @@ def _run_tofu(
         # on stderr does not hide the plan of a child that exits 2 (#9378).
         if show and exc.stderr and exc.stdout:
             write_stdout(exc.stdout)
-        failed = subprocess.CompletedProcess(exc.cmd, exc.returncode, exc.stdout, exc.stderr)
+        stderr = ERRORS.tf.child_wrote_to_terminal if on_terminal else exc.stderr
+        failed = subprocess.CompletedProcess(exc.cmd, exc.returncode, exc.stdout, stderr)
         raise tofu_failure(failed, cmd) from exc
     except FileNotFoundError as exc:
         raise DependencyError(Path(cmd[0]).name) from exc
+    except (KeyboardInterrupt, subprocess.TimeoutExpired) as stopped:
+        if grace is not None:
+            write_stdout(str(stopped_child_stdout(stopped) or ""))
+            write_stderr(str(stopped_child_stderr(stopped) or ""))
+        raise
+    finally:
+        hold.release()
 
 
 # =============================================================================
@@ -290,7 +343,8 @@ def tf_apply(
         return
 
     print_info(MESSAGES.tf.apply_header.format(path=str(target)), prefix=False)
-    _run_tofu(cmd, target, tf_child_env(target))
+    asks = not auto_approve and plan_file is None
+    _run_tofu(cmd, target, tf_child_env(target), asks=asks)
     print_success(MESSAGES.tf.apply_success)
 
 
@@ -335,7 +389,7 @@ def tf_destroy(
         return
 
     print_info(MESSAGES.tf.destroy_header.format(path=str(target)), prefix=False)
-    _run_tofu(cmd, target, tf_child_env(target))
+    _run_tofu(cmd, target, tf_child_env(target), asks=not auto_approve)
     print_success(MESSAGES.tf.destroy_success)
 
 
@@ -1030,23 +1084,26 @@ def _confirm_deploy_without_checkout_state(
     auto_approve: bool,
     dry_run: bool = False,
 ) -> None:
-    """Stop a deploy from a linked worktree that would start from empty local state.
+    """Stop a deploy that would start from empty local state while another checkout holds it.
 
     The provider configurations keep their state in an untracked `terraform.tfstate` beside
     them, and `git worktree add` copies no untracked file, so a worktree's provider directory
     lacks the main checkout's state and `apply` there plans to create every resource again.
-    When the main checkout's directory holds local resource state and this one does not, an
-    auto-approved deploy stops and any other asks first; a dry run only warns. A remote
-    backend's cached configuration is not local state, so a remote backend never stops it.
+    The same is true the other way, and between two worktrees. The workspace around a `repos/`
+    clone counts too: a deploy in the clone ran there before. When one of these holds local
+    resource state and this directory does not, an auto-approved deploy stops and any other asks
+    first; a dry run only warns. A state file of zero bytes counts in another checkout, where a
+    first deploy can run at this moment, but not in this one. A remote backend's cached
+    configuration is not local state, so it stops no deploy elsewhere, and a backend configured
+    only here does not lift the stop.
     """
     from devops_cli.tf.analysis import holds_local_resource_state
 
-    checkout_dir = _get_cloud_dir(provider, main_worktree_root(repo_root))
-    if (
-        checkout_dir == cloud_dir
-        or holds_local_resource_state(cloud_dir)
-        or not holds_local_resource_state(checkout_dir)
-    ):
+    if holds_local_resource_state(cloud_dir, count_empty=False):
+        return
+    others = (_get_cloud_dir(provider, root) for root in related_checkouts(repo_root))
+    checkout_dir = next(filter(holds_local_resource_state, others), None)
+    if checkout_dir is None:
         return
     print_warning(
         MESSAGES.tf.deploy_cloud_state_in_checkout.format(path=cloud_dir, checkout=checkout_dir),
@@ -1076,7 +1133,7 @@ def deploy_cloud(
     Runs `tofu init` and `tofu apply` in `tf/examples/<provider>` of the infra checkout that holds
     the working folder, with `<provider>.tfvars.example` there as the default variable file.
     """
-    repo_root = find_worktree_root(Path.cwd())
+    repo_root = find_repo_root(Path.cwd())
     cloud_dir = _get_cloud_dir(provider, repo_root)
     if not cloud_dir.is_dir():
         raise ValidationError(
@@ -1116,7 +1173,7 @@ def deploy_cloud(
     _run_tofu(init_cmd, cloud_dir)
 
     # Step 2: Apply
-    _run_tofu(apply_cmd, cloud_dir)
+    _run_tofu(apply_cmd, cloud_dir, asks=not auto_approve)
     msg = MESSAGES.tf.deploy_cloud_success.format(provider=provider.upper())
     print_success(msg)
 

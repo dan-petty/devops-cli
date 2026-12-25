@@ -18,6 +18,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_TELEMETRY_PROFILE_POLL_INTERVAL_SECONDS,
     DEFAULT_TELEMETRY_PROFILE_POLL_SECONDS,
+    DEFAULT_TELEMETRY_TEST_FLUSH_SECONDS,
     DEFAULT_TELEMETRY_TEST_NAME,
 )
 from devops_cli.config.env import env_var_for_option
@@ -257,7 +258,7 @@ def telemetry_test_cmd(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Emit a test OpenTelemetry trace span and metric to the configured collector."""
+    """Send a test OpenTelemetry trace span and metric to the configured collector, and report the export result."""
     tracer = get_tracer()
 
     if dry_run or is_dry_run():
@@ -267,21 +268,48 @@ def telemetry_test_cmd(
         )
         return
 
+    if not tracer.enabled:
+        raise ConfigurationError(
+            "Telemetry export is off, so the command sent no span. Turn it on with "
+            f"telemetry.enabled, or {env_var_for_option('telemetry.enabled')}=true. If it stays "
+            "off, `devops telemetry status` names the cause.",
+            key="telemetry.enabled",
+        )
+
+    from opentelemetry.trace import get_current_span
+
     print_info(
         f"[bold]Emitting test trace span '{format_code_span(name)}' "
         f"to {format_code_span(tracer.endpoint)}...[/bold]",
         prefix=False,
     )
+    failures_before = tracer.export_failures
     start = time.perf_counter()
 
     with trace_span(name, attributes={"test": True, "cli": "devops-cli"}) as span_id:
+        sampled = get_current_span().get_span_context().trace_flags.sampled
         emit(TELEMETRY_TESTS_TOTAL, 1.0)
         clock.sleep(0.02)  # 20ms simulated span duration
 
     elapsed_ms = (time.perf_counter() - start) * 1000
 
+    if not sampled:
+        raise ConfigurationError(
+            "The trace sampler dropped the test span, so the command sent no span. Check "
+            "OTEL_TRACES_SAMPLER, and the sampled flag of TRACEPARENT."
+        )
+    flushed = tracer.flush(DEFAULT_TELEMETRY_TEST_FLUSH_SECONDS)
+    if tracer.export_failures > failures_before:
+        raise TelemetryError(f"The export to {tracer.endpoint} failed: {tracer.last_export_error}")
+    if not flushed:
+        raise TelemetryError(
+            f"The export to {tracer.endpoint} did not end within "
+            f"{DEFAULT_TELEMETRY_TEST_FLUSH_SECONDS:g} s, so it is not known whether the collector "
+            "took the test span."
+        )
+
     print_success(
-        f"Test span emitted successfully! "
+        f"The collector took the test span "
         f"(Span ID: {format_code_span(str(span_id))}, Duration: {format_latency(elapsed_ms)})"
     )
     settings = load_settings()

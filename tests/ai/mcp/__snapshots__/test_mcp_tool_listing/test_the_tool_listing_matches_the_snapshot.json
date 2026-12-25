@@ -581,7 +581,7 @@
     }
   },
   "ai_harness_offload": {
-    "description": "Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot.",
+    "description": "Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot. Exits 1 with the status `incomplete` when the search stops at its limit, and with `failed` when it cannot run.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -1189,7 +1189,7 @@
     }
   },
   "argo_cd_fleet_sync": {
-    "description": "Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency.",
+    "description": "Request the sync of an application on each named cluster, with bounded concurrency.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -1198,7 +1198,6 @@
           "type": "string"
         },
         "clusters": {
-          "default": "dev,staging,prod",
           "description": "Comma-separated list of target cluster names (e.g. dev,staging,prod)",
           "type": "string"
         },
@@ -1234,48 +1233,8 @@
         }
       },
       "required": [
-        "app_name"
-      ],
-      "type": "object"
-    }
-  },
-  "argo_rollouts_analyze": {
-    "description": "Evaluate metric rollback gates and trigger automated rollback on threshold violation.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "auto_abort": {
-          "default": true,
-          "description": "Automatically trigger rollout abort when metric analysis violates threshold",
-          "type": "boolean"
-        },
-        "dry_run": {
-          "default": false,
-          "description": "Preview execution plan without mutating external state.",
-          "type": "boolean"
-        },
-        "error_rate_threshold": {
-          "default": 1.0,
-          "description": "Maximum allowable HTTP 5xx error rate percentage before triggering automated rollback",
-          "type": "number"
-        },
-        "json_output": {
-          "default": false,
-          "description": "Output findings or metrics as JSON.",
-          "type": "boolean"
-        },
-        "name": {
-          "description": "Rollout name.",
-          "type": "string"
-        },
-        "namespace": {
-          "default": "default",
-          "description": "Kubernetes namespace.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
+        "app_name",
+        "clusters"
       ],
       "type": "object"
     }
@@ -7312,7 +7271,7 @@
     }
   },
   "telemetry_test": {
-    "description": "Emit a test OpenTelemetry trace span and metric to the configured collector.",
+    "description": "Send a test OpenTelemetry trace span and metric to the configured collector, and report the export result.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

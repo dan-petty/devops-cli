@@ -109,6 +109,20 @@ async def test_a_long_running_option_is_refused_before_the_dispatcher_runs(
     )
 
 
+async def test_a_schema_location_is_refused_and_starts_no_kubeconform(handler_runner) -> None:
+    """A model gives no URL and no path that kubeconform reads (SECURITY.md rule 11).
+
+    `devops k8s validate` has the option `--schema-location` for a person, and its tool does not.
+    """
+    arguments = {"schema_locations": ["https://schema-a.example"]}
+    is_error, reply = await call_tool("k8s_validate", arguments)
+    assert (is_error, "Kind: HALLUCINATED_PARAM" in reply, handler_runner.call_count) == (
+        True,
+        True,
+        0,
+    )
+
+
 async def test_a_parameter_that_breaks_two_keywords_is_listed_once(handler_runner) -> None:
     """`5` for `roadmap_intake`'s `filed_by` fails its `enum` and its `type`.
 

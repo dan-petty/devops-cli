@@ -40,7 +40,6 @@ _NUMERIC_CASES = [
     ("ai.rag.top_k", "5", int, 5, ["0", "-1", "inf", "x"]),
     ("qdrant.timeout", "20.0", float, 20.0, ["0", "-1", "inf", "nan", "x"]),
     ("valkey.timeout", "5.0", float, 5.0, ["0", "-1", "inf", "nan", "x"]),
-    ("service.poll_interval_seconds", "120", int, 120, ["0", "-1", "inf", "x", "59"]),
     ("service.github_requests_per_hour", "2000", int, 2000, ["0", "-1", "inf", "x"]),
 ]
 

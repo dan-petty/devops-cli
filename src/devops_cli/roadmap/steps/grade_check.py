@@ -51,6 +51,7 @@ from devops_cli.roadmap.job_grade_report import (
 from devops_cli.roadmap.job_result import (
     GradeCheckResult,
     RoadmapJob,
+    log_job_line,
     log_job_result,
 )
 from devops_cli.roadmap.pull_labels import checkout_labels
@@ -124,9 +125,7 @@ class WorkflowGradeHistory:
     snapshots: tuple[DailyGradeSnapshot, ...]
     top_classes: tuple[FailureClassSample, ...] = ()
     tokens_per_success: float | None = None
-    baseline_tokens_median: float | None = None
     seconds_per_success: float | None = None
-    baseline_seconds_median: float | None = None
     baseline: HistoryBaseline | None = None
 
 
@@ -177,7 +176,7 @@ class PlannedGradeEdit:
 
 @dataclass(frozen=True)
 class PlannedGradeClose:
-    """One completed close on sustained 80+ grade or 7-day stable grade 100 rule."""
+    """One completed close on a sustained 80+ grade or on the held grade `too few`."""
 
     number: int
     job: str
@@ -202,6 +201,7 @@ class GradeCheckStepResult:
     edited: tuple[int, ...] = ()
     closed: tuple[int, ...] = ()
     signals: tuple[WorkflowSignalReport, ...] = ()
+    baselines: int = 0
     dry_run: bool = False
 
     def to_json(self) -> str:
@@ -217,6 +217,7 @@ class GradeCheckStepResult:
             "filed_issues": [number for _, number in self.filed],
             "edited_issues": list(self.edited),
             "closed_issues": list(self.closed),
+            "baselines": self.baselines,
             "signals": [
                 {
                     "job": sig.job,
@@ -349,23 +350,10 @@ def _area_scope(job: str) -> str:
     return default_scope
 
 
-def _effective_baseline(history: WorkflowGradeHistory) -> HistoryBaseline:
-    if history.baseline is not None:
-        return history.baseline
-    return HistoryBaseline(
-        ready=False,
-        tokens_median_28d=history.baseline_tokens_median,
-        seconds_median_28d=history.baseline_seconds_median,
-    )
-
-
 def _efficiency_trigger(history: WorkflowGradeHistory, current: JobGrade) -> str | None:
-    if current not in {JobGrade.ACCEPTABLE, JobGrade.WELL}:
+    if history.baseline is None or current not in {JobGrade.ACCEPTABLE, JobGrade.WELL}:
         return None
-    exceeded = _effective_baseline(history).efficiency_exceeded(
-        tokens_per_success=history.tokens_per_success,
-        seconds_per_success=history.seconds_per_success,
-    )
+    exceeded = history.baseline.efficiency_exceeded()
     return exceeded[0] if exceeded else None
 
 
@@ -417,32 +405,22 @@ def _render_body(
             lines.append(f"- `{item.failure_class}`: `{item.count}` attempt(s) (items: {samples})")
     if current in _EIGHTY_OR_BETTER:
         lines.extend(["", "### Efficiency (grade 80+)", ""])
-        tok = (
-            f"{history.tokens_per_success:.0f}" if history.tokens_per_success is not None else "n/a"
-        )
-        base_tok = (
-            f"{history.baseline_tokens_median:.0f}"
-            if history.baseline_tokens_median is not None
-            else "n/a"
-        )
-        sec = (
-            f"{history.seconds_per_success:.1f}"
-            if history.seconds_per_success is not None
-            else "n/a"
-        )
-        base_sec = (
-            f"{history.baseline_seconds_median:.1f}"
-            if history.baseline_seconds_median is not None
-            else "n/a"
-        )
-        lines.append(f"- **Tokens per success**: `{tok}` (28d median: `{base_tok}`)")
-        lines.append(f"- **Seconds per success**: `{sec}` (28d median: `{base_sec}`)")
+        base = history.baseline or HistoryBaseline()
+        for resource, digits, mean in (
+            ("tokens", 0, history.tokens_per_success),
+            ("seconds", 1, history.seconds_per_success),
+        ):
+            medians = (getattr(base, f"{resource}_median_{span}") for span in ("7d", "28d"))
+            now_txt, base_txt, mean_txt = (
+                f"{value:.{digits}f}" if value is not None else "n/a" for value in (*medians, mean)
+            )
+            lines.append(
+                f"- **{resource.capitalize()} per success**: 7d median `{now_txt}` "
+                f"(28d median: `{base_txt}`, 7d mean: `{mean_txt}`)"
+            )
     if history.baseline is not None:
         under_normal = history.baseline.is_under_normal(latest.ratio)
-        eff_metrics = history.baseline.efficiency_exceeded(
-            tokens_per_success=history.tokens_per_success,
-            seconds_per_success=history.seconds_per_success,
-        )
+        eff_metrics = history.baseline.efficiency_exceeded()
         if under_normal or eff_metrics:
             lines.extend(["", "### Signals", ""])
             if under_normal:
@@ -650,6 +628,22 @@ def fetch_daily_snapshots(
     return {job: tuple(snaps) for job, snaps in per_job_snaps.items()}
 
 
+def _read_baselines(
+    repo_ref: RepoRef, prometheus_url: str | None
+) -> dict[tuple[str, str], HistoryBaseline]:
+    """The recorded 28-day baselines of the repository. A run that finds none says so in one line,
+    because the efficiency and under-normal signals then stay silent (#11401)."""
+    url = prometheus_url or load_settings().prometheus.url
+    baselines = read_prometheus_baselines(url, repo=repo_ref) if url else {}
+    if not baselines:
+        cause = "Prometheus gives no series" if url else "prometheus.url is not set"
+        log_job_line(
+            f"grade-check reads no 28-day baseline for {repo_ref.display}: {cause}",
+            level=logging.WARNING,
+        )
+    return baselines
+
+
 def fetch_grade_histories(
     repo: str, loki_url: str, *, prometheus_url: str | None = None, now: datetime | None = None
 ) -> tuple[WorkflowGradeHistory, ...]:
@@ -661,12 +655,10 @@ def fetch_grade_histories(
 
     classes_by_job = _top_classes_by_job(repo, repo_ref, loki_url, at)
     current_eff = _efficiency_per_success(repo_ref, repo, loki_url, at, GradeWindow.D7.value)
-    resolved_prom = prometheus_url or load_settings().prometheus.url
-    baselines = read_prometheus_baselines(resolved_prom, repo=repo_ref) if resolved_prom else {}
+    baselines = _read_baselines(repo_ref, prometheus_url)
 
     histories: list[WorkflowGradeHistory] = []
     for job in sorted(per_job_snaps):
-        baseline = baselines.get((job, repo.casefold()))
         histories.append(
             WorkflowGradeHistory(
                 job=job,
@@ -674,12 +666,8 @@ def fetch_grade_histories(
                 snapshots=tuple(per_job_snaps[job]),
                 top_classes=classes_by_job.get(job, ()),
                 tokens_per_success=current_eff.get(job, (None, None))[0],
-                baseline_tokens_median=baseline.tokens_median_28d if baseline is not None else None,
                 seconds_per_success=current_eff.get(job, (None, None))[1],
-                baseline_seconds_median=(
-                    baseline.seconds_median_28d if baseline is not None else None
-                ),
-                baseline=baseline,
+                baseline=baselines.get((job, repo.casefold())),
             )
         )
     return tuple(histories)
@@ -698,6 +686,31 @@ def _index_open_grade_issues(
     return by_key
 
 
+def _index_closed_measure_checks(hits: Sequence[IssueSearchHit]) -> dict[str, datetime]:
+    """The newest close time of the grade-100 issues of each workflow key (#11399)."""
+    closed: dict[str, datetime] = {}
+    for hit in hits:
+        marker = parse_grade_marker(hit.body or "")
+        if (
+            marker is not None
+            and marker.grade == JobGrade.CHECK_MEASURE.value
+            and hit.closed_at is not None
+        ):
+            closed[marker.key_hash] = max(hit.closed_at, closed.get(marker.key_hash, hit.closed_at))
+    return closed
+
+
+def _left_100_since(
+    closed_at: datetime, snapshots: Sequence[DailyGradeSnapshot], previous: JobGrade
+) -> bool:
+    """Whether the workflow left grade 100 in a daily check after `closed_at`: the check missed a
+    first pass, or the check before the newest one held another grade (`previous`)."""
+    later = [snap for snap in snapshots if snap.day > closed_at]
+    if any(snap.first_pass < snap.attempts for snap in later):
+        return True
+    return len(later) > 1 and previous != JobGrade.CHECK_MEASURE
+
+
 def _plan_existing_issue(
     history: WorkflowGradeHistory,
     hit: IssueSearchHit,
@@ -706,16 +719,16 @@ def _plan_existing_issue(
     marker: GradeCheckMarker,
     *,
     eff_trigger: str | None,
-    stable_100: int,
 ) -> tuple[PlannedGradeEdit | None, PlannedGradeClose | None]:
-    if prev_marker.grade == JobGrade.CHECK_MEASURE.value and stable_100 >= 7:
+    if current == JobGrade.TOO_FEW:
         return None, PlannedGradeClose(
             number=hit.number,
             job=history.job,
             repo=history.repo,
             comment=(
-                f"Closing after 7 days with no first-pass rule changes for `{history.job}` "
-                f"at grade `100`."
+                f"Closing because the held grade of `{history.job}` is now `too few`. "
+                f"A grade needs {_ENTRY_CHECKS} daily checks in a row with {MIN_ATTEMPTS} "
+                "attempts or more. A later drop or grade `100` files a new issue."
             ),
         )
     if (
@@ -759,8 +772,7 @@ def _new_issue_trigger(
 def _plan_workflow_actions(
     histories: Sequence[WorkflowGradeHistory],
     open_by_key: Mapping[str, tuple[IssueSearchHit, GradeCheckMarker]],
-    *,
-    stable_100_days: Mapping[str, int] | None = None,
+    measure_checked: Mapping[str, datetime],
 ) -> tuple[list[PlannedGradeCreate], list[PlannedGradeEdit], list[PlannedGradeClose]]:
     creates: list[PlannedGradeCreate] = []
     edits: list[PlannedGradeEdit] = []
@@ -784,13 +796,7 @@ def _plan_workflow_actions(
         if existing is not None:
             hit, prev_marker = existing
             edit, close = _plan_existing_issue(
-                history,
-                hit,
-                prev_marker,
-                current,
-                marker,
-                eff_trigger=eff_trigger,
-                stable_100=(stable_100_days or {}).get(history.job, 0),
+                history, hit, prev_marker, current, marker, eff_trigger=eff_trigger
             )
             if edit is not None:
                 edits.append(edit)
@@ -800,6 +806,13 @@ def _plan_workflow_actions(
 
         trigger = _new_issue_trigger(previous, current, eff_trigger)
         if trigger is None:
+            continue
+        checked_at = measure_checked.get(key_hash)
+        if (
+            trigger == "grade_100"
+            and checked_at is not None
+            and not _left_100_since(checked_at, history.snapshots, previous)
+        ):
             continue
         creates.append(
             PlannedGradeCreate(
@@ -871,10 +884,7 @@ def _collect_workflow_signals(
             continue
         latest = max(history.snapshots, key=lambda item: item.day)
         under_normal = history.baseline.is_under_normal(latest.ratio)
-        eff_metrics = history.baseline.efficiency_exceeded(
-            tokens_per_success=history.tokens_per_success,
-            seconds_per_success=history.seconds_per_success,
-        )
+        eff_metrics = history.baseline.efficiency_exceeded()
         if under_normal or eff_metrics:
             reports.append(
                 WorkflowSignalReport(
@@ -964,7 +974,6 @@ def run_grade_check(
     confirm: bool = False,
     dry_run: bool = False,
     histories: Sequence[WorkflowGradeHistory] | None = None,
-    stable_100_days: Mapping[str, int] | None = None,
     session: GitHubSession | None = None,
     filer: Callable[[NewCandidate], CandidateOutcome | int | None] | None = None,
     now: datetime | None = None,
@@ -989,7 +998,7 @@ def run_grade_check(
         )
         hits = gh_client.search_issue_bodies(repo, GRADE_ISSUE_MARKER)
         creates, edits, closes = _plan_workflow_actions(
-            workflow_histories, _index_open_grade_issues(hits), stable_100_days=stable_100_days
+            workflow_histories, _index_open_grade_issues(hits), _index_closed_measure_checks(hits)
         )
         signals = _collect_workflow_signals(workflow_histories)
         _log_planned_actions(creates, edits, closes, signals)
@@ -1017,6 +1026,7 @@ def run_grade_check(
         edited=edited,
         closed=closed,
         signals=signals,
+        baselines=sum(history.baseline is not None for history in workflow_histories),
     )
 
 

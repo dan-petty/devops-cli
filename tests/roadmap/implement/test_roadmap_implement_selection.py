@@ -142,6 +142,22 @@ def test_an_item_with_an_open_body_dependency_is_left_out(
     assert number not in [target.item.number for target in plan.selected]
 
 
+def test_a_copy_of_an_outside_account_hides_no_open_blocker_of_a_staged_item(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, api: GitHubApiFake
+) -> None:
+    """The body names an open issue by its quoted title, and an outside account opened an issue
+    with the same title. The item still waits for the first issue (#11483)."""
+    title = "feat(roadmap): collect the numbers"
+    blocker = seed_staged(store, title=title)
+    number = seed_staged(store, body=f'## Dependencies\n\n- "{title}".\n')
+    seed_staged(store, title=title, author_association="NONE", author_login="someone")
+    push_staged_branch(stage_repo, number=number)
+
+    assert _reasons(_plan(store, stage_repo)).get(number) == (
+        MESSAGES.roadmap.stage_left_dependency.format(issues=f"#{blocker}")
+    )
+
+
 def test_an_item_with_an_open_blocker_of_another_repository_is_left_out(
     store: InMemoryRoadmapStore,
     stage_repo: StageRepo,

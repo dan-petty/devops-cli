@@ -133,6 +133,7 @@ devops sandbox probe [OPTIONS] <identifier>
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--protocol`, `-p` | `string` | - | Network protocol(s) to probe (tcp, http, openapi, grpc). |
+| `--service` | `string` | `` | Name of the gRPC service to check. Empty checks the whole server. |
 | `--path` | `string` | - | HTTP request path(s) to probe for readiness. |
 | `--expected-status` | `string` | - | Expected HTTP response status code(s). |
 | `--regex`, `-r` | `string` | - | Regex pattern to assert against HTTP response body. |

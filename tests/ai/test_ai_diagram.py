@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 from devops_cli.ai.diagram import generate_architecture_diagram, generate_threat_diagram
 from devops_cli.commands.ai import app as ai_app
 from devops_cli.main import app as root_app
+from tests.support.workspace_clone import make_workspace_clone
 
 runner = CliRunner()
 
@@ -82,3 +83,19 @@ def test_architecture_diagram_lists_the_nested_worktrees_packages(
     components = [component["name"] for component in generate_architecture_diagram().components]
 
     assert components == ["worktree_only"]
+
+
+def test_architecture_diagram_lists_the_packages_of_the_clone_it_runs_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify the architecture diagram lists the subsystems of the clone under `repos/`, or of
+    the worktree of the clone, that it runs in, and not those of the workspace around them."""
+    trees = make_workspace_clone(tmp_path)
+    listed = {}
+    for name, tree in trees._asdict().items():
+        (tree / "src" / "devops_cli" / f"{name}_only").mkdir(parents=True)
+    for name in ("clone", "worktree"):
+        monkeypatch.chdir(getattr(trees, name))
+        listed[name] = [part["name"] for part in generate_architecture_diagram().components]
+
+    assert listed == {"clone": ["clone_only"], "worktree": ["worktree_only"]}

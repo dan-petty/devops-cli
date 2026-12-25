@@ -351,7 +351,6 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("argo", "cd", "applications", "list"), 30.0, True, False),
     (("argo", "cd", "applications", "get"), 30.0, True, False),
     (("argo", "cd", "fleet", "sync"), 300.0, False, True),
-    (("argo", "rollouts", "analyze"), 300.0, False, True),
     (("branches", "list"), 60.0, True, False),
     (("brain", "add"), 60.0, False, True),
     (("brain", "digest"), 60.0, True, True),
@@ -1154,8 +1153,7 @@ CONST_GITHUB_DIFF_MEDIA_TYPE: Final[str] = "application/vnd.github.diff"
 CONST_GITHUB_COMPARE_FILES_LIMIT: Final[int] = 300
 # The `repo` and `row` of a GitHub request that no Service worker and no job row sent (#2475).
 CONST_GITHUB_REQUEST_SCOPE_OTHER: Final[str] = "other"
-# The `row` of the read of the open work of a repository after a Service round, which sets the
-# poll interval of the repository (#3672, #6012).
+# The `row` of the read of the open work of a repository after a Service round (#3672, #6012).
 CONST_GITHUB_REQUEST_ROW_IDLE_CHECK: Final[str] = "idle_check"
 # The characters that open and close an expression in a URI template (RFC 6570, section 2.2).
 # gidgethub expands every path as a template, so the session sends them percent-encoded.
@@ -1289,13 +1287,6 @@ CONST_K8S_CONFIGMAP_CHANGED_EVENT: Final[str] = "configmap_changed"
 """INFO log message emitted when `devops k8s deploy-stack` applies changed `devops-cli-config` data."""
 CONST_K8S_CONFIGMAP_CHANGED_LOGGER: Final[str] = "devops_cli.k8s.configmap"
 """Logger name used for `configmap_changed` INFO records exported by `OTelLoggingHandler`."""
-CONST_K8S_PLACEHOLDER_HOST_APPLICATIONS: Final[tuple[str, ...]] = (
-    "devops",
-    "ingress",
-    "mattermost",
-)
-"""The Argo CD Applications that can render a placeholder host: the infra repo sets their real
-hosts with Kustomize patches of the Application (#7257)."""
 CONST_K8S_KUSTOMIZATION_NAMES: Final[tuple[str, ...]] = (
     "kustomization.yaml",
     "kustomization.yml",
@@ -2993,6 +2984,9 @@ CONST_ROLLOUT_FIELD_PAUSE_CONDITIONS: Final[str] = "pauseConditions"
 CONST_ROLLOUT_FIELD_CONTROLLER_PAUSE: Final[str] = "controllerPause"
 CONST_ROLLOUT_FIELD_RESTART_AT: Final[str] = "restartAt"
 
+# The status of a sync that Argo CD accepted. Argo CD answers the request before the sync ends.
+CONST_ARGO_SYNC_STATUS_REQUESTED: Final = "Sync requested"
+
 # Terminal Argo Workflow phases. Closed set defined by the Argo Workflows
 # controller's `status.phase` enumeration.
 CONST_ARGO_WORKFLOW_PHASE_SUCCEEDED: Final[str] = "Succeeded"
@@ -4196,7 +4190,7 @@ CONST_ROADMAP_STAGE_BODY_MAX_TOKENS: Final[int] = 8_192
 # The comments of the item in the first plan request (#6167): they take the room that the body
 # leaves under its cap, and at most this many tokens of the context cap (at most half of it), so
 # the request is no larger than before. The newest comments come whole; the older ones get a line
-# of an index, and `read_comment` reads any comment whole. The longest comment of a person on
+# of an index. The longest comment of a person on
 # #6058 counts 2,018 tokens, and the comments of #3827 count about 11,000 tokens with one report of
 # a job of 6,791 tokens, so the most recent comments of both fit whole.
 CONST_ROADMAP_STAGE_COMMENTS_MAX_TOKENS: Final[int] = 6_144
@@ -4322,14 +4316,11 @@ CONST_ROADMAP_IMPLEMENT_FILE_MAX_TOKENS: Final[int] = 8000
 # The most tokens of the comments of the item in the inputs of a step (#6167), as much as one
 # packed file. The comments get at most the room that the other inputs leave under the window, so
 # they never take a step over it. The newest comments come whole, the older ones get a line of an
-# index, and the tool `read_comment` reads any comment whole.
+# index.
 CONST_ROADMAP_IMPLEMENT_COMMENTS_MAX_TOKENS: Final[int] = 8000
 # The index of the comments of an item (#6167): each line names a comment by its number, author
-# and time, and shows the first line of its text, cut to this many characters, as a label. The
-# comment itself is never cut: `read_comment` reads it whole, in lines of at most
-# `CONST_ROADMAP_COMMENT_LINE_CHARS` characters, so that a page of a tool answer holds whole lines.
+# and time, and shows the first line of its text, cut to this many characters, as a label.
 CONST_ROADMAP_COMMENT_INDEX_CHARS: Final[int] = 120
-CONST_ROADMAP_COMMENT_LINE_CHARS: Final[int] = 1000
 # How many lines of the output of a failed command a job reports.
 CONST_ROADMAP_IMPLEMENT_OUTPUT_TAIL_LINES: Final[int] = 20
 # The job of `devops roadmap implement` (#2665). The longest log of a failed check, in characters
@@ -4871,7 +4862,6 @@ CONST_ROADMAP_GRADE_CHECK_COMMENT_MARKER: Final[str] = "<!-- devops roadmap grad
 CONST_ROADMAP_INHERIT_COMMENT_MARKER: Final[str] = "<!-- devops roadmap inherit -->"
 CONST_ROADMAP_TASK_COMMENT_MARKER: Final[str] = "<!-- devops roadmap task -->"
 CONST_ROADMAP_SUPERSEDED_COMMENT_MARKER: Final[str] = "<!-- devops roadmap superseded -->"
-CONST_ROADMAP_ALERT_LABELS_COMMENT_MARKER: Final[str] = "<!-- devops roadmap alert-labels -->"
 CONST_ROADMAP_ALERT_CAUSE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap alert-cause -->"
 CONST_ROADMAP_TASK_UPDATE_START_MARKER: Final[str] = "<!-- devops-roadmap-task-update:start -->"
 CONST_ROADMAP_TASK_UPDATE_END_MARKER: Final[str] = "<!-- devops-roadmap-task-update:end -->"
@@ -5107,6 +5097,10 @@ CONST_KUBECONFORM_STATUS_INVALID: Final[str] = "statusInvalid"
 CONST_KUBECONFORM_FINDING_STATUSES: Final[frozenset[str]] = frozenset(
     {CONST_KUBECONFORM_STATUS_INVALID, "statusError"}
 )
+CONST_KUBECONFORM_DEFAULT_SCHEMA_LOCATION: Final[str] = "default"
+"""The value of `-schema-location` that names the built-in location of kubeconform (#11463)."""
+CONST_KUSTOMIZE_API_GROUP: Final[str] = "kustomize.config.k8s.io"
+"""The API group of a kustomization document, which is no object of a cluster (#11463)."""
 
 CONST_LOCAL_PROVIDER_NAMES: Final[frozenset[str]] = frozenset(
     {"ollama", "local", "in-process", "internal"}

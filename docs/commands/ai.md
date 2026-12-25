@@ -1198,7 +1198,6 @@ devops ai analyze pr [OPTIONS] <pr_number>
 | Option / Flag | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--enhanced`, `-e` / `--no-enhanced` | `boolean` | `True` | Generate AI-enhanced metadata (pseudocode, complexity, last_updated). |
-| `--update-all`, `-u` | `boolean` | - | Regenerate all enhanced metadata fields regardless of last_* timestamps. |
 | `--explain`, `-x` | `boolean` | - | Explain static code analysis metrics and terminology. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1446,7 +1445,7 @@ devops ai harness status [OPTIONS]
 
 ### `devops ai harness offload`
 
-**Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot.**
+**Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot. Exits 1 with the status `incomplete` when the search stops at its limit, and with `failed` when it cannot run.**
 
 ```bash
 devops ai harness offload [OPTIONS]
@@ -1463,7 +1462,7 @@ devops ai harness offload [OPTIONS]
 
 ### `devops ai harness run`
 
-**Run the sub-agent's local AST or glob search for a task and report what it found.**
+**Run the sub-agent's local AST or glob search for a task and report what it found. Exits 1 with the status `incomplete` when the search stops at its limit, and with `failed` when it cannot run.**
 
 ```bash
 devops ai harness run [OPTIONS] <task>

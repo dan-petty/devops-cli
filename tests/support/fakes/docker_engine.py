@@ -29,6 +29,7 @@ import struct
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -101,6 +102,16 @@ def _api_error(
         response=response,
         explanation=explanation,
     )
+
+
+def docker_api_error(
+    status_code: int, explanation: str, path: str = "/containers/sandbox"
+) -> docker.errors.APIError:
+    """The SDK error for an Engine API reply of this status and explanation."""
+    error: type[docker.errors.APIError] = (
+        docker.errors.NotFound if status_code == 404 else docker.errors.APIError
+    )
+    return _api_error(error, status_code, HTTPStatus(status_code).phrase, path, explanation)
 
 
 def _refuse_keywords(method: str, given: Mapping[str, Any], allowed: frozenset[str]) -> None:

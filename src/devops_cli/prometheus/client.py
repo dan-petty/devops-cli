@@ -4,9 +4,9 @@
 It dials only what its egress level allows: the HTTP entry point checks each address at the
 connect (`devops_cli.http.entry`). It reads with the retry policy of a cluster service
 (`devops_cli.http.retry`), so a Prometheus that starts again after a node drain gets more attempts,
-and a request that still fails raises one `ServiceRequestError`. The commands, the rollout gate and
-the health gate of `devops infra apply` share it, so no second copy of the instant query exists. A
-command prints and exits; this module raises.
+and a request that still fails raises one `ServiceRequestError`. The commands and the health gate of
+`devops infra apply` share it, so no second copy of the instant query exists. A command prints and
+exits; this module raises.
 
 `expression_problem` and `parse_duration` hold the checks that save a round trip: a PromQL
 expression that is too long or malformed, and a relative duration such as `30m`.

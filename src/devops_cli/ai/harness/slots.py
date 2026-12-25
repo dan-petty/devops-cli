@@ -323,19 +323,20 @@ class SubAgentResult(BaseModel):
         }
 
 
-def _walk_python_files(repo_path: Path, max_files: int = 100) -> list[Path]:
-    """Discover Python source files while pruning excluded directories."""
+def _walk_python_files(repo_path: Path, max_files: int) -> tuple[list[Path], bool]:
+    """Discover Python source files while pruning excluded directories: at most max_files of them,
+    and whether the walk left one more out."""
     matched: list[Path] = []
     if not repo_path.is_dir():
-        return matched
+        return matched, False
 
     for item in repo_path.rglob("*.py"):
         if is_ignored_by_git(repo_path, item):
             continue
-        matched.append(item)
         if len(matched) >= max_files:
-            break
-    return matched
+            return matched, True
+        matched.append(item)
+    return matched, False
 
 
 def _collect_matching_symbols(
@@ -358,9 +359,10 @@ def _collect_matching_symbols(
             _collect_matching_symbols(node.children, rel_path, query_lower, matches)
 
 
-def _scout_files(root: Path, pattern: str, max_results: int) -> tuple[list[str], int]:
-    """Return the files under root whose name matches pattern, at most max_results of them, and
-    the count of files scanned. A file that git ignores is not scanned."""
+def _scout_files(root: Path, pattern: str, max_results: int) -> tuple[list[str], int, bool]:
+    """Return the files under root whose name matches pattern, at most max_results of them, the
+    count of files scanned, and whether the scan left one more match out. A file that git ignores
+    is not scanned."""
     matched: list[str] = []
     scanned = 0
     for item in root.rglob("*"):
@@ -368,10 +370,10 @@ def _scout_files(root: Path, pattern: str, max_results: int) -> tuple[list[str],
             continue
         scanned += 1
         if fnmatch.fnmatch(item.name, pattern):
-            matched.append(str(item.relative_to(root)))
             if len(matched) >= max_results:
-                break
-    return matched, scanned
+                return matched, scanned, True
+            matched.append(str(item.relative_to(root)))
+    return matched, scanned, False
 
 
 class SubAgentSlot(BaseSlot):
@@ -420,6 +422,24 @@ class SubAgentSlot(BaseSlot):
 
     timeout_seconds: float = 60.0
 
+    def _search_result(
+        self, output: str, data: dict[str, Any], start_time: float, limit: str | None
+    ) -> SubAgentResult:
+        """The result of a search that ran. A search that stopped at a limit left files out, so it
+        is `incomplete` and says so: what it did not find can exist."""
+        error = (
+            f"The search is not complete: it stopped at the limit of {limit}." if limit else None
+        )
+        return SubAgentResult(
+            subagent_id=self.subagent_id,
+            role=self.role,
+            status="incomplete" if error else "success",
+            output=f"{error}\n{output}" if error else output,
+            data=data,
+            duration_seconds=round(time.perf_counter() - start_time, 4),
+            error=error,
+        )
+
     def offload_ast_search(
         self,
         repo_path: Path | str,
@@ -443,7 +463,7 @@ class SubAgentSlot(BaseSlot):
                     error=f"NotADirectoryError: {repo_path}",
                     duration_seconds=round(elapsed, 4),
                 )
-            py_files = _walk_python_files(root, max_files=max_files)
+            py_files, stopped = _walk_python_files(root, max_files)
             for file_path in py_files:
                 file_node = parse_file_symbols(file_path, root)
                 if file_node and file_node.symbols:
@@ -457,16 +477,11 @@ class SubAgentSlot(BaseSlot):
                 output_lines.append(
                     f"- {m['kind']} {m['name']}{m['signature']} ({m['file']}:{m['line_number']})"
                 )
-            output_text = "\n".join(output_lines)
-            elapsed = time.perf_counter() - start_time
-
-            return SubAgentResult(
-                subagent_id=self.subagent_id,
-                role=self.role,
-                status="success",
-                output=output_text,
-                data={"symbol": symbol_name, "matches": matches, "files_scanned": len(py_files)},
-                duration_seconds=round(elapsed, 4),
+            return self._search_result(
+                "\n".join(output_lines),
+                {"symbol": symbol_name, "matches": matches, "files_scanned": len(py_files)},
+                start_time,
+                f"{max_files} Python files" if stopped else None,
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("SubAgentSlot AST search failure: %s", exc)
@@ -501,20 +516,16 @@ class SubAgentSlot(BaseSlot):
                     error=f"NotADirectoryError: {repo_path}",
                     duration_seconds=round(elapsed, 4),
                 )
-            matched_files, files_scanned = _scout_files(root, pattern, max_results)
+            matched_files, files_scanned, stopped = _scout_files(root, pattern, max_results)
 
             output_text = f"Scouted {len(matched_files)} files matching '{pattern}':\n" + "\n".join(
                 f"- {f}" for f in matched_files
             )
-            elapsed = time.perf_counter() - start_time
-
-            return SubAgentResult(
-                subagent_id=self.subagent_id,
-                role=self.role,
-                status="success",
-                output=output_text,
-                data={"pattern": pattern, "files": matched_files, "files_scanned": files_scanned},
-                duration_seconds=round(elapsed, 4),
+            return self._search_result(
+                output_text,
+                {"pattern": pattern, "files": matched_files, "files_scanned": files_scanned},
+                start_time,
+                f"{max_results} matching files" if stopped else None,
             )
         except Exception as exc:  # noqa: BLE001
             elapsed = time.perf_counter() - start_time
@@ -548,7 +559,7 @@ class SubAgentSlot(BaseSlot):
                     error=f"NotADirectoryError: {repo_path}",
                     duration_seconds=round(elapsed, 4),
                 )
-            py_files = _walk_python_files(root, max_files=max_files)
+            py_files, stopped = _walk_python_files(root, max_files)
             for file_path in py_files:
                 file_node = parse_file_symbols(file_path, root)
                 if not file_node:
@@ -564,16 +575,11 @@ class SubAgentSlot(BaseSlot):
                         }
                     )
 
-            output_text = f"Cataloged {len(catalog)} symbols across {len(py_files)} files."
-            elapsed = time.perf_counter() - start_time
-
-            return SubAgentResult(
-                subagent_id=self.subagent_id,
-                role=self.role,
-                status="success",
-                output=output_text,
-                data={"symbols": catalog, "file_count": len(py_files)},
-                duration_seconds=round(elapsed, 4),
+            return self._search_result(
+                f"Cataloged {len(catalog)} symbols across {len(py_files)} files.",
+                {"symbols": catalog, "file_count": len(py_files)},
+                start_time,
+                f"{max_files} Python files" if stopped else None,
             )
         except Exception as exc:  # noqa: BLE001
             elapsed = time.perf_counter() - start_time
@@ -628,16 +634,14 @@ class TieredExecutionResult(BaseModel):
 
 def _evaluate_tiered_status(sub_results: list[SubAgentResult]) -> str:
     """Determine tiered execution status from sub-agent outcome statuses."""
-    if not sub_results:
+    statuses = {r.status for r in sub_results}
+    if statuses <= {"success"}:
         return "completed"
-    successes = sum(1 for r in sub_results if r.status == "success")
-    if successes == len(sub_results):
-        return "completed"
-    return "failed"
+    return "incomplete" if statuses <= {"success", "incomplete"} else "failed"
 
 
 def _summarize_search(task: str, status: str, sub_results: list[SubAgentResult]) -> str:
-    """Summarize what the searches found, or why they failed."""
+    """Summarize what the searches found and the limit that stopped one, or why they failed."""
     if status == "failed":
         errors = [r.error or r.output for r in sub_results if r.error or r.output]
         detail = f": {'; '.join(errors)}" if errors else "."
@@ -655,7 +659,8 @@ def _summarize_search(task: str, status: str, sub_results: list[SubAgentResult])
         finding_clauses.append(f"{scouted_files} matched file(s)")
 
     findings_text = " and ".join(finding_clauses) if finding_clauses else "nothing"
-    return f"Found {findings_text} for task '{task}'."
+    limits = [r.error for r in sub_results if r.error]
+    return " ".join([f"Found {findings_text} for task '{task}'.", *limits])
 
 
 def _describe_search(symbol_query: str | None, file_pattern: str | None) -> str:

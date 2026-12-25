@@ -40,6 +40,7 @@ from devops_cli.roadmap.stores.listing_snapshot import (
     snapshot_root,
 )
 from devops_cli.roadmap.stores.store import IssueRecord
+from devops_cli.valkey.cache import ValkeyCacheTier
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import API, GitHubApiFake, github_json, next_page
 from tests.support.fakes.http import WebFake
@@ -405,6 +406,23 @@ def test_the_listing_reads_the_issue_after_the_watermark_once_and_keeps_the_snap
         LISTING_SCHEMA_KEY,
         [2, 1],
     )
+
+
+def test_the_listing_writes_no_key_of_the_roadmap_state(
+    github_api: GitHubApiFake, tmp_path: Path, roadmap_state_valkey: ValkeyCacheTier
+) -> None:
+    """The scheduled review sends an ACL user that may write no key, so its listing leaves out the
+    item read model, which each other listing of the roadmap store writes (#4582)."""
+    review, intake = _stores(tmp_path)
+    _held(intake, full_at=WATERMARK - timedelta(hours=1))
+    _changed_since(github_api, "2026-11-11T14:28:04Z")
+
+    records = read_listing(
+        get_github_session(), REPO, intake, Reads(), start=START, review_snapshots=review, now=END
+    )
+
+    assert [record["number"] for record in records] == [2, 1]
+    assert roadmap_state_valkey.client.execute("DBSIZE") == 0
 
 
 def test_an_old_snapshot_of_this_schema_gives_only_the_changes_after_its_watermark(

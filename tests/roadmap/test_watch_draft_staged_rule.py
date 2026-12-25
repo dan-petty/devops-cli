@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import json
 import logging
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
 import pytest
+from gidgethub import BadRequest, GitHubBroken, HTTPException
 
 from devops_cli.config.constants import (
     CONST_EXIT_TEMPFAIL,
@@ -18,6 +20,7 @@ from devops_cli.config.constants import (
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.git import GitHubOperationError, GitHubRateLimitError
 from devops_cli.github.check_verdict import CheckBucket, PRCheckItem
+from devops_cli.github.error_classifier import classify_http_error
 from devops_cli.roadmap.failure import ACTION_BY_CLASS, FailureAction, FailureClass
 from devops_cli.roadmap.stage.stage_size import StageSize
 from devops_cli.roadmap.steps.ready import mark_ready
@@ -822,6 +825,12 @@ def test_is_app_bot_author_and_cycle_map_edge_formats(config: Any) -> None:
     assert json.loads(increment_watch_cycles({WatchRecordKey.CYCLES: "[1, 2]"}, 99)) == {"99": 1}
 
 
+def _refused_read(error: HTTPException) -> GitHubOperationError:
+    """The error that the client raises for a read of a pull request that GitHub answered with
+    `error`. The number of the pull request holds the digits 502."""
+    return classify_http_error(error, method="GET", path=f"/repos/{REPO}/pulls/15029")
+
+
 def test_mark_ready_check_head_maps_rate_limit_and_retryable_errors_to_exit_75(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -841,8 +850,8 @@ def test_mark_ready_check_head_maps_rate_limit_and_retryable_errors_to_exit_75(
 
     for err, expected in (
         (GitHubRateLimitError("rate limited"), CONST_EXIT_TEMPFAIL),
-        (GitHubOperationError("502 bad gateway"), CONST_EXIT_TEMPFAIL),
-        (GitHubOperationError("422 unprocessable"), 1),
+        (_refused_read(GitHubBroken(HTTPStatus.BAD_GATEWAY)), CONST_EXIT_TEMPFAIL),
+        (_refused_read(BadRequest(HTTPStatus.UNPROCESSABLE_ENTITY)), 1),
     ):
         monkeypatch.setattr(
             "devops_cli.roadmap.steps.ready.get_github_session",

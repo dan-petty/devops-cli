@@ -361,4 +361,10 @@ The naming record of #4533 owns the object names, the labels, the Valkey key for
 
 2026-12-24: Fact out of date: section 8, row `fix-checks`, Marker. The step also writes the record key `fix_checks.failure`, the failure class of the round. A round that did not judge the work writes only its unit in `fix_checks.units`, with its class, and the same head gets the next attempt (#11284).
 
+2026-12-25: Fact out of date: section 8, row `split`, Marker. The record key `split.plan` holds the plan until the split ends (#11491).
+
+2026-12-25: Fact out of date: section 8, row `split`, Skips. A run ends a stopped split although its own parts make the item a tracker (#11491).
+
+2026-12-25: Fact out of date: section 8, row `split`, Idempotency key. A new input hash starts no second split of an item with parts; `--item` does (#11496).
+
 2026-12-25: Fact out of date: section 4. The self-cap of an hour is one window for each rate-limit resource of GitHub, and not one window of all requests (#11446).

@@ -38,9 +38,11 @@ A part of an item that cannot be built as written, or that waits on a `person` q
 that only an outside event settles, moves to new issues (`deferred`, #2423) when the rest of the
 item is Ready. Intake plans each part; `--confirm` files the parts first, each with a body that
 starts with `Split from #<issue>.`, then writes the section and sets Ready. The section names the
-new issues under `Moved to new items` and the job record holds them (`RefineRecordKey.DEFERRED`). A
-part that intake cannot place keeps the item New and waiting on a person. An item that is too big
-for one pull request waits for an agent to split it with `devops roadmap intake`.
+new issues under `Moved to new items`, and the job record holds each one from the time that it
+exists (`RefineRecordKey.DEFERRED`). A failed write of a part fails the attempt, and the item stays
+as it was (#11230). A part that intake cannot place keeps the item New and waiting on a person. An
+item that is too big for one pull request waits for an agent to split it with `devops roadmap
+intake`.
 
 Every item refine does not set Ready gets a next step (`NextStep`, #1758), recorded in its job
 record: the open questions go to a person, a split goes to an agent with the proposed items, and
@@ -145,6 +147,7 @@ import re
 import subprocess
 from collections import deque
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -218,7 +221,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_REFINE_LIMIT
 from devops_cli.config.settings import load_settings
-from devops_cli.core.process import run_subprocess
+from devops_cli.core.process import run_subprocess, token_repository_scope
 from devops_cli.core.repo import get_repo_origin_name
 from devops_cli.docs.path_collector import (
     missing_paths_in_entries,
@@ -848,13 +851,16 @@ class RefineSelection:
 @dataclass(frozen=True)
 class RefineApplied:
     """The counts of the writes of refine. `changed_count` counts the items that changed since
-    the read: refine did not write them, and the next round reads them again (#5299)."""
+    the read: refine did not write them, and the next round reads them again (#5299). `unwritten`
+    names each item that keeps its body and its Status because intake did not file each of its
+    deferred parts (#11230)."""
 
     refined_count: int = 0
     readied_count: int = 0
     split_count: int = 0
     comments_posted: int = 0
     changed_count: int = 0
+    unwritten: tuple[int, ...] = ()
 
     def __add__(self, other: RefineApplied) -> RefineApplied:
         return RefineApplied(
@@ -863,6 +869,7 @@ class RefineApplied:
             self.split_count + other.split_count,
             self.comments_posted + other.comments_posted,
             self.changed_count + other.changed_count,
+            self.unwritten + other.unwritten,
         )
 
 
@@ -1960,13 +1967,19 @@ def title_dependencies(body: str, items: Sequence[Item]) -> TitleDependencies:
     """The issues that the person's Dependencies section names by a quoted Conventional Commit
     title (#4803). A title names the one open Item with that exact title, else the one closed Item
     with it: a delivered dependency holds nothing back. A title that no Item has, or that two
-    Items have, is unmatched, and only `#N` names that issue."""
+    Items have, is unmatched, and only `#N` names that issue.
+
+    Only an Item of a trusted account (`is_trusted`) has a title here. Any account can give its
+    issue the title of another one, or a title that another one had before a rename, so a copy
+    could hide an open blocker or hold back a free item (#11483). A closed Item holds nothing back,
+    so a read of the open Items gives the same blockers as a read of every Item."""
     titles = _quoted_titles(body)
     if not titles:
         return TitleDependencies()
     by_title: dict[str, list[Item]] = {}
     for item in items:
-        by_title.setdefault(item.title, []).append(item)
+        if item.title in titles and is_trusted(item):
+            by_title.setdefault(item.title, []).append(item)
     numbers: list[int] = []
     unmatched: list[str] = []
     for title in titles:
@@ -6473,31 +6486,52 @@ def _recorded_deferral_refs(item: Item, *, repo: str = "") -> list[_DeferredRef]
     return [entry for entry in parsed if entry is not None]
 
 
+def _configured_repos() -> dict[str, str]:
+    """Each entry of `service.repos` by the key of its repository."""
+    return {
+        ref.key: entry
+        for entry in load_settings().service.repos
+        if (ref := repo_ref_or_none(entry)) is not None
+    }
+
+
+@contextmanager
 def _deferred_store_for(
     store: RoadmapStore,
     target_repo: str,
     *,
     item_repo: str,
     cache: dict[str, RoadmapStore],
-) -> RoadmapStore:
+) -> Iterator[RoadmapStore]:
+    """The store of `target_repo`, for calls inside the context: `store` for the repository of the
+    item, else a store whose calls have a token of `target_repo`. The token of a refine pod names
+    the repository of the item, and GitHub refuses with HTTP 403 its writes to an issue of another
+    repository (#11230). A repository outside `service.repos` gets no token of its own: a
+    collaborator can edit the recorded references, which the body of the item holds."""
     if not target_repo or (item_repo and RepoRef(target_repo) == RepoRef(item_repo)):
-        return store
+        yield store
+        return
     key = RepoRef(target_repo).key
     if key not in cache:
         cache[key] = get_roadmap_store(target_repo)
-    return cache[key]
+    with token_repository_scope(target_repo if key in _configured_repos() else None):
+        yield cache[key]
 
 
 def _recorded_deferrals(
     store: RoadmapStore, item: Item, *, repo: str = ""
 ) -> list[tuple[_DeferredRef, str]]:
-    """The reference and title of each issue that refine filed for a deferred part of `item`."""
+    """The reference and title of each issue that refine filed for a deferred part of `item`, also
+    of an issue that holds no Priority yet: a write of its placement failed, and the intake of its
+    repository places it (#11230)."""
     stores: dict[str, RoadmapStore] = {}
-    found = (
-        (ref, _deferred_store_for(store, ref.repo, item_repo=repo, cache=stores).item(ref.number))
-        for ref in _recorded_deferral_refs(item, repo=repo)
-    )
-    return [(ref, filed.title) for ref, filed in found if filed is not None]
+    found: list[tuple[_DeferredRef, str]] = []
+    for ref in _recorded_deferral_refs(item, repo=repo):
+        with _deferred_store_for(store, ref.repo, item_repo=repo, cache=stores) as target_store:
+            filed = target_store.issue(ref.number)
+        if filed is not None:
+            found.append((ref, filed.title))
+    return found
 
 
 def _joined(text: str) -> str:
@@ -6571,11 +6605,7 @@ def _plan_deferrals(
         (_joined(title), RepoRef(ref.repo).key if ref.repo else "")
         for ref, title in _recorded_deferrals(store, item, repo=repo)
     }
-    configured = {
-        ref.key: entry
-        for entry in load_settings().service.repos
-        if (ref := repo_ref_or_none(entry)) is not None
-    }
+    configured = _configured_repos()
     parts: list[tuple[DeferredPart, str, bool]] = []
     for part in proposal.deferred:
         target_repo, is_foreign = _target_for_part(part, item_repo=repo, configured=configured)
@@ -6613,13 +6643,13 @@ def _plan_deferrals(
         refused = MESSAGES.roadmap.refine_deferred_refused.format(
             title=candidate.title, repo=target_repo
         )
-        target_store = (
-            _deferred_store_for(store, target_repo, item_repo=repo, cache=stores)
-            if is_foreign
-            else store
-        )
         try:
-            plan = plan_intake(target_store, repo=target_repo, model=intake_model, new=candidate)
+            with _deferred_store_for(
+                store, target_repo, item_repo=repo, cache=stores
+            ) as target_store:
+                plan = plan_intake(
+                    target_store, repo=target_repo, model=intake_model, new=candidate
+                )
         except SecurityError:
             return (), refused
         if any(decision.outcome is not Outcome.PLACE for decision in plan.decisions):
@@ -7443,38 +7473,40 @@ def _tell_outside_authors(store: RoadmapStore, plan: RefinePlan) -> int:
 
 def _file_deferrals(
     store: RoadmapStore, refined: RefinedItem, *, repo: str
-) -> tuple[_DeferredRef, ...] | None:
+) -> tuple[_DeferredRef, ...]:
     """File the deferred parts of `refined` through intake, and return the references of every part
-    of the item, the recorded ones first. When a part is not filed, record the parts that are,
-    log a warning and return None, so the item keeps its body and its Status (#2423, #8458)."""
+    of the item, the recorded ones first (#2423, #8458).
+
+    The job record of the item names each new issue as soon as the issue exists, before the other
+    writes of its placement. So the next round knows the issue and files no second one, also when
+    a later write fails or the pod stops (#11230). When intake does not make each write of a part,
+    log a warning and raise `RoadmapRefineError`, so the item keeps its body and its Status."""
     refs = _recorded_deferral_refs(refined.item, repo=repo)
-    initial_count = len(refs)
+    count = len(refs) + len(refined.deferred)
     stores: dict[str, RoadmapStore] = {}
     for deferral in refined.deferred:
         is_foreign = bool(deferral.part.repository) and (
             not repo or RepoRef(deferral.part.repository) != RepoRef(repo)
         )
         target_repo = deferral.part.repository if is_foreign else repo
-        target_store = (
-            _deferred_store_for(store, target_repo, item_repo=repo, cache=stores)
-            if is_foreign
-            else store
-        )
-        applied = apply_intake(target_store, deferral.plan, repo=target_repo)
-        (decision,) = deferral.plan.decisions
-        number = applied.filed[0] if applied.filed else decision.subject.number
-        if applied.failed or not applied.placed or number is None:
-            if len(refs) > initial_count:
+
+        def record(number: int, *, part_repo: str = target_repo if is_foreign else "") -> None:
+            refs.append(_DeferredRef(number=number, repo=part_repo))
+            # The item is in the repository of the setting, not in the one of the part.
+            with token_repository_scope(None):
                 store.set_marks(refined.item, {RefineRecordKey.DEFERRED: _deferrals_text(refs)})
-            logger.warning(
-                MESSAGES.roadmap.refine_deferred_incomplete.format(
-                    number=refined.item.number,
-                    filed=len(refs),
-                    count=initial_count + len(refined.deferred),
-                )
+
+        (decision,) = deferral.plan.decisions
+        if decision.subject.number is not None:
+            record(decision.subject.number)
+        with _deferred_store_for(store, target_repo, item_repo=repo, cache=stores) as target_store:
+            applied = apply_intake(target_store, deferral.plan, repo=target_repo, on_filed=record)
+        if applied.failed or not applied.placed:
+            message = MESSAGES.roadmap.refine_deferred_incomplete.format(
+                number=refined.item.number, filed=len(refs), count=count
             )
-            return None
-        refs.append(_DeferredRef(number=number, repo=target_repo if is_foreign else ""))
+            logger.warning(message)
+            raise RoadmapRefineError(message, failed_items=[refined.item.number])
     return tuple(refs)
 
 
@@ -7594,12 +7626,13 @@ def _apply_refined(
 
     held_unit = _ensure_refine_unit(store, r.item, repo=repo, unit=unit, attempt_out=attempt_out)
     # The deferred parts are filed first: an item whose parts are not all filed is not set
-    # Ready, and the next round files the rest (#2423)
+    # Ready, and the next round files the rest (#2423). The attempt then failed (#11230).
     recorded_deferred = tuple(_recorded_deferral_refs(r.item, repo=repo))
-    deferred = _file_deferrals(store, r, repo=repo) if r.deferred else ()
-    if deferred is None:
-        check_in(store, r.item.number, CheckoutJob.REFINE, unit=held_unit, result=r.next_step.value)
-        return RefineApplied()
+    try:
+        deferred = _file_deferrals(store, r, repo=repo) if r.deferred else ()
+    except RoadmapRefineError:
+        check_in(store, r.item.number, CheckoutJob.REFINE, unit=held_unit, result=_ATTEMPT_ERROR)
+        raise
     deferred_changed = bool(deferred) and deferred != recorded_deferred
     # The section names the new items, the last part of it, and the record holds its hash (#6196)
     body = _with_moved(r.new_body, recorded_deferred, deferred) if deferred else r.new_body
@@ -7712,10 +7745,14 @@ def _apply_waiting(store: RoadmapStore, plan: RefinePlan) -> int:
 def apply_refine(store: RoadmapStore, plan: RefinePlan) -> RefineApplied:
     """Applies the planned writes to GitHub: updates issue body, marks, status and comments,
     records the body of an item too big to refine or failing on its own text, and records each
-    comment that the cap on refine's comments stopped."""
+    comment that the cap on refine's comments stopped. An item whose deferred parts are not all
+    filed is in `unwritten`, and the other items are still written."""
     applied = RefineApplied()
     for refined in plan.refined_items:
-        applied += _apply_result(store, refined, repo=plan.repo)
+        try:
+            applied += _apply_result(store, refined, repo=plan.repo)
+        except RoadmapRefineError as unfiled:
+            applied += RefineApplied(unwritten=unfiled.failed_items)
     for failure in plan.failed_items:
         applied += _apply_result(store, failure, repo=plan.repo)
     return applied + RefineApplied(comments_posted=_apply_waiting(store, plan))

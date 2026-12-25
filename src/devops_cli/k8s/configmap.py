@@ -63,11 +63,10 @@ _BlockDumper.add_representer(str, _represent_text)
 def _service_block(
     repos: Sequence[str],
     github_app: GitHubAppConfig,
-    poll_interval_seconds: int | None,
     github_requests_per_hour: int | None,
 ) -> dict[str, Any]:
     """The ConfigMap's `service` section: the repositories, the GitHub App the Service acts as,
-    and the timings and the hourly request budget when set."""
+    and the hourly request budget when set."""
     clean_repos = [r.strip() for r in repos if r and r.strip()]
     if not clean_repos or _missing_app_settings(github_app):
         raise KubernetesContextError(
@@ -95,10 +94,7 @@ def _service_block(
             mode="json", exclude={"token_repository", "drift_check"}
         ),
     }
-    optional = {
-        "poll_interval_seconds": poll_interval_seconds,
-        "github_requests_per_hour": github_requests_per_hour,
-    }
+    optional = {"github_requests_per_hour": github_requests_per_hour}
     service.update({key: value for key, value in optional.items() if value is not None})
     return service
 
@@ -131,7 +127,6 @@ def render_devops_configmap_content(
     template_content: str,
     repos: Sequence[str],
     github_app: GitHubAppConfig,
-    poll_interval_seconds: int | None = None,
     github_requests_per_hour: int | None = None,
     *,
     infra_repos: Sequence[InfraRepoConfig] = (),
@@ -160,9 +155,7 @@ def render_devops_configmap_content(
         raise KubernetesContextError(
             "Could not locate standard service configuration block in devops ConfigMap template."
         )
-    config["service"] = _service_block(
-        repos, github_app, poll_interval_seconds, github_requests_per_hour
-    )
+    config["service"] = _service_block(repos, github_app, github_requests_per_hour)
     _apply_infra_repos(config, infra_repos)
     if drop_secret_keys:
         config = drop_credential_keys(config)
@@ -238,7 +231,6 @@ def render_active_devops_configmap(
     effective_repos = _configured_repos(active_settings)
     github_app = _configured_app(active_settings)
 
-    poll_interval = active_settings.service.poll_interval_seconds
     # The Service keeps its own default unless a source sets the budget: the ConfigMap copies no
     # default into the cluster (#2755).
     budget = (
@@ -252,7 +244,6 @@ def render_active_devops_configmap(
         template_text,
         repos=effective_repos,
         github_app=github_app,
-        poll_interval_seconds=poll_interval,
         github_requests_per_hour=budget,
         infra_repos=active_settings.infra.repos,
         drop_secret_keys=drop_secret_keys,

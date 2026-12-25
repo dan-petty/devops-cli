@@ -16,11 +16,12 @@ origin class, the privacy gate of #9687, deny, dedupe, caps, fill guard, version
 one ids-only log line. A refusal names its rule and never the value. A write that the store does
 not take raises `BrainStoreError`.
 
-**`write_entries`** is the one writer of an entry. The accept step of `brain_proposals` is its
-only caller. For each proposal it watches the entries hashes and the pending hash, sets the entry
-field with no TTL, keeps each field of the old record that it does not name, deletes the pending
-field and, when the scope changed, the field in the old hash, in one `MULTI`. After the batch of a
-scope it adds 1 to the counter of the scope in `brain-rev`.
+**`write_entries`** is the one writer of an entry. Its callers are the accept step of
+`brain_proposals` and the restore of `brain_purge`. For each proposal it watches the entries hashes
+and the pending hash, sets the entry field with no TTL, keeps each field of the old record that it
+does not name, deletes the pending field and, when the scope changed, the field in the old hash, in
+one `MULTI`. A restore gives the record of its snapshot, and the entry is that record as it is. After
+the batch of a scope it adds 1 to the counter of the scope in `brain-rev`.
 """
 
 from __future__ import annotations
@@ -810,12 +811,6 @@ def record_deny(scope: str, identifier: str, reason: str, rev: str = "") -> None
         _send(client, "HSET", key, identifier, payload)
 
 
-def lift_deny(scope: str, identifier: str) -> int:
-    """Clear the deny of `identifier` in `scope`, and give the count of fields deleted. Only the
-    accept step calls it, for a curator op `restore`."""
-    return int(_send(store_client(), "HDEL", deny_key(scope.casefold()), identifier) or 0)
-
-
 # ── links ─────────────────────────────────────────────────────────────────────────────────
 
 
@@ -945,10 +940,15 @@ def _over_caps(
 
 
 def _write_one(
-    client: ValkeyClient, config: RoadmapBrainConfig, pending: Mapping[str, Any], moment: datetime
+    client: ValkeyClient,
+    config: RoadmapBrainConfig,
+    pending: Mapping[str, Any],
+    moment: datetime,
+    restored: Mapping[str, Any] | None,
 ) -> WriteOutcome:
     """One proposal in one `WATCH`/`MULTI`: the entry field with no TTL, the delete of the pending
-    field and, for a scope change, the delete of the field in the old hash."""
+    field and, for a scope change, the delete of the field in the old hash. `restored` is the record
+    of a snapshot, which the entry then is."""
     scope, identifier, pid, op = (
         pending["scope"],
         pending["identifier"],
@@ -969,7 +969,8 @@ def _write_one(
         if old is None and op == "update":
             status[0] = "missing"
             return []
-        payload = json.dumps(_entry(pending, old, moment), sort_keys=True)
+        entry = _entry(pending, old, moment) if restored is None else restored
+        payload = json.dumps(entry, sort_keys=True)
         if old_scope != scope and _over_caps(read, config, scope, len(payload.encode("utf-8"))):
             status[0] = "refused_cap"
             return []
@@ -993,14 +994,21 @@ def _write_one(
 
 
 def write_entries(
-    proposals: Sequence[Mapping[str, Any]], *, now: datetime | None = None
+    proposals: Sequence[Mapping[str, Any]],
+    *,
+    now: datetime | None = None,
+    snapshot: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[WriteOutcome, ...]:
     """Write each pending proposal as an entry, and give the outcome of each.
 
-    This is the one writer of durable entries. Only the accept step calls it. A proposal whose
-    pending field is gone is skipped. An op other than `add` and `update` raises, and so does a
-    change of the lifecycle of a decision entry. After the batch of a scope, one `HINCRBY brain-rev
-    <scope> 1` tells the readers that the scope changed.
+    This is the one writer of durable entries. Only the accept step and the restore call it. A
+    proposal whose pending field is gone is skipped. An op other than `add` and `update` raises, and
+    so does a change of the lifecycle of a decision entry. After the batch of a scope, one `HINCRBY
+    brain-rev <scope> 1` tells the readers that the scope changed.
+
+    `snapshot` holds the records of a restore by identifier. The entry is then the record of the
+    snapshot as it is, with its state and its dates, and no field of the old record stays (#11537).
+    The accept step never gives it, so a proposal sets no lifecycle field.
     """
     moment = now or datetime.now(UTC)
     client, config = store_client(), load_settings().roadmap.brain
@@ -1011,7 +1019,8 @@ def write_entries(
             raise BrainStoreError(f"The brain writer does not apply the op {pending['op']}")
         if pending["op"] in DECISION_PROTECTED_OPS:
             raise BrainStoreError("The brain writer does not apply this op in this release")
-        outcome = _write_one(client, config, pending, moment)
+        restored = None if snapshot is None else snapshot[pending["identifier"]]
+        outcome = _write_one(client, config, pending, moment, restored)
         outcomes.append(outcome)
         if outcome.status == "written":
             changed[pending["scope"]] = None
@@ -1135,7 +1144,6 @@ __all__ = [
     "expire_entries",
     "h16",
     "known_scopes",
-    "lift_deny",
     "measure_hashes",
     "pending_key",
     "propose",

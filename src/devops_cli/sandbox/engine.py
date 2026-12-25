@@ -377,7 +377,15 @@ class WorkloadSandboxEngine:
                 return instance
             except BaseException as exc:
                 if container_id:
-                    self._terminate_container(container_id, timeout=1)
+                    try:
+                        self._terminate_container(container_id, timeout=1)
+                    except DockerError as removal_exc:
+                        logger.warning(
+                            "Failed to remove sandbox container %s during cleanup: %s",
+                            container_id,
+                            removal_exc,
+                            exc_info=True,
+                        )
                 self.registry.remove_instance(instance_id)
                 if isinstance(exc, SandboxError):
                     raise
@@ -399,7 +407,15 @@ class WorkloadSandboxEngine:
         try:
             container.start()
         except Exception as exc:
-            engine.remove_container(str(container.id), force=True)
+            try:
+                engine.remove_container(str(container.id), force=True)
+            except DockerError as removal_exc:
+                logger.warning(
+                    "Failed to remove sandbox container %s during cleanup: %s",
+                    container.id,
+                    removal_exc,
+                    exc_info=True,
+                )
             raise SandboxError(
                 f"Failed starting sandbox container: {exc}",
                 details={"image": config.image},
@@ -480,7 +496,8 @@ class WorkloadSandboxEngine:
             return inst
 
         with trace_span("sandbox.stop", attributes={"instance_id": inst.instance_id}):
-            self._terminate_container(inst.container_id, timeout=timeout)
+            if inst.container_id:
+                self._terminate_container(inst.container_id, timeout=timeout)
             final_uptime = self._compute_uptime(inst.created_at)
             return self.registry.update_instance_status(
                 inst.instance_id,
@@ -542,6 +559,7 @@ class WorkloadSandboxEngine:
         regex: str | None = None,
         timeout: float = 5.0,
         latency_budget_ms: float | None = None,
+        grpc_service: str = "",
     ) -> SandboxProbeReport:
         """Run health and readiness probes against a deployed sandbox instance."""
         inst = self.registry.get_instance(identifier)
@@ -560,6 +578,7 @@ class WorkloadSandboxEngine:
             regex=regex,
             timeout=timeout,
             latency_budget_ms=latency_budget_ms,
+            grpc_service=grpc_service,
         )
 
     def metrics(

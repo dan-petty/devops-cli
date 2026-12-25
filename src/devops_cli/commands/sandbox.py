@@ -16,6 +16,7 @@ from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.models import CommandDryRunResult
 from devops_cli.dry_run.requests import render_request_plan
 from devops_cli.dry_run.state import is_dry_run, set_dry_run
+from devops_cli.exceptions.docker import DockerError
 from devops_cli.exceptions.sandbox import (
     SandboxError,
     SandboxNotFoundError,
@@ -293,6 +294,7 @@ def stop(
         else ([instance_id] if instance_id else [])
     )
 
+    failures: list[str] = []
     for target in stop_targets:
         try:
             stopped = engine.stop(target, timeout=timeout)
@@ -301,6 +303,10 @@ def stop(
             )
         except SandboxNotFoundError as exc:
             print_error(f"Cannot stop '{target}': {exc}")
+        except DockerError as exc:
+            failures.append(f"Cannot stop '{target}': {exc}")
+    if failures:
+        raise SandboxError("; ".join(failures))
     return None
 
 
@@ -388,15 +394,15 @@ def _render_probe_report(report: SandboxProbeReport) -> None:
     rows = [
         [
             r.protocol.value.upper(),
-            r.target,
+            escape_text(r.target),
             _format_status_badge(r.status),
             f"{r.latency_ms:.1f}",
             str(r.status_code) if r.status_code is not None else "-",
-            r.message or "-",
+            escape_text(r.message or "-"),
         ]
         for r in report.results
     ]
-    print_table(f"Probe Results: {report.target}", columns, rows)
+    print_table(f"Probe Results: {escape_text(report.target)}", columns, rows)
 
     summary = (
         f"Probes: {report.passed_probes}/{report.total_probes} passed, "
@@ -421,6 +427,10 @@ def probe(
         str | None,
         typer.Option("--protocol", "-p", help=HELP.sandbox.probe_protocol),
     ] = None,
+    service: Annotated[
+        str,
+        typer.Option("--service", help=HELP.sandbox.probe_service),
+    ] = "",
     path: Annotated[
         list[str] | None,
         typer.Option("--path", help=HELP.sandbox.probe_path),
@@ -480,6 +490,7 @@ def probe(
                 regex=regex,
                 timeout=timeout,
                 latency_budget_ms=latency_sla,
+                grpc_service=service,
             )
         else:
             raise SandboxNotFoundError(f"Sandbox '{identifier}' not found")
@@ -495,6 +506,7 @@ def probe(
                 regex=regex,
                 timeout=timeout,
                 latency_budget_ms=latency_sla,
+                grpc_service=service,
             )
         else:
             print_error(f"Sandbox instance '{identifier}' not found.")

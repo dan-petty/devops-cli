@@ -12,7 +12,7 @@ from devops_cli.docker.engine import (
     get_engine,
 )
 from devops_cli.exceptions.docker import DockerEngineError
-from tests.support.fakes.docker_engine import DockerEngineFake, EngineCall
+from tests.support.fakes.docker_engine import DockerEngineFake, EngineCall, docker_api_error
 
 
 def test_list_and_inspect_containers(docker_daemon: DockerEngineFake) -> None:
@@ -132,6 +132,45 @@ def test_exec_in_container_hands_its_environment_to_the_exec(
 def test_remove_container_tolerates_already_reaped(docker_daemon: DockerEngineFake) -> None:
     """Removing a container the daemon already reclaimed is not an error."""
     get_engine().remove_container("gone")
+
+    assert docker_daemon.call_names()[-1] == "api.remove_container"
+
+
+def test_remove_container_raises_a_server_error(docker_daemon: DockerEngineFake) -> None:
+    """A refused removal is an error, and the container stays in the engine."""
+    container_id = docker_daemon.add_container("svc")
+    docker_daemon.fail("api.remove_container", docker_api_error(500, "server error"))
+
+    with pytest.raises(DockerEngineError, match="Container removal failed") as exc_info:
+        get_engine().remove_container(container_id)
+
+    assert exc_info.value.details.get("container_id") == container_id
+    assert container_id in docker_daemon.container_state
+
+
+def test_remove_container_raises_another_conflict(docker_daemon: DockerEngineFake) -> None:
+    """A conflict that is no removal in progress is an error."""
+    container_id = docker_daemon.add_container("svc")
+    docker_daemon.fail(
+        "api.remove_container",
+        docker_api_error(409, "cannot remove container: container is paused"),
+    )
+
+    with pytest.raises(DockerEngineError, match="container is paused"):
+        get_engine().remove_container(container_id)
+
+    assert container_id in docker_daemon.container_state
+
+
+def test_remove_container_tolerates_removal_in_progress(docker_daemon: DockerEngineFake) -> None:
+    """A removal that is already in progress counts as done."""
+    container_id = docker_daemon.add_container("svc")
+    docker_daemon.fail(
+        "api.remove_container",
+        docker_api_error(409, "removal of container busy is already in progress"),
+    )
+
+    get_engine().remove_container(container_id)
 
     assert docker_daemon.call_names()[-1] == "api.remove_container"
 

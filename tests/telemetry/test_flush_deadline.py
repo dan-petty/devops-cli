@@ -9,17 +9,19 @@ from typing import Any
 import pytest
 
 from devops_cli.telemetry.tracer import OTelTelemetryClient
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
 
 def test_flush_bounds_lock_wait_to_timeout() -> None:
     """When another thread holds `_flush_lock` past `timeout`, `flush(timeout)` returns at its
-    deadline without blocking unbounded on lock acquisition (#9992)."""
+    deadline without blocking unbounded on lock acquisition (#9992), and says so."""
     client = OTelTelemetryClient(enabled=False)
     done = threading.Event()
+    results: list[bool] = []
     client._flush_lock.acquire()
     worker = threading.Thread(
-        target=lambda: (client.flush(timeout=0.05), done.set()),
+        target=lambda: (results.append(client.flush(timeout=0.05)), done.set()),
         daemon=True,
     )
     try:
@@ -30,6 +32,7 @@ def test_flush_bounds_lock_wait_to_timeout() -> None:
         worker.join(THREAD_HANDOFF_BOUND_SECONDS)
 
     assert returned_while_locked
+    assert results == [False]
 
 
 def test_flush_bounds_sdk_force_flush_that_ignores_timeout_millis() -> None:
@@ -39,6 +42,7 @@ def test_flush_bounds_sdk_force_flush_that_ignores_timeout_millis() -> None:
     release = threading.Event()
     done = threading.Event()
     received_ms: list[int] = []
+    results: list[bool] = []
 
     class _HangingProvider:
         def force_flush(self, timeout_millis: int = 30000) -> bool:
@@ -51,7 +55,7 @@ def test_flush_bounds_sdk_force_flush_that_ignores_timeout_millis() -> None:
     client._logger_provider = _HangingProvider()
 
     worker = threading.Thread(
-        target=lambda: (client.flush(timeout=0.05), done.set()),
+        target=lambda: (results.append(client.flush(timeout=0.05)), done.set()),
         daemon=True,
     )
     try:
@@ -62,6 +66,7 @@ def test_flush_bounds_sdk_force_flush_that_ignores_timeout_millis() -> None:
         worker.join(THREAD_HANDOFF_BOUND_SECONDS)
 
     assert returned_before_release
+    assert results == [False]
     assert len(received_ms) == 1
     assert received_ms[0] <= 50
 
@@ -90,7 +95,7 @@ def test_flush_shares_single_deadline_across_providers_and_futures(
     pending: Future[None] = Future()
     client._pending.add(pending)
 
-    client.flush(timeout=0.20)
+    assert client.flush(timeout=0.20) is False
 
     assert "tracer_ms" in recorded
     assert "futures_timeout" in recorded
@@ -110,3 +115,28 @@ def test_flush_propagates_provider_error_before_deadline() -> None:
 
     with pytest.raises(RuntimeError, match="boom-provider"):
         client.flush(timeout=1.0)
+
+
+def test_flush_says_that_it_ended_before_its_deadline() -> None:
+    """A flush that exports all it holds returns True, also when the collector refuses the export:
+    `export_failures` holds that (#11388)."""
+    collector = FakeCollector()
+    client = collector.client()
+    with client.span("taken"):
+        pass
+    taken = client.flush(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+    collector.refuse()
+    with client.span("refused"):
+        pass
+    refused = client.flush(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+    client.shutdown()
+
+    assert (taken, refused, client.export_successes, client.export_failures) == (True, True, 1, 1)
+
+
+def test_the_flush_of_a_closed_client_exports_nothing_and_says_so() -> None:
+    """A closed client sends nothing, so its flush is no proof of an export (#11388)."""
+    client = FakeCollector().client()
+    client.shutdown()
+
+    assert client.flush() is False

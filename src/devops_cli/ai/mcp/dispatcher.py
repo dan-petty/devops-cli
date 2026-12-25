@@ -16,6 +16,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_MCP_MAX_CONCURRENT_COMMANDS,
+    DEFAULT_MCP_TF_INTERRUPT_GRACE_SECONDS,
     DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS,
 )
 from devops_cli.core import clock
@@ -207,6 +208,9 @@ class SubprocessDispatcher:
         the mark the runner plans the whole call, starts no child and answers empty output, so
         no tool would run in a dry-run parent, not even a read-only one. The child reads
         `DEVOPS_CLI_DRY_RUN` through `isolate_env=False` and plans its own writes.
+
+        A stop of `tf apply` interrupts the child first and waits for it: the child then lets
+        `tofu` save its state.
         """
         return run_subprocess(
             _child_argv(sub_args),
@@ -222,6 +226,9 @@ class SubprocessDispatcher:
             capture_output=True,
             text=True,
             cancel_probe=_check_cancelled,
+            interrupt_grace=DEFAULT_MCP_TF_INTERRUPT_GRACE_SECONDS
+            if sub_args[:2] == ["tf", "apply"]
+            else None,
         )
 
 

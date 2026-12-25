@@ -74,61 +74,12 @@ def test_embedding_eval_dataset() -> None:
         assert len(p.target_passage) > 20
 
 
-def test_embedding_benchmark_runner_dry_run() -> None:
-    """Test end-to-end benchmark execution in dry-run mode."""
-    bench_runner = EmbeddingBenchmarkRunner(
-        models=["qwen3-embedding:0.6b", "nomic-embed-text:latest", "all-minilm:latest"],
-        servers=["http://localhost:11434"],
-        is_dry_run=True,
-    )
-    report = bench_runner.run()
-
-    assert isinstance(report, EmbeddingBenchmarkReport)
-    assert len(report.models) == 3
-    assert report.is_dry_run is True
-
-    for res in report.models:
-        assert isinstance(res, EmbeddingBenchmarkResult)
-        assert res.dimension == 768
-        assert res.recall_at_1 == 100.0
-        assert res.recall_at_5 == 100.0
-        assert res.ndcg_at_5 == 1.0
-        assert res.memory_kb_per_vector > 0.0
-        assert res.overall_score >= 90.0
-
-    # Test markdown and JSON export
-    md = bench_runner.generate_markdown(report)
-    assert "Leaderboard Summary" in md
-    assert "nomic-embed-text" in md
-
-    # Test print_report formats
-    bench_runner.print_report(report, format_type="table")
-    bench_runner.print_report(report, format_type="json")
-    bench_runner.print_report(report, format_type="markdown")
-
-
-def test_embedding_benchmark_runner_multi_server_dry_run() -> None:
-    """Test Cartesian execution across multiple backend servers."""
-    bench_runner = EmbeddingBenchmarkRunner(
-        models=["nomic-embed-text:latest", "qwen3-embedding:0.6b"],
-        servers=["http://example.com:11434", "http://example.com:11435"],
-        is_dry_run=True,
-    )
-    report = bench_runner.run()
-
-    assert len(report.models) == 4  # 2 models * 2 servers
-    assert len(report.server_benchmarks) == 2
-    assert report.server_benchmarks[0].models_evaluated_count == 2
-    assert len(report.recommendations) > 0
-
-
 def test_embedding_benchmark_runner_mock_engine() -> None:
     """Test benchmark evaluation with mocked EmbeddingsEngine vectors."""
     pairs, corpus = get_embedding_eval_dataset()
 
     bench_runner = EmbeddingBenchmarkRunner(
         models=["test-embed-model:latest"],
-        is_dry_run=False,
     )
 
     mock_engine = MagicMock()
@@ -197,7 +148,7 @@ def test_cli_benchmark_document_option(tmp_path: Path) -> None:
     )
     assert result.exit_code == 0
     assert "test_doc.md" in result.stdout
-    assert "Embedding Model Benchmark Suite" in result.stdout
+    assert "Plan for AI benchmark" in result.stdout
 
 
 # The docs pages of the checked-in domain map that the benchmark reads for its vocabulary, with
@@ -355,7 +306,6 @@ def test_embedding_engine_resolution_and_live_eval(tmp_path: Path) -> None:
     runner = EmbeddingBenchmarkRunner(
         models=["custom-model@http://localhost:11434"],
         servers=["http://localhost:11434"],
-        is_dry_run=False,
     )
     runner.settings.ai.allow_private_network = True
 
@@ -401,7 +351,6 @@ def test_embedding_engine_provider_resolution() -> None:
 
     runner = EmbeddingBenchmarkRunner(
         models=["m"],
-        is_dry_run=False,
     )
     runner.settings.ai.provider = "gateway"
     runner.settings.ai.gateway_url = "https://example.com:4000/v1"
@@ -428,7 +377,7 @@ def test_report_rendering() -> None:
     """Verify full report print rendering."""
     from devops_cli.models.benchmark import EmbeddingServerSummary
 
-    runner = EmbeddingBenchmarkRunner(models=["m1", "m2"], is_dry_run=True)
+    runner = EmbeddingBenchmarkRunner(models=["m1", "m2"])
     res_1 = EmbeddingBenchmarkResult(
         model="m1",
         server="http://example.com:11434",
@@ -496,7 +445,6 @@ def test_report_rendering() -> None:
         models=[res_1, res_2],
         server_benchmarks=[srv_1, srv_2],
         recommendations=["Deploy m1 on example.com for security-critical retrieval."],
-        is_dry_run=True,
     )
 
     runner.print_report(rep, format_type="table")
@@ -507,7 +455,7 @@ def test_report_rendering() -> None:
 
 def test_runner_scores_a_target_absent_from_the_corpus_as_zero() -> None:
     """Verify that an absent target in the corpus scores zero for MRR and NDCG."""
-    runner = EmbeddingBenchmarkRunner(models=["m"], is_dry_run=False)
+    runner = EmbeddingBenchmarkRunner(models=["m"])
     task = SectionRetrievalTask(
         id="eval-absent",
         target_section_index=99,
@@ -547,9 +495,7 @@ def test_override_endpoint_gets_no_key(
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-environment")
     settings = load_settings()
     settings.ai.api_base_url = "https://example.com/v1"
-    bench = EmbeddingBenchmarkRunner(
-        models=[f"x@{server}"], settings=settings, provider="openai", is_dry_run=False
-    )
+    bench = EmbeddingBenchmarkRunner(models=[f"x@{server}"], settings=settings, provider="openai")
 
     engine = bench._engine_for_model(f"x@{server}")
     with pytest.raises(EmbeddingsError) as raised:
@@ -583,7 +529,6 @@ def test_unreachable_server_is_reported_failed(
     bench = EmbeddingBenchmarkRunner(
         models=["dead-model", "live-model"],
         servers=["http://localhost:11434"],
-        is_dry_run=False,
     )
     engines = {
         "dead-model": MagicMock(embed_texts=MagicMock(side_effect=_unreachable)),
@@ -643,7 +588,7 @@ def test_failed_embedding_fails_the_model(failing_call: int, has_latency: bool) 
             raise EmbeddingsError("Embedding model m failed: HTTP 404 model not found")
         return _canned_vectors(texts)
 
-    bench = EmbeddingBenchmarkRunner(models=["m"], is_dry_run=False)
+    bench = EmbeddingBenchmarkRunner(models=["m"])
     engine = MagicMock(embed_texts=MagicMock(side_effect=embed))
     with patch.object(bench, "_engine_for_model", return_value=engine):
         result = bench.evaluate_model_on_server("m", "http://localhost:11434", pairs[:3], corpus)
@@ -661,9 +606,7 @@ def test_refused_endpoint_is_reported_failed() -> None:
     """Verify a server the engine refuses to reach is a failed result in the report, not a
     model that silently drops out of it (#954)."""
     pairs, corpus = get_embedding_eval_dataset()
-    bench = EmbeddingBenchmarkRunner(
-        models=["m"], servers=["http://localhost:11434"], is_dry_run=False
-    )
+    bench = EmbeddingBenchmarkRunner(models=["m"], servers=["http://localhost:11434"])
     refusal = SSRFBlockedError("http://localhost:11434", reason="private address")
     with (
         patch(
@@ -707,7 +650,7 @@ def test_report_shows_a_failed_run_without_metrics(
             EmbeddingServerSummary(server="http://localhost:11435"),
         ],
     )
-    bench = EmbeddingBenchmarkRunner(models=["live-model", "dead-model"], is_dry_run=True)
+    bench = EmbeddingBenchmarkRunner(models=["live-model", "dead-model"])
 
     bench.print_report(report, format_type="table")
     markdown = bench.generate_markdown(report).splitlines()
@@ -751,7 +694,7 @@ def test_the_category_table_has_a_column_for_each_category_a_run_scored(
         ],
     )
 
-    EmbeddingBenchmarkRunner(models=["model-a"], is_dry_run=True).print_report(report)
+    EmbeddingBenchmarkRunner(models=["model-a"]).print_report(report)
 
     lines = capsys.readouterr().out.splitlines()
     header = next(
@@ -1014,7 +957,6 @@ def test_a_model_that_finds_each_code_chunk_by_its_symbols_scores_full_recall(
     bench = EmbeddingBenchmarkRunner(
         models=["lexical-embed"],
         servers=["http://localhost:11434"],
-        is_dry_run=False,
         code_path=_source_tree(tmp_path),
     )
     bench.settings.ai.allow_private_network = True
@@ -1159,7 +1101,7 @@ def test_a_code_directory_with_nothing_to_query_by_is_the_commands_error(
     assert (
         result.exit_code,
         "point --code at a directory of source files" in result.output,
-        "Benchmark Suite" in result.output,
+        "Plan for AI benchmark" in result.output,
     ) == (1, True, False)
 
 
@@ -1186,7 +1128,7 @@ def test_the_code_and_document_options_are_not_taken_together(
     assert (
         result.exit_code,
         "pass one" in result.output,
-        "Benchmark Suite" in result.output,
+        "Plan for AI benchmark" in result.output,
     ) == (
         1,
         True,
@@ -1197,7 +1139,7 @@ def test_the_code_and_document_options_are_not_taken_together(
 def test_the_embedding_benchmark_defaults_to_the_two_candidate_models() -> None:
     """Verify a runner given no models benchmarks the two models that #481 compared:
     `bge-m3:latest` and `qwen3-embedding:0.6b` (#481)."""
-    assert EmbeddingBenchmarkRunner(is_dry_run=True).models == [
+    assert EmbeddingBenchmarkRunner().models == [
         "bge-m3:latest",
         "qwen3-embedding:0.6b",
     ]
@@ -1210,7 +1152,7 @@ def test_an_endpoint_that_ollama_urls_cannot_hold_fails_the_run_of_that_model() 
     only as `ai.ollama_urls` checks a URL. The error fails the run of that model, with its reason,
     instead of the whole benchmark.
     """
-    bench = EmbeddingBenchmarkRunner(models=["m"], provider="ollama", is_dry_run=False)
+    bench = EmbeddingBenchmarkRunner(models=["m"], provider="ollama")
 
     result = bench.evaluate_model("m@ftp://example.com:21", [], ["probe"])
 
@@ -1233,19 +1175,21 @@ def _saved_benchmark_text() -> str:
     )
 
 
-def test_a_dry_run_embedding_benchmark_names_each_server_by_host_and_port(
-    capsys: pytest.CaptureFixture[str],
+def test_an_embedding_benchmark_names_each_server_by_host_and_port(
+    tmp_path: Path, web: WebFake, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Verify the output, the report and the saved report name a server by `host[:port]`, never
     by the URL that holds its userinfo: for a configured server and for a `model@endpoint`
     (#2481)."""
+    _embed_every_text(web)
     bench = EmbeddingBenchmarkRunner(
         models=[
             "nomic-embed-text:latest",
             f"qwen3-embedding:0.6b@{_SERVER_WITH_USERINFO}",
         ],
         servers=[_SERVER_WITH_USERINFO, "http://example.com:11435"],
-        is_dry_run=True,
+        provider="ollama",
+        code_path=_source_tree(tmp_path),
     )
 
     report = bench.run()
@@ -1276,11 +1220,127 @@ def test_a_dry_run_embedding_benchmark_names_each_server_by_host_and_port(
     )
 
 
-def test_an_embedding_server_with_no_origin_is_named_unknown() -> None:
+def _embed_every_text(web: WebFake) -> None:
+    """Make each embedding request of the stub, to Ollama or to an OpenAI-compatible server,
+    answer with one vector for each text."""
+
+    def answer(request: httpx2.Request) -> httpx2.Response | None:
+        if not request.url.path.endswith(("/api/embed", "/v1/embeddings")):
+            return None
+        vectors = [[1.0, 0.0, 0.5] for _ in json.loads(request.content)["input"]]
+        rows = [{"index": index, "embedding": vector} for index, vector in enumerate(vectors)]
+        return httpx2.Response(200, json={"embeddings": vectors, "data": rows})
+
+    web.serve(answer)
+
+
+@pytest.mark.parametrize("format_type", ["table", "markdown", "json"])
+def test_an_embedding_dry_run_prints_the_planned_requests_and_writes_no_report(
+    tmp_path: Path, web: WebFake, cli: Callable[..., Any], format_type: str
+) -> None:
+    """Verify a dry run of the embedding benchmark names its planned requests, shows no score and
+    no secret, sends nothing, and writes no report: neither to the benchmark folder nor to the
+    path of `--output`. It printed and saved invented scores before (#11379)."""
+    output = tmp_path / "report.json"
+
+    result = cli(
+        "ai",
+        "benchmark",
+        "--type",
+        "embedding",
+        "--models",
+        "m1",
+        "--servers",
+        f"{_SERVER_WITH_USERINFO},http://example.com:11435",
+        "--code",
+        _source_tree(tmp_path),
+        "--output",
+        output,
+        "--format",
+        format_type,
+        "--dry-run",
+    )
+
+    shown = result.output.lower()
+    assert (
+        result.exit_code,
+        [port for port in (11434, 11435) if f"example.com:{port}/api/embed" in shown],
+        [name for name in ("score", "recall", "mrr", "ndcg", "margin", "p50") if name in shown],
+        _SERVER_SECRET.lower() in shown,
+        web.requested,
+        output.exists(),
+        _saved_benchmark_text(),
+    ) == (0, [11434, 11435], [], False, [], False, "")
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        pytest.param(
+            (
+                "--models",
+                "m1,m2@http://example.com:11436",
+                "--servers",
+                "http://example.com:11434,http://example.com:11435",
+            ),
+            id="ollama",
+        ),
+        pytest.param(
+            ("--models", "m1", "--provider", "openai", "--servers", "https://example.com/v1"),
+            id="openai-server",
+        ),
+        pytest.param(
+            ("--models", "m1,m2@http://example.com:11434", "--provider", "gateway"),
+            id="gateway-and-an-ollama-endpoint",
+        ),
+        pytest.param(
+            ("--models", "m1,m2@https://example.com:4000/v1", "--provider", "ollama"),
+            id="ollama-and-the-gateway-endpoint",
+        ),
+    ],
+)
+def test_an_embedding_dry_run_plans_the_requests_that_the_run_sends(
+    tmp_path: Path,
+    web: WebFake,
+    cli: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+    target: tuple[str, ...],
+) -> None:
+    """Verify the JSON plan of a dry run holds each URL and model that the run with the same
+    options sends a request for: a `model@endpoint` only to its endpoint, and each server at the
+    path of the API that the run calls there. The run saves its report to the benchmark folder
+    and to the path of `--output` (#11379)."""
+    monkeypatch.setenv("DEVOPS_CLI_AI_OLLAMA_URLS", "http://example.com:11434")
+    monkeypatch.setenv("DEVOPS_CLI_AI_GATEWAY_URL", "https://example.com:4000/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-environment")
+    _embed_every_text(web)
+    output = tmp_path / "report.json"
+    code = str(_source_tree(tmp_path))
+    options = ["ai", "benchmark", "--type", "embedding", *target, "--code", code]
+    options += ["--output", str(output)]
+
+    plan = json.loads(cli(*options, "--dry-run", "--format", "json").stdout)
+    run = cli(*options)
+
+    planned = [
+        (request["method"], request["target"], json.loads(request["stdin"])["model"])
+        for request in plan["requests"]
+    ]
+    sent = {
+        (request.method, str(request.url), json.loads(request.content)["model"])
+        for request in web.sent
+    }
+    assert (sorted(planned), plan["is_dry_run"], run.exit_code) == (sorted(sent), True, 0)
+    assert output.read_text(encoding="utf-8") in _saved_benchmark_text()
+
+
+def test_an_embedding_server_with_no_origin_is_named_unknown(tmp_path: Path) -> None:
     """Verify a server URL that httpx2 reads no origin from shows as `unknown` in the result,
     never as its own text (#2481)."""
     report = EmbeddingBenchmarkRunner(
-        models=["nomic-embed-text:latest"], servers=["not-a-url"], is_dry_run=True
+        models=["nomic-embed-text:latest"],
+        servers=["not-a-url"],
+        code_path=_source_tree(tmp_path),
     ).run()
 
     assert (
@@ -1321,7 +1381,6 @@ def test_a_failed_embedding_run_sends_the_server_userinfo_and_names_only_its_hos
     bench = EmbeddingBenchmarkRunner(
         models=["m"],
         servers=[f"http://{userinfo}@example.com:11434"],
-        is_dry_run=False,
         code_path=_source_tree(tmp_path),
         concurrency=1,
     )
@@ -1360,12 +1419,8 @@ def test_an_embedding_endpoint_error_names_the_endpoint_by_host_and_port(
     and never by its userinfo (#2481)."""
     settings = load_settings()
     settings.ai.gateway_url = f"https://{userinfo}@example.com:4000/v1"
-    ollama = EmbeddingBenchmarkRunner(
-        models=["m"], settings=settings, provider="ollama", is_dry_run=False
-    )
-    gateway = EmbeddingBenchmarkRunner(
-        models=["m"], settings=settings, provider="gateway", is_dry_run=False
-    )
+    ollama = EmbeddingBenchmarkRunner(models=["m"], settings=settings, provider="ollama")
+    gateway = EmbeddingBenchmarkRunner(models=["m"], settings=settings, provider="gateway")
 
     other_scheme = ollama.evaluate_model(f"m@ftp://{userinfo}@example.com:2121", [], ["probe"])
     other_server = gateway.evaluate_model(f"m@http://{userinfo}@example.com:11434", [], ["probe"])
@@ -1393,13 +1448,7 @@ def test_an_embedding_benchmark_sends_the_userinfo_and_records_only_the_host_and
     `host[:port]` only (#2481)."""
     from devops_cli.ai.run_store import Mechanism, load_runs
 
-    def answer(request: httpx2.Request) -> httpx2.Response | None:
-        if request.url.path != "/api/embed":
-            return None
-        texts = json.loads(request.content)["input"]
-        return httpx2.Response(200, json={"embeddings": [[1.0, 0.0, 0.5] for _ in texts]})
-
-    web.serve(answer)
+    _embed_every_text(web)
     options = (
         ["--models", "nomic-embed-text", "--servers", _SERVER_WITH_USERINFO]
         if flag == "--servers"

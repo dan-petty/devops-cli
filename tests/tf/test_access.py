@@ -10,7 +10,10 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from devops_cli.config.defaults import DEFAULT_TF_GITHUB_CORE_BUDGET_FLOOR
+from devops_cli.config.defaults import (
+    DEFAULT_TF_GITHUB_CORE_BUDGET_FLOOR,
+    DEFAULT_TF_INTERRUPT_GRACE_SECONDS,
+)
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import ConfigurationError, TFAccessRefusedError, TFBudgetError
 from devops_cli.github.rate_limiter import get_github_rate_limiter
@@ -24,6 +27,7 @@ from devops_cli.tf.access import (
     require_agent_access,
     stack_agent_access,
     tf_guard_action,
+    tf_interrupt_grace,
 )
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.keyring import FakeKeyring
@@ -237,6 +241,36 @@ def test_tf_guard_action_maps_mirror_verbs_and_sensitive_flags() -> None:
     assert tf_guard_action("output", ["--show-sensitive"]) == "output+sensitive"
     assert tf_guard_action("state", ["--", "list"]) == "state"
     assert tf_guard_action("show", ["--", "-json"]) == "show"
+
+
+@pytest.mark.parametrize(
+    ("words", "saves"),
+    [
+        ("apply -auto-approve", True),
+        ("apply saved.tfplan", True),
+        ("destroy -auto-approve", True),
+        ("import a.b id", True),
+        ("state rm a.b", True),
+        ("state mv a.b a.c", True),
+        ("state push new.tfstate", True),
+        ("state not-a-subcommand", True),
+        ("state", False),
+        ("state list", False),
+        ("state show -show-sensitive a.b", False),
+        ("state pull", False),
+        ("plan -out saved.tfplan", False),
+        ("show -json", False),
+        ("validate", False),
+        ("output", False),
+        ("init", False),
+    ],
+)
+def test_only_a_tofu_command_that_writes_the_state_gets_time_to_save_it(
+    words: str, saves: bool
+) -> None:
+    assert tf_interrupt_grace(words.split()) == (
+        DEFAULT_TF_INTERRUPT_GRACE_SECONDS if saves else None
+    )
 
 
 @pytest.mark.parametrize(

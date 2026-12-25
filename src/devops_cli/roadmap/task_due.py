@@ -125,16 +125,15 @@ def due_tasks(items: Iterable[Item]) -> list[Item]:
 
 
 def _open_blockers_read(store: RoadmapStore) -> tuple[list[Item], list[Item]]:
-    """The open Items of `store`, and each open issue as the dependency rule reads it. An issue that
-    intake did not place yet is a blocker too. Any account can open an issue with the title of
-    another one, so an issue of an outside account that is no Item has no title here, and only its
-    number names it."""
+    """The open Items of `store`, and each open issue as the dependency rule reads it: an issue that
+    intake did not place yet is a blocker too."""
     issues = store.open_issues()
     placed = select_items(issues)
     numbers = {item.number for item in placed}
-    others = (item_of(issue) for issue in issues if issue.number not in numbers)
-    named = (it if is_trusted(it) else it.model_copy(update={"title": ""}) for it in others)
-    return placed, [*placed, *named]
+    return placed, [
+        *placed,
+        *(item_of(issue) for issue in issues if issue.number not in numbers),
+    ]
 
 
 def runnable_tasks(store: RoadmapStore) -> list[Item]:

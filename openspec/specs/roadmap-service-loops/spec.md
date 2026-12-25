@@ -6,15 +6,6 @@ The two loops of the roadmap Service on the event loop, the poll loop and the ta
 
 ## Requirements
 
-### Requirement: A poll that raises an error does not end the poll loop
-
-The poll loop SHALL poll once, and then after `service.poll_interval_seconds` until the stop event is set. An `Exception` that the poll raises SHALL NOT end the loop: the Service SHALL log it at ERROR with its trace and its kind, and SHALL run the next poll after the poll interval, as the probe loop of the Job creates does.
-
-#### Scenario: A fake poll raises KeyError once
-
-- **WHEN** a test runs the poll loop with a fake poll that raises `KeyError` on its first call and sets the stop event on its second call
-- **THEN** the log of `devops_cli.server.service` holds one ERROR record with `exc_info` set and `KeyError` in its message, the fake poll was called twice, and the loop ended at the stop event
-
 ### Requirement: A stop ends the poll loop with no poll and no error record
 
 The poll loop SHALL read the stop event before it polls, so a loop that starts with the stop event set SHALL call no poll and SHALL write no ERROR record.

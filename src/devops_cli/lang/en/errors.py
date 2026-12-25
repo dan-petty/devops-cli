@@ -702,6 +702,7 @@ class TfErrorMessages:
     converge_step_failed: str = "The step {step} stopped with exit code {code}: {detail}"
     child_failed: str = "{command} stopped with exit code {code}: {detail}"
     child_no_output: str = "it wrote no output"
+    child_wrote_to_terminal: str = "its output is above"
     drift_plan_not_json: str = (
         "{command} wrote no JSON object, so the drift of the saved plan cannot be read"
     )

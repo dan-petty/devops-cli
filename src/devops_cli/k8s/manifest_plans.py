@@ -11,6 +11,7 @@ from pathlib import Path
 from devops_cli.config.commands import (
     BIN_KUBECTL,
     build_helm_diff_cmd,
+    build_kubeconform_schema_args,
     build_kubectl_cmd,
     build_kustomize_build_cmd,
 )
@@ -349,11 +350,13 @@ def plan_k8s_validate(
     manifest_path: Path | str,
     k8s_version: str = "1.32.0",
     strict: bool = True,
+    schema_locations: Sequence[str] = (),
 ) -> list[PlannedRequest]:
     """Plan Kubeconform schema validation invocation."""
     cmd = ["kubeconform", "-kubernetes-version", k8s_version]
     if strict:
         cmd.append("-strict")
+    cmd.extend(build_kubeconform_schema_args(schema_locations))
     cmd.append(str(manifest_path))
     return [
         PlannedRequest(

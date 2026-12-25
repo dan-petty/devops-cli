@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import logging
 from collections.abc import Callable
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from devops_cli.sandbox.models import (
 )
 from devops_cli.sandbox.registry import SandboxRegistry
 from tests.support.fakes.dial import http_response, record_connects
-from tests.support.fakes.docker_engine import DockerEngineFake
+from tests.support.fakes.docker_engine import DockerEngineFake, docker_api_error
 
 _IMAGE = "python:3.14-slim"
 
@@ -190,6 +191,23 @@ def test_engine_stop_forces_removal_when_graceful_stop_fails(
     assert inst.container_id not in docker_daemon.container_state
 
 
+def test_engine_stop_keeps_status_when_removal_fails(
+    docker_daemon: DockerEngineFake, register_sandbox: Callable[..., SandboxInstance]
+) -> None:
+    """A removal that fails raises, and the instance keeps its running status."""
+    inst = register_sandbox("sb-stop-failed", name="stop-failed")
+    docker_daemon.fail("api.stop", RuntimeError("container unresponsive"))
+    docker_daemon.fail("api.remove_container", docker_api_error(500, "server error"))
+
+    with pytest.raises(DockerEngineError, match="Container removal failed"):
+        WorkloadSandboxEngine().stop("sb-stop-failed", timeout=5)
+
+    stored = SandboxRegistry().get_instance("sb-stop-failed")
+    assert stored is not None
+    assert stored.status == SandboxStatus.RUNNING
+    assert inst.container_id in docker_daemon.container_state
+
+
 def test_engine_exec_refuses_a_sandbox_that_is_not_running(
     register_sandbox: Callable[..., SandboxInstance],
 ) -> None:
@@ -237,6 +255,52 @@ def test_engine_spawn_cleans_created_container_on_start_failure(
 
     assert [call.kwargs["force"] for call in _call(docker_daemon, "api.remove_container")] == [True]
     assert docker_daemon.container_state == {}
+
+
+def test_engine_spawn_cleanup_warns_when_removal_fails(
+    tmp_path: Path, docker_daemon: DockerEngineFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A cleanup removal that fails in spawn warns, and the start failure stays."""
+    docker_daemon.add_image("alpine")
+    docker_daemon.fail("container.start", RuntimeError("Failed starting container"))
+    docker_daemon.fail("api.remove_container", docker_api_error(500, "server error"))
+    cfg = SandboxDeployConfig(image="alpine", workspace_dir=_workspace(tmp_path))
+
+    with (
+        caplog.at_level(logging.WARNING, logger="devops_cli.sandbox.engine"),
+        pytest.raises(SandboxError, match="Failed starting sandbox container"),
+    ):
+        WorkloadSandboxEngine(registry=SandboxRegistry(tmp_path / "reg.json")).deploy(cfg)
+
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("Container removal failed" in message for message in warnings)
+
+
+def test_engine_deploy_rollback_warns_when_removal_fails_and_keeps_the_original_error(
+    tmp_path: Path, docker_daemon: DockerEngineFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A rollback removal that fails warns, and the registry failure stays the error."""
+
+    class _RegistryFailingUpdate(SandboxRegistry):
+        def update_instance(self, instance: SandboxInstance) -> None:
+            raise OSError("registry update failed")
+
+    docker_daemon.add_image("alpine")
+    docker_daemon.fail("api.remove_container", docker_api_error(500, "server error"))
+    reg = _RegistryFailingUpdate(tmp_path / "reg.json")
+    cfg = SandboxDeployConfig(image="alpine", workspace_dir=_workspace(tmp_path))
+
+    with (
+        caplog.at_level(logging.WARNING, logger="devops_cli.sandbox.engine"),
+        pytest.raises(
+            SandboxError, match="Failed deploying sandbox container: registry update failed"
+        ),
+    ):
+        WorkloadSandboxEngine(registry=reg).deploy(cfg)
+
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert reg.list_instances() == []
+    assert any("Container removal failed" in message for message in warnings)
 
 
 def test_engine_deploy_rollback_on_failure(tmp_path: Path, docker_daemon: DockerEngineFake) -> None:

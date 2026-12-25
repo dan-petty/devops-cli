@@ -203,16 +203,43 @@ def test_grade_report_cold_start_uses_fixed_25_percent_and_no_under_normal(
     assert "under its own normal" not in rendered
 
 
+def test_grade_report_cold_start_ignores_a_mean_far_above_the_median(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A few large attempts raise the 7-day mean 10 times and give no `efficiency` (#11401)."""
+    loki = _seed_stage_logs(caplog, successes=38, failures=2, tokens_per_success=10_000)
+    _serve_loki_and_prometheus(
+        web,
+        loki,
+        [
+            ("devops_cli:job_baseline_ready:bool", 0.0),
+            ("devops_cli:job_tokens_per_success:median7d", 1000.0),
+            ("devops_cli:job_tokens_per_success:median28d", 1000.0),
+        ],
+    )
+
+    report = grade_report(
+        GradeWindow.D7, RepoRef(REPO), LOKI_URL, now=NOW, prometheus_url=PROMETHEUS_URL
+    )
+    row = next(r for r in report.workflows if (r.job, r.repo) == ("stage", REPO))
+
+    assert row.efficiency is not None
+    assert row.efficiency.tokens_per_success == 10_000
+    assert GradeSignal.EFFICIENCY not in row.signals
+
+
 def test_grade_report_cold_start_triggers_at_25_percent_rise(
     web: WebFake, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Cold start (`ready=0`) triggers `efficiency` at the fixed +25% threshold (#5174)."""
-    loki_high = _seed_stage_logs(caplog, successes=38, failures=2, tokens_per_success=1250)
+    """Cold start (`ready=0`) triggers `efficiency` when the 7-day median is 25% above the 28-day
+    median (#5174, #11401)."""
+    loki_high = _seed_stage_logs(caplog, successes=38, failures=2, tokens_per_success=1000)
     _serve_loki_and_prometheus(
         web,
         loki_high,
         [
             ("devops_cli:job_baseline_ready:bool", 0.0),
+            ("devops_cli:job_tokens_per_success:median7d", 1250.0),
             ("devops_cli:job_tokens_per_success:median28d", 1000.0),
         ],
     )

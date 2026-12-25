@@ -490,10 +490,8 @@ def test_each_deny_reason_refuses_what_it_names(
     assert _field_ttl(reader, DENY, identifier, ttl)
 
 
-def test_a_curator_restore_passes_a_deny_and_lift_deny_clears_it(
-    store: Any, reader: FakeValkey
-) -> None:
-    """Only the op `restore` passes a deny. After `lift_deny` the workstation note passes too."""
+def test_a_curator_restore_passes_a_deny(store: Any) -> None:
+    """Only the op `restore` passes a deny."""
     identifier = brain_store.h16("ws-1", "devops-cli", "note-1")
     brain_store.record_deny(REPO, identifier, "wrong")
     refused = propose(WORKSTATION_CALLER, _request(), now=NOW)
@@ -501,16 +499,8 @@ def test_a_curator_restore_passes_a_deny_and_lift_deny_clears_it(
     restored = propose(
         CURATOR_CALLER, _request(op="restore", identifier=identifier, body=""), now=NOW
     )
-    cleared = brain_store.lift_deny(REPO, identifier)
-    passed = propose(WORKSTATION_CALLER, _request(), now=NOW)
 
-    assert (refused.rule, restored.status, cleared, passed.status) == (
-        "deny:wrong",
-        "pending",
-        1,
-        "pending",
-    )
-    assert reader.hlen(DENY) == 0
+    assert (refused.rule, restored.status) == ("deny:wrong", "pending")
 
 
 def test_an_unknown_deny_reason_raises(store: Any) -> None:
@@ -927,14 +917,14 @@ def test_no_curator_op_retires_supersedes_or_merges_a_decision_entry(
 
 
 def test_only_the_accept_step_calls_the_writer_and_the_deny_functions() -> None:
-    """A scan of the source tree finds each call of `write_entries`, `record_deny` and `lift_deny`
+    """A scan of the source tree finds each call of `write_entries` and `record_deny`
     in `_decide` of `brain_proposals`, and `accept_proposals` is the one function that calls
     `_decide`."""
     import ast
     from pathlib import Path
 
     root = Path(brain_store.__file__).parents[1]
-    watched = {"write_entries", "record_deny", "lift_deny"}
+    watched = {"write_entries", "record_deny"}
     callers: set[tuple[str, str]] = set()
     for path in root.rglob("*.py"):
         if path.name == "brain_store.py":
