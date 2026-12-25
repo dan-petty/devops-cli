@@ -85,7 +85,7 @@ dependencies = [
     # The template of the service dashboards (#5184, #9141): `devops grafana dashboards generate`
     # builds classic dashboard JSON (schema 42) and SLO recording/alert rules with zero transitive deps.
     "grafana-foundation-sdk==0.0.22",
-    # The gRPC health check of `devops sandbox probe grpc` (#11382). Pin both to one release: the
+    # The gRPC health check of `devops sandbox probe --protocol grpc` (#11382). Pin both to one release: the
     # health package refuses a generated code newer than the installed grpcio.
     "grpcio==1.86.1",
     "grpcio-health-checking==1.86.1",

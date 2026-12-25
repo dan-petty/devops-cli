@@ -38,7 +38,7 @@ from devops_cli.sandbox.probe import (
 )
 from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 from tests.support.fakes.dns import DnsFake
-from tests.support.waits import POLL_INTERVAL_SECONDS
+from tests.support.waits import POLL_INTERVAL_SECONDS, THREAD_HANDOFF_BOUND_SECONDS
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 1. Models Serialization Tests
@@ -330,10 +330,13 @@ def _serve_one_http2_connection(listener: socket.socket, received: list[bytes]) 
 
 @pytest.fixture
 def health_server() -> Iterator[tuple[int, _RecordingHealth]]:
-    """The port and the servicer of a health server: `checkout` serves and `stopped` does not."""
+    """The port and the servicer of a health server: `checkout` serves, `stopped` does not, the
+    status of `starting` is not known, and `newer` has a status that this release does not name."""
     servicer = _RecordingHealth()
     servicer.set("checkout", health_pb2.HealthCheckResponse.SERVING)
     servicer.set("stopped", health_pb2.HealthCheckResponse.NOT_SERVING)
+    servicer.set("starting", health_pb2.HealthCheckResponse.UNKNOWN)
+    servicer.set("newer", 99)
     with _grpc_server(servicer) as port:
         yield port, servicer
 
@@ -344,6 +347,8 @@ def health_server() -> Iterator[tuple[int, _RecordingHealth]]:
         ("checkout", ProbeStatus.PASS, "SERVING", "SERVING"),
         ("", ProbeStatus.PASS, "SERVING", "SERVING"),
         ("stopped", ProbeStatus.FAIL, "NOT_SERVING", "NOT_SERVING"),
+        ("starting", ProbeStatus.FAIL, "UNKNOWN", "UNKNOWN"),
+        ("newer", ProbeStatus.FAIL, "99", "99"),
         ("absent", ProbeStatus.FAIL, "the health service does not know the service", "NOT_FOUND"),
     ],
 )
@@ -390,14 +395,18 @@ def test_the_grpc_probe_fails_for_an_open_port_that_speaks_http(http_server: str
 
 
 def test_the_grpc_probe_times_out_for_a_silent_listener() -> None:
-    """A listener that accepts the connection and never answers gives TIMEOUT."""
+    """A listener that accepts the connection and never answers gives TIMEOUT at the timeout of
+    the command."""
     with _silent_listener("127.0.0.1") as port:
-        res = probe_grpc("127.0.0.1", port, timeout=0.2)
+        (res,) = run_sandbox_probes(
+            f"127.0.0.1:{port}", protocols=[ProbeProtocol.GRPC], timeout=0.2
+        ).results
 
     assert (res.status, res.message) == (
         ProbeStatus.TIMEOUT,
         f"gRPC server on 127.0.0.1:{port}: no answer after 0.2s",
     )
+    assert 100 <= res.latency_ms < 3000
 
 
 def test_the_grpc_probe_dials_each_vetted_address_and_takes_no_proxy(
@@ -438,23 +447,33 @@ def test_the_grpc_probe_stops_at_the_first_answer(
     )
 
 
-def test_the_grpc_probe_names_the_target_as_the_authority(dns: DnsFake) -> None:
-    """A server that routes by host name sees the target in the authority of the request."""
-    dns.add("svc.example.com", "127.0.0.1")
+@pytest.mark.parametrize(
+    ("host", "authority"),
+    [
+        ("svc.example.com", "svc.example.com"),
+        ("m\u00fcnchen.example", "xn--mnchen-3ya.example"),
+    ],
+)
+def test_the_grpc_probe_names_the_target_as_the_authority(
+    dns: DnsFake, host: str, authority: str
+) -> None:
+    """A server that routes by host name sees the target in the authority of the request, and an
+    IDN host as its A-label: HTTP/2 permits only ASCII there."""
+    dns.add(host, "127.0.0.1")
     received: list[bytes] = []
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
-        listener.settimeout(2.0)
+        listener.settimeout(THREAD_HANDOFF_BOUND_SECONDS)
         port = int(listener.getsockname()[1])
         thread = threading.Thread(
             target=_serve_one_http2_connection, args=(listener, received), daemon=True
         )
         thread.start()
-        probe_grpc("svc.example.com", port, timeout=1.0)
-        thread.join(timeout=2.0)
+        probe_grpc(host, port, timeout=1.0)
+        thread.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
 
-    assert f"svc.example.com:{port}".encode() in b"".join(received)
+    assert f"{authority}:{port}".encode() in b"".join(received)
 
 
 def test_the_grpc_probe_refuses_a_cloud_metadata_target(dns: DnsFake) -> None:

@@ -311,8 +311,8 @@ def _extract_safe_openapi_endpoints(
 
 
 def _authority(host: str, port: int) -> str:
-    """`host:port`, with the host in brackets when it is an IPv6 address."""
-    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    """`host:port` as httpx2 writes it: an IPv6 host in brackets, an IDN host as its A-label."""
+    return httpx2.URL(scheme="tcp", host=host, port=port).netloc.decode("ascii")
 
 
 def probe_grpc(
