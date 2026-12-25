@@ -1164,7 +1164,8 @@ class DevcontainerCommandHelp:
     stack: str = f"Kubernetes stack to deploy: {' | '.join(CONST_K8S_VALID_STACKS)}."
     export_state: str = (
         "Write the settings and memory notes of the agents to an archive for a new workstation. "
-        "The archive holds no credential."
+        "The archive holds no credential. No option includes a file that it left out, because such "
+        "an option goes around the check for secrets. Read the file and copy it by hand."
     )
     export_archive: str = (
         "The tar.gz file to write. It must not exist. `-` writes the archive to stdout and the "

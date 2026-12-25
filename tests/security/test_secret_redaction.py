@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import itertools
 import json
+import random
 import re
 
 import pytest
@@ -2665,6 +2666,38 @@ def test_a_password_made_of_words_is_masked_in_a_list() -> None:
     assert masked == '{"db_password": ["<masked-password>", "<masked-password>"]}'
 
 
+@pytest.mark.parametrize("separator", ["=", ": ", " = ", "=> ", " => ", ":= ", " := "])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://example.com/?passwords  :  null&db_password{0}#!~@{1}/=^",
+        '{{"id": 7, DB_PW: fwCgxmSjCZmW}}&db_password{0}["{1}",[]]',
+        'pw=null&api_key{0}["{1}"]',
+    ],
+)
+def test_the_value_of_passwords_ends_before_a_name_with_each_separator(
+    text: str, separator: str
+) -> None:
+    """The value took the next name when a space stood after `=>` or `:=`."""
+    assert _VALUE not in redact_text(text.format(separator, _VALUE))
+
+
+@pytest.mark.parametrize(
+    "token", ["H/EMcBJLBGjdyUZn/pw=", "piMX/nBOIdOiFh/K/Pw=", "x/pFwTsQEXFDI/pw="]
+)
+@pytest.mark.parametrize(
+    "text", ["Authorization: Bearer {}", 'curl -H "Authorization: Bearer {}" x']
+)
+def test_the_end_of_a_bearer_token_is_not_the_name_pw(text: str, token: str) -> None:
+    """The rule for a token read the end as a name, and the rest had no digit and stayed visible."""
+    assert token[:12] not in redact_text(text.format(token))
+
+
+def test_a_second_value_that_goes_on_after_its_mark_is_masked_whole() -> None:
+    """A shell reads `'one'two` as one value. The mask of `'one'` alone shows the rest."""
+    assert redact_text(f"pwd:token='hunter2h'{_VALUE}") == "pwd:<masked-password>"
+
+
 @pytest.mark.parametrize("nested", [False, True])
 @pytest.mark.parametrize(
     "text",
@@ -2675,6 +2708,8 @@ def test_a_password_made_of_words_is_masked_in_a_list() -> None:
         '"DB_PW": ["token": {0}, "x"]',
         "'passwords'=['password' => '{0}', \"hunter2hunter2\"]",
         "passwords: ['hunter2hunter2', 'my_secret' => '{0}']",
+        "'passwords' => ['App\\Settings\\db_password' => '{0}']",
+        "\"db_password\": api_key:'token': pw: '{0}'",
     ],
 )
 def test_a_text_in_quote_marks_before_a_separator_is_a_name(text: str, nested: bool) -> None:
@@ -2682,6 +2717,14 @@ def test_a_text_in_quote_marks_before_a_separator_is_a_name(text: str, nested: b
     log = text.format(_VALUE)
 
     assert _VALUE not in redact_text(json.dumps({"log": log}) if nested else log)
+
+
+@pytest.mark.parametrize(
+    "text", ['db_password: "{}": login failed', "api_key='{}': invalid", "my_secret = '{}' := next"]
+)
+def test_a_value_in_quote_marks_before_a_colon_is_masked_after_other_names(text: str) -> None:
+    """Only after `passwords` and `pw` is such a text a name. A log can write a colon after a value."""
+    assert _VALUE not in redact_text(text.format(_VALUE))
 
 
 @pytest.mark.parametrize(
@@ -2694,3 +2737,81 @@ def test_a_text_in_quote_marks_before_a_separator_is_a_name(text: str, nested: b
 )
 def test_the_names_in_an_array_after_passwords_stay(text: str) -> None:
     assert redact_text(re.sub(r"<masked-[a-z-]+>", _VALUE, text)) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The token: `docs/TESTING.md` tells how.",
+        "x-token=/var/run/secrets/kubernetes.io/serviceaccount/token",
+        "'x-vault-token=/var/run/...'",
+        "token: `k8s/devops/2026-12-25-cronjob.yaml`: next",
+        "token: src/app/README.md.",
+        "token: docs/TESTING.md: next",
+        "token: `src/app/main.py:809`",
+        "vault_token: `docs/My-Notes_v2.md`",
+        'token: "~/notes/token.md"',
+        "auth_token=./.github/workflows/ci.yml",
+        "auth_token=../src/app/main.py:12",
+        "x-token=~/.config/app/token",
+    ],
+)
+@pytest.mark.parametrize("syntax", ["data", "code"])
+def test_a_path_of_words_after_the_word_token_stays(syntax: str, text: str) -> None:
+    """A note about the document of a token lost its place in an archive (#11579)."""
+    assert redact_text(text, syntax) == text
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Zq7XkP2mN9/vR4tB8wL",
+        "/Zq7XkP2mN9/vR4tB8wL",
+        "docs/Zq7XkP2mN9vR4t.md",
+        "zq7xkp2mn9/vr4tb8wl.md",
+        "/var/run/Zq7XkP2mN9vR4t",
+        "/var/run/zq7xkp2mn9vr4t",
+        "/api/v1/tokens/qzwvxkpmnrtvbzqx",
+        "/api/v1/tokens/QZWVXKPMNRTVBZQX",
+        "/api/v1/tokens/qzwvxkpmnrtvb42x",
+        "1//0gZq7XkP2mN9vR4tB8wL",
+        "docs/TESTING.md&key=Zq7XkP2mN9vR4t",
+        "docs/TESTING.md/Zq7XkP2mN9vR4t",
+        "correct/horse/battery-staple",
+        "docs/TESTING.md=",
+        "docs/" + "a" * 32 + ".md",
+        "hunter2hunter2.md",
+        "Hunterhunter.md",
+        "/Hunterhunter",
+    ],
+)
+@pytest.mark.parametrize("form", ["token: {}", "token: `{}`", "x-token={}", 'token="{}"'])
+def test_a_token_that_only_looks_like_a_path_is_masked(form: str, value: str) -> None:
+    masked = redact_text(form.format(value))
+
+    assert "<masked-token>" in masked
+    assert value not in masked
+
+
+def test_a_base64_token_with_a_slash_is_masked() -> None:
+    """Of random tokens with 20 characters, 2 of 100 million are a path of words."""
+    source = random.Random(11579)
+    tokens = [base64.b64encode(source.randbytes(24)).decode() for _ in range(3_000)]
+
+    for token in (f"/{token[1:9]}/{token[10:]}" for token in tokens):
+        assert token not in redact_text(f"token: `{token}` and x-token={token}")
+
+
+@pytest.mark.parametrize("name", ["password", "db_password", "passwords"])
+def test_a_path_after_the_name_of_a_password_is_masked(name: str) -> None:
+    """A person can choose such a password. No service issues such a token."""
+    assert "docs/TESTING.md" not in redact_text(f"{name}=docs/TESTING.md")
+
+
+@pytest.mark.parametrize("unit", ["a/", "/a", "a-", "A/", "Aa/", "a1/", ".a/", "a.", "1/", "~/a"])
+@pytest.mark.parametrize("end", ["", ".md", "\x00"])
+def test_a_long_path_after_the_word_token_is_read_once(end: str, unit: str) -> None:
+    """The time grows with the length of the path. With a faster growth, this test hangs."""
+    text = f"token: {unit * 50_000}{end} token=/{unit * 50_000}{end}"
+
+    assert redact_text(text)

@@ -105,6 +105,32 @@ def test_export_leaves_out_a_note_with_a_secret_and_names_it(
     assert secret not in result.output
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The token: `docs/TESTING.md` tells how to run the tests.",
+        "The header `x-token=/var/run/secrets/app/token` names a file.",
+    ],
+)
+def test_export_holds_a_note_with_the_path_of_a_document(
+    cli: Callable[..., Any], home: Path, tmp_path: Path, line: str
+) -> None:
+    """The path after the word "token" is no secret, so the note goes into the archive (#11579)."""
+    (home / NOTES / "path.md").write_text(f"{line}\n", encoding="utf-8")
+    archive = tmp_path / "state.tar.gz"
+
+    result = cli("devcontainer", "export-state", str(archive), "--json")
+
+    assert f"{NOTES}/path.md" in _names(archive)
+    assert json.loads(result.output)["left_out"] == []
+
+
+def test_the_help_of_export_says_why_no_option_includes_a_file(cli: Callable[..., Any]) -> None:
+    text = " ".join(cli("devcontainer", "export-state", "--help").output.split())
+
+    assert "No option includes a file that it left out" in text
+
+
 def test_export_leaves_out_a_link(cli: Callable[..., Any], home: Path, tmp_path: Path) -> None:
     (home / NOTES / "link.md").symlink_to(home / ".ssh" / "id_ed25519")
     archive = tmp_path / "state.tar.gz"

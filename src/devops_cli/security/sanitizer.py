@@ -315,11 +315,11 @@ _LONG_CREDENTIAL_WORDS = (
 _CREDENTIAL_WORDS = rf"{_LONG_CREDENTIAL_WORDS}|{_PW}"
 # The whole name of another credential in the text after a value, such as `access_token`. One of 445
 # Base64 values with `==` ends in `Pw==` after a small letter or a digit, so `dbPw` is no such name.
-_CREDENTIAL_NAME = rf"(?:(?<![\w-])[\w-]{{1,40}})?(?i:{_LONG_CREDENTIAL_WORDS}|{_PW_AFTER_A_MARK})"
-# That name with the text after it, or the first word of a credential with no name.
-_NEXT_CREDENTIAL = (
-    rf"(?:{_CREDENTIAL_NAME}(?:[\s:=]|\\{{0,15}}[\"'][^\S\r\n]*[:=])|(?i:basic)\s|-----BEGIN)"
-)
+_NAME_START = r"(?:(?<![\w-])[\w-]{1,40})?"
+_CREDENTIAL_NAME = rf"{_NAME_START}(?i:{_LONG_CREDENTIAL_WORDS}|{_PW_AFTER_A_MARK})"
+# Such a name in the text after a `Bearer` token, or the first word of a credential with no name. A
+# token can end in `/pw=`, so `pw` is no name here.
+_NEXT_CREDENTIAL = rf"(?:{_NAME_START}(?i:{_LONG_CREDENTIAL_WORDS})(?:[\s:=]|\\{{0,15}}[\"'][^\S\r\n]*[:=])|(?i:basic)\s|-----BEGIN)"
 
 
 # The text between a name and the opening mark of its value.
@@ -450,11 +450,13 @@ _NO_NEXT_VALUE = _before_no_mark_of_another_credential("(?P=open)")
 # A check before a value in quote marks: with a separator after its closing mark, the text is a name, as
 # in `'passwords' => ['db_password' => 'value']`.
 _NO_NAME_IN_MARKS = (
-    r"""(?!(?P<name_mark>\\?["'])(?:(?!(?P=name_mark))(?:\\\\\\[^\r\n]|\\[^\r\n]|[^\\\r\n]))*+"""
+    r"""(?!(?P<name_mark>\\?["'])(?:(?!(?P=name_mark))(?:\\[^\r\n]|[^\\\r\n]))*+"""
     r"""(?P=name_mark)[^\S\r\n]*[:=])"""
 )
 # The name of the next credential with its separator and the start of its value.
-_NEXT_NAME = rf"""{_CREDENTIAL_NAME}(?:\\{{0,15}}["'])?[^\S\r\n]*[:=](?:[^\S\r\n]+\S|\S{{8}})"""
+_NEXT_NAME = (
+    rf"""{_CREDENTIAL_NAME}(?:\\{{0,15}}["'])?[^\S\r\n]*(?::=|=>|[:=])(?:[^\S\r\n]+\S|\S{{8}})"""
+)
 # A name, its separator and its value, on one line.
 _NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
     _NAME + _SEPARATOR + rf"""
@@ -516,8 +518,9 @@ _INNER_VALUE_RE: Final[re.Pattern[str]] = re.compile(
     _NAME
     + _SEPARATOR
     + rf"""(?P<pair>{_INNER_NAME}(?!{_INNER_NAME})(?P<value>"""
+    # A shell reads `'one'two` as one value, so the rules for names mask all of such a text.
     + rf"""{_NO_NAME_IN_MARKS}(?P<open>\\?(?P<mark>["']))"""
-    + rf"""(?:(?!{_JSON_STRING_END}){_QUOTED_CHAR})*+(?:(?P=open))?"""
+    + rf"""(?:(?!{_JSON_STRING_END}){_QUOTED_CHAR})*+(?:(?P=open)(?!\w)|(?!(?P=open)))"""
     + rf"""|{_VALUE_CHAR}++))""",
     re.IGNORECASE | re.VERBOSE,
 )
@@ -640,6 +643,33 @@ def _without_closing_marks(value: str) -> str:
     return value
 
 
+# A path made of words, such as `docs/TESTING.md:12` and `/var/run/secrets/`. A word has letters of one
+# case, digits only at its end, and no more than 15 characters. A relative path has the extension of a file.
+# So a Base64 token with `/` is no path: of random tokens with 20 characters, 2 of 100 million match. Each
+# part is read once.
+_PATH_WORD = (
+    r"(?:[a-z]{1,10}+\d{1,3}+[a-z]{0,2}+|[a-z]{1,15}+|[A-Z][a-z]{1,14}+|[A-Z]{1,15}+|\d{1,5}+)"
+)
+_PATH_PART = rf"\.?{_PATH_WORD}(?:[._-]{_PATH_WORD})*+"
+_PATH_OF_WORDS_RE: Final[re.Pattern[str]] = re.compile(
+    rf"(?:(?:~|\.{{1,2}})?(?:/{_PATH_PART}){{2,}}+/?"
+    rf"|(?=\S*\.[a-z]{{2,5}}(?::\d{{1,5}})?\Z){_PATH_PART}(?:/{_PATH_PART})++)(?::\d{{1,5}})?"
+)
+
+
+def _is_a_path_of_words(value: str) -> bool:
+    """Whether a value after the word "token" is the path of a file, in a code span or not (#11579)."""
+    path = _without_closing_marks(value.lstrip("`")).rstrip(".:")
+    return _PATH_OF_WORDS_RE.fullmatch(path) is not None
+
+
+def _mask_token(match: re.Match[str], is_code: bool) -> str:
+    """Mask an assigned token, and leave the path of a document or of a file with a token."""
+    if _is_a_path_of_words(match["value"]):
+        return match.group(0)
+    return _mask_literal(match, "token=<masked-token>", is_code=is_code)
+
+
 def _names_a_resource(match: re.Match[str], value: str) -> bool:
     """Whether the value names a Kubernetes Secret or a key in it, and does not hold it.
 
@@ -656,6 +686,8 @@ def _names_a_resource(match: re.Match[str], value: str) -> bool:
 def _refers_to_a_value(match: re.Match[str], value: str, is_bare: bool) -> bool:
     """Whether the value of a credential name is a reference, a count or a sentence."""
     if _REFERENCE_RE.fullmatch(value) or _names_a_resource(match, value):
+        return True
+    if match["token"] and _is_a_path_of_words(value):
         return True
     if match["token"] and _NUMBER_RE.fullmatch(value):
         # `cost_per_token: "0.000001"` is a price. An integer in quote marks can be a token.
@@ -848,7 +880,7 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
                 + _quoted(_KEYWORD_VALUE),
                 re.IGNORECASE,
             ),
-            lambda match: _mask_literal(match, "token=<masked-token>", is_code=is_code),
+            partial(_mask_token, is_code=is_code),
         ),
         (
             re.compile(
