@@ -88,11 +88,11 @@ ServiceAccount `roadmap-service` SHALL be the account of the Service pod, and a 
 
 #### Scenario: The manifests are read
 - **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` validates `k8s/devops` and `kubectl -n devops get role,rolebinding,deployment/roadmap-service -o yaml` runs
-- **THEN** the Role allows `create`, `delete`, `get`, `list` and `patch` on `jobs` and on `workflows` of `argoproj.io`, `get` on the five CronJobs, `get` on Deployment `roadmap-service`, `list` on `pods` and `get` on `pods/log`
+- **THEN** the Role allows `create`, `delete`, `get`, `list` and `patch` on `jobs` and on `workflows` of `argoproj.io`, `get` on the four CronJobs of the runner, `get` on Deployment `roadmap-service`, `list` on `pods` and `get` on `pods/log`
 - **AND** the RoleBinding names one subject, `roadmap-service` mounts a 3600-second projected token with `automountServiceAccountToken: false`, and Job CronJobs mount no token
 
 #### Scenario: The Service reads each runner template
-- **WHEN** `kubectl auth can-i get cronjobs.batch/<name> -n devops --as=system:serviceaccount:devops:roadmap-service` runs for `devops-cli-runner`, `devops-cli-runner-docs-audit`, `devops-cli-runner-fix-conflict`, `devops-cli-runner-infra-plan` and `devops-cli-scan-run`
+- **WHEN** `kubectl auth can-i get cronjobs.batch/<name> -n devops --as=system:serviceaccount:devops:roadmap-service` runs for `devops-cli-runner`, `devops-cli-runner-docs-audit`, `devops-cli-runner-fix-conflict` and `devops-cli-runner-infra-plan`
 - **THEN** each answer is `yes`, and the answer for another CronJob is `no`
 
 ### Requirement: Only the Service pod may reach the API server
@@ -121,7 +121,7 @@ A ValidatingAdmissionPolicy and a binding SHALL apply to `CREATE` and `UPDATE` o
 - **THEN** the match condition is false, so the policy does not refuse the Job
 
 ### Requirement: The policy pins the image and the account of a Job of the Service
-The policy SHALL refuse a runner Job unless it has the init containers `prepare` and `agent` and the container `publish`, on a `CREATE` and on an `UPDATE`. A stage Job SHALL have them on a `CREATE`, and the one container of the old template only on an `UPDATE`. A planner run Job SHALL have one container. Each container SHALL run `ghcr.io/dan-petty/devops-cli/runner` or an image of that name with a tag or digest, and the pod SHALL use ServiceAccount `devops-cli` with no token.
+The policy SHALL refuse a Job unless it has the init containers `prepare` and `agent` and the container `publish`, on a `CREATE` and on an `UPDATE`. The policy SHALL admit no other shape of a Job (ADR 0081). Each container SHALL run `ghcr.io/dan-petty/devops-cli/runner` or an image of that name with a tag or digest, and the pod SHALL use ServiceAccount `devops-cli` with no token.
 
 #### Scenario: A Job with another image or account
 - **WHEN** the Job from the template changes in one way: another repository, an image that only starts with the repository name, a second container, a third init container, another image of an init container, another ServiceAccount, or a token that mounts or is not set
@@ -130,6 +130,10 @@ The policy SHALL refuse a runner Job unless it has the init containers `prepare`
 #### Scenario: The Job of the old template
 - **WHEN** the policy checks a runner Job of one container `runner` that holds both keys
 - **THEN** it refuses the `CREATE` and the `UPDATE`
+
+#### Scenario: A Job with a part of another shape
+- **WHEN** `tests/invariants/test_no_review_scan_job.py` evaluates the policy on a Job of one container that mounts claim `roadmap-service-home`, and on the Job from the template with that claim, ConfigMap `devops-cli-config-sandbox` as the first source of `config`, an `emptyDir` volume `tmp`, another `app.kubernetes.io/name`, another size or an unlisted variable
+- **THEN** the policy refuses each Job
 
 ### Requirement: The policy pins the secrets, the volumes and the host of a Job of the Service
 The policy SHALL refuse a Job unless each `env` entry with `valueFrom` reads an allowed `devops-cli` key (`DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY`, `DEVOPS_CLI_AI_API_KEY`, `DEVOPS_CLI_VALKEY_PASSWORD`, or the three `VALKEY_*_PASSWORD` keys mapped into `DEVOPS_CLI_VALKEY_PASSWORD`), with the model key only in `agent` and App/cache keys only elsewhere, the template volumes, and no host namespaces.
@@ -146,7 +150,7 @@ The policy SHALL refuse a Job unless each `env` entry with `valueFrom` reads an 
 The policy SHALL refuse a Job with `envFrom`, on a `CREATE` and on an `UPDATE`. A stage Job and a runner Job read their keys of Secret `devops-cli` with `valueFrom` (#6518), and no runner Job that the Service made with `envFrom` before #6518 is left in the cluster (#6691).
 
 #### Scenario: A Job with envFrom
-- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs the policy against the Job from the template with `envFrom` of a ConfigMap, of another Secret or of Secret `devops-cli`, and against a stage Job and a planner run Job with `envFrom` of Secret `devops-cli`
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs the policy against the Job from the template with `envFrom` of a ConfigMap, of another Secret or of Secret `devops-cli`, and against a stage Job with `envFrom` of Secret `devops-cli`
 - **THEN** the policy refuses the `CREATE` and the `UPDATE` of each, with the message of the `envFrom` rule alone
 
 ### Requirement: The policy keeps a Job of the Service from reaching beyond its pod
@@ -328,17 +332,6 @@ The shell of the agent of a Job and its `pre-commit` runs SHALL get a PATH that 
 - **WHEN** the Job runs the hooks of the repository
 - **THEN** the PATH of each `pre-commit` child starts with `node_modules/.bin` and `.venv/bin` of the checkout
 
-### Requirement: The runner image holds the scanners of a review
-The runner image SHALL hold Gitleaks, Pluto, osv-scanner, golangci-lint and Semgrep from the devtools image, at the versions of the installed tools. Each of the five SHALL be an entry of `RUNNER_TOOLS` with the source `ToolSource.DEVTOOLS` and SHALL NOT be an entry of `NOT_IN_RUNNER`. Each binary of the analyzer table of the review SHALL be an entry of `RUNNER_TOOLS`.
-
-#### Scenario: Each added scanner in the table
-- **WHEN** the runner tool table is read after the change
-- **THEN** Gitleaks, Pluto, osv-scanner, golangci-lint and Semgrep are entries of `RUNNER_TOOLS`, and none of the five is an entry of `NOT_IN_RUNNER`
-
-#### Scenario: Each analyzer binary in the table
-- **WHEN** the runner tool table is read after the change
-- **THEN** each binary of `STATIC_ANALYZERS` is an entry of `RUNNER_TOOLS`
-
 ### Requirement: The implement job runs on three phases
 `devops roadmap implement --confirm` SHALL take `--phase prepare|agent|publish` and `--work <folder>` (#3702, #8540). `prepare` and `publish` SHALL hold the App token and run no code of the pull request; `agent` SHALL hold the model key only. In a runner, `--confirm` with no `--phase` or with `--phase all` SHALL exit 2 with a parser usage error. Each phase SHALL first make the process unreadable to its children.
 
@@ -507,7 +500,7 @@ The implement prompt SHALL tell the agent to run the narrowest command of the re
 - **THEN** the step tells it to run the narrowest covering command, and names neither `make test` nor `make lint`
 
 ### Requirement: Priority classes in k8s/devops
-The repository SHALL define `PriorityClass` manifests `platform`, `service`, and `batch` in `k8s/devops/priorityclasses.yaml` ordered `platform` > `service` > `0` > `batch` with `preemptionPolicy: Never` on `batch`, set `priorityClassName: service` on Deployment `roadmap-service`, set `priorityClassName: batch` on CronJobs `devops-cli-runner`, `roadmap-stage`, and `devops-cli-planner-run`, and set `podPriorityClassName: batch` on WorkflowTemplate `rag-ingest`.
+The repository SHALL define `PriorityClass` manifests `platform`, `service`, and `batch` in `k8s/devops/priorityclasses.yaml` ordered `platform` > `service` > `0` > `batch` with `preemptionPolicy: Never` on `batch`, set `priorityClassName: service` on Deployment `roadmap-service`, set `priorityClassName: batch` on CronJob `devops-cli-runner`, and set `podPriorityClassName: batch` on WorkflowTemplates `roadmap-stage` and `rag-ingest`.
 
 #### Scenario: Kustomize build passes schemas and priority invariants
 - **WHEN** `kubectl kustomize k8s/devops` is validated with `kubeconform`, `devops k8s lint k8s/devops`, and `tests/k8s/test_k8s_priority_classes.py`
@@ -709,20 +702,6 @@ The policy SHALL refuse a Service Job pod whose projected volume `config` holds 
 - **WHEN** `uv run pytest tests/k8s -k brain_private_rules` evaluates the policy expressions against a Service Job pod with a fourth projected source in volume `config`
 - **THEN** the policy refuses the Job with reason Forbidden and the volume rule message
 
-### Requirement: The runner Job builder projects the brain private rules when configured
-
-The Service Job builder SHALL add a third projected ConfigMap source named `brain-private-rules` to volume `config` of a runner Job only when `roadmap.brain.private_rules_path` is set, and SHALL NOT add it to a scan Job.
-
-#### Scenario: Private rules path is set
-
-- **WHEN** `uv run pytest tests/k8s/test_k8s_cluster_job.py -k brain_private_rules` builds a runner Job with `roadmap.brain.private_rules_path` set
-- **THEN** the generated Job has the third source `brain-private-rules` in volume `config`, volume `config` mounts read-only at `/config` in each container so the file appears at the configured path under `/config`, and the admission policy admits the Job
-
-#### Scenario: A scan Job with the path set
-
-- **WHEN** `uv run pytest tests/k8s/test_k8s_cluster_job.py -k brain_private_rules` builds a scan Job with `roadmap.brain.private_rules_path` set
-- **THEN** volume `config` has only the two existing ConfigMap sources
-
 ### Requirement: The runner Job builder keeps two sources when the path is unset
 
 The Service Job builder SHALL keep the projected volume `config` with its existing two ConfigMap sources when `roadmap.brain.private_rules_path` is unset.
@@ -749,3 +728,17 @@ The container of the template `agent` of WorkflowTemplate `roadmap-implement` SH
 #### Scenario: The template loses the subreaper
 - **WHEN** the command of the container is not `tini -s -- devops`
 - **THEN** a manifest test fails
+
+### Requirement: The runner tools table holds a scanner only for a step of the gate
+Each binary of the analyzer table of the review SHALL be a decided program of the runner: an entry of `RUNNER_TOOLS` when a hook or a job of the gate runs it, and an entry of `NOT_IN_RUNNER` with the reason when none does. `NOT_IN_RUNNER` SHALL hold Semgrep, Pluto and golangci-lint, because a review in a runner pod starts no scanner (ADR 0081).
+
+#### Scenario: Each analyzer binary has a decision
+- **WHEN** `test_a_scanner_of_a_review_is_a_runner_tool_only_for_a_step_of_the_gate` in `tests/roadmap/test_roadmap_runner_tools.py` reads `STATIC_ANALYZERS` and the two tables
+- **THEN** each binary is in one of the two tables, and `NOT_IN_RUNNER` holds only `golangci-lint`, `pluto` and `semgrep` of them
+
+### Requirement: The runner Job builder adds the brain private rules to volume config
+The Service Job builder SHALL add a third projected ConfigMap source named `brain-private-rules` to volume `config` of a runner Job only when `roadmap.brain.private_rules_path` is set.
+
+#### Scenario: Private rules path is set
+- **WHEN** `uv run pytest tests/k8s/test_k8s_cluster_job.py -k brain_private_rules` builds a runner Job with `roadmap.brain.private_rules_path` set
+- **THEN** the generated Job has the third source `brain-private-rules` in volume `config`, volume `config` mounts read-only at `/config` in each container so the file appears at the configured path under `/config`, and the admission policy admits the Job

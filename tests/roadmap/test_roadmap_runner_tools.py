@@ -348,30 +348,18 @@ def test_main_checks_the_tools_of_the_image_and_no_tool_of_the_checkout(
     assert started & {"pytest", "ruff", "mypy", "pre-commit"} == {"pre-commit"}
 
 
-# ── The review scanners run in the pod of a runner Job (#3827) ──────────────────────────────
-
-REVIEW_SCANNERS = ("gitleaks", "pluto", "osv-scanner", "golangci-lint", "semgrep")
+# ── A review in a runner pod starts no scanner (ADR 0081) ────────────────────────────────────
 
 
-def test_the_review_scanners_are_runner_tools_from_the_devtools_image() -> None:
-    """The direct executor runs each scanner of the review in the pod, so the runner holds the five
-    that the devtools image installs, and the runner holds the binary of each analyzer of the
-    review. No scanner is in `NOT_IN_RUNNER`."""
+def test_a_scanner_of_a_review_is_a_runner_tool_only_for_a_step_of_the_gate() -> None:
+    """A review in a runner pod starts no scanner, so the runner counts on a scanner only when a
+    hook or a job of the gate runs it. The three that no step runs are left out with a reason."""
     from devops_cli.ai.review.pipeline import STATIC_ANALYZERS
 
-    held = {tool.name: tool for tool in RUNNER_TOOLS}
     analyzers = {binary for _, binary, _ in STATIC_ANALYZERS}
 
-    assert (
-        [name for name in REVIEW_SCANNERS if name not in held],
-        sorted(
-            name
-            for name in REVIEW_SCANNERS
-            if name in held and held[name].source is not ToolSource.DEVTOOLS
-        ),
-        sorted(set(REVIEW_SCANNERS) & set(NOT_IN_RUNNER)),
-        sorted(analyzers - HELD),
-    ) == ([], [], [], [])
+    assert sorted(analyzers - DECIDED) == []
+    assert sorted(analyzers & set(NOT_IN_RUNNER)) == ["golangci-lint", "pluto", "semgrep"]
 
 
 def test_ansible_runner_in_runner_tools() -> None:
@@ -383,7 +371,7 @@ def test_ansible_runner_in_runner_tools() -> None:
 def test_gitleaks_is_needed_by_hook_and_static_gate() -> None:
     """`gitleaks` in `RUNNER_TOOLS` backs both the `gitleaks` commit hook and `gate:static` (#7221)."""
     gitleaks_tool = next(tool for tool in RUNNER_TOOLS if tool.name == "gitleaks")
-    assert {"job", "gate:static", "hook:gitleaks"} <= set(gitleaks_tool.needed_by)
+    assert {"gate:static", "hook:gitleaks"} <= set(gitleaks_tool.needed_by)
 
 
 def test_kilo_is_registered_for_stage_job_and_absent_from_not_in_runner() -> None:

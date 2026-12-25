@@ -58,7 +58,6 @@ import hashlib
 import json
 import logging
 import shlex
-import shutil
 import subprocess
 import threading
 from collections import deque
@@ -111,7 +110,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_RELEASE_COMMENTS_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_STATUS_PAGE_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_WATCH_INTERVAL_MINUTES,
-    DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
 )
 from devops_cli.config.settings import RowCadenceConfig, load_settings
 from devops_cli.core import clock
@@ -545,74 +543,6 @@ def ensure_checkout(
             operation=_git_subcommand_name(exc.cmd),
         ) from exc
     return clone_dir
-
-
-def ensure_scan_worktree(
-    clone_path: Path,
-    head: str,
-    *,
-    pull: int | None = None,
-    remote_ref: str | None = None,
-) -> Path:
-    """Create a detached worktree of `head` beside `clone_path` using relative gitdir paths
-    (ADR 0076, #8730).
-
-    The clone stays on its default branch. Using `--relative-paths` ensures the worktree's `.git`
-    pointer resolves identically whether claim `roadmap-service-home` is mounted at `/home/devops`
-    in the Service or read-only at `/repo` in the scan Job.
-    """
-    short = head.lower()[:12]
-    worktree_dir = clone_path.parent / "scan-worktrees" / short
-    ref_to_fetch = remote_ref or (f"refs/pull/{pull}/head" if pull is not None else head)
-    try:
-        run_subprocess(
-            ["git", "-C", str(clone_path), "fetch", "--no-tags", "origin", ref_to_fetch],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-        )
-        if worktree_dir.exists():
-            run_subprocess(
-                ["git", "-C", str(clone_path), "worktree", "remove", "--force", str(worktree_dir)],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-            )
-            shutil.rmtree(worktree_dir, ignore_errors=True)
-        run_subprocess(
-            ["git", "-C", str(clone_path), "worktree", "prune"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-        )
-        worktree_dir.parent.mkdir(parents=True, exist_ok=True)
-        run_subprocess(
-            [
-                "git",
-                "-C",
-                str(clone_path),
-                "worktree",
-                "add",
-                "--detach",
-                "--relative-paths",
-                str(worktree_dir),
-                head,
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
-        )
-    except subprocess.CalledProcessError as exc:
-        reason = str(exc.stderr or exc.stdout or "").strip()
-        raise GitOperationError(
-            mask_secrets(f"{shlex.join(exc.cmd)} failed: {reason}"),
-            operation=_git_subcommand_name(exc.cmd),
-        ) from exc
-    return worktree_dir
 
 
 def model_clone(repo: str) -> Path:

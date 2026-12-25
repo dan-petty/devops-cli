@@ -153,12 +153,7 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _devtools("osv-scanner", "gate:static", "hook:osv-scanner"),
     _devtools("npm", "job"),
     _devtools("ps", "test:live"),
-    # The scanners of the review, which the direct executor runs in the pod of the Job (#3827).
-    # Pluto has no `--version` flag: its `version` command prints the version.
-    _devtools("gitleaks", "job", "gate:static", "hook:gitleaks"),
-    _devtools("pluto", "job", check=("pluto", "version")),
-    _devtools("golangci-lint", "job"),
-    _devtools("semgrep", "job"),
+    _devtools("gitleaks", "gate:static", "hook:gitleaks"),
     _base(
         "env",
         "hook:ast-grep-scan",
@@ -234,6 +229,9 @@ NOT_IN_RUNNER: dict[str, str] = {
     ),
     "polaris": _SCANNER,
     "tflint": _SCANNER,
+    "pluto": _SCANNER,
+    "golangci-lint": _SCANNER,
+    "semgrep": _SCANNER,
     "ansible-core": (
         "No gate row, hook or job starts Ansible. Only `devops infra` starts it, on a workstation."
     ),
