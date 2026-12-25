@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import signal
+from collections.abc import Sequence
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -17,9 +19,12 @@ import pytest
 
 from devops_cli.config.constants import CONST_ROADMAP_WATCH_LEDGER_FILENAME
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE, UNIT_KEY_ANNOTATION
 from devops_cli.roadmap import watch_row
 from devops_cli.roadmap.attempt_kill import AttemptKilled
-from devops_cli.roadmap.stores.store import ItemField
+from devops_cli.roadmap.fix_checks_row import FixChecksRound
+from devops_cli.roadmap.review_row import ReviewRound
+from devops_cli.roadmap.stores.store import ImplementRecordKey, ImplementResult, ItemField
 from devops_cli.roadmap.sweep import acquire_sweep_lock
 from devops_cli.roadmap.watch_row import WatchLedger, WatchLedgerEntry, watch_round
 from tests.support.fakes.github import (
@@ -28,8 +33,10 @@ from tests.support.fakes.github import (
     route_compare_files,
     route_file,
 )
+from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.job_templates import cronjob_template
 from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_run import NOW, REPO
 
@@ -165,7 +172,9 @@ def _route_graphql(api: GitHubApiFake, nodes: list[dict[str, Any]]) -> None:
     )
 
 
-def _route_open_pull(api: GitHubApiFake, pull: int, head_ref: str, head: str) -> None:
+def _route_open_pull(
+    api: GitHubApiFake, pull: int, head_ref: str, head: str, *, draft: bool = False
+) -> None:
     api.route(
         "GET",
         f"/repos/{REPO}/pulls/{pull}",
@@ -173,7 +182,7 @@ def _route_open_pull(api: GitHubApiFake, pull: int, head_ref: str, head: str) ->
             {
                 "number": pull,
                 "state": "open",
-                "draft": False,
+                "draft": draft,
                 "merged": False,
                 "head": {"sha": head, "ref": head_ref},
                 "base": {"ref": "main"},
@@ -357,3 +366,184 @@ def test_a_watch_round_restores_the_ledger_entry_on_a_devopscli_error(
 
     assert "a fault of the step" in str(failed.value)
     assert WatchLedger.read(ledger_path).pulls[pull] == prior
+
+
+def _delivery_draft(store: InMemoryRoadmapStore, title: str, *, drafted: bool) -> tuple[int, int]:
+    """Seed an item In Review and its open delivery draft. With `drafted`, the record holds
+    `implement.result` drafted and `implement.pr`, so a failed check of the draft gets a due
+    `fix_checks` step; with no draft, the ready path takes no step."""
+    issue = store.seed_issue(title, fields={ItemField.PRIORITY: "P1-High"})
+    pull = store.seed_pull("feat: delivery PR", head_ref=f"feat/{issue}-deliv", draft=True)
+    held = store.item(issue)
+    assert held is not None
+    store.set_field(
+        held,
+        ItemField.STATUS,
+        "In Review",
+        marks={
+            ImplementRecordKey.JOB: f"devops-cli-implement-project-{issue}-abc123",
+            ImplementRecordKey.JOB_STATE: "succeeded",
+            ImplementRecordKey.PR: str(pull),
+            ImplementRecordKey.RESULT: (
+                ImplementResult.DRAFTED.value if drafted else ImplementResult.SKIPPED.value
+            ),
+        },
+    )
+    return issue, pull
+
+
+def _draft_node(pull: int, issue: int, head: str, *, passed: bool) -> dict[str, Any]:
+    """The GraphQL node of the delivery draft `pull` with a passed or a failed check."""
+    return _graphql_pr_node(
+        number=pull,
+        head=head,
+        is_draft=True,
+        body=f"Closes #{issue}",
+        head_ref=f"feat/{issue}-deliv",
+        check_state="SUCCESS" if passed else "FAILURE",
+        check_conclusion="SUCCESS" if passed else "FAILURE",
+    )
+
+
+def _stop_compare_read(monkeypatch: pytest.MonkeyPatch, head: str) -> None:
+    """Raise `AttemptKilled` on the first comparison read of `head`, and call the real read
+    after that."""
+    real = watch_row.read_changed_files
+
+    def stopped(owner: str, name: str, base_ref: str, head_sha: str, **kwargs: Any) -> Any:
+        if head_sha == head:
+            monkeypatch.setattr(watch_row, "read_changed_files", real)
+            raise AttemptKilled()
+        return real(owner, name, base_ref, head_sha, **kwargs)
+
+    monkeypatch.setattr(watch_row, "read_changed_files", stopped)
+
+
+def _fix_jobs(cluster: FakeCluster) -> list[dict[str, Any]]:
+    return cluster.custom_objects.objects.get(("batch", "v1", "jobs"), [])
+
+
+def _two_draft_case(
+    api: GitHubApiFake,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    stop: bool,
+) -> tuple[InMemoryRoadmapStore, Path, int, int, int, int, WatchLedgerEntry]:
+    """Two open drafts: A closes a drafted delivery with a failed check and a prior ledger entry,
+    B closes an item that the ready path does not take. With `stop`, the compare read of B raises
+    `AttemptKilled`."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    issue_a, pull_a = _delivery_draft(store, "Issue A", drafted=True)
+    issue_b, pull_b = _delivery_draft(store, "Issue B", drafted=False)
+    prior = WatchLedgerEntry(
+        head="4" * 40,
+        verdict="ready",
+        base="main",
+        next_read_at=(NOW - timedelta(minutes=5)).isoformat(),
+        ready_head="4" * 40,
+    )
+    ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    _write_prior_entry(ledger_path, pull_a, prior)
+    _route_graphql(
+        api,
+        [
+            _draft_node(pull_a, issue_a, HEAD_FAIL, passed=False),
+            _draft_node(pull_b, issue_b, HEAD_PASS, passed=True),
+        ],
+    )
+    _route_comments(api, pull_b)
+    route_compare_files(api, REPO, "main", HEAD_FAIL, merge_base="c" * 40)
+    route_compare_files(api, REPO, "main", HEAD_PASS, merge_base="c" * 40)
+    if stop:
+        _stop_compare_read(monkeypatch, HEAD_PASS)
+    return store, ledger_path, issue_a, pull_a, issue_b, pull_b, prior
+
+
+def test_a_watch_round_stopped_in_the_poll_restores_the_due_fix_ledger_entry(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+) -> None:
+    """A stop signal while the row evaluates a later pull request keeps the prior ledger entry of
+    each pull request with a due `fix_checks` step: no new `next_read_at`, verdict or step mark
+    (#11633)."""
+    api, _process = github_api_and_gh
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    store, ledger_path, _issue_a, pull_a, _issue_b, _pull_b, prior = _two_draft_case(
+        api, monkeypatch, tmp_path, stop=True
+    )
+
+    with pytest.raises(AttemptKilled) as killed:
+        watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+
+    assert killed.value.exit_status == 143
+    assert WatchLedger.read(ledger_path).pulls[pull_a] == prior
+    assert _fix_jobs(cluster) == []
+
+
+def test_the_round_after_a_stopped_poll_starts_the_fix_checks_job(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+) -> None:
+    """After a stopped poll restores the due fix-check ledger entry, the next round starts the
+    `fix_checks` Job of that pull request (#11633)."""
+    api, _process = github_api_and_gh
+    config(roadmap={"fix_checks": {"mode": "on"}})
+    monkeypatch.setattr(watch_row, "run_review_round", lambda *args, **kwargs: ReviewRound())
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
+        cronjob_template(RUNNER_TEMPLATE)
+    ]
+    store, ledger_path, issue_a, pull_a, _issue_b, _pull_b, prior = _two_draft_case(
+        api, monkeypatch, tmp_path, stop=True
+    )
+
+    with pytest.raises(AttemptKilled) as killed:
+        watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+    assert killed.value.exit_status == 143
+    assert WatchLedger.read(ledger_path).pulls[pull_a] == prior
+    assert _fix_jobs(cluster) == []
+
+    _route_open_pull(api, pull_a, f"feat/{issue_a}-deliv", HEAD_FAIL, draft=True)
+    result = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+
+    (job,) = _fix_jobs(cluster)
+    assert result.fix_checks.created == (job["metadata"]["name"],)
+    assert job["metadata"]["annotations"][UNIT_KEY_ANNOTATION] == (
+        f"{pull_a}:{HEAD_FAIL}:Tests & Coverage"
+    )
+
+
+def test_an_uninterrupted_watch_round_writes_the_failed_and_ready_ledger_entries(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    config: Any,
+) -> None:
+    """A poll with no stop signal keeps the ledger that it wrote before (#11633): the failed draft
+    holds the 30-minute backoff, and the passed draft holds no `next_read_at`."""
+    api, _process = github_api_and_gh
+    config(roadmap={"fix_checks": {"mode": "on"}})
+
+    def fix_round(repo: str, due: Sequence[Any], **kwargs: Any) -> FixChecksRound:
+        return FixChecksRound()
+
+    monkeypatch.setattr(watch_row, "run_fix_checks_round", fix_round)
+    monkeypatch.setattr(watch_row, "run_review_round", lambda *args, **kwargs: ReviewRound())
+    store, ledger_path, _issue_a, pull_a, _issue_b, pull_b, _prior = _two_draft_case(
+        api, monkeypatch, tmp_path, stop=False
+    )
+
+    watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+
+    pulls = WatchLedger.read(ledger_path).pulls
+    assert (pulls[pull_a].verdict, pulls[pull_a].next_read_at) == (
+        "failed",
+        (NOW + timedelta(minutes=30)).isoformat(),
+    )
+    assert (pulls[pull_b].verdict, pulls[pull_b].next_read_at) == ("ready", None)
