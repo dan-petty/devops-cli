@@ -4069,6 +4069,12 @@ class RoadmapMessages:
         "round is left, the last fix changed nothing, or a review asks to discard or to update the "
         "work. The reviews on the pull request hold the findings."
     )
+    watch_stop_label: str = (
+        "The draft pull request #{pull} holds the verdict label {held}, but the recorded verdict of "
+        "the reviews of its head is `{verdict}`. The two do not agree, so no job works on the draft. "
+        "To accept the reviews, set `{label}` as the only verdict label. To keep the label, correct "
+        "the work and push it: a new head gets new reviews."
+    )
     watch_stop_unfixed: str = (
         "The draft pull request #{pull} did not pass its reviews, and no fix round is left. The "
         "reviews on the pull request hold the findings."

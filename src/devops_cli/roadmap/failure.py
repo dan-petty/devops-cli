@@ -19,6 +19,8 @@ job that the process runner refuses (`SecurityError`) gives `refused_tool`, whic
 reads from the text. A pull request title or body that breaks a form rule two times gives
 `refused_reply` (#3599). The refine round passes `form_check` for a proposal that fails a form
 check (#6327), which no rule below makes: the round reads the failed parts of its proposal.
+The watch row passes `verdict_mismatch` for a draft whose verdict label is not the label of the
+recorded verdict of its reviews (#11646).
 The rules are the fallback for a stop whose cause has no class of its own.
 
 **Order of the rules.** The first rule that matches wins, and the order goes from the cause that is
@@ -122,6 +124,7 @@ class FailureClass(StrEnum):
     NETWORK = "network"
     UNSCHEDULABLE = "unschedulable"
     JOB_START_FAILED = "job_start_failed"
+    VERDICT_MISMATCH = "verdict_mismatch"
 
 
 class StepName(StrEnum):
@@ -196,6 +199,7 @@ ACTION_BY_CLASS: Final[Mapping[FailureClass, FailureAction]] = MappingProxyType(
         FailureClass.NETWORK: FailureAction.RETRY,
         FailureClass.UNSCHEDULABLE: FailureAction.RETRY,
         FailureClass.JOB_START_FAILED: FailureAction.RETRY,
+        FailureClass.VERDICT_MISMATCH: FailureAction.WAIT,
     }
 )
 

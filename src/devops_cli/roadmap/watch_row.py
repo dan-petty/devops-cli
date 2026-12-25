@@ -159,6 +159,7 @@ from devops_cli.roadmap.steps.review_state import (
     REVIEW_FIX_CHECK,
     ReviewNext,
     ReviewTries,
+    label_mismatch,
     review_head,
     review_next,
 )
@@ -991,7 +992,9 @@ def _stop_cause(
     for a round that, for example, got no answer of the model. A conflict takes the class of its last
     fix-conflict round in the same way (`last_conflict_failure`, #11524). A cancelled check and a
     failed check of class `ci_infra` have no fix round (`fix_checks_check`), so they keep the class
-    of `_stop_class`, and the reason names the one new try when the item used it (#11599, #11652)."""
+    of `_stop_class`, and the reason names the one new try when the item used it (#11599, #11652).
+    A verdict label that is not the label of the recorded verdict has its own class and reason: no
+    fix round ran (`label_mismatch`, #11646)."""
     texts = MESSAGES.roadmap
     if found.verdict is PRVerdict.CONFLICT:
         reason = texts.watch_stop_conflict.format(pull=state.pull, base=state.base_ref)
@@ -1003,6 +1006,16 @@ def _stop_cause(
     if reviewed and state.review is ReviewNext.GIVE_UP:
         reason = texts.watch_stop_no_review.format(pull=state.pull, tries=MAX_REVIEW_TRIES)
         return None, FailureClass.PROVIDER, reason
+    if reviewed and (
+        mismatch := label_mismatch(item.job_record, state.labels, state.pull, state.head_sha)
+    ):
+        reason = texts.watch_stop_label.format(
+            pull=state.pull,
+            held=", ".join(f"`{name}`" for name in mismatch.held),
+            verdict=mismatch.verdict,
+            label=mismatch.label,
+        )
+        return None, FailureClass.VERDICT_MISMATCH, reason
     check = None if reviewed else unrepaired_check(state)
     unit = REVIEW_FIX_CHECK if reviewed else fix_checks_check(state) or ""
     last = last_failure(item.job_record, state.pull, state.head_sha, unit)

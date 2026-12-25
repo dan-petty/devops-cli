@@ -1547,6 +1547,59 @@ def test_a_green_delivery_draft_goes_through_its_reviews_before_the_ready_mark(
         assert "reviews" in store.comments_on(issue)[0].body
 
 
+@pytest.mark.parametrize(
+    ("verdict", "labels", "expected"),
+    [
+        ("mergeable", ("verdict/fix-implementation",), "verdict/mergeable"),
+        ("mergeable", ("verdict/issue-changed", "verdict/mergeable"), "verdict/mergeable"),
+        ("needs_fix", ("verdict/issue-changed",), "verdict/fix-implementation"),
+    ],
+    ids=["another-label", "two-labels", "a-label-after-needs-fix"],
+)
+def test_the_stop_of_a_draft_whose_label_is_not_the_recorded_verdict_names_both(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    verdict: str,
+    labels: tuple[str, ...],
+    expected: str,
+) -> None:
+    """Scenario: A person set another verdict label than the reviews of the head gave. The stop
+    names the labels, the recorded verdict and the label that accepts the reviews, and it does not
+    say that the last fix changed nothing (#11646)."""
+    config(roadmap={"fix_checks": {"mode": "on"}, "review": {"mode": "on"}})
+    issue, pr_num = _drafted_delivery(store)
+    item = store.item(issue)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            ReviewRecordKey.PULL: str(pr_num),
+            ReviewRecordKey.KEY: f"{pr_num}:{HEAD_PASS}:abc",
+            ReviewRecordKey.VERDICT: verdict,
+            ReviewRecordKey.ROUNDS: "1",
+        },
+    )
+
+    node = _green_node(pr_num, issue, "scope/roadmap", *labels)
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node] * 3)
+
+    assert _stop_facts(store, issue) == (
+        "Blocked",
+        "pull request",
+        "verdict_mismatch",
+        "stopped",
+        1,
+    )
+    body = store.comments_on(issue)[0].body
+    held = ", ".join(f"`{name}`" for name in labels)
+    assert f"#{pr_num} holds the verdict label {held}" in body
+    assert f"the recorded verdict of the reviews of its head is `{verdict}`" in body
+    assert f"set `{expected}` as the only verdict label" in body
+    assert "the last fix changed nothing" not in body
+
+
 def _green_node(pr_num: int, issue: int, *labels: str) -> dict[str, Any]:
     """The node of a green draft of the App with the verdict labels `labels`."""
     return _delivery_node(

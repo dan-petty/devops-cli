@@ -838,3 +838,14 @@ The try SHALL make its new head with the GitHub permissions that the Service tok
 #### Scenario: The try sends no request for a new permission
 - **WHEN** a test runs the try of a failed infrastructure check against the fake GitHub client
 - **THEN** the round sends only the read of the head commit, the create of the new commit and the update of the branch ref, sends no Actions re-run request, and records the new head through the existing push path
+
+### Requirement: A label that is not the recorded verdict has its own stop
+When the verdict labels of a green draft are not the label of the recorded verdict of its head, the stop SHALL have the class `verdict_mismatch`. Its comment SHALL name the labels, the recorded verdict and the label that accepts the reviews. This SHALL NOT apply to a draft that holds `verdict/fix-implementation` and whose recorded verdict is needs fix.
+
+#### Scenario: A person set another label than the reviews
+- **WHEN** a green delivery draft holds `verdict/fix-implementation`, and the record of its head says mergeable
+- **THEN** the item is Blocked with one stop comment that names `verdict/fix-implementation`, `mergeable` and `verdict/mergeable`, and the class is `verdict_mismatch`, not `no_change_in_fix`
+
+#### Scenario: No fix round is left
+- **WHEN** a green delivery draft holds `verdict/fix-implementation`, the record of its head says needs fix, and no fix round is left
+- **THEN** the stop does not have the class `verdict_mismatch`
