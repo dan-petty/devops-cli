@@ -6,6 +6,7 @@ import copy
 import json
 from collections.abc import Callable
 from pathlib import Path
+from subprocess import TimeoutExpired
 from typing import Any
 
 import celpy
@@ -189,8 +190,44 @@ def test_write_known_hosts_handles_custom_port_comments_markers_and_empty_invent
     assert not empty_target.exists()
 
 
-def test_plan_and_apply_write_known_hosts_before_ansible_runs(
-    cli: Callable[..., Any],
+def test_write_known_hosts_keeps_the_lines_of_a_host_that_the_run_does_not_need(
+    tmp_path: Path, process_fake: ProcessFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A host outside `needed` that refuses or does not answer in time stops nothing. Its old lines
+    stay, and a warning names it (#11572)."""
+    answers = {
+        "node-1.example.com": ProcessAnswer(stdout=f"{KEY_1}\n"),
+        "node-2.example.com": ProcessAnswer(returncode=1, stderr="connection refused\n"),
+        "node-3.example.com": ProcessAnswer(side_effect=TimeoutExpired("ssh-keyscan", 120)),
+    }
+    process_fake.answer(["ssh-keyscan"], lambda call: answers[call.argv[-1]])
+    target = tmp_path / ".ssh" / "known_hosts"
+    target.parent.mkdir(parents=True)
+    target.write_text(f"{STALE_KEY_1}\n{KEY_2}\n", encoding="utf-8")
+
+    write_known_hosts(_inventory(*answers), needed=["node-1.example.com"], known_hosts=target)
+
+    assert target.read_text(encoding="utf-8").splitlines() == [KEY_2, KEY_1]
+    named = [name for name in answers if name in caplog.text]
+    assert named == ["node-2.example.com", "node-3.example.com"]
+
+
+def test_write_known_hosts_names_a_needed_host_that_does_not_answer_in_time(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    process_fake.answer(
+        ["ssh-keyscan"], ProcessAnswer(side_effect=TimeoutExpired("ssh-keyscan", 120))
+    )
+    target = tmp_path / ".ssh" / "known_hosts"
+
+    with pytest.raises(InfraReadError, match=r"node-1\.example\.com"):
+        write_known_hosts(_inventory("node-1.example.com"), known_hosts=target)
+
+    assert not target.exists()
+
+
+@pytest.fixture
+def infra_commands(
     infra_repo: Path,
     ansible_installed: Path,
     ssh_key_dir: Path,
@@ -199,8 +236,8 @@ def test_plan_and_apply_write_known_hosts_before_ansible_runs(
     clock: Any,
     person_caller: None,
 ) -> None:
-    """`devops infra plan` and `devops infra apply` both write `known_hosts` before starting
-    Ansible (`ansible-runner`)."""
+    """Answer what `devops infra plan` and `devops infra apply` read for a play on each in-service
+    host of the recorded inventory, `node-1` to `node-4`. Each host gives a key."""
     answer_default_branch(process_fake, infra_repo)
     raw_inventory = recorded_read("inventory", infra_repo)
     listing = json.dumps(raw_inventory)
@@ -242,6 +279,15 @@ def test_plan_and_apply_write_known_hosts_before_ansible_runs(
         ssh={"key_dir": str(ssh_key_dir)},
     )
 
+
+def test_plan_and_apply_write_known_hosts_before_ansible_runs(
+    cli: Callable[..., Any],
+    ansible_installed: Path,
+    process_fake: ProcessFake,
+    infra_commands: None,
+) -> None:
+    """`devops infra plan` and `devops infra apply` both write `known_hosts` before starting
+    Ansible (`ansible-runner`)."""
     known_hosts = Path.home() / ".ssh" / "known_hosts"
     seen_before_plan: list[bool] = []
     answer_runner(process_fake, ansible_installed, "agent")
@@ -281,6 +327,71 @@ def test_plan_and_apply_write_known_hosts_before_ansible_runs(
     assert apply_res.exit_code == 0, apply_res.output
     assert seen_before_apply
     assert all(seen_before_apply)
+
+
+def test_plan_and_apply_go_on_without_the_key_of_a_host_outside_the_limit(
+    cli: Callable[..., Any],
+    ansible_installed: Path,
+    process_fake: ProcessFake,
+    infra_commands: None,
+) -> None:
+    """`node-1` (192.0.2.1) gives no key. A run on `node-3` alone goes on, and a run that needs `node-1` stops
+    with its name (#11572)."""
+    limit = ("--limit", "node-3.example.com")
+    process_fake.answer(
+        ["ssh-keyscan"],
+        lambda call: (
+            ProcessAnswer(returncode=1)
+            if call.argv[-1] == "192.0.2.1"
+            else ProcessAnswer(stdout=f"{call.argv[-1]} ssh-ed25519 AAAAC3Key\n")
+        ),
+    )
+    answer_runs(process_fake, ansible_installed)
+
+    refused = cli("infra", "plan", REPO, PLAYBOOK, "-f", "json")
+    process_fake.answer(
+        [str(ansible_installed / "ansible-playbook")],
+        ProcessAnswer(stdout="  play #1:\n    hosts (1):\n      node-3.example.com\n"),
+    )
+    planned = cli("infra", "plan", REPO, PLAYBOOK, *limit, "-f", "json")
+    plan_id = json.loads(planned.stdout)["id"]
+    applied = cli("infra", "apply", REPO, PLAYBOOK, "--plan", plan_id, *limit, "--auto-approve")
+
+    assert (refused.exit_code, planned.exit_code, applied.exit_code) == (1, 0, 0), applied.output
+    assert "ssh-keyscan for host node-1.example.com" in " ".join(refused.output.split())
+
+
+def test_a_host_of_the_limit_that_gives_no_key_stops_the_plan_and_the_apply(
+    cli: Callable[..., Any],
+    ansible_installed: Path,
+    process_fake: ProcessFake,
+    infra_commands: None,
+) -> None:
+    """`node-3` (192.0.2.3) is the one host of the limit. It gives a key for the first plan, and none
+    for the apply of that plan and for the next plan (#11572)."""
+    limit = ("--limit", "node-3.example.com")
+    process_fake.answer(
+        [str(ansible_installed / "ansible-playbook")],
+        ProcessAnswer(stdout="  play #1:\n    hosts (1):\n      node-3.example.com\n"),
+    )
+    answer_runs(process_fake, ansible_installed)
+    planned = cli("infra", "plan", REPO, PLAYBOOK, *limit, "-f", "json")
+    plan_id = json.loads(planned.stdout)["id"]
+    process_fake.answer(
+        ["ssh-keyscan"],
+        lambda call: (
+            ProcessAnswer(returncode=1)
+            if call.argv[-1] == "192.0.2.3"
+            else ProcessAnswer(stdout=f"{call.argv[-1]} ssh-ed25519 AAAAC3Key\n")
+        ),
+    )
+
+    applied = cli("infra", "apply", REPO, PLAYBOOK, "--plan", plan_id, *limit, "--auto-approve")
+    refused = cli("infra", "plan", REPO, PLAYBOOK, *limit, "-f", "json")
+
+    assert (planned.exit_code, applied.exit_code, refused.exit_code) == (0, 1, 1), applied.output
+    for stopped in (applied, refused):
+        assert "ssh-keyscan for host node-3.example.com" in " ".join(stopped.output.split())
 
 
 def test_infra_drift_workflow_mounts_writable_ssh_dir_and_subpath_key() -> None:

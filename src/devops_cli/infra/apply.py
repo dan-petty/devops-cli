@@ -572,7 +572,8 @@ def _prepare(
         nondisruptive=nondisruptive_units(inventory),
         nodrain=nodrain_units(inventory),
     )
-    write_known_hosts(inventory, offline_group=ansible.offline_group)
+    needed = [host.host for host in plan.hosts]
+    write_known_hosts(inventory, needed=needed, offline_group=ansible.offline_group)
     write_runner_settings(folder)
     return _Context(plan, run, cluster, inventory, ansible.offline_group, entry, caller)
 
