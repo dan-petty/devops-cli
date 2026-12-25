@@ -7,7 +7,7 @@ tracker: 5311
 supersedes: ["0035"]
 amends: ["0026", "0032"]
 amended-by: ["0046", "0063"]
-body-hash: ec61c1e13deca391e1764d8eb7872a302c2facf43dbd164ab5bcefe769e10ac6
+body-hash: 0f351f7cac0773793cb0219438d898161002ff791adbe47db3f5b265e51baa3f
 ---
 
 # OpenTofu holds the repository settings that the provider can hold
@@ -86,20 +86,20 @@ A private repository on the Free plan gets no release flow and no repository sec
 - Good, because each change shows in a saved plan before the apply, also a removal.
 - Bad, because a person applies each change that `devops tf converge` refuses.
 - Bad, because five API calls stay until the provider holds their settings.
-- Bad, because the nightly drift check of the roots writes a difference only to the log of its pod, so no alert tells the owner that a person changed a setting on GitHub. A later change adds the alert.
+- Bad, because a drift of a root fires no alert until #11630.
 
 ### Confirmation
 
 - After the import, `tofu plan -detailed-exitcode` of each root exits 0.
 - A change that `devops tf converge` refuses stops before the apply, and no workflow of infra runs `tofu apply`.
 - A plan that removes a required check shows an update of `github_repository_ruleset`.
-- The drift job of #5328 runs `tofu plan -detailed-exitcode` on each root.
+- The drift job of #5328 plans each root.
 - The route-ownership test fails on an OpenTofu write route in onboard.
 
 ## More Information
 
-- Design and evidence: `openspec/changes/archive/2026-12-25-7497-onboard-settings-opentofu/`.
-- The rows of the command: [the onboard page](../repos/onboard.md).
+- Design: `openspec/changes/archive/2026-12-25-7497-onboard-settings-opentofu/`.
+- Rows: [the onboard page](../repos/onboard.md).
 
 ## Status History
 
