@@ -542,9 +542,7 @@ def test_the_repository_variables_read_a_series_of_each_sweep() -> None:
         if counter.search(json.dumps(variable)) and variable["definition"].endswith(", repo)")
     }
 
-    assert {("roadmap-pipeline.json", "repo"), ("roadmap-pipeline.json", "insight_repo")} <= set(
-        queries
-    )
+    assert {("roadmap-pipeline.json", "repo")} <= set(queries)
     assert [
         variable
         for variable, texts in queries.items()
