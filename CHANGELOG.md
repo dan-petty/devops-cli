@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.428.6](https://github.com/dan-petty/devops-cli/compare/v0.428.5...v0.428.6) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.17.19 ([#11638](https://github.com/dan-petty/devops-cli/issues/11638)) ([67df441](https://github.com/dan-petty/devops-cli/commit/67df441893a8b230229c504b8390bed88f9d7277))
+* **deps:** update uv to v0.14.0 ([#11666](https://github.com/dan-petty/devops-cli/issues/11666)) ([f132a45](https://github.com/dan-petty/devops-cli/commit/f132a459bb58c267baeae2d986487f1ab6bc83ea))
+* **roadmap:** name the failed job and its error in a red check ([#11616](https://github.com/dan-petty/devops-cli/issues/11616)) ([3f4c49e](https://github.com/dan-petty/devops-cli/commit/3f4c49e10e3f92737cb6ef87345392852275915b))
+* **roadmap:** start a due check fix after a stopped watch round ([#11651](https://github.com/dan-petty/devops-cli/issues/11651)) ([02e3eae](https://github.com/dan-petty/devops-cli/commit/02e3eae790287b39f2df4c87a197ca9d9d19fa24))
+
 ## [0.428.5](https://github.com/dan-petty/devops-cli/compare/v0.428.4...v0.428.5) (2026-12-25)
 
 
