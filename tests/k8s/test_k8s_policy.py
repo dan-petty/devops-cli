@@ -656,6 +656,38 @@ def test_cli_validate_policy_opa_reads_the_second_document(
     assert "All manifests passed" not in result.output
 
 
+def test_cli_validate_policy_opa_keeps_manifest_values_unchanged(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """A manifest value such as `yes` or `off` reaches OPA as the string the file holds. PyYAML
+    reads them as booleans and a re-dump would give OPA a different document (#11462)."""
+    manifest = tmp_path / "configmap.yaml"
+    manifest.write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n"
+        "data:\n  enable: yes\n  stop: off\n",
+        encoding="utf-8",
+    )
+    seen: list[str] = []
+
+    def answer(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        path = Path(call.argv[call.argv.index("--input") + 1])
+        seen.append(path.read_text(encoding="utf-8"))
+        return subprocess.CompletedProcess(
+            call.argv, 0, stdout=_opa_eval("data.deny", False), stderr=""
+        )
+
+    process_fake.answer(lambda call: call.argv[0] == "opa", ProcessAnswer(side_effect=answer))
+
+    result = cli("k8s", "validate-policy", str(manifest), "--engine", "opa")
+
+    assert result.exit_code == 0, result.output
+    assert len(seen) == 1
+    assert "enable: yes" in seen[0]
+    assert "stop: off" in seen[0]
+    loaded = yaml.load(seen[0], Loader=yaml.BaseLoader)
+    assert loaded["data"] == {"enable": "yes", "stop": "off"}
+
+
 def test_cli_validate_policy_opa_evaluates_one_document_once(
     cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
 ) -> None:

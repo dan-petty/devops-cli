@@ -355,13 +355,14 @@ def _rule_results_of_run(
     return rule_results
 
 
-def _opa_documents(input_path: Path) -> list[Any]:
-    """The YAML documents of the manifest file `input_path`.
+def _opa_documents(input_path: Path) -> list[str]:
+    """The YAML document texts of the manifest file `input_path`.
 
     A missing path, a path that is no regular file, a file that cannot be read or does not parse,
     and a file that holds no document are errors that name the path. `opa eval --input` reads
     only the first document of a file, so the caller gives each document to a run of its own
-    (#11462).
+    (#11462). Each document keeps its source text, so no YAML type rule changes a value such as
+    `yes` before OPA reads it (#11462).
     """
     if not input_path.is_file():
         raise KubernetesError(f"OPA policy evaluation needs a manifest file: {input_path}")
@@ -372,10 +373,14 @@ def _opa_documents(input_path: Path) -> list[Any]:
             f"OPA policy evaluation cannot read manifest {input_path}: {exc}"
         ) from exc
     try:
-        documents = list(yaml.safe_load_all(text))
+        nodes = list(yaml.compose_all(text))
     except yaml.YAMLError as exc:
         raise KubernetesError(f"Manifest {input_path} is not valid YAML: {exc}") from exc
-    kept = [document for document in documents if document is not None]
+    kept = [
+        text[node.start_mark.index : node.end_mark.index]
+        for node in nodes
+        if node is not None and text[node.start_mark.index : node.end_mark.index].strip()
+    ]
     if not kept:
         raise KubernetesError(f"OPA policy evaluation found no manifest document in {input_path}")
     return kept
@@ -394,7 +399,7 @@ def _opa_rule_results(data_path: Path, input_path: Path) -> list[PolicyRuleResul
     with tempfile.TemporaryDirectory() as folder:
         for index, document in enumerate(documents, start=1):
             document_path = Path(folder) / f"document-{index}.yaml"
-            document_path.write_text(yaml.safe_dump(document), encoding="utf-8")
+            document_path.write_text(document, encoding="utf-8")
             for query in queries:
                 cmd = build_opa_eval_cmd(data_path=data_path, input_path=document_path, query=query)
                 results.extend(_rule_results_of_run("opa", cmd, _parse_opa_eval_stdout))
