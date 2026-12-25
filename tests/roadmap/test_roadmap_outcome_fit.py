@@ -213,16 +213,14 @@ def test_held_out_half_failure_keeps_default_and_logs(caplog: pytest.LogCaptureF
     assert any("halves_passed=false" in r.message for r in caplog.records)
 
 
-def _two_question_pairs(
-    point: str,
+def _answer_pairs(
+    point: str, rows: list[tuple[dict[str, float], bool, int]]
 ) -> tuple[list[DecisionRecord], list[OutcomeRecord]]:
+    """One decision with its outcome for each row of answers, `must_run` and weight."""
     decisions: list[DecisionRecord] = []
     outcomes: list[OutcomeRecord] = []
-    for idx in range(40):
-        must_run = idx < 20
+    for idx, (answers, must_run, weight) in enumerate(rows):
         cid = f"c-{'pos' if must_run else 'neg'}-{idx}"
-        q1 = 0.52
-        q2 = 0.1 if must_run else 0.05
         decisions.append(
             DecisionRecord(
                 id=cid,
@@ -231,7 +229,7 @@ def _two_question_pairs(
                 mode=Mode.SHADOW,
                 resolver=Resolver.MODEL,
                 band=Band.REVIEW if must_run else Band.CONTINUE,
-                answers={"q1": q1, "q2": q2},
+                answers=answers,
             )
         )
         outcomes.append(
@@ -239,11 +237,18 @@ def _two_question_pairs(
                 id=cid,
                 point=point,
                 must_run=must_run,
-                weight=1,
+                weight=weight,
                 result="miss" if must_run else "ok",
             )
         )
     return decisions, outcomes
+
+
+def _two_question_pairs(
+    point: str,
+) -> tuple[list[DecisionRecord], list[OutcomeRecord]]:
+    must_run = [({"q1": 0.52, "q2": 0.1}, True, 1)] * 20
+    return _answer_pairs(point, must_run + [({"q1": 0.52, "q2": 0.05}, False, 1)] * 20)
 
 
 def _two_question_thresholds(*, continue_below: float = 0.5, flag_at: float = 0.9) -> Thresholds:
@@ -298,6 +303,29 @@ def test_clamped_cut_misses_bar_writes_safe_cut(
     assert evaluate_cuts(cases, res.thresholds.cuts).lost == previous_lost
 
 
+def test_clamped_cut_losing_fewer_cases_is_written_refused() -> None:
+    """The input of #11556: the previous cut loses 10 cases, and the clamped cut loses 4."""
+    from devops_cli.roadmap.outcome_fit import fit_point_cuts
+
+    decisions, outcomes = _mixed_pairs(
+        "brain.reference_relevance",
+        must_run_probs=[0.35] * 4 + [0.4] * 6 + [0.9] * 10,
+        must_not_run_probs=[0.1] * 20,
+    )
+    res = fit_point_cuts(
+        "brain.reference_relevance",
+        _thresholds(continue_below=0.5, flag_at=0.9),
+        decisions,
+        outcomes,
+        window_days=14,
+        today=NOW.date(),
+    )
+
+    assert res.thresholds.cuts["off_need"].continue_below == 0.375
+    assert res.thresholds.report["halves_passed"] is False
+    assert res.clamped_lost == 4
+
+
 def test_clamped_cut_losing_more_cases_keeps_previous_cuts(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -321,6 +349,48 @@ def test_clamped_cut_losing_more_cases_keeps_previous_cuts(
     assert res.changed is False
     assert res.clamped_lost == 20
     assert any("clamped_bar" in m and "lost=20" in m for m in caplog.messages)
+
+
+def test_clamped_cut_losing_more_weight_keeps_previous_cuts() -> None:
+    """The clamped cuts lose 10 cases as the previous cuts do, but of weight 5 and not 1."""
+    from devops_cli.roadmap.outcome_fit import fit_point_cuts
+
+    prev = _two_question_thresholds(continue_below=0.5, flag_at=0.9)
+    decisions, outcomes = _answer_pairs(
+        "resolve.question_class",
+        [({"q1": 0.55, "q2": 0.1}, True, 5)] * 10
+        + [({"q1": 0.1, "q2": 0.4}, True, 1)] * 10
+        + [({"q1": 0.55, "q2": 0.05}, False, 1)] * 20,
+    )
+    res = fit_point_cuts(
+        "resolve.question_class", prev, decisions, outcomes, window_days=14, today=NOW.date()
+    )
+
+    assert res.thresholds.cuts == prev.cuts
+    assert res.changed is False
+    assert res.clamped_lost == 10
+
+
+def test_refused_clamp_keeps_previous_cuts_with_a_question_of_no_record() -> None:
+    """The records are older than the question `new_need`, so no run can score its cut."""
+    from devops_cli.roadmap.outcome_fit import fit_point_cuts
+
+    old = _thresholds(continue_below=0.5, flag_at=0.9)
+    prev = old.model_copy(
+        update={"cuts": {**old.cuts, "new_need": Cut(continue_below=0.5, flag_at=0.9)}}
+    )
+    decisions, outcomes = _mixed_pairs(
+        "brain.reference_relevance",
+        must_run_probs=[0.35] * 4 + [0.9] * 16,
+        must_not_run_probs=[0.1] * 20,
+    )
+    res = fit_point_cuts(
+        "brain.reference_relevance", prev, decisions, outcomes, window_days=14, today=NOW.date()
+    )
+
+    assert res.thresholds.cuts == prev.cuts
+    assert res.changed is False
+    assert res.clamped_lost == 4
 
 
 def test_six_weekly_fits_reach_the_correct_cut() -> None:
@@ -383,24 +453,37 @@ def test_refused_clamp_keeps_mode_on_refused(tmp_path: Path) -> None:
         check_modes({"brain.reference_relevance": "on"}, {"brain.reference_relevance": path})
 
 
-def test_build_pr_body_names_refused_clamped_cut() -> None:
-    """The fit report names a refused clamped cut with its lost count."""
+@pytest.mark.parametrize(
+    ("point", "changed", "state"),
+    [
+        (
+            "brain.reference_relevance",
+            True,
+            "cut written with halves_passed=false. Mode `on` refuses this file: if the point runs "
+            "in `on`, take it out of `on` before the merge",
+        ),
+        ("refine.max_tries", True, "cut written with halves_passed=false"),
+        ("brain.reference_relevance", False, "previous cuts kept"),
+    ],
+)
+def test_build_pr_body_names_refused_clamped_cut(point: str, changed: bool, state: str) -> None:
+    """The fit report names a refused clamped cut with its lost count, and the points whose mode
+    `on` refuses the written file."""
     from devops_cli.roadmap.outcome_fit import CutFitResult, _build_pr_body
 
-    prev = _thresholds(continue_below=0.375, flag_at=0.9)
     body = _build_pr_body(
         repo="acme/widgets",
         held_jobs=["implement"],
         unheld_jobs=[],
         cut_results={
-            "brain.reference_relevance": CutFitResult(
-                point="brain.reference_relevance",
-                thresholds=prev,
-                source="fitted",
+            point: CutFitResult(
+                point=point,
+                thresholds=_thresholds(continue_below=0.375, flag_at=0.9),
+                source="fitted" if changed else "default",
                 n=40,
                 window_days=14,
                 halves_passed=False,
-                changed=True,
+                changed=changed,
                 clamped_lost=4,
             )
         },
@@ -408,9 +491,7 @@ def test_build_pr_body_names_refused_clamped_cut() -> None:
         proposed_ceilings={},
     )
 
-    assert "### Refused clamped cuts" in body
-    assert "brain.reference_relevance" in body
-    assert "lost=4" in body
+    assert f"### Refused clamped cuts\n- `{point}`: lost=4, n=40, {state}\n" in body
 
 
 def test_build_pr_body_omits_refused_section_without_refusal() -> None:

@@ -49,6 +49,7 @@ from devops_cli.roadmap.decision_point import (
     parse_record,
 )
 from devops_cli.roadmap.decision_step import Cut, Thresholds
+from devops_cli.roadmap.decision_table import FIT_BAR_POINTS
 from devops_cli.roadmap.job_grade import JobGrade, wilson_interval
 from devops_cli.roadmap.soft_cap_defaults import (
     SOFT_CAP_DEFAULTS_FILE,
@@ -413,6 +414,21 @@ def _clamp_cuts(
     return updated_cuts, signal_lines, changed
 
 
+def _loses_no_more(
+    score: CutScore,
+    fit_cases: Sequence[FitCase],
+    previous_cuts: Mapping[str, Cut],
+    updated_cuts: Mapping[str, Cut],
+) -> bool:
+    """Whether the refused `updated_cuts`, with their `score`, lose no more than `previous_cuts`:
+    not more cases that must run and not more of their weight. False when the previous cuts hold a
+    question that the records do not answer, because no case can then score them (#11556)."""
+    if not previous_cuts.keys() <= updated_cuts.keys():
+        return False
+    previous = evaluate_cuts(fit_cases, previous_cuts)
+    return score.lost <= previous.lost and score.lost_weight <= previous.lost_weight
+
+
 def fit_point_cuts(
     point_name: str,
     previous_thresholds: Thresholds,
@@ -531,8 +547,7 @@ def fit_point_cuts(
             clamped_score.lost,
             clamped_score.cases,
         )
-        previous_lost = evaluate_cuts(fit_cases, previous_thresholds.cuts).lost
-        if clamped_score.lost > previous_lost:
+        if not _loses_no_more(clamped_score, fit_cases, previous_thresholds.cuts, updated_cuts):
             return _keep_default_cuts(
                 point_name,
                 previous_thresholds,
@@ -654,6 +669,20 @@ def held_grade_for_job(snapshots: Sequence[DailyGradeSnapshot]) -> tuple[bool, J
     return grade in _HELD_GRADES, grade
 
 
+def _refused_state(result: CutFitResult) -> str:
+    """What the fit did with the refused clamped cuts of `result`. The settings refuse mode `on`
+    for a point of `FIT_BAR_POINTS` with such a file, and a command that loads them then stops."""
+    if not result.changed:
+        return "previous cuts kept"
+    written = "cut written with halves_passed=false"
+    if result.point not in FIT_BAR_POINTS:
+        return written
+    return (
+        f"{written}. Mode `on` refuses this file: if the point runs in `on`, take it out of `on` "
+        "before the merge"
+    )
+
+
 def _build_pr_body(
     *,
     repo: str,
@@ -682,12 +711,9 @@ def _build_pr_body(
         lines.append("")
         lines.append("### Refused clamped cuts")
         for res in refused_cuts:
-            state = (
-                "cut written with halves_passed=false"
-                if res.source == "fitted" and res.changed
-                else "previous cuts kept"
+            lines.append(
+                f"- `{res.point}`: lost={res.clamped_lost}, n={res.n}, {_refused_state(res)}"
             )
-            lines.append(f"- `{res.point}`: lost={res.clamped_lost}, n={res.n}, {state}")
     changed_soft = [r for r in soft_results.values() if r.changed]
     if changed_soft:
         lines.append("")

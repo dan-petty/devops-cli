@@ -114,9 +114,9 @@ A point that is `off` writes no decision record. When the log and public sources
 3. Build one `RelevanceCase` for each link: `need` is the title of the item, `symbols` is the query, `path` and `snippet` are the file and the lines of the permalink, and `description` and `license` come from the GitHub repository.
 4. Ask with `ResolverChain(REFERENCE_RELEVANCE, Mode.SHADOW, model_name=..., settings=...).decide(...)`, one question at a time. `model_name` is the decision model of the settings, and the chain stops with an error without it. Keep each `DecisionRecord` whose resolver is `model`.
 5. Write one `OutcomeRecord` for each decision, with the same `id` and `point`. The fields `weight` (1 for each link) and `result` (the label) are also necessary. Set `must_run` to true for a link that is not relevant.
-6. Call `fit_point_cuts` of `src/devops_cli/roadmap/outcome_fit.py` with the cuts file of the point and these records. It applies the minimums and the swapped halves of `FIT_BAR_POINTS`, and then checks the cuts again after the clamp. It writes the clamped cuts with `halves_passed` false when they lose no more cases that must run than the cuts that they replace. It keeps the previous cuts when they lose more.
+6. Call `fit_point_cuts` of `src/devops_cli/roadmap/outcome_fit.py` with the cuts file of the point and these records. It applies the minimums and the swapped halves of `FIT_BAR_POINTS`, and then checks the cuts again after the clamp. When the clamped cuts miss the bar, it returns them with `halves_passed` false if they lose no more cases that must run, and no more of their weight, than the cuts that they replace. Else it returns the previous cuts. It also returns the previous cuts when they hold a question that the records do not answer. Put the returned cuts in the cuts file.
 
-A point runs in mode `on` only when `halves_passed` is true. A point stays `off` while `halves_passed` is false. Record the numbers on the issue while it is false.
+While `halves_passed` is false, keep the point `off` and record the numbers on the issue. For a point of `FIT_BAR_POINTS`, the settings refuse mode `on` with such a file, and each command that loads them stops. So take a point that is `on` out of `on` before you merge the file. The settings do not check the other points.
 
 ## Planned decision points
 
