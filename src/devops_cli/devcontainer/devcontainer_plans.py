@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from devops_cli.config.commands import BIN_RESTIC
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.k8s.context import configured_context
 
@@ -84,6 +85,12 @@ def plan_post_start(workspace: Path | str = ".") -> list[PlannedRequest]:
             argv=("git", "config", "--global", "init.defaultBranch", "main"),
         ),
         PlannedRequest(
+            method="devops",
+            target="devcontainer backup-state --daily",
+            argv=("devops", "devcontainer", "backup-state", "--daily"),
+            condition="the last backup of the agent state is older than one day",
+        ),
+        PlannedRequest(
             method="kubectl",
             target="config get-contexts -o name",
             argv=("kubectl", "config", "get-contexts", "-o", "name"),
@@ -93,6 +100,50 @@ def plan_post_start(workspace: Path | str = ".") -> list[PlannedRequest]:
             target=f"config use-context {target_ctx}",
             argv=("kubectl", "config", "use-context", target_ctx),
             condition="context in kubeconfig",
+        ),
+    ]
+
+
+_RESTIC_ENVIRONMENT = (
+    ("RESTIC_REPOSITORY", "<devcontainer.backup_repository>"),
+    ("RESTIC_PASSWORD", "<password>"),
+    ("AWS_ACCESS_KEY_ID", "<S3 access key ID>"),
+    ("AWS_SECRET_ACCESS_KEY", "<S3 secret access key>"),
+)
+
+
+def plan_backup_state(workspace: Path) -> list[PlannedRequest]:
+    """Plan the snapshot of the agent state."""
+    from devops_cli.devcontainer.agent_state_backup import INIT_ARGUMENTS, backup_arguments
+
+    return [
+        PlannedRequest(
+            method=BIN_RESTIC,
+            target="init",
+            argv=(BIN_RESTIC, *INIT_ARGUMENTS),
+            env=_RESTIC_ENVIRONMENT,
+            condition="--init is given",
+        ),
+        PlannedRequest(
+            method=BIN_RESTIC,
+            target="backup",
+            argv=(BIN_RESTIC, *backup_arguments(workspace)),
+            env=_RESTIC_ENVIRONMENT,
+            condition="without --daily, or the last backup is older than one day",
+        ),
+    ]
+
+
+def plan_restore_state() -> list[PlannedRequest]:
+    """Plan the read of the newest snapshot."""
+    from devops_cli.devcontainer.agent_state_backup import DUMP_ARGUMENTS
+
+    return [
+        PlannedRequest(
+            method=BIN_RESTIC,
+            target="dump",
+            argv=(BIN_RESTIC, *DUMP_ARGUMENTS),
+            env=_RESTIC_ENVIRONMENT,
         ),
     ]
 

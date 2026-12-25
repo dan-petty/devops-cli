@@ -355,6 +355,13 @@ def _keep_row(name: PurePosixPath) -> StateRow | None:
     return next((row for row in _keep_rows() if name.full_match(row.path)), None)
 
 
+def held_rows(files: Sequence[StateFile]) -> tuple[str, ...]:
+    """The path of each `keep` row that has a file in `files`."""
+    return tuple(
+        row.path for row in _keep_rows() if any(file.name.full_match(row.path) for file in files)
+    )
+
+
 def _read_members(tar: tarfile.TarFile) -> Iterator[StateFile]:
     """Each member of the archive.
 

@@ -2608,6 +2608,25 @@ class DevcontainerMessages:
         "A run of {path} gives: {added} added, {replaced} replaced, {unchanged} unchanged, "
         "{kept} kept."
     )
+    restic_install_hint: str = (
+        "Install restic (https://restic.readthedocs.io/en/stable/020_installation.html), or use a "
+        "devtools image that has it ({image})."
+    )
+    backup_done: str = "Backed up {count} files."
+    backup_not_due: str = "The last backup is less than one day old. Made no backup."
+    backup_started: str = "Started a backup of the agent state in the background"
+    backup_waits: str = (
+        "The backup of the agent state starts after `devops devcontainer unlock-keyring`"
+    )
+    backup_never: str = (
+        "Warning: The agent state has no backup from this home folder. On a new workstation or "
+        "with a new home folder, run `devops devcontainer restore-state`, else `devops "
+        "devcontainer backup-state`. After that, a container start makes one backup a day"
+    )
+    backup_fault: str = (
+        "Warning: The last backup of the agent state failed. {fault} To make a backup now, run "
+        "`devops devcontainer backup-state`"
+    )
 
 
 @dataclass(frozen=True)

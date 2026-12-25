@@ -1483,3 +1483,8 @@ DEFAULT_ANALYSIS_SAMPLING_SEED: Final[int] = 42
 DEFAULT_STORE_REGION: Final[str] = "us-east-1"
 DEFAULT_STORE_REQUEST_TIMEOUT_SECONDS: Final[float] = 30.0
 DEFAULT_ARTIFACTS_MAX_BYTES: Final[int] = 5 * 1024 * 1024
+
+# ── Agent State Backup Defaults (#11581) ─────────────────────────────────────
+# The limit of one restic command. restic itself tries a store that does not answer for 15 minutes.
+DEFAULT_AGENT_STATE_BACKUP_TIMEOUT_SECONDS: Final[float] = 300.0
+DEFAULT_AGENT_STATE_BACKUP_INTERVAL_HOURS: Final[int] = 24

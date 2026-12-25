@@ -1184,6 +1184,17 @@ class DevcontainerCommandHelp:
         "The path of a checkout on the old workstation and on this one. The memory folder of the "
         "project gets the name for the new path (repeatable)."
     )
+    backup_state: str = (
+        "Back up the settings and memory notes of the agents to the restic repository of "
+        "`devcontainer.backup_repository`. The snapshot is encrypted and holds no credential."
+    )
+    backup_workspace: str = "The workspace folder (default: the workspace of the current folder)."
+    backup_init: str = "Make the restic repository first."
+    backup_daily: str = "Do nothing when the last backup is less than one day old."
+    restore_state: str = (
+        "Restore the settings and memory notes of the agents from the newest snapshot of "
+        "backup-state."
+    )
 
 
 @dataclass(frozen=True)

@@ -71,7 +71,8 @@ devops devcontainer post-start --dry-run
 2. **Pure Python Lifecycle**: Keep lifecycle scripts in pure Python (`_run_post_create_lifecycle`, `_run_post_start_lifecycle`) rather than brittle inline shell scripts.
 3. **Idempotent Hooks**: Ensure all post-create and post-start hooks can execute repeatedly without generating duplicate configuration entries.
 4. **Synchronize MCP Servers**: Automatically sync `.vscode/mcp.json` to `.gemini/config/mcp_config.json` during post-start to ensure AI agents have access to CLI tools. A folder that holds clones under `repos/` and has no `pyproject.toml` gets `.mcp.json` and `.claude/settings.json` instead. A folder that holds clones and is no git checkout also gets links to the devops-cli skills.
-5. **Cluster Context Control**: Configure `k8s.context` (`minikube`, `docker-desktop`, `kind-<name>`, or cloud cluster) to ensure embedded Minikube only starts when targeting the local container cluster, saving host CPU and memory when using external clusters.
+5. **Agent State Backup**: Set `devcontainer.backup_repository` to a restic repository and run `devops devcontainer backup-state --init` one time. Then post-start makes one encrypted snapshot a day of the agent settings, the memory notes and the workspace files, and `devops devcontainer restore-state` brings the newest one back.
+6. **Cluster Context Control**: Configure `k8s.context` (`minikube`, `docker-desktop`, `kind-<name>`, or cloud cluster) to ensure embedded Minikube only starts when targeting the local container cluster, saving host CPU and memory when using external clusters.
 
 ---
 

@@ -231,3 +231,42 @@ devops devcontainer import-state [OPTIONS] <archive>
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
+
+## `devops devcontainer backup-state`
+
+**Back up the settings and memory notes of the agents to the restic repository of `devcontainer.backup_repository`. The snapshot is encrypted and holds no credential.**
+
+```bash
+devops devcontainer backup-state [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--workspace`, `-w` | `path` | - | The workspace folder (default: the workspace of the current folder). |
+| `--init` | `boolean` | - | Make the restic repository first. |
+| `--daily` | `boolean` | - | Do nothing when the last backup is less than one day old. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+
+---
+
+## `devops devcontainer restore-state`
+
+**Restore the settings and memory notes of the agents from the newest snapshot of backup-state.**
+
+```bash
+devops devcontainer restore-state [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--map` | `string` | - | The path of a checkout on the old workstation and on this one. The memory folder of the project gets the name for the new path (repeatable). |
+| `--workspace`, `-w` | `path` | - | The workspace folder (default: the workspace of the current folder). |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+
+---

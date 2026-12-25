@@ -896,6 +896,14 @@ S3-compatible content store endpoint, public web base URL, and signing region.
 | `region` | `str` | `us-east-1` | `DEVOPS_CLI_STORE_REGION` | AWS SigV4 region for content store signing (default: us-east-1) |
 | `request_timeout_seconds` | `float` | `30.0` | `DEVOPS_CLI_STORE_REQUEST_TIMEOUT_SECONDS` | Connect and read timeout in seconds for content store requests (#4733). Keeps store operations within the surrounding job deadline. (Bounds: > 0) |
 
+## Dev container (`devcontainer`)
+
+The restic repository that `devops devcontainer backup-state` writes the agent state to.
+
+| Option | Type | Default | Environment Variable | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `backup_repository` | `Union` | - | `DEVOPS_CLI_DEVCONTAINER_BACKUP_REPOSITORY` | restic repository for the backup of the agent state, such as `s3:https://s3.example.com/agent-state`. With no value, no backup runs |
+
 ## Tf configuration (`tf`)
 
 tf configuration settings.

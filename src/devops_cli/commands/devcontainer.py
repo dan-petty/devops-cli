@@ -41,9 +41,10 @@ from devops_cli.config.settings import load_settings
 from devops_cli.core.cli import new_typer, repo_label
 from devops_cli.core.polling import poll
 from devops_cli.core.process import run_subprocess, spawn_detached
+from devops_cli.core.repo import main_worktree_root
 from devops_cli.core.serialization import strip_json_comments
 from devops_cli.core.templating import render_json_template
-from devops_cli.devcontainer import agent_state
+from devops_cli.devcontainer import agent_state, agent_state_backup
 from devops_cli.devcontainer.agent_files import (
     link_workspace_skills,
     safe_project_name,
@@ -56,7 +57,7 @@ from devops_cli.devcontainer.devcontainer_plans import (
 )
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
-from devops_cli.dry_run.requests import render_request_plan
+from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
 from devops_cli.exceptions import AgentStateError, DevOpsCLIError
 from devops_cli.git.operations import iter_workspace_repos
 from devops_cli.lang import ERRORS, HELP, MESSAGES
@@ -1100,6 +1101,12 @@ def _run_post_start_lifecycle(workspace_dir: Path, *, dry_run: bool = False) -> 
     actions.extend(_start_session_bus(dry_run=dry_run))
     actions.extend(_gh_plaintext_token_warnings())
 
+    # 7b. One backup a day of the agent state, in the background (#11581)
+    if not dry_run:
+        actions.extend(
+            agent_state_backup.daily_backup(workspace_dir, keyring_locked=_login_keyring_locked)
+        )
+
     # 8. Align kubectl with the configured context -- last, because the minikube supervisor
     # above runs `minikube start`, and that rewrites current-context to "minikube". Aligning
     # any earlier is undone immediately, which is exactly how a container configured for one
@@ -1195,6 +1202,12 @@ def _login_keyring_file() -> Path:
     return Path(data_home) / "keyrings" / "login.keyring"
 
 
+def _login_keyring_locked() -> bool:
+    """Whether the login keyring exists and is locked. The check of a missing one asks
+    gnome-keyring to prompt."""
+    return _login_keyring_file().exists() and os_keyring.default_collection_locked() is True
+
+
 def _keyring_backup_dir() -> Path:
     """Return the folder of the keyring copies. gnome-keyring loads no subfolder."""
     return _login_keyring_file().parent / "backups"
@@ -1264,6 +1277,8 @@ def unlock_keyring(
 
     if not _unlock_keyring():
         raise typer.Exit(1)
+    for action in agent_state_backup.start_due_backup(main_worktree_root()):
+        print_info(action, prefix=False)
 
 
 def _keyring_unlock_pending(socket_path: Path) -> Path:
@@ -1559,10 +1574,17 @@ def bootstrap_k8s_cmd(
 
 
 # =============================================================================
-# Commands: devops devcontainer export-state, import-state
+# Commands: devops devcontainer export-state, import-state, backup-state, restore-state
 # =============================================================================
 
 _STREAM = "-"  # The archive argument that names stdin or stdout.
+
+
+def _print_plan(command: str, plans: list[PlannedRequest], json_output: bool) -> None:
+    if json_output:
+        emit_serialized({"dry_run": True, "requests": [plan.__dict__ for plan in plans]}, "json")
+        return
+    render_request_plan(command, plans)
 
 
 def _print_left_out(export: agent_state.StateExport, console: Any = None) -> None:
@@ -1714,3 +1736,72 @@ def import_state(
         json_output=json_output,
         console=get_stderr_console() if streams else None,
     )
+
+
+@app.command("backup-state", help=HELP.devcontainer.backup_state)
+@dry_run_class("request-plan")
+@trace_span("devcontainer.backup-state")
+def backup_state(
+    workspace: Annotated[
+        Path | None, typer.Option("--workspace", "-w", help=HELP.devcontainer.backup_workspace)
+    ] = None,
+    init: Annotated[bool, typer.Option("--init", help=HELP.devcontainer.backup_init)] = False,
+    daily: Annotated[bool, typer.Option("--daily", help=HELP.devcontainer.backup_daily)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+    json_output: Annotated[
+        bool, typer.Option("--json", "-j", help=HELP.options.json_output)
+    ] = False,
+) -> None:
+    """Back up the settings and memory notes of the agents to a restic repository."""
+    folder = (workspace or main_worktree_root()).resolve()
+    if dry_run or is_dry_run():
+        from devops_cli.devcontainer.devcontainer_plans import plan_backup_state
+
+        _print_plan("devops devcontainer backup-state", plan_backup_state(folder), json_output)
+        return
+    export = agent_state_backup.back_up(folder, init=init, daily=daily)
+    if json_output:
+        files = [str(file.name) for file in export.files] if export else []
+        left_out = _left_out_rows(export) if export else []
+        emit_serialized({"files": files, "left_out": left_out}, "json")
+    elif export is None:
+        print_info(MESSAGES.devcontainer.backup_not_due)
+    else:
+        _print_left_out(export)
+        print_success(MESSAGES.devcontainer.backup_done.format(count=len(export.files)))
+
+
+@app.command("restore-state", help=HELP.devcontainer.restore_state)
+@dry_run_class("request-plan")
+@trace_span("devcontainer.restore-state")
+def restore_state(
+    checkout_map: Annotated[
+        list[str] | None,
+        typer.Option("--map", metavar="OLD=NEW", help=HELP.devcontainer.import_map),
+    ] = None,
+    workspace: Annotated[
+        Path | None, typer.Option("--workspace", "-w", help=HELP.devcontainer.backup_workspace)
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+    json_output: Annotated[
+        bool, typer.Option("--json", "-j", help=HELP.options.json_output)
+    ] = False,
+) -> None:
+    """Restore the settings and memory notes of the agents from the newest snapshot."""
+    folder = (workspace or main_worktree_root()).resolve()
+    if dry_run or is_dry_run():
+        from devops_cli.devcontainer.devcontainer_plans import plan_restore_state
+
+        _print_plan("devops devcontainer restore-state", plan_restore_state(), json_output)
+        return
+    name = agent_state_backup.ARCHIVE_NAME
+    files = agent_state.read_archive(name, agent_state_backup.latest_archive())
+    _import_files(
+        files,
+        name,
+        checkout_map=checkout_map,
+        workspace=folder,
+        dry_run=False,
+        json_output=json_output,
+    )
+    agent_state_backup.record_success(folder, files)
