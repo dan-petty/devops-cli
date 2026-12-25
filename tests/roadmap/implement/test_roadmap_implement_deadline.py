@@ -931,12 +931,15 @@ def _placed_pod(component: str, *, node: str, phase: str = "Running") -> Any:
 
 
 def _agent_waits_beside(
-    kube: FakeCluster, monkeypatch: pytest.MonkeyPatch, others: list[Any]
+    kube: FakeCluster,
+    monkeypatch: pytest.MonkeyPatch,
+    others: list[Any],
+    waiting_pod: Any | None = None,
 ) -> None:
     """The `prepare` pod of the Workflow bound its volume to `node-a`, and its `agent` pod has been
-    unschedulable since `START`. `others` are the pods of the other roadmap jobs. The answer
-    follows the label selector, as the answer of the API does."""
-    waiting_pod = _unschedulable_pod(START)
+    unschedulable since `START`, or is `waiting_pod`. `others` are the pods of the other roadmap
+    jobs. The answer follows the label selector, as the answer of the API does."""
+    waiting_pod = waiting_pod if waiting_pod is not None else _unschedulable_pod(START)
     _pending_pod(kube, waiting_pod)
     prepare = _placed_pod("roadmap-implement", node="node-a", phase="Succeeded")
     waiting_pod.metadata.labels = dict(prepare.metadata.labels)
@@ -1061,6 +1064,32 @@ def test_a_pod_that_can_never_start_ends_while_other_roadmap_jobs_run_on_its_nod
 
     assert STALL < waited <= STALL + 600 + 2 * TICK
     assert UNSCHEDULABLE in _created(kube)["metadata"]["annotations"]
+
+
+def test_a_pod_not_ready_beside_another_roadmap_job_ends_its_workflow(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pod that the scheduler placed and whose container fails ends at the not-ready limit. The
+    wait for the memory of another job applies only to an unschedulable pod (#10926)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    held = _not_ready_pod(START)
+    held.status.container_statuses = [status("main", waiting("CrashLoopBackOff"))]
+    _agent_waits_beside(kube, monkeypatch, [_placed_pod("roadmap-stage", node="node-a")], held)
+    now.shift(8 * 60)
+
+    _round(store, staged_repo)
+
+    wf = _created(kube)
+    assert (wf["spec"].get("shutdown"), wf["metadata"]["annotations"].get(NOT_READY)) == (
+        "Terminate",
+        "main:CrashLoopBackOff",
+    )
 
 
 def test_a_refused_patch_of_one_workflow_does_not_stop_the_round_for_the_others(

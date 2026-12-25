@@ -36,10 +36,11 @@ attempt follows. A Workflow that waits for another implement Workflow has no pod
 
 **Wait for the memory of another job.** The volume of a Workflow is on one node, the node of its
 earlier pods. While that node holds a live pod of a stage, a fix-checks or another implement unit,
-an unschedulable pod can start when that unit ends. So each round counts the wait as progress, and
-the limit above counts from the last such round (#11248). After the stall time, a wait is no
-progress any more. So a pod that can never start on that node ends too, and
-`continuations_per_item` bounds the tries.
+an unschedulable pod can start when that unit ends. So each round counts the wait of an
+unschedulable pod as progress, and the limit above counts from the last such round (#11248). A
+placed pod that is not ready does not wait for that memory: the not-ready rule ends it. After the
+stall time, a wait is no progress any more. So a pod that can never start on that node ends too,
+and `continuations_per_item` bounds the tries.
 
 **Refused patch.** ValidatingAdmissionPolicy `roadmap-service-workflows` names each annotation of
 this module. When the API refuses the patch of one Job, the Service logs a warning with the item
@@ -242,7 +243,7 @@ def _watch(
     waited, containers, unschedulable, beside_job = (
         _not_ready_for(api, job, moment) if job.workflow else (0, (), False, False)
     )
-    waits = beside_job and waited < limits.deadline_stall_seconds
+    waits = unschedulable and beside_job and waited < limits.deadline_stall_seconds
     counted = min(waited, silence) if unschedulable else waited
     if not waits and counted > CONST_ROADMAP_IMPLEMENT_NOT_READY_SECONDS:
         reason = REASON_UNSCHEDULABLE if unschedulable else REASON_NOT_READY
