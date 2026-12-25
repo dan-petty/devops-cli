@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from devops_cli.commands.gh import _get_repo_prs, milestones_app
 from devops_cli.commands.gh import app as gh_app
-from devops_cli.commands.gh import milestones_app
 from devops_cli.exceptions.git import GitHubUnreadError
 from devops_cli.github.milestones import calculate_milestone_progress
 from devops_cli.roadmap.stores.store import GitHubState, Milestone, get_roadmap_store
@@ -117,6 +117,64 @@ def test_cli_labels_audit(gh_edge: ProcessFake) -> None:
     res = runner.invoke(gh_app, ["label", "audit", "-R", "o/broken"])
     assert res.exit_code == 0
     assert "Pull Request Taxonomy Audit Findings" in res.output
+
+
+def test_cli_labels_audit_fails_on_a_failed_pull_request_read(gh_edge: ProcessFake) -> None:
+    """devops gh label audit exits 1 with the masked GitHub error when gh pr list fails."""
+    token = "ghp_secrettoken1234567890abcdefghijklmn"
+    gh_edge.answer(
+        ["gh", "pr", "list"],
+        ProcessAnswer(returncode=1, stderr=f"HTTP 401: Bad credentials token {token}"),
+    )
+    with pytest.raises(GitHubUnreadError) as exc_info:
+        _get_repo_prs("o/r")
+    assert exc_info.value.error_code == "GITHUB_UNREAD"
+    assert "<masked-github-token>" in str(exc_info.value)
+    res = runner.invoke(gh_app, ["label", "audit", "-R", "o/r"])
+    assert res.exit_code == 1
+    assert "<masked-github-token>" in res.output
+    assert token not in res.output
+    assert "comply with taxonomy" not in res.output
+    assert "label audit" in res.output
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        ProcessAnswer(stdout='{"message": "not a list"}'),
+        ProcessAnswer(stdout="not json"),
+    ],
+)
+def test_cli_labels_audit_fails_on_a_non_list_answer(
+    gh_edge: ProcessFake, answer: ProcessAnswer
+) -> None:
+    """devops gh label audit exits 1 when the gh pr list answer is not a JSON list."""
+    gh_edge.answer(["gh", "pr", "list"], answer)
+    with pytest.raises(GitHubUnreadError) as exc_info:
+        _get_repo_prs("o/r")
+    assert (exc_info.value.error_code, "not a JSON list" in str(exc_info.value)) == (
+        "GITHUB_UNREAD",
+        True,
+    )
+    res = runner.invoke(gh_app, ["label", "audit", "-R", "o/r"])
+    assert (
+        res.exit_code,
+        "not a JSON list" in res.output,
+        "comply with taxonomy" in res.output,
+    ) == (
+        1,
+        True,
+        False,
+    )
+
+
+def test_cli_labels_audit_passes_on_an_empty_list(gh_edge: ProcessFake) -> None:
+    """devops gh label audit passes when GitHub returns a valid empty list."""
+    gh_edge.answer(["gh", "pr", "list"], ProcessAnswer(stdout="[]"))
+    assert _get_repo_prs("o/r") == []
+    res = runner.invoke(gh_app, ["label", "audit", "-R", "o/r"])
+    assert res.exit_code == 0
+    assert "All open pull requests comply with taxonomy labeling standards!" in res.output
 
 
 def test_cli_milestones_list(roadmap_store: InMemoryRoadmapStore) -> None:

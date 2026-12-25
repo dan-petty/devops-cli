@@ -52,7 +52,6 @@ class IntakeStepReport:
     item: int | None = None
     status: str = "done"
     placed: int = 0
-    placed_urgent: bool = False
     dry_run: bool = False
 
     def to_json(self) -> str:
@@ -63,7 +62,6 @@ class IntakeStepReport:
                 "item": self.item,
                 "status": self.status,
                 "placed": self.placed,
-                "placed_urgent": self.placed_urgent,
                 "dry_run": self.dry_run,
             },
             sort_keys=True,
@@ -190,13 +188,11 @@ def _execute_intake_step(
         run_premise(store, repo=repo, mode=mode, limit=CONST_ROADMAP_PREMISE_CAP, now=moment)
 
     total_placed = replayed.placed + applied.placed
-    urgent = (replayed.placed_urgent + applied.placed_urgent) > 0
     return IntakeStepReport(
         repo=repo,
         item=item_number,
         status="done",
         placed=total_placed,
-        placed_urgent=urgent,
     )
 
 

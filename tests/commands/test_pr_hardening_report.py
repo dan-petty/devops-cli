@@ -6,6 +6,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from devops_cli.commands.pr import _fetch_merged_prs_payload
+from devops_cli.exceptions.git import GitHubUnreadError
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
 
@@ -219,3 +223,62 @@ def test_hardening_report_list_no_defects(cli: Any, github_api_and_gh: Any) -> N
     res = cli(["pr", "hardening-report"])
 
     assert (res.exit_code, "No merged defect pull requests found" in res.stdout) == (0, True)
+
+
+def test_hardening_report_fails_on_a_failed_pull_request_read(
+    cli: Any, github_api_and_gh: Any
+) -> None:
+    """hardening-report exits 1 with the masked GitHub error when gh pr list fails."""
+    process_fake = github_api_and_gh[1]
+    token = "ghp_secrettoken1234567890abcdefghijklmn"
+    process_fake.answer(
+        lambda call: Path(call.argv[0]).name == "gh" and call.argv[1] == "pr",
+        ProcessAnswer(returncode=1, stderr=f"HTTP 401: Bad credentials token {token}"),
+    )
+    with pytest.raises(GitHubUnreadError) as exc_info:
+        _fetch_merged_prs_payload(limit=100)
+    assert exc_info.value.error_code == "GITHUB_UNREAD"
+    assert "<masked-github-token>" in str(exc_info.value)
+    res = cli(["pr", "hardening-report", "--fail-on-missing"])
+    assert res.exit_code == 1
+    assert "<masked-github-token>" in res.output
+    assert token not in res.output
+    assert "No merged defect pull requests found matching criteria." not in res.output
+    assert "hardening report" in res.output
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        ProcessAnswer(stdout='{"message": "not a list"}'),
+        ProcessAnswer(stdout="not json"),
+    ],
+)
+def test_hardening_report_fails_on_a_non_list_answer(
+    cli: Any, github_api_and_gh: Any, answer: ProcessAnswer
+) -> None:
+    """hardening-report exits 1 when the gh pr list answer is not a JSON list."""
+    process_fake = github_api_and_gh[1]
+    process_fake.answer(
+        lambda call: Path(call.argv[0]).name == "gh" and call.argv[1] == "pr",
+        answer,
+    )
+    with pytest.raises(GitHubUnreadError) as exc_info:
+        _fetch_merged_prs_payload(limit=100)
+    assert exc_info.value.error_code == "GITHUB_UNREAD"
+    assert "not a JSON list" in str(exc_info.value)
+    res = cli(["pr", "hardening-report", "--fail-on-missing"])
+    assert res.exit_code == 1
+    assert "not a JSON list" in res.output
+    assert "No merged defect pull requests found matching criteria." not in res.output
+
+
+def test_hardening_report_passes_on_an_empty_list(cli: Any, github_api_and_gh: Any) -> None:
+    """hardening-report passes when GitHub returns a valid empty list."""
+    process_fake = github_api_and_gh[1]
+    _answer_gh(process_fake, [])
+    assert _fetch_merged_prs_payload(limit=100) == []
+    for args in (["pr", "hardening-report"], ["pr", "hardening-report", "--fail-on-missing"]):
+        res = cli(args)
+        assert res.exit_code == 0
+        assert "No merged defect pull requests found matching criteria." in res.stdout

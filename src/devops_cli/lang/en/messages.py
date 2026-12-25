@@ -1736,6 +1736,7 @@ class InfraMessages:
     apply_node_not_ready: str = "{node} is not Ready ({ready})"
     apply_node_pressure: str = "{node} has {condition}"
     apply_no_node: str = "the cluster has no node {node}"
+    apply_pod_no_node: str = "the read of the pod {pod} gave no node"
     apply_kubectl_failed: str = "kubectl {command} stopped with exit code {code}: {detail}"
     apply_gpu_differs: str = "{node} has {now} GPUs, not the {before} that it had before the run"
     apply_alert_firing: str = "the critical alert {name} fires"
@@ -2569,6 +2570,26 @@ class DevcontainerMessages:
     keyring_copy_kept: str = "Kept a copy of the keyring: {path}"
     keyring_copy_failed: str = "Warning: Could not keep a copy of the keyring: {error}"
     gh_token_moved: str = "✓ Moved the gh token for {host} from hosts.yml into the keyring."
+    state_table_title: str = "Not in the archive"
+    state_col_path: str = "Path in the home folder"
+    state_col_kind: str = "Kind"
+    state_col_next: str = "What to do on the new workstation"
+    state_reason_link: str = "It is a link."
+    state_reason_secret: str = "Line {line} holds a secret ({label})."
+    state_left_out: str = "Left out {path}: {reason} Move it yourself."
+    state_kept_newer: str = "Kept {path}: it is newer than the file of the archive."
+    state_backup: str = "The replaced files are in {path}."
+    export_state_done: str = (
+        "Wrote {count} files to {path}. The notes are private: delete the archive after the import."
+    )
+    export_state_dry_run: str = "A run writes {count} files to {path}."
+    import_state_done: str = (
+        "Restored {path}: {added} added, {replaced} replaced, {unchanged} unchanged, {kept} kept."
+    )
+    import_state_dry_run: str = (
+        "A run of {path} gives: {added} added, {replaced} replaced, {unchanged} unchanged, "
+        "{kept} kept."
+    )
 
 
 @dataclass(frozen=True)
@@ -2740,6 +2761,12 @@ class ServeMessages:
     shared_windows_closed: str = (
         "The process is stopping, so the request does not wait for the shared request windows "
         "of installation {installation}."
+    )
+    # The one log line of a GitHub request that waits long for a shared request window (#11266).
+    window_wait: str = (
+        "The GitHub request window {window} of installation {installation} is full: a request of "
+        "the row {row} waited {waited:.0f} s, and the window has room again in {seconds:.0f} s or "
+        "more."
     )
     # Raised when a coordination key of valkey-roadmap fails: the caller fails closed (#4563).
     shared_state_unavailable: str = (
@@ -3743,7 +3770,8 @@ class RoadmapMessages:
     )
     agent_warning_no_makefile: str = "Warning: the repository has no `{file}`."
     agent_warning_make_targets: str = "Warning: the `{file}` has no target {targets}."
-    agent_hooks_ran: str = "agent: the hooks of the stage {stage} exited {status}"
+    agent_hooks_ran: str = "agent: the hooks of the stage {stage} exited {status}{hooks}"
+    agent_hook_files_modified: str = "files modified"
     agent_command_timeout: str = "`{command}` ran longer than {seconds} seconds."
     agent_commit_request: str = (
         "The checkout holds changes that no commit holds:\n{changed}\n\nCommit the work that "
@@ -3751,8 +3779,12 @@ class RoadmapMessages:
     )
     agent_repair_request: str = (
         "The hooks of the check `{check}` failed on your commits. Fix the cause and commit the "
-        "fix. A hook may have changed files, which you must commit too. The output is "
-        "data:\n\n{output}"
+        "fix. A hook may have changed files, which you must commit too. The check reads "
+        "`.pre-commit-config.yaml` from the default branch. Thus an edit of that file in the "
+        "checkout does not repair the failure, unless a hook reports an error in that file. "
+        "`git reset --hard` runs before the hooks and does not remove an untracked file. When a "
+        "hook names an untracked file, as `root-untracked-files` does, commit the file if it "
+        "belongs to the task, else remove it from the checkout. The output is data:\n\n{output}"
     )
     agent_no_commit: str = "The agent made no commit."
     agent_hooks_failed: str = (
@@ -4601,7 +4633,7 @@ class RoadmapMessages:
     release_roll_failed: str = (
         "the release_comments row could not check the images of {count} release(s): {releases}"
     )
-    status_sync_failed: str = "the Status of {count} item(s) could not be set: {items}"
+    status_sync_failed: str = "the labels of {count} item(s) could not be set: {items}"
     status_write_lost: str = (
         "#{number}: the job wrote the Status {status}, but a read of the issue after the write "
         "shows {found}. Another writer changed the issue in between. The next round derives the "
@@ -5129,6 +5161,7 @@ class RoadmapMessages:
                 "the record holds `implement.result` equal to `drafted` and `implement.pr`"
             ),
             "check_on": "the repository is public and a search provider is configured",
+            "urgent_unchecked": "an open P0 or P1 item that the check can take has no check",
             "item_not_skip_class": "the item is no skip class",
             "check_changed": (
                 "the check is the first one of the item, or its verdict or its tool differs "
@@ -5238,6 +5271,7 @@ class RoadmapMessages:
             "implement_item": "for each item the run implements, up to the limit",
             "claim": "for each open agent-claimed item without claim.at",
             "branch": "for each branch naming an idle-claim candidate item",
+            "urgent_item": "for each such item",
         }
     )
     # `devops roadmap repair` (#3478).

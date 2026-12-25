@@ -22,9 +22,10 @@ def test_syntax_from_language_distinguishes_code_and_data() -> None:
     assert syntax_from_language("c") == "code"
     assert syntax_from_language("cpp") == "code"
     assert syntax_from_language("java") == "code"
-    assert syntax_from_language("shell") == "code"
-    assert syntax_from_language("bash") == "code"
 
+    # An unquoted word in a shell script is a literal value.
+    assert syntax_from_language("shell") == "data"
+    assert syntax_from_language("bash") == "data"
     assert syntax_from_language("env") == "data"
     assert syntax_from_language("yaml") == "data"
     assert syntax_from_language("json") == "data"
@@ -42,8 +43,8 @@ def test_detect_syntax_from_file_paths(tmp_path: Path) -> None:
     assert detect_syntax("app.py") == "code"
     assert detect_syntax("service.ts") == "code"
     assert detect_syntax("worker.go") == "code"
-    assert detect_syntax("script.sh") == "code"
 
+    assert detect_syntax("script.sh") == "data"
     assert detect_syntax(".env") == "data"
     assert detect_syntax("config.env") == "data"
     assert detect_syntax("values.yaml") == "data"
