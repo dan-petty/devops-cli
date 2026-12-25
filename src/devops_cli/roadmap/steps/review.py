@@ -93,7 +93,12 @@ from devops_cli.github.merge_readiness import merge_conflict
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.claim import claim_labels
-from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
+from devops_cli.roadmap.failure import (
+    FailureClass,
+    FailureEvidence,
+    classify_failure,
+    failure_class_of,
+)
 from devops_cli.roadmap.implement.record_clear import DELIVERY_CLEAR_KEYS
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.pr_verdict import VERDICT_LABEL_NAMES, PullKind, Verdict, verdict_label
@@ -777,7 +782,7 @@ def _judge(
         _log(call, None, FailureClass.LIMIT_REACHED)
         return call.report(ReviewResult.FAILED, str(exc))
     except DevOpsCLIError as exc:
-        _log(call, None, FailureClass.PROVIDER)
+        _log(call, None, failure_class_of(exc))
         return call.report(ReviewResult.FAILED, f"The model call failed: {mask_secrets(str(exc))}")
     return combined_judgement(facts, replies)
 

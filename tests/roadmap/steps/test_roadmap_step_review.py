@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from devops_cli.ai.client.models import AIClientError, AIKeySpendLimitError, OutputTokenLimitError
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions import DevOpsCLIError, GitOperationError, RoadmapImplementError
 from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, PRCheckItem
@@ -1333,6 +1334,37 @@ def test_a_failed_model_call_fails_the_attempt_and_writes_nothing(world: World) 
     assert report.result is ReviewResult.FAILED
     assert "gateway down" in report.reason
     assert world.comments() == []
+
+
+@pytest.mark.parametrize(
+    ("error", "written"),
+    [
+        pytest.param(
+            OutputTokenLimitError("structured reply reached the output token limit"),
+            "class=output_cap infra=false",
+            id="cut reply",
+        ),
+        pytest.param(
+            AIKeySpendLimitError("the key reached its spend limit"),
+            "class=spend_limit infra=true",
+            id="spent key",
+        ),
+        pytest.param(
+            AIClientError("HTTP 502 Bad Gateway"), "class=provider infra=true", id="provider"
+        ),
+    ],
+)
+def test_the_result_line_of_a_failed_model_call_holds_the_class_of_its_error(
+    world: World, caplog: pytest.LogCaptureFixture, error: DevOpsCLIError, written: str
+) -> None:
+    """A review that the output token limit cut is no cut of the infrastructure (#11387)."""
+    pull = world.pull(world.item())
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        run_review(world.store, REPO, pull, judge=FakeJudge(error=error), mode="on", confirm=True)
+
+    lines = [text for text in caplog.messages if "job=review" in text]
+    assert [written in line for line in lines] == [True], lines
 
 
 def test_merged_work_since_the_base_on_the_change_folder_is_issue_changed(world: World) -> None:

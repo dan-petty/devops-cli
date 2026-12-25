@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -11,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from devops_cli.ai.client.models import AIClientError, AIKeySpendLimitError, OutputTokenLimitError
 from devops_cli.ai.mcp.generator import resolve_click_command
 from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_INPUT_FILE,
@@ -778,6 +780,115 @@ def test_agent_and_publish_handle_missing_input_errors_and_plan_mode(
     missing_report = publish_phase(roadmap_store, REPO, pull, folders=f_no_item)
     assert missing_report is not None
     assert missing_report.result is ReviewResult.SKIPPED
+
+
+class _FailingJudge:
+    """Fake judge whose call fails with `error`."""
+
+    def __init__(self, error: DevOpsCLIError) -> None:
+        self._error = error
+
+    def judge(self, _case: ReviewCase, _reviewer: Reviewer) -> ReviewReply:
+        raise self._error
+
+
+def _prepared_folders(store: InMemoryRoadmapStore, root: Path) -> tuple[int, RunFolders]:
+    """The run folders of one open delivery as `prepare` leaves them for a model verdict."""
+    item_num = store.seed_issue("Sample", fields={ItemField.PRIORITY: "P2-Medium"})
+    pull = store.seed_pull(f"feat: deliver #{item_num}", head_ref=f"feat/{item_num}-sample")
+    folders = RunFolders(root).make()
+    write_json(
+        folders.state / CONST_ROADMAP_PHASE_STATE_FILE,
+        ReviewState(
+            repo=REPO,
+            pull=pull,
+            item=item_num,
+            head=HEAD,
+            kind=PullKind.DELIVERY.value,
+            mode="on",
+            files=(CODE,),
+            status=_open_status(item_num).model_dump(mode="json"),
+        ),
+    )
+    write_json(
+        folders.work / CONST_ROADMAP_PHASE_INPUT_FILE,
+        ReviewInput(
+            repo=REPO,
+            pull=pull,
+            head=HEAD,
+            item=item_num,
+            kind=PullKind.DELIVERY.value,
+            title=f"feat: deliver #{item_num}",
+            issue="Body",
+            plan="",
+            diff="+pass\n",
+            files=(CODE,),
+        ),
+    )
+    return pull, folders
+
+
+def _published_result_lines(
+    store: InMemoryRoadmapStore,
+    pull: int,
+    folders: RunFolders,
+    caplog: pytest.LogCaptureFixture,
+) -> list[str]:
+    """The result lines of the job `review` that `publish` logs for `folders`."""
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        report = publish_phase(store, REPO, pull, folders=folders, confirm=True, mode="on")
+    assert report is not None
+    assert report.result is ReviewResult.FAILED
+    return [text for text in caplog.messages if "job=review" in text]
+
+
+@pytest.mark.parametrize(
+    ("error", "written"),
+    [
+        pytest.param(
+            OutputTokenLimitError("structured reply reached the output token limit"),
+            "class=output_cap infra=false",
+            id="cut reply",
+        ),
+        pytest.param(
+            AIKeySpendLimitError("the key reached its spend limit"),
+            "class=spend_limit infra=true",
+            id="spent key",
+        ),
+        pytest.param(
+            AIClientError("HTTP 502 Bad Gateway"), "class=provider infra=true", id="provider"
+        ),
+    ],
+)
+def test_publish_writes_the_class_that_the_agent_phase_found(
+    roadmap_store: InMemoryRoadmapStore,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+    error: DevOpsCLIError,
+    written: str,
+) -> None:
+    """A review that the output token limit cut is no cut of the infrastructure (#11387)."""
+    pull, folders = _prepared_folders(roadmap_store, tmp_path)
+    agent_phase(folders, judge=_FailingJudge(error))
+
+    lines = _published_result_lines(roadmap_store, pull, folders, caplog)
+
+    assert [written in line for line in lines] == [True], lines
+
+
+def test_publish_writes_provider_for_a_verdict_file_with_no_class(
+    roadmap_store: InMemoryRoadmapStore, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    """The class of a verdict file that names none is `provider` (#11387)."""
+    pull, folders = _prepared_folders(roadmap_store, tmp_path)
+    write_json(
+        folders.make_out() / REVIEW_VERDICT_FILE,
+        ReviewVerdictFile(status="failed", error="The model call failed: HTTP 502"),
+    )
+
+    lines = _published_result_lines(roadmap_store, pull, folders, caplog)
+
+    assert ["class=provider infra=true" in line for line in lines] == [True], lines
 
 
 def test_review_cli_phase_dispatch_and_error_exits(
