@@ -7,9 +7,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import docker
+
 from devops_cli.sandbox.models import SandboxInstance, SandboxStatus
 from devops_cli.sandbox.registry import SandboxRegistry
-from tests.support.fakes.docker_engine import DockerEngineFake
+from tests.support.fakes.docker_engine import DockerEngineFake, docker_api_error
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 _IMAGE = "python:3.14-slim"
@@ -121,6 +123,80 @@ def test_cli_sandbox_stop_single(
     assert stored is not None
     assert stored.status == SandboxStatus.STOPPED
     assert "api.stop" in docker_daemon.call_names()
+
+
+def test_cli_sandbox_stop_reports_a_failed_removal_and_exits_1(
+    cli: Callable[..., Any],
+    register_sandbox: Callable[..., SandboxInstance],
+    docker_daemon: DockerEngineFake,
+) -> None:
+    """CLI sandbox stop exits 1 and keeps the status when the container stays in place."""
+    inst = register_sandbox("sb-stop-target", name="stop-target")
+    docker_daemon.fail("api.stop", RuntimeError("container unresponsive"))
+    docker_daemon.fail("api.remove_container", docker_api_error(500, "server error"))
+
+    res = cli("sandbox", "stop", "sb-stop-target")
+
+    assert res.exit_code == 1
+    assert "Container removal failed" in res.output
+    stored = SandboxRegistry().get_instance("sb-stop-target")
+    assert stored is not None
+    assert stored.status == SandboxStatus.RUNNING
+    assert inst.container_id in docker_daemon.container_state
+
+
+def test_cli_sandbox_stop_all_goes_on_after_a_failed_removal(
+    cli: Callable[..., Any],
+    register_sandbox: Callable[..., SandboxInstance],
+    docker_daemon: DockerEngineFake,
+) -> None:
+    """CLI sandbox stop --all reports the failure of one target and stops the next."""
+    stuck = register_sandbox("sb-stuck", name="stuck")
+    healthy = register_sandbox("sb-healthy", name="healthy")
+    docker_daemon.fail("api.stop", RuntimeError("container unresponsive"), times=1)
+    docker_daemon.fail("api.remove_container", docker_api_error(500, "server error"), times=1)
+
+    res = cli("sandbox", "stop", "--all")
+
+    assert res.exit_code == 1
+    assert "Cannot stop 'sb-stuck': Container removal failed" in res.output
+    registry = SandboxRegistry()
+    stuck_stored = registry.get_instance("sb-stuck")
+    healthy_stored = registry.get_instance("sb-healthy")
+    assert stuck_stored is not None
+    assert stuck_stored.status == SandboxStatus.RUNNING
+    assert healthy_stored is not None
+    assert healthy_stored.status == SandboxStatus.STOPPED
+    assert list(docker_daemon.container_state) == [stuck.container_id]
+    assert healthy.container_id not in docker_daemon.container_state
+
+
+def test_cli_sandbox_stop_of_a_pending_entry_without_a_container_frees_its_ports(
+    cli: Callable[..., Any], docker_daemon: DockerEngineFake, tmp_path: Path
+) -> None:
+    """CLI sandbox stop marks a pending entry stopped and frees its ports with no Docker calls."""
+    SandboxRegistry().reserve_and_register_pending(
+        instance_id="sb-pending",
+        name="pending",
+        image=_IMAGE,
+        workspace_dir=str(tmp_path / "workspace"),
+        requested_ports=[80],
+        now_str="2026-09-12T12:00:00Z",
+    )
+    null_resource = docker.errors.NullResource("Resource ID was not provided")
+    docker_daemon.fail("api.stop", null_resource)
+    docker_daemon.fail("api.remove_container", null_resource)
+
+    res = cli("sandbox", "stop", "sb-pending")
+
+    assert res.exit_code == 0
+    stored = SandboxRegistry().get_instance("sb-pending")
+    assert stored is not None
+    assert stored.status == SandboxStatus.STOPPED
+    assert SandboxRegistry().get_allocated_host_ports() == set()
+    call_names = docker_daemon.call_names()
+    assert "api.stop" not in call_names
+    assert "api.remove_container" not in call_names
 
 
 def test_cli_sandbox_stop_without_an_instance_exits_1(cli: Callable[..., Any]) -> None:

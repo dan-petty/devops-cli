@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -178,6 +179,73 @@ def test_execute_chaos_experiment_live(process_fake: ProcessFake, clock: ClockFa
     result = execute_chaos_experiment("pod-kill", "web-app", duration_seconds=1)
     assert result.recovered_successfully is True
     assert result.pods_affected == 1
+
+
+def _answer_chaos_delete_failure(process_fake: ProcessFake) -> None:
+    """Answer get with one pod, the delete with a refusal and the rollout with a healthy one."""
+    process_fake.answer(
+        lambda call: "get" in call.argv,
+        ProcessAnswer(returncode=0, stdout="pod/web-app-123\n"),
+    )
+    process_fake.answer(
+        lambda call: "delete" in call.argv,
+        ProcessAnswer(
+            returncode=1,
+            stderr=(
+                'Error from server (Forbidden): admission webhook "example.com" denied the '
+                "request: [deny-delete] pod is protected\n"
+            ),
+        ),
+    )
+    process_fake.answer(
+        lambda call: "rollout" in call.argv,
+        ProcessAnswer(returncode=0, stdout="deployment successfully rolled out\n"),
+    )
+
+
+def test_execute_chaos_experiment_reports_zero_pods_when_delete_fails(
+    process_fake: ProcessFake, clock: ClockFake
+) -> None:
+    """A delete that fails stops the experiment before the rollout wait."""
+    _answer_chaos_delete_failure(process_fake)
+
+    result = execute_chaos_experiment("pod-kill", "web-app", duration_seconds=1)
+
+    assert result.pods_affected == 0
+    assert result.recovered_successfully is False
+    assert result.details["error"] == "pod_delete_failed"
+    assert all("rollout" not in call.argv for call in process_fake.calls)
+
+
+def test_cli_k8s_chaos_delete_failure_exits_1_and_reports_zero_pods(
+    cli: Callable[..., Any], process_fake: ProcessFake, clock: ClockFake
+) -> None:
+    """The chaos command reports the delete failure, 0 affected pods and exit code 1."""
+    _answer_chaos_delete_failure(process_fake)
+
+    res = cli("k8s", "chaos", "pod-kill", "--deployment", "web-app", "--duration", "1")
+
+    assert res.exit_code == 1
+    assert "[deny-delete]" in res.output
+    assert "0 pods affected" in res.output
+    assert "Resilience experiment passed" not in res.output
+    assert all("rollout" not in call.argv for call in process_fake.calls)
+
+
+def test_cli_k8s_chaos_delete_failure_json_exits_1(
+    cli: Callable[..., Any], process_fake: ProcessFake, clock: ClockFake
+) -> None:
+    """The JSON output carries 0 affected pods and exit code 1."""
+    _answer_chaos_delete_failure(process_fake)
+
+    res = cli(
+        "k8s", "chaos", "pod-kill", "--deployment", "web-app", "--duration", "1", "--format", "json"
+    )
+
+    payload = json.loads(res.output[res.output.index("{") :])
+    assert res.exit_code == 1
+    assert payload["pods_affected"] == 0
+    assert payload["recovered_successfully"] is False
 
 
 def test_cli_k8s_subcommands_dry_run(cli: Callable[..., Any]) -> None:
