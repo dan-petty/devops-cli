@@ -32,7 +32,7 @@ dependencies = [
     "identify==2.6.20",
     "python-hcl2==8.2.0",
     "packaging==26.4",
-    "platformdirs==4.14.10",
+    "platformdirs==4.16.0",
     "fastapi==0.168.5",
     "uvicorn==0.56.0",
     "tiktoken==0.14.0",
