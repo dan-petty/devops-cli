@@ -2,6 +2,73 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.428.0](https://github.com/dan-petty/devops-cli/compare/v0.427.3...v0.428.0) (2026-12-25)
+
+
+### Features
+
+* **devcontainer:** scaffold agent files for a repos workspace ([#11559](https://github.com/dan-petty/devops-cli/issues/11559)) ([153f52e](https://github.com/dan-petty/devops-cli/commit/153f52ed8d6ab943113401a6aa165598e3c42b0b)), refs [#11370](https://github.com/dan-petty/devops-cli/issues/11370) [#11373](https://github.com/dan-petty/devops-cli/issues/11373)
+
+
+### Bug Fixes
+
+* **cli:** delete false-output commands and MCP tools ([#11542](https://github.com/dan-petty/devops-cli/issues/11542)) ([2fc1ca1](https://github.com/dan-petty/devops-cli/commit/2fc1ca13a435f639f0f83d57355e46d57329cdac)), refs [#11378](https://github.com/dan-petty/devops-cli/issues/11378)
+* **deps:** open the base image updates before other updates ([#11610](https://github.com/dan-petty/devops-cli/issues/11610)) ([0b45afe](https://github.com/dan-petty/devops-cli/commit/0b45afe59454e0ae2058c2cc9e732db30b5867ec)), refs [#11586](https://github.com/dan-petty/devops-cli/issues/11586)
+* **k8s:** raise the memory of project-review and roadmap-metrics ([#11627](https://github.com/dan-petty/devops-cli/issues/11627)) ([7e0312a](https://github.com/dan-petty/devops-cli/commit/7e0312a1a08bcef2c07243f3166310a1eed41647)), refs [#11573](https://github.com/dan-petty/devops-cli/issues/11573)
+* **rag:** index the lines outside a symbol of a script ([#11516](https://github.com/dan-petty/devops-cli/issues/11516)) ([3d2e680](https://github.com/dan-petty/devops-cli/commit/3d2e680f9c5514cff4e9fc583a4b27b0b3a6c28a))
+* **roadmap:** gate the resolve publish on a live gold run ([#11525](https://github.com/dan-petty/devops-cli/issues/11525)) ([95d17a5](https://github.com/dan-petty/devops-cli/commit/95d17a5932be719aef9e6d421e95195e2ea2b302)), refs [#11402](https://github.com/dan-petty/devops-cli/issues/11402)
+* **roadmap:** give a released staged item its Status back ([#11568](https://github.com/dan-petty/devops-cli/issues/11568)) ([48c4941](https://github.com/dan-petty/devops-cli/commit/48c4941bf41508f08153de96706540b1dead9c42))
+* **roadmap:** hold a deferred task until its source issue closes ([#11521](https://github.com/dan-petty/devops-cli/issues/11521)) ([d493c0a](https://github.com/dan-petty/devops-cli/commit/d493c0a23e7b57e57aa839ed74bcdae3e028b966))
+* **roadmap:** let a retry restart a conflict fix unit ([#11613](https://github.com/dan-petty/devops-cli/issues/11613)) ([d0f95a1](https://github.com/dan-petty/devops-cli/commit/d0f95a15c4c7d92b06627dc6605d1b421edfb37f))
+* **roadmap:** record no watch step that a stop interrupted ([#11527](https://github.com/dan-petty/devops-cli/issues/11527)) ([b6cf654](https://github.com/dan-petty/devops-cli/commit/b6cf654ac183ca7857a43da55295d0e49df46994))
+* **security:** accept a method named local in the Chart.js copy ([#11618](https://github.com/dan-petty/devops-cli/issues/11618)) ([7d6bc77](https://github.com/dan-petty/devops-cli/commit/7d6bc776e92051f9f40bd6d50dd07a75ada2f559)), refs [#11607](https://github.com/dan-petty/devops-cli/issues/11607)
+* **security:** use one end of a value in the masking rules ([#11519](https://github.com/dan-petty/devops-cli/issues/11519)) ([9f96031](https://github.com/dan-petty/devops-cli/commit/9f96031fdb83b4abdcf5d38934bc441f3612f47d))
+
+## [0.427.3](https://github.com/dan-petty/devops-cli/compare/v0.427.2...v0.427.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.17.18 ([#11625](https://github.com/dan-petty/devops-cli/issues/11625)) ([28d15ee](https://github.com/dan-petty/devops-cli/commit/28d15ee70336b6f67ddc660417906a51e99330e0))
+* **devcontainer:** refuse an import to a path that is no folder ([#11605](https://github.com/dan-petty/devops-cli/issues/11605)) ([99660b0](https://github.com/dan-petty/devops-cli/commit/99660b065f35f7524d9c56e8f78a159ed9ddfdf3))
+* **k8s:** keep a Helm Chart.yaml out of kubeconform ([#11609](https://github.com/dan-petty/devops-cli/issues/11609)) ([4dc2829](https://github.com/dan-petty/devops-cli/commit/4dc28298c267c0e9c5b7c3b82bfbb0f9073bff15))
+
+## [0.427.2](https://github.com/dan-petty/devops-cli/compare/v0.427.1...v0.427.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** update vite to v8.4.6 ([#11603](https://github.com/dan-petty/devops-cli/issues/11603)) ([03c7669](https://github.com/dan-petty/devops-cli/commit/03c76692b2cc039a01b9acfd48c3853b89b2b099))
+* **rag:** let rag-ingest wait for the embedding limit ([#11591](https://github.com/dan-petty/devops-cli/issues/11591)) ([1fd10c3](https://github.com/dan-petty/devops-cli/commit/1fd10c36353d00a24eecaf21068fc4dc325379cc))
+* **research:** delete expired pages of the research index ([#11570](https://github.com/dan-petty/devops-cli/issues/11570)) ([1123710](https://github.com/dan-petty/devops-cli/commit/11237109ce55e18705c86bfcccec3a7e7483551f)), refs [#11227](https://github.com/dan-petty/devops-cli/issues/11227)
+* **roadmap:** count the task step requests in the shared windows ([#11562](https://github.com/dan-petty/devops-cli/issues/11562)) ([e8a13a3](https://github.com/dan-petty/devops-cli/commit/e8a13a3004d8e414d2af64f9f4ee581b34121fa7))
+* **roadmap:** stop a delivery with a value that nothing measured ([#11598](https://github.com/dan-petty/devops-cli/issues/11598)) ([8ab3565](https://github.com/dan-petty/devops-cli/commit/8ab356563a8c2baf2dd53d28b4d1185aaa5336c9))
+
+## [0.427.1](https://github.com/dan-petty/devops-cli/compare/v0.427.0...v0.427.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ci:** give the browser check more than its usual run time ([#11600](https://github.com/dan-petty/devops-cli/issues/11600)) ([d26db36](https://github.com/dan-petty/devops-cli/commit/d26db36cf5790d70c1a10c929c93bb2137042858))
+* **deps:** update @openuidev/vue-lang to v1.3.2 ([#11576](https://github.com/dan-petty/devops-cli/issues/11576)) ([314e5d5](https://github.com/dan-petty/devops-cli/commit/314e5d59b2785b6af0341736eb950cd4d2b7e3e7))
+* **deps:** update dan-petty/devtools Docker tag to v1.17.17 ([#11604](https://github.com/dan-petty/devops-cli/issues/11604)) ([b385618](https://github.com/dan-petty/devops-cli/commit/b385618ffe3d5c576d6909fb8547b7c9225903cf))
+* **roadmap:** count the stop of a plan draft for stage ([#11580](https://github.com/dan-petty/devops-cli/issues/11580)) ([b0e6f4d](https://github.com/dan-petty/devops-cli/commit/b0e6f4d9617f1b9b7d17dcedf0cbd9f319cd63cc))
+* **security:** run both scans of gitleaks-domain at once ([#11577](https://github.com/dan-petty/devops-cli/issues/11577)) ([c0eba6b](https://github.com/dan-petty/devops-cli/commit/c0eba6b1336e589bd643daf501e1755eab55bdce))
+
+## [0.427.0](https://github.com/dan-petty/devops-cli/compare/v0.426.3...v0.427.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **service:** The roadmap Service no longer serves `GET /api/v1/roadmap/repos/{owner}/{name}/insights` and answers 404. The route always returned an empty list.
+* **cli:** A duration that Prometheus does not accept, such as `1M`, `2H`, `1.5h` or an empty text, is now an error. Before, an uppercase unit was read as its lowercase unit (`1M` was one minute, `2H` was two hours), and other text was 0 seconds. The options `--start` and `--end` of `devops prometheus` refuse such a text with exit code 2: write `1m` or `2h`. With the provider `openai` or `copilot`, no gateway and the default embedding model or `all-minilm`, set `ai.tasks.embedding.model`, for example to `text-embedding-3-small`. Before, the request silently used that model. The failover gate now knows the size of a model in millions, such as `gemma3:270m`, and refuses it as a fallback for a larger model unless `--force` is given.
+
+### Bug Fixes
+
+* **cli:** correct parsers that return a wrong value ([#11535](https://github.com/dan-petty/devops-cli/issues/11535)) ([30d4c11](https://github.com/dan-petty/devops-cli/commit/30d4c11a0d1afdee1aea2ba1bb27eb0060818ebf))
+* **k8s:** fail a policy check that did not read its input ([#11510](https://github.com/dan-petty/devops-cli/issues/11510)) ([2e5f154](https://github.com/dan-petty/devops-cli/commit/2e5f154895a99aac9662f0fe5ce6c76f885c6ba8))
+* **service:** remove the insights route that no job fills ([#11566](https://github.com/dan-petty/devops-cli/issues/11566)) ([b0e8959](https://github.com/dan-petty/devops-cli/commit/b0e89594770b593e82ba45d5824590ce543f0af3))
+
 ## [0.426.3](https://github.com/dan-petty/devops-cli/compare/v0.426.2...v0.426.3) (2026-12-25)
 
 

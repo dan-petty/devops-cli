@@ -335,12 +335,44 @@ def _status(file: StateFile, target: Path, *, keeps_newer: bool) -> ImportStatus
     return ImportStatus.REPLACED
 
 
+# The `keep` rows of memory notes, and the folder inside each row that holds the notes of one
+# project.
+_MEMORY_FOLDERS: Final[Mapping[str, str]] = {
+    "projects/*/memory/**": "projects/*/memory",
+    "kilo/memory/**": "kilo/memory/*",
+}
+
+
+def _memory_folder(row: StateRow, name: PurePosixPath) -> PurePosixPath | None:
+    """The memory folder of `name` in `row`, or None when `row` keeps no memory notes."""
+    folder = _MEMORY_FOLDERS.get(row.pattern)
+    if folder is None:
+        return None
+    parts = name.relative_to(row.root).parts[: len(PurePosixPath(folder).parts)]
+    return PurePosixPath(row.root, *parts)
+
+
+def target_memory_folders(steps: Sequence[ImportStep]) -> tuple[Path, ...]:
+    """Each memory folder that gets a planned file, once, sorted by path."""
+    folders: set[Path] = set()
+    for step in steps:
+        row = _keep_row(step.file.name)
+        folder = None if row is None else _memory_folder(row, step.file.name)
+        if row is not None and folder is not None:
+            folders.add(_folder(row.root) / folder.relative_to(row.root))
+    return tuple(sorted(folders))
+
+
 def plan_import(files: Sequence[StateFile], moves: Sequence[CheckoutMove]) -> list[ImportStep]:
     """Find what an import does with each file. Write nothing.
 
     Raises:
-        AgentStateError: a move renames no file, or two files get one path.
+        AgentStateError: a new path is no folder, a move renames no file, or two files get one
+            path.
     """
+    for move in moves:
+        if not Path(move.new).is_dir():
+            raise AgentStateError(ERRORS.devcontainer.state_map_missing_new.format(path=move.new))
     steps: dict[PurePosixPath, ImportStep] = {}
     for file in _move(files, moves):
         if file.name in steps:

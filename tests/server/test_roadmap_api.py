@@ -21,7 +21,6 @@ from devops_cli.roadmap.run_record import RunRecord
 from devops_cli.server.roadmap_reader import (
     ClaimSummary,
     HealthSnapshot,
-    InsightSummary,
     InstallationBudget,
     ItemSummary,
     RepoSummary,
@@ -185,10 +184,6 @@ class FakeValkeyReader:
         self._check()
         return None
 
-    def list_insights(self, repo: str) -> list[InsightSummary]:
-        self._check()
-        return []
-
 
 def _settings(tokens: dict[str, str] | None = None) -> Settings:
     return Settings(
@@ -320,7 +315,6 @@ def test_openapi_schema_has_read_routes_only_and_matches_snapshot_and_docs_404()
     expected_paths = {
         "/api/v1/roadmap/health",
         "/api/v1/roadmap/repos",
-        "/api/v1/roadmap/repos/{owner}/{name}/insights",
         "/api/v1/roadmap/repos/{owner}/{name}/items",
         "/api/v1/roadmap/repos/{owner}/{name}/items/{number}",
         "/api/v1/roadmap/claims",
@@ -341,7 +335,6 @@ def test_valkey_down_gives_503_on_data_routes_and_down_on_health() -> None:
 
     for path in (
         "/api/v1/roadmap/repos",
-        "/api/v1/roadmap/repos/acme/widgets/insights",
         "/api/v1/roadmap/repos/acme/widgets/items",
         "/api/v1/roadmap/repos/acme/widgets/items/1",
         "/api/v1/roadmap/claims",

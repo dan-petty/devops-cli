@@ -316,9 +316,10 @@ INFRA_CLASSES: Final[frozenset[FailureClass]] = frozenset(
     }
 )
 
-# The name on the `stopped` line of `implement` that the watch row writes when it stops the item of
-# a delivery draft (#8183). The Job of the draft wrote `drafted` before, so the job grade report
-# reads the name and counts the two lines as one delivery (`roadmap/job_grade_report.py`).
+# The name on the `stopped` line that the watch row writes when it stops the item of a delivery
+# draft (`implement`, #8183) or of a plan draft (`stage`, #11558). The Job of the draft wrote
+# `drafted` or `staged` before, so the job grade report reads the name and counts the two lines as
+# one delivery or one plan (`roadmap/job_grade_report.py`).
 WATCH_STOP: Final[Mapping[str, str]] = MappingProxyType({"row": "watch"})
 # Jobs whose result lines record `effort=` right after `first_pass=` (#6008).
 EFFORT_JOBS: Final[frozenset[RoadmapJob]] = frozenset({RoadmapJob.STAGE, RoadmapJob.IMPLEMENT})
@@ -752,10 +753,11 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
     JobResultContract(
         job=RoadmapJob.STAGE,
         source="Each item tried by a stage Job or round; check-in writer or recovered failed end.",
-        results="`staged`, `needs_split`, `failed`, `degenerate`",
+        results="`staged`, `needs_split`, `failed`, `degenerate`, `stopped`",
         counts_and_names=(
             "`attempt` (when checked out), `plan_calls`, `model_calls`, `tokens`, `seconds`, "
-            "`plan` (pull number on `staged`). "
+            "`plan` (pull number on `staged`), and `pull` with `row=watch` on a `stopped` line "
+            "that the watch row writes for a plan draft (#11558). "
             "`model_calls` is the count of the model requests of the agent run, and an attempt "
             "with no such count leaves it out (#8205). A request that fails before any output is "
             "not counted, as the spend ledger does not count it. The agent run of the three-container Job "

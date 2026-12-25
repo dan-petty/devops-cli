@@ -1031,6 +1031,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "the stalled items that one split run takes over all its repositories, so that the parts "
         "that one run files stay few enough for a person to read",
     ),
+    "CONST_ROADMAP_RESOLVE_GOLD_RUN_CAP_USD": (
+        "kept",
+        "the USD of one gold run of `devops roadmap eval resolve`: 68 cases cost 0.27 to 0.37 USD",
+    ),
     "CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD": (
         "kept",
         "a hard USD ceiling of one split run over all its repositories (ADR 0048)",

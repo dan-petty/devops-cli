@@ -339,3 +339,18 @@ def test_an_openai_engine_without_a_key_reads_it_from_the_keyring(
     )
 
     assert engine.api_key == "sk-from-keyring"
+
+
+@pytest.mark.parametrize("model", ["qwen3-embedding:0.6b", "all-minilm", "my-own-model"])
+def test_a_direct_openai_request_names_the_configured_model(model: str, web: WebFake) -> None:
+    """A direct OpenAI-compatible request always names the configured model."""
+    calls = capture_embedding_posts(web)
+    ai_cfg = AIConfig(
+        provider="openai", api_base_url="http://example.com:1234/v1", allow_private_network=True
+    )
+    ai_cfg.tasks.embedding.model = model
+
+    EmbeddingsEngine(ai_cfg, api_key="sk-direct").embed_texts(["hello"])
+
+    assert len(calls) == 1
+    assert calls[0][2] == model

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support.commitizen_branch_hook import run_commitizen_branch_hook, stub_timeout
+from tests.support.commitizen_branch_hook import run_commitizen_branch_hook
 
 Git = Callable[..., None]
 
@@ -109,14 +109,12 @@ def test_a_failure_of_cz_other_than_no_commit_found_fails(repo: Path) -> None:
     assert "does-not-exist" in result.stdout + result.stderr
 
 
-def test_a_cz_that_runs_past_its_limit_fails_the_hook_with_a_line(
-    repo: Path, tmp_path: Path
-) -> None:
+def test_a_cz_that_runs_past_its_limit_fails_the_hook_with_a_line(repo: Path) -> None:
     """The entry runs `cz` under `timeout`, and the exit code 124 of `timeout` is no pass: only the
     exit code 3 of `cz` passes. The repository holds no new commit, so a hook with no limit passes.
     Coreutils `timeout` prints no text, so the entry prints one line that names the cause. The stub
     ends at once, so the test does not wait for a limit."""
-    result = run_commitizen_branch_hook(repo, path=stub_timeout(tmp_path / "bin"))
+    result = run_commitizen_branch_hook(repo, limit_ended=True)
 
     assert result.returncode == 124, result.stderr
     assert "The hook stopped its check of the commit messages" in result.stdout

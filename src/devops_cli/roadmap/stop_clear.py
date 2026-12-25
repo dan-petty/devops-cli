@@ -23,9 +23,10 @@ plans:
   the cause of that stop is gone.
 
 A `retry` also gives the same head of a pull request a new fix round (`restart_marks`, #11284): the
-end of the last round goes, and each ended fix-checks unit of the item starts its count of attempts
-again. The caps on the repair rounds and on the failed heads of the pull request stay. A `continue`
-and a `merged` start no unit again, because the Service itself clears that stop.
+end of the last round goes, each ended fix-checks unit starts its count of attempts again, and each
+fix-conflict unit that did not resolve starts its count again too (#11584). A resolved fix-conflict
+unit stays. The caps on the repair rounds and on the failed heads of the pull request stay. A
+`continue` and a `merged` start no unit again, because the Service itself clears that stop.
 
 A clear removes `implement.stopped`, sets the Status that `derive_status` gives (Ready, or Planned
 when the plan is on the default branch) through the one Status writer (`write_status`), and

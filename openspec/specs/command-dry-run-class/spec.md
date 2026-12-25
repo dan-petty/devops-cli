@@ -265,14 +265,14 @@ The local `ai cache`, `ai cost`, and `ai runs` commands (`ai cache clear`/`statu
 - **THEN** the command generates the spend report from local data without external requests
 
 ### Requirement: local-ai-tools-no-external-request
-The nine local AI inspection commands (`ai`, `ai ast graph`, `ai ast parse`, `ai bundle-models`, `ai config`, `ai diagram`, `ai pack-context`, `ai read`, and `ai repomap`) SHALL carry the `no-external-request` dry-run class. Under `devops --dry-run`, each command SHALL execute locally without external requests.
+The eight local AI inspection commands (`ai`, `ai ast graph`, `ai ast parse`, `ai bundle-models`, `ai config`, `ai pack-context`, `ai read`, and `ai repomap`) SHALL carry the `no-external-request` dry-run class. Under `devops --dry-run`, each command SHALL execute locally without external requests.
 
 #### Scenario: Dry run on ai ast parse
 - **WHEN** user executes `devops --dry-run ai ast parse <file>`
 - **THEN** the command parses AST symbols locally without echo-only preview
 
 ### Requirement: local-ai-controller-harness-no-external-request
-The ten local AI controller, harness, and evaluation commands (`ai constellation`, `ai failover`, `ai harness offload`, `ai harness run`, `ai harness status`, `ai quiesce`, `ai resume`, `ai spec`, `ai test-gen`, and `ai token-count`) SHALL carry the `no-external-request` dry-run class. Under `devops --dry-run`, each command SHALL execute locally without external requests.
+The nine local AI controller, harness, and evaluation commands (`ai constellation`, `ai failover`, `ai harness offload`, `ai harness run`, `ai harness status`, `ai quiesce`, `ai resume`, `ai test-gen`, and `ai token-count`) SHALL carry the `no-external-request` dry-run class. Under `devops --dry-run`, each command SHALL execute locally without external requests.
 
 #### Scenario: Dry run on ai quiesce
 - **WHEN** user executes `devops --dry-run ai quiesce`
@@ -517,7 +517,7 @@ The `config init` command SHALL carry the `request-plan` dry-run class. Under dr
 - **THEN** structured JSON with `dry_run: true` and the list of planned requests is printed
 
 ### Requirement: config-no-external-request
-The ten commands `config audit-keys`, `config audit-stream`, `config auth-headless`, `config env`, `config env-vars`, `config get`, `config output`, `config set`, `config show`, and `config unset` SHALL carry the `no-external-request` dry-run class. `config set` SHALL provide a local preview under `--dry-run` without modifying settings or OS keyring.
+The nine commands `config audit-keys`, `config auth-headless`, `config env`, `config env-vars`, `config get`, `config output`, `config set`, `config show`, and `config unset` SHALL carry the `no-external-request` dry-run class. `config set` SHALL provide a local preview under `--dry-run` without modifying settings or OS keyring.
 
 #### Scenario: Dry run on config set
 - **WHEN** user executes `devops config set test.key test-value --dry-run`

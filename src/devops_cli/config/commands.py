@@ -319,9 +319,10 @@ def build_kyverno_validate_cmd(
     """Build a Kyverno CLI validate command for Kubernetes admission policies.
 
     `--policy-report` with `--output-format json` requests the JSON policy report that the parser
-    reads. `--output` names a file or a folder for the generated resources (#11303).
+    reads. `--output` names a file or a folder for the generated resources (#11303). `-v 0` makes
+    Kyverno write the parser text of a policy document that it cannot parse to stderr (#11462).
     """
-    cmd = [BIN_KYVERNO, "apply"]
+    cmd = [BIN_KYVERNO, "apply", "-v", "0"]
     if policy_path:
         cmd.append(str(policy_path))
     cmd.extend(["--resource", str(manifest_path), "--policy-report", "--output-format", "json"])

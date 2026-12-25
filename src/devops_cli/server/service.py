@@ -47,6 +47,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_LANE_IMPLEMENT_DEADLINE,
     CONST_SERVICE_METRIC_STATE_UNKEPT,
     CONST_SERVICE_PROBE_PATHS,
+    CONST_SERVICE_RESEARCH_EXPIRY_SECONDS,
     CONST_SERVICE_SHARED_STATE_WAIT_SECONDS,
     CONST_SERVICE_SHARED_STATE_WAIT_SLICE_SECONDS,
     CONST_SERVICE_SOURCE_POLL,
@@ -441,7 +442,9 @@ class ServiceManager:
     the Lease, it stops the rows and reports unhealthy. At the end of the stop, it gives the
     Lease back. With no `rows_lease`, the manager is the one process, and it reads the state files
     when it is made. With a `job_probe`, the manager runs it when it starts the rows and every
-    hour, and it sets the gauge of the refused Job creates (#9493)."""
+    hour, and it sets the gauge of the refused Job creates (#9493). With a `research_expiry`, the
+    manager runs it when it starts the rows and every day, and it deletes the expired pages of the
+    research index (#11227)."""
 
     def __init__(
         self,
@@ -467,6 +470,7 @@ class ServiceManager:
         shared_state_sleep: Callable[[float], None] | None = None,
         start_gate_seconds: float = CONST_SERVICE_START_GATE_RETRY_SECONDS,
         job_probe: Callable[[], object] | None = None,
+        research_expiry: Callable[[], object] | None = None,
     ) -> None:
         self.config = config
         self.idle = idle or IdleRepos()
@@ -533,7 +537,8 @@ class ServiceManager:
         self._start_gate_seconds = start_gate_seconds
         self._gate_task: asyncio.Task[None] | None = None
         self._job_probe = job_probe
-        self.job_probe_task: asyncio.Task[None] | None = None
+        self._research_expiry = research_expiry
+        self.periodic_tasks: list[asyncio.Task[None]] = []
         if rows_lease is None:
             self._read_state()
 
@@ -627,32 +632,41 @@ class ServiceManager:
         """Start the worker threads and the polling loop."""
         if self.windows is not None:
             set_request_gate(self.windows.admit)
-        if self._job_probe is not None:
-            self.job_probe_task = asyncio.create_task(
-                self._probe_loop(self._job_probe), name="service-job-probe"
-            )
+        for name, step, seconds, failed in (
+            (
+                "service-job-probe",
+                self._job_probe,
+                CONST_SERVICE_JOB_PROBE_SECONDS,
+                MESSAGES.serve.job_probe_failed,
+            ),
+            (
+                "service-research-expiry",
+                self._research_expiry,
+                CONST_SERVICE_RESEARCH_EXPIRY_SECONDS,
+                MESSAGES.serve.research_expiry_failed,
+            ),
+        ):
+            if step is not None:
+                self.periodic_tasks.append(
+                    asyncio.create_task(self._repeat(step, seconds, failed), name=name)
+                )
         self._rows_started = True
 
-    async def _probe_loop(self, probe: Callable[[], object]) -> None:
-        """Run the probe of the Job creates when the rows start, before a worker starts, and then
-        every `CONST_SERVICE_JOB_PROBE_SECONDS` until the stop (#9493). It runs in a thread, so a
-        slow API server delays no row and no renewal of the Lease. It reads no round hold, so a
-        round that fails closed does not stop it. A probe that cannot send its requests, or that
-        raises any other error, logs the error with its trace and runs again an hour later: the
-        task does not end for an error of one round."""
+    async def _repeat(self, step: Callable[[], object], seconds: float, failed: str) -> None:
+        """Run `step` when the rows start, before a worker starts, and then every `seconds` until
+        the stop (#9493, #11227). It runs in a thread, so a slow server delays no row and no
+        renewal of the Lease. It reads no round hold, so a round that fails closed does not stop
+        it. A step that raises any error logs `failed` with the trace and runs again after
+        `seconds`: the task does not end for an error of one run, and no other task sees it."""
         while not self._stop_event.is_set():
             try:
-                await asyncio.to_thread(probe)
+                await asyncio.to_thread(step)
             except Exception as error:
                 logger.error(
-                    MESSAGES.serve.job_probe_failed.format(
-                        kind=type(error).__name__,
-                        error=error,
-                        seconds=f"{CONST_SERVICE_JOB_PROBE_SECONDS:g}",
-                    ),
+                    failed.format(kind=type(error).__name__, error=error, seconds=f"{seconds:g}"),
                     exc_info=True,
                 )
-            await self.sleep_func(CONST_SERVICE_JOB_PROBE_SECONDS)
+            await self.sleep_func(seconds)
 
     async def _read_state_for_rows(self, lease: LeaseHolder, keeper: asyncio.Task[None]) -> bool:
         """Read row state while renewing `lease`, retrying unexpected errors at `lease.timing.retry` (#9602)."""
@@ -724,8 +738,8 @@ class ServiceManager:
             worker.stop()
         if self._tick_task is not None:
             self._tick_task.cancel()
-        if self.job_probe_task is not None:
-            self.job_probe_task.cancel()
+        for task in self.periodic_tasks:
+            task.cancel()
 
     def enqueue_trigger(
         self,
@@ -816,9 +830,9 @@ class ServiceManager:
                 await self._tick_task
             except asyncio.CancelledError, Exception:  # noqa: BLE001, S110
                 pass
-        if self.job_probe_task is not None:
-            self.job_probe_task.cancel()
-            await asyncio.gather(self.job_probe_task, return_exceptions=True)
+        for task in self.periodic_tasks:
+            task.cancel()
+        await asyncio.gather(*self.periodic_tasks, return_exceptions=True)
 
         for worker in self.workers.values():
             worker.stop()
@@ -974,6 +988,7 @@ def create_service_app(
     shared_state_sleep: Callable[[float], None] | None = None,
     start_gate_seconds: float = CONST_SERVICE_START_GATE_RETRY_SECONDS,
     job_probe: Callable[[], object] | None = None,
+    research_expiry: Callable[[], object] | None = None,
     roadmap_reader: Any = None,
 ) -> FastAPI:
     """Construct production FastAPI service application. `jobs` is each lane's job, run by one
@@ -984,8 +999,8 @@ def create_service_app(
     the Service's identity, which stops every round for good; `consumers` take the webhook
     events, the roadmap consumer when none are given; `state_dir` keeps the halt and the budget
     window across a restart, which then keeps the halt until a person removes its record.
-    `rows_lease`, `read_row_state`, `start_gate_seconds` and `job_probe` go to `ServiceManager`
-    (#6058, #9468, #9493).
+    `rows_lease`, `read_row_state`, `start_gate_seconds`, `job_probe` and `research_expiry` go to
+    `ServiceManager` (#6058, #9468, #9493, #11227).
     With a `metrics_port`, the start calls `start_metrics` to serve `GLOBAL_METRICS` on
     `metrics_host` and that port until the process exits, and the stop waits
     `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS` after the drain, so a scrape reads the counts of the
@@ -1019,6 +1034,7 @@ def create_service_app(
         shared_state_sleep=shared_state_sleep,
         start_gate_seconds=start_gate_seconds,
         job_probe=job_probe,
+        research_expiry=research_expiry,
     )
 
     @asynccontextmanager

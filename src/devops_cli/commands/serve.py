@@ -131,6 +131,7 @@ def serve(
 
     starter = get_server_starter()
     if service:
+        from devops_cli.ai.research.store import expire_research_pages
         from devops_cli.config.settings import load_settings
         from devops_cli.github.app_installation import check_installation_grant
         from devops_cli.roadmap.job_probe import run_job_probe
@@ -159,6 +160,11 @@ def serve(
             metrics_port=CONST_SERVICE_METRICS_PORT,
             check_grant=None if settings.service.preview else check_installation_grant,
             job_probe=None if settings.service.preview else run_job_probe,
+            research_expiry=(
+                None
+                if settings.service.preview or not settings.qdrant.url
+                else expire_research_pages
+            ),
         )
         starter.start(
             service_app,

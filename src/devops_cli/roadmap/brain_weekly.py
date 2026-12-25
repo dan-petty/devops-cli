@@ -25,7 +25,6 @@ from devops_cli.config.defaults import (
     RowMode,
 )
 from devops_cli.config.settings import BrainSignalRow, load_settings
-from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_store import entries_key as store_entries_key
 from devops_cli.roadmap.project_review.catalog import Catalog, load_catalog
 from devops_cli.telemetry.instruments import BRAIN_PROPOSALS_TOTAL, emit
@@ -40,15 +39,6 @@ SPEND_ROW_IMPROVE: Final[str] = "brain_improve"
 def entries_key(repo: str) -> str:
     """Return the durable Valkey entries key for `repo` (never legacy `brain-insights`)."""
     return store_entries_key(repo)
-
-
-def public_insights_key(repo: str) -> str:
-    """Return the public-only insights projection key for `repo` (#6599, Option A).
-
-    Both `brain` (`~roadmap:v1:brain-*`) and `router` (`~roadmap:v1:brain-insight*`) already hold
-    this key pattern, preserving the #9691 ACL boundary on `roadmap:v1:brain-entries*`.
-    """
-    return RepoRef(repo).valkey_key("brain-insight-public")
 
 
 def insight_marker(insight_id: str) -> str:

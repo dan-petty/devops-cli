@@ -72,7 +72,12 @@ from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
 from devops_cli.roadmap.fence import code_fence
-from devops_cli.roadmap.fix_checks_row import class_of, unit_records, units_text
+from devops_cli.roadmap.fix_checks_row import (
+    class_of,
+    conflict_resolved,
+    unit_records,
+    units_text,
+)
 from devops_cli.roadmap.implement.implement_pull import (
     Answer,
     DraftKind,
@@ -104,6 +109,7 @@ from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import (
     FixChecksRecordKey,
     FixChecksResult,
+    FixConflictRecordKey,
     ImplementRecordKey,
     ImplementResult,
     Item,
@@ -366,11 +372,15 @@ def last_failure(record: JobRecord, pull: int, head: str, check: str) -> Failure
     return unit.failure if unit is not None else None
 
 
-def restart_marks(record: JobRecord) -> dict[FixChecksRecordKey, str | None]:
+def restart_marks(
+    record: JobRecord,
+) -> dict[FixChecksRecordKey | FixConflictRecordKey, str | None]:
     """What `implement: retry` writes so that the same head gets a new fix round (#11284): it removes
-    the end of the last round, and each unit that gave no repair counts its attempts from its last
-    one (`UnitRecord.restarted`). The mark of a pushed round stays, because the ready path reads it."""
-    marks: dict[FixChecksRecordKey, str | None] = {}
+    the end of the last round, each fix-checks unit that gave no repair counts its attempts from its
+    last one (`UnitRecord.restarted`), and each fix-conflict unit that did not resolve does the same
+    (#11584). The mark of a pushed repair stays, because the ready path reads it, and a resolved
+    fix-conflict unit stays."""
+    marks: dict[FixChecksRecordKey | FixConflictRecordKey, str | None] = {}
     if record.get(FixChecksRecordKey.RESULT) in _ENDED:
         ended = (FixChecksRecordKey.KEY, FixChecksRecordKey.RESULT, FixChecksRecordKey.FAILURE)
         marks |= dict.fromkeys(ended)
@@ -379,6 +389,13 @@ def restart_marks(record: JobRecord) -> dict[FixChecksRecordKey, str | None]:
             {
                 key: unit if unit.outcome in _PUSHED else unit.restarted()
                 for key, unit in units.items()
+            }
+        )
+    if conflict_units := unit_records(record.get(FixConflictRecordKey.UNITS)):
+        marks[FixConflictRecordKey.UNITS] = units_text(
+            {
+                key: unit if conflict_resolved(unit.outcome) else unit.restarted()
+                for key, unit in conflict_units.items()
             }
         )
     return marks

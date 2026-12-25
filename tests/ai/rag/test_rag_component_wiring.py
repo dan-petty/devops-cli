@@ -6,12 +6,15 @@ no test patches a devops_cli name.
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from devops_cli.ai.rag import embeddings
 from devops_cli.ai.rag.indexer import RagComponents, rag_collection_name, resolve_rag_components
+from devops_cli.ai.rag.ingest import _build_default_indexer, ingest_repository
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.exceptions import ConfigurationError
 
@@ -87,3 +90,50 @@ def test_a_missing_qdrant_address_names_the_setting(
         "No Qdrant vector store URL configured. Run: devops config set qdrant.url <url>",
         "qdrant.url",
     )
+
+
+def test_the_manual_index_engine_keeps_the_default_of_no_rate_limit_wait(qdrant: Any) -> None:
+    """`devops ai rag index` resolves the components with no wait, as the issue asks (#11560)."""
+    components = resolve_rag_components()
+
+    assert components.embedder.wait_for_rate_limit is False
+
+
+def test_the_resolved_engine_waits_when_the_caller_asks_for_it(qdrant: Any) -> None:
+    components = resolve_rag_components(wait_for_rate_limit=True)
+
+    assert components.embedder.wait_for_rate_limit is True
+
+
+def test_the_default_indexer_of_the_ingest_pass_waits_for_the_rate_limit(
+    qdrant: Any, tmp_path: Path
+) -> None:
+    indexer = _build_default_indexer(load_settings(), tmp_path / "rag")
+
+    assert indexer.embedder.wait_for_rate_limit is True
+
+
+def test_the_repository_ingest_resolves_an_engine_that_waits_for_the_rate_limit(
+    qdrant: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built: list[Any] = []
+    create = embeddings.create_embedder
+
+    def record(*args: Any, **kwargs: Any) -> Any:
+        engine = create(*args, **kwargs)
+        built.append((engine, kwargs.get("wait_for_rate_limit")))
+        return engine
+
+    monkeypatch.setattr(embeddings, "create_embedder", record)
+
+    def git_runner(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    ingest_repository(
+        "owner/repo",
+        data_dir=tmp_path / "rag",
+        git_runner=git_runner,
+        visibility="private",
+    )
+
+    assert [(engine.wait_for_rate_limit, asked) for engine, asked in built] == [(True, True)]

@@ -262,6 +262,23 @@ CONST_MCP_JSON_NAME = "mcp.json"
 # copy of the VS Code file would hand the server a literal `${workspaceFolder}` on PATH.
 CONST_CLAUDE_MCP_JSON_NAME = ".mcp.json"
 CONST_CLAUDE_SETTINGS_PATH = ".claude/settings.json"
+CONST_CLAUDE_SKILLS_PATH: Final[str] = ".claude/skills"
+CONST_SKILL_FILENAME: Final[str] = "SKILL.md"
+# The skills of devops-cli that an agent can use in each repository of a workspace. `new-scaffold`
+# is not one of them, because it writes only files of `src/devops_cli`.
+CONST_WORKSPACE_SKILLS: Final[tuple[str, ...]] = (
+    "ask-jev",
+    "devops-openspec-new",
+    "devops-pr-ci",
+    "devops-pr-review",
+    "devops-review",
+    "devops-roadmap",
+    "openspec-apply-change",
+    "openspec-explore",
+    "openspec-propose",
+    "openspec-update-change",
+    "project-brain",
+)
 # Kilo Code reads project-scoped MCP servers from `kilo.jsonc` at the repository root. It reads
 # neither `.mcp.json` nor `.vscode/mcp.json`, and `.kilo/kilo.jsonc` is left out of git.
 CONST_KILO_CONFIG_NAME = "kilo.jsonc"
@@ -326,10 +343,8 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("ai", "ast", "parse"), 60.0, True, True),
     (("ai", "ask-jev"), 60.0, True, True),
     (("ai", "benchmark"), 300.0, True, False),
-    (("ai", "chaos-model"), 300.0, False, False),
     (("ai", "constellation"), 30.0, True, True),
     (("ai", "cost", "report"), 30.0, True, True),
-    (("ai", "diagram"), 60.0, True, False),
     (("ai", "failover"), 60.0, False, False),
     (("ai", "fetch-page"), 120.0, True, False),
     (("ai", "gateway", "failover"), 30.0, False, True),
@@ -937,7 +952,6 @@ CONST_KEYRING_PACKAGES: Final[tuple[str, ...]] = ("gnome-keyring", "dbus-x11")
 CONST_KEYRING_BACKUP_COUNT: Final[int] = 10
 
 # ── Specifications, Load Testing & Chaos ──────────────────────────────────────
-CONST_SPECS_DIR_NAME = ".devops/specs"
 # Review-specific conventions a project keeps for devops ai review: read in full, beside the
 # general conventions file, by the personas and the verifier.
 # Declarative path classes configuration file for review routing and tool scoping (#1047).
@@ -956,7 +970,6 @@ CONST_DEFAULT_PATH_CLASSES: Final[dict[str, tuple[str, ...]]] = {
     "iac": ("k8s/**", "helm/**", "Dockerfile*", "Containerfile*", "*.tf", "*.tfvars"),
     "docs": ("docs/**", "*.md", "*.rst", "LICENSE*", "NOTICE*"),
 }
-CONST_SPECS_DIR_PATH = Path(CONST_SPECS_DIR_NAME)
 # ── OpenTofu & Infrastructure ──────────────────────────────────────────────────
 CONST_TF_DIR_NAME = "tf"
 CONST_TF_DIR_PATH = Path(CONST_TF_DIR_NAME)
@@ -2010,6 +2023,9 @@ CONST_SERVICE_METRIC_JOB_CREATE_REFUSED: Final[str] = "devops_cli_service_job_cr
 # The seconds between two probes of the Job creates. A Kubernetes upgrade can change the type check
 # of the admission policy, so the probe repeats (#9493, #7713).
 CONST_SERVICE_JOB_PROBE_SECONDS: Final[float] = 3600.0
+# The seconds between two deletes of the expired pages of the research index by the Service. A page
+# lives for days (`roadmap.research.answer_expiry_days`), so one delete in a day is enough (#11227).
+CONST_SERVICE_RESEARCH_EXPIRY_SECONDS: Final[float] = 86400.0
 # 1 while a job of a repository failed its limit of rounds in a row and waits for new input, else
 # 0, by `repo` and `row` (#2475). The label is `row`, not `job`, which is the scrape's label.
 CONST_SERVICE_METRIC_JOB_SUSPENDED: Final[str] = "devops_cli_service_job_suspended"
@@ -3276,6 +3292,10 @@ CONST_KNOWN_EMBEDDING_DIMENSIONS: Final[dict[str, int]] = {
     "text-embedding-ada-002": 1536,
     "all-minilm": 384,
     "qwen3-embedding": 1024,
+    # Qwen3-Embedding model card: 0.6B is 1024, 4B is 2560 and 8B is 4096.
+    "qwen3-embedding-0.6b": 1024,
+    "qwen3-embedding-4b": 2560,
+    "qwen3-embedding-8b": 4096,
     "embeddinggemma": 768,
 }
 
@@ -4798,12 +4818,15 @@ CONST_ROADMAP_SPLIT_COMMENT_MARKER: Final[str] = "<!-- devops roadmap split -->"
 CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN: Final[int] = 2
 CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD: Final[float] = 0.05
 # The gold-set gate of a live `resolve` run (#4808): at least 52 of the 58 gold answers match in
-# class and source, each of the 19 person steps becomes a criterion, and none of the 10 owner
-# questions gets an answer. The score of the last gold-set run is a file of the data directory.
+# class, file and content, each of the 19 person steps becomes a criterion, and none of the 10 owner
+# questions gets an answer. The score of the last gold-set run is a file of the data directory. A
+# gold run asks the model for 68 cases, and one case costs about 0.0055 USD, so the run has a cap of
+# its own above `roadmap.resolve.run_cap_usd`, the cap of a job run of 5 items (#11402).
 CONST_ROADMAP_RESOLVE_GOLD_ANSWERS: Final[int] = 58
 CONST_ROADMAP_RESOLVE_GOLD_MIN_MATCHES: Final[int] = 52
 CONST_ROADMAP_RESOLVE_GOLD_P_STEPS: Final[int] = 19
 CONST_ROADMAP_RESOLVE_GOLD_OWNER_QUESTIONS: Final[int] = 10
+CONST_ROADMAP_RESOLVE_GOLD_RUN_CAP_USD: Final[float] = 1.00
 CONST_ROADMAP_RESOLVE_GOLD_SCORE_PATH: Final[str] = "roadmap_eval/resolve/gold_score.json"
 # The window of the useful share of the `resolve` and `split` rows (#4808, #8307): an answered item
 # is useful when its status changes or it closes, and a split item is useful when a part moves
