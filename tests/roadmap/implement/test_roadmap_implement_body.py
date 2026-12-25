@@ -1,0 +1,128 @@
+"""The body of the pull request that the implement job writes (#11553).
+
+`_body` builds the body text from the `## What Changes` and `## Why` sections of the proposal: the
+`## What Changes` text first, then the `## Why` text. An over-limit pair of sections loses whole
+trailing list points or sentences. A missing section, a closing keyword or a body form refusal
+falls back to the title of the issue and writes a WARNING record.
+"""
+
+from __future__ import annotations
+
+import logging
+
+import pytest
+
+from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.implement import implement_phases as phases
+from devops_cli.roadmap.pull_form import BODY_MAX_CHARS
+from devops_cli.roadmap.stores.store import Item
+
+TITLE = "fix(roadmap): the job drops a comment"
+CHANGE = "openspec/changes/archive/2026-12-25-7-the-job-drops-a-comment"
+WHAT_CHANGES = (
+    "- The job keeps every comment of the thread.\n"
+    "- A new test covers the last comment of a thread."
+)
+WHY = "The job drops the last comment of a thread. The gap hides a reply from the reviewer."
+
+
+def _item(title: str = TITLE) -> Item:
+    return Item(number=7, title=title, url="https://example.com/issues/7")
+
+
+def _text_above_closes(body: str) -> str:
+    text, _, _ = body.partition("\n\nCloses #7")
+    return text
+
+
+def test_the_body_holds_what_changes_before_why() -> None:
+    body = phases._body(_item(), CHANGE, WHAT_CHANGES, WHY)
+
+    assert body.index("The job keeps every comment") < body.index("The job drops the last comment")
+    assert "Closes #7" in body
+    assert body.endswith(f"Change: `{CHANGE}/`")
+
+
+def test_a_section_over_the_limit_loses_whole_trailing_units() -> None:
+    points = [
+        f"- List point {index} describes one whole change of the delivery." for index in range(20)
+    ]
+    sentences = [f"Sentence {index} states one whole reason of the fault." for index in range(20)]
+    what_changes = "\n".join(points)
+    why = " ".join(sentences)
+
+    body = phases._body(_item(), CHANGE, what_changes, why)
+    text = _text_above_closes(body)
+
+    assert len(text) <= BODY_MAX_CHARS
+    assert text != TITLE
+    assert TITLE not in text
+    units = [unit for unit in text.split("\n") if unit]
+    assert units[0] == points[0]
+    assert all(unit in points or unit in sentences for unit in units)
+    assert all(unit.endswith(".") for unit in units)
+    assert any(unit in sentences for unit in units)
+
+
+def test_sections_whose_whole_units_do_not_fit_stop_the_item() -> None:
+    what_changes = "a" * 600 + "."
+    why = "b" * 600 + "."
+
+    with pytest.raises(phases._PublishStop) as caught:
+        phases._body(_item(), CHANGE, what_changes, why)
+
+    assert caught.value.stop.failure_class == FailureClass.REFUSED_REPLY
+
+
+@pytest.mark.parametrize(
+    ("what_changes", "why", "section"),
+    [
+        (WHAT_CHANGES, "This work closes #123 when it merges.", "Why"),
+        ("- The job closes #123 on the merge.", WHY, "What Changes"),
+    ],
+)
+def test_a_section_with_a_closing_keyword_falls_back_with_a_warning(
+    what_changes: str,
+    why: str,
+    section: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger=phases.__name__):
+        body = phases._body(_item(), CHANGE, what_changes, why)
+
+    assert _text_above_closes(body) == TITLE
+    assert any(
+        section in record.getMessage() and "closes" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+@pytest.mark.parametrize(
+    ("what_changes", "why", "section"),
+    [
+        ("", WHY, "What Changes"),
+        ("   ", WHY, "What Changes"),
+        (WHAT_CHANGES, "", "Why"),
+    ],
+)
+def test_a_missing_section_falls_back_with_a_warning(
+    what_changes: str,
+    why: str,
+    section: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger=phases.__name__):
+        body = phases._body(_item(), CHANGE, what_changes, why)
+
+    assert _text_above_closes(body) == TITLE
+    assert any(
+        section in record.getMessage() and "absent or empty" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_a_title_with_a_closing_keyword_stops_the_item() -> None:
+    with pytest.raises(phases._PublishStop) as caught:
+        phases._body(_item("fix(roadmap): closes #9"), CHANGE, "", WHY)
+
+    assert caught.value.stop.failure_class == FailureClass.REFUSED_REPLY

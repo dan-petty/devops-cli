@@ -4164,6 +4164,22 @@ class RoadmapMessages:
         "branch from origin."
     )
     implement_stop_body_refused: str = "The body of the pull request is refused: {problems}"
+    implement_body_section_empty: str = (
+        "The proposal section `{section}` is absent or empty. The body of the pull request uses "
+        "the title of the issue."
+    )
+    implement_body_section_closing_keyword: str = (
+        "The proposal section `{section}` holds the closing keyword `{keyword}`. The body of the "
+        "pull request uses the title of the issue."
+    )
+    implement_body_section_refused: str = (
+        "The body form refuses the proposal sections: {problems}. The body of the pull request "
+        "uses the title of the issue."
+    )
+    implement_stop_body_too_long: str = (
+        "The proposal sections `What Changes` and `Why` do not fit the limit of {limit} characters "
+        "with one whole unit of each. No sentence is cut."
+    )
     implement_stop_labels_refused: str = (
         "The file `{path}` of the new tree is not a valid label list: {error}"
     )

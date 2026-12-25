@@ -156,22 +156,22 @@ After the job sets the title and the body of the draft and comments the run, it 
 - **THEN** the agent phase runs no `git rebase`, and `publish` puts the work of the run on the old tip of the branch with a lease on it
 
 ### Requirement: The job writes the title and the body of the draft
-Right before it pushes, the job SHALL set the title and the body of a draft that exists, with `build_body` for the body: the why of the `proposal.md`, `Closes #N`, and `Change:` with the change folder in a code span. It SHALL NOT cut the why. A why that does not fit, or that holds a closing keyword, SHALL give way to the title of the issue. A draft of a new branch SHALL get the same title and body after its first push.
+Right before it pushes, the job SHALL set the title and the body of a draft that exists, with `build_body` for the body: the `## What Changes` text of the `proposal.md` first, the `## Why` text second, `Closes #N`, and `Change:` with the change folder in a code span. A draft of a new branch SHALL get the same title and body after its first push.
 
 #### Scenario: The body
-- **WHEN** the job finishes the change of item 7
-- **THEN** the body of the pull request starts with the why of the proposal, holds `Closes #7` before the `Change:` line, and ends with the `Change:` line of the change folder
+- **WHEN** the job finishes the change of item 7 and the proposal holds both `## What Changes` and `## Why`
+- **THEN** the body of the pull request starts with the `## What Changes` text, holds the `## Why` text after it, holds `Closes #7` before the `Change:` line, and ends with the `Change:` line of the change folder
 
 #### Scenario: A change that is not archived
 - **WHEN** the run leaves the change folder active
 - **THEN** the `Change:` line names `openspec/changes/<change>/`
 
 #### Scenario: A why that closes an issue
-- **WHEN** the why holds a closing keyword for an issue, or the proposal has no why
-- **THEN** the body holds the title of the issue as its why
+- **WHEN** the `## Why` holds a closing keyword for an issue, or the proposal has no `## Why` text
+- **THEN** the body holds the title of the issue as its text
 
 #### Scenario: A refused body stops the item
-- **WHEN** `build_body` refuses the title of the issue too
+- **WHEN** the section texts and the title of the issue are both refused
 - **THEN** the job stops the item with the class `refused_reply` and sends no `PATCH` of the pull request
 
 ### Requirement: A Planned item gets a new branch for its agent
@@ -280,3 +280,32 @@ When `ImplementState.plan_older` is true, `_describe` SHALL resolve the PR title
 #### Scenario: Draft readiness with no review record
 - **WHEN** a test calls `draft_readiness` for a complete implement draft whose head has no review record
 - **THEN** `draft_readiness` answers ready
+
+### Requirement: The body shortens two over-limit sections in whole units
+When the `## What Changes` and `## Why` texts together exceed `BODY_MAX_CHARS`, the job SHALL shorten them by whole list points or whole sentences, SHALL keep the `## What Changes` text before the `## Why` text, and SHALL NOT cut a sentence or use the issue title as a replacement.
+
+#### Scenario: Sections longer than the limit
+- **WHEN** the combined text of `## What Changes` and `## Why` is longer than `BODY_MAX_CHARS`
+- **THEN** the body holds at most `BODY_MAX_CHARS` characters of those texts, holds complete list points or sentences from each section, and is not the title of the issue
+
+#### Scenario: No whole unit of each section fits
+- **WHEN** one whole list point or sentence of each section does not fit together in `BODY_MAX_CHARS`
+- **THEN** the job stops the item with the class `refused_reply` and cuts no sentence
+
+### Requirement: A closing keyword in a section falls back to the title with a warning
+When the `## What Changes` or `## Why` text holds a GitHub closing keyword, the job SHALL fall back to the title of the issue and SHALL write a WARNING log record that names the section and the closing keyword. A title of the issue with a closing keyword SHALL stop the item with the class `refused_reply`.
+
+#### Scenario: A section with a closing keyword
+- **WHEN** a section of the proposal holds a closing keyword such as `Closes #123`
+- **THEN** the body of the pull request holds the title of the issue as its text, and a WARNING log record names the section and the closing keyword
+
+#### Scenario: The title of the issue also holds a closing keyword
+- **WHEN** a section holds a closing keyword and the title of the issue holds one too
+- **THEN** the job stops the item with the class `refused_reply` and sends no `PATCH` of the pull request
+
+### Requirement: A title fallback for a missing section logs its reason
+When the `## What Changes` or `## Why` text is missing or empty, the job SHALL fall back to the title of the issue and SHALL write a WARNING log record that names the missing section.
+
+#### Scenario: Proposal missing a section
+- **WHEN** the proposal has no `## What Changes` text or no `## Why` text
+- **THEN** the body of the pull request holds the title of the issue as its text, and a WARNING log record names the missing section

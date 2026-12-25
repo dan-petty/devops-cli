@@ -37,6 +37,7 @@ holds no GitHub credential, so only `--phase agent` installs the git hooks of th
 from __future__ import annotations
 
 import json
+import logging
 import re
 import subprocess
 from collections.abc import Collection, Iterable
@@ -144,9 +145,15 @@ from devops_cli.roadmap.stores.store import (
 from devops_cli.roadmap.title_labels import declared_label_names, title_labels
 from devops_cli.security.sanitizer import mask_secrets
 
+logger = logging.getLogger(__name__)
+
 _SHA = r"^[0-9a-f]{40}$"
 _LEASE = r"^([0-9a-f]{40})?$"
 _ROW: Final[str] = "implement"
+_WHAT_CHANGES_SECTION: Final[str] = "What Changes"
+_WHY_SECTION: Final[str] = "Why"
+_LIST_MARKERS: Final[tuple[str, ...]] = ("- ", "* ")
+_SENTENCE_END: Final[re.Pattern[str]] = re.compile(r"(?<=[.?!])\s+")
 # The message of the commit of the run, which `publish` writes.
 _WORK_MESSAGE: Final[str] = "{title} (#{number})"
 _WHY_HEADINGS: Final[frozenset[str]] = frozenset({"why"})
@@ -712,16 +719,101 @@ def _title(
     raise _PublishStop(StopFacts(step=step, reason=reason))
 
 
-def _body(item: Item, change: str, why: str) -> str:
-    """The body of the pull request from the why of the proposal, checked (#3215): masked, on one
-    line, short enough, and with no closing keyword; else the title of the item."""
-    for text in (safe_text(mask_secrets(why)), safe_text(item.title)):
-        if not text or len(text) > BODY_MAX_CHARS or closing_keyword_in(text) is not None:
-            continue
+def _sentence_units(text: str) -> list[str]:
+    """The sentences of `text`, with no sentence cut: the split follows `.`, `?` or `!` and
+    whitespace."""
+    return _SENTENCE_END.split(text)
+
+
+def _section_units(section: str) -> list[str]:
+    """The whole units of a proposal section as `safe_text` writes them: one unit for each
+    top-level list point with its continuation lines, or one unit for each sentence of other text.
+    The section text is masked before the split."""
+    units: list[str] = []
+    prose: list[str] = []
+    point: list[str] = []
+
+    def add_point() -> None:
+        if point:
+            units.append(safe_text(" ".join(point)))
+            point.clear()
+
+    def add_prose() -> None:
+        if prose:
+            units.extend(safe_text(unit) for unit in _sentence_units(" ".join(prose)))
+            prose.clear()
+
+    for line in mask_secrets(section).splitlines():
+        stripped = line.strip()
+        if line.startswith(_LIST_MARKERS):
+            add_prose()
+            add_point()
+            point.append(line)
+        elif point and line[:1].isspace() and stripped:
+            point.append(stripped)
+        elif stripped:
+            add_point()
+            prose.append(stripped)
+        else:
+            add_point()
+            add_prose()
+    add_point()
+    add_prose()
+    return [unit for unit in units if unit]
+
+
+def _joined_sections(what_changes: list[str], why: list[str]) -> str:
+    """The two sections joined in order: the units of a section by a newline and the two sections
+    by a blank line."""
+    return "\n\n".join(("\n".join(what_changes), "\n".join(why)))
+
+
+def _fit_sections(what_changes: list[str], why: list[str]) -> str | None:
+    """The two sections joined in order, with whole trailing units dropped until the text is at
+    most `BODY_MAX_CHARS` characters. Each section keeps at least one whole unit; None says that
+    one whole unit of each does not fit."""
+    what_units = list(what_changes)
+    why_units = list(why)
+    while True:
+        text = _joined_sections(what_units, why_units)
+        if len(text) <= BODY_MAX_CHARS:
+            return text
+        if len(why_units) > 1:
+            why_units.pop()
+        elif len(what_units) > 1:
+            what_units.pop()
+        else:
+            return None
+
+
+def _section_fallback(what_changes: str, why: str) -> str | None:
+    """The WARNING message for the first proposal section that cannot go in the body: absent or
+    empty, or with a closing keyword. None says that both sections are valid."""
+    texts = MESSAGES.roadmap
+    for section, text in (
+        (_WHAT_CHANGES_SECTION, what_changes),
+        (_WHY_SECTION, why),
+    ):
+        masked = mask_secrets(text)
+        if not safe_text(masked):
+            return texts.implement_body_section_empty.format(section=section)
+        keyword = closing_keyword_in(masked)
+        if keyword is not None:
+            return texts.implement_body_section_closing_keyword.format(
+                section=section, keyword=keyword
+            )
+    return None
+
+
+def _title_body(item: Item, change: str) -> str:
+    """The body of the pull request with the title of the item as its text. A title that is
+    empty, too long or holds a closing keyword stops the item."""
+    text = safe_text(item.title)
+    if text and len(text) <= BODY_MAX_CHARS and closing_keyword_in(text) is None:
         try:
             return build_body(why=text, issue=item.number, change=change)
         except BodyFormError:
-            continue
+            pass
     raise _PublishStop(
         StopFacts(
             step=ImplementStep.PULL_REQUEST,
@@ -729,6 +821,31 @@ def _body(item: Item, change: str, why: str) -> str:
             failure_class=FailureClass.REFUSED_REPLY,
         )
     )
+
+
+def _body(item: Item, change: str, what_changes: str, why: str) -> str:
+    """The body of the pull request from the `## What Changes` and `## Why` sections of the
+    proposal, checked (#3215, #11553): masked, short enough, and with no closing keyword; else the
+    title of the item, with one WARNING record that names the reason."""
+    fallback = _section_fallback(what_changes, why)
+    if fallback is None:
+        text = _fit_sections(_section_units(what_changes), _section_units(why))
+        if text is None:
+            raise _PublishStop(
+                StopFacts(
+                    step=ImplementStep.PULL_REQUEST,
+                    reason=MESSAGES.roadmap.implement_stop_body_too_long.format(
+                        limit=BODY_MAX_CHARS
+                    ),
+                    failure_class=FailureClass.REFUSED_REPLY,
+                )
+            )
+        try:
+            return build_body(why=text, issue=item.number, change=change)
+        except BodyFormError as exc:
+            fallback = MESSAGES.roadmap.implement_body_section_refused.format(problems=exc)
+    logger.warning(fallback)
+    return _title_body(item, change)
 
 
 def _describe(store: RoadmapStore, state: ImplementState, item: Item, tree: NewTree) -> _Facts:
@@ -755,8 +872,11 @@ def _describe(store: RoadmapStore, state: ImplementState, item: Item, tree: NewT
         return _Facts("", False, title, None, "", tree.changed)
     change, archived = found
     tasks = tree.text(f"{change}/tasks.md") or ""
+    what_changes = section_text(proposal or "", _WHAT_CHANGES_HEADINGS).partition("\n")[2]
     why = section_text(proposal or "", _WHY_HEADINGS).partition("\n")[2]
-    return _Facts(change, archived, title, _body(item, change, why), tasks, tree.changed)
+    return _Facts(
+        change, archived, title, _body(item, change, what_changes, why), tasks, tree.changed
+    )
 
 
 def _push(
