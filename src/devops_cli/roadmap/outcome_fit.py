@@ -49,6 +49,7 @@ from devops_cli.roadmap.decision_point import (
     parse_record,
 )
 from devops_cli.roadmap.decision_step import Cut, Thresholds
+from devops_cli.roadmap.decision_table import FIT_BAR_POINTS
 from devops_cli.roadmap.job_grade import JobGrade, wilson_interval
 from devops_cli.roadmap.soft_cap_defaults import (
     SOFT_CAP_DEFAULTS_FILE,
@@ -103,6 +104,7 @@ class CutFitResult:
     window_days: int
     halves_passed: bool
     changed: bool
+    clamped_lost: int | None = None
 
 
 @dataclass(frozen=True)
@@ -354,6 +356,7 @@ def _keep_default_cuts(
     n: int,
     window_days: int,
     halves_passed: bool,
+    clamped_lost: int | None = None,
 ) -> CutFitResult:
     for q_name, cut in previous_thresholds.cuts.items():
         source = "pinned" if (previous_thresholds.pinned or cut.pinned) else "default"
@@ -372,7 +375,59 @@ def _keep_default_cuts(
         window_days=window_days,
         halves_passed=halves_passed,
         changed=False,
+        clamped_lost=clamped_lost,
     )
+
+
+def _clamp_cuts(
+    point_name: str,
+    previous_thresholds: Thresholds,
+    raw_cuts: Mapping[str, Cut],
+) -> tuple[dict[str, Cut], list[tuple[str, float, str, bool]], bool]:
+    """Clamp the raw cuts toward the previous cuts and collect one signal line per signal."""
+    updated_cuts: dict[str, Cut] = {}
+    signal_lines: list[tuple[str, float, str, bool]] = []
+    changed = False
+    for q_name, new_cut in raw_cuts.items():
+        prev_cut = previous_thresholds.cuts.get(q_name)
+        if prev_cut is not None and prev_cut.pinned:
+            updated_cuts[q_name] = prev_cut
+            signal_lines.append(
+                (f"{point_name}.{q_name}.continue_below", prev_cut.continue_below, "pinned", False)
+            )
+            continue
+        prev_cont = prev_cut.continue_below if prev_cut is not None else new_cut.continue_below
+        prev_flag = prev_cut.flag_at if prev_cut is not None else new_cut.flag_at
+        cont, c_clamped = _clamp_value(
+            prev_cont, new_cut.continue_below, name=f"{point_name}.{q_name}.continue_below"
+        )
+        flag, _f_clamped = _clamp_value(
+            prev_flag, new_cut.flag_at, name=f"{point_name}.{q_name}.flag_at"
+        )
+        cont = max(0.0, min(1.0, cont))
+        flag = max(cont, min(1.0, flag))
+        updated = Cut(continue_below=cont, flag_at=flag, pinned=False)
+        if prev_cut is None or updated != prev_cut:
+            changed = True
+        updated_cuts[q_name] = updated
+        signal_lines.append((f"{point_name}.{q_name}.continue_below", cont, "fitted", c_clamped))
+    return updated_cuts, signal_lines, changed
+
+
+def _loses_no_more(
+    score: CutScore,
+    fit_cases: Sequence[FitCase],
+    previous_cuts: Mapping[str, Cut],
+    updated_cuts: Mapping[str, Cut],
+) -> bool:
+    """Whether the refused `updated_cuts`, with their `score`, lose no more than `previous_cuts`:
+    not more cases that must run and not more of their weight. False when the two hold other
+    questions: no case can score a question that the records do not answer, and a question that the
+    point removed must not come back (#11556)."""
+    if previous_cuts and previous_cuts.keys() != updated_cuts.keys():
+        return False
+    previous = evaluate_cuts(fit_cases, previous_cuts)
+    return score.lost <= previous.lost and score.lost_weight <= previous.lost_weight
 
 
 def fit_point_cuts(
@@ -446,32 +501,44 @@ def fit_point_cuts(
         )
 
     raw_cuts = fit_cuts(fit_cases)
-    updated_cuts: dict[str, Cut] = {}
-    signal_lines: list[tuple[str, float, str, bool]] = []
-    changed = False
-    for q_name, new_cut in raw_cuts.items():
-        prev_cut = previous_thresholds.cuts.get(q_name)
-        if prev_cut is not None and prev_cut.pinned:
-            updated_cuts[q_name] = prev_cut
-            signal_lines.append(
-                (f"{point_name}.{q_name}.continue_below", prev_cut.continue_below, "pinned", False)
+    updated_cuts, signal_lines, changed = _clamp_cuts(point_name, previous_thresholds, raw_cuts)
+
+    def _write_fitted_cuts(*, halves_passed: bool, clamped_lost: int | None = None) -> CutFitResult:
+        for signal, value, source, clamped in signal_lines:
+            _log_signal(
+                signal,
+                value=value,
+                source=source,
+                n=n,
+                window_days=window_days,
+                clamped=clamped,
             )
-            continue
-        prev_cont = prev_cut.continue_below if prev_cut is not None else new_cut.continue_below
-        prev_flag = prev_cut.flag_at if prev_cut is not None else new_cut.flag_at
-        cont, c_clamped = _clamp_value(
-            prev_cont, new_cut.continue_below, name=f"{point_name}.{q_name}.continue_below"
+        fit_day = (today or datetime.now(UTC).date()).isoformat()
+        next_thresholds = Thresholds(
+            step=previous_thresholds.step,
+            model=previous_thresholds.model,
+            fitted=fit_day if changed else previous_thresholds.fitted,
+            cases=n,
+            cuts=updated_cuts,
+            pinned=previous_thresholds.pinned,
+            report={
+                **dict(previous_thresholds.report),
+                "label_counts": {"must_run": pos, "continue": neg},
+                "halves_passed": halves_passed,
+                "window_days": window_days,
+                "source": "fitted",
+            },
         )
-        flag, _f_clamped = _clamp_value(
-            prev_flag, new_cut.flag_at, name=f"{point_name}.{q_name}.flag_at"
+        return CutFitResult(
+            point=point_name,
+            thresholds=next_thresholds,
+            source="fitted",
+            n=n,
+            window_days=window_days,
+            halves_passed=halves_passed,
+            changed=changed,
+            clamped_lost=clamped_lost,
         )
-        cont = max(0.0, min(1.0, cont))
-        flag = max(cont, min(1.0, flag))
-        updated = Cut(continue_below=cont, flag_at=flag, pinned=False)
-        if prev_cut is None or updated != prev_cut:
-            changed = True
-        updated_cuts[q_name] = updated
-        signal_lines.append((f"{point_name}.{q_name}.continue_below", cont, "fitted", c_clamped))
 
     clamped_score = evaluate_cuts(fit_cases, updated_cuts)
     if not checker(clamped_score):
@@ -481,48 +548,17 @@ def fit_point_cuts(
             clamped_score.lost,
             clamped_score.cases,
         )
-        return _keep_default_cuts(
-            point_name,
-            previous_thresholds,
-            n=n,
-            window_days=window_days,
-            halves_passed=False,
-        )
-    for signal, value, source, clamped in signal_lines:
-        _log_signal(
-            signal,
-            value=value,
-            source=source,
-            n=n,
-            window_days=window_days,
-            clamped=clamped,
-        )
-
-    fit_day = (today or datetime.now(UTC).date()).isoformat()
-    next_thresholds = Thresholds(
-        step=previous_thresholds.step,
-        model=previous_thresholds.model,
-        fitted=fit_day if changed else previous_thresholds.fitted,
-        cases=n,
-        cuts=updated_cuts,
-        pinned=previous_thresholds.pinned,
-        report={
-            **dict(previous_thresholds.report),
-            "label_counts": {"must_run": pos, "continue": neg},
-            "halves_passed": True,
-            "window_days": window_days,
-            "source": "fitted",
-        },
-    )
-    return CutFitResult(
-        point=point_name,
-        thresholds=next_thresholds,
-        source="fitted",
-        n=n,
-        window_days=window_days,
-        halves_passed=True,
-        changed=changed,
-    )
+        if not _loses_no_more(clamped_score, fit_cases, previous_thresholds.cuts, updated_cuts):
+            return _keep_default_cuts(
+                point_name,
+                previous_thresholds,
+                n=n,
+                window_days=window_days,
+                halves_passed=False,
+                clamped_lost=clamped_score.lost,
+            )
+        return _write_fitted_cuts(halves_passed=False, clamped_lost=clamped_score.lost)
+    return _write_fitted_cuts(halves_passed=True)
 
 
 def fit_soft_value(
@@ -634,6 +670,20 @@ def held_grade_for_job(snapshots: Sequence[DailyGradeSnapshot]) -> tuple[bool, J
     return grade in _HELD_GRADES, grade
 
 
+def _refused_state(result: CutFitResult) -> str:
+    """What the fit did with the refused clamped cuts of `result`. The settings refuse mode `on`
+    for a point of `FIT_BAR_POINTS` with such a file, and a command that loads them then stops."""
+    if not result.changed:
+        return "previous cuts kept"
+    written = "cut written with halves_passed=false"
+    if result.point not in FIT_BAR_POINTS:
+        return written
+    return (
+        f"{written}. Mode `on` refuses this file: if the point runs in `on`, take it out of `on` "
+        "before the merge"
+    )
+
+
 def _build_pr_body(
     *,
     repo: str,
@@ -656,6 +706,14 @@ def _build_pr_body(
         for res in changed_cuts:
             lines.append(
                 f"- `{res.point}`: n={res.n}, window={res.window_days}d, source={res.source}"
+            )
+    refused_cuts = [r for r in cut_results.values() if r.clamped_lost is not None]
+    if refused_cuts:
+        lines.append("")
+        lines.append("### Refused clamped cuts")
+        for res in refused_cuts:
+            lines.append(
+                f"- `{res.point}`: lost={res.clamped_lost}, n={res.n}, {_refused_state(res)}"
             )
     changed_soft = [r for r in soft_results.values() if r.changed]
     if changed_soft:
