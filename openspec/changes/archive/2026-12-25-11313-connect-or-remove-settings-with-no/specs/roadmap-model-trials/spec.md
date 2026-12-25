@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Model trial settings
-The settings MUST accept a list of model trials under `roadmap.model_trials`; each trial MUST name `task`, `candidate`, `mode` and `share`; and the default list MUST be empty.
+The settings MUST accept a list of model trials under `roadmap.model_trials`; each trial MUST name `task`, `candidate` and `mode`; the keys `name` and `share` are optional, and `share` has the default 0.2; and the default list MUST be empty.
 
 #### Scenario: One share trial is loaded and the default list is empty
 - **WHEN** A test builds the settings with `roadmap.model_trials` set to one trial with `mode = share` and `share = 0.2`, and builds the settings with no such key.
@@ -29,4 +29,4 @@ The settings MUST accept a list of model trials under `roadmap.model_trials`; ea
 
 ### Requirement: Compare only after the minimum sample
 **Reason**: `evaluate_trial`, the decision rule, had no caller outside its own test (#11313). Only the rule read `min_attempts` and `max_days`, so the trial settings drop them, and `reason` with them.
-**Migration**: Remove `min_attempts`, `max_days` and `reason` from each entry of `roadmap.model_trials`: an entry with an unknown key stops the settings from loading. The default list is empty.
+**Migration**: Edit each entry of `roadmap.model_trials` by hand to remove `min_attempts`, `max_days` and `reason`, because `devops config unset` cannot reach a list entry; an entry with an unknown key stops the settings from loading. The default list is empty.

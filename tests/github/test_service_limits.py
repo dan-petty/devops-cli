@@ -128,7 +128,6 @@ def _manager(
     *,
     clock: _Clock,
     per_hour: int = 500,
-    poll_interval: int = 300,
     volume: Path | None = None,
     model_call_concurrency: int = 1,
     server: FakeServer | None = None,
@@ -150,7 +149,6 @@ def _manager(
             github_app=GitHubAppConfig(
                 app_id=1001, installation_ids={"example-org": 42}, slug="bot-account"
             ),
-            poll_interval_seconds=poll_interval,
             github_requests_per_hour=per_hour,
             model_call_concurrency=model_call_concurrency,
             **service,

@@ -18,10 +18,3 @@ The Gitea check SHALL read the host from `HTTPRoute gitea-ingress` when `Ingress
 #### Scenario: No Ingress
 - **WHEN** the cluster has the `HTTPRoute` only
 - **THEN** the host check passes and names the `HTTPRoute`
-
-### Requirement: HTTPRoute hostnames are patched host fields
-The Argo CD gate SHALL accept the placeholder domain in `/spec/hostnames` of an `HTTPRoute` in a patched application.
-
-#### Scenario: Placeholder hostname
-- **WHEN** an `HTTPRoute` of a patched application holds the placeholder hostname
-- **THEN** the gate accepts that field

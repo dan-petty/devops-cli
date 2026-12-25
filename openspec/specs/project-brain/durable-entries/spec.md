@@ -67,10 +67,10 @@ The library SHALL read `valkey_version` from `INFO`, and `redis_version` when th
 - **THEN** the first proposal gets the refusal `version` and no `HSETEX` is sent, and the second proposal is written
 
 ### Requirement: Only the accept task writes durable entries, through one writer function
-The function `write_entries` of `devops_cli.roadmap.brain_store` SHALL be called only by `accept_proposals` of `devops_cli.roadmap.brain_proposals`, and so SHALL `record_deny` and `lift_deny`.
+The function `write_entries` of `devops_cli.roadmap.brain_store` SHALL be called only by `accept_proposals` of `devops_cli.roadmap.brain_proposals`, and so SHALL `record_deny`.
 
 #### Scenario: Writer callers
-- **WHEN** a test scans the source tree of `src/devops_cli` for calls to `write_entries`, `record_deny` and `lift_deny`
+- **WHEN** a test scans the source tree of `src/devops_cli` for calls to `write_entries` and `record_deny`
 - **THEN** each call is in `accept_proposals`
 
 ### Requirement: A scope change moves the field in one transaction
@@ -81,11 +81,11 @@ The writer function SHALL move an entry whose scope changed with one `MULTI` blo
 - **THEN** one block holds the `HSET` of the new hash, the `HDEL` of the old hash and the `HDEL` of the pending hash, and the old hash no longer holds the field
 
 ### Requirement: A deny of wrong or purged refuses each rev, a deny of capacity refuses its rev, and a tombstone refuses nothing
-A deny of the reason `wrong` or `purged` SHALL have no TTL and SHALL refuse each rev of the identifier. A deny of the reason `capacity` SHALL have a field TTL of 90 days and SHALL refuse the rev that it names. A deny of the reason `tombstone` SHALL have a field TTL of 30 days and SHALL refuse nothing. A curator proposal of the op `restore` SHALL pass a deny, and `lift_deny` SHALL clear it.
+A deny of the reason `wrong` or `purged` SHALL have no TTL and SHALL refuse each rev of the identifier. A deny of the reason `capacity` SHALL have a field TTL of 90 days and SHALL refuse the rev that it names. A deny of the reason `tombstone` SHALL have a field TTL of 30 days and SHALL refuse nothing. A curator proposal of the op `restore` SHALL pass a deny.
 
 #### Scenario: Four deny reasons
-- **WHEN** a test writes each deny reason with `record_deny`, sends a proposal for each identifier and then lifts the deny
-- **THEN** `wrong` and `purged` refuse each rev, `capacity` refuses only its rev, `tombstone` refuses nothing, the TTL of each field is as listed, and after `lift_deny` and for a `restore` op the proposal passes
+- **WHEN** a test writes each deny reason with `record_deny`, sends a proposal for each identifier and then sends a curator proposal of the op `restore` for an identifier with a deny
+- **THEN** `wrong` and `purged` refuse each rev, `capacity` refuses only its rev, `tombstone` refuses nothing, the TTL of each field is as listed, and the `restore` proposal passes
 
 ### Requirement: A pending proposal expires by its field TTL, and no counter tracks it
 `propose` SHALL write a pending proposal with `HSETEX <hash> FNX EX <ttl> FIELDS 1 <id> <json>`, with a TTL of 45 days for a workstation or curator proposal and 7 days for a job proposal, and SHALL write no counter key for pending proposals.

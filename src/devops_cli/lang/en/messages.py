@@ -2836,11 +2836,6 @@ class ServeMessages:
         "The probe of the Job creates could not send its requests: {kind}: {error}. "
         "It runs again in {seconds} s."
     )
-    # Logged at the error level when the poll loop catches an unexpected error (#9602).
-    poll_failed: str = (
-        "A poll of the Service raised an error, so the next poll runs in {seconds} s: "
-        "{kind}: {error}"
-    )
     # Logged at the error level when the pod holds the Lease and cannot read its row state (#9602).
     rows_read_failed: str = (
         "The Service holds the Lease {lease} but could not read the state of its rows: "

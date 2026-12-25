@@ -588,7 +588,6 @@ Local artifact caches, review findings, session histories, and log paths.
 | `dir` | `Path` | `.data` | `DEVOPS_CLI_DATA_DIR` | Root data directory for local reviews, cache, logs, and artifacts (default: ./.data, ignored with .data/.gitignore when relative; outside devops-cli's own repository, ~/.local/share/devops-cli/.data for review data and for a command under `devops review`, `devops ai review` or `devops roadmap review`) |
 | `analysis_dir` | `Path` | `.data/analysis` | `DEVOPS_CLI_DATA_ANALYSIS_DIR` | Storage directory for pre-analysis metadata JSON files |
 | `reviews_dir` | `Path` | `.data/reviews` | `DEVOPS_CLI_DATA_REVIEWS_DIR` | Storage directory for review session finding reports and artifacts |
-| `logs_dir` | `Path` | `.data/logs` | `DEVOPS_CLI_DATA_LOGS_DIR` | Storage directory for CLI execution and SIEM audit logs |
 | `models_dir` | `Path` | `.data/models` | `DEVOPS_CLI_DATA_MODELS_DIR` | Storage directory for local model checkpoints and weights |
 | `cache_dir` | `Path` | `.data/cache` | `DEVOPS_CLI_DATA_CACHE_DIR` | Storage directory for local response and retrieval cache |
 | `benchmarks_dir` | `Path` | `.data/benchmarks` | `DEVOPS_CLI_DATA_BENCHMARKS_DIR` | Storage directory for benchmark test runs and embedding leaderboard reports |
@@ -614,8 +613,6 @@ In-cluster webhook receiver and background job runner settings.
 | `github_app.slug` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG` | Slug of the GitHub App; its bot's login is `<slug>[bot]` |
 | `github_app.token_repository` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY` | owner/name of the one repository that an installation token may name. Set on a runner Job by the Service, so a step cannot push to another repository. With it unset, a token covers every repository of the installation. It also names the task repository of the RAG search of the process |
 | `github_app.drift_check` | `bool` | `False` | `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK` | Ask for an installation token with the permissions of the drift check only (CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS): read, and Contents write and Administration write, which GitHub needs to give the merge settings and the bypass actors of a ruleset. Set on the nightly drift Job. The ConfigMap does not carry it |
-| `poll_interval_seconds` | `int` | `151` | `DEVOPS_CLI_SERVICE_POLL_INTERVAL_SECONDS` | Periodic polling interval for service mode in seconds (Bounds: >= 60) |
-| `poll_interval_idle_seconds` | `int` | `600` | `DEVOPS_CLI_SERVICE_POLL_INTERVAL_IDLE_SECONDS` | Polling interval for a repository with no open issues and no open pull requests, in seconds; a webhook starts its update at once (Bounds: >= 60) |
 | `webhook_url` | `str` | `https://hooks.example.com/webhooks/github` | `DEVOPS_CLI_SERVICE_WEBHOOK_URL` | Public URL of the Service's GitHub App webhook route, which onboarding compares with GET /app/hook/config |
 | `github_requests_per_hour` | `int` | `500` | `DEVOPS_CLI_SERVICE_GITHUB_REQUESTS_PER_HOUR` | The most GitHub requests the Service and cluster Jobs of one GitHub App installation send together in any one hour in `valkey-roadmap`; a 304 answer keeps its place, and a request that the window has no room for waits. The alert RoadmapServiceGitHubRequestsHigh follows this limit (Bounds: > 0) |
 | `github_content_requests_per_minute` | `int` | `60` | `DEVOPS_CLI_SERVICE_GITHUB_CONTENT_REQUESTS_PER_MINUTE` | The most content-generating GitHub requests the Service and cluster Jobs of one GitHub App installation send together in any one minute in `valkey-roadmap`, under GitHub's secondary limit of 80 a minute (Bounds: > 0, <= 80) |
@@ -678,8 +675,6 @@ roadmap configuration settings.
 | `brain.pending_job_bytes_max` | `int` | `1048576` | `DEVOPS_CLI_ROADMAP_BRAIN_PENDING_JOB_BYTES_MAX` | The most bytes of all pending job proposals, summed over the scopes (#9691) (Bounds: >= 1, <= 1048576) |
 | `brain.pending_job_scope_bytes_max` | `int` | `262144` | `DEVOPS_CLI_ROADMAP_BRAIN_PENDING_JOB_SCOPE_BYTES_MAX` | The most bytes of the pending job proposals of one scope (#9691) (Bounds: >= 1, <= 262144) |
 | `brain.pending_curator_bytes_max` | `int` | `524288` | `DEVOPS_CLI_ROADMAP_BRAIN_PENDING_CURATOR_BYTES_MAX` | The most bytes of all pending curator proposals, summed over the scopes (#9691) (Bounds: >= 1, <= 524288) |
-| `brain.deny_bytes_max` | `int` | `524288` | `DEVOPS_CLI_ROADMAP_BRAIN_DENY_BYTES_MAX` | The most bytes of all brain deny hashes, summed over the scopes (#9691) (Bounds: >= 1, <= 524288) |
-| `brain.jobdigest_bytes_max` | `int` | `458752` | `DEVOPS_CLI_ROADMAP_BRAIN_JOBDIGEST_BYTES_MAX` | The most bytes of all job digests, summed over the repositories (#9691) (Bounds: >= 1, <= 458752) |
 | `brain.total_bytes_max` | `int` | `16777216` | `DEVOPS_CLI_ROADMAP_BRAIN_TOTAL_BYTES_MAX` | The most bytes of all brain hashes that the caps measure. A write that takes the sum over it is refused with the rule `cap:total` (#9691) (Bounds: >= 1, <= 16777216) |
 | `brain.tier_timeout_seconds` | `float` | `2.0` | `DEVOPS_CLI_ROADMAP_BRAIN_TIER_TIMEOUT_SECONDS` | The most seconds that one tier of a brain read (entries, index, docs) waits for its store. The limit goes to the client of the tier, so the socket stops the call. A tier that waits longer is `unavailable` and the read goes on with the other tiers. It must be below `server_budget_seconds` (#9692) (Bounds: > 0) |
 | `brain.embed_timeout_seconds` | `float` | `3.0` | `DEVOPS_CLI_ROADMAP_BRAIN_EMBED_TIMEOUT_SECONDS` | The most seconds that the embedding call of a brain read waits for the embedding route. It must be below `server_budget_seconds` (#9692) (Bounds: > 0) |
@@ -836,9 +831,6 @@ roadmap configuration settings.
 | `model_trials.candidate` | `str` | - | - | Candidate gateway model or route |
 | `model_trials.mode` | `TrialMode` | - | - | `shadow` (record beside current) or `share` (route share) |
 | `model_trials.share` | `float` | - | - | Share of items routed to `candidate` when `mode` is `share` (Bounds: >= 0.0, <= 1.0) |
-| `model_trials.min_attempts` | `int` | - | - | Minimum attempts per arm before statistical comparison unless `max_days` elapses (Bounds: >= 1) |
-| `model_trials.max_days` | `int` | - | - | Maximum trial duration in days before statistical evaluation runs (Bounds: >= 1) |
-| `model_trials.reason` | `TrialReason` | - | - | Tier rationale (`local` requires grade 80 and <=25% cost/time increase; `frontier` holds current grade) |
 | `model_trials.name` | `Union` | - | - | Optional explicit trial identifier logged as `trial=<name>` |
 
 ## Research configuration (`research`)

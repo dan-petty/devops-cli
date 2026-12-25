@@ -35,17 +35,15 @@ CAPS: dict[str, int] = {
     "pending_job_bytes_max": MIB,
     "pending_job_scope_bytes_max": 256 * KIB,
     "pending_curator_bytes_max": 512 * KIB,
-    "deny_bytes_max": 512 * KIB,
-    "jobdigest_bytes_max": 448 * KIB,
     "total_bytes_max": 16 * MIB,
 }
 
 
 def test_each_cap_has_the_default_of_its_budget() -> None:
-    """The settings hold 21 caps, and each default is the budget of the design."""
+    """The settings hold 19 caps, and each default is the budget of the design."""
     config = RoadmapBrainConfig()
 
-    assert len(CAPS) == 21
+    assert len(CAPS) == 19
     assert {name: getattr(config, name) for name in CAPS} == CAPS
 
 

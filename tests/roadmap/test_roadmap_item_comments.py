@@ -2,8 +2,8 @@
 
 The jobs give every comment of the item that a person with write access or the Service wrote,
 oldest first: the decisions of persons and the reports of the roadmap jobs. No comment is cut. The
-newest comments come whole while they fit the budget, the older ones get a line of an index, and
-`read_comment` reads any of them whole. No test reaches GitHub or a model.
+newest comments come whole while they fit the budget, and the older ones get a line of an index.
+No test reaches GitHub or a model.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.roadmap.alternatives import alternatives_request
 from devops_cli.roadmap.item_comments import (
-    CommentReader,
+    SUPERSEDED_COMMENT_MARKER,
     HeldComment,
     RequestForm,
     SectionForm,
@@ -53,6 +53,14 @@ def _words(count: int, word: str = "word") -> str:
 
 def _held(*bodies: str) -> tuple[HeldComment, ...]:
     return held_comments([_comment(n, body) for n, body in enumerate(bodies, 1)])
+
+
+def test_held_comments_leaves_out_a_superseded_comment() -> None:
+    """A comment with the superseded marker reaches no model, and the number of each other
+    comment stays (#10583)."""
+    held = _held(f"{SUPERSEDED_COMMENT_MARKER}\nOld triage.", "Current triage.")
+
+    assert [(comment.number, comment.text) for comment in held] == [(2, "Current triage.")]
 
 
 def test_the_jobs_get_the_comments_of_persons_and_of_jobs_oldest_first_and_no_untrusted_one() -> (
@@ -129,40 +137,6 @@ def test_the_section_of_a_run_gives_the_comments_whole_and_oldest_first() -> Non
 
     assert section.startswith("# Comments on the item")
     assert section.index("An old note.") < section.index("Take the next free ADR number.")
-
-
-def test_read_comment_reads_a_comment_whole_page_by_page() -> None:
-    long = "\n".join(f"line {n} {_words(20)}" for n in range(1, 301))
-    reader = CommentReader(_held("A short note.", long), max_chars=8000)
-
-    first = str(reader.read(2).return_value)
-    next_line = int(first.rsplit("start_line=", 1)[1].split(")")[0])
-    second = str(reader.read(2, start_line=next_line).return_value)
-
-    assert (
-        "line 1 " in first,
-        "line 300 " in first,
-        f"line {next_line} " in second,
-        f"line {next_line - 1} " in first,
-    ) == (True, False, True, True)
-
-
-def test_read_comment_with_no_number_lists_every_comment() -> None:
-    reader = CommentReader(_held("A decision.", "A correction."), max_chars=8000)
-
-    listing = str(reader.read().return_value)
-
-    assert ("1. alice" in listing, "2. alice" in listing, "A correction." in listing) == (
-        True,
-        True,
-        True,
-    )
-
-
-def test_read_comment_refuses_a_number_that_the_item_does_not_hold() -> None:
-    answer = CommentReader(_held("A decision."), max_chars=8000).read(4)
-
-    assert "no comment 4" in str(answer.return_value)
 
 
 def test_whole_comments_leave_room_for_the_index_of_the_older_ones() -> None:
@@ -260,8 +234,7 @@ def test_the_alternatives_request_separates_person_replies_and_job_comments() ->
 
 
 def test_the_alternatives_request_shows_newest_whole_and_indexes_older() -> None:
-    """When comments exceed room, the newest is whole, older comments are indexed, and the request
-    holds no `note` key or `read_comment` text (#6203, #10780)."""
+    """When comments exceed room, the newest is whole and older comments are indexed (#6203)."""
     item = Item(number=1, title="feat: test item", url="https://example.com/1", body="Body.")
     comments = [
         _comment(1, f"{CONST_ROADMAP_INTAKE_REASON_MARKER}\nOlder intake reason: {_words(50)}"),
@@ -271,20 +244,6 @@ def test_the_alternatives_request_shows_newest_whole_and_indexes_older() -> None
     request = json.loads(raw)
 
     assert "note" not in request
-    assert "read_comment" not in raw
     assert request["job_comments"][0].get("about") is not None
     assert request["job_comments"][0].get("text") is None
     assert request["job_comments"][1].get("text") is not None
-
-
-def test_read_comment_returns_the_whole_text_of_an_indexed_job_comment() -> None:
-    """The read_comment tool returns the whole text of an indexed job comment (#6203)."""
-    comments = [
-        _comment(1, f"{CONST_ROADMAP_INTAKE_REASON_MARKER}\nWhy this item was created."),
-        _comment(2, f"{CONST_ROADMAP_STAGE_COMMENT_MARKER}\nStage plan text."),
-    ]
-    reader = CommentReader(held_comments(comments), max_chars=8000)
-
-    answer = reader.read(1)
-
-    assert "Why this item was created." in str(answer.return_value)

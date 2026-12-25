@@ -1,7 +1,7 @@
 """The image pins of the Argo CD Applications, resolved in their registries before a merge (#1994).
 
 Each Application of the environment tree (`devops_cli.k8s.environment`, #5131) is rendered as
-Argo CD renders it: a path source with the builder of the Argo CD gate (`kubectl kustomize`), a
+Argo CD renders it: a path source with `kubectl kustomize`, a
 chart source with `helm template` and the value files that its `$ref` sources name. A chart source
 names one of two repository forms. An `http` or `https` chart repository renders with the chart
 name and `--repo`. A path of an OCI registry, which Argo CD writes as a `repoURL` with no scheme,
