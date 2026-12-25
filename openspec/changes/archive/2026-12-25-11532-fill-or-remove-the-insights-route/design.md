@@ -21,7 +21,7 @@ Goals:
 Non-Goals:
 
 - A new projection of brain entries through the read API. No open item asks for one, and ADR 0072 makes `roadmap:v1:brain-entries:<owner>/<name>` the durable store.
-- A change to `valkey-roadmap` ACLs. The selectors `~roadmap:v1:brain-*` and `~roadmap:v1:brain-insight*` stay for the durable entries; the change writes nothing to Valkey.
+- A change to `valkey-roadmap` ACLs. The selector `~roadmap:v1:brain-*` stays for the durable entries. No code uses the selectors `~roadmap:v1:brain-insight*` now, and a separate change can remove them. This change writes nothing to Valkey.
 
 ## Decisions
 

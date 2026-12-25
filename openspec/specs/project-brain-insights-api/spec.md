@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Read-only project insights roadmap API route and Grafana dashboard row.
+The `Project brain` row of the roadmap pipeline dashboard and the key of the weekly brain entries.
 
 ## Requirements
 
