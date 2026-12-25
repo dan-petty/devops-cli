@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.426.2](https://github.com/dan-petty/devops-cli/compare/v0.426.1...v0.426.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** keep a draft with a defects record a draft ([#11504](https://github.com/dan-petty/devops-cli/issues/11504)) ([79c466c](https://github.com/dan-petty/devops-cli/commit/79c466c370446a343746ff64bab21df761764090))
+
+## [0.426.1](https://github.com/dan-petty/devops-cli/compare/v0.426.0...v0.426.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ci:** limit the pytest workers by the free memory ([#11454](https://github.com/dan-petty/devops-cli/issues/11454)) ([bc83dd2](https://github.com/dan-petty/devops-cli/commit/bc83dd2d4597c1906142778612bda65f7fa3685f))
+* **roadmap:** clear a pull request stop when the plan merges ([#11557](https://github.com/dan-petty/devops-cli/issues/11557)) ([f3fc610](https://github.com/dan-petty/devops-cli/commit/f3fc6107d5436f0d47385533b464f38d56226ae1)), refs [#11339](https://github.com/dan-petty/devops-cli/issues/11339)
+
+
+### Code Refactoring
+
+* **docker:** remove the docker sign and verify commands ([#11428](https://github.com/dan-petty/devops-cli/issues/11428)) ([719b6b6](https://github.com/dan-petty/devops-cli/commit/719b6b6914cf8c726d86edf7cbccb80c3c98a066))
+
 ## [0.426.0](https://github.com/dan-petty/devops-cli/compare/v0.425.1...v0.426.0) (2026-12-25)
 
 

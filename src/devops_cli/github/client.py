@@ -416,6 +416,11 @@ class IssueComment(BaseModel):
         """The page of the comment, or None when GitHub gave none."""
         return self.html_url
 
+    @property
+    def author_login(self) -> str | None:
+        """The login of the author, as the store `IssueComment` gives it."""
+        return self.author or None
+
 
 class PullReview(BaseModel):
     """One review of a pull request: its ID, its text and the login of its author, which is empty

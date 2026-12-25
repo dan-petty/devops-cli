@@ -19,9 +19,11 @@ from typing import Any
 import pytest
 
 from devops_cli.ai.client.models import AIClientError, AIKeySpendLimitError, OutputTokenLimitError
+from devops_cli.ai.personas import Persona
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions import DevOpsCLIError, GitOperationError, RoadmapImplementError
 from devops_cli.github.check_verdict import CheckBucket, CheckVerdictSummary, PRCheckItem
+from devops_cli.github.review_records import ReviewVerdict
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.pr_verdict import (
@@ -64,6 +66,7 @@ from devops_cli.roadmap.stores.store import (
 from tests.support.fakes.github import (
     GitHubApiFake,
     github_json,
+    review_record_comment,
     route_compare_diff,
     route_compare_files,
     route_file,
@@ -658,6 +661,36 @@ def test_two_clean_reviews_mark_the_draft_ready_and_count_no_failed_round(world:
     )
 
 
+def test_a_defects_record_for_the_head_leaves_the_draft_a_draft(world: World) -> None:
+    """A mergeable draft whose current head has a `defects` review record stays a draft, and the
+    step runs no `gh pr ready` (#11455)."""
+    item = world.item()
+    pull = world.pull(item, labels=("verdict/mergeable",))
+    world.api.route(
+        "GET",
+        f"/repos/{REPO}/issues/{pull}/comments?per_page=100",
+        github_json(
+            [
+                review_record_comment(
+                    11,
+                    head=HEAD,
+                    verdict=ReviewVerdict.DEFECTS,
+                    lens=Persona.CHALLENGER,
+                    author="reviewer-a",
+                    repo=REPO,
+                )
+            ]
+        ),
+    )
+
+    report = world.run(pull, FakeJudge(_reply(ReplyVerdict.MERGEABLE)), mode="on", confirm=True)
+
+    assert (report.result, report.verdict) == (ReviewResult.JUDGED, Verdict.MERGEABLE)
+    assert world.ready == []
+    assert "challenger" in report.action
+    assert report.action.startswith("leave the draft: ")
+
+
 CRITERIA_BODY = (
     "## Problem\n\nThe sample does not work.\n\n"
     "### Acceptance Criteria\n\n"
@@ -711,7 +744,6 @@ def test_a_delivery_whose_diff_names_each_criterion_gives_the_reviewers_none(wor
 def test_a_plan_is_not_checked_for_the_criteria_of_its_issue(world: World) -> None:
     pull = _criteria_pull(world, kind=PullKind.PLAN, named="nothing of the issue")
     judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
-
     report = world.run(pull, judge, mode="plan")
 
     assert (report.verdict, len(judge.cases)) == (Verdict.MERGEABLE, 2)
