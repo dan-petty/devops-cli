@@ -36,6 +36,7 @@ from urllib.parse import urlsplit
 import httpx2
 
 from devops_cli.config.constants import (
+    CONST_MASKED_HOST,
     CONST_MCP_SECRET_PARAMETER_WORDS,
     CONST_REDACTED_LOG_VALUE,
     CONST_URL_CANDIDATE_RE,
@@ -724,7 +725,7 @@ _PRIVATE_HOST_RE = re.compile("|".join(PRIVATE_HOST_PATTERNS), re.IGNORECASE)
 def mask_private_hosts(text: str) -> str:
     """Replace each private host name and private or loopback address in `text` with
     `<masked-host>` (#3032). `mask_secrets` leaves them as they are."""
-    return _PRIVATE_HOST_RE.sub("<masked-host>", text)
+    return _PRIVATE_HOST_RE.sub(CONST_MASKED_HOST, text)
 
 
 def redact_text(text: str, syntax: Literal["code", "data"] | str = "data") -> str:

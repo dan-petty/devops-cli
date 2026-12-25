@@ -16,6 +16,7 @@ import httpx2
 
 from devops_cli.config.constants import (
     CONST_GIT_MAIN_BRANCH,
+    CONST_MASKED_HOST,
     CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS,
     CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS,
 )
@@ -1187,6 +1188,45 @@ def _comment_new_warning_objects(
 
 _QUIET_WINDOW: Final[str] = "24h"
 _REOPEN_WAIT_SECONDS: Final[int] = 24 * 3600
+# The class key of a warning alert issue (#11327): the alert name, then `ns=` and `node=` when the
+# alert has these labels. A namespace holds no colon, so the parse is exact. A node holds a scrape
+# address or the URL of a probe target, so it accepts any text with no double quote, no backslash
+# and no white space.
+_WARNING_CLASS_KEY: Final[re.Pattern[str]] = re.compile(
+    r"warning:[A-Za-z0-9_]+"
+    rf"(?::ns=(?P<namespace>(?:[A-Za-z0-9_.-]|{CONST_MASKED_HOST})+))?"
+    r"(?::node=(?P<node>[^\"\\\s]+))?"
+)
+# The class key in the marker of an incident body (`_render_incident_body`).
+_CLASS_KEY: Final[re.Pattern[str]] = re.compile(rf"<!-- {INCIDENT_SEARCH_MARKER}: (?P<key>.+?) -->")
+
+
+def _quiet_query(body: str, alertname: str) -> str | None:
+    """The quiet query of the alert issue with the text `body` and the alert `alertname`, or None
+    when the issue names no safe class (#11327).
+
+    The query reads `ALERTS` of the last 24 hours and matches `alertname` and
+    `alertstate="firing"`, so a series that is only `pending` is no alert. A class `warning:` also
+    matches the `namespace` and the `node` that its key names, and it leaves out a value that holds
+    the mask `CONST_MASKED_HOST`, because no series holds that value. No other class adds a
+    matcher. A value with a character that can change the query gives None."""
+    if re.fullmatch(r"[A-Za-z0-9_]+", alertname) is None:
+        return None
+    found = _CLASS_KEY.search(body)
+    if found is None:
+        return None
+    matchers = [f'alertname="{alertname}"', 'alertstate="firing"']
+    key = found.group("key")
+    if key.startswith("warning:"):
+        parsed = _WARNING_CLASS_KEY.fullmatch(key)
+        if parsed is None:
+            return None
+        matchers.extend(
+            f'{label}="{value}"'
+            for label in ("namespace", "node")
+            if (value := parsed.group(label)) and CONST_MASKED_HOST not in value
+        )
+    return f"max_over_time(ALERTS{{{','.join(matchers)}}}[{_QUIET_WINDOW}])"
 
 
 def _has_series(prometheus_url: str, query: str) -> bool:
@@ -1225,14 +1265,15 @@ def close_quiet_alert_issues(
     now: datetime,
     pull_repos: Sequence[str] = (),
 ) -> list[int]:
-    """Close each open alert issue whose alert had no series for 24 hours (#10577).
+    """Close each open alert issue whose alert did not fire for 24 hours (#10577, #11327).
 
-    The issue holds the body of the incident job. The query `max_over_time(ALERTS{alertname=...}[24h])`
-    must give no series while the same query for `Watchdog` gives one, so a broken read closes
-    nothing. An open pull request of `repo` or of `pull_repos` that names the issue with a closing
-    keyword, and a reopen less than 24 hours old, keep it open, and so does a close-after marker in
-    the future (#10579). The comment names the query. The Service files a new issue when the alert
-    fires again."""
+    The issue holds the body of the incident job, and `_quiet_query` gives the query of its class:
+    the alert name, the state `firing`, and the namespace and the node of a warning class. The
+    query must give no series while the same query for `Watchdog` gives one, so a broken read closes
+    nothing. An issue whose class is unsafe gets no query and stays open. An open pull request of
+    `repo` or of `pull_repos` that names the issue with a closing keyword, and a reopen less than 24
+    hours old, keep it open, and so does a close-after marker in the future (#10579). The comment
+    names the query. The Service files a new issue when the alert fires again."""
     from devops_cli.lang import MESSAGES
     from devops_cli.roadmap.stage.stage_plan_checks import alert_name, is_incident_body
 
@@ -1243,9 +1284,10 @@ def close_quiet_alert_issues(
     for hit in client.search_issue_bodies(repo, INCIDENT_SEARCH_MARKER):
         body = hit.body or ""
         name = alert_name(body) if hit.state == "open" and is_incident_body(body) else None
-        if name is None or re.search(r"[^A-Za-z0-9_]", name):
+        query = None if name is None else _quiet_query(body, name)
+        if query is None:
             continue
-        if _has_series(prometheus_url, f'max_over_time(ALERTS{{alertname="{name}"}}[{window}])'):
+        if _has_series(prometheus_url, query):
             continue
         reopened = client.last_reopened_at(repo, hit.number)
         if reopened is not None and (now - reopened).total_seconds() < _REOPEN_WAIT_SECONDS:
@@ -1265,7 +1307,7 @@ def close_quiet_alert_issues(
                 job=CommentJob.INCIDENT,
                 key=f"<!-- {INCIDENT_SEARCH_MARKER}: quiet-close -->",
                 kind=CommentKind.EVENT,
-                body=MESSAGES.roadmap.incident_closed_quiet_alert.format(alert=name),
+                body=MESSAGES.roadmap.incident_closed_quiet_alert.format(alert=name, query=query),
                 facts={"alert": name, "window": window},
             ),
             client=client,

@@ -649,6 +649,9 @@ CONST_MCP_UNDECLARED_PARAMETER_ECHO_LENGTH: Final[int] = 64
 # log keeps CONST_REDACTED_LOG_VALUE in their place (#899).
 CONST_FASTMCP_OPERATIONS_LOGGER: Final[str] = "fastmcp.server.mixins.mcp_operations"
 CONST_REDACTED_LOG_VALUE: Final[str] = "<redacted>"
+# The mask of a private host name or address that `mask_private_hosts` writes (#3032). The incident
+# step reads it to tell a masked alert label from a real one (#11327).
+CONST_MASKED_HOST: Final[str] = "<masked-host>"
 # A parameter name that holds one of these words suggests a secret value (SECURITY.md rule 12,
 # #3222). `key_values` is the `KEY=VALUE` list of `vault set`. The words match as substrings of the
 # lower-case name.
