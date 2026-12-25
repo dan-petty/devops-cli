@@ -155,6 +155,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Self
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 from pydantic import AwareDatetime, ConfigDict, Field, field_validator, model_validator
+from pydantic import ValidationError as MalformedRecordError
 from pydantic_core import PydanticCustomError
 from ruamel.yaml.error import YAMLError
 
@@ -274,7 +275,12 @@ from devops_cli.roadmap.intake.intake import (
 )
 from devops_cli.roadmap.intake.intake_model import IntakeModel, build_intake_model
 from devops_cli.roadmap.item_trace import end_item_span, item_span
-from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
+from devops_cli.roadmap.job_result import (
+    SUCCESS_RESULTS,
+    RoadmapJob,
+    attempt_context,
+    log_job_result,
+)
 from devops_cli.roadmap.markdown import commonmark_parser
 from devops_cli.roadmap.owner_question import (
     OwnerQuestion,
@@ -3898,6 +3904,84 @@ def _read_at(item: Item) -> datetime | None:
     except ValueError:
         logger.warning("The read time recorded on #%d is not a time.", item.number)
         return None
+
+
+def _check_written_at(item: Item) -> datetime | None:
+    """The time at which the alternatives check of `item` was written, or None when the record
+    holds no check, a value that is not a time or a malformed result of the check (#11199). The
+    time of the write is the later of `alternatives.checked_at`, the start of the check, and the
+    time of `alternatives.job_result` when its result is a success of the check."""
+    recorded = item.job_record.get(AlternativesRecordKey.CHECKED_AT)
+    if not recorded:
+        return None
+    try:
+        checked_at = as_utc(datetime.fromisoformat(recorded))
+    except ValueError:
+        logger.warning(
+            "The check time recorded on #%d is not a time; the item wakes no row.", item.number
+        )
+        return None
+    result_raw = item.job_record.get(AlternativesRecordKey.JOB_RESULT)
+    if not result_raw:
+        return checked_at
+    from devops_cli.roadmap.checkout import CheckoutResult
+
+    try:
+        result = CheckoutResult.model_validate_json(result_raw)
+    except MalformedRecordError:
+        logger.warning(
+            "The check result recorded on #%d is malformed; the item wakes no row.", item.number
+        )
+        return None
+    if result.result not in SUCCESS_RESULTS[RoadmapJob.ALTERNATIVES]:
+        return checked_at
+    return max(checked_at, as_utc(result.time))
+
+
+def _read_at_checked(item: Item) -> tuple[datetime | None, bool]:
+    """The read time recorded on `item`, and whether its value is malformed."""
+    recorded = item.job_record.get(RefineRecordKey.READ_AT)
+    if not recorded:
+        return None, False
+    try:
+        return as_utc(datetime.fromisoformat(recorded)), False
+    except ValueError:
+        logger.warning(
+            "The read time recorded on #%d is not a time; the item wakes no row.", item.number
+        )
+        return None, True
+
+
+def urgent_check_unread(
+    items: Sequence[Item], *, now: datetime, last_success: datetime | None
+) -> bool:
+    """Whether a round gives the key `urgent_checked` to the row `refine` (#11199).
+
+    The key fires when an open P0 or P1 item holds an alternatives check that was written after
+    the read time that refine recorded on the item, or that has no read time, after the last
+    success of the row, or the row has none, and not after `now`. An item whose check time,
+    check result or read time is malformed, that refine already read, or whose check time is
+    after `now` gives no key."""
+    since = None if last_success is None else as_utc(last_success)
+    for item in items:
+        if item.state is not GitHubState.OPEN:
+            continue
+        if item.priority not in CONST_ROADMAP_URGENT_PRIORITIES:
+            continue
+        written = _check_written_at(item)
+        if written is None:
+            continue
+        if written > now:
+            continue
+        if since is not None and written <= since:
+            continue
+        read_at, malformed = _read_at_checked(item)
+        if malformed:
+            continue
+        if read_at is not None and read_at >= written:
+            continue
+        return True
+    return False
 
 
 def _wait_start(item: Item, commented_at: datetime) -> datetime:
@@ -8001,6 +8085,7 @@ __all__ = [
     "select_candidates",
     "step_comment",
     "title_dependencies",
+    "urgent_check_unread",
     "validate_proposal",
     "web_search_of",
 ]

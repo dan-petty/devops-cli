@@ -156,7 +156,7 @@ A delivery draft is the draft of `implement.pr` that the ready path takes, with 
 - **THEN** the item is Blocked with the class `conflict`, and it holds one stop comment that names the conflict
 
 #### Scenario: A unit that ended with no repair
-- **WHEN** the fix-checks unit of the head and the failed `Tests & Coverage` check of a drafted delivery draft ended with the result `failed`, in mode `on`
+- **WHEN** the fix-checks unit of the head and the failed `Tests & Coverage` check of a drafted delivery draft ended with the result `failed` and no failure class, in mode `on`
 - **THEN** the item is Blocked with the class `test` and `implement.result` stopped
 
 #### Scenario: A mode other than on
@@ -265,11 +265,19 @@ Right before it marks a plan draft ready, the watch row SHALL read the item from
 - **THEN** the row sends no `gh pr ready` and records no `stage.ready`
 
 ### Requirement: Staged effort items keep one path via due_jobs
-`watch` SHALL query `due_jobs` for Staged plan drafts and SHALL send no ready request when `due_jobs` names `implement` for that item head (`#5505`).
+`watch` SHALL query `due_jobs` for Staged plan drafts and SHALL send no ready request when `due_jobs` names `implement` for that item head (`#5505`). For a Staged bug item with no effort, `watch` SHALL use the effort that the next implement round writes from the size of the plan.
 
 #### Scenario: Effort item stays draft
 - **WHEN** `due_jobs` names `implement` for a Staged item head with passing checks
 - **THEN** `watch_round` sends 0 ready requests and leaves `stage.ready` unset
+
+#### Scenario: A green plan of a bug item with no effort
+- **WHEN** the checks of the plan draft of a Staged bug item pass before an implement round gives the item an effort, and the plan has 4 tasks
+- **THEN** `watch_round` sends 0 ready requests
+
+#### Scenario: A green plan with more than 20 tasks and no effort
+- **WHEN** the same plan has 25 tasks
+- **THEN** `watch_round` marks the plan draft ready for G1
 
 ### Requirement: GraphQL hold retries with exit code 75
 `watch` and `ready` SHALL raise with exit code `75` (`CONST_EXIT_TEMPFAIL`) without writing further item marks or conflict/status updates when a ready or draft write fails with a retryable hold error (`#5505`).
@@ -574,3 +582,57 @@ The watch row SHALL read the branch authors with the function that the guard of 
 #### Scenario: The watch row and the guard agree on both branches
 - **WHEN** a test judges a branch with a commit by a person and a branch with a commit by the App and a clean merge by a person
 - **THEN** the watch row and the guard give the same answer on whether each branch has a commit by a person
+
+### Requirement: A stop after a fix round names the class of the last round
+When the last round of the fix-checks unit of the head had a failure class, the stop of a delivery draft for a failed check or for the reviews SHALL have that class, and its comment SHALL say that the last fix round ended with that class and pushed no change. A lost round SHALL give no stop while an attempt of its unit is left.
+
+#### Scenario: The model gateway ended each round
+- **WHEN** each fix round of a head whose reviews ask for a fix, or whose `Tests & Coverage` check failed, ends `failed` with the class `provider`
+- **THEN** the item stays In Review until the last attempt ended, and the stop then has the class `provider`, and its comment names `provider` and does not say that the last fix changed nothing
+
+#### Scenario: The agent used its limit
+- **WHEN** the fix round of a head whose reviews ask for a fix ends `failed` with the class `limit_reached`
+- **THEN** the item gets one stop with the class `limit_reached`, after one attempt
+
+#### Scenario: The agent changed nothing
+- **WHEN** the fix round of a head whose reviews ask for a fix ends `failed` with no class
+- **THEN** the item gets one stop with the class `no_change_in_fix`
+
+#### Scenario: A cancelled check after a fix round
+- **WHEN** a fix round of the head ended `failed` with a failure class, and a newer run of the check is cancelled
+- **THEN** the item gets one stop with the class `ci_infra`
+
+### Requirement: A retry gives a draft with a failed check back to the watch row
+When no stop and no runner Job holds an item, its draft of `implement.pr` with no owner label SHALL also be a delivery draft while a check of the head failed or was cancelled, but not when `implement.result` is `yielded`. Thus `implement: retry` gives the draft back to the row, for each later head too. The implement Job leaves out such a draft, so the row SHALL stop the item again when no unit repairs the check.
+
+#### Scenario: The unit ends again after a retry
+- **WHEN** `implement: retry` cleared the stop for a failed check, and each new attempt of the unit of the head and the check ends `failed` with the class `provider`
+- **THEN** the item is Blocked again with the class `provider` and a new stop comment, and the next `implement: retry` starts the unit again
+
+#### Scenario: A new head after a retry
+- **WHEN** a person or the restarted unit pushes a new head after `implement: retry`, its `Tests & Coverage` check fails, and its last fix round ends `failed`
+- **THEN** the item is Blocked again with a new stop comment, and with the class of that round, or `test` for a round with no class
+
+#### Scenario: A retry of a stop whose Job left no result
+- **WHEN** `implement: retry` cleared a stop of the kind `job`, so `implement.result` is empty or `skipped`, and each fix round of the failed `Tests & Coverage` check ends `failed` with the class `provider`
+- **THEN** the item is Blocked again with the class `provider` and one new stop comment
+
+#### Scenario: A branch with a commit by a person after a retry
+- **WHEN** `implement: retry` cleared the stop, the `Tests & Coverage` check of the head fails, and the head branch holds a commit by a person
+- **THEN** the row creates no fix Job and does not stop the item, and the one comment on the pull request says why no fix round runs
+
+#### Scenario: A Job runs or waits after a retry
+- **WHEN** after `implement: retry` the fix-checks Job of the failed check runs or waits for a model place, or an implement Job of the item runs, waits or has no report
+- **THEN** the row does not stop the item
+
+#### Scenario: A retry before the report of the last Job
+- **WHEN** the step recorded the end of its round, the row stopped the item, and the owner comments `implement: retry` while the fix-checks Job still runs
+- **THEN** the item gets no stop while that Job runs, and it is Blocked again after the row reported that Job
+
+#### Scenario: A check that no unit takes after a retry
+- **WHEN** `implement: retry` cleared the stop, and a check of the head is cancelled or has a class that no unit repairs
+- **THEN** the item is Blocked again with the class `ci_infra`
+
+#### Scenario: A green draft with a conflict after a retry
+- **WHEN** `implement: retry` cleared the stop, the checks of the head pass, and the draft has a conflict with its base
+- **THEN** the row does not stop the item, and the implement Job takes that draft when its branch holds only commits of the App

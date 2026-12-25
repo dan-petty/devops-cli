@@ -15,7 +15,11 @@ stopped. A delivery draft (`_delivery_draft`) whose failed or cancelled check, o
 repair owner stops its item, once, through the stop flow of the implement Job: Status Blocked,
 `implement.stopped`, the class, `implement.result` stopped, and one stop comment that names the
 check or the conflict (#6559). A unit owns a failed check only in mode `on`, for a class in
-FIX_CHECK_CLASSES, while the unit of the head and the check has not ended with no repair. The row
+FIX_CHECK_CLASSES, while the unit of the head and the check has not ended with no repair. A unit
+whose last round was lost, as by the model gateway, keeps the check while an attempt is left, and
+the stop after the last attempt names the class of the last round (#11284). After
+`implement: retry`, the row owns a draft with a failed check again (`_retried_draft`), on the same
+head and on each new one, so the end of its last unit stops the item again. The row
 judges the latest run of each check name (#5383), keeping a passed run of a check when a newer run
 of that check is skipped (#8159). A green plan draft is marked ready only
 when `draft_readiness` answers ready for the draft that `read_ready_draft` reads. The record can
@@ -118,6 +122,7 @@ from devops_cli.roadmap.planned import active_folders, folders_by_issue
 from devops_cli.roadmap.pre_merge import read_pre_merge
 from devops_cli.roadmap.release_feed import closing_numbers
 from devops_cli.roadmap.review_row import ReviewDue, ReviewRound, run_review_round
+from devops_cli.roadmap.stage.stage_size import missing_effort
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
     facts_of,
@@ -127,6 +132,7 @@ from devops_cli.roadmap.status_sync import (
 )
 from devops_cli.roadmap.steps.fix_checks import (
     has_owner_label,
+    last_failure,
     run_fix_checks,
     takes_ready_path,
     unit_ended,
@@ -583,7 +589,7 @@ def _evaluate_pull(
         ctx.total_conflicted += 1
 
     is_bot = is_plan or is_app_bot_author(author)
-    delivery = is_draft and _delivery_draft(item, pr_number, labels)
+    delivery = is_draft and _delivery_draft(item, pr_number, labels, checks)
     stopped = _stopped_delivery(item, pr_number)
     claimed = has_owner_label(labels) or has_owner_label(item.labels)
     settings = load_settings().roadmap
@@ -727,18 +733,36 @@ def _delivers_on_plan(repo: str, item: Item, state: WatchState) -> bool:
     )
 
 
-def _delivery_draft(item: Item, pull: int, labels: Sequence[str]) -> bool:
+def _delivery_draft(
+    item: Item, pull: int, labels: Sequence[str], checks: CheckVerdictSummary
+) -> bool:
     """Whether the draft `pull` is the delivery draft of `item` that the row hands off (#6559):
     the record names it as `implement.pr`, the ready path takes it (`takes_ready_path`: its
-    implement Job ended at the draft or a fix Job repaired it, and no stop holds the item), and no
-    owner label on the pull request or the item claims it, as the step `fix-checks` reads a claim.
-    The record decides, not the kind of the pull request: a Staged item can deliver on its plan
-    pull request."""
+    implement Job ended at the draft or a fix Job repaired it, and no stop holds the item) or a
+    retry gave it back to the row (`_retried_draft`), and no owner label on the pull request or the
+    item claims it, as the step `fix-checks` reads a claim. The record decides, not the kind of the
+    pull request: a Staged item can deliver on its plan pull request."""
     return (
         item.job_record.get(ImplementRecordKey.PR) == str(pull)
-        and takes_ready_path(item)
+        and (takes_ready_path(item) or _retried_draft(item, checks))
         and not has_owner_label(labels)
         and not has_owner_label(item.labels)
+    )
+
+
+def _retried_draft(item: Item, checks: CheckVerdictSummary) -> bool:
+    """Whether `implement: retry` gave the draft of `item` back to the row (#11284): the retry
+    cleared the stop, and a check of the head failed or was cancelled. The implement row leaves out
+    an item with such a check, so only the row can stop the item, on this head and on each later
+    one. `implement.result` then says `stopped`, or it is empty or `skipped` after a stop of a Job
+    that left no result. `yielded` says that the Job left the item to an agent or a person. The
+    implement row takes a draft whose checks pass, also one with a conflict, when its branch holds
+    only commits of the App, so the row does not stop a draft whose checks pass. A stop on record
+    (`WatchState.stopped`) and a Job that no round reported (`has_live_unit`) still hold the
+    draft."""
+    return (
+        item.job_record.get(ImplementRecordKey.RESULT) != ImplementResult.YIELDED
+        and checks.fail_count + checks.cancel_count > 0
     )
 
 
@@ -776,19 +800,7 @@ def _stop_unowned_draft(
     implement with its class, the draft in `pull` and the name of `WATCH_STOP`, because the last
     line of the Job says `drafted` (#8183)."""
     texts = MESSAGES.roadmap
-    check: str | None = None
-    if found.verdict is PRVerdict.CONFLICT:
-        klass = FailureClass.CONFLICT
-        reason = texts.watch_stop_conflict.format(pull=state.pull, base=state.base_ref)
-    elif found.verdict is PRVerdict.READY:
-        unread = state.review is ReviewNext.GIVE_UP
-        klass = FailureClass.PROVIDER if unread else FailureClass.NO_CHANGE_IN_FIX
-        text = texts.watch_stop_no_review if unread else texts.watch_stop_review
-        reason = text.format(pull=state.pull, tries=MAX_REVIEW_TRIES)
-    else:
-        check = unrepaired_check(state)
-        klass = _stop_class(state, check)
-        reason = texts.watch_stop_check.format(pull=state.pull, check=check)
+    check, klass, reason = _stop_cause(item, state, found)
     draft_cap_stop = not state.draft
     if draft_cap_stop:
         klass = FailureClass.NO_CHANGE_IN_FIX
@@ -841,6 +853,37 @@ def _stop_unowned_draft(
         names={**WATCH_STOP, **stop_names(ImplementStep.PULL_REQUEST, None)},
         effort=item_effort(held),
     )
+
+
+def _stop_cause(
+    item: Item, state: WatchState, found: WatchVerdict
+) -> tuple[str | None, FailureClass, str]:
+    """The failed check, the class and the reason of a stop of the row. A fix round that had a
+    failure class gives the class of the stop, and the reason names it (`last_failure`, #11284):
+    the default classes say that the code failed or that the fix changed nothing, which is not true
+    for a round that, for example, got no answer of the model. A cancelled check has no fix round
+    (`fix_checks_check`), so it keeps the class of `_stop_class`."""
+    texts = MESSAGES.roadmap
+    if found.verdict is PRVerdict.CONFLICT:
+        reason = texts.watch_stop_conflict.format(pull=state.pull, base=state.base_ref)
+        return None, FailureClass.CONFLICT, reason
+    reviewed = found.verdict is PRVerdict.READY
+    if reviewed and state.review is ReviewNext.GIVE_UP:
+        reason = texts.watch_stop_no_review.format(pull=state.pull, tries=MAX_REVIEW_TRIES)
+        return None, FailureClass.PROVIDER, reason
+    check = None if reviewed else unrepaired_check(state)
+    unit = REVIEW_FIX_CHECK if reviewed else fix_checks_check(state) or ""
+    last = last_failure(item.job_record, state.pull, state.head_sha, unit)
+    if reviewed:
+        klass = FailureClass.NO_CHANGE_IN_FIX
+        text = texts.watch_stop_unfixed if last else texts.watch_stop_review
+        reason = text.format(pull=state.pull)
+    else:
+        klass = _stop_class(state, check)
+        reason = texts.watch_stop_check.format(pull=state.pull, check=check)
+    if last is None:
+        return check, klass, reason
+    return check, last, reason + texts.watch_stop_last_round.format(failure_class=last.value)
 
 
 def _review_stop_marks(item: Item, state: WatchState) -> dict[Any, str | None]:
@@ -1054,9 +1097,12 @@ def _ready_after_fix(ctx: _WatchContext, item: Item, pull: int, head: str) -> bo
 
 
 def _item_effort_passes(item: Item) -> bool:
-    """Whether `item`'s effort label matches `roadmap.implement.effort` (#5505)."""
+    """Whether `item`'s effort label matches `roadmap.implement.effort` (#5505). An item whose
+    effort the next implement round writes counts with that effort, because the checks of its plan
+    can pass before that round (#11289)."""
     efforts = {value.casefold() for value in load_settings().roadmap.implement.effort}
-    if item.effort and item.effort.casefold() in efforts:
+    effort = item.effort or missing_effort(item)
+    if effort and effort.casefold() in efforts:
         return True
     return any(
         lbl.startswith("effort/") and lbl.removeprefix("effort/").casefold() in efforts

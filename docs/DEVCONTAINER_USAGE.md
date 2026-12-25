@@ -278,6 +278,31 @@ USER vscode
   for pid in $(pgrep -u "$(id -u)" -f '[-]-type=fileWatcher'); do echo "$pid $(cat /proc/$pid/fdinfo/* 2>/dev/null | grep -c '^inotify')"; done
   ```
 
+### Move to a new workstation
+Agents keep their settings and memory notes in the home folder, not in the repository. Claude Code and Kilo name the memory folder of a project from the path of its checkout. If the checkout has another path on the new workstation, a copied folder keeps the old name and no session reads it. `devops devcontainer export-state` and `import-state` move the notes and give each folder its new name.
+
+1. On the old workstation, write the archive. The command lists what the archive does not hold, and it names each file that it left out:
+   ```bash
+   devops devcontainer export-state ~/agent-state.tar.gz
+   ```
+2. Copy the archive to the new workstation over a private connection. The notes are private.
+3. On the new workstation, clone the repository and start the dev container. Restore the archive before you start an agent. Give one `--map` for each checkout that has a new path, as `git rev-parse --show-toplevel` prints it:
+   ```bash
+   devops devcontainer import-state ~/agent-state.tar.gz --map /workspaces/devops-cli=/workspaces/dev/repos/devops-cli
+   ```
+4. Do the steps that stay manual, because the archive never holds a credential:
+   - Start `claude` and run `/login`. Add your personal MCP servers again.
+   - Run `devops devcontainer unlock-keyring` to make a keyring, then `gh auth login`. Store each other secret again.
+   - Move your SSH keys to the `~/.ssh` folder of the host, or make new ones.
+   - Get the credentials of each cluster (section 8).
+   - Sign in to the providers of Kilo. In each project with Kilo notes, run `/memory on`, which writes the new path in the manifest of the folder.
+5. Delete the archive on both workstations.
+
+- **An existing file**: `import-state` copies a file to the folder that it prints before it replaces the file. It replaces `settings.json` even if the file on the new workstation is newer. It keeps a memory note that is newer, and names it.
+- **A kept `MEMORY.md`**: Claude Code reads this index at the start of a session. If the import kept a newer index, add a line for each restored note.
+- **A preview**: both commands have `--dry-run`, which writes no file, and `--json`.
+- **A full copy**: the archive is not a backup. To copy a home volume with its credentials and caches, use `podman volume export` as above, then `podman volume import` on the new workstation.
+
 ---
 
 ## 6. configuring AI reviewers & model context protocol (MCP)

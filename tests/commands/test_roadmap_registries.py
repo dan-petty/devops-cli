@@ -93,7 +93,7 @@ def test_the_json_output_lists_each_entry(tmp_path: Any, cli: Any) -> None:
     assert result.exit_code == 0
     (row,) = json.loads(result.stdout)
     assert row == {
-        "registry_token": "TABLE",
+        "text": "TABLE",
         "kind": "name",
         "path": "src/devops_cli/x.py",
         "source": "tests/test_declared.py:1",
@@ -125,7 +125,7 @@ def test_the_command_lists_the_four_declaring_modules(cli: Any) -> None:
     assert {row["source"].rsplit(":", 1)[0] for row in rows} == set(_DECLARING_MODULES)
     for row in rows:
         assert row["source"].rsplit(":", 1)[1].isdigit()
-    assert {row["registry_token"] for row in rows} >= {"INSTRUMENTS", "devops_cli_", "WRITES"}
+    assert {row["text"] for row in rows} >= {"INSTRUMENTS", "devops_cli_", "WRITES"}
 
 
 def test_the_command_declares_the_no_external_request_class() -> None:

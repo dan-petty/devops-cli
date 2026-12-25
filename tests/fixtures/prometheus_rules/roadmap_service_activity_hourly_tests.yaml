@@ -107,6 +107,32 @@ tests:
               summary: "The alternatives check of example/app ran no web search in 3 days, and 2 open items have no check"
               description: "The roadmap Service made no web search for 3 days, while example/app has open items with no alternatives check. A search of refine counts too. The check can be off, suspended or failing (docs/CLUSTER.md, Roadmap service)."
 
+  - name: Searches of the alternatives job count
+    interval: 1h
+    input_series:
+      # The alternatives row runs in its own Job, job="roadmap-alternatives" (#11323).
+      - series: 'devops_cli_web_searches_total{backend="firecrawl", job="roadmap-alternatives", instance="roadmap-alternatives", result="ok"}'
+        values: '0x100 5x50'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", instance="roadmap-service", repo="example/app"}'
+        values: '2x150'
+    alert_rule_test:
+      - eval_time: 150h
+        alertname: RoadmapServiceAlternativesNotSearching
+        exp_alerts: []
+
+  - name: Searches of the refine job count
+    interval: 1h
+    input_series:
+      # The refine row runs in its own Job, job="roadmap-refine" (#11323).
+      - series: 'devops_cli_web_searches_total{backend="firecrawl", job="roadmap-refine", instance="roadmap-refine", result="ok"}'
+        values: '0x100 5x50'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", instance="roadmap-service", repo="example/app"}'
+        values: '2x150'
+    alert_rule_test:
+      - eval_time: 150h
+        alertname: RoadmapServiceAlternativesNotSearching
+        exp_alerts: []
+
   - name: A gauge sample 100 hours old still fires, and one 180 hours old does not
     interval: 1h
     input_series:

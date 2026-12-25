@@ -21,6 +21,7 @@ lazy from devops_cli.exceptions.cloudflare import (
     CloudflareError,
 )
 lazy from devops_cli.exceptions.config import ConfigurationError
+lazy from devops_cli.exceptions.devcontainer import AgentStateError
 lazy from devops_cli.exceptions.docker import (
     CosignError,
     CosignVerificationError,
@@ -170,6 +171,7 @@ class AgentAuditFilingError(DevOpsCLIError):
 
 __all__ = [
     "AgentAuditFilingError",
+    "AgentStateError",
     "ArgoError",
     "ArgoResourceNotFoundError",
     "ArgoWorkflowTimeoutError",

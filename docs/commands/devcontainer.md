@@ -181,3 +181,50 @@ devops devcontainer bootstrap-k8s [OPTIONS]
 | `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
 
 ---
+
+## `devops devcontainer export-state`
+
+**Write the settings and memory notes of the agents to an archive for a new workstation. The archive holds no credential.**
+
+```bash
+devops devcontainer export-state [OPTIONS] <archive>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `<archive>` | `path` | Yes | The tar.gz file to write. It must not exist. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+
+---
+
+## `devops devcontainer import-state`
+
+**Restore the settings and memory notes of the agents from an archive of export-state.**
+
+```bash
+devops devcontainer import-state [OPTIONS] <archive>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `<archive>` | `path` | Yes | The archive that export-state wrote. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--map` | `string` | - | The path of a checkout on the old workstation and on this one. The memory folder of the project gets the name for the new path (repeatable). |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+
+---

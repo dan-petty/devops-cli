@@ -310,6 +310,7 @@ class StageRecordKey(StrEnum):
     removal or a rejection clears them (`STAGE_JOB_KEYS`). `stage.size` holds the plan size
     (`groups`, `tasks`, `requirements`, `paths`) as JSON (#4815); a removal and a rejection keep
     it (`STAGE_PLAN_KEYS` and `STAGE_REMOVAL_KEYS` omit it), and the next plan overwrites it. The
+    implement round reads the effort that a planned bug item lacks from it (#11289). The
     stage row of the Service checks in
     for a Job that ended with no check-in (#4559), and records each eviction that it frees in
     `stage.evictions`, the hash of the body and the count as JSON."""
@@ -381,10 +382,12 @@ STAGE_REMOVAL_KEYS: Final[tuple[StageRecordKey, ...]] = tuple(
 class FixChecksRecordKey(StrEnum):
     """What the step `fix-checks` records in an Item's job record (#5023): `fix_checks.key` is
     the head commit and the check name `<head>:<check>`, `fix_checks.rounds` counts the rounds on that
-    pull request, `fix_checks.errors` counts the errors, `fix_checks.result` holds the result, and
+    pull request, `fix_checks.errors` counts the errors, `fix_checks.result` holds the result,
+    `fix_checks.failure` holds the failure class of that result (#11284), and
     `fix_checks.heads` records the distinct heads seen. The watch row writes `fix_checks.units` in
-    mode `on`: a JSON object of the attempt, the outcome and the next allowed time of each fix
-    unit `<pr>:<head>:<check>`, so the TTL of a Job does not reset them (#6018). A round that extends
+    mode `on`: a JSON object of the attempt, the outcome, the failure class and the next allowed time
+    of each fix unit `<pr>:<head>:<check>`, so the TTL of a Job does not reset them (#6018). A round
+    that did not judge the work writes only the unit (`is_lost`, #11284). A round that extends
     the soft cap writes `fix_checks.decision_id`: the ids of its decision lines, comma separated,
     which the run that reads the end of the work settles with an outcome line (#9116)."""
 
@@ -392,6 +395,7 @@ class FixChecksRecordKey(StrEnum):
     ROUNDS = "fix_checks.rounds"
     ERRORS = "fix_checks.errors"
     RESULT = "fix_checks.result"
+    FAILURE = "fix_checks.failure"
     HEADS = "fix_checks.heads"
     UNITS = "fix_checks.units"
     DECISION_ID = "fix_checks.decision_id"
