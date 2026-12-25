@@ -322,6 +322,18 @@ def test_holds_local_resource_state_distinguishes_backend_cache_from_resources(
     assert holds_local_resource_state(tmp_path) is True
 
 
+def test_an_empty_state_file_counts_unless_the_caller_leaves_it_out(tmp_path: Path) -> None:
+    """OpenTofu keeps `terraform.tfstate` at zero bytes while a first apply runs, so the file
+    counts as state by default."""
+    (tmp_path / "terraform.tfstate").touch()
+
+    counted = (
+        holds_local_resource_state(tmp_path),
+        holds_local_resource_state(tmp_path, count_empty=False),
+    )
+    assert counted == (True, False)
+
+
 def test_parse_show_state_projects_child_modules_and_providers() -> None:
     """Recorded `tofu show -json` output projects root and child module resources with provider names."""
     show_payload = {
