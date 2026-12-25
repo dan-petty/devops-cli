@@ -15,11 +15,6 @@ charged on the same ledger as `run_gh`. `paginate()` reads the items of a REST l
 page, and `pages()` gives each of its pages whole; a GET is conditional on the ETag of the
 session's last answer for its URL. `github.session_transport` holds the client, the event loop it
 runs on, the retry rules and those answers, in memory, and opens them on the first request.
-
-`download()` reads the text of a GitHub API path that answers with a redirect to a file, such as
-the log of an Actions job. It is the one path that reads a redirect off the API origin: the API
-request carries the session's token, and the download itself is a public request with no
-credential.
 """
 
 from __future__ import annotations
@@ -29,23 +24,15 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-import httpx2
-
 from devops_cli.config.constants import CONST_GITHUB_NOREPLY_EMAIL
-from devops_cli.config.defaults import (
-    DEFAULT_GH_MAX_PAGINATED_PAGES,
-    DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS,
-)
+from devops_cli.config.defaults import DEFAULT_GH_MAX_PAGINATED_PAGES
 from devops_cli.core.process import (
     GitHubIdentity,
     github_identity,
     reset_github_token,
 )
-from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.github.error_classifier import listing_past_page_cap
 from devops_cli.github.rate_limiter import resolve_identity_cache_dir
-from devops_cli.http.egress import EgressLevel
-from devops_cli.http.entry import http_client, request_headers
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -125,38 +112,11 @@ class GitHubSession:
         `If-None-Match` when the session holds an answer for its URL, and a 304 gives that answer
         back, as a copy. A rate limit, and a read that GitHub fails with a 5xx, are retried; what
         still fails raises the `GitHubOperationError` subclass `github.error_classifier` gives it.
-        `download` is the one path that reads a redirect off the API origin, and it sends no
-        credential on that hop.
         """
         from devops_cli.github.api_guard import require_preview_write_allowed
 
         require_preview_write_allowed(method, path, body=body)
         return self._rest_transport().send(method, path, accept=accept, body=body, token=token)
-
-    def download(self, path: str, *, timeout: float = DEFAULT_GH_RUN_LOG_TIMEOUT_SECONDS) -> str:
-        """The text that the GitHub API path `path` redirects to, such as the log of an Actions job
-        (`GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs`).
-
-        The API request goes through the session's transport with the session's token, and the
-        request to its `Location` is a public request with no credential. A path whose answer is no
-        redirect, and a failed download, raise `GitHubOperationError`.
-        """
-        location = self._rest_transport().redirect_location(path)
-        try:
-            with http_client(EgressLevel.PUBLIC, timeout=timeout, follow_redirects=True) as client:
-                response = client.get(location, headers=request_headers())
-                response.raise_for_status()
-        except httpx2.HTTPStatusError as error:
-            raise GitHubOperationError(
-                f"GitHub gave no download at {path} (HTTP {error.response.status_code})",
-                details={"path": path, "status": error.response.status_code},
-            ) from error
-        except httpx2.HTTPError as error:
-            raise GitHubOperationError(
-                f"GitHub gave no download at {path}: {type(error).__name__}",
-                details={"path": path},
-            ) from error
-        return response.text
 
     def paginate(
         self,

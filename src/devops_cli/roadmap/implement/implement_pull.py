@@ -13,8 +13,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path, PurePosixPath
-from urllib.parse import urlsplit
+from pathlib import Path
 
 from devops_cli.config.constants import (
     CONST_GITHUB_COMPARE_FILES_LIMIT,
@@ -35,7 +34,7 @@ from devops_cli.github.review_records import (
     open_defect_lenses,
     read_pr_review_records,
 )
-from devops_cli.github.run_view import fetch_workflow_run_view
+from devops_cli.github.run_view import view_failed_job
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.pr_verdict import is_plan_title_prefix
@@ -49,9 +48,6 @@ from devops_cli.roadmap.stores.store import (
     StageRecordKey,
 )
 from devops_cli.roadmap.title_labels import declared_label_names
-
-# The index of the run's number in the path of a check's link, after `runs`: `runs/<run>/job/<job>`.
-_JOB_SEGMENT = 2
 
 
 class DraftKind(StrEnum):
@@ -410,15 +406,7 @@ def failed_log(repo: str, check: PRCheckItem) -> str:
     """The log of the failed run of `check`, with credentials masked. It is what `gh` said when it
     cannot read the log, and empty when the link of the check names no run. The fix step then
     works from the name of the check."""
-    parts = PurePosixPath(urlsplit(check.link).path).parts
-    if "runs" not in parts:
+    viewed = view_failed_job(repo, check.link)
+    if viewed is None:
         return ""
-    at = parts.index("runs")
-    run = parts[at + 1] if len(parts) > at + 1 else ""
-    has_job = len(parts) > at + _JOB_SEGMENT + 1 and parts[at + _JOB_SEGMENT] == "job"
-    if not run:
-        return ""
-    viewed = fetch_workflow_run_view(
-        run, log_failed=True, job=parts[at + _JOB_SEGMENT + 1] if has_job else None, repo=repo
-    )
     return viewed.stdout if viewed.returncode == 0 else viewed.stderr

@@ -4877,9 +4877,14 @@ CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS: Final[float] = 60.0
 # The bound of each Prometheus read of the incident step (#10320): up to 2 reads for each SLO with a
 # page alert, under the same deadline of the CronJob.
 CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS: Final[float] = 30.0
-# The most error lines of one failed job log that an incident body holds (#11588): the lines name
-# the cause, and the cap keeps the body small and the secret masking of it complete.
+# The evidence of a red required check in the body of a new incident (#11588): the last error lines
+# of a failed job, the characters of one line, the jobs whose log the job reads, and the bound of
+# one read. The first two keep the body small. The last two keep the reads below the deadline of the
+# Job: 5 reads of 30 s.
 CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES: Final[int] = 10
+CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS: Final[int] = 500
+CONST_ROADMAP_INCIDENT_FAILED_LOGS: Final[int] = 5
+CONST_ROADMAP_INCIDENT_LOG_TIMEOUT_SECONDS: Final[float] = 30.0
 # `devops roadmap consolidate` (#1127): where its files are, under the data directory.
 CONST_ROADMAP_CONSOLIDATE_DIR: Final[str] = "roadmap/consolidate"
 # The run budget and request timeouts of `devops roadmap consolidate` (#4856). The run budget is
