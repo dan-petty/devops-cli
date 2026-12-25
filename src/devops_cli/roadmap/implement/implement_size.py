@@ -3,7 +3,7 @@
 Runner Job CPU and memory sizes live in the suspended CronJob manifests under
 `k8s/devops/runner-sizes/`, not in Python code:
 
-- `devops-cli-runner` (default): 4 CPU, 23Gi (`implement`, `fix-checks`, `infra-apply`)
+- `devops-cli-runner` (default): 4 CPU, 9Gi (`implement`, `fix-checks`, `infra-apply`)
 - `devops-cli-runner-docs-audit`: 3 CPU, 6Gi (`docs-audit`)
 - `devops-cli-runner-fix-conflict`: 1 CPU, 512Mi (`fix-conflict`)
 - `devops-cli-runner-infra-plan`: 1 CPU, 1Gi (`infra-plan`, `review`)
