@@ -105,10 +105,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STATUS_IN_PROGRESS,
     CONST_ROADMAP_STATUS_PLANNED,
     CONST_ROADMAP_STATUS_READY,
-    CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
-    CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
-    CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
-    CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions.git import (
@@ -194,7 +190,13 @@ from devops_cli.roadmap.stores.store import (
     StageRecordKey,
 )
 from devops_cli.security.sanitizer import mask_secrets
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.instruments import (
+    SERVICE_IMPLEMENT_FAILURES_TOTAL,
+    SERVICE_IMPLEMENT_JOBS_TOTAL,
+    SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL,
+    SERVICE_IMPLEMENT_TOKENS_TOTAL,
+    emit_primed,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -699,9 +701,10 @@ def _emit_implement_metrics(
 ) -> None:
     item_class = item_class_of(item.title)
     size_bucket = recorded_bucket(item).value
-    GLOBAL_METRICS.increment_counter(
-        CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
-        labels={
+    emit_primed(
+        SERVICE_IMPLEMENT_JOBS_TOTAL,
+        1.0,
+        {
             "repo": repo,
             "item_class": item_class,
             "size_bucket": size_bucket,
@@ -709,25 +712,23 @@ def _emit_implement_metrics(
         },
     )
     if (repair_rounds := _repair_rounds(item)) > 0:
-        GLOBAL_METRICS.increment_counter(
-            CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
-            repair_rounds,
-            labels={"repo": repo, "item_class": item_class},
+        emit_primed(
+            SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL,
+            float(repair_rounds),
+            {"repo": repo, "item_class": item_class},
         )
     if new_tokens > 0:
-        GLOBAL_METRICS.increment_counter(
-            CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
-            new_tokens,
-            labels={"repo": repo, "item_class": item_class},
+        emit_primed(
+            SERVICE_IMPLEMENT_TOKENS_TOTAL,
+            float(new_tokens),
+            {"repo": repo, "item_class": item_class},
         )
     tracker = get_consecutive_failures()
     if failure is not None:
-        GLOBAL_METRICS.increment_counter(
-            CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
-            labels={
-                "class": failure.value,
-                "repo": repo,
-            },
+        emit_primed(
+            SERVICE_IMPLEMENT_FAILURES_TOTAL,
+            1.0,
+            {"class": failure.value, "repo": repo},
         )
         tracker.failed(repo, failure.value)
     else:

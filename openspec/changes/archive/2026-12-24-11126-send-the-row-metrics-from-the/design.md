@@ -78,8 +78,11 @@ and N:
 | A ratio (panels 4, 6, 61 and 75, `prometheus.service_slo1`) | the same | the same | the same |
 | One pod that counts 3, then a new pod that counts 2 | 5.03 | 5 | 5 |
 
-A ratio uses the form too, so that one test holds one rule. The rules and the recorded series of the SLO
-keep the bare range: an alert compares the value with 0, and Prometheus records the SLO as a ratio.
+A ratio uses the form too, so that one test holds one rule. The recorded series of the SLO keep the bare
+range, because Prometheus records the SLO as a ratio. The rules of the row pod counters use the form
+too. The record `repo_lane_row:devops_cli_service_jobs_total:increase1h` gives 2 for two pods that
+count 1 each, and 3 with a bare range. The alerts are the same with a bare range, because an alert
+compares the value with 0.
 
 An `anchored` range takes the start value from a sample less than 5 minutes before the window. The
 present cases of panels 36 and 69 hold one sample each 15 minutes, which no row pod sends, so their
@@ -190,7 +193,7 @@ implement Job ends, so its alert stops 1 hour after the third stop, and the next
 
 | Reader | Change |
 | --- | --- |
-| `repo_lane_row:...:increase1h`, `RoadmapServiceJobsFailing` | none: `job=~"roadmap-service\|roadmap-.+"` holds both jobs |
+| `repo_lane_row:...:increase1h`, `RoadmapServiceJobsFailing` | the selector stays: `job=~"roadmap-service\|roadmap-.+"` holds both jobs |
 | `repo_row_class:devops_cli_service_job_suspended:max` | newest-pod read, same selector |
 | `RoadmapServiceRowSuspended` | none: it reads the recorded gauge |
 | `RoadmapProviderKeySpendLimit` | the 2 counters read `job="roadmap-sweep"`; the gauge is the recorded gauge |
@@ -219,7 +222,7 @@ names, their constants, the recorded series and the SLO series gave these reader
 
 | Reader | No event in the window | Change |
 | --- | --- | --- |
-| `repo_lane_row:...:increase1h`, `RoadmapServiceJobsFailing` | no recorded series: with no error the alert is quiet, and with errors and no success it fires | none |
+| `repo_lane_row:...:increase1h`, `RoadmapServiceJobsFailing` | no recorded series: with no error the alert is quiet, and with errors and no success it fires. The recorded series of the successes ends 1 hour after the last success, and a read over 1 hour keeps its last value for 1 more hour | **the alert reads the recorded series over 5 minutes**, not over 1 hour |
 | `RoadmapFixChecksJobWithoutResult`, `RoadmapProviderKeySpendLimit` | no series, so `> 0` is quiet | none |
 | `slos/roadmap-service-rounds.yaml`: its records and alert, panels 103 to 107 of `roadmap-pipeline.json`, `project_review/sre.py`, `roadmap/error_budget.py` | a row with no failed run has no error ratio, so a mean over hours holds only the hours with a failure | **zero fill** of the error query |
 | `roadmap/incident.py` (error query of the SLO) | the sum of no series is 0 | none for the zero case |

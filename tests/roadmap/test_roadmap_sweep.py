@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from devops_cli.exceptions import GitNetworkError
 from devops_cli.exceptions.k8s import ClusterJobExistsError
 from devops_cli.exceptions.roadmap import SharedStateUnavailableError
 from devops_cli.exceptions.valkey import ValkeyConnectionError
@@ -19,6 +20,7 @@ from devops_cli.k8s.cluster_job import (
     sweep_workflow,
 )
 from devops_cli.k8s.cluster_secrets import ROADMAP_STATE_VALKEY_ACL_TEMPLATE
+from devops_cli.roadmap.failure import FailureClass
 from devops_cli.roadmap.run import NO_MODEL_ROWS
 from devops_cli.roadmap.sweep import (
     SWEEP_EXCLUDED_ROWS,
@@ -33,6 +35,8 @@ from devops_cli.roadmap.sweep import (
     submit_sweep_workflow,
     sweep_lock_key,
 )
+from devops_cli.telemetry.instruments import SERVICE_JOBS_TOTAL
+from tests.support.fakes.otlp import FakeCollector, counter_value
 
 
 def _sweep_acl_line() -> str:
@@ -261,6 +265,46 @@ def test_run_metrics_sweep_reads_each_status_page_once_for_all_repos() -> None:
     assert metrics_ran == repos
     assert len([r for r in recorded if r[1] == "github"]) == 7
     assert len([r for r in recorded if r[1] == "cloudflare"]) == 7
+
+
+def test_the_metrics_run_counts_each_repository(otlp: FakeCollector) -> None:
+    """`run_metrics_sweep` counts the metrics job of each repository under the row `metrics`. The
+    first repository fails with a network error: the sweep counts the error, handles it, keeps
+    going to the second repository, and the failed list still names the first (#11126, #11128)."""
+    repos = ["example/first", "example/second"]
+
+    def run_repo_metrics(repo: str) -> None:
+        if repo == "example/first":
+            raise GitNetworkError("timeout")
+
+    result = run_metrics_sweep(repos, run_repo_metrics=run_repo_metrics)
+
+    assert (
+        counter_value(
+            otlp,
+            SERVICE_JOBS_TOTAL.name,
+            {
+                "repo": "example/first",
+                "row": "metrics",
+                "result": "error",
+                "severity": "handled_error",
+                "class": FailureClass.NETWORK.value,
+            },
+        ),
+        counter_value(
+            otlp,
+            SERVICE_JOBS_TOTAL.name,
+            {
+                "repo": "example/second",
+                "row": "metrics",
+                "result": "success",
+                "severity": "ok",
+                "class": "none",
+            },
+        ),
+        result.repos,
+        any("example/first" in name for name in result.failed),
+    ) == (1.0, 1.0, ("example/second",), True)
 
 
 def test_run_sweep_runs_steps_in_pipeline_order_and_rereads_after_each() -> None:

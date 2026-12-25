@@ -688,6 +688,85 @@ def test_the_runner_jobs_disagreement_compares_two_counts_of_implement_runs(
         assert _promtool_cases(tmp_path, fact_id, [(series, expected)]) == "", fact_id
 
 
+def _row_pod(metric: str, pod: str, first_minute: int, **labels: str) -> dict[str, str]:
+    """A counter of one sweep pod of `example/project`: 0 at `first_minute`, 1 one minute later,
+    and then no sample, because the pod ends (#11126)."""
+    text = "".join(f', {key}="{value}"' for key, value in labels.items())
+    return {
+        "series": f'{metric}{{job="roadmap-sweep", instance="{pod}", repo="example/project"{text}}}',
+        "values": f"_x{first_minute} 0 1",
+    }
+
+
+@pytest.mark.live("promtool")
+@pytest.mark.parametrize(
+    ("fact_id", "metric", "labels"),
+    [
+        (
+            "prometheus.implement_failures",
+            "devops_cli_service_implement_failures_total",
+            {"class": "test"},
+        ),
+        (
+            "prometheus.stage_successes",
+            "devops_cli_service_jobs_total",
+            {"row": "stage", "result": "success", "severity": "ok", "class": "none"},
+        ),
+    ],
+)
+def test_two_sweep_pods_that_each_count_one_event_give_two(
+    tmp_path: Path, fact_id: str, metric: str, labels: dict[str, str]
+) -> None:
+    """Each pod sends 0 and 1 and ends. A bare range gives 1.5 for each pod, so 3 (#11126)."""
+    pods = [
+        _row_pod(metric, "roadmap-sweep-a", 70, **labels),
+        _row_pod(metric, "roadmap-sweep-b", 90, **labels),
+    ]
+
+    assert _promtool_cases(tmp_path, fact_id, [(pods, [{"labels": "{}", "value": 2}])]) == ""
+
+
+@pytest.mark.live("promtool")
+@pytest.mark.parametrize(
+    ("fact_id", "labels"),
+    [
+        ("prometheus.service_slo1", "{}"),
+        ("prometheus.service_rows_below_objective", '{row="refine"}'),
+    ],
+)
+def test_a_row_with_only_errors_has_the_ratio_zero(
+    tmp_path: Path, fact_id: str, labels: str
+) -> None:
+    """A row that no pod counted as a success has no series with `result="success"`, and its
+    ratio is 0, not a missing value (#11126)."""
+    counts = {"row": "refine", "result": "error", "severity": "handled_error", "class": "network"}
+    pods = [_row_pod("devops_cli_service_jobs_total", "roadmap-sweep-a", 70, **counts)]
+
+    assert _promtool_cases(tmp_path, fact_id, [(pods, [{"labels": labels, "value": 0}])]) == ""
+
+
+def test_each_shipped_query_of_the_job_and_stage_counters_reads_the_row_pods() -> None:
+    """Each filled query and each filled base of the 2 counters selects the two jobs of the row
+    pods and no container: no Service pod counts them (#11126)."""
+    placeholders = window_placeholders(HOUR, "example/project", NAMESPACES)
+    selectors = {
+        (fact.id, matchers)
+        for fact in load_catalog().facts
+        for text in (fact.query, fact.base or "")
+        for matchers in re.findall(
+            r"devops_cli_service_(?:stage_)?jobs_total\{([^{}]*)\}",
+            render_query(text, placeholders),
+        )
+    }
+
+    assert len({fact_id for fact_id, _ in selectors}) == 11
+    assert [
+        fact_id
+        for fact_id, matchers in sorted(selectors)
+        if 'job=~"roadmap-sweep|roadmap-metrics"' not in matchers or "container" in matchers
+    ] == []
+
+
 def _job_times(name: str, started: int, completed: int) -> list[dict[str, str]]:
     """The start time and the completion time gauges of the Job `name` in each minute of the test;
     kube-state-metrics gives 0 as completion time while the Job has no end."""

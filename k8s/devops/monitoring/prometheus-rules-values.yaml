@@ -24,23 +24,33 @@ serverFiles:
       # the Service's own job, and the job of a row pod, which k8s-monitoring names after the pod.
       # The budget used ratio leaves out the readings of the Jobs roadmap-stage, roadmap-implement,
       # roadmap-fix-checks and roadmap-fix-conflict (#4559), which report the same shared window.
-      # The router keeps its own job, so its series, such as
-      # devops_cli_service_identity_refused_total, stay on job="roadmap-service" and get no rule
+      # The router keeps its own job, so its series stay on job="roadmap-service" and get no rule
       # here. Each name follows the `level:metric:operations` form of the Prometheus naming
       # practice. The sums drop the job label, so one recorded series holds the series of the
       # Service and of each row pod, before and after the move.
       - name: roadmap-service-recording
         rules:
           # The failed jobs of one row, beside the successful ones: the alert compares the two
-          # results of one repo and row, so the rule keeps the result label (#4574).
+          # results of one repo and row, so the rule keeps the result label (#4574). A row pod sends
+          # 0 and then its count, and ends. The range is `anchored`, so the record gives the true
+          # count: a bare range extrapolates 0 and 1 to 1.5 (#11126).
           - record: repo_lane_row:devops_cli_service_jobs_total:increase1h
             expr: >-
-              sum by (repo, row, result) (increase(devops_cli_service_jobs_total{job=~"roadmap-service|roadmap-.+"}[1h]))
+              sum by (repo, row, result) (increase(devops_cli_service_jobs_total{job=~"roadmap-service|roadmap-.+"}[1h] anchored))
           # The gauge is 1 while a row waits for its retry time or for new input, by repo, row and
-          # class (#4065).
+          # class (#4065). Each row pod sends the gauge once and then ends, and a later pod sends
+          # its reset to 0 as another series, so the rule reads the sample of the newest pod of
+          # each label set (#11126).
           - record: repo_row_class:devops_cli_service_job_suspended:max
             expr: >-
-              max by (repo, row, class) (devops_cli_service_job_suspended{job=~"roadmap-service|roadmap-.+"})
+              max by (repo, row, class) (
+                last_over_time(devops_cli_service_job_suspended{job=~"roadmap-service|roadmap-.+"}[1h])
+                and (
+                  max_over_time(timestamp(devops_cli_service_job_suspended{job=~"roadmap-service|roadmap-.+"})[1h:1m])
+                  == on (repo, row, class) group_left ()
+                  max by (repo, row, class) (max_over_time(timestamp(devops_cli_service_job_suspended{job=~"roadmap-service|roadmap-.+"})[1h:1m]))
+                )
+              )
           # The spent requests of the last hour over the hourly budget (#3939). The request
           # counter comes over OTLP and the limit from the scrape of the pod, so their instance
           # labels differ: each side is summed to one series, and the ratio needs no join.
@@ -73,17 +83,6 @@ serverFiles:
       # count (#2505).
       - name: roadmap-service
         rules:
-          # A refusal stops every round, also after a restart, until a person removes the halt
-          # record, and /healthz stays healthy. A start that finds the record counts the refusal
-          # again, so the counter stays at 1 and the alert holds while the Service is stopped.
-          - alert: RoadmapServiceIdentityRefused
-            expr: max by (identity) (devops_cli_service_identity_refused_total{job="roadmap-service"}) > 0
-            for: 0m
-            labels:
-              severity: critical
-            annotations:
-              summary: "GitHub refused the identity {{ $labels.identity }} of the roadmap Service"
-              description: "The roadmap Service stopped all rounds and starts no round, also after a restart, until a person removes its halt record. Its health check stays healthy. Repair the GitHub App, remove the halt record, then restart the Service (docs/CLUSTER.md, Roadmap service)."
           # The probe of the Service sends a dry-run create of each Job kind when it starts and every
           # hour, and each real create sets the same gauge (#9493). The gauge is 1 while the API
           # server refuses the last create of the row with HTTP 403 or 422, an admission policy,
@@ -112,36 +111,28 @@ serverFiles:
               summary: "Less than 10% of the GitHub {{ $labels.resource }} budget remains for {{ $labels.job }}"
               description: "The remaining GitHub budget of the resource {{ $labels.resource }} for {{ $labels.job }} stayed under 10% of its limit for 10 minutes, so the requests of the roadmap Service or of a stage Job wait or fail. Lower service.github_requests_per_hour or remove a repository from service.repos, then run devops k8s deploy-stack --stack devops (docs/CLUSTER.md, Roadmap service)."
           # When all jobs of one row of a repository fail in one hour, alert after 30 minutes (#4574).
+          # No pod sends 0 for a result that it did not count, so the recorded successes end 1 hour
+          # after the last one. The ranges are 5 minutes, because a longer one keeps the last value
+          # of the ended series (#11126).
           - alert: RoadmapServiceJobsFailing
             expr: >-
-              sum by (repo, row) (last_over_time(repo_lane_row:devops_cli_service_jobs_total:increase1h{result="error"}[1h])) > 0
+              sum by (repo, row) (last_over_time(repo_lane_row:devops_cli_service_jobs_total:increase1h{result="error"}[5m])) > 0
               unless on (repo, row)
-              sum by (repo, row) (last_over_time(repo_lane_row:devops_cli_service_jobs_total:increase1h{result="success"}[1h])) > 0
+              sum by (repo, row) (last_over_time(repo_lane_row:devops_cli_service_jobs_total:increase1h{result="success"}[5m])) > 0
             for: 30m
             labels:
               severity: warning
             annotations:
               summary: "All {{ $labels.row }} jobs of {{ $labels.repo }} failed in the last hour"
               description: '{namespace="devops"} | json | repo="{{ $labels.repo }}" | row="{{ $labels.row }}" (docs/CLUSTER.md, Roadmap service)'
-          # A round whose job raised an error before its first row (#3666, #4574).
-          - alert: RoadmapServiceRoundsFailing
-            expr: >-
-              sum by (repo) (increase(devops_cli_service_round_failures_total{job=~"roadmap-service|roadmap-sweep"}[1h])) > 0
-              unless on (repo)
-              sum by (repo) (increase(devops_cli_service_jobs_total{job=~"roadmap-service|roadmap-sweep"}[1h])) > 0
-            for: 30m
-            labels:
-              severity: warning
-            annotations:
-              summary: "The rounds of {{ $labels.repo }} failed before any row ran in the last hour"
-              description: '{namespace="devops"} | json | repo="{{ $labels.repo }}" (docs/CLUSTER.md, Roadmap service)'
           # A fix-checks Job that ended with no result line (#5027). The watch row counts it with
           # the result `none` when an eviction, a drain (exit 75) or a kill ended it, and starts
           # the next attempt within its cap; with `error` when the command exited 1, and with
-          # `deadline` when its deadline ended it (#6018), which get no attempt. The Service
-          # starts the series at zero, so increase() counts the first one.
+          # `deadline` when its deadline ended it (#6018), which get no attempt. The watch row pod
+          # sends the counter over OTLP, so the rule reads the job of the sweep pods (#11126). The
+          # pod sends 0 before its count, so increase() counts the first one.
           - alert: RoadmapFixChecksJobWithoutResult
-            expr: sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job="roadmap-service", result=~"none|error|deadline"}[1h])) > 0
+            expr: sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job="roadmap-sweep", result=~"none|error|deadline"}[1h] anchored)) > 0
             for: 0m
             labels:
               severity: warning
@@ -151,9 +142,18 @@ serverFiles:
           # One failure class stops the implement job of one repository 3 times in a row (#6039).
           # The gauge counts the stops of the same class in a row and is 0 after a stop of another
           # class or a delivered item (#3069), so the count is the delay and the rule waits no
-          # longer. It selects no pod or instance, so a new pod keeps the same series of the alert.
+          # longer. The implement row pod sends the gauge over OTLP, and each pod sends it once and
+          # then ends, so the rule reads the sample of the newest pod of each label set (#11126).
           - alert: RoadmapServiceImplementConsecutiveFailures
-            expr: max by (repo, class) (devops_cli_service_implement_consecutive_failures{job="roadmap-service"}) >= 3
+            expr: >-
+              max by (repo, class) (
+                last_over_time(devops_cli_service_implement_consecutive_failures{job="roadmap-sweep"}[1h])
+                and (
+                  max_over_time(timestamp(devops_cli_service_implement_consecutive_failures{job="roadmap-sweep"})[1h:1m])
+                  == on (repo, class) group_left ()
+                  max by (repo, class) (max_over_time(timestamp(devops_cli_service_implement_consecutive_failures{job="roadmap-sweep"})[1h:1m]))
+                )
+              ) >= 3
             for: 0m
             labels:
               severity: warning
@@ -367,15 +367,17 @@ serverFiles:
               description: "The roadmap Service did not run the row {{ $labels.row }} of {{ $labels.repo }} for 3 hours, because it failed its limit of rounds in a row (setting service.max_failed_rounds) with the failure class {{ $labels.class }}. The row runs one probe round when its retry time comes, or at once when its input changes. The gauge devops_cli_service_job_retry_after_seconds shows the seconds before the next probe round (docs/CLUSTER.md, Roadmap service)."
           # A model call that the provider refused because its key reached its spend limit (#6821).
           # A stage Job or an implement Job stops for it, and the Service reads the class
-          # spend_limit from the error line of the log of the Job. The jobs counter of a row of the
-          # Service has no class, so the signal of a row is its suspended gauge. The provider names
-          # the cause, and each model call fails until a person acts, so the alert has no wait.
-          # RoadmapServiceJobsFailing still fires for the failed rows.
+          # spend_limit from the error line of the log of the Job. The signal of a row is its
+          # suspended gauge, which stays at 1 while the row waits. The stage and
+          # implement row pods send their counters over OTLP, so the two counts read the job of the
+          # sweep pods, and the gauge is the recorded gauge of the newest pod (#11126). The provider
+          # names the cause, and each model call fails until a person acts, so the alert has no
+          # wait. RoadmapServiceJobsFailing still fires for the failed rows.
           - alert: RoadmapProviderKeySpendLimit
             expr: >-
-              sum by (repo) (increase(devops_cli_service_stage_jobs_total{job="roadmap-service", result="failed", class="spend_limit"}[1h])) > 0
-              or sum by (repo) (increase(devops_cli_service_implement_failures_total{job="roadmap-service", class="spend_limit"}[1h])) > 0
-              or max by (repo) (devops_cli_service_job_suspended{job="roadmap-service", class="spend_limit"}) > 0
+              sum by (repo) (increase(devops_cli_service_stage_jobs_total{job="roadmap-sweep", result="failed", class="spend_limit"}[1h] anchored)) > 0
+              or sum by (repo) (increase(devops_cli_service_implement_failures_total{job="roadmap-sweep", class="spend_limit"}[1h] anchored)) > 0
+              or max by (repo) (repo_row_class:devops_cli_service_job_suspended:max{class="spend_limit"}) > 0
             for: 0m
             labels:
               severity: critical
@@ -402,12 +404,21 @@ serverFiles:
         rules:
           # GitHub's record of the App webhook deliveries (#5017, #4417, #7038). A refusal at the Cloudflare
           # edge answers before the Gateway and the route, so the local counter cannot see it. The
-          # metrics row of the Service sets the gauge, by repo and code, to the unresolved deliveries (no 2xx
-          # answer of the delivery or of a later attempt of its guid) since its last read, and at least in the last 15 minutes, each time it runs
-          # (#6012), and keeps the value of its last read between reads.
+          # metrics row pod sends the gauge over OTLP, by repo and code, with the unresolved
+          # deliveries (no 2xx answer of the delivery or of a later attempt of its guid) since its
+          # last read, and at least in the last 15 minutes, each time it runs (#6012). Each pod
+          # sends it once and then ends, and a later pod sends a new code as another series, so the
+          # rule reads the samples of the newest pod of the repository (#11126).
           - alert: RoadmapServiceWebhookDeliveriesFailed
             expr: >-
-              (sum by (repo) (devops_cli_service_webhook_delivery_failures{job="roadmap-service"}) > 5)
+              (sum by (repo) (
+                last_over_time(devops_cli_service_webhook_delivery_failures{job="roadmap-metrics"}[1h])
+                and (
+                  max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job="roadmap-metrics"})[1h:1m])
+                  == on (repo) group_left ()
+                  max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job="roadmap-metrics"})[1h:1m]))
+                )
+              ) > 5)
               unless on ()
               max_over_time(
                 kube_daemonset_annotations{daemonset="kured", namespace="kube-system", annotation_weave_works_kured_node_lock=~".*\"nodeID\":\".+\".*"}[15m]
@@ -1572,8 +1583,7 @@ serverFiles:
               summary: "Weekly project brain spend exceeded 1.20 USD"
               description: "The 7-day project brain spend across brain_* rows exceeded 1.20 USD ({{ $value | printf \"%.2f\" }} USD). Check the brain spend 7 days panel on the Project Brain dashboard and verify weekly_cap_usd (k8s/README.md, Alerting)."
       # Shared coordination store valkey-roadmap (#4563): fires when the Valkey exporter reports
-      # redis_up == 0 for 5 minutes or when the roadmap Service observes roadmap:v1:sentinel
-      # missing (coordination keys fail closed with exit 75).
+      # redis_up == 0 for 5 minutes (coordination keys fail closed with exit 75).
       - name: valkey-roadmap
         rules:
           - alert: ValkeyRoadmapDown
@@ -1584,14 +1594,6 @@ serverFiles:
             annotations:
               summary: "valkey-roadmap pod {{ $labels.pod }} is down"
               description: "valkey-roadmap reported redis_up == 0 for 5 minutes. Coordination keys fail closed and no roadmap round starts while the store is unreachable (docs/CLUSTER.md, valkey-roadmap)."
-          - alert: ValkeyRoadmapSentinelMissing
-            expr: max(devops_cli_service_shared_state_sentinel_missing{job="roadmap-service"}) > 0
-            for: 1m
-            labels:
-              severity: critical
-            annotations:
-              summary: "valkey-roadmap holds no sentinel key roadmap:v1:sentinel"
-              description: "The roadmap Service found no roadmap:v1:sentinel in valkey-roadmap, so each round fails closed, and a surge release of the Service waits at the start gate of its new pod (ADR 0068). Find the case first. (1) The key never existed: nobody set up the store. A missing sentinel right after a rollout is this case. (2) The key existed and is gone: the store lost its data. To find the case, count sentinel and roadmap:v1:halt with grep -a -c in each file of appendonlydir (the base file and each incr file) in the valkey container, and read the manifest. A count of 0 shows that the key never existed only when the AOF was not rewritten or made again since the first write of the store. As a second signal, read redis_commands_total for del, unlink, flushdb and flushall, and the time of the first set. Write the sentinel only after the owner names the write: devops k8s valkey-roadmap-check --init-sentinel. The command starts a probe pod in namespace default and a Job in namespace devops, and the Job writes and deletes probe keys under roadmap:v1:limits:. A held rollout then completes by itself. (3) When the check says did not answer (exit 75), follow ValkeyRoadmapDown (k8s/README.md, ValkeyRoadmapSentinelMissing; docs/CLUSTER.md, valkey-roadmap)."
       # The cache tier of the roadmap Service (#9201). devops_cli_valkey_cache_errors_total counts
       # each command that Valkey refused, by `error`: `reply` for an error reply of the server, such
       # as the refusal of a stale ACL, and `auth` for a refused authentication. A `connection` error
@@ -2292,9 +2294,9 @@ serverFiles:
         rules:
         - record: slo:sli_error:ratio_rate5m
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[5m])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[5m])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[5m])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[5m])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[5m])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2302,9 +2304,9 @@ serverFiles:
             sloth_window: 5m
         - record: slo:sli_error:ratio_rate30m
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[30m])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[30m])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[30m])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[30m])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[30m])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2312,9 +2314,9 @@ serverFiles:
             sloth_window: 30m
         - record: slo:sli_error:ratio_rate1h
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[1h])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[1h])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[1h])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[1h])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[1h])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2322,9 +2324,9 @@ serverFiles:
             sloth_window: 1h
         - record: slo:sli_error:ratio_rate2h
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[2h])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[2h])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[2h])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[2h])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[2h])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2332,9 +2334,9 @@ serverFiles:
             sloth_window: 2h
         - record: slo:sli_error:ratio_rate6h
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[6h])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[6h])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[6h])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[6h])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[6h])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2342,9 +2344,9 @@ serverFiles:
             sloth_window: 6h
         - record: slo:sli_error:ratio_rate1d
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[1d])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[1d])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[1d])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[1d])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[1d])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2352,9 +2354,9 @@ serverFiles:
             sloth_window: 1d
         - record: slo:sli_error:ratio_rate3d
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[3d])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[3d])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[3d])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[3d])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[3d])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service
@@ -2362,9 +2364,9 @@ serverFiles:
             sloth_window: 3d
         - record: slo:sli_error:ratio_rate4w
           expr: |
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[4w])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[4w])) or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[4w])) * 0)
             /
-            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[4w])))
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[4w])))
           labels:
             sloth_id: roadmap-service-rounds
             sloth_service: roadmap-service

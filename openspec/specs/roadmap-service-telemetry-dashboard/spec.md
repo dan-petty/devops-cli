@@ -16,11 +16,11 @@ The dashboard `k8s/devops/dashboards/roadmap-service-telemetry.json` SHALL exist
 - **AND** it defines a template variable `repo`
 
 ### Requirement: The Service row charts the deferred counters
-The `Roadmap Service` row of `k8s/devops/dashboards/roadmap-service-telemetry.json` SHALL chart `devops_cli_service_implement_jobs_total`, `devops_cli_service_implement_repair_rounds_total`, `devops_cli_service_implement_tokens_total`, and `devops_cli_service_implement_consecutive_failures`, leaving `deferred_metrics` empty and excluding `CONST_SERVICE_METRIC_JOB_SECONDS` (superseded by `devops_cli_roadmap_row_seconds`) in `test_cli_dashboard_service_row_reads_each_series_of_the_service`.
+The `Roadmap Service` row of `k8s/devops/dashboards/roadmap-service-telemetry.json` SHALL chart `devops_cli_service_implement_jobs_total`, `devops_cli_service_implement_repair_rounds_total`, `devops_cli_service_implement_tokens_total`, and `devops_cli_service_implement_consecutive_failures`, leaving `deferred_metrics` empty. `test_cli_dashboard_service_row_reads_each_series_of_the_service` SHALL exclude no series.
 
 #### Scenario: Deferred service counters are charted
 - **WHEN** `uv run pytest tests/grafana/test_grafana_dashboards.py -k test_cli_dashboard_service_row_reads_each_series_of_the_service` runs
-- **THEN** `queried == declared` holds with `CONST_SERVICE_METRIC_JOB_SECONDS` excluded as superseded
+- **THEN** `queried == declared` holds with no excluded series
 
 ### Requirement: Timing panel reads row-seconds histogram
 The timing panel query in `k8s/devops/dashboards/roadmap-service-telemetry.json` SHALL read the `devops_cli_roadmap_row_seconds` histogram grouped by `repo` and `row`, selecting `job=~"$job"` and `repo=~"$repo"`.

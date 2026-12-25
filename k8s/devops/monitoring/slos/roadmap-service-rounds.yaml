@@ -4,6 +4,11 @@
 # `k8s/devops/monitoring/prometheus-rules-values.yaml`, which the Prometheus server loads. The
 # group `roadmap-service-recording` reads the same metric and labels, so a move of the row work
 # changes one selector in each place.
+# The sweep pods and the metrics pods send the runs over OTLP, so the two queries select their two
+# jobs: a run of a command on another host is not a run of the Service. A pod sends no series for a
+# result that it did not count, so the error query fills a row with no failed run with 0 (#11126).
+# The ranges stay bare, because `sloth generate` refuses `anchored`: the rules record a ratio, and a
+# reader of a count calls `event_count_query` of `src/devops_cli/prometheus/slo_specs.py`.
 version: "prometheus/v1"
 service: roadmap-service
 slos:
@@ -15,7 +20,9 @@ slos:
       repository. A run that ends with another result is in neither side.
     sli:
       events:
-        error_query: sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[{{.window}}]))
-        total_query: sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[{{.window}}]))
+        error_query: >-
+          sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result="error"}[{{.window}}]))
+          or sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[{{.window}}])) * 0
+        total_query: sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"roadmap-sweep|roadmap-metrics", result=~"success|error"}[{{.window}}]))
     alerting:
       name: RoadmapServiceRounds

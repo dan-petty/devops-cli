@@ -91,12 +91,22 @@ A devops process in a cluster pod writes a zero sample of each label set of
 `devops_cli_command_total` before its first count (`prime_counter`, #5210, #6425),
 because a command counts at the end of its process and that count is the first point of
 its stream; a command on a workstation keeps its one point.
+A pod of the Workflow `roadmap-sweep` or `roadmap-metrics` does the same for the
+counters of its rows, such as `devops_cli_service_jobs_total` and
+`devops_cli_service_implement_jobs_total` (`emit_primed`, #11126). It sends 0 only for a
+label set that it counts, so one sweep stays inside the series budget below, and a
+result that no pod counted has no series.
+A short pod sends 0 and then its count, some milliseconds apart. `increase()` and
+`rate()` extrapolate past the two samples, so a bare range reads a count of 1 as 1.5. A
+query that counts the events of short pods uses an `anchored` range, such as
+`increase(devops_cli_service_jobs_total[1h] anchored)`, which takes the difference of
+real samples (#11126).
 
-The Service starts each label set of its counters at zero (#3495), and disables
-`_created` series at start through `prometheus_client.disable_created_metrics()`
+The Service starts each label set of the counters that it writes itself at zero (#3495),
+and disables `_created` series at start through
+`prometheus_client.disable_created_metrics()`
 (#8023). So the first count of a label set is in its series, and `/metrics` exports
-no `_created` line. The identity refusal counter starts at zero for the identity of
-the App (#9153). The Service sets the gauge `devops_cli_service_state_unkept` to 0
+no `_created` line. The Service sets the gauge `devops_cli_service_state_unkept` to 0
 for each state record at start, so the alert `RoadmapServiceStateUnkept` reads a
 series before the first write of a record (#10698). The Service sends a zero sample of
 `devops_cli_decision_point_total` for each label set of the decision point registry
@@ -108,11 +118,10 @@ A pod loses a count that it
 makes before its first scrape, because
 `increase()` does not count the first sample of a series. The labels of
 `devops_cli_service_implement_failures_total` are `class` and `repo`. The labels of
-`devops_cli_service_jobs_total` are `repo`, `lane`, `row`, `result`, `severity` and
+`devops_cli_service_jobs_total` are `repo`, `row`, `result`, `severity` and
 `class`. The `class` of an error is its failure class (`provider`, `network`, `ci_infra` and
 the other classes that `CLASS_BY_EXCEPTION` gives), and `none` for a success, a stop or a
 hold (#10640).
-The labels of `devops_cli_service_round_failures_total` are `repo` and `lane` (#3666).
 The labels of `devops_cli_service_implement_jobs_total` are `repo`, `item_class`, `size_bucket` and `result`. The `result` is `succeeded`, `failed` (a Job that failed), `stopped` (a stop that the runner wrote before it exited 0), `evicted` (a pod that the kubelet evicted) or `gone` (#10639).
 The labels of `devops_cli_service_stage_jobs_total` are `repo`, `result` and `class`
 (#4559). A stage Job sends its own series with the job `roadmap-stage`.
@@ -315,6 +324,17 @@ writes by name.
 | `devops_cli_dependencies_tracked` | Gauge | `1` | Tracked dependencies reported by Renovate, by repository and manager; at most 140 series across 7 repositories and 20 managers.. |
 | `devops_cli_dependencies_libyears` | Gauge | `1` | Total dependency lag in libyears reported by Renovate, by repository and manager; at most 140 series across 7 repositories and 20 managers.. |
 | `devops_cli_dependency_update_oldest_pending_seconds` | Gauge | `s` | Age in seconds of the oldest pending dependency update per repository from Renovate, or 0 when none are pending; at most 7 series across 7 repositories.. |
+| `devops_cli_service_jobs_total` | Counter | `1` | Roadmap rows that ended, counted by the row pod under its own job label, by repo, row, result, severity and class. |
+| `devops_cli_service_stage_jobs_total` | Counter | `1` | Stage Jobs that the row stage counted, by repo, result and class. |
+| `devops_cli_service_fix_checks_jobs_total` | Counter | `1` | Fix-checks Jobs that the row watch counted, by repo and result. |
+| `devops_cli_service_implement_jobs_total` | Counter | `1` | Implement Jobs that the row implement counted, by repo, item_class, size_bucket and result. |
+| `devops_cli_service_implement_failures_total` | Counter | `1` | Implement Jobs that ended in a failure, by repo and class. |
+| `devops_cli_service_implement_repair_rounds_total` | Counter | `1` | Repair rounds of the implement Jobs, by repo and item_class. |
+| `devops_cli_service_implement_tokens_total` | Counter | `1` | Tokens that the implement Jobs spent, by repo and item_class. |
+| `devops_cli_service_job_suspended` | Gauge | `1` | Whether a row waits for its next probe round after it failed its limit of rounds, by repo, row and class. |
+| `devops_cli_service_job_retry_after_seconds` | Gauge | `1` | Seconds before the next probe round of a row that waits, by repo, row and class. |
+| `devops_cli_service_implement_consecutive_failures` | Gauge | `1` | Implement Jobs of a repository that failed in a row with one class, by repo and class. |
+| `devops_cli_service_webhook_delivery_failures` | Gauge | `1` | Unresolved failed App webhook deliveries in the window, by repo and code. |
 
 No process sends local savings in USD. `devops_cli_ai_tokens_total{local="true"}`
 counts the tokens that a local model ran for devops-cli. The AI spend dashboard takes

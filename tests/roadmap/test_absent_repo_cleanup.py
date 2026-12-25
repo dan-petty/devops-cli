@@ -14,7 +14,6 @@ from typing import Any
 import pytest
 from fakeredis import FakeServer
 
-from devops_cli.config.constants import CONST_ROADMAP_ABSENT_REPOSITORIES
 from devops_cli.exceptions import ValidationError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap import brain_audit, brain_upkeep
@@ -24,7 +23,6 @@ from devops_cli.roadmap.sweep import (
     absent_repo_waiting_key,
     cleanup_absent_repositories,
 )
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.valkey import valkey_client_on
 
 _NOW = datetime(2026, 12, 22, 4, 0, tzinfo=UTC)
@@ -62,7 +60,6 @@ def test_first_absence_records_hashed_waiting_key_and_deletes_nothing(tmp_path: 
     assert (clone_dir / "README.md").is_file()
     raw = json.loads(client.get(expected_wkey))
     assert raw["repo"] == absent_ref.key
-    assert GLOBAL_METRICS.get_gauge_value(CONST_ROADMAP_ABSENT_REPOSITORIES) == 1.0
 
 
 def test_short_absence_keeps_keys_clone_and_waiting_key(tmp_path: Path) -> None:
@@ -111,7 +108,6 @@ def test_returning_repository_clears_waiting_key_and_keeps_data(tmp_path: Path) 
     assert client.get(wkey) is None
     assert client.get(exact_k) is not None
     assert client.get(pref_k) is not None
-    assert GLOBAL_METRICS.get_gauge_value(CONST_ROADMAP_ABSENT_REPOSITORIES) == 0.0
 
 
 def test_seven_day_cleanup_unlinks_both_patterns_removes_clone_and_logs_once(
@@ -154,7 +150,6 @@ def test_seven_day_cleanup_unlinks_both_patterns_removes_clone_and_logs_once(
     assert not clone_dir.exists()
     info_lines = [r.getMessage() for r in caplog.records if absent_ref.key in r.getMessage()]
     assert len(info_lines) == 1
-    assert GLOBAL_METRICS.get_gauge_value(CONST_ROADMAP_ABSENT_REPOSITORIES) == 0.0
 
 
 def test_duplicate_scan_entries_are_unlinked_once_and_counted_once() -> None:
@@ -222,8 +217,8 @@ def test_an_empty_or_unreadable_list_changes_no_key_and_no_clone(
     assert (_scan_unique_keys(client, "*"), clone_dir.is_dir()) == (keys, True)
 
 
-def test_gauge_counts_waiting_repositories() -> None:
-    """`roadmap_absent_repositories` equals the number of waiting keys."""
+def test_the_result_names_each_waiting_repository() -> None:
+    """The result of the cleanup holds each absent repository that waits for its cleanup."""
     client = valkey_client_on(FakeServer(server_type="valkey"))
     _seed_repo_keys(client, "Acme/One")
     _seed_repo_keys(client, "Acme/Two")
@@ -232,7 +227,6 @@ def test_gauge_counts_waiting_repositories() -> None:
     result = cleanup_absent_repositories(["Acme/Keep"], client=client, now=_NOW)
 
     assert len(result.waiting) == 2
-    assert GLOBAL_METRICS.get_gauge_value(CONST_ROADMAP_ABSENT_REPOSITORIES) == 2.0
 
 
 def test_brain_repair_has_no_off_repo_path() -> None:
