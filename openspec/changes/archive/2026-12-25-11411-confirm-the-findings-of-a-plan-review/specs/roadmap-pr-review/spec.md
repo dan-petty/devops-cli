@@ -1,0 +1,92 @@
+## MODIFIED Requirements
+
+### Requirement: The model decides only what the facts leave open
+When no rule applies, the step SHALL ask two reviewers. The first (`ai.tasks.review`) says whether the diff does what the plan and the issue ask. The second (`ai.tasks.review_defects`) says whether the diff adds a defect. The step SHALL keep only evidence that names a file of the diff, and a discard with no such evidence SHALL become needs fix. For a plan, a confirm run decides needs fix. A request over `roadmap.review.token_budget` SHALL send nothing and fail with the class `limit_reached`.
+
+#### Scenario: A discard with no evidence becomes needs fix
+- **WHEN** a reviewer of a delivery answers discard and names no file of the diff
+- **THEN** the verdict of that reviewer is needs fix
+
+#### Scenario: A request over the cap sends nothing
+- **WHEN** the request of the review is over `roadmap.review.token_budget`
+- **THEN** the judge raises an error that names the setting and sends no model request
+
+### Requirement: Two reviewers judge each head and neither sees the other
+The step SHALL ask each reviewer in a model call of its own, with its own prompt and its own task, and SHALL put no reply of one reviewer in the request of the other. The code default of each of the two tasks SHALL set a `reasoning_effort`. The pull request SHALL get the strongest verdict of the two: issue changed, then discard, then needs fix, then mergeable. When one call or one run with read tools fails, the step SHALL write no verdict.
+
+#### Scenario: One defect holds the pull request
+- **WHEN** the reviewer of the issue answers mergeable for a delivery and the reviewer of defects answers needs fix with a place in the diff
+- **THEN** the verdict is needs fix, the step posts two COMMENT reviews, and only the second one names the defect
+
+#### Scenario: Two clean reviews
+- **WHEN** the two reviewers answer mergeable for a draft delivery
+- **THEN** the verdict is mergeable and the step marks the draft ready
+
+#### Scenario: One reply gives no verdict
+- **WHEN** the verdict file of the agent phase holds the reply of one reviewer only
+- **THEN** the step returns `failed` and writes no review and no label
+
+## ADDED Requirements
+
+### Requirement: A search with read tools finds the texts that a plan leaves opposite
+For a plan, the phase `agent` SHALL make one search after the two reviewers, with the prompt `roadmap_review_search.md` and the task `ai.tasks.review_defects`. The search SHALL hold only the tools `search_code`, `list_files` and `read_file`, which read the clone at the judged head and write nothing. Each claim of the search that is blocking and does not hold SHALL join the statements of the review for defects. A pull request with code SHALL get no search and no confirm run.
+
+#### Scenario: The search reads the head of a plan
+- **WHEN** the work tree of the clone holds another text than the judged head and the search of a plan reads the file
+- **THEN** the tool gives the text of the judged head, and the search gets the tools `search_code`, `list_files` and `read_file` and no other tool
+
+#### Scenario: A small claim is no statement
+- **WHEN** the two reviewers answer mergeable for a plan, and each claim of the search is small or holds
+- **THEN** the phase makes no confirm run and the verdict is mergeable
+
+#### Scenario: A delivery gets the two reviewers only
+- **WHEN** the phase `agent` reviews a delivery
+- **THEN** it asks each of the two reviewers one time and makes no run with tools
+
+### Requirement: A confirm run decides each needs fix of a plan
+When a review of a plan asks for a fix, the phase `agent` SHALL give each statement, with an id, to one confirm run with the prompt `roadmap_review_confirm.md` and the tools of the search. A review SHALL keep needs fix unless the run calls each of its statements false or small. The run SHALL get one more turn for ids with no answer. A statement that still has none SHALL stay, and an unknown id SHALL count for nothing. An issue changed and a discard with evidence in the diff SHALL stand.
+
+#### Scenario: False and small statements do not stop the plan
+- **WHEN** the confirm run answers false or small for each statement of the reviews of a plan
+- **THEN** the verdict is mergeable
+
+#### Scenario: A statement with no answer stays
+- **WHEN** the confirm run gives no answer for one statement and one answer for an unknown id, also after one more turn
+- **THEN** the review of that statement keeps needs fix and names the statement
+
+#### Scenario: The second turn gives only the missing answer
+- **WHEN** the first reply of the confirm run answers false for one of two statements, and the reply of the one more turn answers false only for the other
+- **THEN** both answers count, and the verdict is mergeable
+
+#### Scenario: A discard stands
+- **WHEN** the reviewer of defects answers discard with evidence in the diff and the confirm run confirms a claim of the search
+- **THEN** the verdict is discard, and the review for defects also names the claim
+
+### Requirement: The review of a plan names the statements that the confirm run decided
+A review of a plan that keeps needs fix SHALL name only the statements that stay, each one at a file of the plan with its place and its effect. It SHALL keep the reason of the reviewer when a statement of the reviewer stays. A review that becomes mergeable SHALL name the statements that were not confirmed, each one with the answer false or small. A review names at most 10 statements.
+
+#### Scenario: A confirmed claim stops the plan
+- **WHEN** the two reviewers answer mergeable for a plan, the search gives one blocking claim that does not hold, and the confirm run confirms it as blocking
+- **THEN** the verdict is needs fix, and the review for defects names a file of the plan, the claim, its place and its effect
+
+#### Scenario: A mergeable review names what was not confirmed
+- **WHEN** the confirm run answers false for the statement of one reviewer and small for a claim of the search
+- **THEN** the review of that reviewer names the statement with `false`, and the review for defects names the claim with `small`
+
+### Requirement: Each run with read tools of a plan review has a budget
+The search and the confirm run SHALL each stop at 60 model requests, 120 tool calls or `roadmap.review.token_budget` tokens. In the trial on 34 plans, the median search used 3.1 million input tokens and 375 seconds, and the median confirm run used 165,000 input tokens and 46 seconds.
+
+#### Scenario: A run goes over its budget
+- **WHEN** the search or the confirm run of a plan uses all its requests or tokens and gives no reply
+- **THEN** the verdict file holds the status `limit_reached`, and the step writes no review and no label
+
+### Requirement: A run with read tools that fails gives no verdict
+A search or a confirm run that ends with an error SHALL give a failed review with the class `provider`, and never mergeable. The same result SHALL come when the clone does not hold the judged head. A run that stops at its budget has the status `limit_reached`.
+
+#### Scenario: A run ends with an error
+- **WHEN** the gateway gives an error to the search or to the confirm run of a plan
+- **THEN** the verdict file holds the status `failed` and no reply, and the step writes no review and no label
+
+#### Scenario: The clone does not hold the head
+- **WHEN** git cannot read the judged head in the clone of a plan
+- **THEN** the phase sends no search and the review fails

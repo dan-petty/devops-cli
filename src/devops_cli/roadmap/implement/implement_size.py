@@ -5,8 +5,8 @@ Runner Job CPU and memory sizes live in the suspended CronJob manifests under
 
 - `devops-cli-runner` (default): 4 CPU, 23Gi (`implement`, `fix-checks`, `infra-apply`)
 - `devops-cli-runner-docs-audit`: 3 CPU, 6Gi (`docs-audit`)
-- `devops-cli-runner-fix-conflict`: 1 CPU, 512Mi (`fix-conflict`, `review`)
-- `devops-cli-runner-infra-plan`: 1 CPU, 1Gi (`infra-plan`)
+- `devops-cli-runner-fix-conflict`: 1 CPU, 512Mi (`fix-conflict`)
+- `devops-cli-runner-infra-plan`: 1 CPU, 1Gi (`infra-plan`, `review`)
 
 The admission policy `roadmap-service-jobs` admits those same four sizes, with each limit equal
 to its request and `PYTEST_XDIST_AUTO_NUM_WORKERS` equal to the CPU limit (#2806, #7422). The
@@ -39,7 +39,7 @@ WORKERS_VARIABLE: Final[str] = "PYTEST_XDIST_AUTO_NUM_WORKERS"
 _OWN_TEMPLATES: Final[dict[ServiceRow, JobTemplate]] = {
     ServiceRow.DOCS_AUDIT: RUNNER_DOCS_AUDIT_TEMPLATE,
     ServiceRow.FIX_CONFLICT: RUNNER_FIX_CONFLICT_TEMPLATE,
-    ServiceRow.REVIEW: RUNNER_FIX_CONFLICT_TEMPLATE,
+    ServiceRow.REVIEW: RUNNER_INFRA_PLAN_TEMPLATE,
     ServiceRow.INFRA_PLAN: RUNNER_INFRA_PLAN_TEMPLATE,
 }
 
