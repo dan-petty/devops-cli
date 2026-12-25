@@ -565,6 +565,16 @@ _KEYRING_OF_REMOVED_CREDENTIALS = {
 _VARIABLES_OF_REMOVED_CREDENTIALS = frozenset(
     {"DEVOPS_CLI_TELEMETRY_LOGFIRE_TOKEN", "LOGFIRE_TOKEN"}  # #4515
 )
+# Settings that #11313 removed, with their variables.
+_VARIABLES_OF_REMOVED_SETTINGS = frozenset(
+    {
+        "DEVOPS_CLI_DATA_LOGS_DIR",
+        "DEVOPS_CLI_ROADMAP_BRAIN_DENY_BYTES_MAX",
+        "DEVOPS_CLI_ROADMAP_BRAIN_JOBDIGEST_BYTES_MAX",
+        "DEVOPS_CLI_SERVICE_POLL_INTERVAL_SECONDS",
+        "DEVOPS_CLI_SERVICE_POLL_INTERVAL_IDLE_SECONDS",
+    }
+)
 
 
 def _variables_read() -> set[str]:
@@ -579,6 +589,7 @@ def test_the_variables_are_those_before_one_for_each_read_option_that_had_none_a
     assert sorted(_variables_read()) == sorted(
         (_VARIABLES_BEFORE | _VARIABLES_ADDED | _VARIABLES_OF_LATER_SETTINGS)
         - _VARIABLES_OF_REMOVED_CREDENTIALS
+        - _VARIABLES_OF_REMOVED_SETTINGS
     )
 
 

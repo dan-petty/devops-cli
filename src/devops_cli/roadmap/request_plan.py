@@ -1005,7 +1005,7 @@ def stage_requests(
         git("fetch_branch", clone, "fetch", "-q", "origin", branch, repeat=each_closed),
         *within(store.open_pulls(), cond["orphan_pulls"]),
         *within(store.comments_on(_p("item")), cond["rejected_reason"], repeat=each_item),
-        # The comments of the item for the plan request and `read_comment` (#6167).
+        # The comments of the item for the plan request (#6167).
         *within(store.comments_on(_p("item")), repeat=each_item),
         PlannedRequest("model", req["model_change"], repeat=each_item),
         PlannedRequest(

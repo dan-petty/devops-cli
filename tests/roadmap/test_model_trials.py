@@ -1,10 +1,9 @@
-"""Roadmap model-tier trials: settings, stable share routing, shadow recording, and statistical rules (#5177)."""
+"""Roadmap model-tier trials: settings, stable share routing, and shadow recording (#5177)."""
 
 from __future__ import annotations
 
 import json
 import logging
-from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -15,45 +14,14 @@ if TYPE_CHECKING:
 
 from devops_cli.ai.client.factory import get_task_model
 from devops_cli.config.constants import CONST_AI_JEV_MODEL
-from devops_cli.config.settings import (
-    ModelTrialConfig,
-    Settings,
-    TrialMode,
-    TrialReason,
-)
+from devops_cli.config.settings import Settings, TrialMode
 from devops_cli.roadmap.decision_point import Band, DecisionPoint, Mode, ResolverChain
 from devops_cli.roadmap.job_result import (
     RoadmapJob,
     attempt_context,
     log_job_result,
 )
-from devops_cli.roadmap.model_trials import (
-    AttemptSample,
-    TrialOutcome,
-    evaluate_trial,
-)
 from tests.support.fakes.jev import JevFake
-
-
-def _samples(
-    attempts: int,
-    successes: int,
-    *,
-    start: datetime,
-    cost_usd: float = 1.0,
-    seconds: float = 10.0,
-    step_minutes: int = 30,
-) -> list[AttemptSample]:
-    """Build deterministic attempt samples spanning from `start` forward."""
-    return [
-        AttemptSample(
-            at=start + timedelta(minutes=idx * step_minutes),
-            success=idx < successes,
-            cost_usd=cost_usd,
-            seconds=seconds,
-        )
-        for idx in range(attempts)
-    ]
 
 
 def test_settings_load_model_trials_and_default_empty() -> None:
@@ -69,22 +37,13 @@ def test_settings_load_model_trials_and_default_empty() -> None:
                     "candidate": "ollama/qwen3.8:27b",
                     "mode": "share",
                     "share": 0.2,
-                    "min_attempts": 30,
-                    "max_days": 7,
-                    "reason": "local",
                 }
             ]
         }
     )
     assert len(configured.roadmap.model_trials) == 1
     trial = configured.roadmap.model_trials[0]
-    assert (trial.mode, trial.share, trial.min_attempts, trial.max_days, trial.reason) == (
-        TrialMode.SHARE,
-        0.2,
-        30,
-        7,
-        TrialReason.LOCAL,
-    )
+    assert (trial.mode, trial.share) == (TrialMode.SHARE, 0.2)
 
 
 def test_share_routing_is_stable_and_matches_configured_share() -> None:
@@ -101,9 +60,6 @@ def test_share_routing_is_stable_and_matches_configured_share() -> None:
                     "candidate": "qwen3.8:27b",
                     "mode": "share",
                     "share": 0.2,
-                    "min_attempts": 30,
-                    "max_days": 7,
-                    "reason": "local",
                 }
             ]
         },
@@ -135,9 +91,6 @@ def test_share_trial_writes_result_line_and_leaves_settings_unchanged(
                     "candidate": "qwen3.8:27b",
                     "mode": "share",
                     "share": 0.2,
-                    "min_attempts": 30,
-                    "max_days": 7,
-                    "reason": "local",
                 }
             ]
         },
@@ -200,9 +153,6 @@ def test_shadow_trial_at_decision_point_records_both_and_applies_current(
                     "candidate": "typesafe/jev-2.0",
                     "mode": "shadow",
                     "share": 1.0,
-                    "min_attempts": 30,
-                    "max_days": 7,
-                    "reason": "local",
                 }
             ],
         },
@@ -236,159 +186,6 @@ def test_shadow_trial_at_decision_point_records_both_and_applies_current(
     )
 
 
-def test_decision_rule_reverts_when_candidate_is_worse_below_p05() -> None:
-    """When candidate is worse with `p < 0.05`, the rule returns `revert` (#5177)."""
-    trial = ModelTrialConfig(
-        name="implement-local",
-        task="implement",
-        candidate="qwen3.8:27b",
-        mode=TrialMode.SHARE,
-        share=0.2,
-        min_attempts=30,
-        max_days=7,
-        reason=TrialReason.LOCAL,
-    )
-    start = datetime(2026, 12, 1, tzinfo=UTC)
-    current = _samples(30, 25, start=start)
-    candidate = _samples(30, 10, start=start)
-
-    decision = evaluate_trial(
-        trial,
-        current_model="claude-sonnet-4-5",
-        current_samples=current,
-        candidate_samples=candidate,
-        now=start + timedelta(hours=18),
-    )
-    assert decision.outcome is TrialOutcome.REVERT
-    assert decision.p_value is not None
-    assert decision.p_value < 0.05
-    record = decision.format_record()
-    assert "trial=implement-local" in record
-    assert "outcome=revert" in record
-
-
-def test_decision_rule_reverts_at_once_on_five_failures_in_six_hours() -> None:
-    """Five candidate attempts with zero successes inside 6 hours reverts immediately (#5177)."""
-    trial = ModelTrialConfig(
-        name="stage-zero",
-        task="stage",
-        candidate="qwen3.8:27b",
-        mode=TrialMode.SHARE,
-        share=0.2,
-        min_attempts=30,
-        max_days=7,
-        reason=TrialReason.LOCAL,
-    )
-    now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
-    current = _samples(5, 4, start=now - timedelta(hours=4), step_minutes=30)
-    candidate = _samples(5, 0, start=now - timedelta(hours=4), step_minutes=30)
-
-    decision = evaluate_trial(
-        trial,
-        current_model="claude-sonnet-4-5",
-        current_samples=current,
-        candidate_samples=candidate,
-        now=now,
-    )
-    assert decision.outcome is TrialOutcome.REVERT
-    assert "trial=stage-zero" in decision.format_record()
-    assert "outcome=revert" in decision.format_record()
-
-
-def test_decision_rule_moves_local_holding_grade_80_within_25_percent_efficiency() -> None:
-    """Local candidate holding grade 80 with <=25% higher cost/seconds moves and logs interval (#5177)."""
-    trial = ModelTrialConfig(
-        name="stage-local-qwen",
-        task="stage",
-        candidate="qwen3.8:27b",
-        mode=TrialMode.SHARE,
-        share=0.2,
-        min_attempts=30,
-        max_days=7,
-        reason=TrialReason.LOCAL,
-    )
-    start = datetime(2026, 11, 20, tzinfo=UTC)
-    current = _samples(300, 240, start=start, cost_usd=1.0, seconds=10.0, step_minutes=15)
-    candidate_ok = _samples(300, 270, start=start, cost_usd=1.20, seconds=11.0, step_minutes=15)
-
-    decision = evaluate_trial(
-        trial,
-        current_model="claude-sonnet-4-5",
-        current_samples=current,
-        candidate_samples=candidate_ok,
-        now=start + timedelta(days=5),
-    )
-    assert decision.outcome is TrialOutcome.MOVE
-    record = decision.format_record()
-    assert "outcome=move" in record
-    assert "p=" in record
-    assert "wilson=[" in record
-
-    # Over 25% cost per success increase (1.50*300/270 = 1.667 vs 1.25 -> +33.3%) blocks move
-    candidate_costly = _samples(300, 270, start=start, cost_usd=1.50, seconds=11.0, step_minutes=15)
-    too_costly = evaluate_trial(
-        trial,
-        current_model="claude-sonnet-4-5",
-        current_samples=current,
-        candidate_samples=candidate_costly,
-        now=start + timedelta(days=5),
-    )
-    assert too_costly.outcome is TrialOutcome.CONTINUE
-
-
-def test_decision_rule_keeps_continue_when_local_point_grade_is_below_80() -> None:
-    """A `local` candidate holding grade 60 at p=0.70 returns `continue` until grade 80 (#5177)."""
-    trial = ModelTrialConfig(
-        name="local-below-80",
-        task="implement",
-        candidate="qwen3.8:27b",
-        mode=TrialMode.SHARE,
-        share=0.2,
-        min_attempts=30,
-        max_days=7,
-        reason=TrialReason.LOCAL,
-    )
-    start = datetime(2026, 11, 20, tzinfo=UTC)
-    current = _samples(300, 180, start=start, step_minutes=15)
-    candidate = _samples(300, 210, start=start, step_minutes=15)
-
-    decision = evaluate_trial(
-        trial,
-        current_model="claude-sonnet-4-5",
-        current_samples=current,
-        candidate_samples=candidate,
-        now=start + timedelta(days=5),
-    )
-    assert decision.outcome is TrialOutcome.CONTINUE
-
-
-def test_decision_rule_waits_for_min_attempts_before_comparing() -> None:
-    """Before `min_attempts` on each side (and before `max_days`), decision rule returns `continue` (#5177)."""
-    trial = ModelTrialConfig(
-        name="wait-sample",
-        task="stage",
-        candidate="qwen3.8:27b",
-        mode=TrialMode.SHARE,
-        share=0.2,
-        min_attempts=30,
-        max_days=7,
-        reason=TrialReason.LOCAL,
-    )
-    start = datetime(2026, 12, 1, tzinfo=UTC)
-    current = _samples(10, 9, start=start)
-    candidate = _samples(10, 9, start=start)
-
-    decision = evaluate_trial(
-        trial,
-        current_model="claude-sonnet-4-5",
-        current_samples=current,
-        candidate_samples=candidate,
-        started_at=start,
-        now=start + timedelta(days=2),
-    )
-    assert decision.outcome is TrialOutcome.CONTINUE
-
-
 def test_roadmap_config_parses_and_rejects_model_trials_json() -> None:
     """`roadmap.model_trials` parses JSON strings, treats blank as empty, and rejects non-lists (#5177)."""
     empty_cfg = Settings(roadmap={"model_trials": "   "})
@@ -403,7 +200,6 @@ def test_roadmap_config_parses_and_rejects_model_trials_json() -> None:
                         "task": "stage",
                         "candidate": "qwen3.8:27b",
                         "mode": "shadow",
-                        "reason": "local",
                     }
                 ]
             )
@@ -457,9 +253,6 @@ async def test_shadow_candidate_handles_async_and_scoring_errors(
                     "candidate": "typesafe/jev-2.0",
                     "mode": "shadow",
                     "share": 1.0,
-                    "min_attempts": 30,
-                    "max_days": 7,
-                    "reason": "local",
                 }
             ],
         },
@@ -535,9 +328,6 @@ def test_shadow_candidate_handles_sync_and_scoring_errors(
                     "candidate": "typesafe/jev-2.0",
                     "mode": "shadow",
                     "share": 1.0,
-                    "min_attempts": 30,
-                    "max_days": 7,
-                    "reason": "local",
                 }
             ],
         },

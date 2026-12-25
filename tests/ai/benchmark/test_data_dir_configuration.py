@@ -26,7 +26,6 @@ def test_default_data_constants_and_settings() -> None:
         DEFAULT_CACHE_DATA_DIR,
         DEFAULT_DATA_DIR,
         DEFAULT_FEEDBACK_DATASET_PATH,
-        DEFAULT_LOGS_DATA_DIR,
         DEFAULT_MODELS_DATA_DIR,
         DEFAULT_RAG_DATA_DIR,
         DEFAULT_REVIEWS_DATA_DIR,
@@ -37,7 +36,6 @@ def test_default_data_constants_and_settings() -> None:
     assert DEFAULT_DATA_DIR == Path(".data")
     assert DEFAULT_ANALYSIS_DATA_DIR == Path(".data/analysis")
     assert DEFAULT_REVIEWS_DATA_DIR == Path(".data/reviews")
-    assert DEFAULT_LOGS_DATA_DIR == Path(".data/logs")
     assert DEFAULT_MODELS_DATA_DIR == Path(".data/models")
     assert DEFAULT_CACHE_DATA_DIR == Path(".data/cache")
     assert DEFAULT_BENCHMARKS_DATA_DIR == Path(".data/benchmarks")
@@ -50,7 +48,6 @@ def test_default_data_constants_and_settings() -> None:
     assert data_cfg.dir == DEFAULT_DATA_DIR
     assert data_cfg.analysis_dir == DEFAULT_ANALYSIS_DATA_DIR
     assert data_cfg.reviews_dir == DEFAULT_REVIEWS_DATA_DIR
-    assert data_cfg.logs_dir == DEFAULT_LOGS_DATA_DIR
     assert data_cfg.models_dir == DEFAULT_MODELS_DATA_DIR
     assert data_cfg.cache_dir == DEFAULT_CACHE_DATA_DIR
     assert data_cfg.benchmarks_dir == DEFAULT_BENCHMARKS_DATA_DIR
@@ -66,11 +63,10 @@ def test_default_data_constants_and_settings() -> None:
 
     assert [
         env_mod.env_var_for_option(key)
-        for key in ("data.dir", "data.reviews_dir", "data.logs_dir", "data.rag_dir", "data.tls_dir")
+        for key in ("data.dir", "data.reviews_dir", "data.rag_dir", "data.tls_dir")
     ] == [
         "DEVOPS_CLI_DATA_DIR",
         "DEVOPS_CLI_DATA_REVIEWS_DIR",
-        "DEVOPS_CLI_DATA_LOGS_DIR",
         "DEVOPS_CLI_DATA_RAG_DIR",
         "DEVOPS_CLI_DATA_TLS_DIR",
     ]
@@ -86,7 +82,6 @@ def test_data_config_cascades_custom_base_dir() -> None:
     assert cfg.dir == custom_base
     assert cfg.analysis_dir == custom_base / "analysis"
     assert cfg.reviews_dir == custom_base / "reviews"
-    assert cfg.logs_dir == custom_base / "logs"
     assert cfg.models_dir == custom_base / "models"
     assert cfg.cache_dir == custom_base / "cache"
     assert cfg.benchmarks_dir == custom_base / "benchmarks"
@@ -107,7 +102,7 @@ def test_data_config_cascades_custom_base_dir() -> None:
 def test_load_settings_cascades_devops_cli_data_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify that DEVOPS_CLI_DATA_DIR populates all 10 child data paths."""
+    """Verify that DEVOPS_CLI_DATA_DIR populates each child data path."""
     from devops_cli.config.settings import load_settings
 
     custom_dir = tmp_path / "custom_agent_dir"
@@ -117,7 +112,6 @@ def test_load_settings_cascades_devops_cli_data_dir(
     assert settings.data.dir == custom_dir
     assert settings.data.analysis_dir == custom_dir / "analysis"
     assert settings.data.reviews_dir == custom_dir / "reviews"
-    assert settings.data.logs_dir == custom_dir / "logs"
     assert settings.data.models_dir == custom_dir / "models"
     assert settings.data.cache_dir == custom_dir / "cache"
     assert settings.data.benchmarks_dir == custom_dir / "benchmarks"
@@ -203,7 +197,7 @@ def test_get_benchmarks_base_dir_isolation(tmp_path: Path, monkeypatch: pytest.M
 def test_load_settings_defaults_when_data_section_omitted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify that when the data section is omitted from config.yaml, all 11 default paths are populated."""
+    """Verify that when the data section is omitted from config.yaml, each default path is populated."""
     from devops_cli.config.defaults import (
         DEFAULT_ANALYSIS_DATA_DIR,
         DEFAULT_AUDIT_LOG_PATH,
@@ -211,7 +205,6 @@ def test_load_settings_defaults_when_data_section_omitted(
         DEFAULT_CACHE_DATA_DIR,
         DEFAULT_DATA_DIR,
         DEFAULT_FEEDBACK_DATASET_PATH,
-        DEFAULT_LOGS_DATA_DIR,
         DEFAULT_MODELS_DATA_DIR,
         DEFAULT_RAG_DATA_DIR,
         DEFAULT_REVIEWS_DATA_DIR,
@@ -228,7 +221,6 @@ def test_load_settings_defaults_when_data_section_omitted(
     assert settings.data.dir == DEFAULT_DATA_DIR
     assert settings.data.analysis_dir == DEFAULT_ANALYSIS_DATA_DIR
     assert settings.data.reviews_dir == DEFAULT_REVIEWS_DATA_DIR
-    assert settings.data.logs_dir == DEFAULT_LOGS_DATA_DIR
     assert settings.data.models_dir == DEFAULT_MODELS_DATA_DIR
     assert settings.data.cache_dir == DEFAULT_CACHE_DATA_DIR
     assert settings.data.benchmarks_dir == DEFAULT_BENCHMARKS_DATA_DIR

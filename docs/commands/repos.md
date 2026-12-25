@@ -261,7 +261,6 @@ devops repos worktrees add [OPTIONS] <issue>
 | `--repo-dir`, `-r` | `path` | - | Repository root directory. |
 | `--reclaim` / `--no-reclaim` | `boolean` | `True` | First remove the worktrees of merged pull requests, as prune --confirm does. --no-reclaim skips this. |
 | `--dry-run`, `-n` | `boolean` | - | Preview execution plan without mutating external state. |
-| `--scratch-max-age` | `string` | - | Remove `.data/agent/scratch` entries older than this duration (e.g. 7d, 14d, 24h). |
 | `--format` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Emit output as JSON. |
 
