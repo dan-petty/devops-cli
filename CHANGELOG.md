@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.427.2](https://github.com/dan-petty/devops-cli/compare/v0.427.1...v0.427.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** update vite to v8.4.6 ([#11603](https://github.com/dan-petty/devops-cli/issues/11603)) ([03c7669](https://github.com/dan-petty/devops-cli/commit/03c76692b2cc039a01b9acfd48c3853b89b2b099))
+* **rag:** let rag-ingest wait for the embedding limit ([#11591](https://github.com/dan-petty/devops-cli/issues/11591)) ([1fd10c3](https://github.com/dan-petty/devops-cli/commit/1fd10c36353d00a24eecaf21068fc4dc325379cc))
+* **research:** delete expired pages of the research index ([#11570](https://github.com/dan-petty/devops-cli/issues/11570)) ([1123710](https://github.com/dan-petty/devops-cli/commit/11237109ce55e18705c86bfcccec3a7e7483551f)), refs [#11227](https://github.com/dan-petty/devops-cli/issues/11227)
+* **roadmap:** count the task step requests in the shared windows ([#11562](https://github.com/dan-petty/devops-cli/issues/11562)) ([e8a13a3](https://github.com/dan-petty/devops-cli/commit/e8a13a3004d8e414d2af64f9f4ee581b34121fa7))
+* **roadmap:** stop a delivery with a value that nothing measured ([#11598](https://github.com/dan-petty/devops-cli/issues/11598)) ([8ab3565](https://github.com/dan-petty/devops-cli/commit/8ab356563a8c2baf2dd53d28b4d1185aaa5336c9))
+
 ## [0.427.1](https://github.com/dan-petty/devops-cli/compare/v0.427.0...v0.427.1) (2026-12-25)
 
 
