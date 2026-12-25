@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.428.4](https://github.com/dan-petty/devops-cli/compare/v0.428.3...v0.428.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** let a refused weekly fit reach its correct cut ([#11589](https://github.com/dan-petty/devops-cli/issues/11589)) ([b1cf878](https://github.com/dan-petty/devops-cli/commit/b1cf878266c441697fe2bc6d494858cac6eef276))
+
 ## [0.428.3](https://github.com/dan-petty/devops-cli/compare/v0.428.2...v0.428.3) (2026-12-25)
 
 
