@@ -810,7 +810,7 @@ k8s/
 │   ├── configmap-overrides.yaml # Empty override ConfigMap patched by homelab (mounted via DEVOPS_CLI_CONFIG_OVERRIDE)
 │   ├── configmap-roadmap-limits.yaml # Concurrency limits ConfigMap (agent, implement, refine, research, steward, task, triage) for roadmap Workflows
 │   ├── cronjob.yaml          # Suspended CronJob devops-cli, the template of every cluster job
-│   ├── runner-sizes/         # Suspended CronJob templates for runner Jobs (base 4/23Gi, docs-audit 3/6Gi, fix-conflict 1/512Mi, infra-plan 1/1Gi)
+│   ├── runner-sizes/         # Suspended CronJob templates for runner Jobs (base 4/9Gi, docs-audit 3/6Gi, fix-conflict 1/512Mi, infra-plan 1/1Gi)
 │   ├── workflowtemplate-roadmap-implement.yaml # Argo WorkflowTemplate for the implement job (#3105)
 │   ├── workflowtemplate-stage.yaml    # Argo WorkflowTemplate for the stage job (#6594)
 │   ├── cronjob-repos-drift.yaml # Nightly drift check of the repository settings

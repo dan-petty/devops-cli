@@ -1,11 +1,10 @@
 # Concurrency limits of the roadmap Workflows, one semaphore key for each lane (#4809, #6592, ADR
 # 0049): `refine` runs 2 Workflows at one time (#4568), and each other lane runs 1. `implement` is
-# the lane of the implement Workflows and `agent` is the lane of the stage Workflows. The largest
-# node has too little room for two implement pods (23.1 Gi each), so Argo queues the second Workflow
-# of a lane before it makes a pod (#11248). A stage pod (12.6 Gi) fits beside an implement pod only
-# while that node has 35.6 Gi free for the two. With less room, the later pod waits. Give a Workflow
-# one key only: while a Workflow waits for two keys, Argo stops each other Workflow that needs one
-# of them.
+# the lane of the implement Workflows and `agent` is the lane of the stage Workflows. Argo queues the
+# second Workflow of a lane before it makes a pod (#11248). A stage pod (12.6 Gi), an implement pod
+# (9.1 Gi) and the pod of a fix-checks Job (9.1 Gi, in no lane) fit on one node that has 30.8 Gi
+# free (#11509). With less room, the later pod waits. Give a Workflow one key only: while a
+# Workflow waits for two keys, Argo stops each other Workflow that needs one of them.
 apiVersion: v1
 kind: ConfigMap
 metadata:

@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
 import yaml
+from kubernetes.utils.quantity import parse_quantity
 
 from devops_cli.config import constants
 from devops_cli.exceptions.k8s import ClusterJobError
@@ -528,8 +530,8 @@ def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
             assert mount.get("readOnly") is True
 
     agent_resources = templates["agent"]["container"]["resources"]
-    assert agent_resources["requests"]["memory"] == "23Gi"
-    assert agent_resources["limits"]["memory"] == "23Gi"
+    assert agent_resources["requests"]["memory"] == "9Gi"
+    assert agent_resources["limits"]["memory"] == "9Gi"
 
     stage_doc = yaml.safe_load(
         (REPO_ROOT / "k8s" / "devops" / "workflowtemplate-stage.yaml").read_text(encoding="utf-8")
@@ -538,6 +540,33 @@ def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
     stage_agent = next(c for c in stage_set["containers"] if c["name"] == "agent")
     assert stage_agent["resources"]["requests"]["memory"] == "12Gi"
     assert stage_agent["resources"]["limits"]["memory"] == "12Gi"
+
+
+def _pod_requests(template: dict[str, Any]) -> tuple[Decimal, Decimal]:
+    """The CPU and the memory that the containers of one step pod request together, with the
+    native sidecars, which run beside the container of the template."""
+    running = [
+        template["container"],
+        *(c for c in template.get("initContainers", []) if c.get("restartPolicy") == "Always"),
+    ]
+    requests = [container["resources"]["requests"] for container in running]
+    return (
+        sum((parse_quantity(r["cpu"]) for r in requests), Decimal(0)),
+        sum((parse_quantity(r["memory"]) for r in requests), Decimal(0)),
+    )
+
+
+def test_the_prepare_pod_of_an_implement_workflow_asks_for_the_room_of_the_agent_pod() -> None:
+    """The volume `run` ties each later pod to the node of `prepare`, so a node with too little
+    room for `agent` must not get `prepare` (#11509)."""
+    document = next(
+        doc
+        for doc in _devops_documents()
+        if doc["kind"] == "WorkflowTemplate"
+        and doc["metadata"]["name"] == IMPLEMENT_WORKFLOW_TEMPLATE
+    )
+    templates = {template["name"]: template for template in document["spec"]["templates"]}
+    assert _pod_requests(templates["prepare"]) == _pod_requests(templates["agent"])
 
 
 def _devops_documents() -> list[dict[str, Any]]:
@@ -551,8 +580,8 @@ def _devops_documents() -> list[dict[str, Any]]:
 
 
 def test_the_implement_and_the_stage_workflows_each_queue_in_a_lane_of_one() -> None:
-    """The largest node has too little room for two implement pods. Argo queues the second unit of
-    a lane before it makes a pod, so the unit does not wait as an unschedulable pod (#11248)."""
+    """Argo queues the second unit of a lane before it makes a pod, so the unit does not wait as an
+    unschedulable pod (#11248)."""
     documents = _devops_documents()
     limits = next(
         doc["data"]

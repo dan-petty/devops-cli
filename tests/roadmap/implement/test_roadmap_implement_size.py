@@ -83,7 +83,7 @@ def test_each_job_type_selects_its_cronjob_template() -> None:
         (ServiceRow.FIX_CONFLICT, RUNNER_FIX_CONFLICT_TEMPLATE, "1", "512Mi"),
         (ServiceRow.REVIEW, RUNNER_INFRA_PLAN_TEMPLATE, "1", "1Gi"),
         (ServiceRow.INFRA_PLAN, RUNNER_INFRA_PLAN_TEMPLATE, "1", "1Gi"),
-        (ServiceRow.FIX_CHECKS, RUNNER_TEMPLATE, "4", "23Gi"),
+        (ServiceRow.FIX_CHECKS, RUNNER_TEMPLATE, "4", "9Gi"),
     ],
 )
 def test_runner_job_keeps_template_resources_and_sets_workers_from_cpu(
@@ -101,7 +101,7 @@ def test_runner_job_keeps_template_resources_and_sets_workers_from_cpu(
 
 
 def test_template_cpu_raises_when_cpu_request_is_missing() -> None:
-    cronjob = copy.deepcopy(_template_with_resources(RUNNER_TEMPLATE, "4", "23Gi"))
+    cronjob = copy.deepcopy(_template_with_resources(RUNNER_TEMPLATE, "4", "9Gi"))
     inits = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"]
     agent = next(c for c in inits if c["name"] == "agent")
     del agent["resources"]["requests"]["cpu"]
