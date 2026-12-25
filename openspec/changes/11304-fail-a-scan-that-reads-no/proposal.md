@@ -16,7 +16,7 @@
 - **Both commands print the number of files that they read and exit 1 when it is zero.** The command prints `Files read: <n>.` in every output format: to stdout in table output, before the findings or the present success line, and to stderr in a serialized run (`--json`, `--format`). A count of 0 raises `ScanReadNoFilesError` (`The scan read zero files under '<path>'.`) after that line, so the command exits 1. A serialized run raises the same error before it writes its document, and keeps its stdout a single JSON document.
 - **`devops scan complexity` names each file that it cannot parse.** The command prints `Could not parse <path>.` for each entry of `unparseable`, with the same path rule that the location of a finding uses. It writes the line to stdout in table output and to stderr in serialized output.
 - **Code deleted:** `scan_injection_file`, `scan_injection_paths`, `_collect_injection_findings` (`src/devops_cli/commands/scan.py:676-682`) and the deferred import at `:678`. `scan_injection_target` is the one entry point, for a file target and for a directory target.
-- A consumer observes the change: a scan that read no file, or whose target is missing, now exits 1, and both commands print the count. The change therefore carries a spec delta: two ADDED requirements in the capability `prompt-injection-detection`, and the new capability `scan-target-coverage` for the target rules that both commands share.
+- A consumer observes the change: a scan that read no file, or whose target is missing, now exits 1, and both commands print the count. The change therefore carries a spec delta: two ADDED requirements in the capability `prompt-injection-detection`, one MODIFIED requirement in the capability `scan-json-stdout`, and the new capability `scan-target-coverage` for the target rules that both commands share.
 - The change fits one pull request.
 
 ## Capabilities
@@ -28,6 +28,7 @@
 ### Modified Capabilities
 
 - `prompt-injection-detection`: two ADDED requirements, "Hidden-folder rule reads the path below the target" and "Pruned-folder rule reads the path below the target". No present requirement changes: the detectors, the `devops scan injection` command and its SARIF and `--fail-on` behavior stay as the spec gives them.
+- `scan-json-stdout`: the requirement "JSON stdout parses" says that a run that an error ends before its report writes the message of the error and no document. The wrapper of each command does this today (`src/devops_cli/core/cli.py:600-604`), and a scan that reads zero files now ends this way.
 
 ## Impact
 
@@ -37,7 +38,7 @@
 - `src/devops_cli/lang/en/messages.py`: the messages `scan.files_read` and `scan.complexity_unparseable`.
 - `src/devops_cli/commands/scan.py`: `scan_injection`, `scan_complexity`, the helper `_require_files_read`, and the import of `scan_injection_target`.
 - Tests: `tests/security/test_prompt_injection.py`, `tests/commands/test_scan_injection.py`, `tests/core/test_scan_complexity.py`, `tests/commands/test_scan.py` and `tests/ai/agents/test_security_sandbox_and_protection.py`. The last three hold present tests that assert the silent pass and change with it.
-- No new dependency, no option change, no manifest change and no help text change. The generated `docs/commands/scan.md` and `docs/CLI_REFERENCE.md` stay as they are, which the tasks check with `devops docs generate`.
+- No new dependency, no option change, no manifest change and no help text change. The generated `docs/ERRORS.md` gets one row for each of the two new errors. The generated `docs/commands/scan.md` and `docs/CLI_REFERENCE.md` stay as they are.
 
 ## Feasibility
 
