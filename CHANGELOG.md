@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.429.0](https://github.com/dan-petty/devops-cli/compare/v0.428.7...v0.429.0) (2026-12-25)
+
+
+### Features
+
+* **roadmap:** run the refine unit in five phases ([#11678](https://github.com/dan-petty/devops-cli/issues/11678)) ([858b6e1](https://github.com/dan-petty/devops-cli/commit/858b6e1ece4fc847c87e909a2728d9d8a67c6fbf)), refs [#10265](https://github.com/dan-petty/devops-cli/issues/10265)
+
+
+### Bug Fixes
+
+* **infra:** let a plan go on without a host outside its limit ([#11606](https://github.com/dan-petty/devops-cli/issues/11606)) ([ba9b344](https://github.com/dan-petty/devops-cli/commit/ba9b3445e87831ebd83b0b3fb333fa5a1e284f08)), refs [#11572](https://github.com/dan-petty/devops-cli/issues/11572)
+* **roadmap:** leave the window wait out of the task clock ([#11640](https://github.com/dan-petty/devops-cli/issues/11640)) ([28cc28d](https://github.com/dan-petty/devops-cli/commit/28cc28d789eaca6f79120cc62860a10def132a5f)), refs [#11593](https://github.com/dan-petty/devops-cli/issues/11593)
+* **roadmap:** read owner/name#N before a quoted title ([#11675](https://github.com/dan-petty/devops-cli/issues/11675)) ([9645c33](https://github.com/dan-petty/devops-cli/commit/9645c334dd039aeca6d7f95e73c3ef523da8f8c1)), refs [#11554](https://github.com/dan-petty/devops-cli/issues/11554)
+
 ## [0.428.7](https://github.com/dan-petty/devops-cli/compare/v0.428.6...v0.428.7) (2026-12-25)
 
 
