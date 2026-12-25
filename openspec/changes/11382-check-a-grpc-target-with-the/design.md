@@ -44,7 +44,7 @@ The new module `src/devops_cli/sandbox/grpc_health.py` holds the `Health/Check` 
 def check_health(
     address: str, authority: str, service: str, timeout: float
 ) -> tuple[ProbeStatus, str, str]:
-    options = (("grpc.enable_http_proxy", 0), ("grpc.default_authority", authority))
+    options = (*_NO_PROXY, ("grpc.default_authority", authority))
     request = health_pb2.HealthCheckRequest(service=service)
     with grpc.insecure_channel(address, options=options) as channel:
         try:
@@ -58,9 +58,9 @@ def check_health(
     return ProbeStatus.PASS if serving else ProbeStatus.FAIL, name, name
 ```
 
-It gives the probe status, the text of the message and the name of the gRPC status. The two channel options are necessary:
+It gives the probe status, the text of the message and the name of the gRPC status. The channel options are necessary:
 
-- **`grpc.enable_http_proxy` 0.** Without it, gRPC reads `grpc_proxy`, `https_proxy` and `http_proxy` and sends `CONNECT <address>` to that proxy. The probe then dials an address that it did not vet, and a healthy server fails when the proxy refuses. `SECURITY.md` rule 2 says that the clients ignore these variables.
+- **`_NO_PROXY = (("grpc.enable_http_proxy", 0), ("grpc.address_http_proxy_enabled_addresses", ""))`.** gRPC has two proxy settings, and each option stops one of them. Without the first, gRPC reads `grpc_proxy`, `https_proxy` and `http_proxy`. Without the second, it reads `GRPC_ADDRESS_HTTP_PROXY` and `GRPC_ADDRESS_HTTP_PROXY_ENABLED_ADDRESSES`. It then sends `CONNECT <address>` to that proxy. So the probe dials an address that it did not vet, and a healthy server fails when the proxy refuses. Do not use the option `grpc.address_http_proxy` with an empty value: it also stops the proxy, but gRPC then prints an error line in each run. `SECURITY.md` rule 2 says that the clients ignore these variables.
 - **`grpc.default_authority`.** Without it, the authority of the request is the IP address. A server that routes by host name then refuses the request. `probe_http` also sends the name.
 
 The stubs type the return value of `Check` as unknown, so the local variable `response` has its type written out. `_STATUS_NAMES` maps each number of `HealthCheckResponse.ServingStatus.items()` to its name. A number that the client does not know is printed as it is, because `ServingStatus.Name()` raises `ValueError` for it.
@@ -72,7 +72,7 @@ The stubs type the return value of `Check` as unknown, so the local variable `re
 ```python
 target = _authority(host, port)
 start = time.perf_counter()
-status, text, grpc_status = ProbeStatus.FAIL, "", None
+status, text, grpc_status = ProbeStatus.FAIL, "", None  # The result when no call was made.
 try:
     for address in vet_addresses(host, port, EgressLevel.PRIVATE):
         status, text, grpc_status = check_health(
@@ -117,7 +117,11 @@ The `details` of the result hold `host`, `port`, `service` and `grpc_status`. `g
 
 ### Print the message as text
 
-`_render_probe_report` (`src/devops_cli/commands/sandbox.py:378-399`) gives `r.message` to a Rich table, which reads `[...]` as markup. This change is the first that puts free text of a server into the message. A server that ends the call with the details `[/run/db] refused` makes the command stop with `closing tag '[/run/db]' doesn't match any open tag`, and print no result. The row uses `escape_text(r.message or "-")`. The module already imports `escape_text`.
+`_render_probe_report` (`src/devops_cli/commands/sandbox.py:378-399`) gives `r.message` to a Rich table, which reads `[...]` as markup. This change is the first that puts free text of a server into the message. A server that ends the call with the details `[/run/db] refused` makes the command stop with `closing tag '[/run/db]' doesn't match any open tag`, and print no result.
+
+The target of a gRPC result has brackets for an IPv6 address. Rich reads `[fd00::1]` as a tag and removes it, so the column shows `:50051` only.
+
+The row uses `escape_text(r.message or "-")` and `escape_text(r.target)`, and the title uses `escape_text(report.target)`. The module already imports `escape_text`.
 
 ### Service propagation
 
@@ -138,12 +142,14 @@ In `tests/sandbox/test_sandbox_probe.py`:
 | a server with no health service | `FAIL` and `the health service is not available` |
 | the `http_server` fixture | `FAIL`. Before the change it gives `PASS` |
 | a silent listener with `timeout=0.2` | `TIMEOUT` |
-| `svc.example.com` answers `127.0.0.3`, `127.0.0.2` and `127.0.0.1`, and `192.0.2.1` at a second lookup. `127.0.0.3` refuses the connection, and a silent listener has the same port on `127.0.0.2`. The three proxy variables name `refusing_port` | `PASS` and one lookup. The test fails without the proxy option, with a dial of the host name, and with no step to the next address after `UNAVAILABLE` or `DEADLINE_EXCEEDED` |
+| `svc.example.com` answers `127.0.0.3`, `127.0.0.2` and `127.0.0.1`, and `192.0.2.1` at a second lookup. `127.0.0.3` refuses the connection, and a silent listener has the same port on `127.0.0.2`. The three proxy variables and `GRPC_ADDRESS_HTTP_PROXY` name `refusing_port`, and `GRPC_ADDRESS_HTTP_PROXY_ENABLED_ADDRESSES` is `127.0.0.0/8` | `PASS`, one lookup and one recorded request. The test fails without each of the two proxy options, with a dial of the host name, and with no step to the next address after `UNAVAILABLE` or `DEADLINE_EXCEEDED` |
+| `svc.example.com` answers `127.0.0.1` and `127.0.0.3`, with the service `stopped` | `NOT_SERVING`: an answer ends the loop |
 | a listener that sends one empty HTTP/2 SETTINGS frame and keeps what it reads | the bytes hold `svc.example.com:<port>` |
 | `metadata.google.internal`, and a name that answers `169.254.169.254` | `FAIL` and `cloud metadata`. This is a pin: it also passes before the change |
 | a name that no lookup finds | `FAIL` and `the lookup of the host failed` |
 | the command for a registered sandbox and for a raw `host:port`, with `--service checkout` and with no option | exit 0, `PASS`, and the recorded name |
-| the command for a server that ends the call with the details `[/run/db] refused` | exit 1, and `[/run/db]` in the output |
+| the command for a server that ends the call with the details `[/run/db] refused` | exit 1, and `INTERNAL: [/run/db] refused` in the output. The text `[/run/db]` alone proves nothing, because the error of Rich also holds it |
+| the command for the target `[fd00::1]:9` | the line `Probe Results: [fd00::1]:9`, and a line that starts with `GRPC` and `[fd00::1]:9`. The message also holds the address, so a search in the full output proves nothing |
 
 A test that calls a gRPC server stops on the old source at the network guard: the C core of gRPC opens the port, so the guard does not know it and refuses the TCP connection of the old probe. The HTTP listener is the test that shows the defect itself.
 

@@ -68,7 +68,7 @@ The gRPC check MUST report `FAIL` when `Health/Check` returns `NOT_FOUND` for th
 
 ### Requirement: The gRPC check dials only vetted addresses
 
-The gRPC check SHALL resolve the target one time at the private egress level and dial only the admitted IP addresses, in their order and each for at most the probe timeout. It SHALL dial the next address when an address does not answer or refuses the connection. It SHALL take no proxy from the environment, and SHALL send the target as the authority of the request. It MUST report `FAIL` when an address of the target is refused.
+The gRPC check SHALL resolve the target one time at the private egress level and dial only the admitted IP addresses, in their order and each for at most the probe timeout. It SHALL dial the next address when an address does not answer or refuses the connection, and SHALL stop at the first answer. It SHALL take no proxy from the environment, and SHALL send the target as the authority of the request. It MUST report `FAIL` when an address of the target is refused.
 
 #### Scenario: Target resolves to a refused address
 
@@ -77,8 +77,13 @@ The gRPC check SHALL resolve the target one time at the private egress level and
 
 #### Scenario: Two addresses fail and the environment names a proxy
 
-- **WHEN** the target host resolves to an address that refuses the connection, an address that never answers and the address of a serving health server, and `http_proxy` names a port that refuses connections
+- **WHEN** the target host resolves to an address that refuses the connection, an address that never answers and the address of a serving health server, and `http_proxy` and `GRPC_ADDRESS_HTTP_PROXY` name a port that refuses connections
 - **THEN** the result has status `PASS` and the probe resolved the host one time
+
+#### Scenario: The first address answers
+
+- **WHEN** the target host resolves to the address of a health server that returns `NOT_SERVING` and to an address that refuses the connection
+- **THEN** the result message names `NOT_SERVING`
 
 #### Scenario: Server routes by host name
 
@@ -87,12 +92,17 @@ The gRPC check SHALL resolve the target one time at the private egress level and
 
 ### Requirement: The result table prints a message as text
 
-The result table of `devops sandbox probe` SHALL print each message as text, and SHALL NOT read a part in brackets as markup.
+The result table of `devops sandbox probe` SHALL print each message and each target as text, and SHALL NOT read a part in brackets as markup.
 
 #### Scenario: Server ends the call with an error text in brackets
 
 - **WHEN** a health server ends the call with `INTERNAL` and the details `[/run/db] refused`, and a test runs `devops sandbox probe` with `--protocol grpc`
-- **THEN** the output contains `[/run/db]` and the command exits 1
+- **THEN** the output contains `INTERNAL: [/run/db] refused` and the command exits 1
+
+#### Scenario: Target is an IPv6 address
+
+- **WHEN** a test runs `devops sandbox probe` with `--protocol grpc` for the target `[fd00::1]:9`
+- **THEN** the title and the target column contain `[fd00::1]:9`
 
 ### Requirement: Probe help names the service option
 
