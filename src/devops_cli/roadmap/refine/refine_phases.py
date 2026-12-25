@@ -491,7 +491,8 @@ def publish_refine(store: RoadmapStore, folders: RunFolders, *, repo: str, item:
     refined: list[RefinedItem] = []
     failed: list[RefineFailure] = []
     with attempt_context((judged or decided or state).tally):
-        failure = (judged and judged.failure) or (decided and decided.failure) or None
+        outputs = (part for part in (judged, decided) if part is not None)
+        failure = next((part.failure for part in outputs if part.failure is not None), None)
         if failure is not None and state.round_ is not None:
             failed.append(failure.for_item(state.round_.item))
             if failure.credentials:
