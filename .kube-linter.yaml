@@ -38,3 +38,50 @@ customChecks:
     params:
       key: ^argocd\.argoproj\.io/sync-options$
       value: ^(.*,)?(Prune=false,(.*,)?Delete=false|Delete=false,(.*,)?Prune=false)(,.*)?$
+  # A WorkflowTemplate sends an ACL user of valkey-roadmap that its job can use. The users agent and
+  # brain may not write the item read model or the record lock (ROADMAP_STATE_VALKEY_ACL_TEMPLATE,
+  # src/devops_cli/k8s/cluster_secrets.py), so a template sends one of them only with a command that
+  # writes neither. The first list below holds these commands. The second list holds the commands
+  # that write no item while `roadmap.<row>.mode` of ConfigMap devops-cli-config is not on. The
+  # check does not see an override of an environment, which this render does not hold.
+  - name: roadmap-state-user
+    description: >-
+      Indicates when a WorkflowTemplate sends an ACL user of valkey-roadmap that its job cannot use.
+    remediation: >-
+      Set DEVOPS_CLI_ROADMAP_STATE_USER to sweep and read DEVOPS_CLI_ROADMAP_STATE_PASSWORD from
+      key sweep of Secret valkey-roadmap-auth. Add a command to the check only with the proof that
+      it writes no key of an item.
+    template: cel-expression
+    scope:
+      objectKinds: [Any]
+    params:
+      check: |-
+        object.kind == "WorkflowTemplate" && object.spec.templates.exists(t,
+          ((has(t.container) ? [t.container] : [])
+            + (has(t.script) ? [t.script] : [])
+            + (has(t.containerSet) ? t.containerSet.containers : [])
+            + (has(t.initContainers) ? t.initContainers : [])
+            + (has(t.sidecars) ? t.sidecars : [])
+          ).exists(c, has(c.env) && c.env.exists(user,
+            user.name == "DEVOPS_CLI_ROADMAP_STATE_USER" && !(
+              c.env.exists(password,
+                password.name == "DEVOPS_CLI_ROADMAP_STATE_PASSWORD"
+                && password.valueFrom.secretKeyRef.key == user.value)
+              && (user.value in ["router", "sweep"]
+                || (has(c.args) && size(c.args) > 2 && c.args[0] == "roadmap" && (
+                  [c.args[1], c.args[2]] in [
+                    ["step", "outcome-fit"],
+                    ["review", "due"],
+                    ["brain", "weekly"],
+                    ["brain", "purge"]
+                  ]
+                  || [
+                    ["step", "grade-check", "grade_check"],
+                    ["step", "usage-errors", "usage_errors"],
+                    ["brain", "daily", "brain"]
+                  ].exists(row, row[0] == c.args[1] && row[1] == c.args[2]
+                    && !objects.exists(o, o.kind == "ConfigMap"
+                      && o.metadata.name == "devops-cli-config"
+                      && o.data["devops-cli.yaml"].matches(
+                        "(?m)^  " + row[2] + ":\\n(    .*\\n)*?    mode: [\"']?on\\b")))))))))
+        ) ? "the job cannot use its ACL user of valkey-roadmap" : ""
