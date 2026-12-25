@@ -5,7 +5,7 @@
     "context": "../.."
   },
   "features": {
-    "ghcr.io/devcontainers/features/common-utils:2": {
+    "ghcr.io/devcontainers/features/common-utils:2.7.1": {
       "installZsh": "true",
       "configureZshAsDefaultShell": "true",
       "username": "vscode",
@@ -13,7 +13,7 @@
       "userGid": "1000",
       "upgradePackages": "true"
     },
-    "ghcr.io/dan-petty/devcontainer-features/podman-in-podman:1": {
+    "ghcr.io/dan-petty/devcontainer-features/podman-in-podman:1.0.0": {
       "dockerCompat": true
     }
   },

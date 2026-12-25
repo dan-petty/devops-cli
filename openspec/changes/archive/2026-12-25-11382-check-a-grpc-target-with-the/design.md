@@ -119,7 +119,7 @@ The `details` of the result hold `host`, `port`, `service` and `grpc_status`. `g
 
 `_render_probe_report` (`src/devops_cli/commands/sandbox.py:378-399`) gives `r.message` to a Rich table, which reads `[...]` as markup. This change is the first that puts free text of a server into the message. A server that ends the call with the details `[/run/db] refused` makes the command stop with `closing tag '[/run/db]' doesn't match any open tag`, and print no result.
 
-The target of a gRPC result has brackets for an IPv6 address. Rich reads `[fd00::1]` as a tag and removes it, so the column shows `:50051` only.
+The target of a gRPC result has brackets for an IPv6 address. Rich reads `[fd00:ec2::254]` as a tag and removes it, so the column shows `:50051` only.
 
 The row uses `escape_text(r.message or "-")` and `escape_text(r.target)`, and the title uses `escape_text(report.target)`. The module already imports `escape_text`.
 
@@ -149,7 +149,7 @@ In `tests/sandbox/test_sandbox_probe.py`:
 | a name that no lookup finds | `FAIL` and `the lookup of the host failed` |
 | the command for a registered sandbox and for a raw `host:port`, with `--service checkout` and with no option | exit 0, `PASS`, and the recorded name |
 | the command for a server that ends the call with the details `[/run/db] refused` | exit 1, and `INTERNAL: [/run/db] refused` in the output. The text `[/run/db]` alone proves nothing, because the error of Rich also holds it |
-| the command for the target `[fd00::1]:9` | the line `Probe Results: [fd00::1]:9`, and a line that starts with `GRPC` and `[fd00::1]:9`. The message also holds the address, so a search in the full output proves nothing |
+| the command for the target `[fd00:ec2::254]:9` | the line `Probe Results: [fd00:ec2::254]:9`, and a line that starts with `GRPC` and `[fd00:ec2::254]:9`. The message also holds the address, so a search in the full output proves nothing |
 
 A test that calls a gRPC server stops on the old source at the network guard: the C core of gRPC opens the port, so the guard does not know it and refuses the TCP connection of the old probe. The HTTP listener is the test that shows the defect itself.
 

@@ -101,8 +101,8 @@ The result table of `devops sandbox probe` SHALL print each message and each tar
 
 #### Scenario: Target is an IPv6 address
 
-- **WHEN** a test runs `devops sandbox probe` with `--protocol grpc` for the target `[fd00::1]:9`
-- **THEN** the title and the target column contain `[fd00::1]:9`
+- **WHEN** a test runs `devops sandbox probe` with `--protocol grpc` for the target `[fd00:ec2::254]:9`
+- **THEN** the title and the target column contain `[fd00:ec2::254]:9`
 
 ### Requirement: Probe help names the service option
 
