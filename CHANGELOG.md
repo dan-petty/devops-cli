@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.424.3](https://github.com/dan-petty/devops-cli/compare/v0.424.2...v0.424.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** name the failed hook of an agent run in the log ([#11412](https://github.com/dan-petty/devops-cli/issues/11412)) ([c3bddf4](https://github.com/dan-petty/devops-cli/commit/c3bddf445b2f6dff7c56aaaf511083d0eb32568a))
+
 ## [0.424.2](https://github.com/dan-petty/devops-cli/compare/v0.424.1...v0.424.2) (2026-12-25)
 
 
