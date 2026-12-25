@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.424.9](https://github.com/dan-petty/devops-cli/compare/v0.424.8...v0.424.9) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** pin Style Dictionary only in the devtools image ([#11424](https://github.com/dan-petty/devops-cli/issues/11424)) ([826ea2b](https://github.com/dan-petty/devops-cli/commit/826ea2b18010e3302fbb67ccbf376a608da5a74a))
+
 ## [0.424.8](https://github.com/dan-petty/devops-cli/compare/v0.424.7...v0.424.8) (2026-12-25)
 
 
