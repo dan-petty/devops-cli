@@ -24,7 +24,12 @@ from devops_cli.exceptions.k8s import ClusterJobExistsError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import UNIT_KEY_ANNOTATION
 from devops_cli.k8s.cluster_job_api import ClusterJobs
-from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION, RunnerUnit, launch
+from devops_cli.roadmap.job_launcher import (
+    CREATED_AT_ANNOTATION,
+    RunnerUnit,
+    is_service_poll_paused,
+    launch,
+)
 from devops_cli.roadmap.steps.review_state import REVIEW_JOB_DEADLINE_SECONDS
 
 logger = logging.getLogger(__name__)
@@ -129,9 +134,10 @@ def run_review_round(
     jobs: ClusterJobs | None = None,
     recorded_pulls: Mapping[int, _ReviewHeadHolder] | None = None,
 ) -> ReviewRound:
-    """Create one phased runner Job per due review in `due` according to `roadmap.review.mode`."""
+    """Create one phased runner Job per due review in `due` according to `roadmap.review.mode`, and
+    none during the maintenance pause of a scheduled run (#11130)."""
     mode = load_settings().roadmap.review.mode
-    if mode == "off" or not due:
+    if mode == "off" or not due or is_service_poll_paused():
         return ReviewRound()
 
     moment = now or datetime.now(UTC)

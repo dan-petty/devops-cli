@@ -220,7 +220,7 @@ devops roadmap sweep [OPTIONS]
 | :--- | :--- | :--- | :--- |
 | `--repo` | `string` | `` | Repository owner/name, or empty for all. |
 | `--event` | `string` | `` | Webhook event whose rows are due in this pass, as event.action, such as issues.labeled. The pass runs these rows first and waits for the lock of another sweep. Default: none. *(Env: `ROADMAP_SWEEP_EVENT`)* |
-| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
+| `--skip-if-paused` | `boolean` | - | Create no Job and no Workflow while the maintenance pause `roadmap:pause` is in force. The rows still run, so they read the end of the units that run (#11130). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 | `--dry-run` | `boolean` | - | Print planned sweep repositories without running. |
 
 ---
@@ -417,7 +417,7 @@ devops roadmap renovate-artifacts [OPTIONS]
 
 ## `devops roadmap pause`
 
-**Pause new Service runner Jobs in `valkey-roadmap` until a future UTC timestamp (#7454). A scheduled roadmap run that passes `--skip-if-paused` stops while the pause is in force, and a manual run keeps its behavior (#8979).**
+**Pause new Service runner Jobs in `valkey-roadmap` until a future UTC timestamp (#7454). A scheduled roadmap run that passes `--skip-if-paused` stops while the pause is in force, and a manual run keeps its behavior (#8979). The scheduled sweep runs its rows and creates no Job and no Workflow (#11130).**
 
 ```bash
 devops roadmap pause [OPTIONS]

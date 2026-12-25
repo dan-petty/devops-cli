@@ -62,9 +62,9 @@ def test_a_sigterm_while_the_lock_is_held_releases_the_lock() -> None:
 
     with (
         pytest.raises(AttemptKilled) as killed,
-        acquire_sweep_lock("example/app", client=client) as acquired,
+        acquire_sweep_lock("example/app", client=client) as held,
     ):
-        assert acquired is True
+        assert held is not None
         assert signal.getsignal(signal.SIGTERM) not in (before, signal.SIG_DFL, None)
         signal.raise_signal(signal.SIGTERM)
 
@@ -77,16 +77,16 @@ def test_the_lock_is_released_on_a_normal_exit_and_on_another_error() -> None:
     client = MagicMock()
     client.lock.return_value = lock
 
-    with acquire_sweep_lock("example/app", client=client) as acquired:
-        assert acquired is True
+    with acquire_sweep_lock("example/app", client=client) as held:
+        assert held is not None
     assert lock.release.call_count == 1
 
     lock.release.reset_mock()
     with (
         pytest.raises(RuntimeError, match="a fault of the row"),
-        acquire_sweep_lock("example/app", client=client) as acquired,
+        acquire_sweep_lock("example/app", client=client) as held,
     ):
-        assert acquired is True
+        assert held is not None
         raise RuntimeError("a fault of the row")
     assert lock.release.call_count == 1
 

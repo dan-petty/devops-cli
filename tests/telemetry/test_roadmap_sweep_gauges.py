@@ -1,6 +1,6 @@
-"""The two gauges that a scheduled sweep pod sends over OTLP, which `RoadmapSweepStalled` reads: the
-time of the last complete sweep of each repository, and the time that the maintenance pause last
-stopped a scheduled run (#11120).
+"""Two gauges that a scheduled pod sends over OTLP: the time of the last complete sweep of each
+repository, which `RoadmapSweepStalled` reads, and the time that the maintenance pause last stopped
+a scheduled run (#11120).
 
 Prometheus does not scrape a sweep pod, so a value that the pod writes only to the registry of the
 Service's `/metrics` is lost. The collector is the fake of the OTLP fixture, and a gauge point is
@@ -105,26 +105,25 @@ def test_the_deadline_in_a_later_repository_keeps_the_time_of_the_earlier_one(
 
 
 @pytest.mark.usefixtures("keyring_store", "roadmap_state_valkey", "shared_valkey")
-def test_a_paused_sweep_sends_the_time_of_the_pause_and_no_success(
+def test_a_run_that_the_pause_stops_sends_the_time_of_the_stop(
     cli: Callable[..., Any], otlp: FakeCollector
 ) -> None:
-    """A scheduled sweep that the maintenance pause stops sends the time of that stop, so the alert
-    can tell a pause from a stalled sweep."""
+    """A scheduled run that the maintenance pause stops sends the time of that stop."""
     now = datetime.now(UTC)
     until = (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     pause_mod.pause_service(until, now=now)
 
-    res = cli("roadmap", "sweep", "--repo", "example/app", "--skip-if-paused")
+    res = cli("roadmap", "split", "--limit", "2", "--repo", "example/app", "--skip-if-paused")
 
     assert res.exit_code == 0, res.output
     ((attributes, value),) = otlp.points(LAST_PAUSED)
-    assert (attributes, otlp.points(LAST_SUCCESS)) == ({}, [])
+    assert attributes == {}
     assert now.timestamp() <= value <= datetime.now(UTC).timestamp()
 
 
 def test_each_roadmap_series_of_the_stalled_alert_is_a_declared_gauge() -> None:
-    """`RoadmapSweepStalled` reads its two roadmap series from the sweep pods, and a pod sends only
-    the metrics of `INSTRUMENTS`."""
+    """`RoadmapSweepStalled` reads its roadmap series from the sweep pods, and a pod sends only the
+    metrics of `INSTRUMENTS`."""
     groups = yaml.safe_load(RULES.read_text(encoding="utf-8"))["serverFiles"][
         "devops_cli_alerting_rules.yml"
     ]["groups"]
@@ -143,4 +142,4 @@ def test_each_roadmap_series_of_the_stalled_alert_is_a_declared_gauge() -> None:
         if selector.metric.startswith("devops_cli_roadmap_")
     }
 
-    assert (read, read - gauges) == ({LAST_SUCCESS, LAST_PAUSED}, set())
+    assert (read, read - gauges) == ({LAST_SUCCESS}, set())

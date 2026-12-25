@@ -109,13 +109,11 @@ tests:
     interval: 5m
     input_series:
       - series: 'devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
-        values: '0x2 stale'
+        # A sweep each 5 minutes until 1500m, which runs its rows during the pause (#11130).
+        values: '0+300x300 stale'
       - series: 'devops_cli_service_triggers_total{job="roadmap-service", repo="example/app", source="poll"}'
         values: '0x320'
-      # The pause stops a scheduled sweep each 5 minutes from 5m to 1500m.
-      - series: 'devops_cli_roadmap_run_last_paused_timestamp_seconds{job="roadmap-sweep"}'
-        values: '_ 300+300x299 stale'
-      # Another scheduled command that stops for the pause has its own schedule.
+      # Another scheduled command stops for the pause and sends the time of the stop.
       - series: 'devops_cli_roadmap_run_last_paused_timestamp_seconds{job="roadmap-split"}'
         values: '0+300x320'
     alert_rule_test:

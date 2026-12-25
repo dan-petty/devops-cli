@@ -496,6 +496,15 @@ def installation_id_from_settings(repo: str | None = None) -> str:
     return "default"
 
 
+def shared_state_of(repo: str) -> SharedState | None:
+    """The shared state of the installation of `repo`, or None when `roadmap.state.url` names no
+    store, as on a workstation."""
+    tier = roadmap_state_tier()
+    if tier is None:
+        return None
+    return SharedState(tier.client, installation_id_from_settings(repo))
+
+
 def request_limits_from_settings() -> RequestLimits:
     """Build `RequestLimits` from `service.github_requests_per_hour` and content window settings."""
     from devops_cli.config.settings import load_settings
@@ -555,4 +564,5 @@ __all__ = [
     "installation_id_from_settings",
     "request_limits_from_settings",
     "shared_state_client",
+    "shared_state_of",
 ]

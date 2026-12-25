@@ -544,18 +544,18 @@ def test_a_sweep_that_waited_its_full_time_names_the_event_in_a_warning(
     assert REPO in warnings[0]
 
 
-def test_a_sweep_that_the_maintenance_pause_stops_names_the_event(
+def test_a_sweep_during_the_maintenance_pause_runs_its_rows_and_names_the_event(
     webhooks: TestClient, cluster: FakeCluster, cli: Callable[..., Any], ran: list[str]
 ) -> None:
     """The Service creates the sweep of an event during the pause too, and no later sweep knows the
-    event. So the line of the stopped sweep names it."""
+    event. The sweep creates no unit, so its line names the event (#11130)."""
     now = datetime.now(UTC)
     pause.pause_service((now + timedelta(hours=1)).isoformat(), now=now)
     assert _deliver(webhooks, "issue_comment", _comment("implement: retry")) == 202
 
     result = _run_sweep(cli, _workflows(cluster)[0])
 
-    assert (result.exit_code, ran) == (0, [])
+    assert (result.exit_code, ran[0], sorted(ran)) == (0, "implement", sorted(ROWS))
     assert "issue_comment.retry" in result.output
 
 

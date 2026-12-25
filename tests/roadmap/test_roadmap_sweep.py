@@ -146,8 +146,8 @@ def test_acquire_sweep_lock_returns_guard_and_releases_on_exit() -> None:
     client = MagicMock()
     client.lock.return_value = lock
 
-    with acquire_sweep_lock("example/app", client=client, renew_interval=60.0) as acquired:
-        assert acquired is True
+    with acquire_sweep_lock("example/app", client=client, renew_interval=60.0) as held:
+        assert held is not None
         lock.acquire.assert_called_once_with(blocking=False)
 
     lock.release.assert_called_once()

@@ -164,19 +164,15 @@ serverFiles:
           # repositories of the setting `service.repos`, which the trigger counter of the Service
           # names, and removes those with a complete sweep in the last 15 minutes. Thus the length of
           # a stall has no limit, and a repository that never had a sweep counts. The counter gives a
-          # delivery of each other repository the name `other`, which no sweep has. A scheduled sweep
-          # that the maintenance pause stops sends its time, and the rule gives nothing for 15 minutes.
-          # The first sweep after a deployment can need 25 minutes: 10 for the sweep that runs, 5 to
-          # the next tick and 10 for the new sweep.
+          # delivery of each other repository the name `other`, which no sweep has. A sweep during the
+          # maintenance pause runs its rows and sends its success time (#11130). The first sweep after
+          # a deployment can need 25 minutes: 10 for the sweep that runs, 5 to the next tick and 10
+          # for the new sweep.
           - alert: RoadmapSweepStalled
             expr: >-
-              (
-                group by (repo) (devops_cli_service_triggers_total{job="roadmap-service", repo!="other"})
-                unless on (repo)
-                time() - max by (repo) (last_over_time(devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep"}[1h])) < 900
-              )
-              unless on ()
-              time() - max(last_over_time(devops_cli_roadmap_run_last_paused_timestamp_seconds{job="roadmap-sweep"}[1h])) < 900
+              group by (repo) (devops_cli_service_triggers_total{job="roadmap-service", repo!="other"})
+              unless on (repo)
+              time() - max by (repo) (last_over_time(devops_cli_roadmap_sweep_last_success_timestamp_seconds{job="roadmap-sweep"}[1h])) < 900
             for: 25m
             labels:
               severity: warning
