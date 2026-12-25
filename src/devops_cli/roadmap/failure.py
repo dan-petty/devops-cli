@@ -449,8 +449,9 @@ _CAUSE_RULES: Final[tuple[tuple[FailureClass, re.Pattern[str]], ...]] = (
     _rule(FailureClass.REFUSED_TOOL, r"exceeded max retries|refused by (the )?policy"),
 )
 
-# The line of an error of the CLI with its code, as `print_error` writes it for an exception that
-# escaped a command (`main.py`). The code is in capitals, so the pattern ignores no case.
+# The line of an error of the CLI with its code, as `main.py` writes it for an exception of no
+# `DevOpsCLIError` class that escaped a command. A `DevOpsCLIError` writes its message with no code,
+# so it does not match. The code is in capitals, so the pattern ignores no case.
 _CLI_ERROR_LINE: Final[re.Pattern[str]] = re.compile(r"^✗ [A-Z][A-Z0-9_]*: ", re.MULTILINE)
 
 # Rules for the checks of the item. The log of a check names its tool.

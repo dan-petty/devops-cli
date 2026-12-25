@@ -518,11 +518,11 @@ def test_explain_names_the_hold_of_the_implement_lane(job_world: JobWorld) -> No
     (#11389)."""
     number = seed_staged(job_world.store)
     free = _explain(job_world, number)
-    for _ in range(3):
+    for hour in (2, 2, 2, 3):
         get_consecutive_failures().failed(
             STAGE_REPO,
             FailureClass.JOB_START_FAILED.value,
-            at=datetime(2026, 12, 14, 2, 0, tzinfo=UTC),
+            at=datetime(2026, 12, 14, hour, 0, tzinfo=UTC),
         )
 
     held = _explain(job_world, number)

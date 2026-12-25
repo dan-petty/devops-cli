@@ -3546,14 +3546,15 @@ def test_an_item_that_changes_during_the_report_keeps_its_status_and_the_class_o
 
 
 def _hold_lane(*, ago: timedelta, repo: str = STAGE_REPO, digest: str = DIGEST_A) -> datetime:
-    """Three start failures of `repo` in a row on the image `digest`, the last one `ago`. The
-    start time of the hold."""
+    """Four start failures of `repo` in a row on the image `digest`, the last one `ago` and one day
+    after the others. The start time of the hold."""
     last = datetime.now(UTC) - ago
-    for _ in range(3):
+    since = last - timedelta(days=1)
+    for at in (since, since, since, last):
         get_consecutive_failures().failed(
-            repo, FailureClass.JOB_START_FAILED.value, job_digest=digest, at=last
+            repo, FailureClass.JOB_START_FAILED.value, job_digest=digest, at=at
         )
-    return last
+    return since
 
 
 def _two_disjoint_items(store: InMemoryRoadmapStore, repo: StageRepo) -> tuple[int, int]:
@@ -3606,7 +3607,7 @@ def test_a_held_lane_creates_no_job_and_writes_nothing_on_the_item(
         _otlp(),
         SERVICE_IMPLEMENT_HOLD_START_TIMESTAMP.name,
         {"repo": STAGE_REPO, "class": "job_start_failed"},
-    ) == pytest.approx(since.timestamp())
+    ) == pytest.approx(since.timestamp(), abs=1)
     assert (
         MESSAGES.roadmap.implement_held.format(
             repo=STAGE_REPO, since=f"{since:%Y-%m-%dT%H:%M:%SZ}", failure_class="job_start_failed"
