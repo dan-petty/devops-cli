@@ -1221,13 +1221,15 @@ def test_an_embedding_benchmark_names_each_server_by_host_and_port(
 
 
 def _embed_every_text(web: WebFake) -> None:
-    """Make each Ollama embedding request of the stub answer with one vector for each text."""
+    """Make each embedding request of the stub, to Ollama or to an OpenAI-compatible server,
+    answer with one vector for each text."""
 
     def answer(request: httpx2.Request) -> httpx2.Response | None:
-        if request.url.path != "/api/embed":
+        if not request.url.path.endswith(("/api/embed", "/v1/embeddings")):
             return None
-        texts = json.loads(request.content)["input"]
-        return httpx2.Response(200, json={"embeddings": [[1.0, 0.0, 0.5] for _ in texts]})
+        vectors = [[1.0, 0.0, 0.5] for _ in json.loads(request.content)["input"]]
+        rows = [{"index": index, "embedding": vector} for index, vector in enumerate(vectors)]
+        return httpx2.Response(200, json={"embeddings": vectors, "data": rows})
 
     web.serve(answer)
 
@@ -1271,28 +1273,51 @@ def test_an_embedding_dry_run_prints_the_planned_requests_and_writes_no_report(
     ) == (0, [11434, 11435], [], False, [], False, "")
 
 
+@pytest.mark.parametrize(
+    "target",
+    [
+        pytest.param(
+            (
+                "--models",
+                "m1,m2@http://example.com:11436",
+                "--servers",
+                "http://example.com:11434,http://example.com:11435",
+            ),
+            id="ollama",
+        ),
+        pytest.param(
+            ("--models", "m1", "--provider", "openai", "--servers", "https://example.com/v1"),
+            id="openai-server",
+        ),
+        pytest.param(
+            ("--models", "m1,m2@http://example.com:11434", "--provider", "gateway"),
+            id="gateway-and-an-ollama-endpoint",
+        ),
+        pytest.param(
+            ("--models", "m1,m2@https://example.com:4000/v1", "--provider", "ollama"),
+            id="ollama-and-the-gateway-endpoint",
+        ),
+    ],
+)
 def test_an_embedding_dry_run_plans_the_requests_that_the_run_sends(
-    tmp_path: Path, web: WebFake, cli: Callable[..., Any]
+    tmp_path: Path,
+    web: WebFake,
+    cli: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+    target: tuple[str, ...],
 ) -> None:
     """Verify the JSON plan of a dry run holds each URL and model that the run with the same
-    options sends a request for, a `model@endpoint` only to its endpoint, and that the run saves
-    its report to the benchmark folder and to the path of `--output` (#11379)."""
+    options sends a request for: a `model@endpoint` only to its endpoint, and each server at the
+    path of the API that the run calls there. The run saves its report to the benchmark folder
+    and to the path of `--output` (#11379)."""
+    monkeypatch.setenv("DEVOPS_CLI_AI_OLLAMA_URLS", "http://example.com:11434")
+    monkeypatch.setenv("DEVOPS_CLI_AI_GATEWAY_URL", "https://example.com:4000/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-environment")
     _embed_every_text(web)
     output = tmp_path / "report.json"
-    options = [
-        "ai",
-        "benchmark",
-        "--type",
-        "embedding",
-        "--models",
-        "m1,m2@http://example.com:11436",
-        "--servers",
-        "http://example.com:11434,http://example.com:11435",
-        "--code",
-        str(_source_tree(tmp_path)),
-        "--output",
-        str(output),
-    ]
+    code = str(_source_tree(tmp_path))
+    options = ["ai", "benchmark", "--type", "embedding", *target, "--code", code]
+    options += ["--output", str(output)]
 
     plan = json.loads(cli(*options, "--dry-run", "--format", "json").stdout)
     run = cli(*options)

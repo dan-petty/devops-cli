@@ -20,7 +20,7 @@ from devops_cli.ai.benchmark.embedding_tasks import (
     EmbeddingEvalPair,
 )
 from devops_cli.ai.benchmark.labels import server_label
-from devops_cli.ai.benchmark.model_spec import parse_model_spec
+from devops_cli.ai.benchmark.model_spec import configured_provider, parse_model_spec
 from devops_cli.ai.benchmark.retrieval_metrics import rank_corpus, score_retrieval
 from devops_cli.ai.benchmark.runner import _get_benchmarks_base_dir, _key_for_endpoint
 from devops_cli.ai.rag.embeddings import EmbeddingsEngine
@@ -245,9 +245,7 @@ class EmbeddingBenchmarkRunner:
         """
         from pydantic import ValidationError as PydanticValidationError
 
-        from devops_cli.ai.benchmark.model_spec import parse_model_spec
         from devops_cli.exceptions import ValidationError
-        from devops_cli.http.urls import get_url_origin
 
         endpoint = server_url
         clean_model, explicit_endpoint = parse_model_spec(model_name)
@@ -259,16 +257,9 @@ class EmbeddingBenchmarkRunner:
 
         resolved_provider = self.provider
         if endpoint:
-            endpoint_origin = get_url_origin(endpoint)
-            ollama_origins = {
-                origin for u in self.settings.ai.ollama_urls if (origin := get_url_origin(u))
-            }
-            gateway_origin = get_url_origin(self.settings.ai.gateway_url or "")
-            if endpoint_origin and endpoint_origin in ollama_origins:
-                resolved_provider = "ollama"
-            elif endpoint_origin and gateway_origin and endpoint_origin == gateway_origin:
-                resolved_provider = "gateway"
-            elif self.provider == "gateway":
+            configured = configured_provider(self.settings.ai, endpoint)
+            resolved_provider = configured or self.provider
+            if configured is None and self.provider == "gateway":
                 raise ValidationError(
                     f"Embedding benchmark endpoint '{server_label(endpoint)}' does not match "
                     f"configured gateway_url '{server_label(self.settings.ai.gateway_url or '')}'. "

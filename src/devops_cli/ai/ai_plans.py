@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from devops_cli.ai.benchmark.model_spec import parse_model_spec
+from devops_cli.ai.benchmark.model_spec import configured_provider, parse_model_spec
 from devops_cli.ai.endpoints import resolve_ai_plan_base
 from devops_cli.ai.rag.identifiers import find_code_identifier
 from devops_cli.config.constants import (
@@ -29,7 +29,7 @@ from devops_cli.config.defaults import (
     DEFAULT_AI_TEST_PROMPT,
     DEFAULT_LLM_NAMESPACE,
 )
-from devops_cli.config.settings import load_settings
+from devops_cli.config.settings import AIConfig, load_settings
 from devops_cli.dry_run.requests import PlannedRequest
 
 
@@ -58,6 +58,18 @@ def _benchmark_targets(models: Sequence[str], servers: Sequence[str]) -> list[tu
     return targets
 
 
+def _embedding_path(ai: AIConfig, provider: str, server: str) -> str:
+    """The path that the embedding benchmark posts to on a server: the API of the configured
+    server with that origin, else the API of the provider."""
+    if (configured_provider(ai, server) or provider) in (
+        "openai",
+        "copilot",
+        CONST_AI_GATEWAY_PROVIDER,
+    ):
+        return "/embeddings" if server.endswith("/v1") else "/v1/embeddings"
+    return "/api/embed"
+
+
 def plan_ai_benchmark(
     models: Sequence[str] | None = None,
     servers: Sequence[str] | None = None,
@@ -65,36 +77,28 @@ def plan_ai_benchmark(
     provider: str | None = None,
 ) -> list[PlannedRequest]:
     """Plan AI model benchmark execution requests."""
-    settings = load_settings()
-    resolved_provider = (provider or settings.ai.provider or "ollama").strip().lower()
-    target_models = list(models) if models else [settings.ai.model]
-
+    ai = load_settings().ai
+    resolved_provider = (provider or ai.provider or "ollama").strip().lower()
+    target_models = list(models) if models else [ai.model]
     is_embedding = benchmark_type.strip().lower() in ("embedding", "embed")
-    method = "POST"
-    if is_embedding and resolved_provider in (CONST_AI_GATEWAY_PROVIDER, "gateway"):
-        gateway_base = (settings.ai.gateway_url or "<ai.gateway_url>").rstrip("/")
-        target_servers = list(servers) if servers else [gateway_base]
-        return [
-            PlannedRequest(
-                method=method,
-                target=f"{srv.rstrip('/').removesuffix('/v1')}/v1/embeddings",
-                stdin=f'{{"model": "{m}", "input": "<benchmark-evaluation-input>"}}',
-            )
-            for srv, m in _benchmark_targets(target_models, target_servers)
-        ]
+    if is_embedding and resolved_provider == CONST_AI_GATEWAY_PROVIDER:
+        default_servers = [ai.gateway_url or "<ai.gateway_url>"]
+    else:
+        default_servers = ai.get_ollama_urls or ["<ai.ollama_urls>"]
 
-    target_servers = (
-        list(servers) if servers else (settings.ai.get_ollama_urls or ["<ai.ollama_urls>"])
-    )
-    path, field = ("/api/embed", "input") if is_embedding else ("/api/chat", "prompt")
-    return [
-        PlannedRequest(
-            method=method,
-            target=f"{srv.rstrip('/')}{path}",
-            stdin=f'{{"model": "{m}", "{field}": "<benchmark-evaluation-input>"}}',
+    requests: list[PlannedRequest] = []
+    for entry, model in _benchmark_targets(target_models, servers or default_servers):
+        server = entry.rstrip("/")
+        path = _embedding_path(ai, resolved_provider, server) if is_embedding else "/api/chat"
+        field = "input" if is_embedding else "prompt"
+        requests.append(
+            PlannedRequest(
+                method="POST",
+                target=f"{server}{path}",
+                stdin=f'{{"model": "{model}", "{field}": "<benchmark-evaluation-input>"}}',
+            )
         )
-        for srv, m in _benchmark_targets(target_models, target_servers)
-    ]
+    return requests
 
 
 def plan_ai_chaos_model(
