@@ -586,6 +586,15 @@ def test_an_edit_keeps_the_trigger_of_the_issue(
     assert (marker.grade, marker.trigger) == ("80", kept)
 
 
+def test_a_closed_drop_issue_stops_no_issue_for_the_next_drop(github_api: GitHubApiFake) -> None:
+    """Only a closed issue of an efficiency trigger or of grade `100` covers its cause (#11520)."""
+    issue = _measure_issue(grade="70", closed_days_ago=1.5, trigger="drop", job="stage")
+
+    plan = _planned(github_api, _drop_summary(), issue)
+
+    assert [c.trigger for c in plan.creates] == ["drop"]
+
+
 def test_a_closed_efficiency_issue_at_grade_100_is_no_check_of_the_measure(
     github_api: GitHubApiFake,
 ) -> None:
@@ -930,7 +939,7 @@ def test_grade_check_reads_recorded_prometheus_limit_and_efficiency(
         prometheus_url="http://prometheus.example.invalid:9090",
         mode="plan",
         confirm=False,
-        now=NOW,
+        now=NOW + timedelta(microseconds=250_000),  # A clock gives a part of a second too.
     )
 
     # One range query reads the 14 daily checks, and the last one is the baseline of the run.
