@@ -413,7 +413,7 @@ def _delivery_watch_state(checks: Any, **fields: Any) -> WatchState:
                 PRCheckItem(name="Semantic PR title", bucket=CheckBucket.FAIL, state="failure"),
             ],
             {},
-            "Semantic PR title",
+            "Browser",
         ),
         (
             [
@@ -459,6 +459,14 @@ def _delivery_watch_state(checks: Any, **fields: Any) -> WatchState:
         ),
         (
             [
+                PRCheckItem(name="CI gate", bucket=CheckBucket.FAIL, state="failure"),
+                PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled"),
+            ],
+            {},
+            "OpenSpec",
+        ),
+        (
+            [
                 PRCheckItem(name="OpenSpec", bucket=CheckBucket.CANCEL, state="cancelled"),
                 PRCheckItem(name="Tests & Coverage", bucket=CheckBucket.FAIL, state="failure"),
             ],
@@ -492,13 +500,14 @@ def _delivery_watch_state(checks: Any, **fields: Any) -> WatchState:
     ids=[
         "one-cancelled",
         "failed-fix-check",
-        "failed-infra-check",
+        "failed-infra-beside-cancelled",
         "two-cancelled",
         "one-failed-infra",
         "failed-fix-beside-infra",
         "failed-infra-beside-fix",
         "failed-gate-beside-infra",
         "failed-gate-alone",
+        "failed-gate-beside-cancelled",
         "cancelled-beside-failed-fix",
         "not-draft",
         "cross-repository",

@@ -803,6 +803,13 @@ The watch row SHALL give a delivery draft one new try before the stop when a che
 - **WHEN** a second watch round reads the same head and the same cancelled check or the same failed check of class `ci_infra` after the first round wrote `implement.cancel_try` for that head
 - **THEN** the round sends no commit, no update of the branch ref, no second `implement.cancel_try` write, no comment and no stop
 
+### Requirement: The one new try adds nothing to a branch with a commit by a person
+When the head branch holds a commit by a person, by the rule of the fix units, the watch row SHALL push no commit for the one new try and SHALL write no `implement.cancel_try`. The item SHALL stop in that round with the class `ci_infra`, and the comment SHALL name no try.
+
+#### Scenario: A failed infrastructure check on a branch with a commit by a person
+- **WHEN** a watch round reads a drafted delivery draft with a cancelled check or a failed check of class `ci_infra`, the record of the item holds no `implement.cancel_try`, and the head branch holds a commit by a person
+- **THEN** the round sends no commit and no update of the branch ref, writes no `implement.cancel_try`, and sets the Status Blocked with the class `ci_infra` and one stop comment
+
 ### Requirement: A failed check of a fix-checks class keeps its path
 The watch row SHALL keep the fix-checks path for a failed check whose class is in `FIX_CHECK_CLASSES`, also when a failed check of class `ci_infra` is on the same head. It SHALL record no try and start no new head. When no fix-checks unit owns the failed check, the row SHALL stop the item with the class of that check.
 

@@ -859,13 +859,49 @@ def test_a_failed_infrastructure_check_of_a_delivery_draft_gets_one_new_head_and
     assert store.comments_on(issue) == []
 
 
-def test_a_failed_infrastructure_check_on_the_new_head_stops_with_ci_infra_and_names_the_try(
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [("FAILURE", "FAILURE"), ("FAILURE", "CANCELLED"), ("CANCELLED", "FAILURE")],
+    ids=["failed-twice", "cancelled-after-failed", "failed-after-cancelled"],
+)
+def test_a_check_that_ends_badly_again_after_the_one_try_stops_and_names_the_try(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    first: str,
+    second: str,
+) -> None:
+    """A failed check of class `ci_infra` and a cancelled check share the one new try of the item.
+    The first round makes a new head, and a second bad end on that head stops the item with the
+    class `ci_infra`, one comment that names the try and no second push (#11652)."""
+    issue, pr_num = _drafted_delivery(store)
+    _route_try(github_api, f"feat/{issue}-deliv", HEAD_FAIL, HEAD_NEW)
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    for minutes, head, conclusion in ((0, HEAD_FAIL, first), (30, HEAD_NEW, second)):
+        node = _delivery_node(
+            pr_num,
+            issue,
+            head=head,
+            check_state="FAILURE",
+            check_conclusion=conclusion,
+            check_name="K8s / Validate",
+        )
+        _rounds(store, github_api, ledger, [node], (minutes,))
+
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "ci_infra", "stopped", 1)
+    assert "one new try" in store.comments_on(issue)[0].body
+    pushes = [request for request in github_api.requested if "PATCH" in request]
+    assert len(pushes) == 1
+
+
+def test_a_failed_test_check_after_the_one_try_stops_with_its_class_and_names_no_try(
     store: InMemoryRoadmapStore,
     github_api: GitHubApiFake,
     tmp_path: Path,
 ) -> None:
-    """A check of class `ci_infra` that fails again on the head after the one try stops the item
-    with the class `ci_infra`, and the stop comment names the one new try (#11652)."""
+    """The item used its one new try for a cancelled check. A later head with a failed check that
+    gets no try stops with the class of that check, and the comment names no try (#11652)."""
     issue, pr_num = _drafted_delivery(store)
     held = store.item(issue)
     assert held is not None
@@ -876,76 +912,13 @@ def test_a_failed_infrastructure_check_on_the_new_head_stops_with_ci_infra_and_n
         head=HEAD_NEW,
         check_state="FAILURE",
         check_conclusion="FAILURE",
-        check_name="K8s / Validate",
+        check_name="Tests & Coverage",
     )
 
     _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
 
-    assert _stop_facts(store, issue) == ("Blocked", "pull request", "ci_infra", "stopped", 1)
-    assert "one new try" in store.comments_on(issue)[0].body
-    assert not any(
-        "git/commits" in request or "git/refs" in request for request in github_api.requested
-    )
-
-
-def test_a_cancelled_check_after_a_failed_infrastructure_try_stops_with_no_second_try(
-    store: InMemoryRoadmapStore,
-    github_api: GitHubApiFake,
-    tmp_path: Path,
-) -> None:
-    """A cancelled check on a later head after the try of a failed infrastructure check stops the
-    item with the class `ci_infra` and gets no second try: the item has one try count only
-    (#11652)."""
-    issue, pr_num = _drafted_delivery(store)
-    held = store.item(issue)
-    assert held is not None
-    store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_FAIL}"})
-    node = _delivery_node(
-        pr_num,
-        issue,
-        head=HEAD_NEW,
-        check_state="FAILURE",
-        check_conclusion="CANCELLED",
-        check_name="OpenSpec",
-    )
-
-    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
-
-    assert _stop_facts(store, issue) == ("Blocked", "pull request", "ci_infra", "stopped", 1)
-    assert "one new try" in store.comments_on(issue)[0].body
-    assert not any(
-        "git/commits" in request or "git/refs" in request for request in github_api.requested
-    )
-
-
-def test_a_failed_infrastructure_check_after_a_cancelled_try_stops_with_no_second_try(
-    store: InMemoryRoadmapStore,
-    github_api: GitHubApiFake,
-    tmp_path: Path,
-) -> None:
-    """A failed check of class `ci_infra` on a later head after the try of a cancelled check stops
-    the item with the class `ci_infra` and gets no second try: the item has one try count only
-    (#11652)."""
-    issue, pr_num = _drafted_delivery(store)
-    held = store.item(issue)
-    assert held is not None
-    store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: f"{pr_num}:{HEAD_FAIL}"})
-    node = _delivery_node(
-        pr_num,
-        issue,
-        head=HEAD_NEW,
-        check_state="FAILURE",
-        check_conclusion="FAILURE",
-        check_name="K8s / Validate",
-    )
-
-    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
-
-    assert _stop_facts(store, issue) == ("Blocked", "pull request", "ci_infra", "stopped", 1)
-    assert "one new try" in store.comments_on(issue)[0].body
-    assert not any(
-        "git/commits" in request or "git/refs" in request for request in github_api.requested
-    )
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "test", "stopped", 1)
+    assert "one new try" not in store.comments_on(issue)[0].body
 
 
 @pytest.mark.parametrize(

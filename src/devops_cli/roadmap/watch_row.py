@@ -16,8 +16,8 @@ repair owner stops its item, once, through the stop flow of the implement Job: S
 `implement.stopped`, the class, `implement.result` stopped, and one stop comment that names the
 check or the conflict (#6559). A first cancelled check or a first failed check of class `ci_infra`
 gets one new try: the row pushes one empty commit on the head branch and writes
-`implement.cancel_try`, and stops the item when that push fails or such a check fails or is
-cancelled again on a later head (#11599, #11652). A
+`implement.cancel_try`, and stops the item when that push fails, when the branch holds a commit by
+a person, or when such a check fails or is cancelled again on a later head (#11599, #11652). A
 unit owns a failed check only in mode `on`, for a class in FIX_CHECK_CLASSES, while the unit of the
 head and the check has not ended with no repair. A unit
 whose last round was lost, as by the model gateway, keeps the check while an attempt is left, and
@@ -881,7 +881,8 @@ def _retry_before_stop(ctx: _WatchContext, item: Item, state: WatchState, head_r
     """Give a delivery draft one new try for a cancelled check or a failed check of class `ci_infra`
     (#11599, #11652): one empty commit on `head_ref`, then the mark `<pull>:<head sha>`. Returns
     True when the round must not stop the item: this round made the try, or the mark names the head
-    of this round. Returns False when no check gets a try, when the mark names another head and
+    of this round. Returns False when no check gets a try, when the mark names another head, when
+    the branch holds a commit by a person, whose work the Service must not add to (#11293), and
     when the push failed: no new head starts the checks again then, so the item needs its stop."""
     if retry_check(state) is None:
         return False
@@ -890,6 +891,8 @@ def _retry_before_stop(ctx: _WatchContext, item: Item, state: WatchState, head_r
     mark = held.job_record.get(ImplementRecordKey.CANCEL_TRY)
     if mark is not None:
         return mark == head_key
+    if _person_branch_author(ctx, head_ref, state.is_cross_repository) is not None:
+        return False
     if not head_ref or not _push_retry_commit(ctx, state, head_ref):
         return False
     ctx.store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: head_key}, unchanged=ItemField.STATUS)
@@ -908,12 +911,12 @@ def _stop_unowned_draft(
     writes `implement.cancel_try`, and this function returns with no stop and no comment
     (#11599, #11652). The implement Job ended at the draft, so the item takes the stop flow that the
     Job gave it before: one stop comment that names the check or the conflict, Status Blocked,
-    `implement.stopped`, the class and `implement.result` stopped. The stop holds the item, so the ready path no longer takes the draft
-    (`takes_ready_path`) and the row stops it once. The stop then logs one `stopped` line of the
-    recorded role: `implement` for a delivery draft, with the draft in `pull`, the name of
-    `WATCH_STOP` and the step and error names, because the last line of the Job says `drafted`
-    (#8183); `stage` for a plan draft that is not `implement.pr`, with the plan in `pull` and the
-    name of `WATCH_STOP`, because a plan has no implement Job (#11558)."""
+    `implement.stopped`, the class and `implement.result` stopped. The stop holds the item, so the
+    ready path no longer takes the draft (`takes_ready_path`) and the row stops it once. The stop
+    then logs one `stopped` line of the recorded role: `implement` for a delivery draft, with the
+    draft in `pull`, the name of `WATCH_STOP` and the step and error names, because the last line
+    of the Job says `drafted` (#8183); `stage` for a plan draft that is not `implement.pr`, with
+    the plan in `pull` and the name of `WATCH_STOP`, because a plan has no implement Job (#11558)."""
     if _retry_before_stop(ctx, item, state, head_ref):
         return
     texts = MESSAGES.roadmap
@@ -1052,8 +1055,8 @@ def _person_branch_author(
 ) -> str | None:
     """The first author of the head branch that is not the App, or None when the branch has no
     such commit, when the row has no clone or the head branch, or when the pull request comes from
-    a fork (#11293). A failed read logs a WARNING and gives None: the unit stays and the guard of
-    the Job's `prepare` container refuses the branch."""
+    a fork (#11293). A failed read logs a WARNING and gives None: a fix unit stays, and the guard
+    of the Job's `prepare` container refuses the branch. The one new try goes on (#11652)."""
     if ctx.clone is None or not head_ref or is_cross_repository:
         return None
     try:

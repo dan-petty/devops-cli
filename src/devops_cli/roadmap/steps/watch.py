@@ -287,21 +287,17 @@ def _without_join_gates(checks: Sequence[PRCheckItem]) -> Sequence[PRCheckItem]:
 def fix_checks_check(state: WatchState) -> str | None:
     """The check of the fix-checks unit of `state` (#5027): the failed check whose log holds the
     cause, a shard of `Tests & Coverage` first (`_first_failure`), when the class of its name is
-    one of `FIX_CHECK_CLASSES`. A failed check of another class, such as `ci_infra`, does not hide
-    it and the join gates do not hide it (#11652). None when no failed check has a class in
-    `FIX_CHECK_CLASSES`. A cancelled check is no failure of the code, so it gives no unit. The
-    watch row reads no log, so the class comes from the name, as the verdict reads it."""
-    failed = _without_join_gates(
-        [check for check in _check_items(state) if check.bucket is CheckBucket.FAIL]
-    )
+    one of `FIX_CHECK_CLASSES`. A failed check of the class `ci_infra` does not hide it (#11652).
+    None when no failed check has a class in `FIX_CHECK_CLASSES`. A cancelled check is no failure
+    of the code, so it gives no unit. The watch row reads no log, so the class comes from the name,
+    as the verdict reads it."""
     fixable = [
         check
-        for check in failed
-        if classify_failure(FailureEvidence(check=check.name)) in FIX_CHECK_CLASSES
+        for check in _check_items(state)
+        if check.bucket is CheckBucket.FAIL
+        and classify_failure(FailureEvidence(check=check.name)) in FIX_CHECK_CLASSES
     ]
-    if not fixable:
-        return None
-    return _first_failure(fixable).name
+    return _first_failure(fixable).name if fixable else None
 
 
 def repair_owner(state: WatchState) -> str | None:
@@ -334,38 +330,17 @@ def unrepaired_check(state: WatchState) -> str | None:
 
 
 def retry_check(state: WatchState) -> str | None:
-    """The check of a delivery draft that gets its one new try (#11599, #11652): the first failed
-    check of class `ci_infra`, or the check that `unrepaired_check` names when it is in the
-    `CANCEL` bucket and no check failed. The join gates do not hide the cause (#11652). None when
-    a failed check has a class in `FIX_CHECK_CLASSES`: that check keeps the fix-checks path. None
-    also for a check set that GitHub could not read, for a pull request that is not a drafted
-    delivery draft, and for a verdict other than `FAILED`: a conflict keeps the conflict path and
-    a check that GitHub could not read waits."""
+    """The check of a delivery draft that gets its one new try (#11599, #11652): the check that
+    `unrepaired_check` names, when no failed check has a class in `FIX_CHECK_CLASSES`. So it is a
+    cancelled check or a failed check of class `ci_infra`. None for a pull request that is not a
+    drafted delivery draft, and for a verdict other than `FAILED`: a conflict keeps the conflict
+    path."""
     if not (state.delivery and state.draft and not state.is_cross_repository):
-        return None
-    if isinstance(state.checks, CheckVerdictSummary) and state.checks.unread_reason:
         return None
     found = verdict(state)
     if found is None or found.verdict is not PRVerdict.FAILED:
         return None
-    items = _check_items(state)
-    failed = _without_join_gates([check for check in items if check.bucket is CheckBucket.FAIL])
-    if failed:
-        classes = [classify_failure(FailureEvidence(check=check.name)) for check in failed]
-        if any(klass in FIX_CHECK_CLASSES for klass in classes):
-            return None
-        infra = [
-            check
-            for check, klass in zip(failed, classes, strict=True)
-            if klass is FailureClass.CI_INFRA
-        ]
-        return _first_failure(infra).name if infra else None
-    check = unrepaired_check(state)
-    if check is None:
-        return None
-    if not any(item.name == check and item.bucket is CheckBucket.CANCEL for item in items):
-        return None
-    return check
+    return None if fix_checks_check(state) is not None else unrepaired_check(state)
 
 
 def _checks_verdict(state: WatchState) -> WatchVerdict:
