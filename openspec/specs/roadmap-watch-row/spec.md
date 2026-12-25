@@ -619,7 +619,7 @@ When the last round of the fix-checks unit of the head had a failure class, the 
 - **THEN** the item is Blocked with the class `oom`, and its stop comment names `oom` and `raise_limit`
 
 ### Requirement: A retry gives a draft with a failed check back to the watch row
-When no stop and no runner Job holds an item, its draft of `implement.pr` with no owner label SHALL also be a delivery draft while a check of the head failed or was cancelled, but not when `implement.result` is `yielded`. Thus `implement: retry` gives the draft back to the row, for each later head too. The implement Job leaves out such a draft, so the row SHALL stop the item again when no unit repairs the check.
+When no stop and no runner Job holds an item, its draft of `implement.pr` with no owner label SHALL be a delivery draft while a check of the head failed or was cancelled, but not when `implement.result` is `yielded`. `implement: retry` then gives the draft back to the row for each later head too. The implement Job leaves out such a draft, so the row SHALL stop the item again when no unit repairs the check. With a conflict too, the row SHALL start the fix-conflict unit that the retry restarted.
 
 #### Scenario: The unit ends again after a retry
 - **WHEN** `implement: retry` cleared the stop for a failed check, and each new attempt of the unit of the head and the check ends `failed` with the class `provider`
@@ -652,6 +652,10 @@ When no stop and no runner Job holds an item, its draft of `implement.pr` with n
 #### Scenario: A green draft with a conflict after a retry
 - **WHEN** `implement: retry` cleared the stop, the checks of the head pass, and the draft has a conflict with its base
 - **THEN** the row does not stop the item, and the implement Job takes that draft when its branch holds only commits of the App
+
+#### Scenario: A conflict and a failed check after a retry
+- **WHEN** `implement: retry` cleared the stop, the head of a delivery draft has a conflict and one failed required check, and its fix-conflict unit ended without resolving
+- **THEN** two watch row rounds create one new fix-conflict Job for that head and do not stop the item again
 
 ### Requirement: A defects record holds the ready step
 The watch row SHALL NOT return `DueStep.READY` for a green draft whose current head has an open `defects` review record.
