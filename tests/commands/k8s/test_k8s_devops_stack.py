@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +17,7 @@ from devops_cli.config import constants
 from devops_cli.dry_run import set_dry_run
 from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+from tests.support.k8s_commands import answer_helm_version, answer_no_pending_releases
 from tests.support.paths import REPO_ROOT
 
 runner = CliRunner()
@@ -49,7 +50,11 @@ def _configure_service(path: Path) -> None:
 
 
 def _product_base(
-    folder: Path, resources: Sequence[tuple[str, str]], *, order_first: Sequence[str] = ()
+    folder: Path,
+    resources: Sequence[tuple[str, str]],
+    *,
+    order_first: Sequence[str] = (),
+    api_version: str = "v1",
 ) -> Path:
     """Write at `folder` a fixture product base and return it: a `kustomization.yaml` that names the
     file `configmap.yaml` of the rendered ConfigMap and one file for each entry of `resources`,
@@ -59,7 +64,7 @@ def _product_base(
     (folder / "configmap.yaml").write_text(_CONFIGMAP_TEMPLATE, encoding="utf-8")
     for name, kind in resources:
         document = {
-            "apiVersion": "v1",
+            "apiVersion": api_version,
             "kind": kind,
             "metadata": {"name": Path(name).stem, "namespace": "devops"},
         }
@@ -465,12 +470,14 @@ def test_apply_single_manifest_renders_domain_template(
     tmp_path: Path, process_fake: ProcessFake
 ) -> None:
     """Verify _apply_single_manifest renders domain placeholders via stdin."""
-    from devops_cli.commands.k8s.stack_lifecycle import _apply_single_manifest
+    from devops_cli.commands.k8s.stack_lifecycle import _apply_single_manifest, _StepFailures
 
     manifest = tmp_path / "test-ingress.yaml"
     manifest.write_text("host: hooks.${DOMAIN}\npath: /test\n", encoding="utf-8")
 
-    _apply_single_manifest(str(manifest), ["--context", "test-ctx"], domain="example.com")
+    _apply_single_manifest(
+        str(manifest), ["--context", "test-ctx"], domain="example.com", failures=_StepFailures()
+    )
 
     assert [(call.argv, call.stdin, call.check) for call in process_fake.calls] == [
         (
@@ -630,3 +637,457 @@ def test_outcome_fit_manifests_and_kustomization() -> None:
         "cronworkflow-outcome-fit.yaml",
     ):
         assert name in kustom["resources"]
+
+
+_REFUSED = "refused: [/spec/ports] is not valid"
+
+
+def _fail_when_captured(error: str = _REFUSED) -> Callable[[ProcessCall], ProcessAnswer]:
+    """Fail when the caller captures the result, as the process fake gives also to a call that does
+    not capture the result."""
+    return lambda call: (
+        ProcessAnswer(returncode=1, stderr=error) if call.capture_output else ProcessAnswer()
+    )
+
+
+def _deploy(tree: Path, stack: str, *extra: str) -> Result:
+    return runner.invoke(
+        app,
+        [
+            "deploy-stack",
+            "--stack",
+            stack,
+            "--k8s-dir",
+            str(tree),
+            "--no-push-secrets",
+            "--no-wait",
+            *extra,
+        ],
+    )
+
+
+def _teardown(tree: Path, stack: str, *extra: str) -> Result:
+    return runner.invoke(
+        app,
+        ["teardown-stack", "--stack", stack, "--k8s-dir", str(tree), *extra],
+    )
+
+
+@pytest.mark.parametrize(
+    "rendered",
+    [False, True],
+    ids=["A manifest file is refused", "A rendered manifest file is refused"],
+)
+def test_deploy_stack_names_a_failed_manifest_apply_and_goes_on(
+    rendered: bool,
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+) -> None:
+    answer_helm_version(process_fake)
+    answer_no_pending_releases(process_fake)
+    networkpolicy = env_tree / "llm" / "networkpolicy.yaml"
+    content = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: refused-manifest\n" + (
+        "  annotations:\n    host: ${DOMAIN}\n" if rendered else ""
+    )
+    networkpolicy.write_text(content, encoding="utf-8")
+
+    def is_failed_apply(call: ProcessCall) -> bool:
+        if call.argv[:2] != ("kubectl", "apply"):
+            return False
+        if str(networkpolicy) in call.argv:
+            return True
+        return call.argv[:4] == ("kubectl", "apply", "-f", "-") and "refused-manifest" in (
+            call.stdin or ""
+        )
+
+    process_fake.answer(is_failed_apply, _fail_when_captured())
+    result = _deploy(env_tree, "llm", *(["--domain", "example.com"] if rendered else []))
+    calls = [call.argv for call in process_fake.calls]
+
+    assert result.exit_code == 1
+    assert f"Failed to apply manifest networkpolicy.yaml: {_REFUSED}" in result.output
+    assert result.output.count("Failed to apply manifest") == 1
+    assert any(
+        argv[:2] == ("kubectl", "apply") and any(a.endswith("valkey-devops.yaml") for a in argv)
+        for argv in calls
+    )
+    assert any(argv[:3] == ("helm", "upgrade", "--install") for argv in calls)
+    assert "Kubernetes stack (llm) deployed." not in result.output
+
+
+def test_deploy_stack_names_a_failed_helm_repository_and_goes_on(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+) -> None:
+    answer_helm_version(process_fake)
+    answer_no_pending_releases(process_fake)
+    error = "Error: repository name (qdrant) already exists, please specify a different name"
+    process_fake.answer(("helm", "repo", "add", "qdrant"), _fail_when_captured(error))
+    result = _deploy(env_tree, "llm")
+    calls = [call.argv for call in process_fake.calls]
+
+    assert result.exit_code == 1
+    assert f"Failed to add Helm repository qdrant: {error}" in result.output
+    assert ("helm", "repo", "update") in calls
+    assert any(
+        argv[:3] == ("helm", "upgrade", "--install") and "open-webui" in argv for argv in calls
+    )
+    assert "Kubernetes stack (llm) deployed." not in result.output
+
+
+def test_deploy_stack_names_a_failed_helm_install_and_goes_on(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+) -> None:
+    answer_helm_version(process_fake)
+    answer_no_pending_releases(process_fake)
+    process_fake.answer(
+        lambda call: (
+            call.argv[:3] == ("helm", "upgrade", "--install") and "open-webui" in call.argv
+        ),
+        _fail_when_captured(),
+    )
+    result = _deploy(env_tree, "llm")
+    calls = [call.argv for call in process_fake.calls]
+
+    assert result.exit_code == 1
+    assert f"Failed to install open-webui: {_REFUSED}" in result.output
+    assert "open-webui installed" not in result.output
+    assert any(argv[:3] == ("helm", "upgrade", "--install") and "qdrant" in argv for argv in calls)
+    assert any(argv[:6] == ("kubectl", "get", "pods", "-n", "llm", "-l") for argv in calls)
+    assert "Kubernetes stack (llm) deployed." not in result.output
+
+
+def test_a_step_that_stops_the_deploy_keeps_the_failures_before_it_on_the_output(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+) -> None:
+    answer_helm_version(process_fake)
+    answer_no_pending_releases(process_fake)
+    process_fake.answer(
+        lambda call: (
+            call.argv[:3] == ("helm", "upgrade", "--install") and "mattermost-operator" in call.argv
+        ),
+        _fail_when_captured("chart pull refused"),
+    )
+    process_fake.answer(
+        lambda call: (
+            call.argv[:3] == ("kubectl", "apply", "-k")
+            and call.argv[3] == str(env_tree / "mattermost")
+        ),
+        ProcessAnswer(returncode=1, stderr="refused"),
+    )
+    result = _deploy(env_tree, "chat")
+
+    assert result.exit_code == 1
+    assert "Failed to install mattermost-operator: chart pull refused" in result.output
+
+
+def _root_kustomization(tree: Path, names: Sequence[str]) -> None:
+    """Write into `tree` a root kustomization with one Namespace file for each name."""
+    resources = []
+    for name in names:
+        file = f"{name}.yaml"
+        document = {
+            "apiVersion": "v1",
+            "kind": "Namespace",
+            "metadata": {"name": name},
+        }
+        (tree / file).write_text(yaml.safe_dump(document), encoding="utf-8")
+        resources.append(file)
+    (tree / "kustomization.yaml").write_text(
+        yaml.safe_dump({"resources": resources}), encoding="utf-8"
+    )
+
+
+def _teardown_failed_manifest_delete(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+    tmp_path: Path,
+    isolate: Path,
+) -> None:
+    path = env_tree / "ingress" / "open-webui-origins.yaml"
+    process_fake.answer(lambda call: str(path) in call.argv, _fail_when_captured())
+    result = _teardown(env_tree, "llm")
+    calls = [call.argv for call in process_fake.calls]
+
+    assert result.exit_code == 1
+    assert f"Failed to delete manifest open-webui-origins.yaml: {_REFUSED}" in result.output
+    assert any(str(env_tree / "llm" / "networkpolicy.yaml") in argv for argv in calls)
+    assert "Kubernetes stack (llm) torn down." not in result.output
+
+
+def _teardown_failed_configmap_delete(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+    tmp_path: Path,
+    isolate: Path,
+) -> None:
+    _configure_service(isolate)
+    product = _product_base(tmp_path / "product", [])
+    process_fake.answer(("kubectl", "kustomize"), _kustomize)
+    process_fake.answer(
+        lambda call: call.argv[:4] == ("kubectl", "delete", "configmap", "devops-cli-config"),
+        _fail_when_captured("denied"),
+    )
+    result = _teardown(env_tree, "devops", "--product-dir", str(product))
+    calls = [call.argv for call in process_fake.calls]
+
+    assert result.exit_code == 1
+    assert "Failed to delete ConfigMap devops/devops-cli-config: denied" in result.output
+    assert any(
+        argv[:7]
+        == (
+            "kubectl",
+            "delete",
+            "configmap",
+            "devops-cli-config-sandbox",
+            "-n",
+            "devops",
+            "--ignore-not-found",
+        )
+        for argv in calls
+    )
+    assert "Kubernetes stack (devops) torn down." not in result.output
+
+
+def _teardown_failed_uninstall(error: str | None) -> Callable[..., None]:
+    def run(
+        cluster: FakeCluster,
+        process_fake: ProcessFake,
+        env_tree: Path,
+        tmp_path: Path,
+        isolate: Path,
+    ) -> None:
+        process_fake.answer(
+            lambda call: call.argv[:3] == ("helm", "uninstall", "qdrant"),
+            _fail_when_captured(error or ""),
+        )
+        result = _teardown(env_tree, "llm")
+        calls = [call.argv for call in process_fake.calls]
+        detail = error or "exit code 1"
+
+        assert result.exit_code == 1
+        assert f"Failed to uninstall qdrant: {detail}" in result.output
+        assert any(argv[:3] == ("helm", "uninstall", "open-webui") for argv in calls)
+        assert "Kubernetes stack (llm) torn down." not in result.output
+
+    return run
+
+
+def _teardown_failed_namespace_delete(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+    tmp_path: Path,
+    isolate: Path,
+) -> None:
+    process_fake.answer(
+        lambda call: call.argv[:4] == ("kubectl", "delete", "namespace", "argocd"),
+        _fail_when_captured("denied"),
+    )
+    result = _teardown(env_tree, "infra")
+    calls = [call.argv for call in process_fake.calls]
+
+    assert result.exit_code == 1
+    assert "Failed to delete namespace argocd: denied" in result.output
+    assert any(argv[:4] == ("kubectl", "delete", "namespace", "otel") for argv in calls)
+    assert "Kubernetes stack (infra) torn down." not in result.output
+
+
+def _teardown_failed_root_render(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+    tmp_path: Path,
+    isolate: Path,
+) -> None:
+    _configure_service(isolate)
+    product = _product_base(tmp_path / "product", [])
+    process_fake.answer(("kubectl", "kustomize"), _kustomize)
+    process_fake.answer(
+        lambda call: call.argv[:2] == ("kubectl", "kustomize") and call.argv[-1] == str(env_tree),
+        _fail_when_captured("render refused"),
+    )
+    result = _teardown(env_tree, "all", "--product-dir", str(product))
+
+    assert result.exit_code == 1
+    assert "Failed to delete the root kustomization: " in result.output
+    assert "render refused" in result.output
+    assert "Kubernetes stack (all) torn down." not in result.output
+
+
+def _teardown_failed_root_delete(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+    tmp_path: Path,
+    isolate: Path,
+) -> None:
+    _configure_service(isolate)
+    product = _product_base(tmp_path / "product", [])
+    _root_kustomization(env_tree, ["devops"])
+    process_fake.answer(("kubectl", "kustomize"), _kustomize)
+    process_fake.answer(
+        lambda call: (
+            call.argv[:5] == ("kubectl", "delete", "-f", "-", "--ignore-not-found")
+            and "kind: Namespace" in (call.stdin or "")
+        ),
+        _fail_when_captured("delete refused"),
+    )
+    result = _teardown(env_tree, "all", "--product-dir", str(product))
+
+    assert result.exit_code == 1
+    assert "Failed to delete the root kustomization: delete refused" in result.output
+    assert "Kubernetes stack (all) torn down." not in result.output
+
+
+_TEARDOWN_FAILURE_CASES: dict[str, Callable[..., None]] = {
+    "A manifest delete is refused": _teardown_failed_manifest_delete,
+    "A ConfigMap delete is refused": _teardown_failed_configmap_delete,
+    "A Helm uninstall fails with an error text": _teardown_failed_uninstall("denied"),
+    "A Helm uninstall fails with no text": _teardown_failed_uninstall(None),
+    "A namespace delete is refused": _teardown_failed_namespace_delete,
+    "The render of the root kustomization fails": _teardown_failed_root_render,
+    "The delete of the root kustomization fails": _teardown_failed_root_delete,
+}
+
+
+@pytest.mark.parametrize("case", list(_TEARDOWN_FAILURE_CASES))
+def test_teardown_stack_names_a_failed_step_and_goes_on(
+    case: str,
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+    tmp_path: Path,
+    isolate_devops_cli_config: Path,
+) -> None:
+    assert case in _TEARDOWN_FAILURE_CASES
+    _TEARDOWN_FAILURE_CASES[case](
+        cluster, process_fake, env_tree, tmp_path, isolate_devops_cli_config
+    )
+
+
+def test_teardown_stack_exits_one_after_a_failed_delete_of_a_build(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+    tmp_path: Path,
+    isolate_devops_cli_config: Path,
+) -> None:
+    _configure_service(isolate_devops_cli_config)
+    product = _product_base(tmp_path / "product", [])
+    process_fake.answer(("kubectl", "kustomize"), ProcessAnswer(stdout=_CONFIGMAP_TEMPLATE))
+    process_fake.answer(
+        lambda call: call.argv[:5] == ("kubectl", "delete", "-f", "-", "--ignore-not-found"),
+        _fail_when_captured("denied"),
+    )
+    result = _teardown(env_tree, "devops", "--product-dir", str(product))
+
+    assert result.exit_code == 1
+    build = f"{env_tree.name}/sources/agents"
+    assert f"Failed to delete the build of Application agents ({build}): denied" in result.output
+    assert "Failed to delete the product base: denied" in result.output
+    assert "Kubernetes stack (devops) torn down." not in result.output
+
+
+def test_teardown_stack_of_a_stack_that_is_gone_exits_zero(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+) -> None:
+    def answer(call: ProcessCall) -> ProcessAnswer:
+        if "--ignore-not-found" in call.argv:
+            return ProcessAnswer()
+        return ProcessAnswer(returncode=1, stderr="Error: not found")
+
+    process_fake.answer("helm", answer)
+    process_fake.answer("kubectl", answer)
+    process_fake.answer(("kubectl", "kustomize"), ProcessAnswer())
+    result = _teardown(env_tree, "logging")
+    uninstalls = [
+        call.argv for call in process_fake.calls if call.argv[:2] == ("helm", "uninstall")
+    ]
+
+    assert result.exit_code == 0
+    assert "Failed to " not in result.output
+    assert "Kubernetes stack (logging) torn down." in result.output
+    assert uninstalls
+    assert all("--ignore-not-found" in argv for argv in uninstalls)
+
+
+def test_teardown_stack_all_leaves_the_namespaces_that_the_api_server_keeps(
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+    tmp_path: Path,
+    isolate_devops_cli_config: Path,
+) -> None:
+    _configure_service(isolate_devops_cli_config)
+    product = _product_base(tmp_path / "product", [])
+    _root_kustomization(env_tree, ["devops", "default", "kube-system", "kube-public"])
+    process_fake.answer(("kubectl", "kustomize"), _kustomize)
+    result = _teardown(env_tree, "all", "--product-dir", str(product))
+    deletes = [
+        call.stdin or ""
+        for call in process_fake.calls
+        if call.argv[:5] == ("kubectl", "delete", "-f", "-", "--ignore-not-found")
+    ]
+    root_payload = next(payload for payload in deletes if "kind: Namespace" in payload)
+    names = [doc["metadata"]["name"] for doc in yaml.safe_load_all(root_payload)]
+
+    assert result.exit_code == 0
+    assert names == ["devops"]
+    assert "Kubernetes stack (all) torn down." in result.output
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    ["The teardown of a cluster without the chart of the kind", "Another API group is down"],
+)
+def test_teardown_stack_deletes_only_the_chart_kinds_that_the_cluster_serves(
+    scenario: str,
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    env_tree: Path,
+    tmp_path: Path,
+    isolate_devops_cli_config: Path,
+) -> None:
+    _configure_service(isolate_devops_cli_config)
+    product = _product_base(
+        tmp_path / "product",
+        [("cronworkflow-test.yaml", "CronWorkflow"), ("configmap-test.yaml", "ConfigMap")],
+        api_version="argoproj.io/v1alpha1",
+    )
+    process_fake.answer(("kubectl", "kustomize"), _kustomize)
+    if scenario == "Another API group is down":
+        process_fake.answer(
+            "kubectl api-resources",
+            ProcessAnswer(
+                returncode=1,
+                stdout=(
+                    "NAME             SHORTNAMES   APIVERSION               NAMESPACED   KIND\n"
+                    "cronworkflows                 argoproj.io/v1alpha1     true         "
+                    "CronWorkflow\n"
+                ),
+            ),
+        )
+    result = _teardown(env_tree, "devops", "--product-dir", str(product))
+    deleted = "\n".join(
+        call.stdin or ""
+        for call in process_fake.calls
+        if call.argv[:5] == ("kubectl", "delete", "-f", "-", "--ignore-not-found")
+    )
+
+    assert result.exit_code == 0
+    assert "Kubernetes stack (devops) torn down." in result.output
+    assert "kind: ConfigMap" in deleted
+    assert ("kind: CronWorkflow" in deleted) == (scenario == "Another API group is down")
+    warning = "the cluster does not serve kind 'CronWorkflow' (argoproj.io/v1alpha1)"
+    assert (warning in result.output) == (scenario != "Another API group is down")
