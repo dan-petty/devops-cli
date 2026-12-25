@@ -2010,6 +2010,9 @@ CONST_SERVICE_METRIC_JOB_CREATE_REFUSED: Final[str] = "devops_cli_service_job_cr
 # The seconds between two probes of the Job creates. A Kubernetes upgrade can change the type check
 # of the admission policy, so the probe repeats (#9493, #7713).
 CONST_SERVICE_JOB_PROBE_SECONDS: Final[float] = 3600.0
+# The seconds between two deletes of the expired pages of the research index by the Service. A page
+# lives for days (`roadmap.research.answer_expiry_days`), so one delete in a day is enough (#11227).
+CONST_SERVICE_RESEARCH_EXPIRY_SECONDS: Final[float] = 86400.0
 # 1 while a job of a repository failed its limit of rounds in a row and waits for new input, else
 # 0, by `repo` and `row` (#2475). The label is `row`, not `job`, which is the scrape's label.
 CONST_SERVICE_METRIC_JOB_SUSPENDED: Final[str] = "devops_cli_service_job_suspended"
