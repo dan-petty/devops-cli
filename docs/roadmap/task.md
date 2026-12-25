@@ -42,7 +42,7 @@ Each round creates at most one Workflow for each repository, and none while a ta
 | :--- | :--- | :--- |
 | `roadmap.task.mode` | `off` (`on` in the cluster) | `off` creates no Workflow. `plan` and `on` create one Workflow `roadmap-task` for the item. The agent runs in `on` only; `off` and `plan` end `planned` with no model call |
 | `roadmap.task.token_budget` | 4000000 | The most new tokens of one run, for the agent step. Cached input does not count |
-| `roadmap.task.time_limit_minutes` | 60 (30 in the cluster) | The most minutes of one run, for the agent step. The run checks it before each model request, so the last request can end later. The deadline of the Workflow (3,600 seconds) also holds that request and the writes. A wait for a full GitHub request window does not count. When a request meets a full window later than 55 minutes after the start, the step ends with exit status 75, and the item stays due |
+| `roadmap.task.time_limit_minutes` | 60 (30 in the cluster) | The most minutes of one run, for the agent step. The run checks it before each model request, so the last request can end later. A wait for a full GitHub request window does not count. The deadline of the Workflow (3,600 seconds) leaves the time for that request and the writes only when there was no such wait. When a request meets a full window later than 55 minutes after the start, the step ends with exit status 75. When the deadline comes first, the Workflow stops the pod. The item stays due in both cases |
 | `roadmap.task.read_max_chars` | 8000 | The most characters of one answer of a GitHub read tool |
 | `roadmap.task.max_actions` | 5 | The most actions of one reply that the publish step makes |
 

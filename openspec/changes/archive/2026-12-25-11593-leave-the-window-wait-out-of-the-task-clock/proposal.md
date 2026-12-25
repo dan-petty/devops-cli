@@ -7,7 +7,7 @@ Each GitHub request of the roadmap step `task` waits for a place in the shared r
 ## What Changes
 
 - `RequestWindows` counts the time in which a request of the process waits for a full window. The step `task` gives its agent a clock that leaves this time out.
-- `RequestWindows` takes an end for its waits. The step `task` sets it 5 minutes before the deadline of its Workflow. A request that meets a full window after that time raises `RequestWindowFullError`, and the step ends with exit status 75 and no write.
+- `RequestWindows` takes an end for its waits. The step `task` sets it 5 minutes before the deadline of its Workflow. A request that meets a full window after that time raises `RequestWindowFullError`, and the step ends with exit status 75. It makes no further write, and the item stays due.
 
 ## Capabilities
 

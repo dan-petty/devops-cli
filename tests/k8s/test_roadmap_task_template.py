@@ -84,7 +84,8 @@ def test_the_task_pod_reaches_the_search_and_the_browser_as_the_refine_pod_does(
 
 def test_the_time_limit_of_the_run_ends_before_the_deadline_of_the_workflow() -> None:
     """The run checks its time before each model request. So the last request can still use its whole
-    timeout, and then 8 writes can each wait for a transient fault (#11368)."""
+    timeout, and then 8 writes can each wait for a transient fault (#11368). The limit leaves out
+    the waits for a full request window, so this holds for a run with no such wait (#11593)."""
     deadline = _load("workflowtemplate-roadmap-task.yaml")["spec"]["activeDeadlineSeconds"]
     config = yaml.safe_load(_load("configmap.yaml")["data"]["devops-cli.yaml"])
 

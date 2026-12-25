@@ -8,7 +8,7 @@
 
 ## 2. End of a wait
 
-- [x] 2.1 End the step with exit status 75 and no write when a window is still full 5 minutes before the deadline of the Workflow, and keep this time between the limit of the agent and that deadline.
+- [x] 2.1 End the step with exit status 75 and no further write when a window is still full 5 minutes before the deadline of the Workflow, and keep this time between the limit of the agent and that deadline.
   - Verification: `$ uv run pytest -q -n 0 tests/roadmap/test_roadmap_task_shared_windows.py -k stays_full`
   - Verification: `$ uv run pytest -q -n 0 tests/k8s/test_roadmap_task_template.py -k full_window`
 

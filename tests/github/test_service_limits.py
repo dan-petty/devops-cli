@@ -742,6 +742,21 @@ def test_two_waits_at_the_same_time_count_one_time(clock: ClockFake) -> None:
     assert (len(waits), windows.waited(), clock.monotonic() - before) == (2, 6, 6)
 
 
+def test_the_end_of_a_wait_refuses_only_a_request_that_meets_a_full_window(
+    clock: ClockFake,
+) -> None:
+    """After `wait_end`, a request that the windows have room for still goes out (#11593)."""
+    limits = RequestLimits(per_hour=1, content_per_minute=60, content_per_hour=400)
+    windows = RequestWindows(valkey_client_on(_shared_server()), "42", limits, wait_end=60)
+    clock.shift(61)
+
+    windows.admit()
+
+    assert windows.spent(content=False) == 1
+    with pytest.raises(exceptions.RequestWindowFullError, match="waited"):
+        windows.admit()
+
+
 def test_a_job_reports_its_suspension_until_new_input_or_a_success_ends_it(
     otlp: FakeCollector,
 ) -> None:

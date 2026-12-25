@@ -267,7 +267,8 @@ def test_a_wait_for_a_full_window_takes_no_time_from_the_agent(
 def test_a_window_that_stays_full_ends_the_step_and_the_item_stays_due(
     run_with_a_full_window: Callable[..., tuple[Result, InMemoryRoadmapStore]], clock: ClockFake
 ) -> None:
-    """The step ends with exit status 75 before the deadline of its Workflow, with no write."""
+    """The step ends with exit status 75 before the deadline of its Workflow. The agent wrote
+    nothing yet, so the item holds no write of the job."""
     result, store = run_with_a_full_window(wait=3600)
 
     assert result.exit_code == 75, result.output
