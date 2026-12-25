@@ -270,19 +270,6 @@ class StatusSynced:
     failed: tuple[StageFailure, ...] = ()
 
 
-def _sync_one(
-    store: RoadmapStore,
-    item: Item,
-    merged: bool,
-    written: dict[int, str],
-    *,
-    pull_open: bool = False,
-) -> None:
-    status = sync_status(store, item, facts_of(item, plan_merged=merged, pull_open=pull_open))
-    if status is not None:
-        written[item.number] = status
-
-
 def _work_is_open(item: Item, pulls: Iterable[OpenPull]) -> bool:
     """Whether an open pull request of `pulls` works on `item`: its branch names the item, and it
     is not the plan draft on which the item waits for its implement Job (#11405)."""
@@ -294,11 +281,28 @@ def _work_is_open(item: Item, pulls: Iterable[OpenPull]) -> bool:
     )
 
 
+def _sync_one(
+    store: RoadmapStore,
+    item: Item,
+    merged: bool,
+    written: dict[int, str],
+    pulls: Iterable[OpenPull],
+) -> None:
+    work_open = _work_is_open(item, pulls)
+    if work_open and item.status in _WRITTEN_FROM:
+        # The stage job can record its plan draft after the sweep listed the item.
+        current = store.item(item.number, fresh=True)
+        work_open = current is not None and _work_is_open(current, pulls)
+    status = sync_status(store, item, facts_of(item, plan_merged=merged, pull_open=work_open))
+    if status is not None:
+        written[item.number] = status
+
+
 def sync_statuses(store: RoadmapStore, *, repo: str, planned: PlannedChanges) -> StatusSynced:
     """Set the Status of each item of `repo` that the sync owns, from the plans on the default
     branch, open pull requests, and the record. An item that fails does not stop the others; a
-    rate limit and each error of `STOP_THE_RUN` stop the sweep. A sweep reads and writes only for
-    an item whose Status it changes."""
+    rate limit and each error of `STOP_THE_RUN` stop the sweep. A sweep reads an issue again only
+    when its listing asks for another Status, and writes only an item whose Status it changes."""
     # `stage.py` imports this module for its Status writes, so the loop of its writes is imported
     # only when a sweep runs: an import at the top would make a cycle.
     from devops_cli.roadmap.stage.stage import write_each
@@ -308,21 +312,9 @@ def sync_statuses(store: RoadmapStore, *, repo: str, planned: PlannedChanges) ->
     candidates = [item for item in store.items() if owns_sync_status(item)]
     delivery = any(item.status in _DELIVERY_STATUSES for item in candidates)
     pulls = store.open_pulls() if delivery else []
-    work_open = {item.number for item in candidates if _work_is_open(item, pulls)}
     writes = [
-        (
-            item,
-            partial(
-                _sync_one,
-                store,
-                item,
-                plan_merged(item, planned),
-                written,
-                pull_open=item.number in work_open,
-            ),
-        )
+        (item, partial(_sync_one, store, item, plan_merged(item, planned), written, pulls))
         for item in candidates
-        if not (item.status in _DELIVERY_STATUSES and item.number in work_open)
     ]
     write_each(writes, [], failed, also_stop=(GitHubRateLimitError,))
     logger.info(

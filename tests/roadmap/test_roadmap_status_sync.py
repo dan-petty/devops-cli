@@ -721,6 +721,28 @@ def test_sync_statuses_frees_unowned_delivery_status_with_no_open_pr(
     ) == ("Ready", "Planned", status, status, status, status)
 
 
+def test_a_sweep_leaves_an_item_whose_job_record_changed_after_the_listing(
+    store: InMemoryRoadmapStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stage job can open and record its plan draft after the round listed the items. The open
+    pull requests then hold the draft and the listed item does not name it, so the sweep leaves the
+    item for the next round (#11405)."""
+    in_review, staged = _job_item(store, "In Review"), _job_item(store, "Ready")
+    store.seed_pull("open work", head_ref=f"fix/{in_review}-open-work")
+    listed = store.items()
+    draft = store.seed_pull("plan", head_ref=f"fix/{staged}-a-plan", draft=True)
+    store.set_marks(
+        _item(store, staged),
+        {StageRecordKey.BRANCH: f"fix/{staged}-a-plan", StageRecordKey.PR: str(draft)},
+    )
+    monkeypatch.setattr(store, "items", lambda **_: listed)
+
+    synced = sync_statuses(store, repo=STAGE_REPO, planned=NO_PLANS)
+
+    assert synced.changed == ()
+    assert _status(store, staged) == "Ready"
+
+
 def test_a_sweep_leaves_a_staged_item_whose_plan_draft_is_open(
     store: InMemoryRoadmapStore,
 ) -> None:

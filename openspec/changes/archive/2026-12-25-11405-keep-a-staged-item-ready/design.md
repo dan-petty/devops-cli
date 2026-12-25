@@ -3,8 +3,10 @@
 ## Decisions
 
 - **The recorded plan pull request is no work on the item.** The stage job opens this draft, and the item then waits for its implement Job on the same branch. `recorded_plan` gives the number and the branch of the plan, and `RecordedPlan.is_pull` compares both, as the other rows do.
-- **Each other open pull request still counts.** A person can open a pull request with git only. The Service then sees no Status write and no claim, and the sweep is the one place that keeps the implement job away from this item.
+- **Each other open pull request still counts.** A person can open a pull request with git only. The Service then sees no Status write and no claim, and the sweep then keeps the implement job away from this item.
 - **The rule holds for Ready and Planned only.** The implement Job ends at the draft of the plan branch. So for an item in In Progress or In Review, the recorded pull request holds the delivery, and the item keeps its Status while it is open.
+
+- **The record as it is now decides.** The sweep lists the items before it reads the open pull requests. The stage job can open and record its draft between these two reads. So before the sweep counts an open pull request of a Ready or Planned item, it reads the issue again.
 
 ## Rejected alternatives
 

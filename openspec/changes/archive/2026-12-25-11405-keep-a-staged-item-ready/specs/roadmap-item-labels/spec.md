@@ -41,3 +41,7 @@ The Status sweep SHALL NOT count the recorded plan pull request of a Ready or Pl
 #### Scenario: A pull request that a person opened by hand
 - **WHEN** a sweep reads an item in In Review with an open pull request, and a Ready item and a Planned item that each have an open pull request other than their recorded plan
 - **THEN** the sweep sets the Ready item and the Planned item to In Progress
+
+#### Scenario: A plan draft that is recorded after the listing
+- **WHEN** the stage job opens and records the plan draft after the sweep listed the item and before the sweep reads the open pull requests
+- **THEN** the item keeps its Status
