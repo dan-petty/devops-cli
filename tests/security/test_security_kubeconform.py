@@ -204,6 +204,7 @@ def test_kubeconform_that_finds_nothing_is_a_clean_scan(
 # reported each of them as `statusError`, with `missing 'kind' key`, `missing 'apiVersion' key`
 # or a YAML error, when it was given their directory.
 _NOT_MANIFESTS = {
+    "k8s/chart/Chart.yaml": "name: web\nversion: 1.0.0\n",
     "k8s/chart/values.yaml": "replicaCount: 2\nkind: web\nimage:\n  tag: 1.27.0\n",
     "k8s/chart/templates/deploy.yaml": (
         "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n"
@@ -278,10 +279,55 @@ def test_an_unparseable_yaml_file_is_a_manifest_of_the_target(
     (manifests / "app.yaml").write_text(_MANIFESTS, encoding="utf-8")
     broken = manifests / "broken.yaml"
     broken.write_text("bad: [unclosed\n", encoding="utf-8")
+    chart = manifests / "chart" / "Chart.yaml"
+    chart.write_text(_NOT_MANIFESTS["k8s/chart/Chart.yaml"], encoding="utf-8")
     helm = manifests / "chart" / "templates" / "deploy.yaml"
     helm.write_text(_NOT_MANIFESTS["k8s/chart/templates/deploy.yaml"], encoding="utf-8")
 
     assert kubernetes_manifests(tree) == [manifests / "app.yaml", broken]
+
+
+@pytest.mark.parametrize("target", [".", "chart", "chart/templates", "chart/templates/web"])
+def test_a_helm_template_of_a_chart_stays_out_for_each_target(
+    tmp_path: Path, git: Callable[..., None], target: str
+) -> None:
+    """A file with `{{` and `}}` below the `templates` directory of a chart is a Helm template,
+    also when the target is that directory or a directory below it (#11462)."""
+    template = tmp_path / "chart" / "templates" / "web" / "deploy.yaml"
+    template.parent.mkdir(parents=True)
+    template.write_text(_NOT_MANIFESTS["k8s/chart/templates/deploy.yaml"], encoding="utf-8")
+    chart = tmp_path / "chart" / "Chart.yaml"
+    chart.write_text(_NOT_MANIFESTS["k8s/chart/Chart.yaml"], encoding="utf-8")
+    git(tmp_path, "init", "-q")
+
+    assert kubernetes_manifests(tmp_path / target) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("templates/broken.yaml", "name: {{ x }}\nbad: [unclosed\n"),
+        ("templates/tree/broken.yaml", "name: {{ x }}\nbad: [unclosed\n"),
+        ("chart/templates/broken.yaml", "bad: [unclosed\n"),
+        ("chart/files/broken.yaml", "name: {{ x }}\nbad: [unclosed\n"),
+    ],
+    ids=["no-chart", "ancestor", "no-brackets", "other-folder"],
+)
+def test_a_broken_file_that_is_no_helm_template_is_in_the_set(
+    tmp_path: Path, git: Callable[..., None], name: str, text: str
+) -> None:
+    """A directory named `templates` with no `Chart.yaml` beside it holds no Helm templates, and
+    a file of a chart with no `{{` or in another directory is none. So a broken file there goes
+    to kubeconform (#11462)."""
+    broken = tmp_path / name
+    broken.parent.mkdir(parents=True)
+    broken.write_text(text, encoding="utf-8")
+    (tmp_path / "chart").mkdir(exist_ok=True)
+    chart = tmp_path / "chart" / "Chart.yaml"
+    chart.write_text(_NOT_MANIFESTS["k8s/chart/Chart.yaml"], encoding="utf-8")
+    git(tmp_path, "init", "-q")
+
+    assert kubernetes_manifests(tmp_path) == [broken]
 
 
 def test_kubeconform_gets_an_unparseable_yaml_file_and_starts_for_it_alone(
@@ -344,18 +390,21 @@ def test_only_the_yaml_files_that_do_not_parse_and_are_no_helm_template_go_to_ku
     a file, an `mkdocs.yml` with a `!!python/name:` tag, a GitLab CI file with a `!reference` tag
     and a values file with a tab before a comment would become a HIGH finding. Only a file that
     does not compose, or that composes a document with the key `apiVersion`, goes to
-    kubeconform (#11303)."""
+    kubeconform (#11303). A file with `{{` under the `templates` directory of a chart is a Helm
+    template, and a file with `{{` outside that directory is not one (#11462)."""
     tree = tmp_path / "tree"
     tree.mkdir()
     git(tree, "init", "-q")
     files = {
         "broken.yaml": "bad: [unclosed\n",
         "configmap.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: c\ndata:\n  op: =\n",
+        "alerts/alert.yaml": "name: {{ x }}\nbroken: [unclosed\n",
         "mkdocs.yml": "site_name: docs\nplugins:\n  - foo: !!python/name:bar.baz\n",
         ".gitlab-ci.yml": (
             "setup:\n  script:\n    - !reference [.setup, script]\n    - echo 'apiVersion: v1'\n"
         ),
         "values.yaml": "replicaCount: 2\t# note\nimage:\n  tag: 1.27.0\n",
+        "chart/Chart.yaml": _NOT_MANIFESTS["k8s/chart/Chart.yaml"],
         "chart/templates/deploy.yaml": _NOT_MANIFESTS["k8s/chart/templates/deploy.yaml"],
     }
     for name, text in files.items():
@@ -366,7 +415,11 @@ def test_only_the_yaml_files_that_do_not_parse_and_are_no_helm_template_go_to_ku
     run_kubeconform_validation(tree)
 
     assert sorted(scanner_fake.runs[0].argv[6:]) == sorted(
-        [str(tree / "broken.yaml"), str(tree / "configmap.yaml")]
+        [
+            str(tree / "broken.yaml"),
+            str(tree / "configmap.yaml"),
+            str(tree / "alerts" / "alert.yaml"),
+        ]
     )
 
 

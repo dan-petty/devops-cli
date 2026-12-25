@@ -92,6 +92,23 @@ def _has_api_version_key(node: Any) -> bool:
     )
 
 
+def _is_helm_template(path: Path, text: str) -> bool:
+    """Report whether a file holds `{{` and `}}` and lies below the `templates` directory of a
+    Helm chart, which is a directory that holds a `Chart.yaml`.
+
+    The brackets alone make no Helm template: an Argo template or an alert rule also holds them.
+    The rule reads the directories above the file, not the target, so it gives one answer for a
+    chart, its `templates` directory and one file of it (#11462).
+    """
+    if "{{" not in text or "}}" not in text:
+        return False
+    folder = path.parent.resolve()
+    return any(
+        parent.name == "templates" and (parent.parent / "Chart.yaml").is_file()
+        for parent in (folder, *folder.parents)
+    )
+
+
 def _is_unparseable_yaml(path: Path) -> bool:
     """Report whether a YAML file does not parse and is not a Helm template.
 
@@ -114,7 +131,7 @@ def _is_unparseable_yaml(path: Path) -> bool:
         return False
     if _parse_documents(path) is not None:
         return False
-    if "{{" in text and "}}" in text:
+    if _is_helm_template(path, text):
         return False
     try:
         documents = list(yaml.compose_all(text, Loader=YAML_SAFE_LOADER))
