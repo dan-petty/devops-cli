@@ -10,6 +10,10 @@ Kind: behavior.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_watch_row.py tests/roadmap/test_roadmap_stop_clear.py`
 - [x] 1.3 Change `is_lost` in `src/devops_cli/roadmap/fix_checks_row.py` so an outcome `none` is lost only when the failure class is `None` or its action in `ACTION_BY_CLASS` is `retry`, and update the module text and the `is_lost` docstring to state the class rule
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_fix_checks_row.py tests/roadmap/test_roadmap_watch_fix_conflict.py tests/roadmap/test_roadmap_watch_row.py tests/roadmap/test_roadmap_stop_clear.py`
+- [x] 1.4 Start no next attempt in the round that reports a Job, and test a first report after the wait of a lost round
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_fix_checks_row.py -k memory`
+- [x] 1.5 Give the stop for a conflict the class and the action left of the last fix-conflict round
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_watch_row.py -k memory`
 
 ## 2. Documents and alert text
 

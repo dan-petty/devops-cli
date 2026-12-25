@@ -4023,7 +4023,7 @@ class RoadmapMessages:
     )
     watch_stop_last_round: str = (
         " The last fix round ended with the failure class `{failure_class}` and pushed no change. "
-        "The result lines `roadmap job result:` of the job `fix_checks` hold the cause."
+        "The result lines `roadmap job result:` of the job `{job}` hold the cause."
     )
     watch_stop_no_review: str = (
         "The draft pull request #{pull} has no review: {tries} review Jobs of its head gave no "

@@ -1169,22 +1169,14 @@ def test_another_result_ends_its_unit_also_with_a_class_that_has_the_action_retr
     assert (ended.reported, later.created) == ({_keyed(due, 1): result}, ())
 
 
-@pytest.mark.parametrize(
-    ("klass", "lost"),
-    [
-        (FailureClass.OOM, False),
-        (FailureClass.CI_INFRA, True),
-        (FailureClass.NETWORK, True),
-        (None, True),
-    ],
-    ids=["oom", "ci-infra", "network", "no-class"],
-)
+@pytest.mark.parametrize("klass", [None, *FailureClass])
 def test_a_no_result_round_is_lost_only_with_no_class_or_with_a_class_whose_action_is_retry(
-    klass: FailureClass | None, lost: bool
+    klass: FailureClass | None,
 ) -> None:
     """A Job with no result line is lost with no failure class or with a class whose action in
     `ACTION_BY_CLASS` is `retry`. A class with another action, such as `oom` with `raise_limit`,
     ends its unit and gets no next attempt (#11524)."""
+    lost = klass is None or ACTION_BY_CLASS[klass] is FailureAction.RETRY
     unit = UnitRecord(attempt=2, outcome=OUTCOME_NONE, failure=klass)
 
     assert (is_lost(OUTCOME_NONE, klass), unit.goes_on(2)) == (lost, lost)
@@ -1196,11 +1188,13 @@ def test_a_restarted_unit_that_ended_for_its_memory_gets_the_next_attempt() -> N
     assert unit.restarted().goes_on(2)
 
 
+@pytest.mark.parametrize("report_after", [1, CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS])
 def test_a_unit_that_ended_for_its_memory_gets_no_next_attempt(
-    kube: FakeCluster, config: Callable[..., Path], store: InMemoryRoadmapStore
+    kube: FakeCluster, config: Callable[..., Path], store: InMemoryRoadmapStore, report_after: int
 ) -> None:
     """A Job that the kernel killed for its memory has the outcome `none` and the class `oom`, and
-    creates no attempt 2 (#11524)."""
+    creates no attempt 2, also when the round that reports it runs after the wait of a lost round
+    (#11524)."""
     config(roadmap={"fix_checks": {"mode": "on"}})
     due = _stored_due(store)
     _stored_round(store, due)
@@ -1212,7 +1206,7 @@ def test_a_unit_that_ended_for_its_memory_gets_no_next_attempt(
     ]
     kube.core.answers["read_namespaced_pod_log"] = "no result line\n"
 
-    ended = _stored_round(store, due, at=NOW + timedelta(seconds=1))
+    ended = _stored_round(store, due, at=NOW + timedelta(seconds=report_after))
     later = _stored_round(store, due, at=NOW + timedelta(days=1))
     item = store.item(due.item)
     assert item is not None

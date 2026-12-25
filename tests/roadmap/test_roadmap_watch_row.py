@@ -33,6 +33,7 @@ from devops_cli.k8s.cluster_job import (
     JOB_NAME_LABEL_VALUE,
     MANAGED_BY_LABEL,
     MANAGED_BY_LABEL_VALUE,
+    RUNNER_FIX_CONFLICT_TEMPLATE,
     RUNNER_TEMPLATE,
     UNIT_KEY_ANNOTATION,
 )
@@ -3782,6 +3783,53 @@ def test_watch_round_skips_invalid_unmatched_or_unreadable_discard_marks(
     )
 
     assert result.review_due == ()
+
+
+def test_a_conflict_unit_that_ended_for_its_memory_stops_the_item_with_its_class(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+) -> None:
+    """The stop of a conflict takes the class of its last fix-conflict round, so its comment names
+    `oom` and `raise_limit`, and not a repair of the code (#11524)."""
+    config(roadmap={"fix_conflict": {"mode": "on"}})
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
+        cronjob_template(RUNNER_TEMPLATE),
+        cronjob_template(RUNNER_FIX_CONFLICT_TEMPLATE),
+    ]
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        mergeable="CONFLICTING",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+    )
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    _rounds(store, github_api, ledger, [node], (0,))
+    (job,) = _fix_jobs(cluster)
+    ended_at = (NOW + timedelta(minutes=5)).isoformat()
+    job["status"] = {
+        "conditions": [{"type": "Failed", "status": "True", "lastTransitionTime": ended_at}]
+    }
+    cluster.core.answers["list_namespaced_pod"] = [
+        pod(
+            f"{job['metadata']['name']}-x1",
+            "devops",
+            statuses=[status("runner", terminated(137, "OOMKilled"))],
+        )
+    ]
+    cluster.core.answers["read_namespaced_pod_log"] = "no result line\n"
+
+    _rounds(store, github_api, ledger, [node] * 3, (6, 40, 200))
+
+    assert len(_fix_jobs(cluster)) == 1
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "oom", "stopped", 1)
+    [stop] = store.comments_on(issue)
+    assert "`raise_limit`" in stop.body
+    assert "of the job `fix_conflict`" in stop.body
 
 
 def test_a_fix_unit_that_ended_for_its_memory_stops_the_item_and_a_retry_starts_it(

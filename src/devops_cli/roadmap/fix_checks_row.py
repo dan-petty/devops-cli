@@ -38,9 +38,9 @@ refused checkout, and `none` for each other end: a pod that an eviction or a dra
 `<pr>:<head>:<check>#<n>`. A lost round did not judge the work (`is_lost`, #11284, #11524): its Job
 has the outcome `none` with no failure class or with a class whose action in `ACTION_BY_CLASS` is
 `retry`, or its result line says `failed` with a class whose action is `retry`, such as `provider`
-for a model gateway that gave no answer. An outcome `none` with a class whose action is another
-action, such as `oom` with `raise_limit`, ends the unit and gets no next attempt. The step then
-records no end of the round. The attempts after the first are at most
+for a model gateway that gave no answer. The step then records no end of the round. An outcome
+`none` with a class whose action is another action, such as `oom` with `raise_limit`, ends the unit
+and gets no next attempt. The attempts after the first are at most
 `roadmap.implement.continuations_per_item`, and each waits after the end of the last Job, from
 `CONST_ROADMAP_FIX_CHECKS_RETRY_SECONDS`, doubled at each attempt, up to
 `CONST_ROADMAP_FIX_CHECKS_RETRY_CAP_SECONDS`. Each other result line, and the outcome `error` or
@@ -446,6 +446,15 @@ def conflict_unit_ended(record: JobRecord, pull: int, base: str, head: str, extr
     return conflict_units_ended(record.get(FixConflictRecordKey.UNITS), pull, base, head, extra)
 
 
+def last_conflict_failure(
+    record: JobRecord, pull: int, base: str, head: str
+) -> FailureClass | None:
+    """The failure class of the last attempt of the fix-conflict unit `<pull>:<base>:<head>`, or None
+    when it has none, as for a Job that gave a result line (#11524)."""
+    unit = unit_records(record.get(FixConflictRecordKey.UNITS)).get(f"{pull}:{base}:{head}")
+    return unit.failure if unit is not None else None
+
+
 @dataclass(frozen=True)
 class _OutcomeEntry:
     outcome: str
@@ -727,8 +736,9 @@ def _next_attempt(
 ) -> int | None:
     """The attempt to create for a unit whose Jobs are `jobs` and whose unit record is `record`,
     or None: 1 with no attempt, else the attempt after the last when the unit goes on with `extra`
-    more attempts, after its wait."""
-    if any(job.state is JobState.RUNNING for job in jobs):
+    more attempts, after its wait. A unit with a Job in `outcomes`, which this round reported, waits
+    for the next round: `record` is older than that report and has no failure class of it (#11524)."""
+    if any(job.state is JobState.RUNNING or job.name in outcomes for job in jobs):
         return None
     last = _last_try(jobs, outcomes, record)
     if last is None:
@@ -1085,6 +1095,7 @@ __all__ = [
     "fix_conflict_unit",
     "fix_unit",
     "is_lost",
+    "last_conflict_failure",
     "result_of",
     "round_failed",
     "run_fix_checks_round",

@@ -9,8 +9,9 @@ Issue #11524 reports that a fix-checks or fix-conflict unit whose Job the kernel
 - `is_lost` decides an outcome `none` from `ACTION_BY_CLASS`: the round is lost when the failure class is absent or its action is `retry`, such as `ci_infra` and `network`. An outcome `none` with another action, such as `oom` with `raise_limit`, is not lost, so the unit ends and gets no next attempt.
 - Mode `plan` keeps its behavior: no unit record holds a class there, so an outcome `none` with no class stays lost.
 - The same rule applies to fix-checks units and fix-conflict units, which share `is_lost` and `UnitRecord.goes_on`. The unit record keeps the class `oom` and no retry time.
-- `implement: retry` starts an ended OOM unit again through `UnitRecord.restarted`, as it does for any ended unit.
-- When the watch row stops an item for an OOM fix unit, the existing stop comment names the failure class `oom` and the action left `raise_limit`.
+- `implement: retry` starts an ended fix-checks unit with the class `oom` again through `UnitRecord.restarted`, as it does for any ended fix-checks unit. It starts no fix-conflict unit again, as before: the implement row takes a draft with a conflict after a retry.
+- A round that reports a Job starts no next attempt of the same unit. The round read the unit record before the report, so it did not know the failure class.
+- When the watch row stops an item for an OOM fix unit, the stop comment names the failure class `oom` and the action left `raise_limit`. For a conflict, the stop now reads the class of the last fix-conflict round.
 - Update the source docstrings, the operator documents and the description of the alert `RoadmapFixChecksJobWithoutResult` to state the class rule.
 
 The change fits one pull request.
@@ -25,12 +26,12 @@ None.
 
 - `roadmap-fix-checks`: the lost rule and the next-attempt rule change for an outcome `none` with a failure class whose action is not `retry`.
 - `roadmap-watch-row`: the stop comment for a fix unit that ended with the class `oom` names the class and its action left.
-- `roadmap-fix-conflict`: a fix-conflict unit follows the same lost rule and does not repeat an OOM Job.
+- `roadmap-fix-conflict`: a fix-conflict unit follows the same lost rule and does not repeat an OOM Job, and the stop for the conflict names the class of the last round.
 - `roadmap-implement-job/stops`: `implement: retry` restarts an OOM fix unit.
 
 ## Impact
 
-- Code: `src/devops_cli/roadmap/fix_checks_row.py` (`is_lost` and its docstrings), plus module text in `src/devops_cli/roadmap/steps/fix_checks.py`.
+- Code: `src/devops_cli/roadmap/fix_checks_row.py` (`is_lost`, `_next_attempt`, `last_conflict_failure` and the docstrings), `src/devops_cli/roadmap/watch_row.py` (`_stop_cause`), `src/devops_cli/lang/en/messages.py`, plus module text in `src/devops_cli/roadmap/steps/fix_checks.py`.
 - Tests: `tests/roadmap/test_roadmap_fix_checks_row.py`, `tests/roadmap/test_roadmap_watch_fix_conflict.py`, `tests/roadmap/test_roadmap_watch_row.py` and `tests/roadmap/test_roadmap_stop_clear.py`.
 - Documents and alert text: `docs/CLUSTER.md`, `docs/ROADMAP_WORKFLOW.md`, `docs/adr/0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md`, `k8s/devops/monitoring/prometheus-rules-values.yaml` and the promtool fixtures `tests/fixtures/prometheus_rules/roadmap_service_tests.yaml` and `tests/fixtures/prometheus_rules/roadmap_row_pods_tests.yaml`.
 - No new dependency, setting, command, metric, label or Job template. A round in mode `plan` keeps its present behavior because the Service records no class there.
