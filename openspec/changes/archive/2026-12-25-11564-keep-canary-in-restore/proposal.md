@@ -7,7 +7,7 @@
 ## What Changes
 
 - A restore keeps each live field whose name starts `_`, and it does not count it.
-- An entry that the snapshot does not hold still goes, as before.
+- An entry that the snapshot does not hold still goes, as before, when the snapshot has a hash for its scope. The spec now names this limit, which the code had already.
 
 The change fits one pull request.
 
