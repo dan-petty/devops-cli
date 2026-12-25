@@ -20,32 +20,33 @@ Defines what the gRPC check of `devops sandbox probe` requests, how it carries a
 - **WHEN** a test runs `devops sandbox probe` with `--protocol grpc` and no `--service` against a local gRPC health server
 - **THEN** the server receives a `Health/Check` request with an empty service name
 
-### Requirement: Serving health status passes
+### Requirement: Only a serving health status passes
 
-The gRPC check SHALL report `PASS` only when `Health/Check` returns `SERVING`. The result message SHALL name the returned status and the requested service when one is given.
+The gRPC check SHALL report `PASS` only when `Health/Check` returns `SERVING`, and `FAIL` for each other status that it returns. The result message SHALL name the returned status. Each result message SHALL name the requested service when one is given.
 
 #### Scenario: Health server returns SERVING
 
 - **WHEN** a test runs the gRPC probe against a local health server that returns `SERVING` for the requested service
 - **THEN** the result has status `PASS` and its message names `SERVING` and the service
 
-### Requirement: Not serving health status fails
-
-The gRPC check MUST report `FAIL` when `Health/Check` returns `NOT_SERVING`, and the message SHALL name the requested service when one is given.
-
 #### Scenario: Health server returns NOT_SERVING for a named service
 
-- **WHEN** a test runs the gRPC probe with service `checkout` against a local health server that returns `NOT_SERVING` for `checkout`
-- **THEN** the result has status `FAIL` and its message contains `checkout` and `NOT_SERVING`
+- **WHEN** a test runs the gRPC probe with a service name for which a local health server returns `NOT_SERVING`
+- **THEN** the result has status `FAIL` and its message contains the service name and `NOT_SERVING`
 
-### Requirement: Non-gRPC TCP listener fails
+### Requirement: An open port with no gRPC server does not pass
 
-The gRPC check MUST report `FAIL` when an open TCP port does not run a gRPC server.
+The gRPC check MUST NOT report `PASS` for an open TCP port that runs no gRPC server. It SHALL report `FAIL` when the listener answers with something other than gRPC, and `TIMEOUT` when the listener does not answer before the timeout.
 
 #### Scenario: Open TCP port speaks HTTP
 
 - **WHEN** a test starts an HTTP listener on a local TCP port and runs the gRPC probe against that port
 - **THEN** the result has status `FAIL`
+
+#### Scenario: Open TCP port stays silent
+
+- **WHEN** a test runs the gRPC probe with a timeout of 0.2 seconds against a local TCP listener that never answers
+- **THEN** the result has status `TIMEOUT`
 
 ### Requirement: Missing health service fails
 
@@ -65,23 +66,33 @@ The gRPC check MUST report `FAIL` when `Health/Check` returns `NOT_FOUND` for th
 - **WHEN** a test runs the gRPC probe with a service name that a local health server does not know
 - **THEN** the result has status `FAIL` and its message contains the service name
 
-### Requirement: Health check timeout is reported
+### Requirement: The gRPC check dials only vetted addresses
 
-The gRPC check SHALL stop the call at the probe timeout and report `TIMEOUT` when the server does not answer before the deadline.
-
-#### Scenario: Health server answers after the timeout
-
-- **WHEN** a test runs the gRPC probe with a short timeout against a local health server that delays its response beyond that timeout
-- **THEN** the result has status `TIMEOUT`
-
-### Requirement: gRPC target is vetted before dial
-
-The gRPC check SHALL resolve the target once at the private egress level and dial only the admitted IP addresses. It MUST report `FAIL` when the target address is refused.
+The gRPC check SHALL resolve the target one time at the private egress level and dial only the admitted IP addresses, in their order and each for at most the probe timeout. It SHALL dial the next address when an address does not answer or refuses the connection. It SHALL take no proxy from the environment, and SHALL send the target as the authority of the request. It MUST report `FAIL` when an address of the target is refused.
 
 #### Scenario: Target resolves to a refused address
 
 - **WHEN** the target host resolves to a cloud metadata address
 - **THEN** the result has status `FAIL` and its message says the destination is a cloud metadata address
+
+#### Scenario: Two addresses fail and the environment names a proxy
+
+- **WHEN** the target host resolves to an address that refuses the connection, an address that never answers and the address of a serving health server, and `http_proxy` names a port that refuses connections
+- **THEN** the result has status `PASS` and the probe resolved the host one time
+
+#### Scenario: Server routes by host name
+
+- **WHEN** a test runs the gRPC probe against `svc.example.com:<port>`
+- **THEN** the authority of the request is `svc.example.com:<port>`
+
+### Requirement: The result table prints a message as text
+
+The result table of `devops sandbox probe` SHALL print each message as text, and SHALL NOT read a part in brackets as markup.
+
+#### Scenario: Server ends the call with an error text in brackets
+
+- **WHEN** a health server ends the call with `INTERNAL` and the details `[/run/db] refused`, and a test runs `devops sandbox probe` with `--protocol grpc`
+- **THEN** the output contains `[/run/db]` and the command exits 1
 
 ### Requirement: Probe help names the service option
 

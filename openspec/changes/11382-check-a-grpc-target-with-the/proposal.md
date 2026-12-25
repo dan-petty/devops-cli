@@ -6,12 +6,14 @@
 
 ## What Changes
 
-- `probe_grpc` calls `grpc.health.v1.Health/Check` with the requested service name and the probe timeout. An empty service name asks for the health of the whole server. It resolves and vets the target once at the private egress level, dials only the admitted IP addresses, and closes each gRPC channel.
-- The gRPC check reports `PASS` only for `SERVING`. It reports `FAIL` for `NOT_SERVING`, an open port with no gRPC server, a missing health service (`UNIMPLEMENTED`), an unknown service name (`NOT_FOUND`), a refused address and other gRPC errors. It reports `TIMEOUT` at the deadline. A failure message names the requested service when one is given, and the missing-health-service message says that the health service is not available.
-- `devops sandbox probe` gains `--service <name>`, with an empty default. The command passes the name through `WorkloadSandboxEngine.probe` and `run_sandbox_probes` to `probe_grpc`; the help catalog documents the option.
-- `grpcio==1.86.1` and `grpcio-health-checking==1.86.1` become direct dependencies, with the mypy stubs `types-grpcio==1.86.1.20261217` and `types-grpcio-health-checking==1.86.0.20261217` in the dev group. `uv.lock` and the deptry package-module map stay in step.
-- Tests start local gRPC health servers, a gRPC server without the health service and an HTTP listener. They prove each case, including that a named service reaches the server. The existing socket-only test that expects a pass is replaced.
-- The command option, messages and exit statuses are observable, so the change carries a spec delta for the new capability `sandbox-probe`.
+- `probe_grpc` calls `grpc.health.v1.Health/Check` with the requested service name. An empty service name asks for the health of the whole server. As `probe_tcp` does, it resolves and vets the target one time at the private egress level and dials each admitted IP address in turn, each for at most the probe timeout. It takes no proxy from the environment, and it sends the target as the authority of the request.
+- The gRPC check reports `PASS` only for `SERVING`. It reports `FAIL` for `NOT_SERVING`, a listener that answers with something other than gRPC, a missing health service (`UNIMPLEMENTED`), an unknown service name (`NOT_FOUND`), a refused address and each other gRPC error. It reports `TIMEOUT` when the server does not answer in time; an open port that stays silent gives this status. Each message names the requested service when one is given.
+- `devops sandbox probe` gets `--service <name>`, with an empty default. The command passes the name through `WorkloadSandboxEngine.probe` and `run_sandbox_probes` to `probe_grpc`.
+- The result table prints a message as text. An error text of a server can hold brackets, which Rich reads as markup: `dial [/run/db.sock] refused` stops the command before it prints a result.
+- `grpcio==1.86.1` and `grpcio-health-checking==1.86.1` become direct dependencies, with the stubs `types-grpcio==1.86.1.20261217` and `types-grpcio-health-checking==1.86.0.20261217` in the dev group. `uv.lock` and the deptry package-module map stay in step.
+- Tests start local gRPC health servers, a gRPC server without the health service, an HTTP listener and a silent listener. The existing test that expects a pass of a raw socket goes away.
+- `SECURITY.md` rule 2 names the gRPC check, because it dials with gRPC and not with an httpx2 client.
+- The option, the messages and the exit statuses can be seen by a user, so the change has a spec delta for the new capability `sandbox-probe`.
 - The change fits one pull request.
 
 ## Capabilities
@@ -26,10 +28,11 @@ None.
 
 ## Impact
 
-- Code: `src/devops_cli/sandbox/probe.py`, `src/devops_cli/sandbox/engine.py`, `src/devops_cli/commands/sandbox.py`, `src/devops_cli/lang/en/help.py`.
+- Code: new `src/devops_cli/sandbox/grpc_health.py`, `src/devops_cli/sandbox/probe.py`, `src/devops_cli/sandbox/engine.py`, `src/devops_cli/commands/sandbox.py`, `src/devops_cli/lang/en/help.py`.
 - Dependencies and configuration: `pyproject.toml`, `uv.lock`.
 - Tests: `tests/sandbox/test_sandbox_probe.py`.
-- Documents: generated `docs/commands/sandbox.md` and `docs/CLI_REFERENCE.md`, plus the new `openspec/changes/11382-check-a-grpc-target-with-the/specs/sandbox-probe/spec.md`.
+- Documents: `SECURITY.md` and the generated `docs/commands/sandbox.md`. `docs/CLI_REFERENCE.md` lists no options, so it does not change.
+- Specs: the new `sandbox-probe` (`specs/sandbox-probe/spec.md` of this change).
 
 ## Feasibility
 
