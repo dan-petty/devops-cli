@@ -2,6 +2,49 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.424.3](https://github.com/dan-petty/devops-cli/compare/v0.424.2...v0.424.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** name the failed hook of an agent run in the log ([#11412](https://github.com/dan-petty/devops-cli/issues/11412)) ([c3bddf4](https://github.com/dan-petty/devops-cli/commit/c3bddf445b2f6dff7c56aaaf511083d0eb32568a))
+
+## [0.424.2](https://github.com/dan-petty/devops-cli/compare/v0.424.1...v0.424.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ci:** keep the schemas of the kubeconform hook on the disk ([#11396](https://github.com/dan-petty/devops-cli/issues/11396)) ([9546d40](https://github.com/dan-petty/devops-cli/commit/9546d40157b2e31a1bc22c3ee370f55520a1bb8e))
+* **monitoring:** read web searches of every roadmap job ([#11408](https://github.com/dan-petty/devops-cli/issues/11408)) ([9673936](https://github.com/dan-petty/devops-cli/commit/967393613840d5d1f51921e6fd639e031ffc9fe2))
+* **security:** use one set of masking rules for each text ([#11363](https://github.com/dan-petty/devops-cli/issues/11363)) ([36265ba](https://github.com/dan-petty/devops-cli/commit/36265bad6ba43632975f27366d34331bfbddc13a))
+
+## [0.424.1](https://github.com/dan-petty/devops-cli/compare/v0.424.0...v0.424.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** give an alert item an effort from its plan size ([#11314](https://github.com/dan-petty/devops-cli/issues/11314)) ([4dea037](https://github.com/dan-petty/devops-cli/commit/4dea037f5d6dd05512dc756c3916bf961acc0675))
+
+## [0.424.0](https://github.com/dan-petty/devops-cli/compare/v0.423.7...v0.424.0) (2026-12-25)
+
+
+### Features
+
+* **devcontainer:** move agent state to a new workstation ([#11395](https://github.com/dan-petty/devops-cli/issues/11395)) ([a5b10f8](https://github.com/dan-petty/devops-cli/commit/a5b10f806669d5c87fdbdf1bf96743b8e968cc6b)), closes [#11372](https://github.com/dan-petty/devops-cli/issues/11372)
+
+
+### Bug Fixes
+
+* **gh:** fail the label and PR audits when GitHub fails ([#11392](https://github.com/dan-petty/devops-cli/issues/11392)) ([e3fa575](https://github.com/dan-petty/devops-cli/commit/e3fa575552db32056a98e605b2de54fedafb98d5))
+* **infra:** stop a node drain when its guard read fails ([#11366](https://github.com/dan-petty/devops-cli/issues/11366)) ([da1e432](https://github.com/dan-petty/devops-cli/commit/da1e432b32712d4cf197a672739e4f9c87aa3e64))
+
+## [0.423.7](https://github.com/dan-petty/devops-cli/compare/v0.423.6...v0.423.7) (2026-12-24)
+
+
+### Bug Fixes
+
+* **roadmap:** wake refine after an urgent placement ([#11362](https://github.com/dan-petty/devops-cli/issues/11362)) ([35a9edc](https://github.com/dan-petty/devops-cli/commit/35a9edc35328889cae0209eda765a3183be397ae))
+
 ## [0.423.6](https://github.com/dan-petty/devops-cli/compare/v0.423.5...v0.423.6) (2026-12-24)
 
 

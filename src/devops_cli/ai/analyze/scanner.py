@@ -14,6 +14,7 @@ from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
     DEFAULT_MAX_AST_FILE_SIZE_BYTES,
 )
+from devops_cli.security.sanitizer import CODE_LANGUAGES
 
 if TYPE_CHECKING:
     from devops_cli.models.ai import FileAnalysisMeta
@@ -229,31 +230,6 @@ def detect_language(filepath: Path | str, content: str | None = None) -> str:
         return mime_lang
 
     return _EXT_LANG_FALLBACK.get(ext, "plaintext")
-
-
-CODE_LANGUAGES: frozenset[str] = frozenset(
-    {
-        "bash",
-        "c",
-        "cpp",
-        "csharp",
-        "go",
-        "java",
-        "javascript",
-        "kotlin",
-        "lua",
-        "php",
-        "powershell",
-        "python",
-        "ruby",
-        "rust",
-        "scala",
-        "shell",
-        "swift",
-        "tsx",
-        "typescript",
-    }
-)
 
 
 def syntax_from_language(lang: str | None) -> Literal["code", "data"]:
