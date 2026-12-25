@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, BinaryIO
+from typing import Annotated, Any, BinaryIO, cast
 
 import typer
 
@@ -43,7 +43,7 @@ from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
 from devops_cli.exceptions import DevOpsCLIError
-from devops_cli.exceptions.git import GitHubOperationError, GitHubRateLimitError
+from devops_cli.exceptions.git import GitHubOperationError, GitHubRateLimitError, GitHubUnreadError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.app_token import TokenApp
@@ -260,15 +260,33 @@ def audit_labels_requests(repo: str | None = None, limit: int = 30) -> list[Plan
 
 
 def _get_repo_prs(repo: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
-    """Retrieve open pull requests for taxonomy auditing."""
+    """Retrieve open pull requests for taxonomy auditing.
+
+    Raise `GitHubUnreadError` when `gh pr list` fails or its answer is not a JSON list.
+    """
     cmd = audit_labels_args(repo, limit=limit)
     res = run_gh(cmd, check=False, quiet=True)
-    if res.returncode == 0 and res.stdout.strip():
-        try:
-            return json.loads(res.stdout)  # type: ignore[no-any-return]
-        except json.JSONDecodeError:
-            pass
-    return []
+    operation = "gh_label_audit_pull_request_list"
+    prefix = "GitHub gave no readable pull-request list for the label audit: "
+    not_a_list = f"{prefix}the answer is not a JSON list"
+    if res.returncode != 0:
+        reason = res.stderr.strip() or f"gh exited with status {res.returncode}"
+        raise GitHubUnreadError(
+            f"{prefix}{reason}",
+            operation=operation,
+            details={"stderr": res.stderr},
+        )
+    if not res.stdout.strip():
+        raise GitHubUnreadError(not_a_list, operation=operation, details={"stderr": res.stderr})
+    try:
+        data = json.loads(res.stdout)
+    except json.JSONDecodeError, ValueError:
+        raise GitHubUnreadError(
+            not_a_list, operation=operation, details={"stderr": res.stderr}
+        ) from None
+    if not isinstance(data, list):
+        raise GitHubUnreadError(not_a_list, operation=operation, details={"stderr": res.stderr})
+    return cast(list[dict[str, Any]], data)
 
 
 # =============================================================================

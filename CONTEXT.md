@@ -76,7 +76,7 @@ The single prioritized pool of items in no milestone. Intake puts every new item
 _Avoid_: icebox, triage queue
 
 **Critical fix**:
-A P0 item that fixes a defect, a security advisory or a regression (a defect whose introducing commit is cited). Intake hands it to refinement at once.
+A P0 item that fixes a defect, a security advisory or a regression (a defect whose introducing commit is cited). After intake places it, the alternatives check takes it when its Priority settles, and refinement takes it after that check.
 _Avoid_: hotfix, P0 item
 
 **Release**:
@@ -309,7 +309,7 @@ A task that check mode skipped, such as a `command` with no `creates` or `remove
 _Avoid_: skipped task
 
 **Infra apply**:
-The run of a saved infra plan on the hosts of an infra repo with `devops infra apply`, at the commit of the plan. The hosts with no disruptive class run together. Each disruptive host runs alone in plan order: drain check, drain, fresh check, run, Ready, the health of the nodes, uncordon only when the node was schedulable before, and the critical alerts. A host whose disruptive classes are all of the class `service-restart-nodrain:<unit>` is cordoned instead: it runs the fresh check, the run, the Ready wait, the health of the nodes, the uncordon and the alerts, and skips the drain check and the drain. An agent stops before the node of its own pod, and before a control-plane node unless each disruptive class of the host is `service-restart-nodrain:<unit>`. For a disruptive host at `full` agent access, an agent checks each single-instance CloudNativePG cluster with its primary on the node. It stops if git sets `spec.nodeMaintenanceWindow` or if Argo CD self-heal overwrites the field without `ignoreDifferences`. It opens the maintenance window before the drain check. It closes the window after uncordon and waits for the cluster to become healthy. The first failure stops it. Each apply writes one audit record, `infra.apply`.
+The run of a saved infra plan on the hosts of an infra repo with `devops infra apply`, at the commit of the plan. The hosts with no disruptive class run together. Each disruptive host runs alone in plan order: drain check, drain, fresh check, run, Ready, the health of the nodes, uncordon only when the node was schedulable before, and the critical alerts. A host whose disruptive classes are all of the class `service-restart-nodrain:<unit>` is cordoned instead: it runs the fresh check, the run, the Ready wait, the health of the nodes, the uncordon and the alerts, and skips the drain check and the drain. An agent stops before the node of its own pod, and before a control-plane node unless each disruptive class of the host is `service-restart-nodrain:<unit>`. It stops when the read of the node of the host or of the pod of the process has a problem. For a disruptive host at `full` agent access, an agent checks each single-instance CloudNativePG cluster with its primary on the node. It stops if git sets `spec.nodeMaintenanceWindow` or if Argo CD self-heal overwrites the field without `ignoreDifferences`. It opens the maintenance window before the drain check. It closes the window after uncordon and waits for the cluster to become healthy. The first failure stops it. Each apply writes one audit record, `infra.apply`.
 _Avoid_: deploy, rollout, make target
 
 **Fresh check**:

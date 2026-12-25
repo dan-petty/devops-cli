@@ -2319,16 +2319,33 @@ def _fetch_pr_view_payload(number: int, repo: str | None = None) -> dict[str, An
 
 
 def _fetch_merged_prs_payload(limit: int, repo: str | None = None) -> list[dict[str, Any]]:
-    """Fetch recent merged pull requests including file data."""
+    """Fetch recent merged pull requests including file data.
+
+    Raise `GitHubUnreadError` when `gh pr list` fails or its answer is not a JSON list.
+    """
     cmd = merged_prs_payload_args(limit, repo)
     res = run_gh(cmd, check=False)
-    if res.returncode != 0 or not res.stdout.strip():
-        return []
+    operation = "gh_pr_hardening_report_pull_request_list"
+    prefix = "GitHub gave no readable pull-request list for the hardening report: "
+    not_a_list = f"{prefix}the answer is not a JSON list"
+    if res.returncode != 0:
+        reason = res.stderr.strip() or f"gh exited with status {res.returncode}"
+        raise GitHubUnreadError(
+            f"{prefix}{reason}",
+            operation=operation,
+            details={"stderr": res.stderr},
+        )
+    if not res.stdout.strip():
+        raise GitHubUnreadError(not_a_list, operation=operation, details={"stderr": res.stderr})
     try:
         data = json.loads(res.stdout)
-        return cast(list[dict[str, Any]], data) if isinstance(data, list) else []
     except json.JSONDecodeError, ValueError:
-        return []
+        raise GitHubUnreadError(
+            not_a_list, operation=operation, details={"stderr": res.stderr}
+        ) from None
+    if not isinstance(data, list):
+        raise GitHubUnreadError(not_a_list, operation=operation, details={"stderr": res.stderr})
+    return cast(list[dict[str, Any]], data)
 
 
 def _ensure_pr_files(pr_item: dict[str, Any], repo: str | None = None) -> list[dict[str, Any]]:

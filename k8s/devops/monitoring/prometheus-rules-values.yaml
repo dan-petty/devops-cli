@@ -492,13 +492,13 @@ serverFiles:
               description: "The roadmap Service got more than 4 webhook deliveries of its own writes for each GitHub write in the last hour, while it made at least 50 GitHub writes in that hour, for 30 minutes (docs/CLUSTER.md, Roadmap service)."
           # A provider answers 402 when its account has no credits and 429 at its rate limit. The
           # search goes on to the next provider, so the alert warns before the chain is spent. The
-          # planner of a stage Job (job roadmap-stage, #4559) searches too.
+          # Service and each roadmap- Job search, so the rule counts each of them (#11323).
           - alert: RoadmapServiceWebSearchRefused
             expr: >-
               sum by (backend, result) (
-              (last_over_time(devops_cli_web_searches_total{job=~"roadmap-service|roadmap-stage", result=~"402|429"}[1h])
-              unless last_over_time(devops_cli_web_searches_total{job=~"roadmap-service|roadmap-stage", result=~"402|429"}[1h] offset 1h))
-              or increase(devops_cli_web_searches_total{job=~"roadmap-service|roadmap-stage", result=~"402|429"}[1h])
+              (last_over_time(devops_cli_web_searches_total{job=~"roadmap-service|roadmap-.+", result=~"402|429"}[1h])
+              unless last_over_time(devops_cli_web_searches_total{job=~"roadmap-service|roadmap-.+", result=~"402|429"}[1h] offset 1h))
+              or increase(devops_cli_web_searches_total{job=~"roadmap-service|roadmap-.+", result=~"402|429"}[1h])
               ) > 0
             for: 0m
             labels:
@@ -509,7 +509,8 @@ serverFiles:
           # The alternatives check ran no search in 3 days while open items have no check (#2950).
           # The counter has the labels backend and result and the gauge has the label repo, so each side is
           # summed to one label set before `and on ()` joins them. The counter holds the searches
-          # of every job of the Service, refine too. `or vector(0)` makes a missing counter fire.
+          # of the Service and of each roadmap- Job, refine too (#11323). `or vector(0)` makes a
+          # missing counter fire.
           # The search count reads a series that starts in the window as the rules above do
           # (#2505). The gauge is read over 7 days: the row sends it twice a day, so the last
           # value stays while the row is suspended, which is how the check stopped on 2026-10-30.
@@ -518,9 +519,9 @@ serverFiles:
               sum by (repo) (last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service"}[7d])) > 0
               and on ()
               (sum(
-              (last_over_time(devops_cli_web_searches_total{job="roadmap-service"}[3d])
-              unless last_over_time(devops_cli_web_searches_total{job="roadmap-service"}[3d] offset 3d))
-              or increase(devops_cli_web_searches_total{job="roadmap-service"}[3d])
+              (last_over_time(devops_cli_web_searches_total{job=~"roadmap-service|roadmap-.+"}[3d])
+              unless last_over_time(devops_cli_web_searches_total{job=~"roadmap-service|roadmap-.+"}[3d] offset 3d))
+              or increase(devops_cli_web_searches_total{job=~"roadmap-service|roadmap-.+"}[3d])
               ) or vector(0)) == 0
             for: 1h
             labels:
