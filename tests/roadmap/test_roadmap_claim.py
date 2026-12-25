@@ -30,6 +30,7 @@ from devops_cli.roadmap.stores.store import (
     Item,
     ItemField,
     RoadmapStore,
+    StageRecordKey,
 )
 from tests.support.fakes.github import RunnerSession
 from tests.support.fakes.github_repository import GitHubFake
@@ -277,6 +278,16 @@ def status_labels(world: World, number: int) -> list[str]:
     return [label for label in world.labels(number) if label.startswith("status/")]
 
 
+def stage_plan(world: World, number: int) -> int:
+    """Open the plan draft of `number` on a branch that names the Item, and record it."""
+    pull = world.seed_pull(number)
+    world.store.set_marks(
+        read(world, number),
+        {StageRecordKey.BRANCH: f"feat/{number}-work", StageRecordKey.PR: str(pull)},
+    )
+    return pull
+
+
 @pytest.mark.parametrize("status", ["", "status/new", "status/ready", "status/planned"])
 def test_an_agents_claim_moves_the_item_forward_to_in_progress(world: World, status: str) -> None:
     number = world.seed(*ITEM, *filter(None, [status]))
@@ -407,6 +418,63 @@ def test_a_release_restores_the_status_of_an_agent_claim(world: World) -> None:
         ["status/planned"],
     )
     assert world.writes() == before_writes + 1
+
+
+def test_a_release_restores_the_status_of_a_staged_item(world: World) -> None:
+    """A staged Item waits for its implement Job with its plan draft open, so the release counts
+    that draft as no work on the Item (#11547)."""
+    from devops_cli.roadmap.implement.implement_outside import require_startable
+
+    # Case 1: staged Ready Item with its plan draft open
+    ready = world.seed(*ITEM, "status/ready")
+    stage_plan(world, ready)
+    assert claim(world, ready, Claimant.AGENT) is True
+    assert set_claimed_status(world.store, ready) is True
+    assert (read(world, ready).owner, status_labels(world, ready)) == (
+        "Agent",
+        ["status/in-progress"],
+    )
+    assert claim(world, ready, None) is True
+    assert (read(world, ready).owner, status_labels(world, ready)) == (
+        None,
+        ["status/ready"],
+    )
+    require_startable(world.store, ready)
+
+    # Case 2: staged Planned Item with its plan draft open
+    planned = world.seed(*ITEM, "status/planned")
+    stage_plan(world, planned)
+    assert claim(world, planned, Claimant.AGENT) is True
+    assert set_claimed_status(world.store, planned) is True
+    assert claim(world, planned, None) is True
+    assert (read(world, planned).owner, status_labels(world, planned)) == (
+        None,
+        ["status/planned"],
+    )
+
+    # Case 3: staged Item with another open pull request
+    other = world.seed(*ITEM, "status/ready")
+    stage_plan(world, other)
+    world.seed_pull(other, slug="delivery")
+    assert claim(world, other, Claimant.AGENT) is True
+    assert set_claimed_status(world.store, other) is True
+    assert claim(world, other, None) is True
+    assert (read(world, other).owner, status_labels(world, other)) == (
+        None,
+        ["status/in-progress"],
+    )
+
+    # Case 4: staged Item whose plan draft is also its delivery pull request
+    delivery = world.seed(*ITEM, "status/planned")
+    pull = stage_plan(world, delivery)
+    world.store.set_marks(read(world, delivery), {ImplementRecordKey.PR: str(pull)})
+    assert claim(world, delivery, Claimant.AGENT) is True
+    assert set_claimed_status(world.store, delivery) is True
+    assert claim(world, delivery, None) is True
+    assert (read(world, delivery).owner, status_labels(world, delivery)) == (
+        None,
+        ["status/in-progress"],
+    )
 
 
 def test_an_agent_takes_a_free_service_item(world: World) -> None:

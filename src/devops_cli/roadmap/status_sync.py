@@ -26,8 +26,10 @@ just before it writes, and skips an item that changed or closed since the cached
 round decides again. An item that is New or Blocked is never written by the sweep: a person, the
 runner Job or the tools of a pull request set those, and the Service must not turn them back. An
 item in In Progress or In Review with no owner, no Job and no open pull request goes back to Ready
-or Planned (#8937). The recorded plan pull request of a staged item is no work on the item, so it
-does not move the item to In Progress while it is open (#11405).
+or Planned (#8937). The recorded plan pull request of a staged item is no work on the item, in any
+Status, so it does not hold the item in In Progress while it is open (#11405, #11547). An item in
+In Review keeps it, and so does an item whose record names that pull request as `implement.pr`. The
+same function, `work_is_open`, gives the open pull request fact of the release of a claim.
 
 **What a closed issue holds.** A closed issue is done, so it holds no `status/*` and no `owner/*`
 label (ADR 0042). `clear_closed_issues` removes them: each round of the row `implement` calls it, and
@@ -272,13 +274,20 @@ class StatusSynced:
     failed: tuple[StageFailure, ...] = ()
 
 
-def _work_is_open(item: Item, pulls: Iterable[OpenPull]) -> bool:
+def work_is_open(item: Item, pulls: Iterable[OpenPull]) -> bool:
     """Whether an open pull request of `pulls` works on `item`: its branch names the item, and it
-    is not the plan draft on which the item waits for its implement Job (#11405)."""
-    plan = recorded_plan(item) if item.status in _WRITTEN_FROM else None
+    is not the recorded plan draft on which the item waits for its implement Job (#11405, #11547).
+    The recorded plan draft counts as work only while the item holds In Review, or while the record
+    names it as the delivery pull request (`implement.pr`). Sends no request."""
+    plan = recorded_plan(item)
+    plan_works = plan is not None and (
+        item.status == CONST_ROADMAP_STATUS_IN_REVIEW
+        or item.job_record.get(ImplementRecordKey.PR) == str(plan.pull)
+    )
+    draft = None if plan_works else plan
     return any(
         issue_of_branch(pull.head_ref) == item.number
-        and not (plan is not None and plan.is_pull(pull.number, pull.head_ref))
+        and not (draft is not None and draft.is_pull(pull.number, pull.head_ref))
         for pull in pulls
     )
 
@@ -290,12 +299,12 @@ def _sync_one(
     written: dict[int, str],
     pulls: Iterable[OpenPull],
 ) -> None:
-    work_open = _work_is_open(item, pulls)
+    work_open = work_is_open(item, pulls)
     if work_open and item.status in _WRITTEN_FROM:
         # Fresh read: read the plan draft that a stage job wrote after the listing.
         # The stage job can record its plan draft after the sweep listed the item.
         current = store.item(item.number, fresh=True)
-        work_open = current is not None and _work_is_open(current, pulls)
+        work_open = current is not None and work_is_open(current, pulls)
     status = sync_status(store, item, facts_of(item, plan_merged=merged, pull_open=work_open))
     if status is not None:
         written[item.number] = status
@@ -394,5 +403,6 @@ __all__ = [
     "plan_merged",
     "sync_status",
     "sync_statuses",
+    "work_is_open",
     "write_status",
 ]

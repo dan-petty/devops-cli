@@ -23,6 +23,7 @@ import pytest
 
 from devops_cli.exceptions import GitHubOperationError, GitHubRateLimitError
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError, RoadmapStatusLostError
+from devops_cli.roadmap.claim import released_facts
 from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
@@ -774,3 +775,33 @@ def test_a_sweep_leaves_a_staged_item_whose_plan_draft_is_open(
         "In Progress",
         "In Progress",
     ]
+
+
+def test_a_sweep_repairs_an_unowned_in_progress_item_with_only_its_plan_draft_open(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """An unowned Item in In Progress whose only open pull request is its recorded plan draft goes
+    back to Ready, or Planned when its change folder is on the default branch (#11547). The release
+    of a claim reads the same work rule, so it reports no open work for that draft. An Item whose
+    record names that pull request as `implement.pr` keeps In Progress."""
+    released, merged, delivery = (_job_item(store, "In Progress") for _ in range(3))
+    for number in (released, merged, delivery):
+        head_ref = f"fix/{number}-a-plan"
+        pull = store.seed_pull("plan draft", head_ref=head_ref, draft=True)
+        marks = {StageRecordKey.BRANCH: head_ref, StageRecordKey.PR: str(pull)}
+        if number == delivery:
+            marks[ImplementRecordKey.PR] = str(pull)
+        store.set_marks(_item(store, number), marks)
+
+    facts = released_facts(store, _item(store, released))
+    assert facts is not None
+    assert facts.pull_open is False
+
+    synced = sync_statuses(store, repo=STAGE_REPO, planned=_plans(merged))
+
+    assert synced.changed == (released, merged)
+    assert (
+        _status(store, released),
+        _status(store, merged),
+        _status(store, delivery),
+    ) == ("Ready", "Planned", "In Progress")
