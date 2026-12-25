@@ -230,6 +230,113 @@ def test_chunk_python_300_constants_after_imports(tmp_path: Path) -> None:
     assert missing == []
 
 
+def test_pieces_of_one_long_line_have_distinct_ids(tmp_path: Path) -> None:
+    line = "def f(): return 1" + " + 1" * 8000
+    py_file = tmp_path / "long_line.py"
+    py_file.write_text(line + "\n", encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(py_file, relative_to=tmp_path)
+
+    ids = [chunk.id for chunk in chunks]
+    assert len(chunks) > 1
+    assert len(set(ids)) == len(ids)
+
+
+def test_a_javascript_line_with_two_functions_gives_one_chunk(tmp_path: Path) -> None:
+    js_file = tmp_path / "two.js"
+    js_file.write_text("function a(){return 1}function b(){return 2}\n", encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(js_file, relative_to=tmp_path)
+
+    on_line = [chunk for chunk in chunks if (chunk.start_line, chunk.end_line) == (1, 1)]
+    assert len(on_line) == 1
+    assert set(on_line[0].symbol_names) == {"a", "b"}
+
+
+def test_a_javascript_function_on_each_of_two_lines_gives_one_chunk_each(
+    tmp_path: Path,
+) -> None:
+    js_file = tmp_path / "two_lines.js"
+    js_file.write_text("function a(){return 1}\nfunction b(){return 2}\n", encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(js_file, relative_to=tmp_path)
+
+    assert [(c.start_line, c.end_line, c.symbol_names) for c in chunks] == [
+        (1, 1, ["a"]),
+        (2, 2, ["b"]),
+    ]
+
+
+def test_a_javascript_file_with_100_functions_on_one_line_has_unique_ids(
+    tmp_path: Path,
+) -> None:
+    line = "".join(f"function f{i}(){{return {i}}}" for i in range(100))
+    js_file = tmp_path / "many.js"
+    js_file.write_text(line + "\n", encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(js_file, relative_to=tmp_path)
+
+    ids = [chunk.id for chunk in chunks]
+    assert len(set(ids)) == len(ids)
+    texts = [(chunk.content, chunk.start_line, chunk.end_line) for chunk in chunks]
+    assert len(set(texts)) == len(texts)
+
+
+def test_a_nested_function_adds_its_name_to_the_chunk_of_its_outer_function(
+    tmp_path: Path,
+) -> None:
+    js_file = tmp_path / "nested.js"
+    js_file.write_text(
+        "function outer(){\n  function inner(){\n    return 1\n  }\n  return 2\n}\n",
+        encoding="utf-8",
+    )
+
+    chunks = SemanticChunker().chunk_file(js_file, relative_to=tmp_path)
+
+    assert [(chunk.start_line, chunk.end_line) for chunk in chunks] == [(1, 6)]
+    assert set(chunks[0].symbol_names) == {"outer", "inner"}
+
+
+def test_a_nested_function_and_a_split_outer_chunk_have_no_duplicate_chunks(
+    tmp_path: Path,
+) -> None:
+    terms = "".join(f" + {i}" for i in range(8000))
+    source = (
+        f"function outer(){{{terms}\n"
+        "  function inner(){\n"
+        "    return 1\n"
+        "  }\n"
+        f"  return 2{terms}\n"
+        "}\n"
+    )
+    js_file = tmp_path / "nested_split.js"
+    js_file.write_text(source, encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(js_file, relative_to=tmp_path)
+
+    ids = [chunk.id for chunk in chunks]
+    assert len(set(ids)) == len(ids)
+    texts = [(chunk.content, chunk.start_line, chunk.end_line) for chunk in chunks]
+    assert len(set(texts)) == len(texts)
+
+
+def test_two_functions_that_meet_on_one_long_line_have_no_duplicate_chunks(
+    tmp_path: Path,
+) -> None:
+    terms = "".join(f" + {i}" for i in range(8000))
+    source = f"function a(){{\nreturn 1{terms}}}function b(){{return 2{terms}\n}}\n"
+    js_file = tmp_path / "meet.js"
+    js_file.write_text(source, encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(js_file, relative_to=tmp_path)
+
+    ids = [chunk.id for chunk in chunks]
+    assert len(set(ids)) == len(ids)
+    texts = [(chunk.content, chunk.start_line, chunk.end_line) for chunk in chunks]
+    assert len(set(texts)) == len(texts)
+    assert all({"a", "b"} <= set(chunk.symbol_names) for chunk in chunks)
+
+
 # Tokenizes all mutated source files in src/ (475 MB).
 @pytest.mark.mutation_skip
 def test_python_source_line_coverage_meets_thresholds() -> None:
