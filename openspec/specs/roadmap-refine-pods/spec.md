@@ -7,22 +7,15 @@ Run each refine item as a unit of its own: one Argo Workflow of WorkflowTemplate
 ## Requirements
 
 ### Requirement: Refine WorkflowTemplate defines mutex, semaphore, deadline, retention and retry
-WorkflowTemplate `roadmap-refine` in `k8s/devops/workflowtemplate-roadmap-refine.yaml` SHALL set `activeDeadlineSeconds: 3600`, the item mutex `refine-{{workflow.parameters.lock}}-shard-{{=asInt(workflow.parameters.item) % 16}}`, the ConfigMap semaphore key `agent` of `roadmap-limits` and `podGC.strategy: OnWorkflowSuccess`. It SHALL set `ttlStrategy.secondsAfterSuccess: 3600` and `ttlStrategy.secondsAfterFailure: 691200`, and a retry that applies only to exit code 75.
+WorkflowTemplate `roadmap-refine` in `k8s/devops/workflowtemplate-roadmap-refine.yaml` SHALL set `activeDeadlineSeconds: 3600`, the item mutex `refine-{{workflow.parameters.lock}}-shard-{{=asInt(workflow.parameters.item) % 16}}`, the ConfigMap semaphore key `refine` of `roadmap-limits` and `podGC.strategy: OnWorkflowSuccess`. It SHALL set `ttlStrategy.secondsAfterSuccess: 600` and `ttlStrategy.secondsAfterFailure: 691200`, and a retry that applies only to exit code 75.
 
 #### Scenario: Built WorkflowTemplate fields
-- **WHEN** a test reads `k8s/devops/workflowtemplate-roadmap-refine.yaml`
-- **THEN** the template holds those fields and values, and the container runs `devops roadmap refine --repo <repo> --job-item <item> --confirm`
+- **WHEN** the refine row creates the Workflow of an item from the template
+- **THEN** the Workflow waits for a place of the key `refine`, and its container runs `devops roadmap refine --repo <repo> --job-item <item> --confirm`
 
 #### Scenario: Manifest checks
 - **WHEN** a person runs `uv run pre-commit run kubeconform --hook-stage manual --all-files` and `uv run pre-commit run argo-lint --hook-stage manual --all-files`
 - **THEN** both commands exit 0 with the template in the tree
-
-### Requirement: The refine container requests 200m CPU and 768Mi memory
-The container of `roadmap-refine` SHALL request 200m CPU and 768Mi memory, and SHALL limit 1 CPU and 1.5Gi memory.
-
-#### Scenario: Resources of the container
-- **WHEN** a test reads the container of the template
-- **THEN** the requests and the limits are those values
 
 ### Requirement: The refine pod holds the labels of its job
 The pod of `roadmap-refine` SHALL carry the labels `app.kubernetes.io/name: devops-cli-job`, `app.kubernetes.io/component: roadmap-refine`, `valkey-client: "true"` and `browser-client: "true"`. The template SHALL be listed in `k8s/devops/kustomization.yaml`.
@@ -112,3 +105,10 @@ The commands that the containers of WorkflowTemplate `roadmap-refine` run SHALL 
 #### Scenario: Commands of the template on a due item
 - **WHEN** a test runs each `devops` command of the template, in order, for one New item that a round would take, with a model that gives a Ready proposal
 - **THEN** each command exits 0, the model gets one proposal call, and the item is Ready with a refine section
+
+### Requirement: The refine container has literal sizes that fit a node
+The container of `roadmap-refine` SHALL set its CPU and memory requests and limits as literal values in the manifest, so the memory-fit check reads them from the template. Its memory request and its memory limit SHALL be no larger than the allocatable memory of the smallest node. A spec SHALL NOT repeat these sizes.
+
+#### Scenario: The memory-fit check
+- **WHEN** an agent runs `uv run pytest tests/k8s/test_roadmap_refine_template.py`
+- **THEN** the command exits 0
