@@ -37,7 +37,7 @@ def _template() -> dict[str, Any]:
 def _phases() -> dict[str, dict[str, Any]]:
     """The containers of the pod by the phase that their command runs, in the order they run."""
     template = _template()
-    containers = [*template["initContainers"], *template["containerSet"]["containers"]]
+    containers = [*template["initContainers"], template["container"]]
     return {c["args"][c["args"].index("--phase") + 1]: c for c in containers}
 
 
@@ -85,17 +85,16 @@ def test_the_refine_template_has_the_lane_and_one_container_for_each_phase() -> 
     )
 
 
-def test_the_refine_containers_run_one_after_the_other_and_publish_is_named_main() -> None:
-    """Init containers run in order. The containers of a `containerSet` start at the same time, so
-    `main` waits for `judge`. Argo reads the exit code of the container named `main` only, and the
-    review does not keep the pod Pending (#10284)."""
+def test_the_model_phases_of_refine_end_before_publish_starts() -> None:
+    """The kubelet starts an init container after the one before it ended, and `container` after the
+    last of them. So no container with the model key runs beside one with the App key."""
     template = _template()
     assert (
         [c["name"] for c in template["initContainers"]],
-        [(c["name"], c.get("dependencies")) for c in template["containerSet"]["containers"]],
-        _phases()["publish"]["name"],
-        "container" in template,
-    ) == (["prepare", "agent", "read"], [("judge", None), ("main", ["judge"])], "main", False)
+        list(_phases())[-1],
+        {"containerSet", "sidecars"} & set(template),
+        [c["name"] for c in template["initContainers"] if "restartPolicy" in c],
+    ) == (["prepare", "agent", "read", "judge"], "publish", set(), [])
 
 
 def test_the_refine_pod_carries_the_labels_and_no_state_password_in_a_model_phase() -> None:
@@ -139,30 +138,28 @@ def test_a_model_phase_of_refine_reaches_no_github(phase: str) -> None:
 
 
 def test_a_model_phase_of_refine_cannot_change_what_the_app_phases_read() -> None:
-    """The volume `state` is only in the phases with the App key. `judge` runs in the same
-    `containerSet` as `publish`, so it mounts a volume of its own at that path. The clone and the
-    inputs in `work` are read only for each phase that does not write them (ADR 0061)."""
+    """The volume `state` is only in the phases with the App key. The clone and the inputs in `work`
+    are read only for each phase that does not write them (ADR 0061)."""
     assert {phase: _mounts(container) for phase, container in _phases().items()} == {
         "prepare": {RUN: ("run", False), WORK: ("work", False), STATE: ("state", False)},
         "agent": {RUN: ("run", False), WORK: ("work", True)},
         "read": {RUN: ("run", False), WORK: ("work", False), STATE: ("state", False)},
-        "judge": {RUN: ("run", False), WORK: ("work", True), STATE: ("judge-state", True)},
+        "judge": {RUN: ("run", False), WORK: ("work", True)},
         "publish": {RUN: ("run", True), WORK: ("work", True), STATE: ("state", True)},
     }
 
 
 def test_the_refine_pod_keeps_its_request_and_fits_a_node() -> None:
-    """The scheduler takes the largest init container, or the sum of the `containerSet`. Both give
-    the 512Mi that the pod had with one container."""
-    template = _template()
-    inits = [c["resources"] for c in template["initContainers"]]
-    running = [c["resources"] for c in template["containerSet"]["containers"]]
-    requests = [_memory_mi(r["requests"]["memory"]) for r in inits]
-    total = sum(_memory_mi(r["requests"]["memory"]) for r in running)
-    limits = sum(_memory_mi(r["limits"]["memory"]) for r in running)
-    assert (max(requests), total) == (512, 512)
-    assert limits <= LARGEST_NODE_ALLOCATABLE_MI
-    assert {r["limits"]["memory"] for r in [*inits, *running]} == {"2Gi"}
+    """One phase runs at a time, so the scheduler takes the largest request. It is the 512Mi that
+    the pod had with one container."""
+    sizes = [container["resources"] for container in _phases().values()]
+    assert (
+        {_memory_mi(size["requests"]["memory"]) for size in sizes},
+        {size["limits"]["memory"] for size in sizes},
+    ) == ({512}, {"2Gi"})
+    assert max(_memory_mi(size["limits"]["memory"]) for size in sizes) <= (
+        LARGEST_NODE_ALLOCATABLE_MI
+    )
 
 
 def test_the_refine_policy_the_lane_and_the_kustomization() -> None:

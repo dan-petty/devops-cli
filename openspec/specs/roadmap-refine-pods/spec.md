@@ -100,25 +100,21 @@ The commands that the containers of WorkflowTemplate `roadmap-refine` run SHALL 
 - **THEN** each command exits 0, the model gets one proposal call, and the item is Ready with a refine section
 
 ### Requirement: The refine container has literal sizes that fit a node
-Each container of `roadmap-refine` SHALL set its CPU and memory requests and limits as literal values in the manifest, so the memory-fit check reads them from the template. The memory request of the pod is the larger of its largest init container and the sum of its `containerSet`. This request and the sum of the memory limits of the `containerSet` SHALL be no larger than the allocatable memory of the smallest node. A spec SHALL NOT repeat these sizes.
+Each container of `roadmap-refine` SHALL set its CPU and memory requests and limits as literal values in the manifest, so the memory-fit check reads them from the template. One container runs at a time, so the largest memory limit SHALL be no larger than the allocatable memory of the smallest node. A spec SHALL NOT repeat these sizes.
 
 #### Scenario: The memory-fit check
 - **WHEN** an agent runs `uv run pytest tests/k8s/test_roadmap_refine_template.py`
 - **THEN** the command exits 0
 
 ### Requirement: The refine pod runs its phases one after the other
-The pod of `roadmap-refine` SHALL run `prepare`, `agent` and `read` as init containers, then `judge` and `main` in a `containerSet`, where `main` runs `publish` and depends on `judge`. `judge` SHALL mount an empty volume of its own read only at `/run/roadmap/state`. `publish` SHALL mount each folder of the run read only.
+The pod of `roadmap-refine` SHALL run `prepare`, `agent`, `read` and `judge` as init containers in this order, and `publish` in the container of the template. No container with the model key SHALL run at the same time as a container with the App key. `publish` SHALL mount each folder of the run read only.
 
 #### Scenario: Containers and volumes of the template
 - **WHEN** a test reads the template
-- **THEN** the containers have that order, only the phases with the App key mount the volume `state`, and `agent`, `judge` and `publish` mount the clone read only
-
-#### Scenario: A judge container that could replace the state folder
-- **WHEN** the policy `roadmap-service-jobs` reads the template with no mount of `judge` at `/run/roadmap/state`, with a writable one, or with the volume `state` there
-- **THEN** it refuses the template
+- **THEN** the containers have that order with no sidecar and no `containerSet`, only the phases with the App key mount the volume `state`, and `agent`, `judge` and `publish` mount the clone read only
 
 ### Requirement: The refine pod runs again when any phase with the App key exits 75
-The retry expression of `roadmap-refine` SHALL read the exit code of `main` and the message of the node, because Argo gives the exit code of an init container only in that message.
+The retry expression of `roadmap-refine` SHALL read the exit code of the container `main`, which runs `publish`, and the message of the node, because Argo gives the exit code of an init container only in that message.
 
 #### Scenario: Expression of the retry
 - **WHEN** `tests/k8s/test_retry_init_container.py` reads the template

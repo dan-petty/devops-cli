@@ -30,7 +30,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from devops_cli.ai.client import get_llm_client
 from devops_cli.ai.client.factory import get_task_model
@@ -77,7 +77,7 @@ from devops_cli.roadmap.refine.refine import (
     WaitingItem,
 )
 from devops_cli.roadmap.refine.unit_writes import UnitWrites
-from devops_cli.roadmap.stores.store import ItemTree
+from devops_cli.roadmap.stores.store import ItemTree, JudgeVerdict
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.stage.stage import StageClient
@@ -184,6 +184,16 @@ class ReviewOutput(OutputModel):
     failure: ModelFailure | None = None
     intake: list[IntakeAnswers] = Field(default_factory=list)
     tally: AttemptContext
+
+    @model_validator(mode="after")
+    def _verdict_is_of_the_findings(self) -> Self:
+        """The review refuses a proposal for its open findings only (`refine_judge.judge`)."""
+        if self.review is not None:
+            findings = self.review.findings
+            expected = JudgeVerdict.REFUSED if findings else JudgeVerdict.APPROVED
+            if self.review.verdict is not expected:
+                raise ValueError(f"The verdict does not agree with {len(findings)} finding(s)")
+        return self
 
 
 @dataclass(frozen=True)

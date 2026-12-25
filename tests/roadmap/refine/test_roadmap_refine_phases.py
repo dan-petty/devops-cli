@@ -8,6 +8,7 @@ import inspect
 import json
 import re
 from collections.abc import Callable, Sequence
+from itertools import count
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -19,11 +20,12 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PHASE_JSON_MAX_BYTES,
     CONST_ROADMAP_STATUS_READY,
 )
-from devops_cli.exceptions.git import GitHubNotAnIssueError
+from devops_cli.config.settings import Settings
+from devops_cli.exceptions.git import GitHubNotAnIssueError, GitHubOperationError
 from devops_cli.exceptions.roadmap import PhaseOutputError
 from devops_cli.roadmap.intake.intake_model import ModelProposal
 from devops_cli.roadmap.phases.names import RefinePhase
-from devops_cli.roadmap.refine import refine, refine_phases
+from devops_cli.roadmap.refine import refine, refine_phases, unit_writes
 from devops_cli.roadmap.refine.refine import DeferredPart
 from devops_cli.roadmap.refine.unit_writes import REFUSED_WRITES, UNIT_WRITE_CAPS, UnitWrites
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType, Severity
@@ -34,6 +36,7 @@ from devops_cli.roadmap.stores.store import (
     JobComment,
     RefineRecordKey,
     RoadmapStore,
+    install_roadmap_store,
 )
 from tests.support.fakes.model import ModelAnswer
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -54,10 +57,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
-# The engine as `devops roadmap refine` without `--phase` runs it. The conftest of this folder
-# replaces it with a run on files.
-_ONE_PROCESS = refine.refine_one_item
-_APPLY = refine._apply_result
+TARGET = "example/infra"
 PREPARE, AGENT, READ, JUDGE, PUBLISH = RefinePhase
 DRAFT = Path("out/draft.json")
 VERDICT = Path("verdict/review.json")
@@ -81,6 +81,12 @@ GAP = Verification(
 )
 
 
+@pytest.fixture(autouse=True)
+def _rounds_exchange_files() -> None:
+    """Keep the engine as it is, for the conftest of this folder replaces it. These tests run the
+    phases themselves, so no write goes through a capped store that the tests made."""
+
+
 class _Unit:
     """The unit of one item: `run` runs the command of a phase on the run folder of the unit."""
 
@@ -100,7 +106,9 @@ class _Unit:
 
 @pytest.fixture
 def unit_of(cli: Callable[..., Any], git_repo: Path, tmp_path: Path) -> Callable[[int], _Unit]:
-    return lambda item: _Unit(cli, git_repo, tmp_path / "run", item)
+    """Each unit has a run folder of its own, as each pod has."""
+    folders = (tmp_path / f"run-{number}" for number in count(1))
+    return lambda item: _Unit(cli, git_repo, next(folders), item)
 
 
 @pytest.fixture
@@ -310,8 +318,6 @@ def test_the_phases_leave_the_roadmap_as_one_process_leaves_it(
 ) -> None:
     """Two units for two equal repositories: the first in one process, the second on the phases.
     The prompts, the writes in their order and the result of each issue are equal."""
-    monkeypatch.setattr(refine, "refine_one_item", _ONE_PROCESS)
-    monkeypatch.setattr(refine, "_apply_result", _APPLY)
     other = InMemoryRoadmapStore(repo=REPO)
     other.seed_file(".github/labels.yml", Path(".github/labels.yml").read_text(encoding="utf-8"))
     for milestone in store.milestones():
@@ -434,7 +440,168 @@ def test_an_output_that_is_not_the_answer_for_the_item_makes_no_write(
     assert require_item(store, item).status == "New"
 
 
+@pytest.mark.parametrize(
+    ("verdict", "findings"),
+    [
+        pytest.param("approved", ["The item has a design."], id="approved-with-a-finding"),
+        pytest.param("refused", [], id="refused-with-no-finding"),
+        pytest.param(None, [], id="no-verdict"),
+    ],
+)
+def test_publish_refuses_a_verdict_that_does_not_agree_with_its_findings(
+    item: int,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    unit_of: Callable[[int], _Unit],
+    verdict: str | None,
+    findings: list[str],
+) -> None:
+    """The judge approves a proposal only with no open finding. A review that says both would make
+    the item Ready with the next step `retry`."""
+    unit = unit_of(item)
+    model_fake.answer(READY)
+    assert unit.run_all(tuple(RefinePhase)[:-1]) == [0] * 4
+    written = len(store.job_writes())
+    _changed(review={"verdict": verdict, "findings": findings})(unit.folder / VERDICT)
+
+    result = unit.run(PUBLISH)
+
+    assert (result.exit_code, len(store.job_writes()) - written) == (1, 0), result.output
+    assert require_item(store, item).status == "New"
+
+
 # ── The writes of the unit ────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("phase", "stage"), [(READ, "decide_round"), (PUBLISH, "finish_round")], ids=["read", "publish"]
+)
+def test_a_phase_with_the_app_key_refuses_a_write_of_its_stage_to_another_item(
+    item: int,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    unit_of: Callable[[int], _Unit],
+    monkeypatch: pytest.MonkeyPatch,
+    phase: RefinePhase,
+    stage: str,
+) -> None:
+    """The phase gives its stage the capped store of the unit, so a stage that a draft or a review
+    leads to another item writes nothing there."""
+    other = store.seed_issue("Other", body="", fields={**PLACED, ItemField.STATUS: "New"})
+
+    def strays(given: RoadmapStore, *_a: Any, **_k: Any) -> Any:
+        given.set_field(require_item(store, other), ItemField.STATUS, "Ready")
+
+    unit = unit_of(item)
+    model_fake.answer(READY)
+    before = tuple(RefinePhase)[: list(RefinePhase).index(phase)]
+    assert unit.run_all(before) == [0] * len(before)
+    monkeypatch.setattr(refine, stage, strays)
+
+    assert unit.run(phase).exit_code == 1
+    assert [require_item(store, number).status for number in (other, item)] == ["New", "New"]
+
+
+@pytest.mark.parametrize(("phase", "kind"), [(READ, "set_marks"), (PUBLISH, "set_field")])
+def test_a_phase_with_the_app_key_refuses_a_kind_of_write_above_its_cap(
+    item: int,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    unit_of: Callable[[int], _Unit],
+    monkeypatch: pytest.MonkeyPatch,
+    phase: RefinePhase,
+    kind: str,
+) -> None:
+    """The writer of the phase writes through the capped store too: `read` checks the item out in
+    its marks, and `publish` sets its Status."""
+    unit = unit_of(item)
+    model_fake.answer(READY)
+    before = tuple(RefinePhase)[: list(RefinePhase).index(phase)]
+    assert unit.run_all(before) == [0] * len(before)
+    written = len(store.job_writes())
+    monkeypatch.setattr(unit_writes, "UNIT_WRITE_CAPS", dict(UNIT_WRITE_CAPS) | {kind: 0})
+
+    assert unit.run(phase).exit_code == 1
+    assert (len(store.job_writes()) - written, require_item(store, item).status) == (0, "New")
+
+
+@pytest.mark.parametrize(
+    ("cap", "result"),
+    [
+        pytest.param(2, (0, 1, 1, CONST_ROADMAP_STATUS_READY), id="in-the-cap"),
+        pytest.param(1, (1, 1, 0, "New"), id="above-the-cap"),
+    ],
+)
+def test_the_parts_of_each_repository_share_the_caps_of_the_unit(
+    item: int,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    intake_model: _IntakeModel,
+    unit_of: Callable[[int], _Unit],
+    monkeypatch: pytest.MonkeyPatch,
+    cap: int,
+    result: tuple[int, int, int, str],
+) -> None:
+    """The item defers one part to its own repository and one to another repository. `publish`
+    files both, and it files the second one in no repository when the cap allows one new issue."""
+    infra = InMemoryRoadmapStore(repo=TARGET, is_private=True)
+    infra.seed_file(".github/labels.yml", Path(".github/labels.yml").read_text(encoding="utf-8"))
+    stores = {REPO: store, TARGET: infra}
+    install_roadmap_store(lambda repo, **_: stores[repo])
+    settings = Settings(service={"repos": [REPO, TARGET]})
+    monkeypatch.setattr(refine, "load_settings", lambda: settings)
+    foreign = _PART.model_copy(
+        update={"title": "feat(infra): make the volume", "repository": TARGET}
+    )
+    monkeypatch.setattr(
+        unit_writes, "UNIT_WRITE_CAPS", dict(UNIT_WRITE_CAPS) | {"create_issue": cap}
+    )
+    model_fake.answer(READY.model_copy(update={"deferred": [_PART, foreign]}))
+    unit, before = unit_of(item), len(store.issues())
+    assert unit.run_all(tuple(RefinePhase)[:-1]) == [0] * 4
+
+    exit_code = unit.run(PUBLISH).exit_code
+
+    filed = len(store.issues()) - before
+    status = require_item(store, item).status
+    assert (exit_code, filed, len(infra.issues()), status) == result
+
+
+def test_the_next_unit_writes_to_the_issue_that_a_stopped_unit_filed(
+    item: int,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    intake_model: _IntakeModel,
+    unit_of: Callable[[int], _Unit],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A unit stops after GitHub made the issue of its deferred part and before the item records
+    it. The next unit finds the issue by its title and body, places it, files no second one and
+    makes the item Ready (#2218)."""
+    create = store.create_issue
+
+    def stops_after(*args: Any, **kwargs: Any) -> Any:
+        create(*args, **kwargs)
+        raise GitHubOperationError("GitHub answered 502.", operation="roadmap.create_issue")
+
+    model_fake.answer(DEFERRED, DEFERRED)
+    before = {issue.number for issue in store.issues()}
+    with monkeypatch.context() as stopping:
+        stopping.setattr(store, "create_issue", stops_after)
+        assert unit_of(item).run_all() == [0, 0, 0, 0, 1]
+    (filed,) = [issue for issue in store.issues() if issue.number not in before]
+    record = require_item(store, item).job_record
+    assert (filed.title, record.get(RefineRecordKey.DEFERRED)) == (_PART.title, None)
+
+    assert unit_of(item).run_all() == [0] * 5
+
+    after = require_item(store, item)
+    assert {issue.number for issue in store.issues()} == before | {filed.number}
+    assert (after.status, after.job_record.get(RefineRecordKey.DEFERRED)) == (
+        CONST_ROADMAP_STATUS_READY,
+        str(filed.number),
+    )
+
 
 _WRITE_ARGS: dict[str, tuple[Any, ...]] = {
     "set_marks": ({RefineRecordKey.BODY_HASH: "x"},),

@@ -168,7 +168,7 @@ class _Answered:
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         places = self.answers.places
-        if len(places) != len(texts) - 1:
+        if sorted(places) != list(range(len(texts) - 1)):
             raise PhaseOutputError(_NO_REPLY)
         cosines = [1 - place / (len(places) + 1) for place in places]
         return [*([cosine, (1 - cosine**2) ** 0.5] for cosine in cosines), [1.0, 0.0]]

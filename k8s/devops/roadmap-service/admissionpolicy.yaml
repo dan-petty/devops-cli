@@ -176,12 +176,11 @@ spec:
         e.valueFrom.secretKeyRef.name == "devops-jobs-llm-key")))))
       message: In WorkflowTemplates roadmap-implement and roadmap-stage, DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key) is permitted only on the gateway-proxy sidecar init container, and no container of a container or containerSet template may hold it.
       reason: Forbidden
-    # The containers of a `containerSet` run at the same time. A model phase, `agent` or `judge`,
-    # writes the run folder that holds /run/roadmap/state, and `publish` mounts the state volume
-    # there while the model phase runs. So the model phase mounts its own volume there, read only:
-    # the kernel then refuses the rename of that folder (#10284, #10265, ADR 0061). Argo appends the
-    # `volumeMounts` of the `containerSet` to each of its containers, so those name no `state`
-    # volume either.
+    # The containers of a `containerSet` run at the same time. `agent` writes the run folder that
+    # holds /run/roadmap/state, and `publish` mounts the state volume there while `agent` runs. So
+    # `agent` mounts its own volume there, read only: the kernel then refuses the rename of that
+    # folder (#10284, ADR 0061). Argo appends the `volumeMounts` of the `containerSet` to each of
+    # its containers, so those name no `state` volume either.
     - expression: >-
         object.kind != "WorkflowTemplate" ||
         !has(object.spec.templates) ||
@@ -191,11 +190,11 @@ spec:
         t.containerSet.volumeMounts.all(m, m.name != "state")) &&
         (!has(t.containerSet.containers) ||
         t.containerSet.containers.all(c,
-        !(c.name in ["agent", "judge"]) || (has(c.volumeMounts) &&
+        c.name != "agent" || (has(c.volumeMounts) &&
         c.volumeMounts.all(m, m.name != "state") &&
         c.volumeMounts.exists(m, m.mountPath == "/run/roadmap/state" &&
         has(m.readOnly) && m.readOnly)))))
-      message: The container agent or judge of a roadmap-* WorkflowTemplate containerSet must not mount the volume state and must mount its own volume read only at /run/roadmap/state, and containerSet.volumeMounts must not name the volume state.
+      message: The agent container of a roadmap-* WorkflowTemplate containerSet must not mount the volume state and must mount its own volume read only at /run/roadmap/state, and containerSet.volumeMounts must not name the volume state.
       reason: Forbidden
     - expression: >-
         object.kind != "Job" ||

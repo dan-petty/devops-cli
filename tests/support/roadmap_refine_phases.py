@@ -1,9 +1,10 @@
 """A refine round whose stages exchange files, as the containers of the refine unit do (#10265).
 
 The refine tests run each round this way: every value that a phase gives the next one goes through
-JSON, a stage that asks a model can open no roadmap and no GitHub session, and each write goes
-through the capped store of the unit. So the prompts, the decisions and the writes that these tests
-check are the ones of the pod.
+JSON, a stage that asks a model can open no roadmap and no GitHub session, and the caps of the unit
+hold for the writes of each result. These tests run the stages, not the phases, and the capped
+store here is one that this module makes. `test_roadmap_refine_phases.py` runs the phases, and it
+proves that `read` and `publish` write through their own capped store.
 """
 
 from __future__ import annotations
@@ -154,7 +155,8 @@ _APPLY_RESULT = refine._apply_result
 
 
 def apply_result_of_unit(store: Any, result: Any, **kwargs: Any) -> Any:
-    """`refine._apply_result` through the capped store of the unit of the item."""
+    """`refine._apply_result` through a capped store, so each result of these tests shows that the
+    caps are high enough for its writes."""
     unit = UnitWrites(store, result.item.number)
     for deferral in getattr(result, "deferred", ()):
         foreign = deferral.part.repository

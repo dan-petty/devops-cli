@@ -27,5 +27,5 @@
 
 ## 4. Documents
 
-- [x] 4.1 Describe the phases in `docs/roadmap/refine.md`, `docs/roadmap/jobs.md`, `docs/roadmap/job-success.md`, `k8s/README.md` and ADR 0061, and generate the command reference
+- [x] 4.1 Describe the phases in `docs/roadmap/refine.md`, `docs/roadmap/jobs.md`, `docs/roadmap/job-success.md`, `k8s/README.md` and ADR 0061, name the exclusion of the alert in target T5 of `docs/guidelines/kubernetes.md`, and generate the command reference
   - Verification: `$ uv run devops docs check`

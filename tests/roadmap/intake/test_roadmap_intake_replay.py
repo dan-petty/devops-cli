@@ -24,6 +24,7 @@ from devops_cli.roadmap.intake.intake_replay import (
     ask_model,
     replayed_plan,
 )
+from devops_cli.roadmap.stores.store import ItemField
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 REPO = "example/roadmap"
@@ -38,6 +39,10 @@ _REPLY: dict[str, Any] = {
     "effort": "Low",
     "effort_reason": "one module.",
 }
+
+
+def _answers(*places: int) -> IntakeAnswers:
+    return IntakeAnswers(places=list(places), proposal=ModelProposal(**_REPLY))
 
 
 class _Model:
@@ -62,9 +67,12 @@ class _Model:
 def store() -> InMemoryRoadmapStore:
     roadmap = InMemoryRoadmapStore(repo=REPO, is_private=True)
     roadmap.seed_file(".github/labels.yml", Path(".github/labels.yml").read_text(encoding="utf-8"))
-    roadmap.seed_issue("feat(store): name the storage", body="The storage has no name today.")
-    roadmap.seed_issue("docs: fix a link", body="A link is dead.")
-    roadmap.seed_issue("fix(store): the storage loses its name", body="It has no name.")
+    for title, body in (
+        ("feat(store): name the storage", "The storage has no name today."),
+        ("docs: fix a link", "A link is dead."),
+        ("fix(store): the storage loses its name", "It has no name."),
+    ):
+        roadmap.seed_issue(title, body=body, fields={ItemField.PRIORITY: "P2-Medium"})
     return roadmap
 
 
@@ -101,13 +109,21 @@ def test_the_plan_from_the_kept_answers_is_the_plan_of_one_step(
     answers = kept.validate_json(kept.dump_json(answers))
     plan = replayed_plan(store, snapshot, _NEW, answers, repo=REPO)
 
+    assert sorted(answers.places) == [0, 1, 2]
     assert plan.decisions == expected.decisions
     assert asked.requests == direct.requests
     assert placed is all(each.outcome is Outcome.PLACE for each in expected.decisions)
 
 
 @pytest.mark.parametrize(
-    "answers", [IntakeAnswers(), IntakeAnswers(places=[0, 1, 2])], ids=["no-places", "no-proposal"]
+    "answers",
+    [
+        pytest.param(IntakeAnswers(), id="no-places"),
+        pytest.param(IntakeAnswers(places=[0, 1, 2]), id="no-proposal"),
+        pytest.param(_answers(0, 1, -3), id="place-below-the-range"),
+        pytest.param(_answers(0, 1, 10**9), id="place-above-the-range"),
+        pytest.param(_answers(0, 0, 1), id="two-equal-places"),
+    ],
 )
 def test_a_plan_with_no_answer_of_the_model_is_refused(
     store: InMemoryRoadmapStore, answers: IntakeAnswers

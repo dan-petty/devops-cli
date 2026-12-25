@@ -301,7 +301,8 @@ def test_the_commands_of_the_workflow_template_refine_the_item(
 
     results = [
         cli([values.get(arg, arg) for arg in container["args"]])
-        for container in (*pod["initContainers"], *pod["containerSet"]["containers"])
+        for container in (*pod.get("initContainers", ()), pod["container"])
+        if container.get("command") == ["devops"]
     ]
 
     assert (
