@@ -16,7 +16,7 @@
 | `brain-daily`: repair, proposals, consolidate and evaluate | All repositories of `service.repos` (`--all-scopes`), and the owner scope for the proposals step | A schedule at 20:45 UTC each day | [ADR 0072](../adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md), item 6, #9640 |
 | `brain-weekly`: aggregate and curate (planned) | All repositories of the brain | A weekly schedule (planned) | [ADR 0072](../adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md), item 6. #4693 |
 | `resolve` | At most 5 items of the repositories of the row | The schedule `15 */4 * * *` (UTC) | `openspec/specs/roadmap-resolve/spec.md` |
-| `split` | At most 2 stalled items | The schedule `30 */6 * * *` (UTC) | #4819 |
+| `split` | At most 2 stalled items | The schedule `30 */6 * * *` (UTC) | [Split](#the-split-of-a-stalled-item) (#4819) |
 | sweep | All repositories, or one repository for a webhook event | A schedule every 5 minutes; the router, which gives the event to the sweep, so the rows of that event are due (#11132) | `openspec/specs/roadmap-sweep/spec.md` |
 | `watch`, `ready`, `release_comments`, `retitle` and the redelivery | Steps of the sweep | Each sweep | `openspec/specs/roadmap-watch-row/spec.md` |
 | implement | One item, as the runner Job | The sweep, when `due_jobs` names implement for the item | [Implement](implement.md) |
@@ -63,6 +63,22 @@ Each run has the model of the task `ai.tasks.review_defects` and this budget: 60
 | Confirm | 165,000 and 2,194,000 | 5 | 46 and 384 |
 
 A pull request with code gets the two reviewers only. So does a plan in a call without `--phase`, because that call has no clone.
+
+## The split of a stalled item
+
+`devops roadmap split` files 2 to 5 parts of an item as sub-issues of it. A run can stop between any two writes, so the record of the item holds the state of the split:
+
+| Record key | Content | Written |
+| :--- | :--- | :--- |
+| `split.input_hash` | The hash of the title, the text, the labels and the causes of the item at the time of the plan | Before the first part |
+| `split.plan` | The plan with all parts | Before the first part, and removed after the comment on the item |
+| `split.parts` | The index and the issue number of each part | After the link of each part |
+| `split.filed_at` | The time of the last part | After the link of each part |
+
+- **The marker of a part.** The body of each part starts with the hidden line `<!-- split-part item=<n> index=<i> plan=<hash> -->`, with the first 12 characters of the input hash. A run finds a part that is not on record by this line. It ignores a line that is not at the start of the body, and an issue of an author with no write access.
+- **A stopped split.** An item with `split.plan` and at least one part is half split. The next run takes it, although its own parts make it a tracker. The run sends no model request, links a found part that has no parent, and files only the missing parts. When no part exists and the input hash changed, the run makes a new plan.
+- **An ended split.** When the parts on record are closed, a run reports the item as `skipped` with the reason `parts_closed`. No change of the item starts a new split, because each plan holds all criteria and files delivered work again. A person closes the item or files an issue for each missing criterion.
+- **A second split.** Only `devops roadmap split --item <n>` splits such an item again, with all parts new. The item needs its cause, and `roadmap.split.mode` must be `on`.
 
 ## The close-after marker of an alert issue
 

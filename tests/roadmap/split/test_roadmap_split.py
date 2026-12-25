@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -13,18 +14,31 @@ if TYPE_CHECKING:
     from tests.support.fakes.model import ModelFake
 import pytest
 
-from devops_cli.config.constants import CONST_ROADMAP_SPLIT_COMMENT_MARKER
+from devops_cli.config.constants import (
+    CONST_ROADMAP_REFINE_END_MARKER,
+    CONST_ROADMAP_REFINE_START_MARKER,
+    CONST_ROADMAP_SPLIT_COMMENT_MARKER,
+)
+from devops_cli.exceptions import GitHubRateLimitError, RoadmapIntakeError
 from devops_cli.github.repo_ref import ServiceRow
 from devops_cli.roadmap.body_hash import hash_text
 from devops_cli.roadmap.split.split import (
+    SplitEntry,
     SplitPart,
     SplitPlan,
+    SplitResult,
     dry_run_split,
+    render_split_plan,
     run_split,
+    split_input_hash,
     split_is_due,
 )
 from devops_cli.roadmap.stores.store import (
+    CloseReason,
+    GitHubState,
     ImplementRecordKey,
+    IssueRecord,
+    Item,
     ItemField,
     SplitRecordKey,
     StageRecordKey,
@@ -80,6 +94,12 @@ def _seed_stalled(
         assert item is not None
         store.set_marks(item, marks)
     return num
+
+
+def _item(store: InMemoryRoadmapStore, number: int) -> Item:
+    item = store.item(number)
+    assert item is not None
+    return item
 
 
 def _three_part_plan() -> SplitPlan:
@@ -394,7 +414,8 @@ def test_one_criterion_per_part_and_single_repair_on_bad_reply(
 def test_resume_after_partial_filing_creates_only_remaining_parts(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
 ) -> None:
-    """A run interrupted after filing part 2 of 3 records `split.parts`, and the next run files only part 3."""
+    """A run that stopped after part 2 of 3 leaves its plan and 2 parts on record. The parent is a
+    tracker while a part is open, and the next run still files part 3, with no model request."""
     num = _seed_stalled(
         store,
         "feat(cli): interrupted item",
@@ -403,20 +424,17 @@ def test_resume_after_partial_filing_creates_only_remaining_parts(
             StageRecordKey.TEXT_HASH: hash_text("text"),
         },
     )
-    # Pre-seed 2 already-filed sub-issues into SplitRecordKey.PARTS (as if interrupted before part 3)
     p1 = store.seed_issue("feat(cli): part one", body=f"Split from #{num}.")
     p2 = store.seed_issue("feat(cli): part two", body=f"Split from #{num}.")
-    plan = _three_part_plan()
-    item = store.item(num)
-    assert item is not None
-    # Simulate checkpoint written by interrupted run for exact same input_hash
-    from devops_cli.roadmap.split.split import split_input_hash
-
-    in_hash = split_input_hash(item)
+    store.add_sub_issue(num, p1)
+    store.add_sub_issue(num, p2)
+    item = _item(store, num)
+    assert item.is_tracker
     store.set_marks(
         item,
         {
-            SplitRecordKey.INPUT_HASH: in_hash,
+            SplitRecordKey.INPUT_HASH: split_input_hash(item),
+            SplitRecordKey.PLAN: _three_part_plan().model_dump_json(),
             SplitRecordKey.PARTS: json.dumps(
                 [{"index": 0, "number": p1}, {"index": 1, "number": p2}]
             ),
@@ -424,10 +442,11 @@ def test_resume_after_partial_filing_creates_only_remaining_parts(
         },
     )
     before_issues = len(store.items())
-    model_fake.answer(plan)
+    assert split_is_due(store.open_items()) is True
 
     res = run_split(store, repo=REPO, source=git_repo, model=model_fake, now=NOW)
 
+    assert model_fake.call_count == 0
     after_issues = len(store.items())
     assert after_issues - before_issues == 1
     entry = res.entries[0]
@@ -442,6 +461,480 @@ def test_resume_after_partial_filing_creates_only_remaining_parts(
     assert len(comments) == 1
     assert "2" in comments[0]
     assert "days" in comments[0].lower() or "window" in comments[0].lower()
+
+
+# Each write of a split of 3 parts, in order: the plan, then for each part its create, its link,
+# its Priority and its record, then the comment on the parent and the end of the plan.
+_SPLIT_WRITES = [
+    ("set_marks", 1),
+    *(
+        (write, part + (write == "set_marks"))
+        for part in (1, 2, 3)
+        for write in ("create_issue", "add_sub_issue", "set_field", "set_marks")
+    ),
+    ("comment", 1),
+    ("set_marks", 5),
+]
+
+
+def _fixed_store() -> tuple[InMemoryRoadmapStore, int]:
+    """A store with a stopped clock and one stalled item, so two runs give equal records."""
+    fixed = InMemoryRoadmapStore(repo=REPO, clock=lambda: NOW)
+    return fixed, _seed_stalled(fixed)
+
+
+def _issues(store: InMemoryRoadmapStore) -> list[IssueRecord]:
+    """The issues of `store`, with labels in one order: a second write of the same Priority moves
+    its label to the end."""
+    return [
+        issue.model_copy(update={"labels": tuple(sorted(issue.labels))}) for issue in store.issues()
+    ]
+
+
+def _split(
+    store: InMemoryRoadmapStore,
+    model: ModelFake,
+    source: Path,
+    *,
+    now: datetime = NOW,
+    item: int | None = None,
+) -> SplitResult:
+    return run_split(store, repo=REPO, source=source, model=model, item_number=item, now=now)
+
+
+def _stop_split(
+    store: InMemoryRoadmapStore,
+    model: ModelFake,
+    source: Path,
+    write: str,
+    at: int,
+    applied: bool,
+    *,
+    item: int | None = None,
+) -> None:
+    """Run a split that a rate limit stops at the `at`-th `write`: after GitHub applied it when
+    `applied`, else before."""
+    store.fail_write(
+        write=write, at=at, applied=applied, error=GitHubRateLimitError("rate limit exceeded")
+    )
+    with pytest.raises(GitHubRateLimitError, match="rate limit"):
+        _split(store, model, source, item=item)
+
+
+@pytest.mark.parametrize("applied", [False, True], ids=["before", "after"])
+@pytest.mark.parametrize(("write", "at"), _SPLIT_WRITES)
+def test_a_run_after_a_stop_at_each_write_ends_the_split(
+    git_repo: Path, model_fake: ModelFake, write: str, at: int, applied: bool
+) -> None:
+    """A stop before or after any write of a split leaves nothing behind after the next run: the
+    issues, their links and records, and the comments are those of a run with no stop (#4819). The
+    model gets a second request only when the stop lost the plan."""
+    whole, _ = _fixed_store()
+    stopped, num = _fixed_store()
+    model_fake.answer(_three_part_plan())
+    _split(whole, model_fake, git_repo)
+    _stop_split(stopped, model_fake, git_repo, write, at, applied)
+
+    _split(stopped, model_fake, git_repo)
+
+    assert _issues(stopped) == _issues(whole)
+    assert stopped.comments_on(num) == whole.comments_on(num)
+    lost_plan = (write, at, applied) == ("set_marks", 1, False)
+    assert model_fake.call_count == 2 + lost_plan
+    assert [item.title for item in stopped.items()[1:]] == [
+        part.title for part in _three_part_plan().parts
+    ]
+
+
+@pytest.mark.parametrize(
+    ("write", "applied"),
+    [
+        ("create_issue", True),
+        ("add_sub_issue", True),
+        ("set_field", True),
+        ("set_marks", False),
+        ("set_marks", True),
+    ],
+)
+def test_a_part_that_closed_after_the_stop_is_not_filed_again(
+    git_repo: Path, model_fake: ModelFake, write: str, applied: bool
+) -> None:
+    """Part 1 closes between the stop and the next run. That run files parts 2 and 3 only, and a
+    run after it files nothing."""
+    store, num = _fixed_store()
+    model_fake.answer(_three_part_plan())
+    _stop_split(store, model_fake, git_repo, write, 1 + (write == "set_marks"), applied)
+    store.close_by_hand(num + 1, CloseReason.COMPLETED)
+
+    _split(store, model_fake, git_repo)
+    _split(store, model_fake, git_repo)
+
+    parts = [issue for issue in store.issues() if issue.number != num]
+    assert [(part.title, part.state, part.parent) for part in parts] == [
+        ("feat(cli): part one of split", GitHubState.CLOSED, num),
+        ("feat(cli): part two of split", GitHubState.OPEN, num),
+        ("feat(cli): part three of split", GitHubState.OPEN, num),
+    ]
+    assert model_fake.call_count == 1
+
+
+def test_a_run_goes_on_with_a_half_split_item_that_changed(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """A part exists, so the plan stays: a changed text, a removed label and a milestone of the
+    parent give no second plan and leave no part out."""
+    store, num = _fixed_store()
+    store.seed_milestone("v1.0")
+    model_fake.answer(_three_part_plan())
+    _stop_split(store, model_fake, git_repo, "create_issue", 2, False)
+    store.remove_label(num, "needs-split")
+    store.move_by_hand(num, "v1.0")
+    store.write_issue_body(num, _body_with_criteria("Crit A", "Crit B", "Crit D"))
+
+    result = _split(store, model_fake, git_repo)
+
+    assert [(entry.action, entry.filed_numbers) for entry in result.entries] == [
+        ("split", (num + 1, num + 2, num + 3))
+    ]
+    assert model_fake.call_count == 1
+
+
+def test_a_plan_with_no_filed_part_gives_way_to_a_change_of_the_item(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """The run stopped before the first create and the text of the item changed, so the next run
+    plans the item again and files the parts of the new plan."""
+    store, num = _fixed_store()
+    new_plan = SplitPlan(
+        parts=tuple(
+            SplitPart(title=f"feat(cli): add {name}", body=name, criteria_ids=(name,))
+            for name in ("Crit D", "Crit E")
+        )
+    )
+    model_fake.answer(_three_part_plan(), new_plan)
+    _stop_split(store, model_fake, git_repo, "create_issue", 1, False)
+    store.write_issue_body(num, _body_with_criteria("Crit D", "Crit E"))
+
+    _split(store, model_fake, git_repo)
+
+    assert [item.title for item in store.items() if item.number != num] == [
+        "feat(cli): add Crit D",
+        "feat(cli): add Crit E",
+    ]
+
+
+def test_a_stopped_second_split_takes_no_part_of_the_first_one(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """The 3 parts of a first split closed, and a person splits the item again with `--item`. A stop
+    after the first create leaves the record of no part, and the next run of the queue files the
+    part that is left: a part of the first plan with the same index is no part of the second."""
+    store, num = _fixed_store()
+    new_plan = SplitPlan(
+        parts=tuple(
+            SplitPart(title=f"feat(cli): add {name}", body=name, criteria_ids=(name,))
+            for name in ("Crit D", "Crit E")
+        )
+    )
+    model_fake.answer(_three_part_plan(), new_plan)
+    _split(store, model_fake, git_repo)
+    for part in (num + 1, num + 2, num + 3):
+        store.close_by_hand(part, CloseReason.COMPLETED)
+    store.write_issue_body(num, _body_with_criteria("Crit D", "Crit E"))
+    _stop_split(store, model_fake, git_repo, "create_issue", 1, True, item=num)
+
+    result = _split(store, model_fake, git_repo)
+
+    assert [entry.filed_numbers for entry in result.entries] == [(num + 4, num + 5)]
+    assert [(i.title, i.parent) for i in store.issues() if i.state is GitHubState.OPEN][1:] == [
+        ("feat(cli): add Crit D", num),
+        ("feat(cli): add Crit E", num),
+    ]
+
+
+def test_a_planned_item_that_a_person_split_by_hand_gets_no_part(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """The run stopped before the first create, and a person then gave the item a sub-issue. The
+    item is a tracker with no part of the plan, so the run does not take it."""
+    store, num = _fixed_store()
+    model_fake.answer(_three_part_plan())
+    _stop_split(store, model_fake, git_repo, "create_issue", 1, False)
+    by_hand = store.seed_issue("feat(cli): part by hand", labels=("priority/p2-medium",))
+    store.add_sub_issue(num, by_hand)
+
+    result = _split(store, model_fake, git_repo)
+
+    assert result.entries == ()
+    assert [item.number for item in store.items()] == [num, by_hand]
+
+
+def test_a_marker_or_a_plan_of_an_outside_account_counts_for_nothing(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """The repository is public. An issue of an account with no write access that copies the marker
+    of a part is no part, and a plan in the record of an item of such an account files nothing."""
+    store, num = _fixed_store()
+    model_fake.answer(_three_part_plan())
+    _stop_split(store, model_fake, git_repo, "set_marks", 2, False)
+    copied = _item(store, num + 1).body
+    second = copied.replace("index=0", "index=1")
+    fake_part = store.seed_issue("feat(cli): copied", body=second, author_association="NONE")
+    outside = store.seed_issue(
+        "feat(cli): outside",
+        body=_body_with_criteria("Crit A"),
+        labels=("status/new", "priority/p2-medium"),
+        author_association="NONE",
+    )
+    store.set_marks(
+        _item(store, outside),
+        {
+            SplitRecordKey.PLAN: _three_part_plan().model_dump_json(),
+            SplitRecordKey.PARTS: json.dumps([{"index": 0, "number": fake_part}]),
+        },
+    )
+
+    result = _split(store, model_fake, git_repo)
+
+    assert [(entry.number, entry.filed_numbers) for entry in result.entries] == [
+        (num, (num + 1, outside + 1, outside + 2))
+    ]
+
+
+def _close_parts(store: InMemoryRoadmapStore, parent: int) -> None:
+    for issue in store.issues():
+        if issue.parent == parent:
+            store.close_by_hand(issue.number, CloseReason.COMPLETED)
+
+
+def _edit_text(old: str, new: str) -> Callable[[InMemoryRoadmapStore, int], None]:
+    """A change that puts `new` in the place of `old` in the text of an item."""
+    return lambda store, number: store.write_issue_body(
+        number, store.read_issue_body(number).replace(old, new)
+    )
+
+
+def _write_refine_section(store: InMemoryRoadmapStore, number: int) -> None:
+    section = "\n".join(
+        (
+            CONST_ROADMAP_REFINE_START_MARKER,
+            "### Requirement: Crit Z",
+            CONST_ROADMAP_REFINE_END_MARKER,
+        )
+    )
+    store.write_issue_body(number, f"{store.read_issue_body(number)}\n\n{section}")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda _store, _number: None, id="nothing"),
+        pytest.param(lambda store, number: store.label_issue(number, "status/ready"), id="label"),
+        pytest.param(
+            lambda store, number: store.set_marks(
+                _item(store, number), {ImplementRecordKey.STOPPED: "limit_reached"}
+            ),
+            id="stop",
+        ),
+        pytest.param(_write_refine_section, id="refine-section"),
+        pytest.param(
+            lambda store, number: store.set_title(number, "feat(cli): split it"), id="title"
+        ),
+        pytest.param(_edit_text("- [ ] A works", "- [x] A works"), id="ticked-box"),
+        pytest.param(_edit_text("- [ ] A works", "- [x] A works (#2)"), id="evidence"),
+        pytest.param(_edit_text("Crit C", "Crit D"), id="changed-criterion"),
+    ],
+)
+def test_an_item_whose_parts_are_closed_is_not_split_again(
+    git_repo: Path, model_fake: ModelFake, change: Callable[[InMemoryRoadmapStore, int], None]
+) -> None:
+    """The split of the item ended, its parts are closed and it keeps `needs-split`. A person or a
+    job then changes the item, as a person ticks the criteria that the parts delivered. A new plan
+    holds the delivered criteria too, so a run reports the item, asks the model nothing and files
+    nothing."""
+    store, num = _fixed_store()
+    store.write_issue_body(num, f"{store.read_issue_body(num)}\n\n- [ ] A works")
+    model_fake.answer(_three_part_plan())
+    _split(store, model_fake, git_repo)
+    _close_parts(store, num)
+    change(store, num)
+
+    result = _split(store, model_fake, git_repo, now=NOW + timedelta(days=2))
+
+    assert result.entries == (SplitEntry(number=num, action="skipped", reason="parts_closed"),)
+    assert split_is_due(store.open_items()) is False
+    assert model_fake.call_count == 1
+    assert len(store.issues()) == 4
+
+
+def test_items_whose_parts_are_closed_keep_no_later_item_out(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """Two items with the lowest numbers have a split that ended. They take no place of the 2 items
+    of a run and add nothing to the parts of the day, so the run splits the due item after them."""
+    store, first = _fixed_store()
+    second = _seed_stalled(store, "feat(cli): split me too")
+    model_fake.answer(_three_part_plan())
+    _split(store, model_fake, git_repo)
+    _close_parts(store, first)
+    _close_parts(store, second)
+    due = _seed_stalled(store, "feat(cli): due item")
+
+    result = _split(store, model_fake, git_repo)
+
+    assert [(entry.number, entry.action) for entry in result.entries] == [
+        (first, "skipped"),
+        (second, "skipped"),
+        (due, "split"),
+    ]
+    assert result.stopped_reason is None
+    assert model_fake.call_count == 3
+
+
+def test_a_split_that_stopped_at_its_last_record_ends_after_its_parts_closed(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """The run stopped between the create and the record of the last part, and all parts closed. The
+    split has not ended, so the next run records the part and posts the comment. The run after it
+    leaves the item out."""
+    store, num = _fixed_store()
+    model_fake.answer(_three_part_plan())
+    _stop_split(store, model_fake, git_repo, "set_marks", 4, False)
+    _close_parts(store, num)
+
+    ended = _split(store, model_fake, git_repo)
+    later = _split(store, model_fake, git_repo)
+
+    assert [(entry.action, entry.filed_numbers) for entry in ended.entries] == [
+        ("split", (num + 1, num + 2, num + 3))
+    ]
+    assert len(store.comments_on(num)) == 1
+    assert [(entry.action, entry.reason) for entry in later.entries] == [
+        ("skipped", "parts_closed")
+    ]
+    assert model_fake.call_count == 1
+
+
+def test_an_item_with_a_plan_that_no_run_can_read_waits_for_a_person(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """The plan on record is damaged and the one filed part closed. A new plan holds the criterion
+    of that part too, so the run files nothing. It tells the person to look for a criterion that no
+    part covers, and how to split the item again."""
+    store, num = _fixed_store()
+    model_fake.answer(_three_part_plan())
+    _stop_split(store, model_fake, git_repo, "create_issue", 2, False)
+    store.set_marks(_item(store, num), {SplitRecordKey.PLAN: "no plan"})
+    _close_parts(store, num)
+
+    result = _split(store, model_fake, git_repo)
+
+    assert result.entries == (SplitEntry(number=num, action="skipped", reason="parts_closed"),)
+    assert len(store.issues()) == 2
+    assert model_fake.call_count == 1
+    assert render_split_plan(result) == (
+        f"Split summary for #{num}: skipped (parts_closed)\n"
+        "  Its parts are closed. If they cover each criterion, close the item. If not, file an "
+        "issue for each missing criterion. To plan the item again and file all parts new, set "
+        f"roadmap.split.mode to on and run `devops roadmap split --repo {REPO} --item {num}`."
+    )
+
+
+def test_an_issue_that_quotes_a_marker_is_no_part(git_repo: Path, model_fake: ModelFake) -> None:
+    """An issue of a trusted account holds the marker of part 2 in its text, as a report of the stop
+    can. It is no part, so the next run files part 2 and leaves that issue with no parent."""
+    store, num = _fixed_store()
+    model_fake.answer(_three_part_plan())
+    _stop_split(store, model_fake, git_repo, "set_marks", 2, False)
+    marker = _item(store, num + 1).body.splitlines()[0].replace("index=0", "index=1")
+    report = store.seed_issue("fix(cli): end the split", body=f"No issue holds this:\n\n{marker}")
+
+    result = _split(store, model_fake, git_repo)
+
+    assert [entry.filed_numbers for entry in result.entries] == [(num + 1, report + 1, report + 2)]
+    quoting = store.issue(report)
+    assert quoting is not None
+    assert quoting.parent is None
+
+
+def test_an_item_waits_until_all_its_parts_fit_in_the_day(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """With 9 parts filed in the last 24 hours, the run files no part of an item of 3 parts and
+    names the bound of the day. A run after the 24 hours files all 3 and asks the model nothing."""
+    store, num = _fixed_store()
+    nine_parts = json.dumps([{"index": idx, "number": 900 + idx} for idx in range(9)])
+    earlier = _seed_stalled(
+        store,
+        "feat(cli): prior filed",
+        extra_labels=(),
+        marks={SplitRecordKey.PARTS: nine_parts, SplitRecordKey.FILED_AT: NOW.isoformat()},
+    )
+    model_fake.answer(_three_part_plan())
+
+    first = _split(store, model_fake, git_repo)
+    filed_first = [item.number for item in store.items()]
+    second = _split(store, model_fake, git_repo, now=NOW + timedelta(hours=25))
+
+    assert first.stopped_reason == "daily bound (10)"
+    assert filed_first == [num, earlier]
+    assert [(entry.action, len(entry.filed_numbers)) for entry in second.entries] == [("split", 3)]
+    assert model_fake.call_count == 1
+
+
+def test_a_failed_link_stops_the_run_and_the_next_run_links_the_part(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """GitHub refuses the link of part 2 with a 502. The run fails with the number of the part and
+    records no part that has no parent. The next run links the same issue."""
+    store, num = _fixed_store()
+    model_fake.answer(_three_part_plan())
+    store.fail_write(write="add_sub_issue", at=2)
+
+    with pytest.raises(RoadmapIntakeError, match=f"#{num + 2}"):
+        _split(store, model_fake, git_repo)
+    _split(store, model_fake, git_repo)
+
+    assert [(i.number, i.parent) for i in store.issues()] == [
+        (num, None),
+        (num + 1, num),
+        (num + 2, num),
+        (num + 3, num),
+    ]
+
+
+def test_a_part_that_intake_refuses_is_repaired_before_the_first_create(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """Intake refuses a title summary over 60 characters. Part 2 of the first reply has one. The
+    model repairs the plan before a part is filed, so no run stops at part 2 again and again."""
+    store, num = _fixed_store()
+    good = _three_part_plan()
+    long_title = good.parts[1].model_copy(update={"title": f"feat(cli): {'x' * 61}"})
+    model_fake.answer(SplitPlan(parts=(good.parts[0], long_title, good.parts[2])), good)
+
+    result = _split(store, model_fake, git_repo)
+
+    assert model_fake.call_count == 2
+    assert result.entries[0].filed_numbers == (num + 1, num + 2, num + 3)
+
+
+def test_plan_mode_shows_a_stopped_split_and_writes_nothing(
+    git_repo: Path, model_fake: ModelFake
+) -> None:
+    """`--plan` prints the plan that the next run ends. It sends no model request and no write."""
+    store, num = _fixed_store()
+    model_fake.answer(_three_part_plan())
+    _stop_split(store, model_fake, git_repo, "create_issue", 2, False)
+    before = store.job_writes()
+
+    result = run_split(store, repo=REPO, source=git_repo, model=model_fake, plan_only=True, now=NOW)
+
+    assert [(entry.number, entry.action, entry.parts) for entry in result.entries] == [
+        (num, "planned", _three_part_plan().parts)
+    ]
+    assert store.job_writes() == before
+    assert model_fake.call_count == 1
 
 
 def test_milestone_item_gets_comment_only_and_no_parts(
@@ -519,8 +1012,6 @@ def test_validation_edges_daily_bound_and_cli_plan_coverage(
     cli: Any,
 ) -> None:
     """Covers cycle/bounds/criteria validation, daily 10-part cap, render_split_plan and CLI --plan."""
-    from devops_cli.roadmap.split.split import SplitEntry, SplitResult, render_split_plan
-
     cyclic = SplitPlan(
         parts=(
             SplitPart(
@@ -738,6 +1229,36 @@ def test_split_mode_on_makes_expected_write_requests(
     writes = [" ".join(args) for args in github.writes()]
     assert any(f"repos/{REPO}/issues" in call and "POST" in call for call in writes)
     assert any(f"repos/{REPO}/issues/1/comments" in call and "POST" in call for call in writes)
+
+
+@pytest.mark.parametrize(("at", "applied"), [(2, False), (2, True), (3, False), (3, True)], ids=str)
+def test_the_next_run_on_github_ends_a_stopped_split(
+    cli: Any,
+    config: Any,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    at: int,
+    applied: bool,
+) -> None:
+    """GitHub answers a 502 for write 2, the create of part 1, or for write 3, its link, before or
+    after it applies the write. The command fails, and the next one leaves each part one time and
+    linked one time."""
+    config(service={"repos": [REPO]}, roadmap={"split": {"mode": "on"}})
+    github = _install_fake_github_split_repo(REPO, tmp_path, monkeypatch)
+    model_fake.answer(_three_part_plan())
+    monkeypatch.chdir(tmp_path)
+    github.fail_write(at=at, applied=applied)
+
+    stopped = cli(["roadmap", "split"])
+    ended = cli(["roadmap", "split"])
+
+    assert (stopped.exit_code, ended.exit_code) == (1, 0), ended.output
+    parts = [github.issues[number] for number in sorted(github.issues) if number != 1]
+    assert [part["title"] for part in parts] == [part.title for part in _three_part_plan().parts]
+    assert {part["parent_issue_url"].rsplit("/", 1)[-1] for part in parts} == {"1"}
+    assert github.issues[1]["sub_issues_summary"]["total"] == 3
+    assert model_fake.call_count == 1
 
 
 @pytest.mark.parametrize("mode", ["on", "off"])
