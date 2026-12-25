@@ -61,6 +61,12 @@ jobs:
         uses: $/.github/actions/setup-toolchain
         with:
           cache-suffix: static
+          # The default folders of the action, and the schemas of the hook `kubeconform` (#11380).
+          tooling-cache-paths: |
+            .mypy_cache
+            .ruff_cache
+            ~/.cache/pre-commit
+            ~/.cache/kubeconform
 
       # The tools of the devtools image for the hooks and the scan: tofu (#5862) and osv-scanner;
       # kube-linter, which runs the hook `kube-linter` on the build of the product base k8s/devops

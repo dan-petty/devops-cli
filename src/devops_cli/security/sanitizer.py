@@ -23,10 +23,13 @@ reads it as part of the host or the path, so the rule cannot mask it.
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 import re
+import string
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Final, Literal
 from urllib.parse import urlsplit
 
@@ -244,8 +247,35 @@ def _mask_literal(match: re.Match[str], masked: str, is_code: bool = False) -> s
 # One character of an assigned value. A backslash that starts an escaped quote mark, `\"` or `\'`,
 # ends the value. JSON text writes a quote mark inside a string in that way. A mask of the
 # backslash alone leaves a quote mark that ends the string early (#2569). A double backslash is one
-# character, so a value never splits it.
-_VALUE_CHAR = r"""(?:[^\s\"',;\\]|\\\\|\\(?![\\\"']))"""
+# character, so a value never splits it. A document inside a string of another one has more
+# backslashes before the mark, and the value ends before the first of them.
+_VALUE_CHAR = r"""(?:[^\s\"',;\\]|\\\\(?!\\{1,15}["'])|\\(?![\\\"']))"""
+
+# The next line of a text in a JSON string: the escape of a line break, and white space or a name
+# with a separator. It ends a value with no quote marks, so the value does not take the name of the
+# next one. The escape has more backslashes in a document inside a string of another one.
+_NEXT_LINE = r"""\\{1,15}(?-i:[nrt])(?:\s|[^\s\\"',;:=]+[^\S\r\n]*[:=])"""
+_KEYWORD_VALUE = (
+    rf"(?!<masked-)(?(quote)(?!:))(?P<value>(?:(?(quote)|(?!{_NEXT_LINE})){_VALUE_CHAR}){{8,}})"
+)
+
+
+def _at_word_start(first: str) -> str:
+    """Match the first characters of a word, and check that a word starts there.
+
+    In JSON text a line break is a backslash and an `n`, and that `n` is no letter of the word after
+    it. The check comes after the characters, because `re` finds a plain start of a pattern fast.
+    """
+    return rf"{first}(?:(?<![A-Za-z0-9_]{first})|(?<=\\[nrt]{first}))"
+
+
+# The start of an `sk-` key. After `\\t` or `\\n`, words in lower case with hyphens are a folder of a
+# Windows path, such as `D:\\work\\tsk-0142-fix-login-timeout`.
+_SK_START = (
+    r"sk-(?:(?<![a-zA-Z0-9/\\]sk-)"
+    r"|(?<=\\[nrt]sk-)(?!(?:[a-z0-9]{1,15}[-_])*[a-z0-9]{1,15}(?![A-Za-z0-9_-])))"
+    r"(?<!task-sk-)(?<!subtask-sk-)"
+)
 
 
 def _quoted(value: str) -> str:
@@ -259,6 +289,233 @@ def _quoted(value: str) -> str:
     is masked.
     """
     return r"""(?P<quote>["'])?""" + value + r"(?(quote)(?P=quote)?)"
+
+
+_NAMED_VALUE_MIN_LENGTH = 8
+# The end of a JSON string with the next part of the document after it. A log can cut a Python
+# dictionary inside the string, and then a value in it has no closing mark.
+_JSON_STRING_END = r'"[}\]]*(?:,[^\S\r\n]?(?:["{\[]|-?\d|true|false|null)|(?<=[}\]])(?:\s|\Z))'
+# A name that ends in a credential word, its separator and its value, on one line. The word is the
+# end of the name, so `DB_PASSWORD`, `PGPASSWORD` and `dbPassword` match, and `max_tokens`,
+# `password_file` and `secretName` do not. `OLDPWD` is a path, and the value of `existingSecret` and
+# `imagePullSecret` is always the name of a Kubernetes Secret.
+_NAMED_VALUE_RE: Final[re.Pattern[str]] = re.compile(
+    r"""
+    (?:(?P<password>password|passwd|passphrase|(?<!old)pwd)
+      |(?P<token>token|bearer)
+      |(?P<secret>(?<!existing)(?<!imagepull)secret)
+      |(?P<key>(?:api|access|secret|private|signing|encryption)[_-]?key))
+    # A JSON document inside a string of another one has a backslash before each quote mark.
+    (?P<key_quote>(?P<key_escape>\\)?(?:(?P<key_double>")|'))?
+    # `==` compares two values.
+    [^\S\r\n]*(?P<sep>(?>:=|=>|[:=]))(?!=)[^\S\r\n]*
+    # The first item of a list that no pass masked, and a Python bytes literal.
+    (?!\[<masked-)(?:\[[^\S\r\n]*)?(?:b(?=["']))?
+    (?:
+      # A value in quote marks ends at the mark that opened it. These do not end it: an escaped
+      # mark (`\"`, and `\\\"` in a document inside a string), and `''` (YAML) and `'\''` (shell).
+      # The mark that ends the outer string does. Each group is atomic: it reads the text once.
+      # With no quote marks around the name, a mark can close a string of the program or of the
+      # document, as in `"password: " + value` and `{"q": "password="}`.
+      (?(key_quote)(?(key_double)|(?!"""
+    + _JSON_STRING_END
+    + r""")))
+      (?P<open>(?(key_escape)\\|\\?)(?P<mark>["']))(?!<masked-)
+      (?(key_quote)|(?![,:]?\s|[,:](?:["{\[]|(?:-?\d[\d.eE+-]*|true|false|null)\s*[,}\]])|[}\]]+(?:[,\s]|\Z)))
+      (?:
+        # The first `"` of a value in `'` can be the end of the outer JSON string. Then an apostrophe
+        # further on does not end the value. The check ends at the end of the value, so it reads
+        # each part of a line once.
+        (?:(?<=")|(?!(?>(?:(?!(?P=open))(?:\\[^\r\n]|[^"'\\\r\n]))*)"""
+    + _JSON_STRING_END
+    + r"""))
+        (?P<quoted>(?>(?:\\\\\\[^\r\n]|''|'\\''|(?!(?P=open))
+          (?:\\[^\r\n]|(?!(?P=mark))[^\\\r\n]))+))(?=(?P=open))
+        # A log can cut a document. Then the value has no closing mark, and it ends at the end of
+        # the outer JSON string or of the line.
+        |(?(key_quote)(?P<cut>(?>(?:(?!"[^\S\r\n]?(?:[,}\]\r\n]|\Z)|(?P=open))
+          (?:\\\\\\[^\r\n]|\\[^\r\n]|(?!(?P=mark))[^\\\r\n]))+))|(?!))
+      )
+      |(?P<unclosed>(?(key_escape)\\|\\?)["'](?!:))?(?!<masked-)
+      # A bracket ends a bare value after a key in quote marks, as in `{"password": 12345678}`. The
+      # next parameter of a query ends each bare value, and the next line of a JSON string does.
+      (?P<bare>(?:(?!&[\w.-]{1,40}=|"""
+    + _NEXT_LINE
+    + r""")(?:(?(key_quote)[^\s"',;\\()\[\]{}]|"""
+    + _VALUE_CHAR
+    + r""")))+)
+    )""",
+    re.IGNORECASE | re.VERBOSE,
+)
+# The end of a credential name and its separator, for a text in lower case. This search costs much less
+# than the pattern, and most log lines hold no such name.
+_NAME_END_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:password|passwd|passphrase|pwd|token|bearer|secret|key)\\?[\"']?[^\S\r\n]*[:=]"
+)
+_NUMBER_RE: Final[re.Pattern[str]] = re.compile(r"[+-]?\d+(?:\.\d*)?(?:e[+-]?\d+)?", re.IGNORECASE)
+# A value that refers to something else.
+_REFERENCE_RE: Final[re.Pattern[str]] = re.compile(
+    r"""
+    # The mask of another tool: `***REDACTED***`, `[REDACTED_SECRET]`, `<redacted>`, `***`, and
+    # `(sensitive value)` of OpenTofu.
+    [*\[(<]{0,3}(?:REDACTED|MASKED|HIDDEN)(?:_[A-Z]{1,12}){0,2}[*\])>]{0,3}
+    |redacted|[\[(<](?:redacted|masked|hidden|not\ set)[\])>]
+    |\*+|\(sensitive(?:(?:\ value)?\))?
+    # A placeholder, `<name>` or `<YOUR_KEY>`, and the start of a format, `sk-ant-...`.
+    |<[a-z][a-z0-9 _,.:;()/-]*>|<[A-Z][A-Z0-9 _-]*>|(?:[a-z]{2,6}[-_]){1,2}\.{3}
+    # A variable: `$NAME`, `${NAME}`, `${NAME:-}` and `${NAME:?message}`.
+    |\$[A-Z_][A-Z0-9_]*|\$\{[A-Za-z_]\w*(?:(?::?-)?\}|:?\?.*)
+    # A key of the Secret of Argo CD, `$name-key`, and the output of a command, `$(command)`.
+    |\$[a-z]+(?:[.:-][A-Za-z]+)+|\$\(.*
+    # A template: `{{ name }}`, `${{ name }}` and `{name}`.
+    |\$?\{\{[^{}]*\}\}|\{[a-z_][a-z0-9_.]*\}(?:\\n)?
+    # A path in lower case, and a file of the repository with a line.
+    |(?:~|\.{1,2})?(?:/[a-z0-9._-]+){2,}|~/[a-z0-9._-]+
+    |[a-z0-9._-]+(?:/[a-z0-9._-]+)+\.[a-z]{2,5}(?::\d+(?::\w{1,20})?)?
+    """,
+    re.VERBOSE,
+)
+# The name of a Kubernetes Secret, with its namespace or not, or of a key in it, such as `tls-key`,
+# `github-appID` and `.dockerconfigjson`.
+_RESOURCE_NAME_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:[a-z]{1,20}(?:-[a-z]{1,20})*/)?[a-z]{1,20}\d?(?:-[A-Za-z]{1,20}\d?)+|\.[a-z]{1,20}"
+)
+# A name of a program: words of letters in snake_case, UPPER_CASE or CamelCase.
+_WORDS = (
+    r"_*(?:[a-z]{1,20}(?:_[a-z]{1,20})*|[A-Z]{1,20}(?:_[A-Z]{1,20})*"
+    r"|[a-z]{0,20}(?:[A-Z][a-z]{1,20})+)"
+)
+# Two or more words joined with `_` or a dot, such as `github_token` or `settings.api_key`.
+_PROGRAM_NAME_RE: Final[re.Pattern[str]] = re.compile(rf"(?=[A-Za-z]*[._]){_WORDS}(?:\.{_WORDS})*")
+# A call, `name(`. Only a dotted name can have a space before the parenthesis, because a comment in
+# parentheses can follow a value.
+_CALL_RE: Final[re.Pattern[str]] = re.compile(
+    rf"(?=\(*(?:[\w.]{{{_NAMED_VALUE_MIN_LENGTH}}}|[A-Za-z]*_))"
+    rf"\(*{_WORDS}(?:\(|(?:\.{_WORDS})+[^\S\r\n]*\()"
+)
+# An unquoted expression of a program: a call, an index, a type, a dotted name or a name.
+_CODE_NAME = r"[A-Za-z_]\w*"
+_CODE_DOT = r"(?:\?\.|->|::|\.)"
+_CODE_EXPRESSION_RE: Final[re.Pattern[str]] = re.compile(
+    rf"[(\[{{&*$!@]*(?:{_CODE_NAME}(?:{_CODE_DOT}{_CODE_NAME})*[(\[<|]"
+    rf"|(?:{_CODE_NAME}(?:{_CODE_DOT}{_CODE_NAME})+|{_WORDS})(?:[)\]}}:?=]|$))"
+)
+
+
+# A name between two strings that a program joins with no space, as in `"token="+token+"&page=2"`.
+_JOINED_NAME_RE: Final[re.Pattern[str]] = re.compile(r"\+[A-Za-z_$][\w$.()\[\]]*\+?")
+
+
+def _without_closing_marks(value: str) -> str:
+    """Drop the marks at the end of a bare value that close something around it.
+
+    They are the backtick of a Markdown code span and a bracket that no bracket in the value
+    opens, with a dot, a colon or more brackets after it: `{db_password: value}` and
+    `call(api_key=value).` Another character after the mark makes it a part of the value.
+    """
+    head = value.rstrip("`)]}.:")
+    opened = sum(map(head.count, "([{")) - sum(map(head.count, ")]}"))
+    for index in range(len(head), len(value)):
+        if value[index] == "`" or (value[index] in ")]}" and opened <= 0):
+            return value[:index]
+        opened -= value[index] in ")]}"
+    return value
+
+
+def _names_a_resource(match: re.Match[str], value: str) -> bool:
+    """Whether the value names a Kubernetes Secret or a key in it, and does not hold it.
+
+    A manifest writes `secret: devops-cli` or `secretKey: admin-password`, and a metric has the
+    label `{secret="devops-cli"}`. In `webhook_secret=correct-horse`, the same form is a value.
+    """
+    if match["key_quote"] or not (match["secret"] or match["key"]):
+        return False
+    before = match.string[max(match.start() - 2, 0) : match.start()].strip()
+    is_label = match["sep"] == "=" and before.endswith(("{", ","))
+    return (match["sep"] == ":" or is_label) and _RESOURCE_NAME_RE.fullmatch(value) is not None
+
+
+def _refers_to_a_value(match: re.Match[str], value: str, is_bare: bool) -> bool:
+    """Whether the value of a credential name is a reference, a count or a sentence."""
+    if _REFERENCE_RE.fullmatch(value) or _names_a_resource(match, value):
+        return True
+    if match["token"] and _NUMBER_RE.fullmatch(value):
+        # `cost_per_token: "0.000001"` is a price. An integer in quote marks can be a token.
+        return is_bare or "." in value
+    if match["sep"] == ":" and (match["token"] or match["key"]):
+        # A parser writes `Unexpected token: 'end of input'`.
+        words = value.split()
+        return len(words) > 1 and not any(
+            _has_a_token_shape(word.strip(string.punctuation)) for word in words
+        )
+    return False
+
+
+def _is_program_text(match: re.Match[str], value: str, is_code: bool) -> bool:
+    """Whether a bare value is a word of prose or an expression of a program."""
+    if _CALL_RE.match(match.string, match.end("bare") - len(match["bare"].lstrip("`"))):
+        return True
+    if is_code and _CODE_EXPRESSION_RE.match(value):
+        return True
+    if not match["password"] and _PROGRAM_NAME_RE.fullmatch(value):
+        return True
+    # A colon is also prose punctuation (see `_mask_literal`).
+    return match["sep"] == ":" and not _looks_like_a_credential(value.rstrip("."))
+
+
+def _is_a_joined_name(match: re.Match[str], value: str) -> bool:
+    """Whether the text after a quote mark of code is a name of the program, and not a string."""
+    if match["key_quote"] or not (match["unclosed"] or value.endswith("+")):
+        return False
+    return _JOINED_NAME_RE.fullmatch(value) is not None
+
+
+def _mask_named_value(match: re.Match[str], is_code: bool) -> str:
+    """Mask the value of a credential name, and keep the name, the separator and the quote marks."""
+    text = match.group(0)
+    group = next(name for name in ("quoted", "cut", "bare") if match[name] is not None)
+    is_bare = group == "bare" and match["unclosed"] is None
+    start, value = match.start(group) - match.start(), match[group]
+    if group == "bare":
+        # In Markdown, a code span can hold the value alone, as in "secret: `find_secret`".
+        start += len(value) - len(value.lstrip("`"))
+        value = _without_closing_marks(value.lstrip("`"))
+    if (
+        len(value) < _NAMED_VALUE_MIN_LENGTH
+        or _refers_to_a_value(match, value, is_bare)
+        or (is_bare and _is_program_text(match, value, is_code))
+        or (is_code and _is_a_joined_name(match, value))
+    ):
+        return text
+    kind = next(kind for kind in ("password", "token", "secret", "key") if match[kind])
+    label = "<masked-api-key>" if kind == "key" else f"<masked-{kind}>"
+    # A bare value after a key in quote marks can be a JSON number, and a bare mask is not JSON.
+    quote = (match["key_quote"] or "") if is_bare else ""
+    return text[:start] + quote + label + quote + text[start + len(value) :]
+
+
+def _mask_named_values(text: str, is_code: bool) -> str:
+    """Mask the value of each credential name in a text."""
+    if not _NAME_END_RE.search(text.lower()):
+        return text
+    return _NAMED_VALUE_RE.sub(partial(_mask_named_value, is_code=is_code), text)
+
+
+def _mask_basic_credentials(match: re.Match[str]) -> str:
+    """Mask the value of Basic authentication: the Base64 form of `user:password` (RFC 7617).
+
+    The word after "basic" is usually English, so the rule decodes it and looks for the user name
+    and the colon. A log can cut the value at any place. One letter alone holds no byte.
+    """
+    value = match["value"]
+    letters = value.rstrip("=")
+    letters = letters[:-1] if len(letters) % 4 == 1 else letters
+    raw = base64.b64decode(letters + "=" * (-len(letters) % 4))
+    user, colon, _ = raw.partition(b":")
+    is_pair = bool(colon) and user.isascii() and user.decode("ascii").isprintable()
+    if not (is_pair and _has_a_token_shape(value)):
+        return match.group(0)
+    return match.group(0).replace(value, "<masked-basic-credentials>")
 
 
 def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Replacement], ...]:
@@ -276,36 +533,32 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
             # allows "." and "-". A prefix after a letter, a digit or "_" is inside a longer word,
             # such as the identifier "test_it_reads_ghu_login_of_the_user", and is left alone.
             re.compile(
-                r"(?<![A-Za-z0-9_])(?:gh[pour]_[A-Za-z0-9_]{10,}|ghs_[A-Za-z0-9_.-]{36,}"
-                r"|github_pat_[A-Za-z0-9_]{20,})\b"
+                _at_word_start("g") + r"(?:h[pour]_[A-Za-z0-9_]{10,}|hs_[A-Za-z0-9_.-]{36,}"
+                r"|ithub_pat_[A-Za-z0-9_]{20,})\b"
             ),
             "<masked-github-token>",
         ),
         (
             re.compile(
                 r"\b(?:password|passwd|pwd)[^\S\r\n]*(?P<sep>[:=])[^\S\r\n]*"
-                + _quoted(rf"(?!<masked-)(?P<value>{_VALUE_CHAR}{{8,}})"),
+                + _quoted(_KEYWORD_VALUE),
                 re.IGNORECASE,
             ),
             lambda match: _mask_literal(match, "password=<masked-password>", is_code=is_code),
         ),
         (
-            re.compile(
-                r"(?<![a-zA-Z0-9/\\])(?<!task-)(?<!subtask-)sk-ant-[A-Za-z0-9_-]{19,}[A-Za-z0-9]\b"
-            ),
+            re.compile(_SK_START + r"ant-[A-Za-z0-9_-]{19,}[A-Za-z0-9]\b"),
             "<masked-anthropic-key>",
         ),
         (
-            re.compile(
-                r"(?<![a-zA-Z0-9/\\])(?<!task-)(?<!subtask-)sk-(?!ant-)[A-Za-z0-9_-]{19,}[A-Za-z0-9]\b"
-            ),
+            re.compile(_SK_START + r"(?!ant-)[A-Za-z0-9_-]{19,}[A-Za-z0-9]\b"),
             "<masked-openai-key>",
         ),
-        (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "<masked-aws-key-id>"),
+        (re.compile(_at_word_start("A") + r"(?:KIA|SIA)[0-9A-Z]{16}\b"), "<masked-aws-key-id>"),
         (
             re.compile(
                 r"\b(?:token|auth_token)[^\S\r\n]*(?P<sep>[:=])[^\S\r\n]*"
-                + _quoted(rf"(?!<masked-)(?P<value>{_VALUE_CHAR}{{8,}})"),
+                + _quoted(_KEYWORD_VALUE),
                 re.IGNORECASE,
             ),
             lambda match: _mask_literal(match, "token=<masked-token>", is_code=is_code),
@@ -326,7 +579,8 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
         ),
         (
             re.compile(
-                r"\b(?:gcloud[- ]?auth[- ]?token|google[-\s]?service[-\s]?account|gcp_[A-Za-z0-9_]{20,})"
+                _at_word_start("g")
+                + r"(?:cloud[- ]?auth[- ]?token|oogle[-\s]?service[-\s]?account|cp_[A-Za-z0-9_]{20,})"
             ),
             "<masked-gcp-service-account>",
         ),
@@ -341,7 +595,10 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
             "api_key=<masked-api-key>",
         ),
         (
-            re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
+            re.compile(
+                _at_word_start("eyJ")
+                + r"[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+            ),
             "<masked-jwt>",
         ),
         (
@@ -354,8 +611,9 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
         ),
         (
             re.compile(
-                r"\b(?:token|bearer|secret|password|api_key)[^\S\r\n]+([A-Za-z0-9_\-.]{10,})\b",
-                re.IGNORECASE,
+                _at_word_start("[TtBbSsPpAa]")
+                + r"(?i:(?<=t)oken|(?<=b)earer|(?<=s)ecret|(?<=p)assword|(?<=a)pi_key)"
+                r"[^\S\r\n]+([A-Za-z0-9_\-.]{10,})\b"
             ),
             _mask_credential_like_value,
         ),
@@ -373,12 +631,13 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
         ),
         (
             re.compile(
-                r"\b(?:hvs\.[A-Za-z0-9_-]{20,}|s\.[A-Za-z0-9]{24}|hvb\.[A-Za-z0-9_-]{20,})\b"
+                _at_word_start("[hs]")
+                + r"(?:(?<=h)v[sb]\.[A-Za-z0-9_-]{20,}|(?<=s)\.[A-Za-z0-9]{24})\b"
             ),
             "<masked-vault-token>",
         ),
         (
-            re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"),
+            re.compile(_at_word_start("glpat-") + r"[A-Za-z0-9_-]{20,}\b"),
             "<masked-gitlab-token>",
         ),
         (
@@ -386,8 +645,27 @@ def _build_secret_patterns(is_code: bool) -> tuple[tuple[re.Pattern[str], _Repla
             "<masked-slack-webhook>",
         ),
         (
-            re.compile(r"\bhf_[A-Za-z0-9]{32,}\b"),
+            re.compile(_at_word_start("hf_") + r"[A-Za-z0-9]{32,}\b"),
             "<masked-huggingface-token>",
+        ),
+        # The formats of the next four rules come from the rules of gitleaks 8.30.1.
+        (
+            re.compile(
+                r"x(?:(?<![A-Za-z0-9]x)|(?<=\\[nrt]x))(?:ox[abeoprs]|app)-(?=[A-Za-z-]{0,12}\d)[A-Za-z0-9-]{10,}"
+            ),
+            "<masked-slack-token>",
+        ),
+        (re.compile(r"AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])"), "<masked-google-api-key>"),
+        (re.compile(r"npm_[A-Za-z0-9]{36}\b"), "<masked-npm-token>"),
+        (
+            re.compile(r"gl(?:sa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}\b|c_[A-Za-z0-9+/]{32,}={0,3})"),
+            "<masked-grafana-token>",
+        ),
+        (
+            re.compile(
+                _at_word_start("[Bb]") + r"(?i:asic)[^\S\r\n]+(?P<value>[A-Za-z0-9+/]{8,}={0,2})"
+            ),
+            _mask_basic_credentials,
         ),
     )
 
@@ -400,9 +678,9 @@ _SECRET_PATTERNS_CODE: tuple[tuple[re.Pattern[str], _Replacement], ...] = _build
 )
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], _Replacement], ...] = _SECRET_PATTERNS_DATA
 
-_CODE_LANGUAGES: frozenset[str] = frozenset(
+# An unquoted word in a shell script is a literal value, so `bash` and `shell` have data syntax.
+CODE_LANGUAGES: frozenset[str] = frozenset(
     {
-        "bash",
         "c",
         "cpp",
         "csharp",
@@ -417,7 +695,6 @@ _CODE_LANGUAGES: frozenset[str] = frozenset(
         "ruby",
         "rust",
         "scala",
-        "shell",
         "swift",
         "tsx",
         "typescript",
@@ -427,7 +704,7 @@ _CODE_LANGUAGES: frozenset[str] = frozenset(
 
 def _is_code_syntax(syntax: str) -> bool:
     clean = syntax.strip().lower()
-    return clean == "code" or clean in _CODE_LANGUAGES
+    return clean == "code" or clean in CODE_LANGUAGES
 
 
 PRIVATE_HOST_PATTERNS: tuple[str, ...] = (
@@ -459,11 +736,12 @@ def redact_text(text: str, syntax: Literal["code", "data"] | str = "data") -> st
     """
     if not text:
         return ""
-    patterns = _SECRET_PATTERNS_CODE if _is_code_syntax(syntax) else _SECRET_PATTERNS_DATA
+    is_code = _is_code_syntax(syntax)
     result = text
-    for pattern, replacement in patterns:
+    for pattern, replacement in _SECRET_PATTERNS_CODE if is_code else _SECRET_PATTERNS_DATA:
         result = pattern.sub(replacement, result)
-    return result
+    # The names come last, so the label of a known format stays: `API_KEY=<masked-openai-key>`.
+    return _mask_named_values(result, is_code)
 
 
 @dataclass(frozen=True)
