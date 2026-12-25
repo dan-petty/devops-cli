@@ -2570,6 +2570,26 @@ class DevcontainerMessages:
     keyring_copy_kept: str = "Kept a copy of the keyring: {path}"
     keyring_copy_failed: str = "Warning: Could not keep a copy of the keyring: {error}"
     gh_token_moved: str = "✓ Moved the gh token for {host} from hosts.yml into the keyring."
+    state_table_title: str = "Not in the archive"
+    state_col_path: str = "Path in the home folder"
+    state_col_kind: str = "Kind"
+    state_col_next: str = "What to do on the new workstation"
+    state_reason_link: str = "It is a link."
+    state_reason_secret: str = "Line {line} holds a secret ({label})."
+    state_left_out: str = "Left out {path}: {reason} Move it yourself."
+    state_kept_newer: str = "Kept {path}: it is newer than the file of the archive."
+    state_backup: str = "The replaced files are in {path}."
+    export_state_done: str = (
+        "Wrote {count} files to {path}. The notes are private: delete the archive after the import."
+    )
+    export_state_dry_run: str = "A run writes {count} files to {path}."
+    import_state_done: str = (
+        "Restored {path}: {added} added, {replaced} replaced, {unchanged} unchanged, {kept} kept."
+    )
+    import_state_dry_run: str = (
+        "A run of {path} gives: {added} added, {replaced} replaced, {unchanged} unchanged, "
+        "{kept} kept."
+    )
 
 
 @dataclass(frozen=True)

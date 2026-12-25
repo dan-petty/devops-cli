@@ -1160,6 +1160,19 @@ class DevcontainerCommandHelp:
     run_all: str = "Execute all DevContainer lifecycle tasks."
     bootstrap_k8s: str = "Execute Minikube startup in the background."
     stack: str = f"Kubernetes stack to deploy: {' | '.join(CONST_K8S_VALID_STACKS)}."
+    export_state: str = (
+        "Write the settings and memory notes of the agents to an archive for a new workstation. "
+        "The archive holds no credential."
+    )
+    export_archive: str = "The tar.gz file to write. It must not exist."
+    import_state: str = (
+        "Restore the settings and memory notes of the agents from an archive of export-state."
+    )
+    import_archive: str = "The archive that export-state wrote."
+    import_map: str = (
+        "The path of a checkout on the old workstation and on this one. The memory folder of the "
+        "project gets the name for the new path (repeatable)."
+    )
 
 
 @dataclass(frozen=True)
