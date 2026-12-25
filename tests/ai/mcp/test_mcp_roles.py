@@ -29,7 +29,7 @@ from devops_cli.ai.mcp.server import mcp
 from devops_cli.roadmap.tools import TOOLS, check_tables, tool_names
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
-_MUTATING_TOOLS = ("gh_issue_create", "k8s_deploy_stack", "k8s_teardown_stack", "docker_sign")
+_MUTATING_TOOLS = ("gh_issue_create", "k8s_deploy_stack", "k8s_teardown_stack")
 # The options that a role endpoint leaves out: they plan the command, shape the output for a
 # person, repeat another option, or hold the call open (#9767).
 _LEFT_OUT_OPTIONS = frozenset(

@@ -559,6 +559,7 @@ class WorkloadSandboxEngine:
         regex: str | None = None,
         timeout: float = 5.0,
         latency_budget_ms: float | None = None,
+        grpc_service: str = "",
     ) -> SandboxProbeReport:
         """Run health and readiness probes against a deployed sandbox instance."""
         inst = self.registry.get_instance(identifier)
@@ -577,6 +578,7 @@ class WorkloadSandboxEngine:
             regex=regex,
             timeout=timeout,
             latency_budget_ms=latency_budget_ms,
+            grpc_service=grpc_service,
         )
 
     def metrics(

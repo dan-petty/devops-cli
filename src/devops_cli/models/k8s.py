@@ -625,6 +625,9 @@ class SecurityStreamResult(BaseModel):
     critical_count: int = Field(default=0, description="Count of Critical/Emergency alerts")
     warning_count: int = Field(default=0, description="Count of Warning/Error alerts")
     notice_count: int = Field(default=0, description="Count of Notice/Informational alerts")
+    unparsed_lines: int = Field(
+        default=0, description="Count of log lines that are no alert, before the severity filter"
+    )
     duration_seconds: float = Field(default=0.0, description="Elapsed streaming duration")
 
 

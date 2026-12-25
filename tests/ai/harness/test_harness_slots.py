@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner
@@ -292,6 +294,100 @@ def test_subagent_slot_symbol_catalog(sample_repo_path: Path) -> None:
     assert "DataProcessor" in symbol_names
     assert "compute_metrics" in symbol_names
     assert "sanitize_input" in symbol_names
+
+
+def _python_tree(root: Path, count: int) -> Path:
+    """A folder of `count` Python files, each with one function whose name starts with `fn_`."""
+    tree = root / "tree"
+    tree.mkdir()
+    for number in range(count):
+        (tree / f"mod_{number:03}.py").write_text(f"def fn_{number:03}(): ...\n", encoding="utf-8")
+    return tree
+
+
+def _found(result: dict[str, Any]) -> int:
+    """How many matches, files or symbols a search found."""
+    data = result["data"]
+    return len(data.get("matches") or data.get("files") or data.get("symbols"))
+
+
+# Each search of the harness: its options, its limit and how the output names the limit.
+_LIMITED_SEARCHES = [
+    pytest.param(("--symbol", "fn_"), 100, "100 Python files", id="symbol"),
+    pytest.param(("--pattern", "mod_*.py"), 50, "50 matching files", id="pattern"),
+    pytest.param((), 30, "30 Python files", id="catalog"),
+]
+
+
+@pytest.mark.parametrize(("options", "limit", "limit_name"), _LIMITED_SEARCHES)
+def test_an_offload_search_past_its_limit_is_incomplete(
+    tmp_path: Path, cli: Callable[..., Any], options: tuple[str, ...], limit: int, limit_name: str
+) -> None:
+    """Verify a search that leaves files out exits 1 with the status `incomplete` and names its
+    limit, since a symbol past the limit showed as 0 matches with `success` (#11385)."""
+    tree = _python_tree(tmp_path, limit + 1)
+
+    shown = cli("ai", "harness", "offload", "--repo", tree, *options, "--format", "json")
+
+    result = json.loads(shown.stdout)["result"]
+    note = f"The search is not complete: it stopped at the limit of {limit_name}."
+    assert (
+        shown.exit_code,
+        result["status"],
+        result["error"],
+        result["output"].splitlines()[0],
+        _found(result),
+    ) == (1, "incomplete", note, note, limit)
+
+
+@pytest.mark.parametrize(("options", "limit", "limit_name"), _LIMITED_SEARCHES)
+def test_an_offload_search_of_exactly_its_limit_is_a_success(
+    tmp_path: Path, cli: Callable[..., Any], options: tuple[str, ...], limit: int, limit_name: str
+) -> None:
+    """Verify a tree with as many files as the limit gives `success`, since the search read each
+    of them (#11385)."""
+    tree = _python_tree(tmp_path, limit)
+
+    shown = cli("ai", "harness", "offload", "--repo", tree, *options, "--format", "json")
+
+    result = json.loads(shown.stdout)["result"]
+    assert (
+        shown.exit_code,
+        result["status"],
+        result["error"],
+        limit_name in result["output"],
+        _found(result),
+    ) == (0, "success", None, False, limit)
+
+
+def test_a_harness_run_past_the_limit_is_incomplete(
+    tmp_path: Path, cli: Callable[..., Any]
+) -> None:
+    """Verify `ai harness run` exits 1 with the status `incomplete`, and that its summary gives
+    what the search found and the limit that stopped it (#11385)."""
+    tree = _python_tree(tmp_path, 101)
+
+    shown = cli(
+        "ai", "harness", "run", "Audit", "--repo", tree, "--symbol", "fn_", "--format", "json"
+    )
+
+    result = json.loads(shown.stdout)
+    assert (shown.exit_code, result["status"], result["summary"]) == (
+        1,
+        "incomplete",
+        "Found 100 discovered symbol(s) for task 'Audit'. "
+        "The search is not complete: it stopped at the limit of 100 Python files.",
+    )
+
+
+@pytest.mark.parametrize("command", [("offload",), ("run", "Audit")], ids=["offload", "run"])
+def test_a_harness_search_of_a_missing_folder_fails(
+    tmp_path: Path, cli: Callable[..., Any], command: tuple[str, ...]
+) -> None:
+    """Verify a search that could not start exits 1 and shows the status `failed` (#11385)."""
+    shown = cli("ai", "harness", *command, "--repo", tmp_path / "missing")
+
+    assert (shown.exit_code, "failed" in shown.stdout) == (1, True)
 
 
 def test_tiered_execution_result_metrics() -> None:

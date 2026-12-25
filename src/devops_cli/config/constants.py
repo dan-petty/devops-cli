@@ -351,7 +351,6 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("argo", "cd", "applications", "list"), 30.0, True, False),
     (("argo", "cd", "applications", "get"), 30.0, True, False),
     (("argo", "cd", "fleet", "sync"), 300.0, False, True),
-    (("argo", "rollouts", "analyze"), 300.0, False, True),
     (("branches", "list"), 60.0, True, False),
     (("brain", "add"), 60.0, False, True),
     (("brain", "digest"), 60.0, True, True),
@@ -365,8 +364,6 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("config", "show"), 30.0, True, False),
     (("docker", "images"), 30.0, True, False),
     (("docker", "sandbox"), 300.0, False, False),
-    (("docker", "sign"), 300.0, False, False),
-    (("docker", "verify"), 300.0, True, False),
     (("gh", "issue", "close"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
     (("gh", "issue", "comment"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
     (("gh", "issue", "create"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
@@ -670,10 +667,6 @@ CONST_MCP_SECRET_PARAMETER_WORDS: Final[tuple[str, ...]] = (
 # The text parameters of the MCP tools whose name holds a secret word and whose value is no secret,
 # as (tool, parameter): the reason. A new entry needs a reason.
 CONST_MCP_SECRET_PARAMETER_ALLOWLIST: Final[dict[tuple[str, str], str]] = {
-    ("docker_sign", "oidc_token"): (
-        "Takes only `keyring:<name>`, a reference that the command resolves from the OS keyring. "
-        "The tool refuses the token itself."
-    ),
     ("k8s_create_tls_secret", "secret_name"): (
         "Names the Kubernetes Secret object to write. It holds no secret value."
     ),
@@ -2989,6 +2982,9 @@ CONST_ROLLOUT_FIELD_PROMOTE_FULL: Final[str] = "promoteFull"
 CONST_ROLLOUT_FIELD_PAUSE_CONDITIONS: Final[str] = "pauseConditions"
 CONST_ROLLOUT_FIELD_CONTROLLER_PAUSE: Final[str] = "controllerPause"
 CONST_ROLLOUT_FIELD_RESTART_AT: Final[str] = "restartAt"
+
+# The status of a sync that Argo CD accepted. Argo CD answers the request before the sync ends.
+CONST_ARGO_SYNC_STATUS_REQUESTED: Final = "Sync requested"
 
 # Terminal Argo Workflow phases. Closed set defined by the Argo Workflows
 # controller's `status.phase` enumeration.

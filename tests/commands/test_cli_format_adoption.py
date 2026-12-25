@@ -70,7 +70,6 @@ CONST_CLI_VALUE_COMMANDS: Final[frozenset[str]] = frozenset(
         "argo cd gitops drift",
         "argo cd gitops sync",
         "argo cd gitops watch",
-        "argo rollouts analyze",
         "cloudflare access apps list",
         "cloudflare access apps policies list",
         "cloudflare access apps sync",
@@ -187,6 +186,6 @@ def test_negative_control_detects_missing_format_option() -> None:
 
 
 def test_value_commands_registry_is_non_empty_and_sorted() -> None:
-    """Verify CONST_CLI_VALUE_COMMANDS invariant: 125 registered value commands."""
+    """Verify CONST_CLI_VALUE_COMMANDS invariant: 124 registered value commands."""
     assert isinstance(CONST_CLI_VALUE_COMMANDS, frozenset)
-    assert len(CONST_CLI_VALUE_COMMANDS) == 125
+    assert len(CONST_CLI_VALUE_COMMANDS) == 124

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.425.1"
+version = "0.426.0"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.15"
@@ -85,6 +85,10 @@ dependencies = [
     # The template of the service dashboards (#5184, #9141): `devops grafana dashboards generate`
     # builds classic dashboard JSON (schema 42) and SLO recording/alert rules with zero transitive deps.
     "grafana-foundation-sdk==0.0.22",
+    # The gRPC health check of `devops sandbox probe --protocol grpc` (#11382). Pin both to one release: the
+    # health package refuses a generated code newer than the installed grpcio.
+    "grpcio==1.86.1",
+    "grpcio-health-checking==1.86.1",
 ]
 
 [project.optional-dependencies]
@@ -143,6 +147,9 @@ dev = [
     # Evaluates the CEL rules of the admission policy `roadmap-service-jobs` in the tests of the
     # sizes of the runner Jobs (#9813).
     "cel-python==0.5.0",
+    # Type information for the gRPC health check of `devops sandbox probe` (#11382).
+    "types-grpcio==1.86.1.20261217",
+    "types-grpcio-health-checking==1.86.0.20261217",
 ]
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
 # checks the floors (#7544). The job installs only this group, and the dev group includes it.
@@ -194,7 +201,8 @@ exclude = ["repos"]
 # Log calls: LOG (the rules of the logging module), G004 (an f-string as the message), PLE1205
 # and PLE1206 (more or fewer arguments than the format of the message), TRY400 (`logger.error` in
 # an `except` block with no traceback: use `logger.exception` or `exc_info=True`, #8410).
-# SIM family left out: readability preference; SIM115 (unclosed file) kept.
+# SIM family left out: readability preference; SIM115 (unclosed file) and SIM222 (`or True`, an
+# assertion that cannot fail, #11319) kept.
 # C901 is the complexity cap of 10 (standard McCabe, #586).
 # PLR1702 caps a function at 4 nested blocks (#1876). It is a preview rule in Ruff 0.16, so lint
 # preview is on. `explicit-preview-rules` runs no preview rule that `select` does not name; the
@@ -205,8 +213,8 @@ explicit-preview-rules = true
 select = [
     "E", "F", "I", "N", "W", "UP", "B", "RUF", "ASYNC", "S",
     "S401", "S402", "S403", "S405", "S406", "S407", "S408", "S409", "S411", "S412", "S413", "S415",
-    "C901", "PLR1702", "PGH004", "PGH003", "RUF100", "SIM115", "PT011", "PT015", "PT017", "PT018",
-    "TID251",
+    "C901", "PLR1702", "PGH004", "PGH003", "RUF100", "SIM115", "SIM222", "PT011", "PT015", "PT017",
+    "PT018", "TID251",
     "TID253",
     "PLE2502", "PLE2510", "PLE2512", "PLE2513", "PLE2514", "PLE2515",
     "BLE001",
@@ -281,7 +289,8 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["src"]
-# Pytest workers: logical cores (ext4 benchmark: 8 workers ~4.2s vs 4 workers ~6.8s)
+# Pytest workers: logical cores (ext4 benchmark: 8 workers ~4.2s vs 4 workers ~6.8s), limited by
+# the free memory: the hook `pytest_xdist_auto_num_workers` of `tests/conftest.py` (#11400).
 # `--dist worksteal` (#1725): `load` hands each worker blocks of consecutive tests that it alone
 # then runs, so a block of slow tests handed out late keeps one worker busy after the rest are
 # done; under `worksteal` a worker that runs dry takes half of another's unstarted tests. Over a
@@ -452,7 +461,7 @@ not-callable = "ignore"
 invalid-parameter-default = "ignore"
 
 [tool.deptry]
-package_module_name_map = { "pytrec-eval-terrier" = "pytrec_eval", "python-ulid" = "ulid", "vl-convert-python" = "vl_convert" }
+package_module_name_map = { "grpcio" = "grpc", "grpcio-health-checking" = "grpc_health", "pytrec-eval-terrier" = "pytrec_eval", "python-ulid" = "ulid", "vl-convert-python" = "vl_convert" }
 
 [tool.deptry.per_rule_ignores]
 # Tree-sitter grammars are loaded by name in ai/ast/engine.py.

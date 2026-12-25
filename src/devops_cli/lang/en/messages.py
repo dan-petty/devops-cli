@@ -2285,7 +2285,6 @@ class TelemetryMessages:
     )
     view_traces_tempo: str = "\n[muted]To query traces via Tempo HTTP API: {url}[/muted]"
     emitting_span: str = "[bold]Emitting test trace span '[accent]{name}[/accent]' to [accent]{endpoint}[/accent]...[/bold]"
-    span_emitted_success: str = "Test span emitted successfully! (Span ID: [accent]{span_id}[/accent], Duration: {elapsed_ms:.1f}ms)"
     view_tempo_service: str = "[muted]Query in Tempo: {url} (Service: {service})[/muted]"
     tempo_api_link: str = "[bold]Tempo HTTP API:[/bold] [link={url}]{url}[/link]"
     profile_devops_only: str = (
@@ -4118,6 +4117,11 @@ class RoadmapMessages:
     )
     stop_clear_continue_last: str = (
         " No continuation is left. A comment `implement: retry` clears the next stop of this kind."
+    )
+    stop_clear_merged: str = (
+        "{marker}\nCleared the stop at {stopped} by the rule `{rule}`: the plan pull request "
+        "#{pull} merged, and the plan is on the default branch. The item is {status} again, and the "
+        "Service takes it in the next round."
     )
     implement_comment_finished: str = (
         "{marker}\nThe draft pull request #{pull} holds the final title and body. In mode "

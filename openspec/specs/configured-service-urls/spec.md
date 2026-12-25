@@ -31,7 +31,7 @@ Service clients for Qdrant, Tempo, Pyroscope, and Vault SHALL connect only to co
 
 ### Requirement: Embedding benchmark defaults to configured embedding model
 
-The embedding benchmark command SHALL default to the configured embedding model (`qwen3-embedding:0.6b` when using the `gateway` provider). When all requests in a benchmark run fail, the command SHALL exit non-zero and SHALL NOT save the benchmark run record. When the provider is `gateway`, `plan_ai_benchmark` for `embedding` SHALL plan `POST /v1/embeddings` on the configured gateway URL rather than Ollama `/api/embeddings`.
+The embedding benchmark command SHALL default to the configured embedding model (`qwen3-embedding:0.6b` when using the `gateway` provider). When all requests in a benchmark run fail, the command SHALL exit non-zero and SHALL NOT save the benchmark run record. When the provider is `gateway`, `plan_ai_benchmark` for `embedding` SHALL plan `POST /v1/embeddings` on the configured gateway URL rather than Ollama `/api/embed`.
 
 #### Scenario: Embedding benchmark model selection
 - **WHEN** `devops ai benchmark --type embedding` runs without `--models`
@@ -39,7 +39,7 @@ The embedding benchmark command SHALL default to the configured embedding model 
 
 #### Scenario: Embedding benchmark gateway dry run
 - **WHEN** `devops ai benchmark --type embedding --dry-run` runs with `provider` set to `gateway`
-- **THEN** the planned request targets `<gateway>/v1/embeddings` with `qwen3-embedding:0.6b` and does not plan `/api/embeddings`
+- **THEN** the planned request targets `<gateway>/v1/embeddings` with `qwen3-embedding:0.6b` and does not plan `/api/embed`
 
 #### Scenario: Embedding benchmark failed run
 - **WHEN** every request in an embedding benchmark fails
@@ -82,7 +82,7 @@ Each AI service client of these requirements SHALL resolve the host one time, at
 - **THEN** the socket gets neither the host name nor `169.254.169.254`
 
 ### Requirement: The Grafana, Prometheus and Argo CD clients dial at the configured level
-The `devops grafana`, `devops prometheus` and `devops argo cd applications` commands, the Argo CD fleet sync, the Argo CD GitOps sync, the rollout metric gate, and the Argo CD and Grafana token calls SHALL dial loopback and public addresses. They SHALL dial private addresses only when `ai.allow_private_network` is true.
+The `devops grafana`, `devops prometheus` and `devops argo cd applications` commands, the Argo CD fleet sync, the Argo CD GitOps sync, and the Argo CD and Grafana token calls SHALL dial loopback and public addresses. They SHALL dial private addresses only when `ai.allow_private_network` is true.
 
 #### Scenario: A configured client without the flag
 - **WHEN** `ai.allow_private_network` is false, and the host of `grafana.url`, `prometheus.url` or `argocd.url` answers `127.0.0.1` and then `192.0.2.10`

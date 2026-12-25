@@ -22,9 +22,8 @@ The phases work the issue branch as a developer does, on the run folder of `road
 **A stop.** A rebase that a conflict stops, a run of the agent with no commit or with a failed hook,
 and a failed command stop the item: `publish` pushes nothing, comments the step, the reason and the
 last message of the agent, sets Status Blocked, and records `implement.stopped`. The item gets no
-new run until a clear rule of the Service removes the stop: a person's comment `implement: retry`,
-a new runner image (`stop_clear.py`), or, for a Job that ended with no result, a continuation
-(#3721).
+new run until a clear rule of the Service removes the stop (`stop_clear.py`): a person's comment
+`implement: retry`, or, for a Job that ended with no result, a continuation (#3721).
 
 **A claim** (#2910). The Service holds the item with `owner/service` while the Job runs. `prepare`
 reads the item before it clones, and `publish` before it writes and again right before the push.

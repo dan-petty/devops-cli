@@ -213,25 +213,8 @@ DEFAULT_EMBEDDING_BENCHMARK_MODELS: tuple[str, ...] = ("bge-m3:latest", "qwen3-e
 DEFAULT_EMBEDDING_BENCHMARK_CONCURRENCY: int = 4
 DEFAULT_EMBEDDING_BENCHMARK_SAMPLE_COUNT: int = 15
 
-# Embedding Benchmark Dry-Run Simulation Defaults
+# The vector dimension that a RAG dry run assumes, because it asks no model for it.
 DEFAULT_DRY_RUN_EMBEDDING_DIMENSION: int = 768
-DEFAULT_DRY_RUN_EMBEDDING_RECALL: float = 100.0
-DEFAULT_DRY_RUN_EMBEDDING_MRR: float = 1.0
-DEFAULT_DRY_RUN_EMBEDDING_NDCG: float = 1.0
-DEFAULT_DRY_RUN_EMBEDDING_MARGIN: float = 0.45
-DEFAULT_DRY_RUN_EMBEDDING_SEPARATION: float = 0.48
-DEFAULT_DRY_RUN_EMBEDDING_LATENCY_P50: float = 12.5
-DEFAULT_DRY_RUN_EMBEDDING_LATENCY_P95: float = 18.2
-DEFAULT_DRY_RUN_EMBEDDING_THROUGHPUT_ITEMS: float = 85.0
-DEFAULT_DRY_RUN_EMBEDDING_THROUGHPUT_CHARS: float = 18500.0
-DEFAULT_DRY_RUN_EMBEDDING_OVERALL_SCORE: float = 95.0
-DEFAULT_DRY_RUN_EMBEDDING_CATEGORIES: tuple[str, ...] = (
-    "security",
-    "kubernetes",
-    "architecture",
-    "ci_cd",
-    "infrastructure",
-)
 
 # ── TLS & Cryptographic Defaults ──────────────────────────────────────────────
 DEFAULT_TLS_DIR = CONST_CONFIG_DIR / CONST_TLS_DIR_NAME
@@ -391,7 +374,6 @@ DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS: int = 2
 
 # ── Docker Defaults ───────────────────────────────────────────────────────────
 DEFAULT_DOCKER_TIMEOUT_SECONDS: float = 300.0
-DEFAULT_COSIGN_TIMEOUT_SECONDS: float = 60.0
 
 # ── Vault Lease Lifecycle Defaults ───────────────────────────────────────────
 # Bound on a single Vault HTTP API call.
@@ -605,6 +587,9 @@ DEFAULT_OTEL_EXPORT_QUEUE_MAX_PAYLOADS: int = 256
 # How often an interactive user is told, per endpoint, that telemetry exports fail.
 DEFAULT_OTEL_WARNING_INTERVAL_SECONDS: int = 86400
 DEFAULT_TELEMETRY_TEST_NAME: str = "devops-cli.manual_test"
+# Longest `telemetry test` waits for its export. One export attempt can take 4 s, 1 s each for the
+# pool, the connection, the write and the read, so its error comes before this deadline.
+DEFAULT_TELEMETRY_TEST_FLUSH_SECONDS: float = 5.0
 # `telemetry profile` polls Tempo until a trace stops growing, for at most this long.
 DEFAULT_TELEMETRY_PROFILE_POLL_SECONDS: float = 10.0
 DEFAULT_TELEMETRY_PROFILE_POLL_INTERVAL_SECONDS: float = 0.5

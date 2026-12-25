@@ -128,8 +128,6 @@ def test_fastmcp_tools_registration() -> None:
         # Docker & Isolation
         "docker_images",
         "docker_sandbox",
-        "docker_sign",
-        "docker_verify",
         # Terraform / OpenTofu
         "tf_plan",
         "tf_apply",
@@ -274,8 +272,7 @@ def test_fastmcp_tool_annotations_and_mutating_floor() -> None:
 
     mutating_tools_floor: frozenset[str] = frozenset(
         {
-            "argo_rollouts_analyze",
-            "docker_sign",
+            "argo_cd_fleet_sync",
             "ai_rag_drift",
         }
     )

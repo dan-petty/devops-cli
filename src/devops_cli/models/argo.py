@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 
 class ArgoCDApp(BaseModel):
@@ -65,39 +65,9 @@ class ArgoFleetSyncResult(BaseModel):
 
     fleet_name: str = "default-fleet"
     targets: list[ArgoFleetAppTarget] = []
-    total_synced: int = 0
+    total_requested: int = 0
     total_failed: int = 0
     success: bool = True
-    dry_run: bool = False
-    requests: list[dict[str, Any]] = Field(default_factory=list)
-
-
-class RolloutMetricThreshold(BaseModel):
-    """Metric comparison threshold gate for progressive delivery rollout analysis."""
-
-    metric_name: str
-    query: str
-    threshold: float
-    operator: Literal["lte", "lt", "gte", "gt", "eq"] = "lte"
-
-    @field_validator("operator")
-    @classmethod
-    def validate_operator(cls, v: str) -> str:
-        valid = {"lte", "lt", "gte", "gt", "eq"}
-        if v not in valid:
-            raise ValueError(f"Unsupported rollout metric operator '{v}'. Allowed: {sorted(valid)}")
-        return v
-
-
-class RolloutAnalysisResult(BaseModel):
-    """Analysis result of progressive rollout health evaluation and gate triggers."""
-
-    rollout_name: str
-    namespace: str = "default"
-    passed: bool = True
-    metric_results: list[dict[str, object]] = []
-    action_taken: str = "promoted"
-    reason: str = ""
     dry_run: bool = False
     requests: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -116,7 +86,7 @@ class GitOpsSyncTriggerResult(BaseModel):
 
     app_name: str
     changed_files: list[str] = []
-    status: Literal["Synced", "Triggered", "Skipped", "Failed", "DryRun"] = "Synced"
+    status: Literal["Sync requested", "Triggered", "Skipped", "Failed", "DryRun"]
     sync_mode: Literal["api", "webhook"] = "api"
     message: str = ""
     duration_seconds: float = 0.0

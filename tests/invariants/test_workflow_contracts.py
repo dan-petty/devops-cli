@@ -62,21 +62,20 @@ def test_every_job_has_a_limit_and_each_step_limit_is_under_it() -> None:
 
 
 def _extract_steps_with_action(
-    workflow: dict[str, Any], action_prefix: str
+    workflow: dict[str, Any], action: str
 ) -> list[tuple[str, dict[str, Any]]]:
-    """Extract (job_id, step) pairs where the step uses an action matching action_prefix."""
+    """Extract (job_id, step) pairs where the step uses exactly this action, at any pin."""
     steps_found: list[tuple[str, dict[str, Any]]] = []
     for job_id, job in workflow.get("jobs", {}).items():
         if isinstance(job, dict):
             for step in job.get("steps", []):
-                if isinstance(step, dict) and action_prefix in str(step.get("uses", "")):
+                if isinstance(step, dict) and str(step.get("uses", "")).partition("@")[0] == action:
                     steps_found.append((str(job_id), step))
     return steps_found
 
 
 def _assert_attest_build_provenance_contract(workflow: dict[str, Any]) -> None:
-    """Assert that actions/attest and actions/attest-build-provenance steps specify subject-name
-    when subject-digest is present."""
+    """Assert that each actions/attest step with a subject-digest specifies subject-name."""
     attest_steps = _extract_steps_with_action(workflow, "actions/attest")
     assert attest_steps, "Expected at least one actions/attest step in workflow"
     for job_id, step in attest_steps:
@@ -85,7 +84,7 @@ def _assert_attest_build_provenance_contract(workflow: dict[str, Any]) -> None:
         has_digest = "subject-digest" in with_args
         has_name = bool(with_args.get("subject-name"))
         assert not has_digest or has_name, (
-            f"attest-build-provenance in job '{job_id}' has subject-digest without subject-name"
+            f"actions/attest in job '{job_id}' has subject-digest without subject-name"
         )
 
 
@@ -97,12 +96,12 @@ def test_release_workflow_attest_build_provenance_contract() -> None:
 
 
 def test_release_workflow_attest_build_provenance_mutation() -> None:
-    """Validate that omitting subject-name from attest-build-provenance raises an AssertionError."""
+    """Validate that omitting subject-name from actions/attest raises an AssertionError."""
     import copy
 
     workflow = _load_workflow(PUBLISH_PATH)
     mutated = copy.deepcopy(workflow)
-    for _job_id, step in _extract_steps_with_action(mutated, "actions/attest-build-provenance"):
+    for _job_id, step in _extract_steps_with_action(mutated, "actions/attest"):
         step.get("with", {}).pop("subject-name", None)
 
     with pytest.raises(AssertionError, match="has subject-digest without subject-name"):

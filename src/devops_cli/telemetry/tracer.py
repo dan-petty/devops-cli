@@ -1602,43 +1602,48 @@ class OTelTelemetryClient:
             raise error[0]
         return True
 
-    def _flush_with_deadline(self, deadline: float) -> None:
-        """Drain SDK metrics, library spans, providers, and pending futures within `deadline`."""
+    def _flush_with_deadline(self, deadline: float) -> bool:
+        """Drain SDK metrics, library spans, providers, and pending futures within `deadline`, and
+        return whether all of them ended by then."""
         self._flush_sdk_metrics()
         if (left := deadline - time.monotonic()) <= 0.0:
-            return
+            return False
         if not self._run_within_deadline(lambda: _flush_library_spans(left), deadline):
-            return
+            return False
         for provider in (self._tracer_provider, self._logger_provider):
             if provider is None:
                 continue
             if (left := deadline - time.monotonic()) <= 0.0:
-                return
+                return False
             timeout_ms = max(1, int(left * 1000))
             if not self._run_within_deadline(
                 functools.partial(provider.force_flush, timeout_ms), deadline
             ):
-                return
+                return False
         if (left := deadline - time.monotonic()) <= 0.0:
-            return
+            return False
         pending = [f for f in list(self._pending) if not f.done()]
-        if pending:
-            wait_futures(pending, timeout=left)
+        if not pending:
+            return True
+        _, unfinished = wait_futures(pending, timeout=left)
+        return not unfinished
 
-    def flush(self, timeout: float = DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS) -> None:
+    def flush(self, timeout: float = DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS) -> bool:
         """Export buffered SDK spans, metrics, and logs within a single monotonic deadline of
         ``timeout`` seconds across lock acquisition, SDK flushes, and pending futures (#9992).
 
-        A client that `shutdown` closed exports nothing: `shutdown` flushes before it closes.
+        Return whether every export ended by the deadline. An export that the collector refused
+        ended too: `export_failures` and `last_export_error` hold it. A client that `shutdown`
+        closed exports nothing and returns False: `shutdown` flushes before it closes.
         """
         if self._closed:
-            return
+            return False
         deadline = time.monotonic() + max(0.0, timeout)
         remaining = max(0.0, deadline - time.monotonic())
         if not self._flush_lock.acquire(timeout=remaining):
-            return
+            return False
         try:
-            self._flush_with_deadline(deadline)
+            return self._flush_with_deadline(deadline)
         finally:
             self._flush_lock.release()
 

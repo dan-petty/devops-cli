@@ -159,8 +159,6 @@ The command groups of `devops` and their commands. The page of each group in `co
 | | `devops docker stats [OPTIONS]` | Display live container CPU, memory, and network I/O statistics. |
 | | `devops docker cache [OPTIONS]` | Introspect BuildKit multi-stage layer cache occupancy, reuse, and reclaimable space. |
 | | `devops docker sandbox [OPTIONS] <command>` | Execute workload inside an isolated, disposable Docker container sandbox. |
-| | `devops docker sign [OPTIONS] <image>` | Sign a container image using Sigstore Cosign (keyless or keyed). |
-| | `devops docker verify [OPTIONS] <image>` | Verify container image signature or attestation using Sigstore Cosign. |
 | [**grafana**](commands/grafana.md) | `devops grafana search [OPTIONS]` | Search Grafana dashboards and folders by query string. |
 | | `devops grafana dashboards COMMAND [ARGS]...` | Manage Grafana dashboards. |
 | | `devops grafana alert-rules COMMAND [ARGS]...` | Inspect Grafana alert rules. |
@@ -362,7 +360,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | [**telemetry**](commands/telemetry.md) | `devops telemetry status [OPTIONS]` | Check OpenTelemetry collector health, Tempo endpoint, and trace propagation status. |
 | | `devops telemetry connect [OPTIONS]` | Find the cluster's OpenTelemetry collector, check it answers, and send telemetry there. |
 | | `devops telemetry logfire [OPTIONS]` | Display the status of the Logfire bridge. |
-| | `devops telemetry test [OPTIONS]` | Emit a test OpenTelemetry trace span and metric to the configured collector. |
+| | `devops telemetry test [OPTIONS]` | Send a test OpenTelemetry trace span and metric to the configured collector, and report the export result. |
 | | `devops telemetry profile [OPTIONS] <command>` | Run a devops-cli command, or name a trace, and show its span waterfall as Tempo recorded it. |
 | | `devops telemetry open-ui` | Print and show the Tempo HTTP API endpoint for inspecting traces. |
 | | `devops telemetry usage-errors [OPTIONS]` | Rank CLI usage errors and assign fix proposal classes. |

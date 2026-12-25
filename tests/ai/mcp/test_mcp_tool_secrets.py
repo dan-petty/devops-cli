@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -20,7 +19,6 @@ from devops_cli.config.constants import (
     CONST_MCP_SECRET_PARAMETER_ALLOWLIST,
     CONST_MCP_SECRET_PARAMETER_WORDS,
 )
-from devops_cli.exceptions import ValidationError
 from devops_cli.security.sanitizer import is_secret_parameter_name
 
 # A reason is a sentence, not a word: a new entry has to say why the parameter holds no value.
@@ -152,32 +150,6 @@ def test_vault_write_is_not_a_tool() -> None:
 def test_vault_read_publishes_no_option_that_shows_the_value() -> None:
     """A tool never returns a credential: `show` would print the value into the reply."""
     assert "show" not in _published_parameters()["vault_read"]
-
-
-def test_docker_sign_refuses_a_token_that_is_not_a_reference() -> None:
-    """The tool takes `keyring:<name>` for the OIDC token, and never the token itself."""
-    from devops_cli.ai.mcp.server import docker_sign
-
-    raw = "eyJhbGciOiJSUzI1NiJ9.example-oidc-token"
-    with patch("devops_cli.ai.mcp.server._run_mcp_cmd") as run:
-        with pytest.raises(ValidationError, match="oidc_token") as refused:
-            docker_sign("example.com/app:1.0.0", oidc_token=raw)
-
-    assert (run.called, raw in str(refused.value)) == (False, False)
-
-
-def test_docker_sign_passes_a_keyring_reference_in_argv() -> None:
-    """A reference carries no secret, so the command line holds it and no environment is set."""
-    from devops_cli.ai.mcp.server import docker_sign
-
-    with patch("devops_cli.ai.mcp.server._run_mcp_cmd", return_value="Signed") as run:
-        docker_sign("example.com/app:1.0.0", oidc_token="keyring:cosign_oidc", dry_run=True)
-
-    argv = run.call_args.args[0]
-    assert (
-        argv[argv.index("--oidc-token") + 1],
-        "env" in run.call_args.kwargs,
-    ) == ("keyring:cosign_oidc", False)
 
 
 def test_a_free_text_sink_parameter_needs_an_allow_list_entry() -> None:

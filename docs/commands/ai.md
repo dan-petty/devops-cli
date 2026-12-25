@@ -1445,7 +1445,7 @@ devops ai harness status [OPTIONS]
 
 ### `devops ai harness offload`
 
-**Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot.**
+**Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot. Exits 1 with the status `incomplete` when the search stops at its limit, and with `failed` when it cannot run.**
 
 ```bash
 devops ai harness offload [OPTIONS]
@@ -1462,7 +1462,7 @@ devops ai harness offload [OPTIONS]
 
 ### `devops ai harness run`
 
-**Run the sub-agent's local AST or glob search for a task and report what it found.**
+**Run the sub-agent's local AST or glob search for a task and report what it found. Exits 1 with the status `incomplete` when the search stops at its limit, and with `failed` when it cannot run.**
 
 ```bash
 devops ai harness run [OPTIONS] <task>

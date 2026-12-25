@@ -36,9 +36,12 @@ _READ_TIMEOUT_SECONDS: Final = 20
 # reaches within the read gets the whole window.
 _SINCE_MARGIN_SECONDS: Final = _READ_TIMEOUT_SECONDS
 
-# Text alert line regex pattern for standard Falco syslog/terminal output
+# Text alert line regex pattern for standard Falco syslog/terminal output. With the Falco setting
+# `time_format_iso_8601` the time of an alert has a date and an offset. A log line of Falco itself,
+# such as its start line, has no fraction of a second before the offset, so it does not match.
 _TEXT_ALERT_RE = re.compile(
-    r"^(?P<time>[^:]+:\d+:\d+(?:\.\d+)?):\s*(?P<priority>[A-Za-z]+)\s*(?P<output>.*)$"
+    r"^(?P<time>[^:]+:\d+:\d+(?:\.\d+(?:[+-]\d{4})?)?):"
+    r"\s*(?P<priority>[A-Za-z]+)\s*(?P<output>.*)$"
 )
 
 
@@ -69,16 +72,10 @@ def _parse_json_falco_alert(data: dict[str, Any]) -> FalcoAlert:
 
 
 def parse_text_falco_alert(line: str) -> FalcoAlert | None:
-    """Parse traditional formatted text line into FalcoAlert."""
+    """Parse a text alert line into FalcoAlert, or return None when the line is no alert."""
     match = _TEXT_ALERT_RE.match(line)
     if not match:
-        return FalcoAlert(
-            time="",
-            rule="Raw Syscall Alert",
-            priority="Warning",
-            source="syscall",
-            output=line,
-        )
+        return None
     prio = match.group("priority").capitalize()
     return FalcoAlert(
         time=match.group("time"),
@@ -90,18 +87,17 @@ def parse_text_falco_alert(line: str) -> FalcoAlert | None:
 
 
 def parse_falco_alert(raw_line: str) -> FalcoAlert | None:
-    """Parse raw log line into a structured FalcoAlert object."""
+    """Parse a raw log line into a FalcoAlert, or return None when the line is no alert.
+
+    A line that starts with `{` is a JSON alert or no alert: it is never read as text.
+    """
     clean_line = raw_line.strip()
-    if not clean_line:
+    if not clean_line.startswith("{"):
+        return parse_text_falco_alert(clean_line)
+    try:
+        return _parse_json_falco_alert(json.loads(clean_line))
+    except ValueError, RecursionError:
         return None
-    if clean_line.startswith("{") and clean_line.endswith("}"):
-        try:
-            data = json.loads(clean_line)
-            if isinstance(data, dict):
-                return _parse_json_falco_alert(data)
-        except Exception:  # noqa: BLE001, S110
-            pass
-    return parse_text_falco_alert(clean_line)
 
 
 def generate_simulated_alerts(count: int = 3) -> list[FalcoAlert]:
@@ -200,20 +196,20 @@ def tally_severity_counts(alerts: list[FalcoAlert]) -> tuple[int, int, int]:
     return crit_count, warn_count, note_count
 
 
-def _process_stream_output(stdout: str, min_severity: str | None) -> list[FalcoAlert]:
-    """Parse raw stream output lines and apply minimum severity filtering."""
-    matched: list[FalcoAlert] = []
-    for line in stdout.splitlines():
-        parsed = parse_falco_alert(line)
-        if parsed and matches_severity_filter(parsed.priority, min_severity):
-            matched.append(parsed)
-    return matched
+def _process_stream_output(stdout: str, min_severity: str | None) -> tuple[list[FalcoAlert], int]:
+    """The alerts of the output that meet the minimum severity, and the count of the lines that
+    are no alert. The severity filter does not change the count, and an empty line is not counted."""
+    parsed = [parse_falco_alert(line) for line in stdout.splitlines() if line.strip()]
+    alerts = [alert for alert in parsed if alert is not None]
+    matched = [alert for alert in alerts if matches_severity_filter(alert.priority, min_severity)]
+    return matched, len(parsed) - len(alerts)
 
 
 def _build_stream_result(
     alerts: list[FalcoAlert],
     start_time: float,
     span: Any,
+    unparsed_lines: int = 0,
 ) -> SecurityStreamResult:
     """Construct SecurityStreamResult and record its counts on the stream span.
 
@@ -230,6 +226,7 @@ def _build_stream_result(
         critical_count=crit,
         warning_count=warn,
         notice_count=note,
+        unparsed_lines=unparsed_lines,
         duration_seconds=round(elapsed, 3),
     )
 
@@ -292,8 +289,8 @@ def stream_security_events(
                 },
             )
 
-        alerts = _process_stream_output(proc.stdout, request.severity)
-        return _build_stream_result(alerts, start_time, span)
+        alerts, unparsed_lines = _process_stream_output(proc.stdout, request.severity)
+        return _build_stream_result(alerts, start_time, span, unparsed_lines)
 
 
 def get_severity_color(priority: str) -> str:
@@ -308,10 +305,10 @@ def get_severity_color(priority: str) -> str:
 
 
 def render_security_alerts(result: SecurityStreamResult) -> None:
-    """Format and render security alert events with Rich badges to stdout."""
+    """Format and render security alert events with Rich badges to stdout, and the count of the log
+    lines that are no alert."""
     if not result.alerts:
         print_info("No security anomaly events detected.")
-        return
 
     for alert in result.alerts:
         color = get_severity_color(alert.priority)
@@ -331,6 +328,9 @@ def render_security_alerts(result: SecurityStreamResult) -> None:
             body_lines.append(f"[accent]{tags_str}[/accent]")
 
         print_panel("\n".join(body_lines), title=header)
+
+    if result.unparsed_lines:
+        print_info(f"Unparsed log lines left out: {result.unparsed_lines}")
 
 
 __all__ = [
