@@ -74,7 +74,20 @@ def test_sanitize_diff_output_secrets() -> None:
     assert "sk-" not in sanitized
     assert "ghp_" not in sanitized
     assert "AKIA" not in sanitized
-    assert "[REDACTED_SECRET]" in sanitized
+    assert "<masked-" in sanitized
+
+
+def test_a_diff_and_a_text_have_one_set_of_masking_rules() -> None:
+    """The diff keeps the name of the setting, as each other masked text does."""
+    from devops_cli.ai.diff.difftastic import sanitize_diff_output
+    from devops_cli.security.sanitizer import mask_secrets
+
+    line = '+ password = "correcthorse"\n+ webhook_secret = "hunter2hunter2"\n'
+
+    assert sanitize_diff_output(line) == mask_secrets(line)
+    assert sanitize_diff_output(line) == (
+        '+ password=<masked-password>\n+ webhook_secret = "<masked-secret>"\n'
+    )
 
 
 def test_sanitize_diff_output_masks_a_whole_installation_token() -> None:
