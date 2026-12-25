@@ -107,10 +107,10 @@ spec:
         resources:
           requests:
             cpu: 100m
-            memory: 256Mi
+            memory: 1150Mi
           limits:
             cpu: "1"
-            memory: 1Gi
+            memory: 1150Mi
       volumes:
         - name: tmp
           emptyDir: {}

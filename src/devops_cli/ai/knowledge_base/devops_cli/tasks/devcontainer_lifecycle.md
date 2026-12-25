@@ -50,6 +50,9 @@ flowchart TD
 # Initialize a new DevContainer with AGENTS.md and MCP configuration
 devops devcontainer init
 
+# Add only the missing agent files to a folder that has a devcontainer.json
+devops devcontainer init --agent-files
+
 # Execute post-create lifecycle tasks (history, path setup, agent files)
 devops devcontainer post-create --workspace .
 
@@ -67,7 +70,7 @@ devops devcontainer post-start --dry-run
 1. **Persistent History**: Mount host `.bash_history` and `.zsh_history` volumes to preserve developer command histories across container rebuilds.
 2. **Pure Python Lifecycle**: Keep lifecycle scripts in pure Python (`_run_post_create_lifecycle`, `_run_post_start_lifecycle`) rather than brittle inline shell scripts.
 3. **Idempotent Hooks**: Ensure all post-create and post-start hooks can execute repeatedly without generating duplicate configuration entries.
-4. **Synchronize MCP Servers**: Automatically sync `.vscode/mcp.json` to `.gemini/config/mcp_config.json` during post-start to ensure AI agents have access to CLI tools.
+4. **Synchronize MCP Servers**: Automatically sync `.vscode/mcp.json` to `.gemini/config/mcp_config.json` during post-start to ensure AI agents have access to CLI tools. A folder that holds clones under `repos/` and has no `pyproject.toml` gets `.mcp.json` and `.claude/settings.json` instead. A folder that holds clones and is no git checkout also gets links to the devops-cli skills.
 5. **Cluster Context Control**: Configure `k8s.context` (`minikube`, `docker-desktop`, `kind-<name>`, or cloud cluster) to ensure embedded Minikube only starts when targeting the local container cluster, saving host CPU and memory when using external clusters.
 
 ---

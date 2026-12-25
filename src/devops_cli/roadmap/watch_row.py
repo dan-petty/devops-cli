@@ -19,7 +19,10 @@ FIX_CHECK_CLASSES, while the unit of the head and the check has not ended with n
 whose last round was lost, as by the model gateway, keeps the check while an attempt is left, and
 the stop after the last attempt names the class of the last round (#11284). After
 `implement: retry`, the row owns a draft with a failed check again (`_retried_draft`), on the same
-head and on each new one, so the end of its last unit stops the item again. The row
+head and on each new one, so the end of its last unit stops the item again. The row decides the end
+of a fix-conflict unit from `fix_conflict.units`, and a retry also restarts an ended fix-conflict
+unit, so a draft with a conflict and a failed check gets one new fix-conflict Job and a second end
+stops the item with the class of the last round (#11584). The row
 judges the latest run of each check name (#5383), keeping a passed run of a check when a newer run
 of that check is skipped (#8159). A green plan draft is marked ready only
 when `draft_readiness` answers ready for the draft that `read_ready_draft` reads. The record can
@@ -740,7 +743,7 @@ def _evaluate_pull(
             labels=labels,
             state=state,
         )
-    except DevOpsCLIError:
+    except BaseException:
         if previous_entry is None:
             ctx.recorded_pulls.pop(pr_number, None)
         else:
