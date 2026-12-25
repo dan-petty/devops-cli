@@ -4628,7 +4628,7 @@ class RoadmapMessages:
     release_roll_failed: str = (
         "the release_comments row could not check the images of {count} release(s): {releases}"
     )
-    status_sync_failed: str = "the Status of {count} item(s) could not be set: {items}"
+    status_sync_failed: str = "the labels of {count} item(s) could not be set: {items}"
     status_write_lost: str = (
         "#{number}: the job wrote the Status {status}, but a read of the issue after the write "
         "shows {found}. Another writer changed the issue in between. The next round derives the "
