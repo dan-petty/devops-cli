@@ -70,3 +70,4 @@ Chosen option: "Three phases in their own containers, with the agent outputs rea
 ## Status History
 
 2026-12-14: Fact out of date: --phase all is removed (#8540).
+2026-12-24: Fact out of date: the run Job template of ADR 0018 and its scan Job are removed (#11298).

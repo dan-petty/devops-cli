@@ -335,39 +335,3 @@ _APP_KEY_ENV = {
         }
     },
 }
-
-
-def test_the_scan_variable_is_refused_on_a_container_set_workflowtemplate() -> None:
-    """`roadmap-service-jobs` refuses `DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB` on each non-scan
-    WorkflowTemplate, a `containerSet` one included (#8730, #10284)."""
-    import copy
-
-    import celpy
-    from celpy.adapter import json_to_cel
-
-    docs = yaml.safe_load_all(
-        (DEVOPS_K8S / "roadmap-service" / "admissionpolicy.yaml").read_text(encoding="utf-8")
-    )
-    policy = next(
-        d for d in docs if d and d.get("metadata", {}).get("name") == "roadmap-service-jobs"
-    )
-    rule = next(
-        v["expression"]
-        for v in policy["spec"]["validations"]
-        if "DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB" in v["expression"]
-        and 'object.kind == "WorkflowTemplate"' in v["expression"]
-    )
-    env = celpy.Environment()
-    program = env.program(env.compile(rule))
-    stage = yaml.safe_load((DEVOPS_K8S / "workflowtemplate-stage.yaml").read_text(encoding="utf-8"))
-    refused = copy.deepcopy(stage)
-    _set_agent(refused)["env"].append(
-        {"name": "DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB", "value": "1"}
-    )
-
-    admitted = [
-        bool(program.evaluate({"object": json_to_cel(doc), "variables": json_to_cel({})}))
-        for doc in (stage, refused)
-    ]
-
-    assert admitted == [True, False]

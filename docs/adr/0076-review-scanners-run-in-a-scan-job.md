@@ -1,9 +1,10 @@
 ---
-status: accepted
+status: superseded
 date: 2026-12-15
 decision-makers: [owner]
 issue: 8730
 supersedes: ["0031"]
+superseded-by: ["0081"]
 body-hash: "e46256eb46c5890b25fa2e02ede9211c68f9f1b46a0a1812529a4b1776dc6a7e"
 ---
 
@@ -58,3 +59,4 @@ Chosen option: "Dedicated credential-free scan Job started by the Service", beca
 ## Status History
 
 - 2026-12-15: Supersedes ADR 0031 (#8730).
+- 2026-12-24: Superseded by ADR 0081.

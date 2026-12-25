@@ -2,9 +2,9 @@
 
 The brain gate reads the private rule file at `roadmap.brain.private_rules_path`. A runner Job
 projects ConfigMap `brain-private-rules` as a third source of volume `config`, whose two sources
-are `devops-cli-config` (or `devops-cli-config-sandbox` for a scan Job) and
-`devops-cli-config-overrides`. The CEL rules of ValidatingAdmissionPolicy `roadmap-service-jobs`
-admit that one third source, refuse a third source of another name and refuse a fourth source.
+are `devops-cli-config` and `devops-cli-config-overrides`. The CEL rules of ValidatingAdmissionPolicy
+`roadmap-service-jobs` admit that one third source, refuse a third source of another name and refuse
+a fourth source.
 """
 
 from __future__ import annotations

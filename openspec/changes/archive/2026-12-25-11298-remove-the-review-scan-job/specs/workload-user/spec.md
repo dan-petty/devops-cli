@@ -1,0 +1,12 @@
+## MODIFIED Requirements
+
+### Requirement: Project workloads run as a user above 10000
+The CronJobs `devops-cli`, `devops-cli-runner`, `roadmap-stage`, `repos-drift` and `openrouter-reconcile`, and the Deployment `mcp-server`, SHALL run as user ID and group ID 10001 with `fsGroup` 10001. The Service Deployment SHALL keep 1000, because its volume ignores `fsGroup`. `.trivyignore.yaml` SHALL hold an entry of KSV-0020 and KSV-0021 only for the Service Deployment.
+
+#### Scenario: The IaC scan names only the workloads that keep 1000
+- **WHEN** `trivy config --ignorefile /dev/null --format json -q k8s/devops` runs on the branch
+- **THEN** the report holds KSV-0020 and KSV-0021 only for `roadmap-service/deployment.yaml`, and no KSV-0013
+
+#### Scenario: The images start as user 10001
+- **WHEN** `podman run --user 10001:10001 --read-only --cap-drop ALL` starts the runner, service and mcp-server images with `/tmp`, `/home/devops` and `/run/roadmap` as writable `tmpfs` volumes
+- **THEN** a write to each volume, `devops --version` and `git config --global` exit 0, and `devops mcp serve` starts and serves

@@ -1,6 +1,6 @@
 """The credential-named keys of a parsed config, for the tests of the sandbox ConfigMap (#4147).
 
-The sandbox ConfigMap of the planner run Job holds a copy of the config with each credential key
+The sandbox ConfigMap holds a copy of the config with each credential key
 removed. A test parses the rendered config and names each key that still holds a credential.
 """
 

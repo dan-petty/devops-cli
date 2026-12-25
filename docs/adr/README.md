@@ -252,10 +252,11 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0073](0073-retrieval-stack.md) | Retrieval uses Qdrant hybrid search, Qwen3, and TEI reranking | accepted | 2026-12-14 | - |
 | [0074](0074-tool-commands-mirror-options-with-policy-guarded-pr-merge.md) | Tool commands mirror options with policy-guarded pr merge | accepted | 2026-12-14 | supersedes 0037 |
 | [0075](0075-vue-hummingbird-and-openui-build-web-uis.md) | Vue, Hummingbird, and OpenUI build web UIs | accepted | 2026-12-14 | amends 0024 |
-| [0076](0076-review-scanners-run-in-a-scan-job.md) | Review scanners run in a scan Job | accepted | 2026-12-15 | supersedes 0031 |
+| [0076](0076-review-scanners-run-in-a-scan-job.md) | Review scanners run in a scan Job | superseded | 2026-12-15 | supersedes 0031; superseded by 0081 |
 | [0077](0077-the-router-creates-roadmap-units-from-github-deliveries.md) | The router creates roadmap units from GitHub deliveries | accepted | 2026-12-16 | supersedes 0009, 0017 |
 | [0078](0078-agentgateway-serves-http-routes-through-gateway-api.md) | agentgateway serves HTTP routes through the Gateway API | accepted | 2026-12-19 | amends 0064; amended by 0079 |
 | [0079](0079-public-routes-bound-a-client-by-time-and-rate.md) | Public routes bound a client by time and rate | accepted | 2026-12-20 | amends 0078, 0064 |
 | [0080](0080-vue-start-page-is-the-cluster-start-page.md) | The Vue start page is the cluster start page | accepted | 2026-12-22 | supersedes 0039 |
+| [0081](0081-cluster-reviews-start-no-static-scanner.md) | Cluster reviews start no static scanner | accepted | 2026-12-24 | supersedes 0076 |
 
 <!-- ADR_INDEX_END -->

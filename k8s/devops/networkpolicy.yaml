@@ -7,20 +7,19 @@ metadata:
   labels:
     app.kubernetes.io/part-of: devops-cli-stack
 spec:
-  # Every pod of the namespace but the Renovate, scan Job and valkey-roadmap pods. Renovate
+  # Every pod of the namespace but the Renovate and valkey-roadmap pods. Renovate
   # runs commands that a repository names, so it must reach neither the gateway nor the cache
-  # Valkey. The scan Job pod reaches no network (ADR 0076), and NetworkPolicies add their rules,
-  # so this policy must not select it (#6065). The pod of valkey-roadmap (label `valkey`) only
-  # answers its clients, so it gets no egress of a job (#7294). Each has its own policies
-  # (renovate/networkpolicy.yaml, roadmap-service/networkpolicy-scan-run.yaml and the Valkey
-  # base of valkey-roadmap/). `browser-relay` stays selected here so no pod reaches it (#5348).
+  # Valkey. The pod of valkey-roadmap (label `valkey`) only answers its clients, so it gets no
+  # egress of a job (#7294). NetworkPolicies add their rules, so this policy must not select a pod
+  # with rules of its own (#6065). Each of the two has its own policies
+  # (renovate/networkpolicy.yaml and the Valkey base of valkey-roadmap/). `browser-relay` stays
+  # selected here so no pod reaches it (#5348).
   podSelector:
     matchExpressions:
       - key: app.kubernetes.io/name
         operator: NotIn
         values:
           - renovate
-          - devops-cli-scan-run
           - valkey
   policyTypes:
     - Ingress
@@ -33,22 +32,20 @@ metadata:
   labels:
     app.kubernetes.io/part-of: devops-cli-stack
 spec:
-  # Every pod of the namespace but the Renovate, scan Job, valkey-roadmap and browser-relay
+  # Every pod of the namespace but the Renovate, valkey-roadmap and browser-relay
   # pods. Renovate runs commands that a repository names, so it must reach neither the gateway nor
-  # the cache Valkey. The scan Job pod reaches no network (ADR 0076), and NetworkPolicies add their
-  # rules, so this policy must not select it (#6065). The pod of valkey-roadmap (label
-  # `valkey`) only answers its clients, so it gets no egress of a job (#7294). The browser-relay
-  # pod reaches only CoreDNS (`browser-relay-client`) and TCP 3000 in namespace research
-  # (`browser-check-client`, #5348). Each has its own policies (renovate/networkpolicy.yaml,
-  # roadmap-service/networkpolicy-scan-run.yaml, the Valkey base of valkey-roadmap/ and
-  # networkpolicy-research.yaml).
+  # the cache Valkey. The pod of valkey-roadmap (label `valkey`) only answers its clients, so it
+  # gets no egress of a job (#7294). The browser-relay pod reaches only CoreDNS
+  # (`browser-relay-client`) and TCP 3000 in namespace research (`browser-check-client`, #5348).
+  # NetworkPolicies add their rules, so this policy must not select a pod with rules of its own
+  # (#6065). Each of the three has its own policies (renovate/networkpolicy.yaml, the Valkey base
+  # of valkey-roadmap/ and networkpolicy-research.yaml).
   podSelector:
     matchExpressions:
       - key: app.kubernetes.io/name
         operator: NotIn
         values:
           - renovate
-          - devops-cli-scan-run
           - valkey
           - browser-relay
   policyTypes:

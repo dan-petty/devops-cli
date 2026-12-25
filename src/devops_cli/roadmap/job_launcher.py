@@ -49,14 +49,10 @@ from devops_cli.k8s.cluster_job import (
     MANAGED_BY_LABEL_VALUE,
     MODEL_COMPONENTS,
     OWNER_LABEL,
-    PLANNER_TEMPLATE,
     REPO_LABEL,
-    UNIT_KEY_ANNOTATION,
     JobTemplate,
     build_job,
-    build_scan_job,
     otel_instance_env,
-    scan_job_name,
 )
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState
 from devops_cli.lang import MESSAGES
@@ -200,64 +196,6 @@ def dry_run(jobs: ClusterJobs, unit: RunnerUnit, *, cronjob: dict[str, Any]) -> 
             cronjob=cronjob,
             dry_run=True,
             **_options(unit, cronjob),
-        )
-
-
-@dataclass(frozen=True)
-class ScanUnit:
-    """One review scan Job built from `PLANNER_TEMPLATE` (`devops-cli-scan-run`, ADR 0076)."""
-
-    repo: RepoRef
-    pull: int
-    head: str
-    base: str
-    worktree_rel: str
-    name: str = ""
-
-    @property
-    def job_name(self) -> str:
-        return self.name or scan_job_name(self.pull, self.head)
-
-
-def scan_job(cronjob: dict[str, Any], unit: ScanUnit) -> dict[str, Any]:
-    """Build the review scan Job manifest for `unit` from `cronjob`. Pure: makes no request."""
-    return build_scan_job(
-        cronjob,
-        repo=unit.repo,
-        pull=unit.pull,
-        head=unit.head,
-        base=unit.base,
-        worktree_rel=unit.worktree_rel,
-        name=unit.job_name,
-    )
-
-
-def launch_scan(jobs: ClusterJobs, unit: ScanUnit, *, cronjob: dict[str, Any] | None = None) -> str:
-    """Create the review scan Job for `unit` from CronJob `devops-cli-scan-run` (ADR 0076)."""
-    from devops_cli.exceptions.k8s import ClusterJobError
-
-    if is_service_poll_paused():
-        raise ClusterJobError(
-            "Service maintenance pause is active; refusing to create a new scan Job."
-        )
-    clean_rel = unit.worktree_rel.lstrip("/")
-    args = [
-        "review",
-        "branch",
-        "--repo",
-        f"/repo/{clean_rel}",
-        "--base",
-        unit.base,
-        "--static-scan-only",
-    ]
-    with refusal_noted(ServiceRow.REVIEW, unit.repo):
-        return jobs.create(
-            args,
-            name=unit.job_name,
-            template=PLANNER_TEMPLATE,
-            cronjob=cronjob,
-            repo=unit.repo,
-            annotations={UNIT_KEY_ANNOTATION: f"{unit.pull}:{unit.head}"},
         )
 
 
