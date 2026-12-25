@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: A cancelled check of a delivery draft gets one cancel try
-The watch row SHALL give the first cancelled check of a delivery draft one new try before the stop: it SHALL write `implement.cancel_try` with the pull request and the head of the cancelled check, then add one empty commit on the head branch of the pull request, and it SHALL post no stop comment, set no Status and write no result line. A check that is cancelled again on a later head SHALL stop the item with the class `ci_infra`, and that stop comment SHALL name the try.
+The watch row SHALL give the first cancelled check of a delivery draft one new try before the stop: it SHALL push one empty commit on the head branch, then write `implement.cancel_try` with the pull request and the head of the check, with no comment, Status or result line. A check that is cancelled again on a later head SHALL stop the item with the class `ci_infra`, and the comment SHALL name the try. A failed push SHALL stop the item in that round, with no mark and no try in the comment.
 
 #### Scenario: One cancelled check on a head with no try
 - **WHEN** a watch round reads a drafted delivery draft whose checks hold one check in the `CANCEL` bucket and no check in the `FAIL` bucket, and the record of the item holds no `implement.cancel_try`
@@ -10,6 +10,10 @@ The watch row SHALL give the first cancelled check of a delivery draft one new t
 #### Scenario: The check is cancelled again on a later head
 - **WHEN** a watch round reads a drafted delivery draft on a head that is not the head in its `implement.cancel_try` mark, and a check is in the `CANCEL` bucket
 - **THEN** the round sets the Status Blocked and `implement.failure` to `ci_infra`, posts one stop comment that names the one new try, and sends no commit and no update of the branch ref
+
+#### Scenario: GitHub does not take the push
+- **WHEN** the first cancelled check of a delivery draft gets its try, and GitHub refuses the commit or the update of the branch ref
+- **THEN** the round sets the Status Blocked and `implement.failure` to `ci_infra`, posts one stop comment that names no try, and writes no `implement.cancel_try`
 
 #### Scenario: A repeated round on the same head
 - **WHEN** a second watch round reads the same head and the same check in the `CANCEL` bucket after the first round wrote `implement.cancel_try` for that head

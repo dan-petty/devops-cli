@@ -812,6 +812,43 @@ def test_a_cancelled_check_of_a_delivery_draft_gets_one_new_head_and_no_stop(
     assert store.comments_on(issue) == []
 
 
+@pytest.mark.parametrize(
+    ("method", "path", "status"),
+    [("POST", "git/commits", 502), ("PATCH", "git/refs/heads/feat/{issue}-deliv", 422)],
+    ids=["no-commit", "branch-moved"],
+)
+def test_a_cancel_try_that_github_does_not_take_stops_the_item(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    method: str,
+    path: str,
+    status: int,
+) -> None:
+    """When GitHub refuses the empty commit or the update of the branch, no new head starts the
+    checks again: the round stops the item, and neither the record nor the comment names a try
+    (#11599)."""
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        check_state="FAILURE",
+        check_conclusion="CANCELLED",
+        check_name="OpenSpec",
+    )
+    _route_cancel_try(github_api, f"feat/{issue}-deliv", HEAD_FAIL, HEAD_NEW)
+    refused = github_json({"message": "refused"}, status=status)
+    github_api.route(method, f"/repos/{REPO}/{path.format(issue=issue)}", refused)
+
+    _rounds(store, github_api, tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, [node], (0,))
+
+    held = store.item(issue)
+    assert held is not None
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "ci_infra", "stopped", 1)
+    assert held.job_record.get(ImplementRecordKey.CANCEL_TRY) is None
+    assert "one new try" not in store.comments_on(issue)[0].body
+
+
 def test_a_cancelled_check_on_the_new_head_stops_with_ci_infra_and_names_the_try(
     store: InMemoryRoadmapStore,
     github_api: GitHubApiFake,

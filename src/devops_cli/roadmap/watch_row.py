@@ -15,10 +15,10 @@ stopped. A delivery draft (`_delivery_draft`) whose failed or cancelled check, o
 repair owner stops its item, once, through the stop flow of the implement Job: Status Blocked,
 `implement.stopped`, the class, `implement.result` stopped, and one stop comment that names the
 check or the conflict (#6559). A cancelled check that no failed check accompanies first gets one
-cancel try: the row writes `implement.cancel_try` and pushes one empty commit on the head branch,
-and stops the item when the check is cancelled again on a later head (#11599). A unit owns a
-failed check only in mode `on`, for a class in
-FIX_CHECK_CLASSES, while the unit of the head and the check has not ended with no repair. A unit
+cancel try: the row pushes one empty commit on the head branch and writes `implement.cancel_try`,
+and stops the item when that push fails or a check is cancelled again on a later head (#11599). A
+unit owns a failed check only in mode `on`, for a class in FIX_CHECK_CLASSES, while the unit of the
+head and the check has not ended with no repair. A unit
 whose last round was lost, as by the model gateway, keeps the check while an attempt is left, and
 the stop after the last attempt names the class of the last round (#11284). After
 `implement: retry`, the row owns a draft with a failed check again (`_retried_draft`), on the same
@@ -723,14 +723,7 @@ def _evaluate_pull(
         units = item.job_record.get(FixConflictRecordKey.UNITS)
         ctx.conflict_due.append(FixConflictDue(pr_number, base_ref, head_sha, item.number, units))
     if DueStep.STOP in steps and v is not None:
-        _stop_unowned_draft(
-            ctx,
-            item,
-            state,
-            v,
-            head_ref=head_ref,
-            is_cross_repository=is_cross_repository,
-        )
+        _stop_unowned_draft(ctx, item, state, v, head_ref=head_ref)
 
     previous_entry = _record_verdict_entry(ctx, pr_number, head_sha, base_ref, entry, v)
 
@@ -849,9 +842,9 @@ def _ended_checks(
 
 def _push_cancel_try_commit(ctx: _WatchContext, state: WatchState, head_ref: str) -> bool:
     """Push one empty commit on `head_ref` at the head of `state` to start each check again
-    (#11599). Returns False when the push fails, with a WARNING: the mark stays, so the row
-    neither stops the item nor pushes a second head. The token has `contents: write` and no
-    `actions: write`, so the row makes a new head instead of a re-run request."""
+    (#11599). Returns False when GitHub does not take the push, with a WARNING. The token has
+    `contents: write` and no `actions: write`, so the row makes a new head instead of a re-run
+    request."""
     try:
         session = get_github_session()
         parent = session.rest("GET", f"/repos/{ctx.repo}/git/commits/{state.head_sha}")
@@ -884,41 +877,33 @@ def _push_cancel_try_commit(ctx: _WatchContext, state: WatchState, head_ref: str
 
 
 def _cancel_try(ctx: _WatchContext, item: Item, state: WatchState, head_ref: str) -> bool:
-    """Give the first cancelled check of a delivery draft one cancel try (#11599). Returns True
-    when the round must not stop the item: no cancelled check, the mark already names the head of
-    this round, or the try of this round is now spent. Returns False when a mark names another
-    head, so the stop goes on. The mark is `<pull>:<head sha>`, and the push is one empty commit
-    on `head_ref` when the branch is known."""
+    """Give the first cancelled check of a delivery draft one cancel try (#11599): one empty commit
+    on `head_ref`, then the mark `<pull>:<head sha>`. Returns True when the round must not stop the
+    item: this round made the try, or the mark names the head of this round. Returns False when no
+    check gets a try, when the mark names another head and when the push failed: no new head
+    starts the checks again then, so the item needs its stop."""
     if cancel_retry_check(state) is None:
         return False
     head_key = f"{state.pull}:{state.head_sha}"
     held = ctx.store.item(item.number) or item
     mark = held.job_record.get(ImplementRecordKey.CANCEL_TRY)
-    if mark == head_key:
-        return True
     if mark is not None:
+        return mark == head_key
+    if not head_ref or not _push_cancel_try_commit(ctx, state, head_ref):
         return False
     ctx.store.set_marks(held, {ImplementRecordKey.CANCEL_TRY: head_key}, unchanged=ItemField.STATUS)
-    if head_ref:
-        _push_cancel_try_commit(ctx, state, head_ref)
     return True
 
 
 def _stop_unowned_draft(
-    ctx: _WatchContext,
-    item: Item,
-    state: WatchState,
-    found: WatchVerdict,
-    *,
-    head_ref: str = "",
-    is_cross_repository: bool = False,
+    ctx: _WatchContext, item: Item, state: WatchState, found: WatchVerdict, *, head_ref: str
 ) -> None:
     """Stop the item of a delivery draft that no actor takes (#6559). A failed or cancelled check
     or a conflict has a repair owner only when mode `on` lets a fix-checks unit repair, the class
     of the check is one of FIX_CHECK_CLASSES, and the unit of the head and the check has not ended
     with no repair; `due_steps` gives `stop` in each other case. A cancelled check of a delivery
     draft that no failed check accompanies first gets one cancel try (`_cancel_try`): the row
-    writes `implement.cancel_try` and pushes one empty commit on the head branch, and this
+    pushes one empty commit on the head branch and writes `implement.cancel_try`, and this
     function returns with no stop and no comment (#11599). The implement Job ended at the draft,
     so the item takes the stop flow that the Job gave it before: one stop comment that names the
     check or the conflict, Status Blocked, `implement.stopped`, the class and `implement.result`
@@ -1023,7 +1008,8 @@ def _stop_cause(
     else:
         klass = _stop_class(state, check)
         reason = texts.watch_stop_check.format(pull=state.pull, check=check)
-        if cancel_retry_check(state) is not None:
+        tried = item.job_record.get(ImplementRecordKey.CANCEL_TRY) is not None
+        if tried and cancel_retry_check(state) is not None:
             reason += texts.watch_stop_cancel_try
     if last is None:
         return check, klass, reason

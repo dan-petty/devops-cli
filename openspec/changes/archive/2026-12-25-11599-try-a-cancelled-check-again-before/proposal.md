@@ -7,7 +7,7 @@ When GitHub cancels a check of a delivery draft, the row `watch` stops the item 
 ## What Changes
 
 - The row `watch` gives the first cancelled check of a delivery draft one new try before it stops the item. It writes one empty commit on the head branch of the pull request with the GitHub Git Data API, and that new head starts each check of the pull request again. The round posts no stop comment, sets no Status Blocked and writes no result line.
-- The item record holds the one cancel try in `implement.cancel_try`, with the pull request and the head of the cancelled check, as `<pull>:<head sha>`. The mark goes in before the push, so a repeated round on the same head starts no second try and writes no second mark.
+- The item record holds the one cancel try in `implement.cancel_try`, with the pull request and the head of the cancelled check, as `<pull>:<head sha>`. The mark goes in after the push, so it says only what happened. A repeated round on the same head starts no second try and writes no second mark. When GitHub does not take the push, the row stops the item in that round, as before this change.
 - A check that is cancelled again on a later head stops the item once with the class `ci_infra`, and the stop comment names the try that the row made. No new head starts on that round.
 - A failed check keeps its present path. The cancel try applies only when the named check is in the `CANCEL` bucket and no check of the head is in the `FAIL` bucket, so a failed check beside a cancelled check stops or repairs as it does now.
 - `implement: retry`, and a return of the item to New, clear `implement.cancel_try` with the stop, so a person's retry gives the item its one try again and a returned item starts clean.
