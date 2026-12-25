@@ -5,9 +5,9 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from functools import partial
+from functools import cache, partial
 from operator import attrgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -18,6 +18,10 @@ from devops_cli.config.constants import (
     CONST_GIT_MAIN_BRANCH,
     CONST_MASKED_HOST,
     CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS,
+    CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES,
+    CONST_ROADMAP_INCIDENT_FAILED_LOGS,
+    CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS,
+    CONST_ROADMAP_INCIDENT_LOG_TIMEOUT_SECONDS,
     CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS,
 )
 from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
@@ -25,13 +29,20 @@ from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.http import ServiceRequestError
-from devops_cli.github.check_verdict import CheckBucket, read_check_runs, read_required_check_names
+from devops_cli.github.check_verdict import (
+    CheckBucket,
+    PRCheckItem,
+    read_check_runs,
+    read_required_check_names,
+)
 from devops_cli.github.repo_ref import is_repository_name
+from devops_cli.github.run_view import fetch_job_log
 from devops_cli.github.session import get_github_session
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.http.retry import service_error
 from devops_cli.models.prometheus import PrometheusQueryResult
+from devops_cli.output import Text
 from devops_cli.prometheus.client import PrometheusClient, PrometheusContentTypeError
 from devops_cli.prometheus.slo_render import DEFAULT_SLO_SPECS_DIR
 from devops_cli.prometheus.slo_specs import (
@@ -41,6 +52,7 @@ from devops_cli.prometheus.slo_specs import (
     load_slo_specs,
 )
 from devops_cli.roadmap.close_after import close_after_time
+from devops_cli.roadmap.fence import code_fence
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.visibility import Visibility, visibility_of
@@ -160,7 +172,7 @@ def raise_incident_alarm(
     search_marker: str,
     marker: str,
     title: str,
-    body: str,
+    body: Callable[[], str],
     repeat_comment: str,
     labels: Sequence[str],
     facts: Mapping[str, Any] | None = None,
@@ -171,7 +183,8 @@ def raise_incident_alarm(
     """Keep one open issue for each alarm class marker; comment on the open issue on a repeat
     (#5477). The repeat comment is an EVENT whose hash comes from `facts`, so a run that finds the
     same facts adds no second comment while the alarm stays active (#6193). Warning tickets set
-    `post_repeat_comment=False` so an open ticket gets no repeat comment (#8872).
+    `post_repeat_comment=False` so an open ticket gets no repeat comment (#8872). The alarm calls
+    `body` only for a new issue (#11588).
 
     A new issue gets each login of `assignees` that GitHub can assign in `repo` (#9469). An open
     issue with no assignee gets them too, before the repeat comment and also when the comment is
@@ -214,8 +227,9 @@ def raise_incident_alarm(
     assignable = _assignable_logins(
         client, repo, assignees, effect="the new incident issue opens without this assignee."
     )
-    number = client.create_issue(repo, title=title, body=body, labels=labels, assignees=assignable)
-    return Alarm(repo=repo, number=number, filed=True, body=body)
+    text = body()
+    number = client.create_issue(repo, title=title, body=text, labels=labels, assignees=assignable)
+    return Alarm(repo=repo, number=number, filed=True, body=text)
 
 
 def _assignable_logins(
@@ -240,6 +254,8 @@ class IncidentSignal:
     or the head commit of `main` for a red required check (#9613). It is empty for a class that
     has no start of its own, such as an SLO budget, so that class writes one event comment for
     each open issue. `episode_text` is the sentence of the event comment that names the episode.
+    `evidence` reads what only the body of a new issue holds after `details`, so a signal of an open
+    issue costs no such read (#11588).
     """
 
     incident_class: str
@@ -254,6 +270,7 @@ class IncidentSignal:
     assign_commander: bool = True
     post_repeat_comment: bool = True
     object_labels: tuple[tuple[str, str], ...] = ()
+    evidence: Callable[[], str] | None = field(default=None, compare=False)
 
 
 # An issue as GitHub names it in the text of the repository of the run: the number of an issue of
@@ -896,6 +913,107 @@ def evaluate_slo_budget_triggers(
     return signals
 
 
+# A line that names an error or a failure: the evidence that a plan of the incident plans from
+# (#11588). The word can end a longer one, such as `ModuleNotFoundError`, but starts none, such as
+# `fail-on-cache-miss`.
+_ERROR_LOG_LINE_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:errors?|err!|fail(?:ed|ures?|s)?|fatal|exception|traceback|panic)(?![\w-])", re.IGNORECASE
+)
+# The time that GitHub writes before each line of the log of a job.
+_LOG_TIME_RE: Final[re.Pattern[str]] = re.compile(r"^\ufeff?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?")
+# What GitHub Actions writes when a step starts and when it fails, and the style of the script of a
+# step, which it prints before the output.
+_STEP_START: Final[str] = "##[group]Run "
+_STEP_ERROR: Final[str] = "##[error]"
+_SCRIPT_LINE_STYLE: Final[str] = "\x1b[36;1m"
+# The job in the link of a check that GitHub Actions ran.
+_ACTIONS_JOB_RE: Final[re.Pattern[str]] = re.compile(r"/actions/runs/\d+/job/(\d+)")
+
+
+def _error_log_lines(log: str) -> list[str]:
+    """The last `CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES` error lines of the failed steps in `log`,
+    each sanitized and cut to `CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS`. A step stops at its error, so
+    the lines at the end name the cause. The last two lines of a step count as error lines: what
+    GitHub writes for the failure, and the last output, which can name the cause in other words."""
+    found: list[str] = []
+    in_failed_step = False
+    last_lines = 0
+    for line in reversed(log.splitlines()):
+        raw = _LOG_TIME_RE.sub("", line)
+        if raw.startswith(_STEP_START):
+            in_failed_step = False
+        elif raw.startswith(_STEP_ERROR) and not in_failed_step:
+            in_failed_step, last_lines = True, 2
+        if not in_failed_step or raw.startswith(_SCRIPT_LINE_STYLE):
+            continue
+        text = Text.from_ansi(raw).plain.strip()
+        if text and (last_lines > 0 or _ERROR_LOG_LINE_RE.search(text)):
+            found.append(sanitize_public_text(text)[:CONST_ROADMAP_INCIDENT_LOG_LINE_CHARS])
+        last_lines -= bool(text)
+        if len(found) == CONST_ROADMAP_INCIDENT_FAILED_LOG_LINES:
+            break
+    return found[::-1]
+
+
+def _failed_step_text(session: GitHubSession, repo: str, job_id: str) -> str:
+    """The failed steps of the Actions job `job_id`, as GitHub names them. The log is no source of
+    the name: `gh` prints `UNKNOWN STEP` for some jobs."""
+    try:
+        job = session.rest("GET", f"/repos/{repo}/actions/jobs/{job_id}")
+    except DevOpsCLIError as exc:
+        logger.debug("No details of the job %s in %s: %s", job_id, repo, exc)
+        return "failed step not available"
+    names = [
+        f"`{sanitize_public_text(str(step.get('name') or 'unknown'))}`"
+        for step in (job or {}).get("steps") or ()
+        if step.get("conclusion") == "failure"
+    ]
+    return f"failed step {', '.join(names)}" if names else "no failed step"
+
+
+def _failed_check_lines(
+    session: GitHubSession, repo: str, check: PRCheckItem, *, read_log: bool
+) -> tuple[str, str]:
+    """The list entry of the failed check `check`, and the fenced error lines of its log, or an
+    empty text with the reason in the entry."""
+    name = sanitize_public_text(check.name)
+    job = _ACTIONS_JOB_RE.search(check.link)
+    if job is None:
+        return f"- `{name}`: no GitHub Actions job.", ""
+    entry = f"- `{name}`: {_failed_step_text(session, repo, job[1])}"
+    if not read_log:
+        return f"{entry}; log not read.", ""
+    try:
+        read = fetch_job_log(repo, job[1], timeout=CONST_ROADMAP_INCIDENT_LOG_TIMEOUT_SECONDS)
+    except DevOpsCLIError as exc:
+        logger.debug("No log of the job %s in %s: %s", job[1], repo, exc)
+        read = None
+    if read is None or read.returncode != 0 or not read.stdout.strip():
+        return f"{entry}; log is not available.", ""
+    text = "\n".join(_error_log_lines(read.stdout))
+    if not text:
+        return f"{entry}; no error line in the log.", ""
+    fence = code_fence(text)
+    return f"{entry}.", f"Last error lines of `{name}`:\n\n{fence}\n{text}\n{fence}"
+
+
+def _failed_checks_evidence(
+    session: GitHubSession, repo: str, head_sha: str, failed: Sequence[PRCheckItem]
+) -> str:
+    """The section of an incident body that names each failed check of the head commit with its
+    failed steps, and then the error lines of the first
+    `CONST_ROADMAP_INCIDENT_FAILED_LOGS` checks (#11588)."""
+    found = [
+        _failed_check_lines(
+            session, repo, check, read_log=number <= CONST_ROADMAP_INCIDENT_FAILED_LOGS
+        )
+        for number, check in enumerate(failed, start=1)
+    ]
+    entries = "\n".join(entry for entry, _ in found)
+    blocks = [block for _, block in found if block]
+    return "\n\n".join([f"Failed checks of `{head_sha[:7]}`:", entries, *blocks])
+
+
 def evaluate_required_check_triggers(
     session: GitHubSession,
     repo: str,
@@ -903,7 +1021,11 @@ def evaluate_required_check_triggers(
     *,
     now: datetime,
 ) -> list[IncidentSignal]:
-    """Detect failed required check runs on `main` (ignoring non-required checks)."""
+    """Detect failed required check runs on `main` (ignoring non-required checks).
+
+    The body of a new incident names each failed check of the head commit, the checks that no rule
+    requires first: a required check that joins other jobs names no cause (#11588).
+    """
     if not triggers.red_required_check or "/" not in repo:
         return []
     owner, repo_name = repo.split("/", 1)
@@ -925,9 +1047,15 @@ def evaluate_required_check_triggers(
     episode_text = f"The check failed on commit `{head_sha[:7]}` of `{CONST_GIT_MAIN_BRANCH}`" + (
         f", committed at {committed}." if committed else "."
     )
+    failed = sorted(
+        (item for item in verdict.items if item.bucket == CheckBucket.FAIL),
+        key=lambda item: item.name in required,
+    )
+    # Each red required check of the commit has the same evidence, so one read serves all.
+    evidence = cache(partial(_failed_checks_evidence, session, repo, head_sha, failed))
     signals: list[IncidentSignal] = []
-    for item in verdict.items:
-        if item.name in required and item.bucket == CheckBucket.FAIL:
+    for item in failed:
+        if item.name in required:
             safe_name = sanitize_public_text(item.name)
             signals.append(
                 IncidentSignal(
@@ -941,6 +1069,7 @@ def evaluate_required_check_triggers(
                     occurred_at=now.isoformat(),
                     episode=head_sha,
                     episode_text=episode_text,
+                    evidence=evidence,
                 )
             )
     return signals
@@ -1054,10 +1183,11 @@ def _render_incident_body(
         )
         or "| - | - | No timeline events collected |"
     )
+    details = [signal.details, *([signal.evidence()] if signal.evidence else [])]
     raw_body = (
         f"{INCIDENT_BODY_HEADING}{signal.incident_class})\n\n"
         f"{signal.summary}\n\n"
-        f"{signal.details}\n\n"
+        f"{'\n\n'.join(details)}\n\n"
         "### Timeline (UTC)\n\n"
         "| Time (UTC) | Source | Event |\n"
         "| :--- | :--- | :--- |\n"
@@ -1112,7 +1242,6 @@ def _publish_incident_signals(
     )
     for signal in _newest_signal_of_each_class(signals):
         class_marker = f"<!-- {INCIDENT_SEARCH_MARKER}: {signal.class_key} -->"
-        body = _render_incident_body(signal, timeline)
         # The body of the issue holds the summary, and the comment holds no run time, so the
         # shared writer posts it once for each episode of the class on the open issue (#6193,
         # #9613). The comment names the episode, so the repeat guard of the store (#6194) reads
@@ -1131,7 +1260,7 @@ def _publish_incident_signals(
             search_marker=INCIDENT_SEARCH_MARKER,
             marker=class_marker,
             title=signal.title,
-            body=body,
+            body=partial(_render_incident_body, signal, timeline),
             repeat_comment=repeat_comment,
             labels=signal.labels,
             facts=facts,
