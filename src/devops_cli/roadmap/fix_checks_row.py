@@ -51,8 +51,14 @@ again. A new head or another check is a new unit.
 next allowed time of each reported unit in the item record, `fix_checks.units`, keyed by the unit.
 The runner template deletes an ended Job after 24 hours; a unit with no Job takes its last attempt
 from the record, so the cap and the wait do not start again (#6018). `implement: retry` starts the
-count of an ended unit again (`UnitRecord.restarted`, #11284). The number of the attempt goes on,
-because it names the Job, and the cluster can still keep the Job of the last attempt.
+count of an ended unit again (`UnitRecord.restarted`, #11284). It does the same for each
+fix-conflict unit that did not resolve (#11584). The number of the attempt goes on, because it names
+the Job, and the cluster can still keep the Job of the last attempt.
+
+**Fix-conflict units.** A fix-conflict unit decides its end from `fix_conflict.units` for
+`<pull>:<base>:<head>`; `fix_conflict.key` holds the base commit, not the base branch (#11584). On a
+delivery draft with a conflict and a failed check, the due step starts the fix-conflict unit. After
+`implement: retry`, the row starts that unit again for the same head.
 
 **Mode.** `roadmap.fix_checks.mode`: `off` reads and writes nothing, and `plan` and `on` work as
 above. In mode `plan` the Service writes nothing to GitHub, so no unit record holds the class, and
@@ -174,9 +180,14 @@ _STEP_JOB: Final[str] = "fix_checks"
 _CONFLICT_STEP_JOB: Final[str] = "fix_conflict"
 # The units that the record of one item keeps, the last written first to go after the others.
 _MAX_UNITS: Final[int] = 8
-# Fix-conflict results that end resolution of a conflicting head without retry (#5028).
-_CONFLICT_ENDED_RESULTS: Final[frozenset[str]] = frozenset({"refused", "stopped", "failed"})
+# Fix-conflict results that end resolution of a conflicting head with no conflict left (#5028).
 _CONFLICT_RESOLVED_RESULTS: Final[frozenset[str]] = frozenset({"resolved", "no_conflict"})
+
+
+def conflict_resolved(outcome: str) -> bool:
+    """Whether the fix-conflict outcome `outcome` resolved the conflict or found none, so the unit
+    stays after `implement: retry` (#11584)."""
+    return outcome in _CONFLICT_RESOLVED_RESULTS
 
 
 @dataclass(frozen=True)
@@ -433,16 +444,13 @@ def conflict_units_ended(
     unit = unit_records(units_text).get(f"{pull}:{base}:{head}")
     if unit is None:
         return False
-    return unit.outcome not in _CONFLICT_RESOLVED_RESULTS and not unit.goes_on(extra)
+    return not conflict_resolved(unit.outcome) and not unit.goes_on(extra)
 
 
 def conflict_unit_ended(record: JobRecord, pull: int, base: str, head: str, extra: int) -> bool:
-    """Whether the fix-conflict unit for `<pull>:<base>:<head>` ended without resolving (#5028)."""
-    if (
-        record.get(FixConflictRecordKey.KEY) == f"{base}:{head}"
-        and record.get(FixConflictRecordKey.RESULT) in _CONFLICT_ENDED_RESULTS
-    ):
-        return True
+    """Whether the fix-conflict unit for `<pull>:<base>:<head>` ended without resolving (#5028).
+    The unit record decides it; `fix_conflict.key` holds the base commit and no branch name
+    (#11584)."""
     return conflict_units_ended(record.get(FixConflictRecordKey.UNITS), pull, base, head, extra)
 
 
@@ -1085,6 +1093,7 @@ __all__ = [
     "FixDue",
     "UnitRecord",
     "class_of",
+    "conflict_resolved",
     "conflict_unit_ended",
     "conflict_units_ended",
     "fix_args",

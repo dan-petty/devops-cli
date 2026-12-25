@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from devops_cli.ai.rag.chunker import MAX_CHUNK_FILE_SIZE_BYTES, SemanticChunker
+from devops_cli.ai.rag.models import CodeChunk
 
 
 def test_chunk_python_file(tmp_path: Path) -> None:
@@ -365,6 +366,162 @@ def test_python_source_line_coverage_meets_thresholds() -> None:
     assert total_covered / total_non_empty >= 0.98
     assert target_ratios["src/devops_cli/config/constants.py"] >= 0.95
     assert target_ratios["src/devops_cli/config/defaults.py"] >= 0.95
+
+
+def _assert_each_non_empty_line_is_in_a_chunk(chunks: list[CodeChunk], source: str) -> None:
+    """Assert that every non-empty line of `source` is in a chunk and that chunk ids are unique."""
+    non_empty = {line_no for line_no, line in enumerate(source.splitlines(), 1) if line.strip()}
+    covered = {
+        line_no for chunk in chunks for line_no in range(chunk.start_line, chunk.end_line + 1)
+    }
+    assert non_empty - covered == set()
+    ids = [chunk.id for chunk in chunks]
+    assert len(set(ids)) == len(ids)
+
+
+def test_a_shell_file_indexes_each_non_empty_line(tmp_path: Path) -> None:
+    """A shell file keeps the lines outside its functions in a chunk (#11466)."""
+    source = (
+        "#!/bin/bash\n"
+        "set -euo pipefail\n"
+        "\n"
+        "deploy() {\n"
+        "  echo deploying\n"
+        "}\n"
+        "\n"
+        "kubectl get pods -n example\n"
+        "deploy\n"
+    )
+    script = tmp_path / "deploy.sh"
+    script.write_text(source, encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(script, relative_to=tmp_path)
+
+    _assert_each_non_empty_line_is_in_a_chunk(chunks, source)
+
+
+def test_a_shell_top_level_line_is_in_a_chunk(tmp_path: Path) -> None:
+    """A top-level `kubectl` line after a function is in a chunk (#11466)."""
+    source = "#!/bin/bash\ncheck() { echo ok; }\nkubectl get pods -n example\ncheck\n"
+    script = tmp_path / "a.sh"
+    script.write_text(source, encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(script, relative_to=tmp_path)
+
+    containing = [chunk for chunk in chunks if "kubectl get pods -n example" in chunk.content]
+    assert len(containing) == 1
+    _assert_each_non_empty_line_is_in_a_chunk(chunks, source)
+
+
+def test_a_javascript_file_indexes_each_non_empty_line(tmp_path: Path) -> None:
+    """A JavaScript file keeps the lines outside its functions and classes in a chunk (#11466)."""
+    source = (
+        "const GREETING = 'hello'\n"
+        "\n"
+        "function greet(name) {\n"
+        "  return GREETING + name\n"
+        "}\n"
+        "\n"
+        "console.log(greet('world'))\n"
+    )
+    script = tmp_path / "greet.mjs"
+    script.write_text(source, encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(script, relative_to=tmp_path)
+
+    _assert_each_non_empty_line_is_in_a_chunk(chunks, source)
+
+
+def test_a_typescript_file_indexes_each_non_empty_line(tmp_path: Path) -> None:
+    """A TypeScript file keeps the lines outside its classes and functions in a chunk (#11466)."""
+    source = (
+        "const NAME: string = 'example'\n"
+        "\n"
+        "export class Greeter {\n"
+        "  greet(): string {\n"
+        "    return NAME\n"
+        "  }\n"
+        "}\n"
+        "\n"
+        "console.log(new Greeter().greet())\n"
+    )
+    script = tmp_path / "greeter.ts"
+    script.write_text(source, encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(script, relative_to=tmp_path)
+
+    _assert_each_non_empty_line_is_in_a_chunk(chunks, source)
+
+
+def test_an_opentofu_file_indexes_each_non_empty_line(tmp_path: Path) -> None:
+    """An OpenTofu file keeps the lines outside its blocks in a chunk (#11466)."""
+    source = (
+        'resource "aws_s3_bucket" "data" {\n'
+        '  bucket = "example-data"\n'
+        "}\n"
+        "\n"
+        "terraform {\n"
+        '  required_version = ">= 1.0"\n'
+        "}\n"
+        "\n"
+        "# End of the module.\n"
+    )
+    script = tmp_path / "main.tf"
+    script.write_text(source, encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(script, relative_to=tmp_path)
+
+    _assert_each_non_empty_line_is_in_a_chunk(chunks, source)
+
+
+def test_a_shell_preamble_keeps_each_line_in_one_chunk(tmp_path: Path) -> None:
+    """A preamble line of a shell file is in one chunk only, and each chunk id is unique (#11466)."""
+    source = (
+        "#!/bin/bash\n"
+        "# Deploy the example namespace.\n"
+        "set -euo pipefail\n"
+        "\n"
+        "deploy() {\n"
+        "  echo deploying\n"
+        "}\n"
+    )
+    script = tmp_path / "preamble.sh"
+    script.write_text(source, encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(script, relative_to=tmp_path)
+
+    for line_no in (1, 2, 3):
+        holding = [chunk for chunk in chunks if chunk.start_line <= line_no <= chunk.end_line]
+        assert len(holding) == 1
+    ids = [chunk.id for chunk in chunks]
+    assert len(set(ids)) == len(ids)
+
+
+def test_a_fully_covered_file_keeps_its_chunks(tmp_path: Path) -> None:
+    """A JavaScript file whose non-empty lines are all in symbols keeps its chunks (#11466)."""
+    source = "function a() {\n  return 1\n}\n\nfunction b() {\n  return 2\n}\n"
+    script = tmp_path / "covered.js"
+    script.write_text(source, encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(script, relative_to=tmp_path)
+
+    assert [(chunk.start_line, chunk.end_line, chunk.content) for chunk in chunks] == [
+        (1, 3, "function a() {\n  return 1\n}"),
+        (5, 7, "function b() {\n  return 2\n}"),
+    ]
+    ids = [chunk.id for chunk in chunks]
+    assert len(set(ids)) == len(ids)
+
+
+def test_blank_and_closing_bracket_spans_make_no_chunk(tmp_path: Path) -> None:
+    """An uncovered span of blank lines or closing brackets makes no chunk (#11466)."""
+    source = "function a() {\n  return 1\n}\n\n}\nfunction b() {\n  return 2\n}\n\n});\n"
+    script = tmp_path / "brackets.js"
+    script.write_text(source, encoding="utf-8")
+
+    chunks = SemanticChunker().chunk_file(script, relative_to=tmp_path)
+
+    assert [(chunk.start_line, chunk.end_line) for chunk in chunks] == [(1, 3), (6, 8)]
 
 
 def test_line_window_uses_token_unit_and_settings_describe_tokens(tmp_path: Path) -> None:

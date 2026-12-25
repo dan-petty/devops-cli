@@ -441,6 +441,9 @@ class DevcontainerErrorMessages:
         "name for {path} is not known. Use a shorter path."
     )
     state_path_twice: str = "Two files of the archive go to {path}. No file changed."
+    state_map_missing_new: str = (
+        "The new path {path} of --map is no folder on this workstation. No file changed."
+    )
 
 
 @dataclass(frozen=True)

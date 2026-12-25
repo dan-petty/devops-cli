@@ -24,7 +24,6 @@ from devops_cli.ai.run_store import Mechanism, record_run
 from devops_cli.commands.ai_agent_audit import run_agent_audit_cmd
 from devops_cli.commands.ai_ast import app as ast_app
 from devops_cli.commands.ai_cache import app as cache_app
-from devops_cli.commands.ai_chaos import run_chaos_model_cmd
 from devops_cli.commands.ai_controller import (
     run_constellation_cmd,
     run_failover_cmd,
@@ -1482,67 +1481,6 @@ def token_count(
 
 
 # =============================================================================
-# Command: devops ai spec
-# =============================================================================
-
-
-@dry_run_class("no-external-request")
-@app.command("spec")
-def spec_verify_cmd(
-    spec_path: Annotated[
-        Path | None,
-        typer.Argument(help=HELP.ai.spec_path),
-    ] = None,
-    target_dir: Annotated[
-        Path | None,
-        typer.Option("--target", "-t", help=HELP.ai.target_dir),
-    ] = None,
-    output_format: Annotated[
-        SerializationFormat,
-        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
-    ] = SerializationFormat.TABLE,
-    json_output: Annotated[
-        bool,
-        typer.Option("--json", help=HELP.options.json_output),
-    ] = False,
-) -> None:
-    """Verify codebase against executable markdown architecture specification contracts."""
-    from devops_cli.ai.spec import verify_architecture_spec
-
-    report = verify_architecture_spec(
-        spec_path=spec_path,
-        target_dir=target_dir,
-    )
-
-    resolved = resolve_format(output_format, json_output=json_output)
-    if resolved != CONST_OUTPUT_FORMAT_TABLE:
-        emit_serialized(report.model_dump(), resolved)
-        if report.failed_rules > 0:
-            raise typer.Exit(1)
-        return
-
-    if report.failed_rules == 0:
-        print_success(
-            f"Architecture specification verified: {report.passed_rules} invariants satisfied."
-        )
-        return
-
-    rows = []
-    for r in report.rule_results:
-        st_style = "green" if r.passed else "bold red"
-        st_text = "PASS" if r.passed else "FAIL"
-        rows.append([r.name, r.target_path, f"[{st_style}]{st_text}[/{st_style}]", r.details])
-
-    print_table(
-        title=f"Architecture Spec Invariants: {report.spec_name}",
-        columns=["Rule", "Location", "Status", "Details"],
-        rows=rows,
-        border_style="status.error",
-    )
-    raise typer.Exit(1)
-
-
-# =============================================================================
 # Command: devops ai repomap
 # =============================================================================
 
@@ -1922,48 +1860,6 @@ def ask_jev_cmd(
 
 
 # =============================================================================
-# Command: devops ai diagram
-# =============================================================================
-
-
-@dry_run_class("no-external-request")
-@app.command("diagram")
-def diagram_cmd(
-    diagram_type: Annotated[
-        str,
-        typer.Argument(help=HELP.ai.diagram_type),
-    ] = "arch",
-    target_dir: Annotated[
-        Path | None,
-        typer.Option("--target", "-t", "--dir", "-d", help=HELP.ai.target_dir),
-    ] = None,
-    output_format: Annotated[
-        SerializationFormat,
-        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
-    ] = SerializationFormat.TABLE,
-    json_output: Annotated[
-        bool,
-        typer.Option("--json", help=HELP.options.json_output),
-    ] = False,
-) -> None:
-    """Generate visual Mermaid architecture topology or STRIDE threat modeling diagrams."""
-    from devops_cli.ai.diagram import generate_architecture_diagram, generate_threat_diagram
-
-    if diagram_type.lower() == "threat":
-        diag = generate_threat_diagram(target_dir)
-    else:
-        diag = generate_architecture_diagram(target_dir)
-
-    resolved = resolve_format(output_format, json_output=json_output)
-    if resolved != CONST_OUTPUT_FORMAT_TABLE:
-        emit_serialized(diag.to_dict(), resolved)
-        return
-
-    print_info(f"[bold]{diag.title}[/bold] (Mermaid Diagram):\n", prefix=False)
-    write_stdout(f"```mermaid\n{diag.mermaid_code}\n```\n")
-
-
-# =============================================================================
 # Command: devops ai prompt-eval
 # =============================================================================
 
@@ -2218,12 +2114,6 @@ def test_gen_cmd(
     print_success(f"Generated {res.test_count} unit test scaffold(s) for {res.target_file}:")
     write_stdout(f"```python\n{res.test_code}\n```\n")
 
-
-# =============================================================================
-# Command: devops ai chaos-model
-# =============================================================================
-
-app.command("chaos-model", help=HELP.ai.chaos_model)(run_chaos_model_cmd)
 
 # =============================================================================
 # Command: devops ai constellation, quiesce, failover, resume

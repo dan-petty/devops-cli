@@ -363,7 +363,7 @@ The `stopped` result line of implement SHALL hold `step=<step key>` and `error=<
 - **THEN** its `stopped` line holds `step=pull_request` and `error=none`
 
 ### Requirement: A retry from a person gives the same head a new fix round
-When a comment `implement: retry` clears a stop, the clear SHALL remove the end of the last fix-checks round from the item record, and it SHALL start the count of attempts again for each fix-checks unit of the item that pushed no repair. A continuation, which the Service starts itself, SHALL change no fix-checks key.
+When a comment `implement: retry` clears a stop, the clear SHALL remove the end of the last fix-checks round and start the count of attempts again for each fix-checks unit that pushed no repair and each fix-conflict unit that did not resolve. A resolved fix-conflict unit SHALL keep its outcome. A continuation SHALL change no fix-checks or fix-conflict key.
 
 #### Scenario: A retry of a stop for a failed check
 - **WHEN** the fix-checks unit of a failed check of the head of a draft ended with no repair, its branch holds only commits of the App, the watch row stopped the item, and the owner comments `implement: retry`
@@ -384,6 +384,14 @@ When a comment `implement: retry` clears a stop, the clear SHALL remove the end 
 #### Scenario: A retry of a unit that ended for its memory
 - **WHEN** the fix-checks unit of a failed check of the head of a draft ended with the outcome `none` and the class `oom`, the watch row stopped the item, and the owner comments `implement: retry`
 - **THEN** the next round of the watch row creates the next attempt of that unit with no implement Job before it
+
+#### Scenario: A retry of an ended fix-conflict unit
+- **WHEN** the fix-conflict unit of the head and base of a delivery draft ended without resolving, the watch row stopped the item, and the owner comments `implement: retry`
+- **THEN** the clear restarts that unit and the next watch row round creates the next attempt of the unit with no implement Job before it
+
+#### Scenario: A retry keeps a resolved fix-conflict unit
+- **WHEN** the item record holds a fix-conflict unit with the outcome `resolved` or `no_conflict`, and the owner comments `implement: retry`
+- **THEN** the clear keeps that unit unchanged
 
 ### Requirement: Merged rule clears a plan pull request stop
 The clear pass SHALL add the `ClearRule` value `merged` and SHALL clear a Service stop at step `pull request` when the stop names the plan pull request of the item and the change folder of the item is on the default branch. The clear SHALL remove the stop, set Status Planned, and post one comment that names the rule `merged` and the pull request.
