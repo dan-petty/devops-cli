@@ -1046,14 +1046,14 @@ def _render_devops_configmap(product: Path) -> str:
 
 def _render_sandbox_configmap(product: Path) -> str:
     """ConfigMap devops-cli-config-sandbox rendered from the active config with no credential key,
-    or exit naming what is missing. The planner run Job mounts it (#4147)."""
+    or exit naming what is missing (#4147)."""
     return _render_from_active_config(
         product, CONST_K8S_DEVOPS_SANDBOX_CONFIGMAP, render_active_devops_sandbox_configmap
     )
 
 
 def _render_devops_configmaps(product: Path) -> tuple[str, str]:
-    """ConfigMap devops-cli-config and its credential-free copy for the planner run Job (#4147)."""
+    """ConfigMap devops-cli-config and its credential-free copy (#4147)."""
     return _render_devops_configmap(product), _render_sandbox_configmap(product)
 
 

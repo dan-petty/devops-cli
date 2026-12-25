@@ -33,8 +33,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_WEBHOOK_EVENTS,
     CONST_SERVICE_LANE_DEFAULT,
     CONST_SERVICE_MAX_BODY_BYTES,
-    CONST_SERVICE_METRIC_JOB_SECONDS,
-    CONST_SERVICE_METRIC_JOBS,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
     CONST_SERVICE_SOURCE_WEBHOOK,
@@ -597,9 +595,7 @@ def test_prometheus_metrics_export() -> None:
         assert (
             CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES in body,
             CONST_SERVICE_METRIC_TRIGGERS in body,
-            CONST_SERVICE_METRIC_JOBS in body,
-            CONST_SERVICE_METRIC_JOB_SECONDS in body,
-        ) == (True, True, True, True)
+        ) == (True, True)
 
 
 def test_json_log_formatter_zero_leakage() -> None:

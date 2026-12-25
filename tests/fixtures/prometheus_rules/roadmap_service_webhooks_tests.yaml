@@ -22,7 +22,7 @@ tests:
         values: '0+10x45'
       - series: 'devops_cli_service_webhook_deliveries_total{job="devops-cli", provider="github", event="issues", outcome="rejected"}'
         values: '0+10x45'
-      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-service", repo="example/app", code="401"}'
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", repo="example/app", code="401"}'
         values: '0x45'
     alert_rule_test:
       - eval_time: 34m
@@ -35,7 +35,7 @@ tests:
   - name: A secret mismatch with code 401 fires RoadmapServiceWebhookDeliveriesFailed
     interval: 1m
     input_series:
-      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-service", repo="example/app", code="401"}'
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", repo="example/app", code="401"}'
         values: '0x9 6x10'
     alert_rule_test:
       - eval_time: 15m
@@ -55,11 +55,11 @@ tests:
     input_series:
       # 4 refusals of the edge from minute 10, and 5 from minute 20, with 1 answer 502 from
       # minute 10: 5 failed deliveries in minutes 10-19, and 6 from minute 20.
-      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-service", repo="example/app", code="403"}'
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", repo="example/app", code="403"}'
         values: '0x9 4x9 5x10'
-      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-service", repo="example/app", code="502"}'
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", repo="example/app", code="502"}'
         values: '0x9 1x20'
-      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-service", repo="example/other", code="403"}'
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", repo="example/other", code="403"}'
         values: '3x30'
       - series: 'devops_cli_service_webhook_delivery_failures{job="devops-cli", repo="example/app", code="403"}'
         values: '20x30'
@@ -80,12 +80,15 @@ tests:
               summary: "GitHub could not deliver 6 webhook deliveries of example/app since the last read"
               description: "More than 5 unresolved App webhook deliveries of example/app got no 2xx answer since the last read of the metrics row, as GitHub records them. A delivery that a later 2xx attempt of the same guid resolved does not count, and the redeliver row retries failed App deliveries (#4560). A 403 with the header Server: cloudflare comes from the Cloudflare edge, so the route does not see the delivery. Check Advanced > Recent Deliveries in the GitHub App settings (docs/CLUSTER.md, Roadmap service)."
 
-  - name: A read that sets the code to 0 ends the alert
+  - name: A read that finds no failure sends the code none and ends the alert
     interval: 1m
     input_series:
-      # 8 refusals of the edge until the read of minute 13 finds none.
-      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-service", repo="example/app", code="403"}'
-        values: '8x12 0x10'
+      # 8 refusals of the edge until the read of minute 13 finds none: the metrics pod ends, and
+      # the next pod sends its 0 sample under the code none (#11126).
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", pod="roadmap-metrics-a", repo="example/app", code="403"}'
+        values: '8x12'
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", pod="roadmap-metrics-b", repo="example/app", code="none"}'
+        values: '_x13 0x10'
     alert_rule_test:
       - eval_time: 5m
         alertname: RoadmapServiceWebhookDeliveriesFailed
@@ -100,10 +103,29 @@ tests:
         alertname: RoadmapServiceWebhookDeliveriesFailed
         exp_alerts: []
 
+  - name: A later metrics pod reports another code, so the counts of the two pods do not add up
+    interval: 1m
+    input_series:
+      # 4 refusals of the edge from the first pod, then 4 answers 500 from the next pod: the read of
+      # the next pod gives 4, and a read of each code of the last hour would give 8 (#11126).
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", pod="roadmap-metrics-a", repo="example/app", code="403"}'
+        values: '4'
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", pod="roadmap-metrics-b", repo="example/app", code="500"}'
+        values: '_x15 4'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: RoadmapServiceWebhookDeliveriesFailed
+        exp_alerts: []
+    promql_expr_test:
+      - expr: 'sum(last_over_time(devops_cli_service_webhook_delivery_failures[1h]))'
+        eval_time: 16m
+        exp_samples:
+          - value: 8
+
   - name: A kured lock suppresses RoadmapServiceWebhookDeliveriesFailed during and 15m after reboot
     interval: 1m
     input_series:
-      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-service", repo="example/app", code="502"}'
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", repo="example/app", code="502"}'
         values: '8x40'
       - series: 'kube_daemonset_annotations{daemonset="kured", namespace="kube-system", annotation_weave_works_kured_node_lock="{\"nodeID\":\"node-a\"}"}'
         values: '1x10'

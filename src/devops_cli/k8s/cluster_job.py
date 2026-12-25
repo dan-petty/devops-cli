@@ -3,10 +3,10 @@
 A suspended CronJob in namespace `devops` keeps the pod spec in git: its security context, the
 keys of the `devops-cli` Secret, the config and the volumes. A Job made from it changes only the
 container's args, its name, its labels and some environment values, so it passes the namespace's
-`restricted` Pod Security and cannot drift from git. Three CronJobs are templates: `devops-cli`
-for any command, `devops-cli-runner` for the implement job (#2667) and the fix-checks unit
-(#5027), and `devops-cli-scan-run` for the review scan Job (ADR 0076, #8730). Only the implement Job of the
-runner template carries the label `implement-repo`, which the implement lock lists.
+`restricted` Pod Security and cannot drift from git. Two CronJobs are templates: `devops-cli`
+for any command, and `devops-cli-runner` for the implement job (#2667) and the fix-checks unit
+(#5027). Only the implement Job of the runner template carries the label `implement-repo`, which
+the implement lock lists.
 
 The stage unit of one item is no Job (#6594, ADR 0052): it is an Argo Workflow of WorkflowTemplate
 `roadmap-stage`. `stage_workflow` builds it with the name, the labels of ADR 0022 (the component
@@ -111,16 +111,10 @@ RUNNER_TEMPLATES: frozenset[JobTemplate] = frozenset(
         RUNNER_INFRA_PLAN_TEMPLATE,
     }
 )
-PLANNER_TEMPLATE = JobTemplate(cronjob="devops-cli-scan-run", container="runner")
-SCAN_TEMPLATE = PLANNER_TEMPLATE
 # The Job of `devops k8s valkey-roadmap-check`, which runs the store rows in namespace devops as
 # the ACL users router, sweep and metrics (#9468). `TemplateName` has no member for it, so
 # `devops k8s run-job` cannot start it with other args.
 VALKEY_ROADMAP_CHECK_TEMPLATE = JobTemplate(cronjob="valkey-roadmap-check", container="check")
-# The pod label of a review scan Job: the deny-all NetworkPolicy and the admission policy select
-# it, and no egress allow policy does (ADR 0076, #8730).
-SCAN_NAME_LABEL_VALUE = "devops-cli-scan-run"
-PLANNER_NAME_LABEL_VALUE = SCAN_NAME_LABEL_VALUE
 # The component of the runner and stage Jobs and of their pods: `roadmap-<row>` (ADR 0022).
 RUNNER_COMPONENT = f"roadmap-{ServiceRow.IMPLEMENT}"
 STAGE_COMPONENT = f"roadmap-{ServiceRow.STAGE}"
@@ -898,10 +892,9 @@ def _with_brain_private_rules(
 ) -> None:
     """Project ConfigMap `brain-private-rules` in volume `config` of a runner Job when
     `roadmap.brain.private_rules_path` is set (#10892). Volume `config` already mounts read-only
-    at `/config` in each container, so each key of the ConfigMap appears at `/config/<key>`. A scan
-    Job keeps the two sources of its template. Raises ClusterJobError when `template` is the
-    runner template and volume `config` is absent or not projected, so a template change cannot
-    drop the private rules in silence."""
+    at `/config` in each container, so each key of the ConfigMap appears at `/config/<key>`. Raises
+    ClusterJobError when `template` is the runner template and volume `config` is absent or not
+    projected, so a template change cannot drop the private rules in silence."""
     if template not in RUNNER_TEMPLATES or private_rules_path is None:
         return
     volume = next((v for v in pod_spec.get("volumes", []) if v.get("name") == "config"), None)
@@ -971,8 +964,6 @@ def build_job(
     extra_labels.update(_row_labels(determined_row, template))
 
     merged_labels = {**extra_labels, **(labels or {})}
-    if template == PLANNER_TEMPLATE:
-        merged_labels.setdefault(JOB_NAME_LABEL, PLANNER_NAME_LABEL_VALUE)
     merged_annotations = {**extra_annotations, **(annotations or {})}
 
     pod_template["metadata"] = _labelled(pod_template.get("metadata"), merged_labels)
@@ -996,45 +987,3 @@ def build_job(
     if suspend:
         spec["suspend"] = True
     return {"apiVersion": "batch/v1", "kind": "Job", "metadata": metadata, "spec": spec}
-
-
-def scan_job_name(pull: int, head: str) -> str:
-    """Deterministic review scan Job name `devops-cli-scan-<pull>-<head12>` (<= 63 chars)."""
-    name = f"devops-cli-scan-{pull}-{head.lower()[:12]}"
-    return name[:63].rstrip("-")
-
-
-def build_scan_job(
-    cronjob: dict[str, Any],
-    *,
-    repo: RepoRef | str,
-    pull: int,
-    head: str,
-    base: str,
-    worktree_rel: str,
-    name: str | None = None,
-) -> dict[str, Any]:
-    """Build a review scan Job from `PLANNER_TEMPLATE` (`devops-cli-scan-run`, ADR 0076, #8730).
-
-    The pod mounts claim `roadmap-service-home` read-only at `/repo` and runs
-    `devops review branch --repo /repo/<worktree_rel> --base <base> --static-scan-only` with no
-    component label (required by ValidatingAdmissionPolicy `roadmap-service-jobs`).
-    """
-    clean_rel = worktree_rel.lstrip("/")
-    args = [
-        "review",
-        "branch",
-        "--repo",
-        f"/repo/{clean_rel}",
-        "--base",
-        base,
-        "--static-scan-only",
-    ]
-    return build_job(
-        cronjob,
-        args,
-        name or scan_job_name(pull, head),
-        template=PLANNER_TEMPLATE,
-        repo=repo,
-        annotations={UNIT_KEY_ANNOTATION: f"{pull}:{head}"},
-    )

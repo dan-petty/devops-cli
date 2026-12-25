@@ -511,16 +511,10 @@ def _cli_dashboard_row(title: str) -> list[dict[str, Any]]:
 
 
 def test_cli_dashboard_service_row_reads_each_series_of_the_service() -> None:
-    """Each metric name that the Service declares has a query in the row, so a new series of the
-    Service that the row does not chart fails here (#2479). The metrics of #3069 are charted by
-    #3655."""
-    # #4577 moved the timing panel onto devops_cli_roadmap_row_seconds; the Service still
-    # emits CONST_SERVICE_METRIC_JOB_SECONDS on /metrics while its lanes remain active.
-    superseded_by_row_metrics = {constants.CONST_SERVICE_METRIC_JOB_SECONDS}
+    """Each metric name that the Service or a row pod declares has a query in the row, so a new
+    series that the row does not chart fails here (#2479, #3655, #11126)."""
     declared = {
-        value
-        for name, value in vars(constants).items()
-        if name.startswith("CONST_SERVICE_METRIC_") and value not in superseded_by_row_metrics
+        value for name, value in vars(constants).items() if name.startswith("CONST_SERVICE_METRIC_")
     }
     # The sweep pod sends this gauge as a declared instrument (#11120).
     declared.add("devops_cli_service_webhook_unresolved_deliveries")
@@ -532,6 +526,30 @@ def test_cli_dashboard_service_row_reads_each_series_of_the_service() -> None:
     }
 
     assert queried == declared
+
+
+def test_the_repository_variables_read_a_series_of_each_sweep() -> None:
+    """A repository with no Job in the range has no series of a row pod counter, so each variable
+    that reads such a counter for the label `repo` also reads `devops_cli_roadmap_row_seconds`,
+    which each sweep sends for each managed repository (#11126)."""
+    counter = re.compile(
+        r"devops_cli_service_(?:jobs|stage_jobs|fix_checks_jobs|implement_[a-z_]+)_total"
+    )
+    queries = {
+        (path.name, variable["name"]): (variable["definition"], variable["query"]["query"])
+        for path in sorted(_PRODUCT_DASHBOARDS.glob("*.json"))
+        for variable in json.loads(path.read_text(encoding="utf-8"))["templating"]["list"]
+        if counter.search(json.dumps(variable)) and variable["definition"].endswith(", repo)")
+    }
+
+    assert {("roadmap-pipeline.json", "repo"), ("roadmap-pipeline.json", "insight_repo")} <= set(
+        queries
+    )
+    assert [
+        variable
+        for variable, texts in queries.items()
+        if not all("devops_cli_roadmap_row_seconds" in text for text in texts)
+    ] == []
 
 
 def _valid_pipeline_panels() -> list[Panel]:

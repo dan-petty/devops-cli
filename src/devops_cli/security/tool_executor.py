@@ -7,13 +7,13 @@ installs `ToolExecutorFake` in its place (`tests/support/fakes/tool_executor.py`
 
 A review runs its tools in `SandboxToolExecutor` (#2096). The command layer makes one for each
 review and gives it to the orchestrator, which gives it to every analyzer, evidence tool and canary.
-A review runs its tools outside the sandbox in one place only, the pod of a runner Job, whose
-`RuntimeDefault` seccomp profile refuses the user namespace that the sandbox needs: there the pod is
-the isolation boundary, and `review_tool_executor` answers the direct executor (#3827).
+A review runs no tool outside the sandbox. In the pod of a runner Job, whose `RuntimeDefault` seccomp
+profile refuses the user namespace that the sandbox needs, `review_tool_executor` answers
+`RunnerPodRefusedToolExecutor`, which starts nothing (ADR 0081).
 `DirectToolExecutor` starts the tool as a child process of devops-cli, with no sandbox and no limit
 but the wall clock. It is the executor that a scanner gets when nobody gives it another, as the
-scans of `devops scan` and the agent tools do, and the executor of a review in the pod of a runner
-Job. Polaris is the exception: it reads the Kubernetes API, and it runs in the sandbox with the
+scans of `devops scan` and the agent tools do. No review gets it.
+Polaris is the exception: it reads the Kubernetes API, and it runs in the sandbox with the
 network profile `kube-api` (`KubeApiNetwork`, decision 2 of #772, #2132). Only Polaris can select
 that profile, and the direct executor refuses it. The record of each run names the network of the
 tool.
@@ -679,9 +679,8 @@ class DirectToolExecutor:
     """Starts each tool as a child process of devops-cli, through `run_subprocess`.
 
     There is no sandbox, and the only limit is the wall clock of the request. It is the executor
-    of a scanner that nobody gave another, except Polaris: the scans of `devops scan`, the agent
-    tools, and the tools of a review in the pod of a runner Job (#3827). A review outside that pod
-    runs its tools in the sandbox. A scan must end as it ended before the seam existed, so a
+    of a scanner that nobody gave another, except Polaris: the scans of `devops scan` and the agent
+    tools. No review gets it (ADR 0081). A scan must end as it ended before the seam existed, so a
     checkout that git cannot read does not stop it: the record of the run holds no commit.
     Otherwise the record is built as the sandbox executor builds it. Each tool gets a `TMPDIR` of
     its own, as the `/tmp` of the sandbox is its own: kube-linter keeps a clone of each remote
@@ -962,15 +961,15 @@ class RecordingToolExecutor:
 
 
 class RunnerPodRefusedToolExecutor:
-    """Executor for a review in a runner pod: starts no scanner and reports why (ADR 0076, #8730).
+    """Executor for a review in a runner pod: starts no scanner and reports why (ADR 0081).
 
-    Review scanners run only in the dedicated scan Job pod (`roadmap.review.in_scan_job`), never
-    in the shell of a runner Job pod. Raising `SandboxUnavailableError` causes every scanner
-    adapter to skip execution and record a coverage gap naming this cause.
+    No scanner runs in the shell of a runner Job pod. Raising `SandboxUnavailableError` causes
+    every scanner adapter to skip execution and record a coverage gap naming this cause.
     """
 
     _REASON = (
-        "Review scanners do not run in a runner pod; they run in the dedicated scan Job (ADR 0076)."
+        "Review scanners do not run in a runner pod (ADR 0081); run `devops review` on a "
+        "workstation to scan the change"
     )
 
     def __init__(self) -> None:
@@ -990,17 +989,14 @@ class RunnerPodRefusedToolExecutor:
         """Do nothing: this executor starts no runs."""
 
 
-def review_tool_executor(*, in_scan_job: bool = False, in_runner: bool = False) -> ToolExecutor:
-    """The executor of a review's tools: the direct executor only in the scan Job pod (ADR 0076,
-    #8730), refusal in a runner pod, and the bubblewrap sandbox everywhere else.
+def review_tool_executor(*, in_runner: bool = False) -> ToolExecutor:
+    """The executor of a review's tools: refusal in a runner pod, and the bubblewrap sandbox
+    everywhere else (ADR 0081).
 
-    The scan Job pod's `RuntimeDefault` seccomp profile refuses the user namespace that bubblewrap
-    needs, so a review there starts its tools directly and the pod is the isolation boundary. A
-    runner pod never runs review scanners directly and never uses `DirectToolExecutor`. Everywhere
-    else the review keeps the sandbox (#2096, decision 1 of #772).
+    The `RuntimeDefault` seccomp profile of a runner pod refuses the user namespace that bubblewrap
+    needs, so no scanner of a review starts there. No review gets `DirectToolExecutor` (#2096,
+    decision 1 of #772).
     """
-    if in_scan_job:
-        return DirectToolExecutor()
     if in_runner:
         return RunnerPodRefusedToolExecutor()
     return SandboxToolExecutor()

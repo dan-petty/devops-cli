@@ -484,7 +484,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The runs that ended in each hour, by severity: ok, warning (the run logged a record at WARNING), handled_error (a usage error, an exit that the command printed, a refusal, a stop, a DevOpsCLIError) and unhandled_error (an exception that no code expected). Each bar is the hour before its time (Min interval 1h). Metrics: devops_cli_command_total, devops_cli_roadmap_tool_calls_total (no warning level) and devops_cli_service_jobs_total, each by its label severity (#10631). Approximate: increase() needs two samples of a series inside its window, so a count can come out low.",
+      "description": "The runs that ended in each hour, by severity: ok, warning (the run logged a record at WARNING), handled_error (a usage error, an exit that the command printed, a refusal, a stop, a DevOpsCLIError) and unhandled_error (an exception that no code expected). Each bar is the hour before its time (Min interval 1h). Metrics: devops_cli_command_total, devops_cli_roadmap_tool_calls_total (no warning level) and devops_cli_service_jobs_total, each by its label severity (#10631). The commands and the tool calls are approximate: increase() needs two samples of a series inside its window, so a count can come out low. The service jobs are the rows that the pods of the Workflows roadmap-sweep and roadmap-metrics ran, with an anchored range, which gives the true count (#11126).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -547,7 +547,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (severity) (increase(devops_cli_service_jobs_total{job=\"roadmap-service\"}[$__interval]))",
+          "expr": "sum by (severity) (increase(devops_cli_service_jobs_total{job=~\"roadmap-sweep|roadmap-metrics\"}[$__interval] anchored))",
           "refId": "C",
           "legendFormat": "service jobs {{severity}}"
         }

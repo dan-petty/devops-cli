@@ -37,10 +37,10 @@ from types import MappingProxyType
 from typing import Final
 
 from devops_cli.config.constants import (
-    CONST_ROADMAP_ABSENT_REPOSITORIES,
     CONST_ROADMAP_COMMENT_REPLY_KEY,
     CONST_ROADMAP_COMMENT_RETRY_KEY,
     CONST_ROADMAP_COMMENT_WEBHOOK_EVENTS,
+    CONST_SERVICE_JOB_RESULT_SUCCESS,
     CONST_SERVICE_SOURCE_POLL,
     CONST_SERVICE_SOURCE_WEBHOOK,
 )
@@ -72,12 +72,13 @@ from devops_cli.roadmap.run import (
 )
 from devops_cli.roadmap.shared_state import _fails_closed
 from devops_cli.telemetry.instruments import ROADMAP_SWEEP_LAST_SUCCESS_TIMESTAMP, emit
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.valkey.client import ValkeyClient
 
 logger = logging.getLogger(__name__)
 
 SWEEP_LOCK_KIND: Final[str] = "lock:sweep"
+ROW_METRICS: Final[str] = "metrics"
+"""The name of the row that `run_metrics_sweep` counts for each repository."""
 ABSENT_REPO_PREFIX: Final[str] = "roadmap:v1:absent:"
 ABSENT_REPO_WAIT_DAYS: Final[int] = 7
 SWEEP_TICK_MINUTES: Final[int] = 5
@@ -563,7 +564,6 @@ def cleanup_absent_repositories(
       key, and logs exactly one INFO line naming the repository.
     - An empty `configured_repos` shows a fault of the settings, so it changes nothing: no
       repository starts to wait and none is deleted (#11129).
-    - Sets gauge `roadmap_absent_repositories` to the remaining count of waiting keys.
     - Leaves `valkey-devops` untouched.
     """
     active_client = _resolve_state_client(client)
@@ -612,13 +612,35 @@ def cleanup_absent_repositories(
             if removed_clone is not None:
                 removed_clones.append(removed_clone)
 
-    GLOBAL_METRICS.set_gauge(CONST_ROADMAP_ABSENT_REPOSITORIES, float(len(waiting)))
     return AbsentRepoCleanupResult(
         waiting=tuple(waiting),
         cleared=tuple(cleared),
         cleaned=tuple(cleaned),
         deleted_keys=deleted_keys,
         removed_clones=tuple(removed_clones),
+    )
+
+
+def _run_repo_metrics(repo: str, run_repo_metrics: Callable[[str], object]) -> None:
+    """Run the metrics of `repo`, and count the job of the row `metrics`: `success`, with the
+    severity of the warnings that the run logged, or the result, severity and class of its error.
+    The error leaves this function again, so `keep_going` keeps its rules."""
+    from devops_cli.roadmap.run import _count_job
+    from devops_cli.roadmap.work_span import failed_class, failed_result, failed_severity
+    from devops_cli.telemetry.logging_bridge import counted_warnings
+    from devops_cli.telemetry.severity import run_severity
+
+    try:
+        with counted_warnings() as warned_of:
+            run_repo_metrics(repo)
+    except Exception as exc:
+        _count_job(repo, ROW_METRICS, failed_result(exc), failed_severity(exc), failed_class(exc))
+        raise
+    _count_job(
+        repo,
+        ROW_METRICS,
+        CONST_SERVICE_JOB_RESULT_SUCCESS,
+        run_severity(warnings=warned_of()),
     )
 
 
@@ -645,7 +667,7 @@ def run_metrics_sweep(
                 for source, status in statuses.items():
                     emit_status(status, source, repo)
             if run_repo_metrics is not None:
-                run_repo_metrics(repo)
+                _run_repo_metrics(repo, run_repo_metrics)
             collected.append(repo)
     return MetricsSweepResult(
         repos=tuple(collected),

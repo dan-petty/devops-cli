@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.424.4](https://github.com/dan-petty/devops-cli/compare/v0.424.3...v0.424.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** keep a staged item Ready when its draft is open ([#11407](https://github.com/dan-petty/devops-cli/issues/11407)) ([0261bd9](https://github.com/dan-petty/devops-cli/commit/0261bd9ef25a65ba755ba1915efd402319a83747))
+* **roadmap:** remove the review scan Job that never ran ([#11415](https://github.com/dan-petty/devops-cli/issues/11415)) ([0fb5b51](https://github.com/dan-petty/devops-cli/commit/0fb5b51d48198abb73952f62dbd7e49cb9080b1b))
+* **roadmap:** send the row metrics from the row pods ([#11375](https://github.com/dan-petty/devops-cli/issues/11375)) ([a82cd01](https://github.com/dan-petty/devops-cli/commit/a82cd01ccce5c6f8c71db3d0a146505b8ff1ebea))
+
 ## [0.424.3](https://github.com/dan-petty/devops-cli/compare/v0.424.2...v0.424.3) (2026-12-25)
 
 

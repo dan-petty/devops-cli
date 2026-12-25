@@ -323,7 +323,7 @@ _SANDBOX_TEMPLATE = (
         "      api_key: example-value\n"
         "      db_password: example-value\n",
     )
-    # The sandbox ConfigMap holds the one data key that the planner run Job mounts.
+    # The sandbox ConfigMap holds the one data key `devops-cli.yaml`, and not this one.
     + "  other.yaml: |\n    value: 1\n"
 )
 
@@ -356,8 +356,7 @@ def test_the_sandbox_config_map_drops_every_credential_key_and_keeps_its_name(
     tmp_path: Path,
 ) -> None:
     """The rendered sandbox ConfigMap holds no credential-named key at any depth, keeps every
-    other key with its value, and keeps the name and the one data key that the planner run Job
-    mounts (#4147)."""
+    other key with its value, and keeps its name and its one data key (#4147)."""
     from devops_cli.config.constants import CONST_K8S_DEVOPS_SANDBOX_CONFIGMAP
     from devops_cli.k8s.configmap import render_active_devops_sandbox_configmap
 
@@ -789,8 +788,8 @@ def test_each_committed_config_map_loads_into_settings() -> None:
 
 
 def test_the_sandbox_config_is_the_base_config_without_its_credentials() -> None:
-    """The planner Jobs read the sandbox ConfigMap, which holds the settings of the base ConfigMap
-    with every credential key dropped (#4147)."""
+    """The sandbox ConfigMap holds the settings of the base ConfigMap with every credential key
+    dropped (#4147)."""
     from devops_cli.security.sanitizer import drop_credential_keys
 
     assert _committed_config("configmap-sandbox.yaml") == drop_credential_keys(

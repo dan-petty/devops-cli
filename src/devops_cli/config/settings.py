@@ -2484,10 +2484,6 @@ class RoadmapReviewConfig(_EvaluateSettingsMixin):
         default=DEFAULT_ROADMAP_REVIEW_INFRA_WAIT_HOURS,
         ge=1,
     )
-    in_scan_job: Annotated[bool, Variable()] = Field(
-        description="Whether this process is the pod of a review scan Job (ADR 0076). Only the scan Job template sets it true; the admission policy refuses this variable on every other pod, and only then does a review use the direct tool executor",
-        default=False,
-    )
 
 
 class RoadmapIncidentTriggersConfig(BaseModel):

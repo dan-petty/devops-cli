@@ -10,16 +10,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from devops_cli.config.constants import (
-    CONST_BRANCH_TYPES,
     CONST_ROADMAP_WEBHOOK_EVENTS,
     CONST_SERVICE_EVENT_OTHER,
     CONST_SERVICE_METRIC_BUDGET_HOLDS,
-    CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
-    CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
-    CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
-    CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
-    CONST_SERVICE_METRIC_JOBS,
-    CONST_SERVICE_METRIC_ROUND_FAILURES,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
     CONST_SERVICE_OUTCOME_ACCEPTED,
@@ -31,9 +24,6 @@ from devops_cli.config.constants import (
     CONST_SERVICE_SOURCE_WEBHOOK,
 )
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig
-from devops_cli.roadmap.failure import FailureClass
-from devops_cli.roadmap.run import DEFAULT_DUE_TABLE
-from devops_cli.roadmap.stage.stage_size import SIZE_BUCKETS
 from devops_cli.server.routes.webhooks import create_webhook_router
 from devops_cli.server.service import ServiceManager
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
@@ -78,6 +68,17 @@ def _label_values(name: str, label: str) -> set[str]:
     return {value for labels in _series(name) for key, value in labels if key == label}
 
 
+def _service_counters() -> set[str]:
+    """The name of each `devops_cli_service_` counter in the registry."""
+    return {
+        sample.name
+        for family in GLOBAL_METRICS.registry.collect()
+        if family.type == "counter"
+        for sample in family.samples
+        if sample.name.startswith("devops_cli_service_") and not sample.name.endswith("_created")
+    }
+
+
 def test_no_service_series_carries_an_item_branch_or_worktree_label() -> None:
     """The Job panels of the Service dashboard read the item, branch and worktree of a Job from the
     kube-state-metrics series. A Service series with such a label would have one value for each
@@ -87,153 +88,29 @@ def test_no_service_series_carries_an_item_branch_or_worktree_label() -> None:
     samples = [sample for family in GLOBAL_METRICS.registry.collect() for sample in family.samples]
     unbounded = {"item", "branch", "worktree"}
     assert (
-        any(sample.name == CONST_SERVICE_METRIC_JOBS for sample in samples),
+        any(sample.name == CONST_SERVICE_METRIC_TRIGGERS for sample in samples),
         sorted({key for sample in samples for key in sample.labels} & unbounded),
     ) == (True, [])
 
 
-def test_each_failure_class_exists_at_zero_for_each_repository() -> None:
+def test_the_service_starts_no_counter_of_a_row_pod() -> None:
+    """The Service primes the trigger counter and the budget hold counter, and no counter that a
+    row pod counts (#11126)."""
     _manager(REPOS)
 
-    series = _series(CONST_SERVICE_METRIC_IMPLEMENT_FAILURES)
-    expected = {
-        frozenset({("class", klass.value), ("repo", repo)}): 0.0
-        for klass in FailureClass
-        for repo in REPOS
-    }
-
-    assert series == expected
-
-
-def test_round_failures_counter_exists_at_zero_for_each_repository_and_lane() -> None:
-    """Each repository and each lane of the Service has a round failure series at 0, so the first
-    failed round of a pod is counted by `increase()` (#3666)."""
-    _manager(REPOS)
-
-    series = _series(CONST_SERVICE_METRIC_ROUND_FAILURES)
-    expected = {
-        frozenset({("repo", repo), ("lane", row.name)}): 0.0
-        for repo in REPOS
-        for row in DEFAULT_DUE_TABLE
-    }
-
-    assert {key: series.get(key) for key in expected} == expected
-
-
-def test_implement_jobs_counter_exists_at_zero_for_each_item_class_and_result() -> None:
-    _manager(REPOS)
-
-    series = _series(CONST_SERVICE_METRIC_IMPLEMENT_JOBS)
-    results = ("succeeded", "failed", "gone")
-    expected = {
-        frozenset(
-            {
-                ("repo", repo),
-                ("item_class", item_class),
-                ("size_bucket", size_bucket),
-                ("result", result),
-            }
-        ): 0.0
-        for repo in REPOS
-        for item_class in CONST_BRANCH_TYPES
-        for size_bucket in SIZE_BUCKETS
-        for result in results
-    }
-
-    assert {key: series.get(key) for key in expected} == expected
-
-
-def test_implement_repair_rounds_and_tokens_counters_exist_at_zero_for_each_item_class() -> None:
-    _manager(REPOS)
-
-    repair_series = _series(CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS)
-    token_series = _series(CONST_SERVICE_METRIC_IMPLEMENT_TOKENS)
-    expected = {
-        frozenset({("repo", repo), ("item_class", item_class)}): 0.0
-        for repo in REPOS
-        for item_class in CONST_BRANCH_TYPES
-    }
-
-    assert {key: repair_series.get(key) for key in expected} == expected
-    assert {key: token_series.get(key) for key in expected} == expected
+    assert _service_counters() == {CONST_SERVICE_METRIC_TRIGGERS, CONST_SERVICE_METRIC_BUDGET_HOLDS}
 
 
 def test_repo_label_holds_only_service_repos() -> None:
     _manager(REPOS)
 
-    assert _label_values(CONST_SERVICE_METRIC_IMPLEMENT_FAILURES, "repo") == set(REPOS)
+    assert _label_values(CONST_SERVICE_METRIC_TRIGGERS, "repo") == set(REPOS)
 
 
 def test_repo_label_of_a_configured_repository_is_its_casefolded_key() -> None:
     _manager(["Example-Org/Repo1"])
 
-    assert _label_values(CONST_SERVICE_METRIC_IMPLEMENT_FAILURES, "repo") == {"example-org/repo1"}
-
-
-# The label sets of one row: an error has the class of its exception, which is one of the classes
-# that `CLASS_BY_EXCEPTION` gives but `plan_defect`, and any other end has none (#10640).
-_JOB_SERIES = {
-    ("success", "ok", "none"),
-    ("success", "warning", "none"),
-    ("stopped", "handled_error", "none"),
-    ("held", "handled_error", "none"),
-    ("error", "unhandled_error", "ci_infra"),
-    *(
-        ("error", "handled_error", klass)
-        for klass in (
-            "head_moved",
-            "parser",
-            "spend_limit",
-            "limit_reached",
-            "output_cap",
-            "provider",
-            "network",
-            "ci_infra",
-        )
-    ),
-}
-
-
-def test_jobs_total_carries_row_label() -> None:
-    _manager(REPOS)
-
-    label_sets = [dict(key) for key in _series(CONST_SERVICE_METRIC_JOBS)]
-
-    assert all(
-        set(labels) == {"repo", "lane", "row", "result", "severity", "class"}
-        for labels in label_sets
-    )
-    seeded = {(labels["result"], labels["severity"], labels["class"]) for labels in label_sets}
-    assert seeded == _JOB_SERIES
-    assert {
-        "repo": "example/app",
-        "lane": "metrics",
-        "row": "metrics",
-        "result": "success",
-        "severity": "ok",
-        "class": "none",
-    } in label_sets
-
-
-def test_jobs_total_exists_at_zero_for_each_result_of_a_row() -> None:
-    _manager(REPOS)
-
-    series = _series(CONST_SERVICE_METRIC_JOBS)
-    expected = {
-        frozenset(
-            {
-                ("repo", "example/app"),
-                ("lane", "metrics"),
-                ("row", "metrics"),
-                ("result", result),
-                ("severity", severity),
-                ("class", klass),
-            }
-        )
-        for result, severity, klass in _JOB_SERIES
-    }
-
-    assert {key: series.get(key) for key in expected} == dict.fromkeys(expected, 0.0)
+    assert _label_values(CONST_SERVICE_METRIC_TRIGGERS, "repo") == {"example-org/repo1"}
 
 
 def test_webhook_counter_exists_at_zero_for_each_declared_event_and_outcome() -> None:

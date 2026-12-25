@@ -265,10 +265,9 @@ def render_active_devops_sandbox_configmap(
 ) -> str:
     """ConfigMap devops-cli-config-sandbox rendered from the active config and the template.
 
-    The planner run Job mounts this copy of the config with no credential (ADR 0061), so
-    the render drops each key that names a credential at any depth, and keeps a number or a
-    boolean under such a name, such as `token_budget`. The name and the one data key
-    `devops-cli.yaml` stay those that the Job mounts (#4147).
+    This copy of the config is for a pod that must hold no credential, so the render drops each
+    key that names a credential at any depth, and keeps a number or a boolean under such a name,
+    such as `token_budget`. The name and the one data key `devops-cli.yaml` never change (#4147).
     """
     rendered = render_active_devops_configmap(product_dir, settings, drop_secret_keys=True)
     manifest: dict[str, Any] = yaml.safe_load(rendered)

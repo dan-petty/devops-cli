@@ -8,8 +8,8 @@ with no `_bucket`, `_sum` or `_count` series (#792); a dashboard reads it with
 `histogram_quantile`, `histogram_avg` and `histogram_count`. Dashboards query only the metrics
 defined here; `tests/test_telemetry_instruments.py` checks each query.
 The series that the Service serves on its `/metrics` route, such as
-`devops_cli_service_implement_jobs_total` with the labels `repo`, `item_class`, `size_bucket` and `result`,
-are declared in the config constants and are no instrument of this module.
+`devops_cli_service_triggers_total`, are declared in the config constants and are no instrument
+of this module. `SERVICE_SERIES_NAMES` holds their names.
 """
 
 from __future__ import annotations
@@ -26,14 +26,10 @@ from devops_cli.config.constants import (
     CONST_METRIC_LABEL_MAX_LENGTH,
     CONST_METRIC_LABEL_OTHER,
     CONST_METRIC_LABEL_UNSAFE_RE,
-    CONST_ROADMAP_ABSENT_REPOSITORIES,
     CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
     CONST_SERVICE_METRIC_BUDGET_SPENT,
-    CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
-    CONST_SERVICE_METRIC_HALTED,
-    CONST_SERVICE_METRIC_IDENTITY_REFUSED,
     CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
     CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
     CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
@@ -41,13 +37,9 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
     CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,
     CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
-    CONST_SERVICE_METRIC_JOB_SECONDS,
-    CONST_SERVICE_METRIC_JOB_START_TIMESTAMP,
     CONST_SERVICE_METRIC_JOB_SUSPENDED,
     CONST_SERVICE_METRIC_JOBS,
     CONST_SERVICE_METRIC_ROADMAP_ITEMS_CLOSED,
-    CONST_SERVICE_METRIC_ROUND_FAILURES,
-    CONST_SERVICE_METRIC_SENTINEL_MISSING,
     CONST_SERVICE_METRIC_STAGE_JOBS,
     CONST_SERVICE_METRIC_STATE_UNKEPT,
     CONST_SERVICE_METRIC_TRIGGERS,
@@ -1281,6 +1273,75 @@ DEPENDENCY_UPDATE_OLDEST_PENDING_SECONDS = Instrument(
     "Age in seconds of the oldest pending dependency update per repository from Renovate, or 0 when none are pending; at most 7 series across 7 repositories.",
 )
 
+SERVICE_JOBS_TOTAL = Instrument(
+    CONST_SERVICE_METRIC_JOBS,
+    InstrumentKind.COUNTER,
+    "1",
+    "Roadmap rows that ended, counted by the row pod under its own job label, by repo, row, "
+    "result, severity and class",
+)
+SERVICE_STAGE_JOBS_TOTAL = Instrument(
+    CONST_SERVICE_METRIC_STAGE_JOBS,
+    InstrumentKind.COUNTER,
+    "1",
+    "Stage Jobs that the row stage counted, by repo, result and class",
+)
+SERVICE_FIX_CHECKS_JOBS_TOTAL = Instrument(
+    CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
+    InstrumentKind.COUNTER,
+    "1",
+    "Fix-checks Jobs that the row watch counted, by repo and result",
+)
+SERVICE_IMPLEMENT_JOBS_TOTAL = Instrument(
+    CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
+    InstrumentKind.COUNTER,
+    "1",
+    "Implement Jobs that the row implement counted, by repo, item_class, size_bucket and result",
+)
+SERVICE_IMPLEMENT_FAILURES_TOTAL = Instrument(
+    CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
+    InstrumentKind.COUNTER,
+    "1",
+    "Implement Jobs that ended in a failure, by repo and class",
+)
+SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL = Instrument(
+    CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
+    InstrumentKind.COUNTER,
+    "1",
+    "Repair rounds of the implement Jobs, by repo and item_class",
+)
+SERVICE_IMPLEMENT_TOKENS_TOTAL = Instrument(
+    CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
+    InstrumentKind.COUNTER,
+    "1",
+    "Tokens that the implement Jobs spent, by repo and item_class",
+)
+SERVICE_JOB_SUSPENDED = Instrument(
+    CONST_SERVICE_METRIC_JOB_SUSPENDED,
+    InstrumentKind.GAUGE,
+    "1",
+    "Whether a row waits for its next probe round after it failed its limit of rounds, by repo, "
+    "row and class",
+)
+SERVICE_JOB_RETRY_AFTER_SECONDS = Instrument(
+    CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
+    InstrumentKind.GAUGE,
+    "1",
+    "Seconds before the next probe round of a row that waits, by repo, row and class",
+)
+SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES = Instrument(
+    CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
+    InstrumentKind.GAUGE,
+    "1",
+    "Implement Jobs of a repository that failed in a row with one class, by repo and class",
+)
+SERVICE_WEBHOOK_DELIVERY_FAILURES = Instrument(
+    CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
+    InstrumentKind.GAUGE,
+    "1",
+    "Unresolved failed App webhook deliveries in the window, by repo and code",
+)
+
 INSTRUMENTS: tuple[Instrument, ...] = (
     COMMAND_TOTAL,
     COMMAND_DURATION,
@@ -1430,6 +1491,17 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     DEPENDENCIES_TRACKED,
     DEPENDENCIES_LIBYEARS,
     DEPENDENCY_UPDATE_OLDEST_PENDING_SECONDS,
+    SERVICE_JOBS_TOTAL,
+    SERVICE_STAGE_JOBS_TOTAL,
+    SERVICE_FIX_CHECKS_JOBS_TOTAL,
+    SERVICE_IMPLEMENT_JOBS_TOTAL,
+    SERVICE_IMPLEMENT_FAILURES_TOTAL,
+    SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL,
+    SERVICE_IMPLEMENT_TOKENS_TOTAL,
+    SERVICE_JOB_SUSPENDED,
+    SERVICE_JOB_RETRY_AFTER_SECONDS,
+    SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES,
+    SERVICE_WEBHOOK_DELIVERY_FAILURES,
 )
 
 
@@ -1479,6 +1551,19 @@ def prime_counter(instrument: Instrument, label_sets: Iterable[Mapping[str, Any]
     for labels in sets:
         tracer.increment_counter(instrument.name, 0.0, unit=instrument.unit, attributes=labels)
     tracer.flush()
+
+
+def emit_primed(instrument: Instrument, value: float, attributes: dict[str, Any]) -> None:
+    """Send a zero sample of the label set, and then send `value` for that label set.
+
+    A cluster pod starts a new series when it counts, and `increase()` loses the first count
+    unless a sample of 0 comes first (#6425). A workstation sends `value` only.
+    """
+    from devops_cli.core.caller import runs_in_cluster
+
+    if runs_in_cluster():
+        prime_counter(instrument, [attributes])
+    emit(instrument, value, attributes)
 
 
 def bounded_label(value: str) -> str:
@@ -1666,7 +1751,18 @@ __all__ = [
     "ROADMAP_TOOL_CUTS_TOTAL",
     "ROADMAP_TOOL_LIMIT_HITS_TOTAL",
     "SERVICE_BUDGET_WAIT_SECONDS",
+    "SERVICE_FIX_CHECKS_JOBS_TOTAL",
+    "SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES",
+    "SERVICE_IMPLEMENT_FAILURES_TOTAL",
+    "SERVICE_IMPLEMENT_JOBS_TOTAL",
+    "SERVICE_IMPLEMENT_REPAIR_ROUNDS_TOTAL",
+    "SERVICE_IMPLEMENT_TOKENS_TOTAL",
+    "SERVICE_JOBS_TOTAL",
+    "SERVICE_JOB_RETRY_AFTER_SECONDS",
+    "SERVICE_JOB_SUSPENDED",
     "SERVICE_SERIES_NAMES",
+    "SERVICE_STAGE_JOBS_TOTAL",
+    "SERVICE_WEBHOOK_DELIVERY_FAILURES",
     "STORE_PENDING_UPLOADS",
     "SUBCOMMAND_DURATION",
     "SUBPROCESS_DURATION",
@@ -1687,6 +1783,7 @@ __all__ = [
     "bounded_model_label",
     "caller_label",
     "emit",
+    "emit_primed",
     "prime_counter",
     "sent_series",
     "validate_ai_call_path",
@@ -1698,30 +1795,11 @@ SERVICE_SERIES_NAMES: Final[frozenset[str]] = frozenset(
         CONST_SERVICE_METRIC_BUDGET_HOLDS,
         CONST_SERVICE_METRIC_BUDGET_LIMIT,
         CONST_SERVICE_METRIC_BUDGET_SPENT,
-        CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS,
-        CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
-        CONST_SERVICE_METRIC_HALTED,
-        CONST_SERVICE_METRIC_IDENTITY_REFUSED,
-        CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
-        CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
-        CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
-        CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
-        CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
         CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,
-        CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
-        CONST_SERVICE_METRIC_JOB_SECONDS,
-        CONST_SERVICE_METRIC_JOB_START_TIMESTAMP,
-        CONST_SERVICE_METRIC_JOB_SUSPENDED,
-        CONST_SERVICE_METRIC_JOBS,
-        CONST_ROADMAP_ABSENT_REPOSITORIES,
         CONST_SERVICE_METRIC_ROADMAP_ITEMS_CLOSED,
-        CONST_SERVICE_METRIC_ROUND_FAILURES,
-        CONST_SERVICE_METRIC_SENTINEL_MISSING,
-        CONST_SERVICE_METRIC_STAGE_JOBS,
         CONST_SERVICE_METRIC_STATE_UNKEPT,
         CONST_SERVICE_METRIC_TRIGGERS,
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
-        CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
     }
 )
 

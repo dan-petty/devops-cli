@@ -1,0 +1,227 @@
+# promtool rule unit tests of the groups roadmap-service-recording and roadmap-service for the series
+# that the roadmap row pods send over OTLP (#11126). Each case holds the raw series with the job label
+# of the pods that send them: job="roadmap-sweep" or job="roadmap-metrics". The recording group makes
+# the recorded series that two of the alerts read. The webhook gauge of the metrics pod has its cases
+# in roadmap_service_webhooks_tests.yaml.
+#
+# tests/prometheus/test_k8s_monitoring_alerting.py writes the groups to the file that `rule_files`
+# names, beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts each
+# series at time 0, with one sample each `interval`.
+rule_files:
+  - roadmap-service.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: The stage counter of a row pod with job roadmap-sweep fires the provider spend limit alert
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_stage_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", result="failed", class="spend_limit"}'
+        values: '0 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RoadmapProviderKeySpendLimit
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              repo: example/app
+            exp_annotations:
+              summary: "The provider key or a gateway budget for example/app reached its spend limit, so model calls fail"
+              description: "A model call of the roadmap Service or of a stage or implement Job of example/app hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+
+  - name: The fix-checks counter of a row pod with job roadmap-sweep fires the alert; another job does not
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_fix_checks_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", result="none"}'
+        values: '0 1 1'
+      - series: 'devops_cli_service_fix_checks_jobs_total{job="kubernetes-pods", repo="example/other", result="none"}'
+        values: '0 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RoadmapFixChecksJobWithoutResult
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+            exp_annotations:
+              summary: "A fix-checks Job of example/app ended with no result line in the last hour"
+              description: "The pod of the Job wrote no result line. After an eviction, a drain or a kill (result none) the watch row starts the next attempt within roadmap.implement.continuations_per_item; after an exit 1 (result error) or the end by its deadline (result deadline) it starts none. Read the Job with kubectl get jobs -n devops -l app.kubernetes.io/component=roadmap-fix-checks (docs/CLUSTER.md, Roadmap service)."
+
+  - name: A later sweep pod that sends a consecutive failure gauge of 0 ends the alert
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", class="plan_defect"}'
+        values: '3 3 3'
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", pod="roadmap-sweep-b", repo="example/app", class="plan_defect"}'
+        values: '_ _ _ _ 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RoadmapServiceImplementConsecutiveFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              class: plan_defect
+            exp_annotations:
+              summary: "The implement job of example/app stopped 3 times in a row with the failure class plan_defect"
+              description: "The implement job of example/app left a stop of the class plan_defect 3 times or more in a row. The gauge devops_cli_service_implement_consecutive_failures holds the count, and a stop of another class or a delivered item sets it to 0. Read the failed implement Jobs of the repository for that class, find the cause and fix it (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 6m
+        alertname: RoadmapServiceImplementConsecutiveFailures
+        exp_alerts: []
+
+  # The recorded series of the successes ends with the count of the last success, 1 hour after it, and
+  # the alert reads that series over 5 minutes. A window of 1 hour kept the last success for one more
+  # hour. The last success is at minute 10, so minute 80 is 70 minutes after it.
+  - name: The last success of a row is 70 minutes old and each later round fails, so the alert waits and then fires
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", row="refine", result="success"}'
+        values: '_x9 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-b", repo="example/app", row="refine", result="error"}'
+        values: '_x14 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-c", repo="example/app", row="refine", result="error"}'
+        values: '_x34 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-d", repo="example/app", row="refine", result="error"}'
+        values: '_x54 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-e", repo="example/app", row="refine", result="error"}'
+        values: '_x74 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-f", repo="example/app", row="refine", result="error"}'
+        values: '_x94 0 1'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="RoadmapServiceJobsFailing"}'
+        eval_time: 60m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="RoadmapServiceJobsFailing"}'
+        eval_time: 80m
+        exp_samples:
+          - labels: 'ALERTS{alertname="RoadmapServiceJobsFailing", alertstate="pending", severity="warning", repo="example/app", row="refine"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 110m
+        alertname: RoadmapServiceJobsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              row: refine
+            exp_annotations:
+              summary: "All refine jobs of example/app failed in the last hour"
+              description: "{namespace=\"devops\"} | json | repo=\"example/app\" | row=\"refine\" (docs/CLUSTER.md, Roadmap service)"
+
+  - name: Each round of the row metrics fails beside the successes of the row watch, and only metrics fires
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_jobs_total{job="roadmap-metrics", pod="roadmap-metrics-a", repo="example/app", row="metrics", result="error"}'
+        values: '_x1 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-metrics", pod="roadmap-metrics-b", repo="example/app", row="metrics", result="error"}'
+        values: '_x16 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-metrics", pod="roadmap-metrics-c", repo="example/app", row="metrics", result="error"}'
+        values: '_x31 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-metrics", pod="roadmap-metrics-d", repo="example/app", row="metrics", result="error"}'
+        values: '_x46 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", row="watch", result="success"}'
+        values: '_x1 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-b", repo="example/app", row="watch", result="success"}'
+        values: '_x16 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-c", repo="example/app", row="watch", result="success"}'
+        values: '_x31 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-d", repo="example/app", row="watch", result="success"}'
+        values: '_x46 0 1'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: RoadmapServiceJobsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              row: metrics
+            exp_annotations:
+              summary: "All metrics jobs of example/app failed in the last hour"
+              description: "{namespace=\"devops\"} | json | repo=\"example/app\" | row=\"metrics\" (docs/CLUSTER.md, Roadmap service)"
+
+  # A pod ends after one sample, so no pod reports the row for 3 hours. The 4 pods in turn do.
+  - name: Four sweep pods in turn report a row as suspended, so the alert fires after 3 hours
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", row="stage", class="network"}'
+        values: '1'
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", pod="roadmap-sweep-b", repo="example/app", row="stage", class="network"}'
+        values: '_x50 1'
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", pod="roadmap-sweep-c", repo="example/app", row="stage", class="network"}'
+        values: '_x100 1'
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", pod="roadmap-sweep-d", repo="example/app", row="stage", class="network"}'
+        values: '_x150 1'
+    alert_rule_test:
+      - eval_time: 175m
+        alertname: RoadmapServiceRowSuspended
+        exp_alerts: []
+      - eval_time: 185m
+        alertname: RoadmapServiceRowSuspended
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              row: stage
+              class: network
+            exp_annotations:
+              summary: "The row stage of example/app stays suspended after a network failure"
+              description: "The roadmap Service did not run the row stage of example/app for 3 hours, because it failed its limit of rounds in a row (setting service.max_failed_rounds) with the failure class network. The row runs one probe round when its retry time comes, or at once when its input changes. The gauge devops_cli_service_job_retry_after_seconds shows the seconds before the next probe round (docs/CLUSTER.md, Roadmap service)."
+
+  # Minute 115 is in the hour after the last sample of pod a, so a maximum over the hour gives 1.
+  - name: A later sweep pod that sends the suspended gauge as 0 ends the spend limit alert
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", row="stage", class="spend_limit"}'
+        values: '1x100'
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", pod="roadmap-sweep-b", repo="example/app", row="stage", class="spend_limit"}'
+        values: '_x110 0'
+    promql_expr_test:
+      - expr: 'max(last_over_time(devops_cli_service_job_suspended[1h]))'
+        eval_time: 115m
+        exp_samples:
+          - value: 1
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapProviderKeySpendLimit
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              repo: example/app
+            exp_annotations:
+              summary: "The provider key or a gateway budget for example/app reached its spend limit, so model calls fail"
+              description: "A model call of the roadmap Service or of a stage or implement Job of example/app hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 115m
+        alertname: RoadmapProviderKeySpendLimit
+        exp_alerts: []
+
+  - name: The same series of a command on another host, with job devops-cli, fire none of the five alerts
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_jobs_total{job="devops-cli", repo="example/app", row="refine", result="error"}'
+        values: '0+1x190'
+      - series: 'devops_cli_service_job_suspended{job="devops-cli", repo="example/app", row="stage", class="spend_limit"}'
+        values: '1x190'
+      - series: 'devops_cli_service_stage_jobs_total{job="devops-cli", repo="example/app", result="failed", class="spend_limit"}'
+        values: '0+1x190'
+      - series: 'devops_cli_service_implement_failures_total{job="devops-cli", repo="example/app", class="spend_limit"}'
+        values: '0+1x190'
+      - series: 'devops_cli_service_fix_checks_jobs_total{job="devops-cli", repo="example/app", result="none"}'
+        values: '0+1x190'
+      - series: 'devops_cli_service_implement_consecutive_failures{job="devops-cli", repo="example/app", class="plan_defect"}'
+        values: '3x190'
+    alert_rule_test:
+      - eval_time: 185m
+        alertname: RoadmapServiceJobsFailing
+        exp_alerts: []
+      - eval_time: 185m
+        alertname: RoadmapServiceRowSuspended
+        exp_alerts: []
+      - eval_time: 185m
+        alertname: RoadmapProviderKeySpendLimit
+        exp_alerts: []
+      - eval_time: 185m
+        alertname: RoadmapFixChecksJobWithoutResult
+        exp_alerts: []
+      - eval_time: 185m
+        alertname: RoadmapServiceImplementConsecutiveFailures
+        exp_alerts: []

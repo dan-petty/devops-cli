@@ -628,8 +628,8 @@ def test_step_files_one_incident_for_a_sloth_page_alert_with_enough_events(
 
     assert result.exit_code == 0, result.output
     assert _prometheus_queries(web) == [
-        "sum by (repo, row) (increase(runs_total[28d]))",
-        'sum by (repo, row) (increase(runs_total{result="error"}[3600s]))',
+        "sum by (repo, row) (increase(runs_total[28d] anchored))",
+        'sum by (repo, row) (increase(runs_total{result="error"}[3600s] anchored))',
     ]
     posts = [req.json for req in web.recorded if req.method == "POST"]
     assert [post["title"] for post in posts] == [_SLOTH_ISSUE_TITLE]

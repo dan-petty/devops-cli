@@ -19,11 +19,9 @@ from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
     BRAIN_PRIVATE_RULES_CONFIGMAP,
     IMPLEMENT_WORKFLOW_TEMPLATE,
-    PLANNER_TEMPLATE,
     RUNNER_TEMPLATE,
     TemplateName,
     build_job,
-    build_scan_job,
     image_digest,
     implement_workflow,
     implement_workflow_arguments,
@@ -162,22 +160,6 @@ def test_runner_job_labels_builds_expected_labels() -> None:
         "roadmap.devops-cli/item": "4558",
         "implement-repo": repo.id,
     }
-
-
-def test_a_scan_job_keeps_the_scan_name_label_on_the_job_and_pod() -> None:
-    """The admission policy and the deny-all NetworkPolicy select the scan pod by its own name
-    label, so `build_job` sets it on the Job and on its pod (ADR 0076, #8730)."""
-    job = build_job(
-        cronjob_template(PLANNER_TEMPLATE),
-        ["--version"],
-        "devops-cli-scan-run-20261215-120000-ab12",
-        template=PLANNER_TEMPLATE,
-    )
-
-    assert (
-        job["metadata"]["labels"]["app.kubernetes.io/name"],
-        job["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/name"],
-    ) == ("devops-cli-scan-run", "devops-cli-scan-run")
 
 
 RUN_ARGS = ["roadmap", "implement", "--repo", "Example/Project", "--item", "42"]
@@ -699,7 +681,6 @@ def test_admissionpolicy_workflows_cel_admits_valid_create_and_update_and_denies
 
 
 CRONJOB_RUNNER_PATH = REPO_ROOT / "k8s" / "devops" / "runner-sizes" / "base" / "cronjob-runner.yaml"
-CRONJOB_SCAN_RUN_PATH = REPO_ROOT / "k8s" / "devops" / "roadmap-service" / "cronjob-scan-run.yaml"
 PRIVATE_RULES_PATH_VARIABLE = "DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH"
 PRIVATE_RULES_PATH = "/config/brain-private-rules.toml"
 
@@ -746,24 +727,6 @@ def test_a_runner_job_with_brain_private_rules_path_projects_the_brain_private_r
         "publish": [("/config", True)],
     }
     assert evaluate_policy(job) == []
-
-
-def test_a_scan_job_with_brain_private_rules_path_keeps_two_config_sources(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """With `roadmap.brain.private_rules_path` set, a scan Job keeps the two sandbox sources of
-    volume `config` (#10892)."""
-    monkeypatch.setenv(PRIVATE_RULES_PATH_VARIABLE, PRIVATE_RULES_PATH)
-    job = build_scan_job(
-        _real_cronjob(CRONJOB_SCAN_RUN_PATH),
-        repo="example-org/project",
-        pull=42,
-        head="a" * 40,
-        base="main",
-        worktree_rel=".data/roadmap/example-org/project/scan-worktrees/aaaaaaaaaaaa",
-    )
-
-    assert _source_names(job) == ["devops-cli-config-sandbox", "devops-cli-config-overrides"]
 
 
 def test_a_runner_job_with_no_brain_private_rules_path_keeps_two_config_sources(

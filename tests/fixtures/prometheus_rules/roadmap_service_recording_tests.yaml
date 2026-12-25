@@ -2,8 +2,8 @@
 # k8s/devops/monitoring/prometheus-rules-values.yaml (#4562). Each rule records a row work series
 # of the roadmap Service under one name, so the alert, the dashboard panel and the start page that
 # read it keep working when the row work moves into roadmap-<row> pods and the job of its series
-# changes. Each rule matches job=~"roadmap-service|roadmap-.+": the Service's own job, and the job
-# of a row pod, which is named after the pod. The budget used ratio also matches
+# changes. Each rule matches job=~"roadmap-service|roadmap-.+": the Service's own job, and the jobs
+# roadmap-sweep and roadmap-metrics of the row pods (#11126). The budget used ratio also matches
 # job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict", because each of
 # these four Jobs reports the shared window of the installation with its own job label.
 #
@@ -11,9 +11,8 @@
 # beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts each
 # series at time 0, one sample each `interval`, and evaluates the group once each interval. The
 # series of another job (a workstation as job="devops-cli") is in the case, and no rule may record
-# it: an extra sample fails the case. A range selector reads the samples of its window, and
-# increase() extrapolates to the edges: a counter that grows by 1 each minute gives 60 over the 59
-# minutes of the 1 hour window that ends at minute 60.
+# it: an extra sample fails the case. The range of the increase() is `anchored` (#11126), so it
+# extrapolates nothing to the edges of the window.
 rule_files:
   - roadmap-service-recording.rules.yaml
 
@@ -23,19 +22,19 @@ tests:
   - name: Each recording rule produces its series and stays quiet on a series of another job
     interval: 1m
     input_series:
-      # A row pod's job: the failed jobs of one row, the suspended gauge of one row, and the
-      # budget that the rows spend.
-      - series: 'devops_cli_service_jobs_total{job="roadmap-1", repo="example-repo", lane="plan", row="refine", result="error"}'
+      # The job of the sweep pods: the failed jobs of one row and the suspended gauge of one row.
+      # The Service's own job: the budget that the rows spend.
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", repo="example-repo", row="refine", result="error"}'
         values: '0+1x60'
-      - series: 'devops_cli_service_job_suspended{job="roadmap-1", repo="example-repo", row="refine", class="error"}'
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", repo="example-repo", row="refine", class="error"}'
         values: '1x61'
-      - series: 'devops_cli_service_budget_spent_requests{job="roadmap-1"}'
+      - series: 'devops_cli_service_budget_spent_requests{job="roadmap-service"}'
         values: '400x61'
-      - series: 'devops_cli_service_budget_limit_requests{job="roadmap-1"}'
+      - series: 'devops_cli_service_budget_limit_requests{job="roadmap-service"}'
         values: '500x61'
       # A workstation's series. A rule that matches them records 660 failed jobs of the row, an
       # extra suspended row and a ratio of 1400 over 510, and the case fails.
-      - series: 'devops_cli_service_jobs_total{job="devops-cli", repo="example-repo", lane="plan", row="refine", result="error"}'
+      - series: 'devops_cli_service_jobs_total{job="devops-cli", repo="example-repo", row="refine", result="error"}'
         values: '0+10x60'
       - series: 'devops_cli_service_job_suspended{job="devops-cli", repo="example-repo", row="intake", class="provider"}'
         values: '1x61'
@@ -64,17 +63,43 @@ tests:
           - labels: 'service:devops_cli_service_budget_requests_per_limit:ratio'
             value: 0.8
 
-  - name: A roadmap-refine row pod feeds repo_lane_row:devops_cli_service_jobs_total:increase1h
+  # Each sweep pod sends 0 and 1 and ends. A bare range extrapolates each pod to 1.5, so it records 3.
+  - name: Two sweep pods that each count one failed job of a row record 2
     interval: 1m
     input_series:
-      - series: 'devops_cli_service_jobs_total{job="roadmap-refine", repo="example/app", lane="model", row="refine", result="error"}'
-        values: '0+1x60'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", row="refine", result="error"}'
+        values: '_x9 0 1'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", pod="roadmap-sweep-b", repo="example/app", row="refine", result="error"}'
+        values: '_x29 0 1'
     promql_expr_test:
       - expr: repo_lane_row:devops_cli_service_jobs_total:increase1h
         eval_time: 60m
         exp_samples:
           - labels: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", row="refine", result="error"}'
-            value: 60
+            value: 2
+
+  # A row pod sends the suspended gauge once and then ends, and a later pod sends its reset to 0 as
+  # another series (#11126). The record takes the sample of the newest pod, so the reset to 0 of a
+  # new pod of the same label set gives 0, and not the 1 of the older pod that a maximum over the
+  # window would keep.
+  - name: The newest pod sets the recorded suspended gauge, and not the maximum over the window
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", pod="roadmap-sweep-a", repo="example/app", row="refine", class="provider"}'
+        values: '1 1 1 _ _ _'
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", pod="roadmap-sweep-b", repo="example/app", row="refine", class="provider"}'
+        values: '_ _ _ 0 0 0'
+    promql_expr_test:
+      - expr: repo_row_class:devops_cli_service_job_suspended:max
+        eval_time: 2m
+        exp_samples:
+          - labels: 'repo_row_class:devops_cli_service_job_suspended:max{repo="example/app", row="refine", class="provider"}'
+            value: 1
+      - expr: repo_row_class:devops_cli_service_job_suspended:max
+        eval_time: 5m
+        exp_samples:
+          - labels: 'repo_row_class:devops_cli_service_job_suspended:max{repo="example/app", row="refine", class="provider"}'
+            value: 0
 
   # Each of the four Jobs that report the shared window of the installation (job roadmap-stage,
   # roadmap-implement, roadmap-fix-checks and roadmap-fix-conflict) sets the spent gauge to another

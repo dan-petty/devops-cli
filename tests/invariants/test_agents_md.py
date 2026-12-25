@@ -342,7 +342,6 @@ def test_security_md_states_dedicated_resources_and_sandbox_controls_policy() ->
         "project-owned test namespaces and repositories",
         "RuntimeClass `gvisor`",
         "review sandbox",
-        "planner run Job",
     ):
         assert token in section, f"Missing required policy token {token!r}"
     assert _control_table_errors(REPO_ROOT / "SECURITY.md") == []

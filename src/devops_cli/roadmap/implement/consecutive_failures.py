@@ -1,6 +1,6 @@
 """Consecutive failures tracking and state persistence (#3069).
 
-The roadmap Service exposes `devops_cli_service_implement_consecutive_failures` with labels
+A sweep pod sends `devops_cli_service_implement_consecutive_failures` over OTLP with the labels
 `repo` and `class`. A failure increments the gauge of that class. A failure is a stop, or a Job
 that failed with no result on an item that the round does not stop, such as an item that closed
 during the run (#8176). A failure of another class or a delivered item resets the earlier gauge to
@@ -15,13 +15,10 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from devops_cli.config.constants import (
-    CONST_SERVICE_CONSECUTIVE_FAILURES_FILENAME,
-    CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
-)
+from devops_cli.config.constants import CONST_SERVICE_CONSECUTIVE_FAILURES_FILENAME
 from devops_cli.output.file_writer import write_json_file
 from devops_cli.roadmap.failure import FailureClass
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.instruments import SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES, emit
 
 if TYPE_CHECKING:
     from devops_cli.valkey.client import ValkeyClient
@@ -77,10 +74,10 @@ class ConsecutiveFailures:
                     continue
                 repo, failure_class, count = parsed
                 self._failures[repo] = (failure_class, count)
-                GLOBAL_METRICS.set_gauge(
-                    CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
+                emit(
+                    SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES,
                     float(count),
-                    labels={"repo": repo, "class": failure_class},
+                    {"repo": repo, "class": failure_class},
                 )
         except (OSError, json.JSONDecodeError, ValueError) as exc:
             logger.warning("Failed to load consecutive failures from %s: %s", record, exc)
@@ -102,10 +99,10 @@ class ConsecutiveFailures:
                 else self._failures.get(repo)
             )
             if current is not None and current[0] != klass.value:
-                GLOBAL_METRICS.set_gauge(
-                    CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
+                emit(
+                    SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES,
                     0.0,
-                    labels={"repo": repo, "class": current[0]},
+                    {"repo": repo, "class": current[0]},
                 )
                 count = 1
             elif current is not None:
@@ -116,10 +113,10 @@ class ConsecutiveFailures:
             if client is not None:
                 write_consecutive_failure(client, repo, klass.value, count)
             self._failures[repo] = (klass.value, count)
-            GLOBAL_METRICS.set_gauge(
-                CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
+            emit(
+                SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES,
                 float(count),
-                labels={"repo": repo, "class": klass.value},
+                {"repo": repo, "class": klass.value},
             )
             if client is None:
                 self._keep_locked()
@@ -143,10 +140,10 @@ class ConsecutiveFailures:
                 clear_consecutive_failure(client, repo)
                 self._failures.pop(repo, None)
             if current is not None:
-                GLOBAL_METRICS.set_gauge(
-                    CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
+                emit(
+                    SERVICE_IMPLEMENT_CONSECUTIVE_FAILURES,
                     0.0,
-                    labels={"repo": repo, "class": current[0]},
+                    {"repo": repo, "class": current[0]},
                 )
                 if client is None:
                     self._keep_locked()

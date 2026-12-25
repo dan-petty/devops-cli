@@ -50,7 +50,7 @@ tests:
       - panel: "Suspension: suspended rows by repository and row"
         ref_id: A
         variables: { job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'max by (repo, row) (last_over_time(devops_cli_service_job_suspended{job=~"$job",repo=~"$repo"}[5m]))'
+        expr: 'max by (repo, row) (last_over_time(devops_cli_service_job_suspended{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_job_suspended{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo, row, class) group_left () max by (repo, row, class) (max_over_time(timestamp(devops_cli_service_job_suspended{job=~"$job",repo=~"$repo"})[1h:1m]))))'
         eval_time: 2h
         exp_samples:
           - labels: '{repo="dan-petty/devops-cli", row="r1"}'
@@ -90,20 +90,18 @@ tests:
     shape: sparse_counter
     interval: 15m
     input_series:
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", lane="intake", row="intake", result="error"}'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", row="intake", result="error"}'
         values: "0+7x8"
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", lane="intake", row="intake", result="ok"}'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", row="intake", result="ok"}'
         values: "0+93x8"
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", lane="stage", row="stage", result="error"}'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", row="stage", result="error"}'
         values: "0+0x8"
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", lane="refine", row="refine", result="ok"}'
+      - series: 'devops_cli_service_jobs_total{job="roadmap-service", repo="dan-petty/devops-cli", row="refine", result="ok"}'
         values: "0+12x8"
       - series: 'devops_cli_roadmap_row_seconds{job="roadmap-service", repo="dan-petty/devops-cli", row="intake", result="success"}'
         values: "{{schema:0 count:0 sum:0}}+{{schema:0 count:100 sum:120 buckets:[100] offset:1}}x8"
       - series: 'devops_cli_roadmap_row_seconds{job="roadmap-refine", repo="dan-petty/devops-cli", row="refine", result="success"}'
         values: "{{schema:0 count:0 sum:0}}+{{schema:0 count:1 sum:90 buckets:[1] offset:7}}x8"
-      - series: 'devops_cli_service_job_start_timestamp_seconds{job="roadmap-service", repo="dan-petty/devops-cli", lane="intake"}'
-        values: "6600x9"
       - series: 'devops_cli_roadmap_alternatives_searches{job="roadmap-service", verdict="use"}'
         values: "{{schema:0 count:0 sum:0}}+{{schema:0 count:3 sum:15 buckets:[3] offset:2}}x8"
     promql_expr_test:
@@ -111,43 +109,16 @@ tests:
         ref_id: A
         variables:
           { __interval: 15m, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: '(sum(rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo",result="error"}[$__rate_interval])) or sum(rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 0) / sum(rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval]))'
+        expr: '(sum(rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo",result="error"}[$__rate_interval] anchored)) or sum(rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 0) / sum(rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored))'
         eval_time: 2h
         exp_samples:
           - labels: "{}"
             value: 0.0625
-      - panel: "Rounds: service rounds per hour by lane and result"
-        ref_id: A
-        variables:
-          { __interval: 15m, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
-        expr: '(sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600) and on (lane, result) topk(1, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))'
-        eval_time: 2h
-        exp_samples:
-          - labels: '{lane="intake", result="ok"}'
-            value: 372
-      - panel: "Rounds: service rounds per hour by lane and result"
-        ref_id: B
-        variables:
-          { __interval: 15m, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
-        expr: '(sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600) and on (lane, result) (topk(2, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (lane, result) topk(1, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))'
-        eval_time: 2h
-        exp_samples:
-          - labels: '{lane="refine", result="ok"}'
-            value: 48
-      - panel: "Rounds: service rounds per hour by lane and result"
-        ref_id: C
-        variables:
-          { __interval: 15m, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
-        expr: 'sum((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600) unless on (lane, result) topk(2, sum_over_time((sum by (lane, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))'
-        eval_time: 2h
-        exp_samples:
-          - labels: '{}'
-            value: 28
       - panel: "Errors: failed rounds by repository and row in the range"
         ref_id: A
         variables:
           { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo",result="error"}[$__range])) > 0'
+        expr: 'sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo",result="error"}[$__range] anchored)) > 0'
         eval_time: 2h
         exp_samples:
           - labels: '{repo="dan-petty/devops-cli", row="intake"}'
@@ -163,22 +134,6 @@ tests:
             value: 1.2
           - labels: '{repo="dan-petty/devops-cli", row="refine"}'
             value: 90
-      - panel: "Age: time since round start by repository and lane"
-        ref_id: A
-        variables: { job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: '(time() - max by (repo, lane) (last_over_time(devops_cli_service_job_start_timestamp_seconds{job=~"$job",repo=~"$repo"}[5m]))) > 0'
-        eval_time: 2h
-        exp_samples:
-          - labels: '{lane="intake", repo="dan-petty/devops-cli"}'
-            value: 600
-      - panel: "Identity: refused identity checks in the range"
-        ref_id: A
-        variables: { job: roadmap-service }
-        expr: 'max by (identity) (last_over_time(devops_cli_service_identity_refused_total{job=~"$job"}[5m])) or vector(0)'
-        eval_time: 2h
-        exp_samples:
-          - labels: "{}"
-            value: 0
       - panel: "Searches: mean searches per check by verdict in the range"
         ref_id: A
         variables: { __range: 2h, job: roadmap-service }
@@ -209,18 +164,10 @@ tests:
       - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-service", repo="dan-petty/devops-cli", class="timeout"}'
         values: "3x9"
     promql_expr_test:
-      - panel: "Implement: runner jobs per hour by class and result"
-        ref_id: A
-        variables: { __interval: 15m, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
-        expr: '(sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600) and on (item_class, result) topk(1, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))'
-        eval_time: 2h
-        exp_samples:
-          - labels: '{item_class="feat", result="succeeded"}'
-            value: 4
       - panel: "Implement: repair rounds in the range"
         ref_id: A
         variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~"$job",repo=~"$repo"}[$__range]))'
+        expr: 'sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~"$job",repo=~"$repo"}[$__range] anchored))'
         eval_time: 2h
         exp_samples:
           - labels: '{item_class="feat"}'
@@ -228,7 +175,7 @@ tests:
       - panel: "Implement: tokens spent in the range"
         ref_id: A
         variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__range]))'
+        expr: 'sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__range] anchored))'
         eval_time: 2h
         exp_samples:
           - labels: '{item_class="feat"}'
@@ -236,11 +183,288 @@ tests:
       - panel: "Implement: consecutive failures by class"
         ref_id: A
         variables: { job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'max by (repo, class) (last_over_time(devops_cli_service_implement_consecutive_failures{job=~"$job",repo=~"$repo"}[1h]))'
+        expr: 'max by (repo, class) (last_over_time(devops_cli_service_implement_consecutive_failures{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_implement_consecutive_failures{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo, class) group_left () max by (repo, class) (max_over_time(timestamp(devops_cli_service_implement_consecutive_failures{job=~"$job",repo=~"$repo"})[1h:1m]))))'
         eval_time: 2h
         exp_samples:
           - labels: '{class="timeout", repo="dan-petty/devops-cli"}'
             value: 3
+
+  # A sweep pod lives for minutes and sends each count once: a zero sample and then the count
+  # (#11126). A bare range extrapolates past the two samples and gives up to 1.5 times the count,
+  # so each range is anchored, which takes the difference of the real samples. The rate cases use
+  # `__interval: 59m`, which gives a `$__rate_interval` of 1 hour that holds each of the pods, so
+  # the rate per hour is the count of the pods.
+  - name: the sweep pods send each count as 0 and then N, and end (#11126)
+    shape: zero_start
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", row="intake", result="ok"}'
+        values: "_x69 0 186"
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", row="intake", result="ok"}'
+        values: "_x89 0 186"
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", row="refine", result="ok"}'
+        values: "_x69 0 24"
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", row="refine", result="ok"}'
+        values: "_x89 0 24"
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", row="intake", result="error"}'
+        values: "_x69 0 14"
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", row="intake", result="error"}'
+        values: "_x89 0 14"
+      - series: 'devops_cli_service_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", row="stage", result="error"}'
+        values: "_x89 0 0"
+      - series: 'devops_cli_service_implement_failures_total{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", class="test"}'
+        values: "_x69 0 1"
+      - series: 'devops_cli_service_implement_failures_total{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", class="test"}'
+        values: "_x89 0 1"
+      - series: 'devops_cli_service_stage_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", result="created", class="none"}'
+        values: "_x69 0 3"
+      - series: 'devops_cli_service_stage_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", result="succeeded", class="none"}'
+        values: "_x89 0 2"
+      - series: 'devops_cli_service_stage_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", result="failed", class="test"}'
+        values: "_x89 0 1"
+      - series: 'devops_cli_service_fix_checks_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", result="created"}'
+        values: "_x69 0 4"
+      - series: 'devops_cli_service_fix_checks_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", result="repaired"}'
+        values: "_x89 0 2"
+      - series: 'devops_cli_service_fix_checks_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", result="none"}'
+        values: "_x89 0 1"
+      - series: 'devops_cli_service_implement_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", item_class="feat", size_bucket="m", result="succeeded"}'
+        values: "_x69 0 3"
+      - series: 'devops_cli_service_implement_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", item_class="fix", size_bucket="s", result="failed"}'
+        values: "_x89 0 2"
+      - series: 'devops_cli_service_implement_jobs_total{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", item_class="docs", size_bucket="s", result="succeeded"}'
+        values: "_x89 0 1"
+      - series: 'devops_cli_service_implement_repair_rounds_total{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", item_class="feat"}'
+        values: "_x69 0 2"
+      - series: 'devops_cli_service_implement_tokens_total{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", item_class="feat"}'
+        values: "_x69 0 1200"
+    promql_expr_test:
+      # Two pods of 186 rounds, two of 24 and two of 14 in the hour, and a pair that stays at 0.
+      - panel: "Rounds: service rounds per hour by row and result"
+        ref_id: A
+        variables: { __interval: 59m, job: roadmap-sweep, repo: example/app, __range: 24h }
+        expr: '(sum by (row, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600) and on (row, result) topk(1, sum_over_time((sum by (row, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end()))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{row="intake", result="ok"}'
+            value: 372
+      - panel: "Rounds: service rounds per hour by row and result"
+        ref_id: B
+        variables: { __interval: 59m, job: roadmap-sweep, repo: example/app, __range: 24h }
+        expr: '(sum by (row, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600) and on (row, result) (topk(2, sum_over_time((sum by (row, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())) unless on (row, result) topk(1, sum_over_time((sum by (row, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{row="refine", result="ok"}'
+            value: 48
+      - panel: "Rounds: service rounds per hour by row and result"
+        ref_id: C
+        variables: { __interval: 59m, job: roadmap-sweep, repo: example/app, __range: 24h }
+        expr: 'sum((sum by (row, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600) unless on (row, result) topk(2, sum_over_time((sum by (row, result) (rate(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{}'
+            value: 28
+      - panel: "Errors: failed rounds by repository and row in the range"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-sweep, repo: example/app }
+        expr: 'sum by (repo, row) (increase(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo",result="error"}[$__range] anchored)) > 0'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{repo="example/app", row="intake"}'
+            value: 28
+      # Two pods of one failure each: 2 failures, and not 3.
+      - panel: "Failures: implement failures by class in the range"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-sweep, repo: example/app }
+        expr: 'sum by (class) (increase(devops_cli_service_implement_failures_total{job=~"$job",repo=~"$repo"}[$__range] anchored)) > 0'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{class="test"}'
+            value: 2
+      - panel: "Stage: stage jobs per hour by result"
+        ref_id: A
+        variables: { __interval: 59m, job: roadmap-sweep, repo: example/app, __range: 24h }
+        expr: '(sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600) and on (result) topk(1, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end()))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{result="created"}'
+            value: 3
+      - panel: "Stage: stage jobs per hour by result"
+        ref_id: B
+        variables: { __interval: 59m, job: roadmap-sweep, repo: example/app, __range: 24h }
+        expr: '(sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600) and on (result) (topk(2, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())) unless on (result) topk(1, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{result="succeeded"}'
+            value: 2
+      - panel: "Stage: stage jobs per hour by result"
+        ref_id: C
+        variables: { __interval: 59m, job: roadmap-sweep, repo: example/app, __range: 24h }
+        expr: 'sum((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600) unless on (result) topk(2, sum_over_time((sum by (result) (rate(devops_cli_service_stage_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - panel: "Fix-checks: fix-checks jobs per hour by result"
+        ref_id: A
+        variables: { __interval: 59m, job: roadmap-sweep, repo: example/app, __range: 24h }
+        expr: 'sum(rate(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result=~"created|resumed"}[$__rate_interval] anchored)) * 3600'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{}'
+            value: 4
+      - panel: "Fix-checks: fix-checks jobs per hour by result"
+        ref_id: B
+        variables: { __interval: 59m, job: roadmap-sweep, repo: example/app, __range: 24h }
+        expr: 'sum(rate(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result=~"repaired|ready"}[$__rate_interval] anchored)) * 3600'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{}'
+            value: 2
+      - panel: "Fix-checks: fix-checks jobs per hour by result"
+        ref_id: C
+        variables: { __interval: 59m, job: roadmap-sweep, repo: example/app, __range: 24h }
+        expr: 'sum(rate(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result!~"created|resumed|repaired|ready"}[$__rate_interval] anchored)) * 3600'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - panel: "Implement: runner jobs per hour by class and result"
+        ref_id: A
+        variables: { __interval: 59m, job: roadmap-sweep, repo: example/app, __range: 24h }
+        expr: '(sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600) and on (item_class, result) topk(1, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end()))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{item_class="feat", result="succeeded"}'
+            value: 3
+      - panel: "Implement: runner jobs per hour by class and result"
+        ref_id: B
+        variables: { __interval: 59m, job: roadmap-sweep, repo: example/app, __range: 24h }
+        expr: '(sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600) and on (item_class, result) (topk(2, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())) unless on (item_class, result) topk(1, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{item_class="fix", result="failed"}'
+            value: 2
+      - panel: "Implement: runner jobs per hour by class and result"
+        ref_id: C
+        variables: { __interval: 59m, job: roadmap-sweep, repo: example/app, __range: 24h }
+        expr: 'sum((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600) unless on (item_class, result) topk(2, sum_over_time((sum by (item_class, result) (rate(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__rate_interval] anchored)) * 3600)[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - panel: "Implement: repair rounds in the range"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-sweep, repo: example/app }
+        expr: 'sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~"$job",repo=~"$repo"}[$__range] anchored))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{item_class="feat"}'
+            value: 2
+      # One pod of 1,200 tokens: 1,200, and not 1,800.
+      - panel: "Implement: tokens spent in the range"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-sweep, repo: example/app }
+        expr: 'sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__range] anchored))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{item_class="feat"}'
+            value: 1200
+
+  # Each pod sends its gauges once and ends, so an earlier pod keeps its last value for the panel
+  # (#11126). The pods with the end `-b` report later: the row `refine` succeeded, `stage` still
+  # waits, an item was delivered, and `example/app` has no failed delivery (the code `none`).
+  - name: a later row pod sends the reset of the gauges of an earlier pod (#11126)
+    shape: snapshot_gauge
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", row="refine", class="provider"}'
+        values: "_x10 1"
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", row="refine", class="provider"}'
+        values: "_x25 0"
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", row="stage", class="provider"}'
+        values: "_x10 1"
+      - series: 'devops_cli_service_job_suspended{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", row="stage", class="provider"}'
+        values: "_x25 1"
+      - series: 'devops_cli_service_job_retry_after_seconds{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", row="refine", class="provider"}'
+        values: "_x10 900"
+      - series: 'devops_cli_service_job_retry_after_seconds{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", row="refine", class="provider"}'
+        values: "_x25 0"
+      - series: 'devops_cli_service_job_retry_after_seconds{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", row="stage", class="provider"}'
+        values: "_x10 900"
+      - series: 'devops_cli_service_job_retry_after_seconds{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", row="stage", class="provider"}'
+        values: "_x25 600"
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", class="plan_defect"}'
+        values: "_x10 3"
+      - series: 'devops_cli_service_implement_consecutive_failures{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", class="plan_defect"}'
+        values: "_x25 0"
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", instance="roadmap-metrics-a", repo="example/app", code="403"}'
+        values: "_x10 8"
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", instance="roadmap-metrics-b", repo="example/app", code="none"}'
+        values: "_x25 0"
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", instance="roadmap-metrics-b", repo="example/tools", code="403"}'
+        values: "_x25 4"
+      - series: 'devops_cli_service_webhook_delivery_failures{job="roadmap-metrics", instance="roadmap-metrics-b", repo="example/tools", code="500"}'
+        values: "_x25 2"
+    promql_expr_test:
+      - panel: "Suspension: suspended rows by repository and row"
+        ref_id: A
+        variables: { job: "roadmap-sweep|roadmap-metrics", repo: "example/.+" }
+        expr: 'max by (repo, row) (last_over_time(devops_cli_service_job_suspended{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_job_suspended{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo, row, class) group_left () max by (repo, row, class) (max_over_time(timestamp(devops_cli_service_job_suspended{job=~"$job",repo=~"$repo"})[1h:1m]))))'
+        eval_time: 30m
+        exp_samples:
+          - labels: '{repo="example/app", row="refine"}'
+            value: 0
+          - labels: '{repo="example/app", row="stage"}'
+            value: 1
+      - panel: "Retry: retry after duration by class in the last hour"
+        ref_id: A
+        variables: { job: "roadmap-sweep|roadmap-metrics", repo: "example/.+", __range: 24h }
+        expr: 'max by (repo, row, class) (last_over_time(devops_cli_service_job_retry_after_seconds{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_job_retry_after_seconds{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo, row, class) group_left () max by (repo, row, class) (max_over_time(timestamp(devops_cli_service_job_retry_after_seconds{job=~"$job",repo=~"$repo"})[1h:1m])))) > 0'
+        eval_time: 30m
+        exp_samples:
+          - labels: '{class="provider", repo="example/app", row="stage"}'
+            value: 600
+      - panel: "Implement: consecutive failures by class"
+        ref_id: A
+        variables: { job: "roadmap-sweep|roadmap-metrics", repo: "example/.+" }
+        expr: 'max by (repo, class) (last_over_time(devops_cli_service_implement_consecutive_failures{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_implement_consecutive_failures{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo, class) group_left () max by (repo, class) (max_over_time(timestamp(devops_cli_service_implement_consecutive_failures{job=~"$job",repo=~"$repo"})[1h:1m]))))'
+        eval_time: 30m
+        exp_samples:
+          - labels: '{class="plan_defect", repo="example/app"}'
+            value: 0
+      - panel: "Webhooks: failed webhook deliveries by code"
+        ref_id: A
+        variables: { job: "roadmap-sweep|roadmap-metrics", repo: "example/.+", __interval: 15m, __range: 24h }
+        expr: '(max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m]))))) and on (repo, code) topk(1, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m])))))[$__range:$__interval] @ end()))'
+        eval_time: 15m
+        exp_samples:
+          - labels: '{code="403", repo="example/app"}'
+            value: 8
+      # The later pod found no failed delivery of example/app, so its code 403 has no value.
+      - panel: "Webhooks: failed webhook deliveries by code"
+        ref_id: A
+        variables: { job: "roadmap-sweep|roadmap-metrics", repo: "example/.+", __interval: 15m, __range: 24h }
+        expr: '(max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m]))))) and on (repo, code) topk(1, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m])))))[$__range:$__interval] @ end()))'
+        eval_time: 30m
+        exp_samples: []
+      # The two codes that one pod sent both stay.
+      - panel: "Webhooks: failed webhook deliveries by code"
+        ref_id: B
+        variables: { job: "roadmap-sweep|roadmap-metrics", repo: "example/.+", __interval: 15m, __range: 24h }
+        expr: '(max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m]))))) and on (repo, code) (topk(2, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m])))))[$__range:$__interval] @ end())) unless on (repo, code) topk(1, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m])))))[$__range:$__interval] @ end())))'
+        eval_time: 30m
+        exp_samples:
+          - labels: '{code="403", repo="example/tools"}'
+            value: 4
+      - panel: "Webhooks: failed webhook deliveries by code"
+        ref_id: C
+        variables: { job: "roadmap-sweep|roadmap-metrics", repo: "example/.+", __interval: 15m, __range: 24h }
+        expr: 'sum((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m]))))) unless on (repo, code) topk(2, sum_over_time((max by (repo, code) (last_over_time(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"}[1h]) and (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m]) == on (repo) group_left () max by (repo) (max_over_time(timestamp(devops_cli_service_webhook_delivery_failures{job=~"$job",repo=~"$repo"})[1h:1m])))))[$__range:$__interval] @ end())))'
+        eval_time: 30m
+        exp_samples:
+          - labels: '{}'
+            value: 2
 
   - name: outcome, token-per-PR and decision queries evaluate cleanly (#4868)
     shape: sparse_counter
@@ -278,7 +502,7 @@ tests:
       - panel: "Outcomes: tokens per ready implement PR"
         ref_id: A
         variables: { __interval: 2h, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
-        expr: '(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])))[$__range:$__interval] @ end()))'
+        expr: '(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval] anchored)) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval] anchored))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval] anchored)))[$__range:$__interval] @ end()))'
         eval_time: 2h
         exp_samples:
           - labels: '{repo="dan-petty/devops-cli"}'
@@ -369,7 +593,7 @@ tests:
       - panel: "Outcomes: tokens per ready implement PR"
         ref_id: A
         variables: { __interval: 2h, job: roadmap-service, repo: '.*', __range: 24h }
-        expr: '(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])))[$__range:$__interval] @ end()))'
+        expr: '(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval] anchored)) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval] anchored))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval] anchored)))[$__range:$__interval] @ end()))'
         eval_time: 2h
         exp_samples:
           - labels: '{repo="example-org/a"}'
@@ -377,7 +601,7 @@ tests:
       - panel: "Outcomes: tokens per ready implement PR"
         ref_id: B
         variables: { __interval: 2h, job: roadmap-service, repo: '.*', __range: 24h }
-        expr: '(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval]))) and on (repo) (topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])))[$__range:$__interval] @ end())) unless on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])))[$__range:$__interval] @ end())))'
+        expr: '(sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval] anchored)) / sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval] anchored))) and on (repo) (topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval] anchored)))[$__range:$__interval] @ end())) unless on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval] anchored)))[$__range:$__interval] @ end())))'
         eval_time: 2h
         exp_samples:
           - labels: '{repo="example-org/b"}'
@@ -385,7 +609,7 @@ tests:
       - panel: "Outcomes: tokens per ready implement PR"
         ref_id: C
         variables: { __interval: 2h, job: roadmap-service, repo: '.*', __range: 24h }
-        expr: 'sum((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval]))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])))[$__range:$__interval] @ end()))) / sum((sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval]))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval])))[$__range:$__interval] @ end())))'
+        expr: 'sum((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval] anchored))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval] anchored)))[$__range:$__interval] @ end()))) / sum((sum by (repo) (increase(devops_cli_service_fix_checks_jobs_total{job=~"$job",repo=~"$repo",result="ready"}[$__interval] anchored))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__interval] anchored)))[$__range:$__interval] @ end())))'
         eval_time: 2h
         exp_samples:
           - labels: '{}'

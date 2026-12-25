@@ -1431,31 +1431,12 @@ def _session_start(orchestrator: ReviewPipelineOrchestrator, count: int) -> str:
 
 def _report_sandbox_refusal(executor: Any) -> None:
     """Say one time why the tools of the review did not run, when the host could not start the
-    sandbox or the review ran inside a runner pod (#2096, ADR 0076)."""
+    sandbox or the review ran inside a runner pod (#2096, ADR 0081)."""
     from devops_cli.lang import MESSAGES
 
     refusal = getattr(executor, "refusal", None)
     if refusal is not None:
         print_warning(MESSAGES.review.tools_not_sandboxed.format(cause=refusal), prefix=False)
-
-
-def _raise_for_missing_scanners(orchestrator: ReviewPipelineOrchestrator) -> None:
-    """Fail a review in the scan Job closed when the image lacks a scanner (ADR 0076, #8730).
-
-    The image is the contract in the scan Job pod: a scanner that the review's own analyzer table
-    lists as not installed is a broken image, and a review that skipped it cannot read as clean.
-    The findings of the scanners that ran stay in the report, which is printed before this runs.
-    """
-    from devops_cli.ai.review.pipeline import ANALYZER_NOT_INSTALLED
-    from devops_cli.exceptions.ai import ReviewScannerMissingError
-
-    missing = [
-        name
-        for name, state in orchestrator.static_analyzers.items()
-        if state == ANALYZER_NOT_INSTALLED
-    ]
-    if missing:
-        raise ReviewScannerMissingError(missing)
 
 
 @dataclass
@@ -1556,7 +1537,6 @@ def execute_review_workflow(
     session_id: str | None = None,
     partial_context: bool = False,
     in_runner: bool = False,
-    in_scan_job: bool = False,
     repo: str | None = None,
 ) -> list[ReviewResult | str]:
     """Common review execution workflow for path, branch, and PR reviews.
@@ -1569,12 +1549,10 @@ def execute_review_workflow(
     `routed_files`, and a branch or PR's are the changes in `base_revision` they match (#948).
     When no page is left, no model is called.
 
-    `in_scan_job` says that the review runs in the dedicated scan Job pod (ADR 0076, #8730),
-    whose seccomp profile refuses the user namespace that the sandbox needs. There the tools
-    start with the direct executor, the pod is the isolation boundary, and a scanner that the
-    image lacks is listed as not installed and raises `ReviewScannerMissingError`. In a runner
-    pod (`in_runner=True` without `in_scan_job`), no scanner starts and each scanner is listed as
-    not run. Everywhere else the review runs its tools in the bubblewrap sandbox (#2096).
+    `in_runner` says that the review runs in the pod of a runner Job, whose seccomp profile
+    refuses the user namespace that the sandbox needs. There no scanner starts, and the review
+    lists each scanner as not run (ADR 0081). Everywhere else the review runs its tools in the
+    bubblewrap sandbox (#2096).
     """
     from devops_cli.lang import MESSAGES
 
@@ -1600,7 +1578,7 @@ def execute_review_workflow(
         review_tool_executor,
     )
 
-    executor = review_tool_executor(in_scan_job=in_scan_job, in_runner=in_runner)
+    executor = review_tool_executor(in_runner=in_runner)
     session = _SessionRun()
     try:
         with _logged_session(
@@ -1628,7 +1606,6 @@ def execute_review_workflow(
                 session_id=session_id,
                 partial_context=partial_context,
                 in_runner=in_runner,
-                in_scan_job=in_scan_job,
                 repo=repo,
                 session=session,
             )
@@ -1657,7 +1634,6 @@ def _run_review_with_executor(
     session_id: str | None,
     partial_context: bool,
     in_runner: bool,
-    in_scan_job: bool = False,
     repo: str | None = None,
     session: _SessionRun | None = None,
 ) -> list[ReviewResult | str]:
@@ -1690,12 +1666,7 @@ def _run_review_with_executor(
     if session is not None:
         session.orchestrator = orchestrator
     if not all_files:
-        routed_results = _review_routed_files_only(
-            orchestrator, stage_flags, in_runner=in_runner, repo=repo
-        )
-        if in_scan_job:
-            _raise_for_missing_scanners(orchestrator)
-        return routed_results
+        return _review_routed_files_only(orchestrator, stage_flags, in_runner=in_runner, repo=repo)
 
     n_af = len(all_files)
     with trace_span(
@@ -1721,6 +1692,4 @@ def _run_review_with_executor(
             in_runner=in_runner,
             repo=repo,
         )
-        if in_scan_job:
-            _raise_for_missing_scanners(orchestrator)
         return results or []

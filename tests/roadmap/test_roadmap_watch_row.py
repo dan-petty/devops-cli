@@ -24,7 +24,6 @@ from devops_cli.config.constants import (
     CONST_FAIL_TO_PASS_CHECK_NAME,
     CONST_ROADMAP_IMPLEMENT_JOB_STEP,
     CONST_ROADMAP_WATCH_LEDGER_FILENAME,
-    CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
 )
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.check_verdict import CheckBucket
@@ -58,8 +57,10 @@ from devops_cli.roadmap.watch_row import (
     _latest_contexts,
     watch_round,
 )
-from devops_cli.telemetry.instruments import ROADMAP_PERSON_CAUSE_INFLOW_TOTAL
-from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.instruments import (
+    ROADMAP_PERSON_CAUSE_INFLOW_TOTAL,
+    SERVICE_FIX_CHECKS_JOBS_TOTAL,
+)
 from tests.support.fakes.github import (
     GitHubApiFake,
     github_json,
@@ -67,7 +68,7 @@ from tests.support.fakes.github import (
     route_file,
 )
 from tests.support.fakes.kubernetes import FakeCluster, pod
-from tests.support.fakes.otlp import FakeCollector
+from tests.support.fakes.otlp import FakeCollector, counter_value
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import cronjob_template
@@ -424,6 +425,7 @@ def test_a_kubernetes_or_configuration_error_of_the_fix_round_does_not_fail_the_
     config: Any,
     caplog: pytest.LogCaptureFixture,
     broken: str,
+    otlp: FakeCollector,
 ) -> None:
     """A missing CronJob (`ClusterJobError`) or limits that do not nest (`ConfigurationError`)
     stop only the fix-checks round: the row logs and counts the error, writes its ledger and
@@ -465,12 +467,12 @@ def test_a_kubernetes_or_configuration_error_of_the_fix_round_does_not_fail_the_
     )
     ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
     labels = {"repo": REPO, "result": "round_error"}
-    before = GLOBAL_METRICS.get_counter_value(CONST_SERVICE_METRIC_FIX_CHECKS_JOBS, labels=labels)
+    before = counter_value(otlp, SERVICE_FIX_CHECKS_JOBS_TOTAL.name, labels)
 
     with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.fix_checks_row"):
         result = watch_round(store, repo=REPO, ledger_path=ledger, now=NOW)
 
-    after = GLOBAL_METRICS.get_counter_value(CONST_SERVICE_METRIC_FIX_CHECKS_JOBS, labels=labels)
+    after = counter_value(otlp, SERVICE_FIX_CHECKS_JOBS_TOTAL.name, labels)
     assert (
         result.watched,
         result.failed_heads,

@@ -42,7 +42,7 @@ tests:
       - panel: "Implement success by class"
         ref_id: A
         variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: '(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo",result="succeeded"}[$__range])) or sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__range])) * 0) / clamp_min(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__range])), 1)'
+        expr: '(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo",result="succeeded"}[$__range] anchored)) or sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__range] anchored)) * 0) / clamp_min(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__range] anchored)), 1)'
         eval_time: 2h
         exp_samples:
           - labels: '{item_class="feat"}'
@@ -52,7 +52,7 @@ tests:
       - panel: "Repair rounds by class"
         ref_id: A
         variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~"$job",repo=~"$repo"}[$__range]))'
+        expr: 'sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~"$job",repo=~"$repo"}[$__range] anchored))'
         eval_time: 2h
         exp_samples:
           - labels: '{item_class="feat"}'
@@ -60,11 +60,31 @@ tests:
       - panel: "Tokens per delivered item"
         ref_id: A
         variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
-        expr: 'sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__range])) / sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo",result="succeeded"}[$__range]))'
+        expr: 'sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__range] anchored)) / sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo",result="succeeded"}[$__range] anchored))'
         eval_time: 2h
         exp_samples:
           - labels: '{item_class="feat"}'
             value: 50000
+
+  # Two sweep pods that each send 0 and then their repair rounds, and end (#11126): the panel adds
+  # the real differences, and no extrapolated value.
+  - name: two sweep pods send their repair rounds as 0 and then N (#11126)
+    shape: zero_start
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_implement_repair_rounds_total{job="roadmap-sweep", instance="roadmap-sweep-a", repo="example/app", item_class="feat"}'
+        values: "_x69 0 1"
+      - series: 'devops_cli_service_implement_repair_rounds_total{job="roadmap-sweep", instance="roadmap-sweep-b", repo="example/app", item_class="feat"}'
+        values: "_x89 0 2"
+    promql_expr_test:
+      - panel: "Repair rounds by class"
+        ref_id: A
+        variables: { __range: 2h, job: roadmap-sweep, repo: example/app }
+        expr: 'sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~"$job",repo=~"$repo"}[$__range] anchored))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{item_class="feat"}'
+            value: 3
 
   - name: gateway spend groups by repository and labels unscoped calls as no repository
     shape: sparse_counter

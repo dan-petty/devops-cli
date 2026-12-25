@@ -1,6 +1,5 @@
 # What the roadmap Service may do in namespace devops: create the runner Jobs from CronJob
-# devops-cli-runner and from the three CronJobs of k8s/devops/runner-sizes (#11185), and the review
-# scan Job from CronJob devops-cli-scan-run (ADR 0076, #8730), list
+# devops-cli-runner and from the three CronJobs of k8s/devops/runner-sizes (#11185), list
 # Jobs, patch the deadline and the annotations of a Job while it makes progress (#3063), delete a
 # waiting fix-checks Job (#6018), list their pods, read a pod's log, and read the digest of its own
 # image in Deployment roadmap-service (#2917). The stage unit of an item is a Workflow of
@@ -34,7 +33,6 @@ rules:
       - devops-cli-runner-docs-audit
       - devops-cli-runner-fix-conflict
       - devops-cli-runner-infra-plan
-      - devops-cli-scan-run
     verbs: ["get"]
   # The Service reads the digest of its own image for the row release_comments, which says when a
   # release runs in the cluster. The Deployment holds no secret value.

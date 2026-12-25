@@ -12,17 +12,6 @@ The devops perimeter SHALL admit egress from the pods of namespace `devops` to n
 - **WHEN** a throwaway pod in namespace `devops` runs `nc -w 3 qdrant.llm.svc.cluster.local 6333` and `nc -w 3 qdrant.llm.svc.cluster.local 6334`, started with `kubectl run --rm -i --restart=Never`
 - **THEN** the connect to TCP 6333 succeeds, and the connect to TCP 6334 times out
 
-### Requirement: The planner run Job denies all egress
-The stack SHALL hold NetworkPolicy `devops-cli-scan-run` selecting `app.kubernetes.io/name: devops-cli-scan-run` with `policyTypes: [Egress]` and no egress rule. The default perimeter policies `devops-default-perimeter-ingress` and `devops-default-perimeter-egress` SHALL exclude `devops-cli-scan-run` so the scan pod reaches no network (ADR 0076).
-
-#### Scenario: The egress rules of the planner run Job pod
-- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` renders `k8s/devops`
-- **THEN** `devops-cli-scan-run` is the sole NetworkPolicy selecting the pod of CronJob `devops-cli-scan-run` and holds `Egress` with no egress rule
-
-#### Scenario: A pod with the planner label reaches no address
-- **WHEN** a throwaway pod with the label `app.kubernetes.io/name: devops-cli-scan-run` in namespace `devops` runs `nc -w 3 <CoreDNS Service address> 53`, started with `kubectl run --rm -i --restart=Never`
-- **THEN** the connect times out, so the pod reaches not even DNS
-
 ### Requirement: Argo Workflow pods reach the API server on TCP 6443 only
 The stack SHALL hold NetworkPolicy `argo-workflow-egress`. It SHALL select each pod with the label key `workflows.argoproj.io/workflow` (operator `Exists`), set `policyTypes: [Egress]`, and hold one egress rule: TCP 6443 to `0.0.0.0/0` with `169.254.169.254/32` excluded.
 
@@ -53,7 +42,7 @@ The policy `browser-check-client` in `k8s/devops/networkpolicy-research.yaml` SH
 - **THEN** the label probe pod, which carries no `browser-client` label, gets no connection to TCP 3000 of the browser Service, and the check Job pod, which carries the label, loads the public page
 
 ### Requirement: The cluster document names what a cluster Job reaches
-`docs/CLUSTER.md` SHALL name the services that a cluster Job reaches and the ones that it does not: Qdrant on TCP 6333 for each Job but the planner run Job, Prometheus on TCP 9090 for the pod of CronJob `openrouter-reconcile`, Alertmanager on TCP 9093 for the pods of WorkflowTemplate `roadmap-stage`, Loki only through an egress rule, today the grade-check pods, Grafana and Argo CD for no Job, and a repository checkout in the planner run Job alone.
+`docs/CLUSTER.md` SHALL name the services that a cluster Job reaches and the ones that it does not: Qdrant on TCP 6333 for each Job, Prometheus on TCP 9090 for the pod of CronJob `openrouter-reconcile`, Alertmanager on TCP 9093 for the pods of WorkflowTemplate `roadmap-stage`, Loki only through an egress rule, today the grade-check and outcome-fit pods, and Grafana and Argo CD for no Job.
 
 #### Scenario: The wrong sentence is gone
 - **WHEN** `git grep -n "Commands that need Qdrant" docs/CLUSTER.md` runs
