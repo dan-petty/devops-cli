@@ -281,7 +281,8 @@ def _opa_package_names(data_path: Path) -> set[str]:
     names: set[str] = set()
     for path in (path for path in found if not path.is_dir()):
         try:
-            text = path.read_text(encoding="utf-8-sig")
+            # A Rego comment ends only at a line feed, so a lone carriage return stays as it is.
+            text = path.read_text(encoding="utf-8-sig", newline="")
         except (OSError, UnicodeDecodeError) as exc:
             raise KubernetesError(f"OPA policy file {path} cannot be read: {exc}") from exc
         name = _opa_package_name(text)

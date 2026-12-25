@@ -971,17 +971,20 @@ def test_cli_validate_policy_fails_on_a_rego_file_without_a_readable_package(
     assert process_fake.calls == []
 
 
+@pytest.mark.parametrize("line_break", ["\u2028", "\r"])
 def test_cli_validate_policy_reads_the_package_from_the_declaration_only(
-    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path, line_break: str
 ) -> None:
-    """A line `package other` in a comment or in a raw string is no declaration. It does not hide
-    that the name of the package is on a second line (#11462)."""
+    """A line `package other` in a comment or in a raw string is no declaration, and a comment ends
+    only at a line feed. The line does not hide that the name of the package is on a second line
+    (#11462)."""
     manifest = tmp_path / "pod.yaml"
     manifest.write_text("apiVersion: v1\nkind: Pod\n")
     policy = tmp_path / "b.rego"
     policy.write_text(
-        "# note\u2028package other\n\npackage\nk8s\n\ntext := `\npackage other\n`\n",
+        f"# note{line_break}package other\n\npackage\nk8s\n\ntext := `\npackage other\n`\n",
         encoding="utf-8",
+        newline="",
     )
 
     result = cli(

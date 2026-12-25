@@ -87,7 +87,7 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
   - Verification: `$ uv run pytest -n 4 tests/config/test_command_builders.py tests/k8s/test_k8s_policy.py` (both updated cases fail before task 3.2)
 - [x] 3.2 In `src/devops_cli/config/commands.py`, make `build_kyverno_validate_cmd` pass `"-v", "0"`
   after `"apply"`, and update its docstring. In `src/devops_cli/k8s/policy.py`, add
-  `_KYVERNO_PARSE_ERROR_MARKERS: Final[tuple[str, ...]] = ("Non-fatal parsing error for single document",)`,
+  `_KYVERNO_PARSE_ERROR: Final[tuple[str, ...]] = ("Non-fatal parsing error for single document",)`,
   give `_rule_results_of_run` a keyword parameter `stderr_error` with a function, and raise
   `KubernetesError(f"Kyverno did not parse a policy document: {line.strip()}")` for the first stderr
   line that the function returns after the `127` check and before `parse`, whatever the exit code and
