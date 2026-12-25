@@ -410,6 +410,28 @@ def test_an_item_that_names_an_open_issue_by_its_quoted_title_is_left_out(
     )
 
 
+def test_a_copy_of_an_outside_account_changes_no_wait_of_a_ready_item(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """Any account can open an issue with the title of a blocker, and intake can place it. The copy
+    hides no open blocker and holds no item whose blocker closed (#11483)."""
+    titles = {
+        "feat(roadmap): keep schedules in Valkey": GitHubState.OPEN,
+        "feat(roadmap): run refine in a pod": GitHubState.CLOSED,
+    }
+    blocker, _ = [_seed(store, title, status="New", state=state) for title, state in titles.items()]
+    waiting, free = [_seed(store, body=f'### Dependencies\n\n- "{title}".\n') for title in titles]
+    for title in titles:
+        _seed(store, title, status="New", author="NONE", author_login="someone")
+
+    selection = _select(store)
+
+    assert (_numbers(selection), _reasons(selection).get(waiting)) == (
+        [free],
+        MESSAGES.roadmap.stage_left_dependency.format(issues=f"#{blocker}"),
+    )
+
+
 def test_a_held_item_is_left_out_with_the_sentence_of_its_holder(
     store: InMemoryRoadmapStore,
 ) -> None:

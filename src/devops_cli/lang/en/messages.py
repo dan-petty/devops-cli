@@ -3444,8 +3444,8 @@ class RoadmapMessages:
     )
     refine_failure_open: str = "Open: {question}"
     refine_failure_dependency: str = (
-        'The Dependencies section names "{title}", and no single issue has this title. '
-        "Write the dependency as #<number>."
+        'The Dependencies section names "{title}", and no single issue of a trusted account has '
+        "this title. Write the dependency as #<number>."
     )
     refine_failure_searched: str = "Searched: {calls}"
     refine_failure_none_searched: str = "Searched: nothing"

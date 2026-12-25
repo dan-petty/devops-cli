@@ -180,11 +180,12 @@ def test_a_task_waits_for_a_blocker_that_intake_did_not_place() -> None:
     assert runnable_tasks(store) == []
 
 
+@pytest.mark.parametrize("placed", [True, False])
 @pytest.mark.parametrize("blocker_open", [True, False])
-def test_an_outside_account_changes_no_wait_of_a_task(blocker_open: bool) -> None:
+def test_an_outside_account_changes_no_wait_of_a_task(blocker_open: bool, placed: bool) -> None:
     """A dependency can name an issue by its title, and any account can open an issue with that
-    title. The copy neither hides an open blocker nor holds a free task. An issue that the task
-    names by its number holds it, whoever opened it (#11368)."""
+    title. The copy neither hides an open blocker nor holds a free task (#11368), also when intake
+    placed it (#11483). An issue that the task names by its number holds it, whoever opened it."""
     store = InMemoryRoadmapStore(repo=REPO)
     blocker = store.seed_issue("feat: collect it", labels=["type/feature"], fields=NEW)
     waiting = _new_task(store, body='Judge it.\n\n## Dependencies\n\n- "feat: collect it"\n')
@@ -194,7 +195,7 @@ def test_an_outside_account_changes_no_wait_of_a_task(blocker_open: bool) -> Non
     assert before == ([] if blocker_open else [waiting])
 
     outside = {"author_association": "NONE", "author_login": "someone"}
-    copy = store.seed_issue("feat: collect it", **outside)
+    copy = store.seed_issue("feat: collect it", fields=NEW if placed else None, **outside)
 
     assert [item.number for item in runnable_tasks(store)] == before
     store.write_issue_body(waiting, f"Judge it.\n\n## Dependencies\n\n- #{copy}\n")
