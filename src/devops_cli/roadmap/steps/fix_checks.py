@@ -7,7 +7,9 @@ Enforces safety bounds:
 - Skip when the head commit moved, also when the lease of the push finds that it moved (#5027).
 - Skip a head and check whose last round ended failed, stopped or wait (#5983). A round that did not
   judge the work, such as one that the model gateway ended, records no end (`is_lost`, #11284), so
-  the next attempt of the watch row runs on the same head and check.
+  the next attempt of the watch row runs on the same head and check. A Job with no result line and
+  a failure class whose action is not `retry`, such as `oom` with `raise_limit`, ends its unit and
+  gets no next attempt (#11524).
 - Soft cap of `roadmap.fix_checks.soft_cap_rounds` rounds, 3 by default, extendable when the error
   count decreases (#9492).
 - Hard cap of 5 rounds.

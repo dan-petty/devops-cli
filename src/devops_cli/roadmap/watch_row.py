@@ -105,6 +105,7 @@ from devops_cli.roadmap.fix_checks_row import (
     FixDue,
     conflict_unit_ended,
     conflict_units_ended,
+    last_conflict_failure,
     round_failed,
     run_fix_checks_round,
     run_fix_conflict_round,
@@ -903,12 +904,16 @@ def _stop_cause(
     """The failed check, the class and the reason of a stop of the row. A fix round that had a
     failure class gives the class of the stop, and the reason names it (`last_failure`, #11284):
     the default classes say that the code failed or that the fix changed nothing, which is not true
-    for a round that, for example, got no answer of the model. A cancelled check has no fix round
-    (`fix_checks_check`), so it keeps the class of `_stop_class`."""
+    for a round that, for example, got no answer of the model. A conflict takes the class of its last
+    fix-conflict round in the same way (`last_conflict_failure`, #11524). A cancelled check has no
+    fix round (`fix_checks_check`), so it keeps the class of `_stop_class`."""
     texts = MESSAGES.roadmap
     if found.verdict is PRVerdict.CONFLICT:
         reason = texts.watch_stop_conflict.format(pull=state.pull, base=state.base_ref)
-        return None, FailureClass.CONFLICT, reason
+        last = last_conflict_failure(item.job_record, state.pull, state.base_ref, state.head_sha)
+        if last is None:
+            return None, FailureClass.CONFLICT, reason
+        return None, last, reason + _last_round(last, RoadmapJob.FIX_CONFLICT)
     reviewed = found.verdict is PRVerdict.READY
     if reviewed and state.review is ReviewNext.GIVE_UP:
         reason = texts.watch_stop_no_review.format(pull=state.pull, tries=MAX_REVIEW_TRIES)
@@ -925,7 +930,12 @@ def _stop_cause(
         reason = texts.watch_stop_check.format(pull=state.pull, check=check)
     if last is None:
         return check, klass, reason
-    return check, last, reason + texts.watch_stop_last_round.format(failure_class=last.value)
+    return check, last, reason + _last_round(last, RoadmapJob.FIX_CHECKS)
+
+
+def _last_round(failure: FailureClass, job: RoadmapJob) -> str:
+    """The sentences of a stop on the last fix round of `job`, which ended with `failure`."""
+    return MESSAGES.roadmap.watch_stop_last_round.format(failure_class=failure.value, job=job.value)
 
 
 def _review_stop_marks(item: Item, state: WatchState) -> dict[Any, str | None]:

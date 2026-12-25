@@ -35,6 +35,7 @@ from devops_cli.k8s.cluster_job import (
     JOB_NAME_LABEL_VALUE,
     MANAGED_BY_LABEL,
     MANAGED_BY_LABEL_VALUE,
+    RUNNER_FIX_CONFLICT_TEMPLATE,
     RUNNER_TEMPLATE,
     UNIT_KEY_ANNOTATION,
 )
@@ -70,7 +71,7 @@ from tests.support.fakes.github import (
     route_compare_files,
     route_file,
 )
-from tests.support.fakes.kubernetes import FakeCluster, pod
+from tests.support.fakes.kubernetes import FakeCluster, pod, status, terminated
 from tests.support.fakes.otlp import FakeCollector, counter_value
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -4045,3 +4046,102 @@ def test_watch_round_skips_invalid_unmatched_or_unreadable_discard_marks(
     )
 
     assert result.review_due == ()
+
+
+def test_a_conflict_unit_that_ended_for_its_memory_stops_the_item_with_its_class(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+) -> None:
+    """The stop of a conflict takes the class of its last fix-conflict round, so its comment names
+    `oom` and `raise_limit`, and not a repair of the code (#11524)."""
+    config(roadmap={"fix_conflict": {"mode": "on"}})
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
+        cronjob_template(RUNNER_TEMPLATE),
+        cronjob_template(RUNNER_FIX_CONFLICT_TEMPLATE),
+    ]
+    issue, pr_num = _drafted_delivery(store)
+    node = _delivery_node(
+        pr_num,
+        issue,
+        mergeable="CONFLICTING",
+        check_state="SUCCESS",
+        check_conclusion="SUCCESS",
+    )
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+    _rounds(store, github_api, ledger, [node], (0,))
+    (job,) = _fix_jobs(cluster)
+    ended_at = (NOW + timedelta(minutes=5)).isoformat()
+    job["status"] = {
+        "conditions": [{"type": "Failed", "status": "True", "lastTransitionTime": ended_at}]
+    }
+    cluster.core.answers["list_namespaced_pod"] = [
+        pod(
+            f"{job['metadata']['name']}-x1",
+            "devops",
+            statuses=[status("runner", terminated(137, "OOMKilled"))],
+        )
+    ]
+    cluster.core.answers["read_namespaced_pod_log"] = "no result line\n"
+
+    _rounds(store, github_api, ledger, [node] * 3, (6, 40, 200))
+
+    assert len(_fix_jobs(cluster)) == 1
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "oom", "stopped", 1)
+    [stop] = store.comments_on(issue)
+    assert "`raise_limit`" in stop.body
+    assert "of the job `fix_conflict`" in stop.body
+
+
+def test_a_fix_unit_that_ended_for_its_memory_stops_the_item_and_a_retry_starts_it(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    config: Any,
+    cluster: FakeCluster,
+) -> None:
+    """A fix-checks unit with the outcome `none` and the class `oom` gets no next attempt by
+    itself. The watch row stops the item with Status Blocked, the class `oom` and a stop comment
+    that names `oom` and `raise_limit`. `implement: retry` clears the stop and starts the unit
+    again (#11524)."""
+    on = {"mode": "on"}
+    config(roadmap={"fix_checks": on, "implement": {"continuations_per_item": 1}})
+    cluster.custom_objects.objects[("batch", "v1", "cronjobs")] = [
+        cronjob_template(RUNNER_TEMPLATE)
+    ]
+    issue, _pull, node = _fix_case(store, github_api, review=False)
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    _rounds(store, github_api, ledger, [node], (0,))
+    (job,) = _fix_jobs(cluster)
+    job["status"] = {
+        "conditions": [
+            {
+                "type": "Complete",
+                "status": "True",
+                "lastTransitionTime": (NOW + timedelta(minutes=5)).isoformat(),
+            }
+        ]
+    }
+    name = job["metadata"]["name"]
+    cluster.core.answers["list_namespaced_pod"] = [
+        pod(f"{name}-x1", "devops", statuses=[status("runner", terminated(137, "OOMKilled"))])
+    ]
+    cluster.core.answers["read_namespaced_pod_log"] = "no result line\n"
+
+    _rounds(store, github_api, ledger, [node], (31,))
+    _rounds(store, github_api, ledger, [node], (62,))
+    assert len(_fix_jobs(cluster)) == 1
+    assert _stop_facts(store, issue) == ("Blocked", "pull request", "oom", "stopped", 1)
+    [stop] = store.comments_on(issue)
+    assert "oom" in stop.body
+    assert "raise_limit" in stop.body
+    assert "of the job `fix_checks`" in stop.body
+
+    _retry(store, issue)
+    _rounds(store, github_api, ledger, [node], (93,))
+
+    assert len(_fix_jobs(cluster)) == 2
+    assert _fix_jobs(cluster)[-1]["metadata"]["annotations"]["roadmap.devops-cli/attempt"] == "2"
