@@ -139,7 +139,7 @@ def kubernetes_manifests(target: Path) -> list[Path]:
     ]
 
 
-def _kubeconform_finding(resource: dict[str, Any]) -> Finding:
+def _kubeconform_finding(resource: dict[str, Any], target_path: str) -> Finding:
     """One resource of a kubeconform report as a HIGH finding at its manifest and object.
 
     kubeconform writes the `filename`, `kind`, `name`, `status` and `msg` of each resource, and
@@ -147,7 +147,7 @@ def _kubeconform_finding(resource: dict[str, Any]) -> Finding:
     `Kind/name`, as kube-linter and Pluto name it. A resource that kubeconform could not read,
     such as a file that is not YAML, has an empty `kind`, and is named by its manifest alone.
     """
-    manifest = manifest_location(resource["filename"])
+    manifest = manifest_location(resource["filename"], target_path)
     kind, name, status = resource["kind"], resource["name"], resource["status"]
     location = f"{manifest}:{manifest_object_key(kind, name)}" if kind else manifest
     subject = f"{kind} '{name}'" if kind else manifest
@@ -178,12 +178,12 @@ def _kubeconform_finding(resource: dict[str, Any]) -> Finding:
     )
 
 
-def parse_kubeconform_json(data: dict[str, Any]) -> list[Finding]:
+def parse_kubeconform_json(data: dict[str, Any], target_path: str = "") -> list[Finding]:
     """The findings of the one JSON object that `kubeconform -output json` writes: one for each
     resource with `statusInvalid` or `statusError`, in the order of the report. A resource that
     is valid or that kubeconform skipped, which only `-verbose` lists, is no finding."""
     return [
-        _kubeconform_finding(resource)
+        _kubeconform_finding(resource, target_path)
         for resource in data["resources"]
         if resource["status"] in CONST_KUBECONFORM_FINDING_STATUSES
     ]
@@ -223,7 +223,7 @@ class KubeconformScanner(BaseSecurityScanner):
 
     def parse_output(self, data: Any, target_path: Path) -> list[Finding]:
         """Parse the one JSON object that kubeconform writes into Finding models."""
-        return parse_kubeconform_json(data)
+        return parse_kubeconform_json(data, target_path=str(target_path))
 
 
 @trace_span("k8s.kubeconform")

@@ -36,21 +36,26 @@ _REVIEW_EXCLUDED_CHECKS: Final[Mapping[str, str]] = MappingProxyType(
 _REVIEW_CONFIG: Final[str] = yaml.safe_dump({"checks": {"exclude": list(_REVIEW_EXCLUDED_CHECKS)}})
 
 
-def manifest_location(target_path: str) -> str:
-    """The scanned manifest's path relative to the working tree that holds it.
+def manifest_location(manifest_path: str, scan_target: str = "") -> str:
+    """The scanned manifest's path relative to the working tree that holds `scan_target`.
 
-    The tree is found from the manifest, not from the working directory of the process, so a
-    review of another checkout names the manifest by its path there (#2098). A manifest that no
-    tree holds is named by its file name alone.
+    The tree is found from the target of the scan, not from the working directory of the process,
+    so a review of another checkout names the manifest by its path there (#2098), and a scan of a
+    folder that holds more than one checkout keeps their manifests apart. A manifest outside that
+    tree, or of a scan that names no target, takes the tree that holds the manifest. When no tree
+    holds the target, a scan of one manifest names it by its file name alone.
     """
-    if not target_path:
+    if not manifest_path:
         return ""
-    manifest = Path(target_path)
+    manifest = Path(manifest_path)
     try:
-        from devops_cli.core.repo import find_worktree_root
+        from devops_cli.core.repo import find_repo_root
 
         resolved = manifest.resolve()
-        return str(resolved.relative_to(find_worktree_root(resolved)))
+        root = find_repo_root(scan_target or resolved)
+        if not resolved.is_relative_to(root):
+            root = find_repo_root(resolved)
+        return str(resolved.relative_to(root))
     except Exception:  # noqa: BLE001
         return manifest.name
 
@@ -90,7 +95,7 @@ def _finding_from_report(report: dict[str, Any], target_path: str) -> Finding:
     file_path = ((report.get("Object") or {}).get("Metadata") or {}).get("FilePath")
     return Finding(
         severity="MEDIUM",
-        location=f"{manifest_location(file_path or target_path)}:{symbol}",
+        location=f"{manifest_location(file_path or target_path, target_path)}:{symbol}",
         title=f"[{check}] {message}",
         description=f"{message} for {kind} '{name}'.",
         fix=report.get("Remediation")
