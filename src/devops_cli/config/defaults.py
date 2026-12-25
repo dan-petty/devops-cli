@@ -600,6 +600,9 @@ DEFAULT_OTEL_EXPORT_QUEUE_MAX_PAYLOADS: int = 256
 # How often an interactive user is told, per endpoint, that telemetry exports fail.
 DEFAULT_OTEL_WARNING_INTERVAL_SECONDS: int = 86400
 DEFAULT_TELEMETRY_TEST_NAME: str = "devops-cli.manual_test"
+# Longest `telemetry test` waits for its export. One export attempt can take 4 s, 1 s each for the
+# pool, the connection, the write and the read, so its error comes before this deadline.
+DEFAULT_TELEMETRY_TEST_FLUSH_SECONDS: float = 5.0
 # `telemetry profile` polls Tempo until a trace stops growing, for at most this long.
 DEFAULT_TELEMETRY_PROFILE_POLL_SECONDS: float = 10.0
 DEFAULT_TELEMETRY_PROFILE_POLL_INTERVAL_SECONDS: float = 0.5

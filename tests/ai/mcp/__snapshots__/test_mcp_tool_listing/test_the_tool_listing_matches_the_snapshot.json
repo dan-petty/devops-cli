@@ -7312,7 +7312,7 @@
     }
   },
   "telemetry_test": {
-    "description": "Emit a test OpenTelemetry trace span and metric to the configured collector.",
+    "description": "Send a test OpenTelemetry trace span and metric to the configured collector, and report the export result.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

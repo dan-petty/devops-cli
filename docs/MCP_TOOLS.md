@@ -152,7 +152,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`telemetry_logfire`](#telemetry_logfire) | `true` | Display the status of the Logfire bridge. |
 | [`telemetry_profile`](#telemetry_profile) | `true` | Run a devops-cli command, or name a trace, and show its span waterfall as Tempo recorded it. |
 | [`telemetry_status`](#telemetry_status) | `true` | Check OpenTelemetry collector health, Tempo endpoint, and trace propagation status. |
-| [`telemetry_test`](#telemetry_test) | `false` | Emit a test OpenTelemetry trace span and metric to the configured collector. |
+| [`telemetry_test`](#telemetry_test) | `false` | Send a test OpenTelemetry trace span and metric to the configured collector, and report the export result. |
 | [`telemetry_usage_errors`](#telemetry_usage_errors) | `true` | Rank CLI usage errors and assign fix proposal classes. |
 | [`tf_apply`](#tf_apply) | `false` | Create or update OpenTofu infrastructure. |
 | [`tf_cost_breakdown`](#tf_cost_breakdown) | `true` | Estimate monthly and hourly cloud infrastructure costs using Infracost. |
@@ -2574,7 +2574,7 @@ Check OpenTelemetry collector health, Tempo endpoint, and trace propagation stat
 
 ### `telemetry_test`
 
-Emit a test OpenTelemetry trace span and metric to the configured collector.
+Send a test OpenTelemetry trace span and metric to the configured collector, and report the export result.
 
 **Annotations:** `readOnlyHint: false`
 
