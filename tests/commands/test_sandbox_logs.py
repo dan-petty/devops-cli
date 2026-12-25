@@ -576,6 +576,14 @@ def test_cli_sandbox_logs_nonexistent_identifier_clean_exit(
             "thread 'main' panicked at explicit panic, src/main.rs:2:5",
             "explicit panic",
         ),
+        (
+            "thread 'main' panicked at invalid time 12:34:56: bad, src/main.rs:2:5",
+            "invalid time 12:34:56: bad",
+        ),
+        (
+            "thread 'main' panicked at expected a, got b, src/main.rs:2:5",
+            "expected a, got b",
+        ),
     ],
 )
 def test_each_rust_panic_header_gives_one_incident(header: str, message: str) -> None:

@@ -51,10 +51,13 @@ _RE_JAVA_FRAME: Final[re.Pattern[str]] = re.compile(
 
 # Rust 1.73 and later print `panicked at <file>:<line>:<column>:` and put the message on the next
 # line. Rust 1.91 and later add the thread id `(<id>)` after the thread name. The two older forms
-# have a quoted or an unquoted message before the location.
+# have a quoted or an unquoted message before the location, so a line that ends with
+# `, <file>:<line>` is an older form, also when its message holds a text such as `12:34:56:`.
 _RE_RUST_START: Final[re.Pattern[str]] = re.compile(
     r"^thread '.*'(?: \(\d+\))? panicked at "
-    r"(?:'(?P<quoted>.*)', .*|.+?:\d+:\d+:(?:\s*(?P<inline>.*))?|(?P<bare>[^,]+), .*)$"
+    r"(?:'(?P<quoted>.*)', .*"
+    r"|(?!.*, [^,]+:\d+$).+?:\d+:\d+:(?:\s*(?P<inline>.*))?"
+    r"|(?P<bare>.+), .*)$"
 )
 _RE_RUST_FRAME: Final[re.Pattern[str]] = re.compile(
     r"^(?:stack backtrace:|\s*\d+:\s+.*|\s*at\s+.*)"
