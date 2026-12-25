@@ -1908,7 +1908,7 @@ class ServiceConfig(BaseModel):
         default=DEFAULT_SERVICE_WEBHOOK_URL,
     )
     github_requests_per_hour: Annotated[int, Variable()] = Field(
-        description="The most GitHub requests the Service and cluster Jobs of one GitHub App installation send together in any one hour in `valkey-roadmap`; a 304 answer keeps its place, and a request that the window has no room for waits. The alert RoadmapServiceGitHubRequestsHigh follows this limit",
+        description="The most GitHub requests the Service and cluster Jobs of one GitHub App installation send together in any one hour in `valkey-roadmap`, for each rate-limit resource of GitHub (`core`, `graphql`, `search`); a 304 answer keeps its place, and a request that its window has no room for waits. The alert RoadmapServiceGitHubRequestsHigh follows this limit",
         default=DEFAULT_SERVICE_GITHUB_REQUESTS_PER_HOUR,
         gt=0,
     )

@@ -360,3 +360,5 @@ The naming record of #4533 owns the object names, the labels, the Valkey key for
 2026-12-13: Fact out of date: section 8, row `fix-checks`, Rounds. The soft cap setting is `roadmap.fix_checks.soft_cap_rounds`, not `roadmap.implement.repair_rounds` (#9492).
 
 2026-12-24: Fact out of date: section 8, row `fix-checks`, Marker. The step also writes the record key `fix_checks.failure`, the failure class of the round. A round that did not judge the work writes only its unit in `fix_checks.units`, with its class, and the same head gets the next attempt (#11284).
+
+2026-12-25: Fact out of date: section 4. The self-cap of an hour is one window for each rate-limit resource of GitHub, and not one window of all requests (#11446).

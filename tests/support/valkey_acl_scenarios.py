@@ -52,8 +52,12 @@ ACL_PASSWORDS = {
 }
 # 2026-12-11T00:00:00Z: the clock of each write of the sentinel.
 FIXED_CLOCK = 1_796_947_200.0
-# A key of a request window of a probe installation, as `limits` names it.
-WINDOW_KEY = "roadmap:v1:limits:LIMITER/check-probe/all/1/1/hour"
+# The keys of two request windows of a probe installation, as `limits` names them. Each rate-limit
+# resource of GitHub has its own window (#11446).
+WINDOW_KEYS = (
+    "roadmap:v1:limits:LIMITER/check-probe/core/1/1/hour",
+    "roadmap:v1:limits:LIMITER/check-probe/graphql/1/1/hour",
+)
 DELIVERY_KEY = "roadmap:v1:delivery:acl-probe"
 # The maintenance pause of the Service, and the end time of the pause of the scenario (#8979).
 PAUSE_KEY = "roadmap:pause"
@@ -143,12 +147,14 @@ def router_is_refused_keys_and_config_get(client: valkey.Valkey) -> tuple[Any, .
 
 
 def router_runs_the_window_commands(client: valkey.Valkey) -> tuple[Any, ...]:
-    """router runs TIME, SCRIPT LOAD and EVALSHA on a window key, and deletes the exact key."""
+    """router runs TIME, SCRIPT LOAD and EVALSHA on each window key, and deletes the exact key."""
     seconds_and_micros = client.execute_command("TIME")
-    pushed = client.lpush(WINDOW_KEY, "1")
     sha = client.script_load(SCRIPT)
-    length = client.evalsha(sha, 1, WINDOW_KEY)
-    return len(seconds_and_micros), pushed, len(sha), length, client.delete(WINDOW_KEY)
+    windows = [
+        (client.lpush(key, "1"), client.evalsha(sha, 1, key), client.delete(key))
+        for key in WINDOW_KEYS
+    ]
+    return len(seconds_and_micros), len(sha), *windows
 
 
 def sweep_reads_the_sentinel(client: valkey.Valkey) -> tuple[Any, ...]:
