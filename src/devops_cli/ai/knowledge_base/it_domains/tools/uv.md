@@ -87,7 +87,7 @@ uv audit
 
 ## 6. General Standards & Reference Guidelines
 
-- **Python Version Tracking**: Target Python 3.14+ runtime environments (`requires-python = ">=3.14"` in `pyproject.toml`).
+- **Python Version Tracking**: `requires-python` in `pyproject.toml` sets the lowest Python version. `uv` reads it when it resolves `uv.lock` and when it selects an interpreter.
 - **Build Backend**: Use standard build backends such as `hatchling` (`[build-system] requires = ["hatchling"]`).
 - **Target Agnostic Tooling**: Never assume local project paths; always resolve the active repository root dynamically via `pyproject.toml` or `git rev-parse --show-toplevel`.
 

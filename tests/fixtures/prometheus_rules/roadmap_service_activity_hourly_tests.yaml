@@ -23,7 +23,7 @@ tests:
     input_series:
       - series: 'devops_cli_web_searches_total{backend="firecrawl", job="roadmap-service", instance="roadmap-service", result="402"}'
         values: '2x150'
-      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", instance="roadmap-service", repo="example/app"}'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
         values: '2x150'
     alert_rule_test:
       - eval_time: 150h
@@ -41,7 +41,7 @@ tests:
     input_series:
       - series: 'devops_cli_web_searches_total{backend="firecrawl", job="roadmap-service", instance="roadmap-service", result="ok"}'
         values: '0x125 1x25'
-      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", instance="roadmap-service", repo="example/app"}'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
         values: '2x150'
     alert_rule_test:
       - eval_time: 150h
@@ -51,7 +51,7 @@ tests:
   - name: No search series at all fires
     interval: 1h
     input_series:
-      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", instance="roadmap-service", repo="example/app"}'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
         values: '2x150'
     alert_rule_test:
       - eval_time: 150h
@@ -69,7 +69,7 @@ tests:
     input_series:
       - series: 'devops_cli_web_searches_total{backend="firecrawl", job="roadmap-service", instance="roadmap-service", result="402"}'
         values: '2x150'
-      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", instance="roadmap-service", repo="example/app"}'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
         values: '0x150'
     alert_rule_test:
       - eval_time: 150h
@@ -82,7 +82,7 @@ tests:
       # The first flush of the series at 140h holds 3 searches. increase() does not count it (#2505).
       - series: 'devops_cli_web_searches_total{backend="firecrawl", job="roadmap-service", instance="roadmap-service", result="ok"}'
         values: '_x140 3x10'
-      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", instance="roadmap-service", repo="example/app"}'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
         values: '2x150'
     alert_rule_test:
       - eval_time: 150h
@@ -94,7 +94,7 @@ tests:
     input_series:
       - series: 'devops_cli_web_searches_total{backend="firecrawl", job="devops-cli", instance="workstation", result="ok"}'
         values: '0x100 5x50'
-      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", instance="roadmap-service", repo="example/app"}'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
         values: '2x150'
     alert_rule_test:
       - eval_time: 150h
@@ -113,7 +113,7 @@ tests:
       # The alternatives row runs in its own Job, job="roadmap-alternatives" (#11323).
       - series: 'devops_cli_web_searches_total{backend="firecrawl", job="roadmap-alternatives", instance="roadmap-alternatives", result="ok"}'
         values: '0x100 5x50'
-      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", instance="roadmap-service", repo="example/app"}'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
         values: '2x150'
     alert_rule_test:
       - eval_time: 150h
@@ -126,7 +126,7 @@ tests:
       # The refine row runs in its own Job, job="roadmap-refine" (#11323).
       - series: 'devops_cli_web_searches_total{backend="firecrawl", job="roadmap-refine", instance="roadmap-refine", result="ok"}'
         values: '0x100 5x50'
-      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", instance="roadmap-service", repo="example/app"}'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
         values: '2x150'
     alert_rule_test:
       - eval_time: 150h
@@ -139,9 +139,9 @@ tests:
       - series: 'devops_cli_web_searches_total{backend="firecrawl", job="roadmap-service", instance="roadmap-service", result="402"}'
         values: '2x250'
       # The row stopped: the last sample of this gauge is at 100h.
-      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", instance="roadmap-service", repo="example/app"}'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
         values: '2x100'
-      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", instance="roadmap-service", repo="example/old"}'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/old"}'
         values: '2x20'
     alert_rule_test:
       - eval_time: 200h
@@ -153,3 +153,47 @@ tests:
             exp_annotations:
               summary: "The alternatives check of example/app ran no web search in 3 days, and 2 open items have no check"
               description: "The roadmap Service made no web search for 3 days, while example/app has open items with no alternatives check. A search of refine counts too. The check can be off, suspended or failing (docs/CLUSTER.md, Roadmap service)."
+
+  # Each round of the check runs in a new sweep pod, which sends the gauge and ends. The value of an
+  # ended pod stays in the 7 days (#11416).
+  - name: The newest sweep pod gives the count of the items, not an ended pod with a higher one
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
+        values: '9x100'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-2", repo="example/app"}'
+        values: '_x101 7x19'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-3", repo="example/app"}'
+        values: '_x121 2x29'
+    alert_rule_test:
+      - eval_time: 150h
+        alertname: RoadmapServiceAlternativesNotSearching
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+            exp_annotations:
+              summary: "The alternatives check of example/app ran no web search in 3 days, and 2 open items have no check"
+              description: "The roadmap Service made no web search for 3 days, while example/app has open items with no alternatives check. A search of refine counts too. The check can be off, suspended or failing (docs/CLUSTER.md, Roadmap service)."
+
+  - name: An ended sweep pod does not hold the alert after a newer pod finds no unchecked item
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-1", repo="example/app"}'
+        values: '5x100'
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-sweep", instance="sweep-2", repo="example/app"}'
+        values: '_x101 0x49'
+    alert_rule_test:
+      - eval_time: 150h
+        alertname: RoadmapServiceAlternativesNotSearching
+        exp_alerts: []
+
+  - name: A gauge of the job of the Service stays quiet
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_roadmap_alternatives_unchecked_items{job="roadmap-service", instance="roadmap-service", repo="example/app"}'
+        values: '2x150'
+    alert_rule_test:
+      - eval_time: 150h
+        alertname: RoadmapServiceAlternativesNotSearching
+        exp_alerts: []

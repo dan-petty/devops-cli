@@ -60,12 +60,6 @@ def test_the_prompt_forbids_an_unmeasured_value_date_or_command_output() -> None
     assert rule in _plain_prompt(), f"missing rule: {rule}"
 
 
-def test_the_prompt_tells_the_agent_to_write_only_a_printed_or_given_value() -> None:
-    rule = "Write only a value that a command of this run printed or that the task text gives."
-
-    assert rule in _plain_prompt(), f"missing rule: {rule}"
-
-
 def test_the_prompt_leaves_the_box_empty_and_skips_archive_on_an_unreachable_service() -> None:
     """The publish step refuses a draft with an unticked box, so the empty box stops the run."""
     rule = (

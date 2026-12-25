@@ -3123,6 +3123,9 @@ class RoadmapMessages:
     explain_effort_applies: str = "applies"
     explain_effort_not_applies: str = "does not apply"
     explain_effort_explicit: str = "The filter names effort, so the effort set does not apply."
+    explain_implement_hold: str = (
+        "Implement lane of the repository: held since {since}, cause {failure_class}."
+    )
     # The state of a stop in the report (#3648): the step, the class, the attempts and the action
     # that is left.
     explain_stop_step: str = "Stop: step {step}."
@@ -3977,6 +3980,10 @@ class RoadmapMessages:
         "Implement Job {name} left #{number} of {repo} out, so the round counts no attempt. Jobs "
         "in a row that left the item out: {count}."
     )
+    implement_held: str = (
+        "The implement lane of {repo} is held since {since} (cause {failure_class}), so the round "
+        "creates no Job."
+    )
     implement_round_effort: str = "The round selected an item in effort pass {effort}."
     implement_round_fallback: str = "The round uses the fallback pass."
     implement_boundary_group: str = "the start of group {group}"
@@ -4104,6 +4111,12 @@ class RoadmapMessages:
         "retry can fix the class of the stop, the Service starts a new Job in the next round. The "
         "limit is `roadmap.implement.continuations_per_item`, and the comment of that round says "
         "so. If no continuation is left, fix the cause. Then comment `implement: retry`."
+    )
+    implement_job_report_start_failed: str = (
+        "\n\nFailure class: `{failure_class}`.\n\nThe Job failed at its start and recorded no "
+        "result and no token. It counts no attempt of this item, and the Service takes the item "
+        "again with no `implement: retry` (continuation {used} of {limit}). After {stops} such Jobs "
+        "in a row, the Service holds the implement lane of the repository."
     )
     implement_job_report_stalled: str = (
         "\n\nThe Job made no progress for {seconds} seconds, so the Service ended it by its "

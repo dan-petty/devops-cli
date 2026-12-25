@@ -1,9 +1,11 @@
 # promtool rule unit tests of the alert group roadmap-service-items in
 # k8s/devops/monitoring/prometheus-rules-values.yaml (#5495). The alert fires when an item in a
 # phase has been stalled for more than 1 hour. Its summary names the count of stalled items of the
-# repository and phase, which the rule takes from the max of their series, so the two pods of a
-# roll give the count once (#9202). It stays quiet when stalled items is 0, before 1 hour has
-# elapsed, and for a series of another job (such as job="devops-cli"). The Service counts a parked
+# repository and phase. A pod of the metrics row sends the stalled items and a pod of the sweep row
+# sends the branches. Each pod sends its samples and ends, so each rule reads the newest pod of the
+# repository, and the value of an ended pod does not count (#11416). It stays quiet when stalled
+# items is 0, before 1 hour has elapsed, and for a series of another job (such as job="devops-cli",
+# or job="roadmap-service", which sends none of the two). The metrics row counts a parked
 # item, which no row takes, in devops_cli_roadmap_parked_items and not in the stalled items, so
 # three parked planned items leave the stalled items at 0 and the alert quiet (#10047). An item
 # that waits behind the stage limit, the Planned limit or the implement limit sends no stalled
@@ -18,7 +20,7 @@ tests:
   - name: A stalled item fires at 1 hour and names its count, but not before
     interval: 1m
     input_series:
-      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-service", repo="example/app", phase="ready"}'
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-metrics", repo="example/app", phase="ready"}'
         values: '1x90'
     alert_rule_test:
       - eval_time: 59m
@@ -38,9 +40,9 @@ tests:
   - name: Two pod series of one repository and phase name their count once
     interval: 1m
     input_series:
-      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-service", instance="pod-old", repo="example/app", phase="ready"}'
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-metrics", instance="pod-old", repo="example/app", phase="ready"}'
         values: '28x90'
-      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-service", instance="pod-new", repo="example/app", phase="ready"}'
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-metrics", instance="pod-new", repo="example/app", phase="ready"}'
         values: '28x90'
     alert_rule_test:
       - eval_time: 1h
@@ -57,7 +59,7 @@ tests:
   - name: Zero stalled items stays quiet even after 1 hour
     interval: 1m
     input_series:
-      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-service", repo="example/app", phase="ready"}'
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-metrics", repo="example/app", phase="ready"}'
         values: '0x90'
     alert_rule_test:
       - eval_time: 1h
@@ -77,9 +79,9 @@ tests:
   - name: A planned stalled item fires at 1 hour and names its count
     interval: 1m
     input_series:
-      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-service", repo="example/app", phase="planned"}'
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-metrics", repo="example/app", phase="planned"}'
         values: '1x90'
-      - series: 'devops_cli_roadmap_parked_items{job="roadmap-service", repo="example/app", phase="planned"}'
+      - series: 'devops_cli_roadmap_parked_items{job="roadmap-metrics", repo="example/app", phase="planned"}'
         values: '0x90'
     alert_rule_test:
       - eval_time: 1h
@@ -96,9 +98,9 @@ tests:
   - name: Three parked planned items stay quiet
     interval: 1m
     input_series:
-      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-service", repo="example/app", phase="planned"}'
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-metrics", repo="example/app", phase="planned"}'
         values: '0x90'
-      - series: 'devops_cli_roadmap_parked_items{job="roadmap-service", repo="example/app", phase="planned"}'
+      - series: 'devops_cli_roadmap_parked_items{job="roadmap-metrics", repo="example/app", phase="planned"}'
         values: '3x90'
     alert_rule_test:
       - eval_time: 1h
@@ -108,9 +110,9 @@ tests:
   - name: An item that waits behind the stage limit sends no stalled count and keeps the alert quiet
     interval: 1m
     input_series:
-      - series: 'devops_cli_roadmap_items{job="roadmap-service", repo="example/app", phase="ready"}'
+      - series: 'devops_cli_roadmap_items{job="roadmap-metrics", repo="example/app", phase="ready"}'
         values: '1x90'
-      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-service", repo="example/app", phase="ready"}'
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-metrics", repo="example/app", phase="ready"}'
         values: '0x90'
     alert_rule_test:
       - eval_time: 1h
@@ -120,21 +122,76 @@ tests:
   - name: An item with an open dependency sends no stalled count and keeps the alert quiet
     interval: 1m
     input_series:
-      - series: 'devops_cli_roadmap_items{job="roadmap-service", repo="example/app", phase="planned"}'
+      - series: 'devops_cli_roadmap_items{job="roadmap-metrics", repo="example/app", phase="planned"}'
         values: '1x90'
-      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-service", repo="example/app", phase="planned"}'
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-metrics", repo="example/app", phase="planned"}'
         values: '0x90'
     alert_rule_test:
       - eval_time: 1h
         alertname: RoadmapServiceItemStuck
         exp_alerts: []
 
+  - name: The newest metrics pod gives the count, not an ended pod with a higher one
+    interval: 1m
+    input_series:
+      # The last samples of the two ended pods are in the 30 minutes before 90m.
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-metrics", instance="metrics-1", repo="example/app", phase="ready"}'
+        values: '28x65'
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-metrics", instance="metrics-2", repo="example/app", phase="ready"}'
+        values: '_x66 12x9'
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-metrics", instance="metrics-3", repo="example/app", phase="ready"}'
+        values: '_x76 4x14'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceItemStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              phase: ready
+            exp_annotations:
+              summary: "Count of stalled items of example/app in phase ready: 4"
+              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
+
+  - name: A phase that the newest metrics pod does not send ends its alert at once
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-metrics", instance="metrics-1", repo="example/app", phase="judged"}'
+        values: '3x90'
+      # The pod of 91m finds no item in phase judged, so it sends no series of that phase.
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-metrics", instance="metrics-2", repo="example/app", phase="ready"}'
+        values: '_x91 0x10'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceItemStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              phase: judged
+            exp_annotations:
+              summary: "Count of stalled items of example/app in phase judged: 3"
+              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. An item that waits behind the stage or implement limit does not count. An item with an open dependency does not count. Run devops roadmap inbox --kind stalled to list the items (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 91m
+        alertname: RoadmapServiceItemStuck
+        exp_alerts: []
+
+  - name: Stalled items of the job of the Service stay quiet
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_roadmap_stalled_items{job="roadmap-service", repo="example/app", phase="ready"}'
+        values: '1x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapServiceItemStuck
+        exp_alerts: []
+
   - name: Two branches of one issue fire RoadmapIssueTwoBranches after 1 hour, one branch stays quiet
     interval: 1m
     input_series:
-      - series: 'devops_cli_roadmap_issue_branches{job="roadmap-service", repo="example/app", issue="5026"}'
+      - series: 'devops_cli_roadmap_issue_branches{job="roadmap-sweep", repo="example/app", issue="5026"}'
         values: '2x90'
-      - series: 'devops_cli_roadmap_issue_branches{job="roadmap-service", repo="example/app", issue="5027"}'
+      - series: 'devops_cli_roadmap_issue_branches{job="roadmap-sweep", repo="example/app", issue="5027"}'
         values: '1x90'
     alert_rule_test:
       - eval_time: 59m
@@ -150,3 +207,52 @@ tests:
             exp_annotations:
               summary: "Issue #5026 of example/app has 2 branches on origin"
               description: "Issue 5026 of example/app has held more than one branch on origin for 1 hour. Run git ls-remote --heads origin on the repository and read the two branches. The cleanup row deletes the orphan, rejected and App-only ones (docs/CLUSTER.md, Roadmap service)."
+
+  - name: The newest sweep pod gives the count of the branches, not an ended pod
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_roadmap_issue_branches{job="roadmap-sweep", instance="sweep-1", repo="example/app", issue="5026"}'
+        values: '2x90'
+      - series: 'devops_cli_roadmap_issue_branches{job="roadmap-sweep", instance="sweep-1", repo="example/app", issue="5027"}'
+        values: '3x90'
+      # The pod of 91m finds no branch of issue 5026, so it sends no series of that issue.
+      - series: 'devops_cli_roadmap_issue_branches{job="roadmap-sweep", instance="sweep-2", repo="example/app", issue="5027"}'
+        values: '_x91 2x10'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapIssueTwoBranches
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              issue: "5026"
+            exp_annotations:
+              summary: "Issue #5026 of example/app has 2 branches on origin"
+              description: "Issue 5026 of example/app has held more than one branch on origin for 1 hour. Run git ls-remote --heads origin on the repository and read the two branches. The cleanup row deletes the orphan, rejected and App-only ones (docs/CLUSTER.md, Roadmap service)."
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              issue: "5027"
+            exp_annotations:
+              summary: "Issue #5027 of example/app has 3 branches on origin"
+              description: "Issue 5027 of example/app has held more than one branch on origin for 1 hour. Run git ls-remote --heads origin on the repository and read the two branches. The cleanup row deletes the orphan, rejected and App-only ones (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 91m
+        alertname: RoadmapIssueTwoBranches
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              repo: example/app
+              issue: "5027"
+            exp_annotations:
+              summary: "Issue #5027 of example/app has 2 branches on origin"
+              description: "Issue 5027 of example/app has held more than one branch on origin for 1 hour. Run git ls-remote --heads origin on the repository and read the two branches. The cleanup row deletes the orphan, rejected and App-only ones (docs/CLUSTER.md, Roadmap service)."
+
+  - name: Branches of the job of the Service stay quiet
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_roadmap_issue_branches{job="roadmap-service", repo="example/app", issue="5026"}'
+        values: '2x90'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: RoadmapIssueTwoBranches
+        exp_alerts: []

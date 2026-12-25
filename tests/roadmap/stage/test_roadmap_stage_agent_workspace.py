@@ -371,7 +371,8 @@ def _stage_prompt() -> str:
 def test_the_stage_prompt_lists_what_the_implement_agent_can_reach() -> None:
     """#11561: the plan held a task that read the profile store of the cluster."""
     reach = (
-        "The implement agent can reach only the checkout, the package index and the model gateway."
+        "The implement agent can reach only the checkout, the model gateway and public HTTPS hosts, "
+        "such as the package index."
     )
     forbid = "Write no task that needs the cluster, a metric store or a provider account."
     text = _stage_prompt()
@@ -383,7 +384,7 @@ def test_the_stage_prompt_lists_what_the_implement_agent_can_reach() -> None:
 def test_the_stage_prompt_marks_a_read_that_runs_after_the_merge_as_pending_an_agent() -> None:
     rule = (
         "Write a read that can run after the merge as a plain bullet starting `Pending an agent:` "
-        "that names the read."
+        "that names the read and gives its command in a code span."
     )
 
     assert rule in _stage_prompt(), f"missing rule: {rule}"
@@ -391,9 +392,9 @@ def test_the_stage_prompt_marks_a_read_that_runs_after_the_merge_as_pending_an_a
 
 def test_the_stage_prompt_returns_the_item_when_its_wanted_result_is_a_live_read() -> None:
     rule = (
-        "When the wanted result of the item is a live read that needs the cluster, a metric store "
-        "or a provider account, write the verdict `false`, name the read on that line and return "
-        "the item."
+        "When the wanted result of the item is, or first needs, a live read that needs the "
+        "cluster, a metric store or a provider account, write the verdict `false` and name the "
+        "read on that line. The job then returns the item."
     )
 
     assert rule in _stage_prompt(), f"missing rule: {rule}"
