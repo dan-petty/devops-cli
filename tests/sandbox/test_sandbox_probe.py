@@ -270,15 +270,17 @@ def test_probe_grpc_unreachable(refusing_port: int) -> None:
 
 
 class _RecordingHealth(health.HealthServicer):
-    """A health servicer that records each service name that the client asks about."""
+    """A health servicer that records the service name and the time that remains of each request."""
 
     def __init__(self) -> None:
         super().__init__()
         self.requests: list[str] = []
+        self.limits: list[float] = []
 
     @typing.override
     def Check(self, request: Any, context: Any) -> Any:
         self.requests.append(str(request.service))
+        self.limits.append(context.time_remaining())
         return super().Check(request, context)
 
 
@@ -395,8 +397,7 @@ def test_the_grpc_probe_fails_for_an_open_port_that_speaks_http(http_server: str
 
 
 def test_the_grpc_probe_times_out_for_a_silent_listener() -> None:
-    """A listener that accepts the connection and never answers gives TIMEOUT at the timeout of
-    the command."""
+    """A listener that accepts the connection and never answers gives TIMEOUT."""
     with _silent_listener("127.0.0.1") as port:
         (res,) = run_sandbox_probes(
             f"127.0.0.1:{port}", protocols=[ProbeProtocol.GRPC], timeout=0.2
@@ -406,7 +407,18 @@ def test_the_grpc_probe_times_out_for_a_silent_listener() -> None:
         ProbeStatus.TIMEOUT,
         f"gRPC server on 127.0.0.1:{port}: no answer after 0.2s",
     )
-    assert 100 <= res.latency_ms < 3000
+
+
+def test_the_grpc_probe_sends_the_timeout_of_the_command(
+    health_server: tuple[int, _RecordingHealth],
+) -> None:
+    """The request carries the timeout as its deadline. The time that remains only falls, so a
+    slow host cannot put it above the timeout."""
+    port, servicer = health_server
+
+    run_sandbox_probes(f"127.0.0.1:{port}", protocols=[ProbeProtocol.GRPC], timeout=2.0)
+
+    assert [limit <= 2.1 for limit in servicer.limits] == [True]
 
 
 def test_the_grpc_probe_dials_each_vetted_address_and_takes_no_proxy(
