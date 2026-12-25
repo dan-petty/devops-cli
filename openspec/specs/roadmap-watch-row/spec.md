@@ -611,7 +611,7 @@ When the last round of the fix-checks unit of the head had a failure class, the 
 - **THEN** the item gets one stop with the class `no_change_in_fix`
 
 #### Scenario: A cancelled check after a fix round
-- **WHEN** a fix round of the head ended `failed` with a failure class, and a newer run of the check is cancelled
+- **WHEN** a fix round of the head ended `failed` with a failure class, a newer run of the check is cancelled, and the item spent its cancel try
 - **THEN** the item gets one stop with the class `ci_infra`
 
 #### Scenario: A unit that ended for its memory stops the item

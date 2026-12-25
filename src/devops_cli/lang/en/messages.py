@@ -4049,8 +4049,7 @@ class RoadmapMessages:
         "fix-checks Job repairs it."
     )
     watch_stop_cancel_try: str = (
-        " The row started one new try of the check on a new head before this stop, and the check "
-        "is cancelled again. The item has no more cancel tries."
+        " The row started one new try of the checks on a new head before this stop."
     )
     watch_stop_conflict: str = (
         "The draft pull request #{pull} has a merge conflict with the base branch `{base}`."
@@ -4164,8 +4163,8 @@ class RoadmapMessages:
         "`on` of `roadmap.fix_checks.mode`, the watch row marks it ready when its checks pass, "
         "and a fix-checks Job repairs a failed check whose name gives the class test, lint or "
         "types. In each other case the watch row stops the item: another failed check, a "
-        "cancelled check, a conflict, a fix-checks Job that ended with no repair, or another "
-        "mode.\n\n"
+        "check that is cancelled again after its one new try, a conflict, a fix-checks Job that "
+        "ended with no repair, or another mode.\n\n"
         "Spend: {requests} model requests, {input_tokens} input tokens, {cache_read_tokens} of "
         "them read from the cache, {output_tokens} output tokens."
     )
