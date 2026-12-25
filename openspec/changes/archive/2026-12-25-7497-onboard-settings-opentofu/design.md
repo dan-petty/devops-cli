@@ -2,7 +2,29 @@
 
 ## Context
 
-`devops repos onboard` has 17 rows (`run.py:64-81`). Rows 1, 2, 3, 5 and 10 read the live settings, compare them with the rendered `github/repository.yaml` (`model.py:152-217`), and write each difference (`settings_rows.py:197-864`, `ruleset_merge.py`). CronJob `repos-drift` runs `--all --plan --only 0,...,11` each night (`k8s/devops/cronjob-repos-drift.yaml:85-91`). ADR 0041 gives these settings to OpenTofu. This design answers where the code lives, how each fact and each secret reaches it, who plans and applies, how the import changes nothing, what stays in the command, and the order of the work. The evidence comes from a scratch module and read-only plans of 2026-11-28 (OpenTofu v1.13.10, provider v6.13.0).
+Before this change, `devops repos onboard` had 17 rows. Rows 1, 2, 3, 5 and 10 read the live settings, compared them with the rendered `github/repository.yaml`, and wrote each difference (`settings_rows.py`, `model.py`, `ruleset_merge.py`). CronJob `repos-drift` ran `--all --plan --only 0,...,11` each night. ADR 0041 gives these settings to OpenTofu. This design answers where the code lives, how each fact and each secret reaches it, who plans and applies, how the import changes nothing, what stays in the command, and the order of the work. The evidence comes from a scratch module and read-only plans of 2026-11-28 (OpenTofu v1.13.10, provider v6.13.0).
+
+## Corrections of the build (2026-12-25)
+
+The plan is of 2026-11-28, and `main` moved. The build departs from it in these points. The decisions below hold the corrected text.
+
+- **The owner of each setting is proved.** On 2026-12-25 the live merge settings, features, alerts, workflow permissions, ruleset `main`, environment `release`, its policy and its variable of the 9 repositories of `service.repos` equal the entries of the two roots, with the module at v0.46.0. The module holds no private vulnerability reporting, no immutable releases, no default setup, no Code Quality setup and no ruleset `quality`, so rows 3, 4 and 10 keep them.
+- **The drift job runs.** CronWorkflow `github-settings-drift` (#5328) is in `k8s/devops/`. Its run of 2026-12-25 06:15 UTC planned both roots and ended `Succeeded`. Exit code 2 of a plan is a drift verdict, which the template maps to 0 (#10924), so the verdict is in the log of the pod only.
+- **Row 10 has two more states.** It is `not available` when GitHub answers 404 for the Code Quality setup, because a rule without the feature blocks each merge (#10423). It is `not readable` when the list of the rulesets failed. When `main` still holds a moved rule, it is `person` with the agent step of `devops tf converge`.
+- **Row 6 writes one variable.** `RELEASE_APP_KEY_FINGERPRINT` (#10716) records which key a repository holds. The module leaves it out, so row 6 writes it with the key. The routes under `/environments/` are thus the release secret and this variable.
+- **Row 6 needs no settings file.** Since #10340 it checks the environment `release` itself. The build deletes the branch that read `environments` of the render.
+- **Rows 3 and 4 only turn on.** The template gave each toggle one value for each repository, on. So the values are constants, and the routes that turned a toggle off are deleted.
+- **A rate limit is no limit of the plan.** GitHub answers both with 403. `_status` tells them apart, so a rate limit makes a row `not readable`.
+- **A missing repository is an agent step.** Row 0 gives it with its command, limit and review (#8262). The step names no merge.
+- **The preflight reads the secrets only.** The render holds no secret name after the change, so row 0 looks for `SERVICE_APP_*` in the secrets of the repository.
+- **The setting `github.release_app_client_id` is deleted**, because its one reader was row 5. The section `github` ignores an unknown key, so a config file that holds it still loads.
+- **The token of the drift check keeps its permissions.** `github-settings-drift` asks for the same set, and it needs Contents write for the merge settings. Row 4 needs Administration write.
+- **`github-settings-opentofu` is smaller.** The specs `tf-github-root` and `tf-github-private-root` of dan-petty/homelab, `github-repository-module` of dan-petty/infra, and `tf-github-agent-guard` and `github-settings-drift` of this repository already hold the pins, the state, the imports, the unknown key, the converge and the plan. The new capability holds only the split between the roots and the command.
+- **The specs of the command are in two folders**, `repos-onboard/cli` and `repos-onboard/service`, and they had 12 more requirements of the deleted rows than the plan knew. The deltas remove them.
+
+### What the module does not do
+
+`github_repository` of the module sets no `auto_init`, so a root creates an empty repository. Row 9 needs a commit on the default branch. `docs/repos/onboard.md` and the step of row 0 tell the person or the agent to push the first commit.
 
 ## Decisions
 
@@ -76,15 +98,15 @@ devops-cli:
 - The live `main` ruleset of devops-cli holds `code_quality` and `code_coverage`. The provider read it with no change, but an update drops each rule that the provider does not model (#3664, issue text). So `main` must hold none of them before the first update.
 - GitHub aggregates the rules of the rulesets of one branch, and the most restrictive version applies ("About rulesets"). A second ruleset `quality` holds `code_quality` and, where the live `main` has it, `code_coverage`.
 - The move is done. `devops tf converge` moves `code_quality` and `code_coverage` from `main` to `quality` (#8160, ADR 0046, `src/devops_cli/tf/converge.py`). On 2026-12-04 no live ruleset `main` of the public repositories held either rule. So this change has no one-time script of the owner. For a repository that a root adds later, `devops tf converge` makes the move. Do not write a second move script.
-- Row 10 of onboard creates `quality` with `code_quality` (severity `errors`) only when the repository has no ruleset `quality`, and never writes it again. It sends no write to `main`. That ends the loop of the old row 10, which put `code_quality` back into `main` after each move.
-- When the live `main` still holds `code_quality` or `code_coverage`, row 10 leaves `quality` to `devops tf converge`. Else converge finds a `quality` that does not hold each moved rule with the same parameters, and it stops (`src/devops_cli/tf/converge.py:405-414`).
+- Row 10 of onboard creates `quality` with `code_quality` (severity `errors`) only when the repository has no ruleset `quality` and GitHub gives it Code Quality, and never writes it again. It sends no write to `main`. That ends the loop of the old row 10, which put `code_quality` back into `main` after each move.
+- When the live `main` still holds `code_quality` or `code_coverage`, row 10 leaves `quality` to `devops tf converge`. Else converge finds a `quality` that does not hold each moved rule with the same parameters, and it stops (`src/devops_cli/tf/converge.py`).
 - The owner changes a threshold in the GitHub UI until the provider holds the rules.
 
 ### D6. No secret value reaches OpenTofu
 
 - Provider v6.13.0 has 0 write-only attributes and 0 ephemeral resources (`tofu providers schema -json`). `github_actions_environment_secret` keeps `value` or `value_encrypted` in the state, and `github_repository_webhook` keeps `configuration.secret`.
-- So no root declares a secret resource or a webhook. The release key stays with row 6, which seals it and sends it through `gh` with the key from the keyring (`settings_rows.py:551-626`). This is decision 4 of ADR 0026.
-- **No webhook resource.** Since #4417 (PR #7694, v0.246.0) the Service uses one GitHub App webhook. Row 12 reads `GET /app/hook/config` and writes no repository hook (`src/devops_cli/github/onboard/service_rows.py:220-221`). So no repository needs a hook as code. The refusal of `hooks/**` in `devops gh api` stays, and it has no code path. The request of #8345 (G3) for webhooks as code is rejected for this reason.
+- So no root declares a secret resource or a webhook. The release key stays with row 6, which seals it and sends it through `gh` with the key from the keyring (`release_secret_row` in `settings_rows.py`). This is decision 4 of ADR 0026.
+- **No webhook resource.** Since #4417 (PR #7694, v0.246.0) the Service uses one GitHub App webhook. Row 12 reads `GET /app/hook/config` and writes no repository hook (`src/devops_cli/github/onboard/service_rows.py`). So no repository needs a hook as code. The refusal of `hooks/**` in `devops gh api` stays, and it has no code path. The request of #8345 (G3) for webhooks as code is rejected for this reason.
 - **The first repository variable.** A repository variable holds no secret, so D6 does not reject it. The first one goes into the module of dan-petty/infra as `github_actions_variable`. On 2026-12-06 each of the 8 repositories of the public root has 0 repository variables, so this change adds no resource now. A resource with no input is code with no use.
 - **A left-over hook.** The hook 692250036 of devops-cli (`active: false`, from before #4417) is not a block of the build. A person deletes it once, because `devops gh api` refuses an agent's write to `hooks/**`.
 - The state then holds no secret value. RBAC of namespace `tofu-state` protects it. The identity of the machine that runs `devops tf` writes it, and the drift identity of homelab#523 gets `get` and `list` only. State encryption is deferred: a passphrase is one more secret that the owner and the drift Job must hold, and it protects nothing that is secret.
@@ -113,7 +135,7 @@ Row numbers stay, so `--only` lists, scripts and documents keep their meaning. R
 | 3 Security | Keeps private vulnerability reporting (#2399), immutable releases (#2746) and the default setup (pull request #3315). The alerts and the workflow permissions go. |
 | 4 Code Quality | Stays (#2877). |
 | 5 Environment | Goes: the environment resources. |
-| 6 Release secret | Stays (D6). |
+| 6 Release secret | Stays (D6), with the variable `RELEASE_APP_KEY_FINGERPRINT` (#10716). |
 | 7 App check | Stays. |
 | 8 Labels | Stays: the workflow labels of the package and `.github/labels.yml` (ADR 0026, decision 4). |
 | 9 Template pull request | Stays, with no check names for row 10. |
@@ -123,20 +145,21 @@ Row numbers stay, so `--only` lists, scripts and documents keep their meaning. R
 
 Each row that stays compares its own value with the live value, with no shared diff. Each kept call has a code comment that names its upstream item, so a provider release that holds the setting shows which call to delete.
 
-Deleted code, estimated from the function ranges at 70dc18c65:
+Lines of `src/devops_cli/github/onboard/`, from `git diff --numstat` of the build. The plan estimated 1,040 deleted and 60 added lines at 70dc18c65. Later fixes of the deleted rows made the engine larger.
 
-| Part | Lines |
-| --- | --- |
-| `settings_rows.py`: rows 1, 2, 5, the provider part of row 3, the `main` part of row 10, their constants | about 520 |
-| `ruleset_merge.py` | 255 |
-| `model.py`: `differences`, `held_differences`, `_list_matches`, `change_lines` and 4 document constants | about 75 |
-| `baseline.py`: `_checked_settings`, `read_repository_settings`, `SETTINGS_FILE`, `_SCHEMA_PATH` | about 45 |
-| `routes.py`, `run.py`, `template_pr.py`: the routes, the order and the check names of the deleted rows | about 145 |
-| Total | about 1,040 of 3,702; about 60 added |
+| Part | Deleted | Added |
+| --- | --- | --- |
+| `settings_rows.py`: rows 1, 2, 5, the provider part of row 3, the `main` part of row 10, their constants | 1,027 | 195 |
+| `ruleset_merge.py` | 255 | 0 |
+| `model.py`: the diff, its document constants, the options of row 1, the check names and the warnings of row 10 | 86 | 4 |
+| `baseline.py`: the settings file and its schema | 114 | 11 |
+| `routes.py`, `run.py`, `template_pr.py`: the routes, the order and the check names of the deleted rows | 311 | 57 |
+| `__init__.py`, `drift.py`, `service_onboard.py` | 14 | 14 |
+| Total | 1,807 of 5,640 | 281 |
 
 ### D9. Migration order
 
-1. The owner accepts ADR 0041.
+1. The owner accepts ADR 0041: the merge of the build pull request of step 7.
 2. dan-petty/infra#240: the module `tf/modules/github-repository`, its `tofu test`, `tflint` and `trivy config`, and a release (closed).
 3. This change, first slice: `devops tf converge` accepts `github_repository_environment` and `github_workflow_repository_permissions`. dan-petty/infra#514 needs it.
 4. dan-petty/infra#514: the module variables of the environment and the workflow permissions, and a release.

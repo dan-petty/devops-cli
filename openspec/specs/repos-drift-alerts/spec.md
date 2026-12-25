@@ -1,20 +1,24 @@
 # repos-drift-alerts Specification
 
 ## Purpose
-The nightly Job that runs the drift check of the repository settings, `devops repos onboard --all --plan`, as the GitHub App with the permissions of the drift check, and the alert rules that tell an operator when a repository of `service.repos` is off its baseline, when the check cannot read a row, and when the check stops (#6783, ADR 0035).
+The nightly Job that runs the drift check of the onboarded repositories, `devops repos onboard --all --plan`, as the GitHub App with the permissions of the drift check, and the alert rules that tell an operator when a repository of `service.repos` has an onboarding row to change, when the check cannot read a row, and when the check stops (#6783, ADR 0041).
 
 ## Requirements
 
 ### Requirement: A nightly Job runs the drift check as the App
-CronJob `repos-drift` in `k8s/devops/` SHALL run `devops repos onboard --all --plan` once each day in the runner image, one Job at a time and with no retry. It SHALL run only the rows that the token of the drift check can read: rows 0 to 11.
+CronJob `repos-drift` in `k8s/devops/` SHALL run `devops repos onboard --all --plan` once each day in the runner image, one Job at a time and with no retry. It SHALL run only the rows of the command that the token of the drift check can read: rows 0, 3, 4 and 6 to 11. The OpenTofu roots hold the other settings, and CronWorkflow `github-settings-drift` plans them (ADR 0041).
 
 #### Scenario: The manifest
 - **WHEN** `uv run pre-commit run kube-linter --hook-stage manual --all-files` renders and lints `k8s/devops/`
 - **THEN** it passes with CronJob `repos-drift` in the render
 
+#### Scenario: The arguments of the manifest
+- **WHEN** a test runs `devops` with the arguments of CronJob `repos-drift` over the fake GitHub
+- **THEN** the command accepts them, exits 0 and prints rows 0, 3, 4 and 6 to 11 of each repository of `service.repos`
+
 #### Scenario: A run in the cluster
 - **WHEN** a person starts a Job from CronJob `repos-drift` after the deploy
-- **THEN** its log holds one report and one state line for each repository of `service.repos`, and Prometheus holds the series of `devops_cli_repos_drift_rows{job="repos-drift"}` of each repository
+- **THEN** its log holds one report and one state line for each repository of `service.repos`, the reports hold no row 1, 2 or 5, and Prometheus holds the series of `devops_cli_repos_drift_rows{job="repos-drift"}` of each repository
 
 ### Requirement: The pod of the drift check holds only the App key
 The pod of CronJob `repos-drift` SHALL take only the key `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` of Secret `devops-cli`, SHALL set `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK` to `true` and `OTEL_SERVICE_NAME` to `repos-drift`, SHALL mount no ServiceAccount token, and SHALL meet Pod Security `restricted`.

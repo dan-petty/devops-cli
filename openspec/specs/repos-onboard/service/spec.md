@@ -16,8 +16,8 @@ The Service SHALL provide an `onboard` row on `STATUS_LANE_ROWS` (`needs_clone=F
 The `onboard` row SHALL run the read-only check pass of `onboard_repository` (`confirm=False`, `wait_for_checks=False`) and record missing dependencies such as `openspec/config.yaml` without sending any `PATCH /repos/{repo}`, ruleset write, or merge mutation.
 
 #### Scenario: A default branch with no openspec/config.yaml
-- **WHEN** `run_onboard_for_repo` runs against a fake repository whose default branch lacks `openspec/config.yaml` and whose baseline settings and ruleset differ
-- **THEN** the result lists `openspec/config.yaml` as a missing dependency and sends zero `PATCH /repos/{repo}`, ruleset, or merge requests.
+- **WHEN** `run_onboard_for_repo` runs against a fake repository whose default branch lacks `openspec/config.yaml` and which has immutable releases off and no ruleset `quality`
+- **THEN** the result lists `openspec/config.yaml` as a missing dependency and sends zero `PATCH /repos/{repo}`, `immutable-releases`, ruleset, or merge writes.
 
 ### Requirement: Write pass creates missing labels and one draft template PR without polling checks
 The `onboard` row SHALL run `onboard_repository` with `confirm=True`, `only=frozenset({8, 9})`, and `wait_for_checks=False` when Labels or Template pull request has pending changes. On `ci/repository-template` it SHALL write the rendered baseline text of each missing template file only. It SHALL never poll `/check-runs` or commit statuses.
@@ -49,46 +49,16 @@ When missing dependencies or person steps remain, the `onboard` row SHALL keep o
 - **WHEN** the onboarding issue of the fake repository holds an old text of the row and a roadmap record, with or without a section of refine, and `run_onboard_for_repo` runs after the missing rows of the repository change
 - **THEN** the round sends 1 `PATCH /repos/{repo}/issues/{number}`, and the body holds the new text of the row once, the roadmap record once, and the section of refine once when the issue held one.
 
-### Requirement: Row 10 reports required check entry differences
-When `required_status_checks` check `context` names match the live ruleset with no dropped checks but entries differ on sub-fields or contain duplicate live entries, row 10 SHALL emit concise entry change lines instead of dumping the full `rules` list.
-
-#### Scenario: Required check entry differs on integration_id
-- **WHEN** the live `required_status_checks` rule holds the same check `context` names as the desired rule without `integration_id` while the desired entry specifies `integration_id`
-- **THEN** row 10 emits a concise change line naming the differing check `context` and `integration_id` instead of dumping the full `rules` list
-
-#### Scenario: Live ruleset holds duplicate required check entries
-- **WHEN** the live `required_status_checks` rule holds duplicate entries for a required check `context`
-- **THEN** row 10 emits a concise change line naming duplicate entry removal for that `context` instead of dumping the full `rules` list
-
 ### Requirement: Row 9 evaluates the latest run of each check
-When the head of the template pull request holds multiple check runs for the same check, `_read_checks` SHALL keep only the latest run of each check (`latest_run_of_each_check`) when deciding `ended`, `passed`, `successful`, `skipped`, and `failed`.
+When the head of the template pull request holds multiple check runs for the same check, row 9 SHALL keep only the latest run of each check when it decides whether the checks ended, passed or failed.
 
 #### Scenario: Newer success replaces an older cancelled run
 - **WHEN** the head commit holds an older completed check run with conclusion `cancelled` and a newer completed run of the same check with conclusion `success`
-- **THEN** row 9 treats the check as passed and lets rows 10 and 11 continue
+- **THEN** row 9 treats the check as passed and lets row 11 continue
 
 #### Scenario: Newer failure replaces an older passed run
 - **WHEN** the head commit holds an older completed check run with conclusion `success` and a newer completed run of the same check with conclusion `failure`
 - **THEN** row 9 fails and names the check as failed
-
-### Requirement: Wait for and read template PR checks with gh
-Row 9 SHALL wait on confirmed runs with `gh pr checks <number> --repo <repo> --watch --interval 15` (timeout `_CHECKS_WAIT_SECONDS`) and read all checks with `gh pr checks <number> --repo <repo> --json name,state,bucket,workflow,link` without `--required`.
-
-#### Scenario: A confirmed run waits and reads every check
-- **WHEN** `gh pr checks <number> --repo <repo> --watch --interval 15` exits 0 and `gh pr checks --json` returns checks
-- **THEN** the recorded processes contain the `--watch` call followed by the `--json` call
-
-#### Scenario: A non-required check fails
-- **WHEN** `gh pr checks --json` reports `Trivy` with bucket `fail`
-- **THEN** row 9 is `failed` naming `Trivy` and no `gh pr merge` call starts
-
-#### Scenario: Watch timeout or pending or no checks leaves row 9 waiting
-- **WHEN** `gh pr checks --watch` exits 124, or `--json` returns bucket `pending`, or `--json` exits 1 with `no checks reported`
-- **THEN** row 9 is `waiting` and no `gh pr merge` call starts
-
-#### Scenario: Successful and skipped names reach row 10
-- **WHEN** `gh pr checks --json` lists `K8s` with state `SKIPPED` and `Lint` with state `SUCCESS` under `--confirm`
-- **THEN** the ruleset of row 10 requires `Lint` and not `K8s`
 
 ### Requirement: Legacy poll helpers and GraphQL merge mutations are removed
 `src/devops_cli/github/onboard/template_pr.py` SHALL remove `_read_checks`, `_wait_for_checks`, `_AUTO_MERGE_MUTATION`, `_MERGE_MUTATION`, `_MERGE_STATE_QUERY`, and `_MERGEABLE_NOW`, and `ROUTES` in `src/devops_cli/github/onboard/routes.py` SHALL hold `pull-merge` and no `enablePullRequestAutoMerge` or `mergePullRequest` route while keeping `pull-ready`.
@@ -96,17 +66,6 @@ Row 9 SHALL wait on confirmed runs with `gh pr checks <number> --repo <repo> --w
 #### Scenario: Legacy names and routes are absent
 - **WHEN** a test inspects `template_pr` and `ROUTES`
 - **THEN** none of the removed symbols exist, `pull-merge` is in `ROUTES`, and `pull-ready` names `markPullRequestReadyForReview`
-
-### Requirement: Unavailable security toggles report not available
-Row 3 SHALL treat HTTP `403` and `404` responses on `empty_answer=False` toggles (`private_vulnerability_reporting` and `immutable_releases`) as `not available on this plan` instead of `pending` drift, while continuing to treat `404` on `vulnerability_alerts` (`empty_answer=True`) as disabled.
-
-#### Scenario: Private vulnerability reporting returns 404 while other settings match
-- **WHEN** the fake GitHub returns `404` for `private-vulnerability-reporting` and matching states for the other row 3 settings on an onboarded repository
-- **THEN** row 3 is `present` with reason `not available on this plan: private_vulnerability_reporting`, sends no `PUT` to `private-vulnerability-reporting`, and the drift count is 0
-
-#### Scenario: Vulnerability alerts returns 404 when disabled
-- **WHEN** the fake GitHub returns `404` for `vulnerability-alerts` and `--plan` runs
-- **THEN** row 3 is `pending` with change `vulnerability_alerts: true`
 
 ### Requirement: Row 9 keeps a file that the repository owns
 Row 9 SHALL write a template file only when the default branch lacks it, at any path. When the default branch holds it, row 9 SHALL return its path as kept when it differs from the render, and SHALL restore the file of the default branch on an open template pull request that changes or deletes it.
@@ -317,7 +276,7 @@ Row 9 SHALL NOT add a template file that the default branch lacks when a commit 
 - **THEN** row 9 adds `.github/labels.yml`
 
 ### Requirement: The Service round sends no Qdrant request
-The `onboard` row of the Service SHALL check rows 2 to 10, 12 and 16 (`ONBOARD_CHECK_ROWS`). It SHALL NOT check row 15 (RAG), because the Service holds no Qdrant key (#6518). The check pass, the write pass and the re-read of a round SHALL send no Qdrant request. `devops repos onboard` SHALL keep row 15 for a caller that holds the key.
+The `onboard` row of the Service SHALL check rows 3, 4, 6 to 10, 12 and 16 (`ONBOARD_CHECK_ROWS`). It SHALL NOT check row 15 (RAG), because the Service holds no Qdrant key (#6518). The check pass, the write pass and the re-read of a round SHALL send no Qdrant request. `devops repos onboard` SHALL keep row 15 for a caller that holds the key.
 
 #### Scenario: A round that needs the write pass
 - **WHEN** the fake Qdrant client of the Qdrant seam is in place, and `run_onboard_for_repo` runs on a repository that needs the write pass
@@ -337,3 +296,25 @@ When the baseline render fails, the onboard run SHALL keep the full masked copie
 
 - **WHEN** the render fails before it writes output, as when `copier` is not on PATH
 - **THEN** the run logs no WARNING for that failure, and the onboarding issue still lists the `not readable` status and the agent step that installs `copier` (`BaselineUnreadableError` holds an `AgentStep` for this error, no person step)
+
+### Requirement: Row 9 reads the checks until they end
+Row 9 SHALL read all checks with `gh pr checks <number> --repo <repo> --json`, without `--required`. In a confirmed run it SHALL read them again while a check is pending, for at most `_CHECKS_WAIT_SECONDS`, and SHALL start no `--watch` child.
+
+#### Scenario: A confirmed run waits and reads every check
+- **WHEN** the first read of `gh pr checks --json` returns a pending check, a later one returns it as passed, and `--confirm` runs
+- **THEN** each recorded `gh pr checks` call is the `--json` read, with no `--watch` and no `--required`, and row 9 reports the passed checks
+
+#### Scenario: A non-required check fails
+- **WHEN** `gh pr checks --json` reports `Trivy` with bucket `fail`
+- **THEN** row 9 is `failed` naming `Trivy` and no `gh pr merge` call starts
+
+#### Scenario: Pending or no checks leaves row 9 waiting
+- **WHEN** each read of `gh pr checks --json` until the end of the wait returns bucket `pending`, or exits 1 with `no checks reported`
+- **THEN** row 9 is `waiting` and no `gh pr merge` call starts
+
+### Requirement: A security toggle that the plan lacks is not available
+Row 3 SHALL treat HTTP `403` and `404` responses of `private_vulnerability_reporting` and `immutable_releases` as `not available on this plan` instead of `pending` drift.
+
+#### Scenario: Private vulnerability reporting returns 404 while other settings match
+- **WHEN** the fake GitHub returns `404` for `private-vulnerability-reporting` and matching states for the other row 3 settings on an onboarded repository
+- **THEN** row 3 is `present` with reason `not available on this plan: private_vulnerability_reporting`, sends no `PUT` to `private-vulnerability-reporting`, and the drift count is 0
