@@ -67,6 +67,7 @@ from devops_cli.github.check_verdict import (
     read_check_runs,
 )
 from devops_cli.github.client import PullStatus
+from devops_cli.github.review_records import open_defect_lenses
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.claim import claim_labels
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
@@ -123,7 +124,8 @@ class FixChecksReport:
     """The outcome of the fix-checks step for a pull request. `failure` is the class of a round
     that failed or waits, when the step knows it: the class of the agent run, or `ci_infra` for a
     wait. The result line gives it in the key `class`, and the watch row writes it on the
-    `roadmap job result:` line of the Job (#8188)."""
+    `roadmap job result:` line of the Job (#8188). `held_by_record` says that an open `defects`
+    review record kept the draft, so the round is no judgement of the head (#11455)."""
 
     repo: str
     pull: int
@@ -134,6 +136,7 @@ class FixChecksReport:
     reason: str = ""
     tokens: int | None = None
     failure: FailureClass | None = None
+    held_by_record: bool = False
 
     def to_json(self) -> str:
         data: dict[str, Any] = {
@@ -601,7 +604,9 @@ def _ready_after_repair(
     )
     readiness = draft_readiness(draft)
     if readiness.answer is not Answer.READY:
-        return facts.report(FixChecksResult.SKIPPED, f"Draft is not ready: {readiness.reason}")
+        report = facts.report(FixChecksResult.SKIPPED, f"Draft is not ready: {readiness.reason}")
+        lenses = open_defect_lenses(draft.review_records, facts.status.head_sha)
+        return replace(report, held_by_record=bool(lenses))
     if not confirm:
         return facts.report(FixChecksResult.PLANNED, "Plan: mark the draft ready")
     mark_ready(facts.repo, facts.pull, expected_head=facts.status.head_sha, draft=draft)

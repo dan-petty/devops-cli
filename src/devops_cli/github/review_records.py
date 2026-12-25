@@ -31,6 +31,7 @@ from devops_cli.roadmap.stores.comment_registry import (
     classify_comment_job,
 )
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
+from devops_cli.roadmap.trust import trusted_replies
 
 _RECORD_LOCK_FILENAME = "pr-review-record.lock"
 _NO_TIME = datetime.min.replace(tzinfo=UTC)
@@ -99,13 +100,18 @@ def format_review_record_body(head: str, records: Sequence[ReviewRecord]) -> str
     return "\n".join(lines)
 
 
+def _in_utc(moment: datetime) -> datetime:
+    """`moment` in UTC. A time with no zone is UTC already."""
+    return moment.astimezone(UTC) if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+
+
 def _parse_payload(line: str) -> ReviewRecord | None:
     """Parse one hidden structured line, or return None."""
     if not (line.startswith(CONST_PR_REVIEW_RECORD_DATA_PREFIX) and line.endswith("-->")):
         return None
     try:
         data = json.loads(line[len(CONST_PR_REVIEW_RECORD_DATA_PREFIX) : -len("-->")])
-    except json.JSONDecodeError:
+    except ValueError, RecursionError:
         return None
     if not isinstance(data, dict):
         return None
@@ -115,13 +121,14 @@ def _parse_payload(line: str) -> ReviewRecord | None:
         lens = Persona(str(data["lens"]))
         recorded_at = data.get("recorded_at")
         updated_at = datetime.fromisoformat(str(recorded_at)) if recorded_at else None
-        if updated_at is not None and updated_at.tzinfo is None:
-            updated_at = updated_at.replace(tzinfo=UTC)
-    except KeyError, ValueError:
+        if updated_at is not None:
+            updated_at = _in_utc(updated_at)
+    except KeyError, ValueError, OverflowError:
         return None
-    if not head:
+    listed = data.get("commands") or []
+    if not head or not isinstance(listed, list):
         return None
-    commands = tuple(c for c in data.get("commands") or [] if isinstance(c, str) and c.strip())
+    commands = tuple(c for c in listed if isinstance(c, str) and c.strip())
     return ReviewRecord(
         head=head, verdict=verdict, lens=lens, commands=commands, updated_at=updated_at
     )
@@ -176,6 +183,34 @@ def _merge_record(existing: IssueComment, record: ReviewRecord) -> str:
     timed = parse_review_records(existing.body, updated_at=existing.updated_at)
     others = [old for old in timed if old.lens is not record.lens]
     return format_review_record_body(record.head, [record, *others])
+
+
+def record_last_write(record: ReviewRecord) -> datetime:
+    """UTC last-write time of `record`, preferring `updated_at` over `created_at` (#9907)."""
+    ts = record.updated_at or record.created_at
+    return _NO_TIME if ts is None else _in_utc(ts)
+
+
+def open_defect_lenses(summary: ReviewRecordsSummary | None, head: str) -> tuple[str, ...]:
+    """The lenses that hold the draft `head` with an open `defects` review record.
+
+    A lens is open when its latest record for `head` has the verdict `defects`. A record of another
+    head or a stale record does not count, and a later `clean` record of the same lens removes the
+    hold. Records of one lens at equal last-write time hold on `defects`.
+    """
+    if summary is None:
+        return ()
+    current = [record for record in summary.records if record.head == head and not record.stale]
+    latest: dict[Persona, datetime] = {}
+    for record in current:
+        latest[record.lens] = max(latest.get(record.lens, _NO_TIME), record_last_write(record))
+    open_lenses = {
+        record.lens.value
+        for record in current
+        if record.verdict is ReviewVerdict.DEFECTS
+        and record_last_write(record) == latest[record.lens]
+    }
+    return tuple(sorted(open_lenses))
 
 
 def _latest_of_each_lens(records: Sequence[ReviewRecord]) -> list[ReviewRecord]:
@@ -256,10 +291,14 @@ def read_pr_review_records(
     client: GitHubClient | None = None,
     head: str | None = None,
 ) -> ReviewRecordsSummary:
-    """Read review records on pull request `number`, separating current-head from stale (#9735)."""
+    """Read review records on pull request `number`, separating current-head from stale (#9735).
+
+    Only a comment of an account with write access or of the Service App's bot holds a record
+    (`trusted_replies`): any account can comment on a public repository.
+    """
     gh_client = client if client is not None else get_github_session().client
     current_head = head if head is not None else gh_client.get_pull(repo, number).head.sha
-    comments = gh_client.list_issue_comments(repo, number)
+    comments = trusted_replies(gh_client.list_issue_comments(repo, number))
 
     current: list[ReviewRecord] = []
     stale: list[ReviewRecord] = []
@@ -334,9 +373,11 @@ __all__ = [
     "ReviewRecordsSummary",
     "ReviewVerdict",
     "format_review_record_body",
+    "open_defect_lenses",
     "parse_review_records",
     "plan_pr_review_record",
     "plan_pr_review_records",
     "read_pr_review_records",
+    "record_last_write",
     "record_pr_review",
 ]

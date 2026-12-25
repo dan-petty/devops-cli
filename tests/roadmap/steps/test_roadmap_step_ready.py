@@ -311,6 +311,7 @@ def test_mark_ready_with_no_draft_reads_the_draft_and_the_check_runs_of_its_head
         api, "owner/repo", "main", HEAD, {"filename": tasks, "status": "added"}, merge_base="c" * 40
     )
     route_file(api, "owner/repo", tasks, HEAD, TASKS_GROUP_5_UNTICKED)
+    api.route("GET", "/repos/owner/repo/issues/42/comments?per_page=100", github_json([]))
 
     with pytest.raises(RoadmapImplementError, match=r"2 task\(s\) of tasks.md are not ticked"):
         mark_ready("owner/repo", 42)

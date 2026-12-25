@@ -136,6 +136,7 @@ def _route_pull(
     )
     changed = {"filename": "openspec/changes/1-plan-the-rows/proposal.md", "status": "added"}
     route_compare_files(api, REPO, "main", HEAD, changed, merge_base="c" * 40)
+    api.route("GET", f"/repos/{REPO}/issues/{pull}/comments?per_page=100", github_json([]))
 
 
 def _writes(api: GitHubApiFake, process: ProcessFake, store: InMemoryRoadmapStore) -> Any:

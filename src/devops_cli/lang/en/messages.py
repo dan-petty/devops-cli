@@ -3973,6 +3973,7 @@ class RoadmapMessages:
         }
     )
     draft_unticked_tasks: str = "{count} task(s) of tasks.md are not ticked."
+    draft_review_defects: str = "Head {head} has a `defects` review record for lens {lenses}."
     draft_change_not_archived: str = "The change is not archived."
     draft_change_missing: str = "The change is missing."
     draft_files_truncated: str = (
