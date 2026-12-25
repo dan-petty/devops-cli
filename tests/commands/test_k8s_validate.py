@@ -92,7 +92,118 @@ def test_a_finding_shows_the_text_of_the_manifest_as_text(
 
     output = "".join(result.output.split())
     assert (result.exit_code, "web[/bold]" in output, "got[red]string[/red]" in output) == (
-        0,
+        1,
         True,
         True,
     )
+
+
+def _unparseable_resource(path: Path) -> dict[str, Any]:
+    """The `statusError` resource that kubeconform writes for a file that does not parse."""
+    return {
+        "filename": str(path),
+        "kind": "",
+        "name": "",
+        "version": "",
+        "status": "statusError",
+        "msg": "error unmarshalling resource: error converting YAML to JSON",
+    }
+
+
+def test_an_unparseable_yaml_file_is_a_finding_and_a_helm_template_stays_out(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """kubeconform gets each YAML file that does not parse, so a valid manifest beside it no
+    longer hides the fault. A Helm template holds `{{` and `}}` and stays out (#11303)."""
+    ok = tmp_path / "ok.yaml"
+    ok.write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n", encoding="utf-8"
+    )
+    broken = tmp_path / "broken.yaml"
+    broken.write_text("bad: [unclosed\n", encoding="utf-8")
+    helm = tmp_path / "chart" / "templates" / "deploy.yaml"
+    helm.parent.mkdir(parents=True)
+    helm.write_text(
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n",
+        encoding="utf-8",
+    )
+    scanner_fake.script(
+        "kubeconform",
+        ToolAnswer(
+            exit_code=1,
+            stdout=json.dumps({"resources": [_unparseable_resource(broken)]}),
+        ),
+    )
+
+    result = cli("k8s", "validate", str(tmp_path))
+
+    assert (
+        result.exit_code,
+        "broken.yaml" in result.output,
+        "deploy.yaml" in result.output,
+        sorted(scanner_fake.runs[0].argv[6:]),
+    ) == (1, True, False, sorted([str(ok), str(broken)]))
+
+
+def test_a_target_with_only_an_unparseable_yaml_file_starts_kubeconform_and_fails(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """A target with no manifest but with a YAML file that does not parse is applicable.
+    kubeconform gets the file, its finding is printed, and the command exits 1 (#11303)."""
+    broken = tmp_path / "broken.yaml"
+    broken.write_text("bad: [unclosed\n", encoding="utf-8")
+    scanner_fake.script(
+        "kubeconform",
+        ToolAnswer(
+            exit_code=1,
+            stdout=json.dumps({"resources": [_unparseable_resource(broken)]}),
+        ),
+    )
+
+    result = cli("k8s", "validate", str(tmp_path))
+
+    assert (
+        result.exit_code,
+        str(broken) in scanner_fake.runs[0].argv,
+        "broken.yaml" in result.output,
+        _VALID in result.output,
+    ) == (1, True, True, False)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ("--format", "table"),
+        ("--json",),
+        ("--format", "json"),
+        ("--format", "yaml"),
+        ("--format", "yml"),
+    ],
+    ids=["table", "json-flag", "json", "yaml", "yml"],
+)
+def test_a_finding_exits_1_in_each_output_format(
+    cli: Callable[..., Any],
+    scanner_fake: ScannerFake,
+    tmp_path: Path,
+    options: tuple[str, ...],
+) -> None:
+    """A finding makes the command exit 1 in table output and in each serialized format. A script
+    can then use the command as a check (#11303)."""
+    manifest = tmp_path / "svc.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Service\nmetadata:\n  name: web\n", encoding="utf-8")
+    resource = {
+        "filename": str(manifest),
+        "kind": "Service",
+        "name": "web",
+        "version": "v1",
+        "status": "statusInvalid",
+        "msg": "problem validating schema",
+        "validationErrors": [{"path": "/spec/ports", "msg": "got integer, want array"}],
+    }
+    scanner_fake.script(
+        "kubeconform", ToolAnswer(exit_code=1, stdout=json.dumps({"resources": [resource]}))
+    )
+
+    result = cli("k8s", "validate", str(tmp_path), *options)
+
+    assert (result.exit_code, "web" in result.output) == (1, True)

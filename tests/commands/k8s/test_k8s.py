@@ -1626,6 +1626,20 @@ def test_k8s_tls_secret_and_audit(tmp_path: Path, process_fake: ProcessFake) -> 
 
 def test_k8s_security_tools_and_scans(tmp_path: Path, scanner_fake: ScannerFake) -> None:
     """Verify lint, audit, check-deprecated, and validate commands."""
+    (tmp_path / "app.yaml").write_text(
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n", encoding="utf-8"
+    )
+    # A finding makes validate exit 1, so these two runs go before the first `--dry-run`, whose
+    # state an earlier command leaves active in this process (#11303).
+    scanner_fake.script_run_with_findings("kubeconform", tree=tmp_path)
+    res_val = runner.invoke(app, ["validate", str(tmp_path)])
+    assert res_val.exit_code == 1
+    assert "statusInvalid" in "".join(res_val.output.split())
+
+    res_val_json = runner.invoke(app, ["validate", str(tmp_path), "--json"])
+    assert res_val_json.exit_code == 1
+    assert "statusInvalid" in "".join(res_val_json.output.split())
+
     scanner_fake.script("kube-linter", ToolAnswer(exit_code=1, stdout=_KUBE_LINTER_FINDING))
     res_lint = runner.invoke(app, ["lint", str(tmp_path)])
     assert res_lint.exit_code == 1
@@ -1646,13 +1660,6 @@ def test_k8s_security_tools_and_scans(tmp_path: Path, scanner_fake: ScannerFake)
 
     res_pluto_dry = runner.invoke(app, ["check-deprecated", str(tmp_path), "--dry-run"])
     assert res_pluto_dry.exit_code == 0
-
-    scanner_fake.script_run_with_findings("kubeconform", tree=tmp_path)
-    res_val = runner.invoke(app, ["validate", str(tmp_path)])
-    assert res_val.exit_code == 0
-
-    res_val_json = runner.invoke(app, ["validate", str(tmp_path), "--json"])
-    assert res_val_json.exit_code == 0
 
 
 def test_k8s_lint_exit_codes(tmp_path: Path, scanner_fake: ScannerFake) -> None:
