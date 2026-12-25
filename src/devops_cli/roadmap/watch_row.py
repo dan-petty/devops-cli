@@ -740,7 +740,7 @@ def _evaluate_pull(
             labels=labels,
             state=state,
         )
-    except DevOpsCLIError:
+    except BaseException:
         if previous_entry is None:
             ctx.recorded_pulls.pop(pr_number, None)
         else:
