@@ -207,3 +207,148 @@ def test_a_finding_exits_1_in_each_output_format(
     result = cli("k8s", "validate", str(tmp_path), *options)
 
     assert (result.exit_code, "web" in result.output) == (1, True)
+
+
+_CLEAN = '{"resources": []}'
+_POD = """apiVersion: v1
+kind: Pod
+metadata:
+  name: web
+spec:
+  containers:
+    - name: web
+      image: nginx:1.27.0
+"""
+_KUSTOMIZATION = "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n"
+
+
+def test_repeated_schema_locations_follow_the_default(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """A person gives the option more than once, and kubeconform gets each value in order."""
+    scanner_fake.script("kubeconform", ToolAnswer(stdout=_CLEAN))
+    (tmp_path / "pod.yaml").write_text(_POD, encoding="utf-8")
+    first, second = "https://schema-a.example", "https://schema-b.example"
+
+    result = cli(
+        "k8s", "validate", str(tmp_path), "--schema-location", first, "--schema-location", second
+    )
+
+    assert (result.exit_code, scanner_fake.runs[0].argv[6:-1]) == (
+        0,
+        ["-schema-location", "default", "-schema-location", first, "-schema-location", second],
+    )
+
+
+def test_a_local_schema_location_is_a_path_of_the_caller(
+    cli: Callable[..., Any],
+    scanner_fake: ScannerFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """kubeconform starts in the folder of the manifests, so the command makes a local path
+    absolute and keeps the text of its template. `default` is no path. The dry run prints the same
+    values."""
+    scanner_fake.script("kubeconform", ToolAnswer(stdout=_CLEAN))
+    (tmp_path / "manifests").mkdir()
+    (tmp_path / "manifests" / "pod.yaml").write_text(_POD, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    options = (
+        "--schema-location",
+        "./schemas/{{.ResourceKind}}.json",
+        "--schema-location",
+        "default",
+    )
+
+    cli("k8s", "validate", "manifests", *options)
+    plan = cli("k8s", "validate", "manifests", *options, "--dry-run")
+
+    local = f"{tmp_path}/schemas/{{{{.ResourceKind}}}}.json"
+    assert (scanner_fake.runs[0].argv[6:-1], local in "".join(plan.output.split())) == (
+        ["-schema-location", local, "-schema-location", "default"],
+        True,
+    )
+
+
+@pytest.mark.parametrize("name", ["kustomization.yaml", "base.yaml"])
+def test_a_kustomization_file_beside_a_pod_is_no_finding(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path, name: str
+) -> None:
+    """kubeconform gets no file that holds only kustomization documents, whatever its name."""
+    scanner_fake.script("kubeconform", ToolAnswer(stdout=_CLEAN))
+    (tmp_path / "pod.yaml").write_text(_POD, encoding="utf-8")
+    (tmp_path / name).write_text(_KUSTOMIZATION, encoding="utf-8")
+
+    result = cli("k8s", "validate", str(tmp_path))
+
+    assert (result.exit_code, "Kustomization" in result.output, scanner_fake.runs[0].argv[6:]) == (
+        0,
+        False,
+        [str(tmp_path / "pod.yaml")],
+    )
+
+
+def test_a_kustomization_document_beside_a_pod_in_one_file_is_no_finding(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """kubeconform validates the Pod of the file and skips the kustomization document."""
+    scanner_fake.script("kubeconform", ToolAnswer(stdout=_CLEAN))
+    mixed = tmp_path / "mixed.yaml"
+    mixed.write_text(f"{_POD}---\n{_KUSTOMIZATION}", encoding="utf-8")
+
+    result = cli("k8s", "validate", str(tmp_path))
+
+    assert (result.exit_code, "Kustomization" in result.output, scanner_fake.runs[0].argv[6:]) == (
+        0,
+        False,
+        ["-skip", "kustomize.config.k8s.io/v1beta1/Kustomization", str(mixed)],
+    )
+
+
+def test_a_target_with_only_kustomization_files_is_not_applicable_and_fails(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """No manifest is left for kubeconform, so the command says that the validation did not run."""
+    scanner_fake.script("kubeconform", ToolAnswer(stdout=_CLEAN))
+    (tmp_path / "kustomization.yaml").write_text(_KUSTOMIZATION, encoding="utf-8")
+
+    result = cli("k8s", "validate", str(tmp_path))
+
+    assert (
+        result.exit_code,
+        _VALID in result.output,
+        "No Kubernetes manifest in the target" in " ".join(result.output.split()),
+        scanner_fake.runs,
+    ) == (1, False, True, [])
+
+
+def test_a_kind_that_no_schema_location_knows_stays_a_finding(
+    cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """The report is that of kubeconform 0.8.0. The table prints no description, so the test reads
+    the JSON output."""
+    widget = tmp_path / "widget.yaml"
+    widget.write_text(
+        "apiVersion: example.com/v1\nkind: Widget\nmetadata:\n  name: blue\n", encoding="utf-8"
+    )
+    resource = {
+        "filename": str(widget),
+        "kind": "Widget",
+        "name": "blue",
+        "version": "example.com/v1",
+        "status": "statusError",
+        "msg": "could not find schema for Widget",
+    }
+    scanner_fake.script(
+        "kubeconform", ToolAnswer(exit_code=1, stdout=json.dumps({"resources": [resource]}))
+    )
+    location = "https://schema-a.example"
+
+    result = cli("k8s", "validate", str(tmp_path), "--schema-location", location, "--json")
+
+    assert (
+        result.exit_code,
+        "widget.yaml:Widget/blue" in result.output,
+        '"description": "could not find schema for Widget"' in result.output,
+        scanner_fake.runs[0].argv[6:-1],
+    ) == (1, True, True, ["-schema-location", "default", "-schema-location", location])

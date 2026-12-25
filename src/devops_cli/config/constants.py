@@ -5098,6 +5098,10 @@ CONST_KUBECONFORM_STATUS_INVALID: Final[str] = "statusInvalid"
 CONST_KUBECONFORM_FINDING_STATUSES: Final[frozenset[str]] = frozenset(
     {CONST_KUBECONFORM_STATUS_INVALID, "statusError"}
 )
+CONST_KUBECONFORM_DEFAULT_SCHEMA_LOCATION: Final[str] = "default"
+"""The value of `-schema-location` that names the built-in location of kubeconform (#11463)."""
+CONST_KUSTOMIZE_API_GROUP: Final[str] = "kustomize.config.k8s.io"
+"""The API group of a kustomization document, which is no object of a cluster (#11463)."""
 
 CONST_LOCAL_PROVIDER_NAMES: Final[frozenset[str]] = frozenset(
     {"ollama", "local", "in-process", "internal"}

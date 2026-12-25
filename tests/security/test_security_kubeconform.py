@@ -416,3 +416,88 @@ def test_kubeconform_passes_extra_schema_locations(
         catalog,
         str(manifests / "app.yaml"),
     ]
+
+
+_POD = """apiVersion: v1
+kind: Pod
+metadata:
+  name: web
+spec:
+  containers:
+    - name: web
+      image: nginx:1.27.0
+"""
+_KUSTOMIZATION = (
+    "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [pod.yaml]\n"
+)
+_A, _B = "https://schema-a.example", "https://schema-b.example"
+
+
+@pytest.mark.parametrize(
+    ("locations", "expected"),
+    [
+        pytest.param((), [], id="none"),
+        pytest.param((_A,), ["default", _A], id="one"),
+        pytest.param((_B, _A), ["default", _B, _A], id="two-in-the-given-order"),
+        pytest.param((_A, _A), ["default", _A], id="repeated"),
+        pytest.param(("default", _A), ["default", _A], id="default-given-first"),
+        pytest.param((_A, "default"), [_A, "default"], id="default-given-last"),
+    ],
+)
+def test_the_default_schema_location_stays_beside_the_given_ones(
+    scanner_fake: ScannerFake,
+    tmp_path: Path,
+    git: Callable[..., None],
+    locations: tuple[str, ...],
+    expected: list[str],
+) -> None:
+    """The adapter keeps the place of a given `default`, and puts it first when none is given."""
+    manifests = _manifests(tmp_path, git)
+    scanner_fake.script("kubeconform", ToolAnswer(stdout='{"resources": []}'))
+
+    run_kubeconform_validation(manifests, schema_locations=locations)
+
+    flags = [part for value in expected for part in ("-schema-location", value)]
+    assert scanner_fake.runs[0].argv[6:] == [*flags, str(manifests / "app.yaml")]
+
+
+def test_a_file_with_only_kustomization_documents_is_no_manifest_of_the_target(
+    tmp_path: Path, git: Callable[..., None]
+) -> None:
+    """The API group decides, not the file name and not the `kind`, which Kustomize does not need."""
+    git(tmp_path, "init", "-q")
+    files = {
+        "kustomization.yaml": _KUSTOMIZATION,
+        "base.yaml": _KUSTOMIZATION,
+        "no-kind/kustomization.yaml": "apiVersion: kustomize.config.k8s.io/v1beta1\nresources: []\n",
+        "pod.yaml": _POD,
+        "mixed.yaml": f"{_POD}---\n{_KUSTOMIZATION}",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+
+    assert kubernetes_manifests(tmp_path) == [tmp_path / "mixed.yaml", tmp_path / "pod.yaml"]
+
+
+@pytest.mark.parametrize(
+    ("documents", "skips"),
+    [
+        ([_KUSTOMIZATION], "kustomize.config.k8s.io/v1beta1/Kustomization"),
+        (
+            [_KUSTOMIZATION, _KUSTOMIZATION.replace("v1beta1", "v1alpha1")],
+            "kustomize.config.k8s.io/v1beta1/Kustomization,"
+            "kustomize.config.k8s.io/v1alpha1/Kustomization",
+        ),
+    ],
+    ids=["one-version", "two-versions"],
+)
+def test_kubeconform_skips_each_kustomization_document_of_a_mixed_file(
+    tmp_path: Path, git: Callable[..., None], documents: list[str], skips: str
+) -> None:
+    """The Pod of the file stays validated, and `-skip` names each kustomization by its GVK."""
+    git(tmp_path, "init", "-q")
+    mixed = tmp_path / "mixed.yaml"
+    mixed.write_text("---\n".join([_POD, *documents]), encoding="utf-8")
+
+    assert KubeconformScanner().build_command(tmp_path)[6:] == ["-skip", skips, str(mixed)]

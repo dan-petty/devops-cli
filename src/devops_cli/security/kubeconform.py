@@ -10,10 +10,12 @@ from pathlib import Path
 from typing import Any, ClassVar, Final
 
 from devops_cli.ai.review_schema import Finding
+from devops_cli.config.commands import build_kubeconform_schema_args
 from devops_cli.config.constants import (
     CONST_K8S_MANIFEST_EXTENSIONS,
     CONST_KUBECONFORM_FINDING_STATUSES,
     CONST_KUBECONFORM_STATUS_INVALID,
+    CONST_KUSTOMIZE_API_GROUP,
     CONST_MAX_INSPECT_FILE_SIZE_BYTES,
 )
 from devops_cli.config.defaults import (
@@ -121,6 +123,40 @@ def _is_unparseable_yaml(path: Path) -> bool:
     return any(_has_api_version_key(document) for document in documents)
 
 
+def _is_kustomization_document(document: Any) -> bool:
+    """Report whether a document has the API group of Kustomize. Kustomize needs no `kind`."""
+    version = document.get("apiVersion") if isinstance(document, dict) else None
+    return isinstance(version, str) and version.startswith(f"{CONST_KUSTOMIZE_API_GROUP}/")
+
+
+def _documents_naming_kustomize(path: Path) -> list[Any]:
+    """The documents of a file whose text holds the API group of Kustomize, else none.
+
+    `is_kubernetes_manifest` already parsed the file, and a second parse of each manifest is slow.
+    So the text decides first if this file needs one."""
+    if CONST_KUSTOMIZE_API_GROUP not in path.read_text(encoding="utf-8", errors="replace"):
+        return []
+    return _parse_documents(path) or []
+
+
+def _is_kustomization_only(path: Path) -> bool:
+    """Report whether a file holds manifest documents and each is a kustomization document."""
+    manifests = [doc for doc in _documents_naming_kustomize(path) if _is_manifest_document(doc)]
+    return bool(manifests) and all(_is_kustomization_document(doc) for doc in manifests)
+
+
+def _kustomization_skips(paths: Sequence[Path]) -> list[str]:
+    """The distinct `<apiVersion>/<kind>` of the kustomization documents of the files, in order."""
+    return list(
+        dict.fromkeys(
+            f"{doc['apiVersion']}/{doc['kind']}"
+            for path in paths
+            for doc in _documents_naming_kustomize(path)
+            if _is_kustomization_document(doc) and isinstance(doc.get("kind"), str) and doc["kind"]
+        )
+    )
+
+
 def kubernetes_manifests(target: Path) -> list[Path]:
     """The files of `target` that kubeconform validates: the target when it is a manifest, else
     each Kubernetes manifest below it that git lists and does not ignore, and each YAML file that
@@ -130,12 +166,15 @@ def kubernetes_manifests(target: Path) -> list[Path]:
     file that is not a manifest as a resource that it could not validate. A Helm values file, a
     Helm template, a workflow and a dashboard are such files (#2214). A YAML file that does not
     parse is no manifest, but kubeconform reports it as `statusError`, so it becomes a finding
-    (#11303).
+    (#11303). A file that holds only kustomization documents stays out, whatever its name:
+    Kustomize reads it, it is no object of a cluster, and kubeconform has no schema for it
+    (#11463).
     """
     return [
         path
         for path in list_repo_files(target)
-        if is_kubernetes_manifest(path) or _is_unparseable_yaml(path)
+        if (is_kubernetes_manifest(path) or _is_unparseable_yaml(path))
+        and not _is_kustomization_only(path)
     ]
 
 
@@ -212,13 +251,18 @@ class KubeconformScanner(BaseSecurityScanner):
         **kwargs: Any,
     ) -> list[str]:
         """The kubeconform command that validates the manifests of the target, and each YAML file
-        that does not parse, each by its path."""
+        that does not parse, each by its path.
+
+        The default schema location stays in use beside `schema_locations`. In a file that also
+        holds another manifest, `-skip` names each kustomization document (#11463)."""
         cmd = [self.binary_name, "-output", "json", "-kubernetes-version", k8s_version]
         if strict:
             cmd.append("-strict")
-        for location in schema_locations:
-            cmd.extend(["-schema-location", location])
-        cmd.extend(str(path) for path in kubernetes_manifests(Path(target_path)))
+        cmd.extend(build_kubeconform_schema_args(schema_locations))
+        manifests = kubernetes_manifests(Path(target_path))
+        if skips := _kustomization_skips(manifests):
+            cmd.extend(["-skip", ",".join(skips)])
+        cmd.extend(str(path) for path in manifests)
         return cmd
 
     def parse_output(self, data: Any, target_path: Path) -> list[Finding]:
@@ -234,7 +278,11 @@ def run_kubeconform_validation(
     timeout: float = DEFAULT_SECURITY_SCANNER_TIMEOUT_SECONDS,
     schema_locations: Sequence[str] = (),
 ) -> ScanOutcome:
-    """Validate Kubernetes manifests against target version schema using Kubeconform."""
+    """Validate Kubernetes manifests against target version schema using Kubeconform.
+
+    kubeconform reads the distinct `schema_locations` in their order. The default location comes
+    first when they do not hold `default`. A relative path is a path of the folder of the
+    manifests, because kubeconform starts there."""
     scanner = KubeconformScanner()
     return scanner.scan(
         manifest_path,
