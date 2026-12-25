@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.424.10](https://github.com/dan-petty/devops-cli/compare/v0.424.9...v0.424.10) (2026-12-25)
+
+
+### Bug Fixes
+
+* **roadmap:** let the task job reach and finish its items ([#11490](https://github.com/dan-petty/devops-cli/issues/11490)) ([40a7cd8](https://github.com/dan-petty/devops-cli/commit/40a7cd80f5304e6e4e4e42195a33a2301d3be91d))
+
 ## [0.424.9](https://github.com/dan-petty/devops-cli/compare/v0.424.8...v0.424.9) (2026-12-25)
 
 
