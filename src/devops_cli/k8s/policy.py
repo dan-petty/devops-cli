@@ -376,10 +376,11 @@ def _opa_documents(input_path: Path) -> list[str]:
         nodes = list(yaml.compose_all(text))
     except yaml.YAMLError as exc:
         raise KubernetesError(f"Manifest {input_path} is not valid YAML: {exc}") from exc
+    # A slice starts with its line, because an indented document needs the indent of that line.
     kept = [
-        text[node.start_mark.index : node.end_mark.index]
+        text[node.start_mark.index - node.start_mark.column : node.end_mark.index]
         for node in nodes
-        if node is not None and text[node.start_mark.index : node.end_mark.index].strip()
+        if node is not None and node.end_mark.index > node.start_mark.index
     ]
     if not kept:
         raise KubernetesError(f"OPA policy evaluation found no manifest document in {input_path}")
@@ -391,21 +392,28 @@ def _opa_rule_results(data_path: Path, input_path: Path) -> list[PolicyRuleResul
 
     Each document goes to `opa eval --input` in a file of its own, so a second document of the
     manifest file is checked (#11462). The rule results of every document and query are
-    collected.
+    collected. A document with no rule result is not checked, so it is an error, also when
+    another document gives a result. A violation comes first: its report also fails the command.
     """
     queries = _opa_queries(data_path)
     documents = _opa_documents(input_path)
     results: list[PolicyRuleResult] = []
+    unchecked: list[int] = []
     with tempfile.TemporaryDirectory() as folder:
         for index, document in enumerate(documents, start=1):
             document_path = Path(folder) / f"document-{index}.yaml"
             document_path.write_text(document, encoding="utf-8")
+            found: list[PolicyRuleResult] = []
             for query in queries:
                 cmd = build_opa_eval_cmd(data_path=data_path, input_path=document_path, query=query)
-                results.extend(_rule_results_of_run("opa", cmd, _parse_opa_eval_stdout))
-    if not results:
+                found.extend(_rule_results_of_run("opa", cmd, _parse_opa_eval_stdout))
+            results.extend(found)
+            if not found:
+                unchecked.append(index)
+    if unchecked and all(result.status != "fail" for result in results):
         raise KubernetesError(
-            f"OPA eval gave no rule result for the queries {', '.join(queries)}. "
+            f"OPA eval gave no rule result for the queries {', '.join(queries)} in document "
+            f"{', '.join(map(str, unchecked))} of {input_path}. "
             "Add `default deny := false` to the policy."
         )
     return results

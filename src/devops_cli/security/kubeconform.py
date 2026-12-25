@@ -92,26 +92,25 @@ def _has_api_version_key(node: Any) -> bool:
     )
 
 
-def _is_under_templates_directory(path: Path, target: Path) -> bool:
-    """Report whether `path` lies below a `templates` directory of `target`.
+def _is_helm_template(path: Path, text: str) -> bool:
+    """Report whether a file holds `{{` and `}}` and lies below the `templates` directory of a
+    Helm chart, which is a directory that holds a `Chart.yaml`.
 
-    Only the path components below `target` count, so a target or an ancestor outside it named
-    `templates` does not hide a broken manifest (#11462).
+    The brackets alone make no Helm template: an Argo template or an alert rule also holds them.
+    The rule reads the directories above the file, not the target, so it gives one answer for a
+    chart, its `templates` directory and one file of it (#11462).
     """
-    base = target if target.is_dir() else target.parent
-    try:
-        relative = path.resolve().relative_to(base.resolve())
-    except OSError, ValueError:
-        relative = path
-    return "templates" in relative.parts[:-1]
+    if "{{" not in text or "}}" not in text:
+        return False
+    folder = path.parent.resolve()
+    return any(
+        parent.name == "templates" and (parent.parent / "Chart.yaml").is_file()
+        for parent in (folder, *folder.parents)
+    )
 
 
-def _is_unparseable_yaml(path: Path, target: Path) -> bool:
+def _is_unparseable_yaml(path: Path) -> bool:
     """Report whether a YAML file does not parse and is not a Helm template.
-
-    A file below a `templates` directory of `target` is a Helm template and stays out. A text
-    that holds `{{` and `}}` alone does not make one: an Argo template or an alert rule also
-    holds them, and it goes to kubeconform (#11462).
 
     `_parse_documents` also returns `None` for correct YAML that PyYAML cannot construct, such as
     an `mkdocs.yml` with a `!!python/name:` tag or a GitLab CI file with a `!reference` tag.
@@ -132,7 +131,7 @@ def _is_unparseable_yaml(path: Path, target: Path) -> bool:
         return False
     if _parse_documents(path) is not None:
         return False
-    if _is_under_templates_directory(path, target):
+    if _is_helm_template(path, text):
         return False
     try:
         documents = list(yaml.compose_all(text, Loader=YAML_SAFE_LOADER))
@@ -182,9 +181,6 @@ def kubernetes_manifests(target: Path) -> list[Path]:
     each Kubernetes manifest below it that git lists and does not ignore, and each YAML file that
     does not parse and is not a Helm template.
 
-    A file under a directory named `templates` is a Helm template. A text that holds `{{` and `}}`
-    alone does not make one (#11462).
-
     kubeconform reads each YAML and JSON file of a directory that it is given, and reports each
     file that is not a manifest as a resource that it could not validate. A Helm values file, a
     Helm template, a workflow and a dashboard are such files (#2214). A YAML file that does not
@@ -196,7 +192,7 @@ def kubernetes_manifests(target: Path) -> list[Path]:
     return [
         path
         for path in list_repo_files(target)
-        if (is_kubernetes_manifest(path) or _is_unparseable_yaml(path, target))
+        if (is_kubernetes_manifest(path) or _is_unparseable_yaml(path))
         and not _is_kustomization_only(path)
     ]
 

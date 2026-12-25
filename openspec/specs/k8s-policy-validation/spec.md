@@ -108,7 +108,7 @@ The OPA policy parser SHALL read the query from the `text` of the expression. Fo
 - **THEN** the last argument is `data.deny`
 
 ### Requirement: OPA policy evaluation reads each manifest document
-`devops k8s validate-policy --engine opa` SHALL evaluate each YAML document of the manifest file: it SHALL give each document to `opa eval` on its own, run each query for each document, and collect the rule results of every document. It SHALL exit non-zero when any document violates the policy.
+`devops k8s validate-policy --engine opa` SHALL evaluate each YAML document of the manifest file: it SHALL give each document to `opa eval` on its own, run each query for each document, and collect the rule results of every document. It SHALL exit non-zero when any document violates the policy, and when any document gets no rule result.
 
 #### Scenario: Clean first document and violating second document
 - **WHEN** a test runs `devops k8s validate-policy --engine opa` on a manifest file that holds a ConfigMap, a line `---` and a Pod, and the `opa` fake answers `data.deny` with `false` for the ConfigMap and with `["root user is not allowed"]` for the Pod
@@ -117,6 +117,14 @@ The OPA policy parser SHALL read the query from the `text` of the expression. Fo
 #### Scenario: Manifest of one document
 - **WHEN** a test runs `devops k8s validate-policy --engine opa` on a manifest file that holds one ConfigMap document and the `opa` fake answers `data.deny` with `false`
 - **THEN** `opa eval` runs once, the command exits 0, and it prints `All manifests passed OPA policy evaluation`
+
+#### Scenario: A document that no rule judges
+- **WHEN** a test runs `devops k8s validate-policy --engine opa` on a file with a ConfigMap, a Secret and a Pod, and the `opa` fake gives `data.deny` the value `false` for the ConfigMap and no result for the other two documents
+- **THEN** the command exits non-zero, its output names the documents 2 and 3, and it prints no `All manifests passed` message
+
+#### Scenario: Indented document
+- **WHEN** a test runs `devops k8s validate-policy --engine opa` on a file whose first document has an indent of two spaces
+- **THEN** the file that `opa eval` reads holds the same YAML document, and the command exits 0
 
 ### Requirement: OPA policy evaluation refuses an empty manifest
 `devops k8s validate-policy --engine opa` SHALL raise `KubernetesError` that names the manifest path when the manifest file is empty, holds no YAML document other than an empty one, cannot be read, holds YAML that does not parse, or is not a regular file. It SHALL NOT report a pass for such a manifest and SHALL start no `opa eval`.

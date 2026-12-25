@@ -114,7 +114,8 @@ def test_an_unparseable_yaml_file_is_a_finding_and_a_helm_template_stays_out(
     cli: Callable[..., Any], scanner_fake: ScannerFake, tmp_path: Path
 ) -> None:
     """kubeconform gets each YAML file that does not parse, so a valid manifest beside it no
-    longer hides the fault. A Helm template holds `{{` and `}}` and stays out (#11303)."""
+    longer hides the fault. A Helm template of a chart holds `{{` and `}}` and stays out
+    (#11303)."""
     ok = tmp_path / "ok.yaml"
     ok.write_text(
         "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n", encoding="utf-8"
@@ -123,6 +124,7 @@ def test_an_unparseable_yaml_file_is_a_finding_and_a_helm_template_stays_out(
     broken.write_text("bad: [unclosed\n", encoding="utf-8")
     helm = tmp_path / "chart" / "templates" / "deploy.yaml"
     helm.parent.mkdir(parents=True)
+    (tmp_path / "chart" / "Chart.yaml").write_text("name: web\n", encoding="utf-8")
     helm.write_text(
         "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n",
         encoding="utf-8",

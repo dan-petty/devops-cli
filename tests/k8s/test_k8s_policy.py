@@ -656,6 +656,75 @@ def test_cli_validate_policy_opa_reads_the_second_document(
     assert "All manifests passed" not in result.output
 
 
+@pytest.mark.parametrize(
+    ("pod_value", "failure"),
+    [(None, "no rule result"), (["root user is not allowed"], None)],
+    ids=["clean", "violation"],
+)
+def test_cli_validate_policy_opa_fails_on_a_document_with_no_rule_result(
+    cli: Callable[..., Any],
+    process_fake: ProcessFake,
+    tmp_path: Path,
+    pod_value: Any,
+    failure: str | None,
+) -> None:
+    """A policy without `default deny := false` can give a result for one document and none for
+    another. The command does not pass a document that no rule judged, and it names the
+    document. A violation in the file shows in the report (#11462)."""
+    manifest = tmp_path / "multi.yaml"
+    kinds = ["ConfigMap", "Secret", "Pod"]
+    manifest.write_text(
+        "---\n".join(f"apiVersion: v1\nkind: {kind}\n" for kind in kinds), encoding="utf-8"
+    )
+    values = {"ConfigMap": False, "Secret": None, "Pod": pod_value}
+
+    def answer(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        value = values[_opa_input_document(call)["kind"]]
+        stdout = "{}" if value is None else _opa_eval("data.deny", value)
+        return subprocess.CompletedProcess(call.argv, 0, stdout=stdout, stderr="")
+
+    process_fake.answer(lambda call: call.argv[0] == "opa", ProcessAnswer(side_effect=answer))
+
+    result = cli("k8s", "validate-policy", str(manifest), "--engine", "opa")
+
+    output = " ".join(result.output.split())
+    assert (result.exit_code != 0, "All manifests passed" in output) == (True, False)
+    assert ("OPA evaluated rule: deny" in output, "no rule result" in output) == (
+        failure is None,
+        failure is not None,
+    )
+    assert ("document 2, 3" in output) == (failure is not None)
+
+
+def test_cli_validate_policy_opa_reads_an_indented_document(
+    cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """Each document keeps the indentation of its first line, so an indented document is still
+    valid YAML when `opa eval` reads it (#11462)."""
+    manifest = tmp_path / "indented.yaml"
+    manifest.write_text(
+        "  apiVersion: v1\n  kind: ConfigMap\n--- {apiVersion: v1, kind: Pod}\n",
+        encoding="utf-8",
+    )
+    seen: list[Any] = []
+
+    def answer(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        seen.append(_opa_input_document(call))
+        return subprocess.CompletedProcess(
+            call.argv, 0, stdout=_opa_eval("data.deny", False), stderr=""
+        )
+
+    process_fake.answer(lambda call: call.argv[0] == "opa", ProcessAnswer(side_effect=answer))
+
+    result = cli("k8s", "validate-policy", str(manifest), "--engine", "opa")
+
+    assert result.exit_code == 0, result.output
+    assert seen == [
+        {"apiVersion": "v1", "kind": "ConfigMap"},
+        {"apiVersion": "v1", "kind": "Pod"},
+    ]
+
+
 def test_cli_validate_policy_opa_keeps_manifest_values_unchanged(
     cli: Callable[..., Any], process_fake: ProcessFake, tmp_path: Path
 ) -> None:

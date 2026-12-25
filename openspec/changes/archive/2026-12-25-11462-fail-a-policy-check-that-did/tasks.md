@@ -34,6 +34,12 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
   `_rule_results_of_run`, documents in the outer loop. Update the docstring of `_opa_rule_results`.
   - Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_policy.py`
 
+- [x] 1.3 Raise for a document with no rule result when no document violates the policy, name its
+  number, and keep the indent of the first line of each document. Tests:
+  `test_cli_validate_policy_opa_fails_on_a_document_with_no_rule_result` and
+  `test_cli_validate_policy_opa_reads_an_indented_document` in `tests/k8s/test_k8s_policy.py`.
+  - Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_policy.py`
+
 ## 2. Behavior: Rego package discovery
 
 - [x] 2.1 In `tests/k8s/test_k8s_policy.py`, add tests of case 2 and of the non-Rego data path:
@@ -80,7 +86,7 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
   `validate_k8s_policy` and none at the OPA calls. Update both docstrings.
   - Verification: `$ uv run pytest -n 4 tests/config/test_command_builders.py tests/k8s/test_k8s_policy.py`
 
-## 4. Behavior: a manifest is a Helm template only under a templates directory
+## 4. Behavior: a manifest is a Helm template only under the templates directory of a chart
 
 - [x] 4.1 In `tests/security/test_security_kubeconform.py`, extend
   `test_only_the_yaml_files_that_do_not_parse_and_are_no_helm_template_go_to_kubeconform`
@@ -99,6 +105,13 @@ against the current tree first: the five causes are the same at HEAD as at `26b2
   of `_is_unparseable_yaml` and `kubernetes_manifests` that a file under a `templates` directory is a
   Helm template and that `{{` alone does not make one.
   - Verification: `$ uv run pytest -n 4 tests/security/test_security_kubeconform.py tests/commands/test_k8s_validate.py`
+
+- [x] 4.3 Replace the path test of 4.2 with `_is_helm_template(path, text)`: the text holds `{{` and
+  `}}`, and the file lies below a `templates` directory with a `Chart.yaml` beside it. Tests:
+  `test_a_helm_template_of_a_chart_stays_out_for_each_target` and
+  `test_a_broken_file_that_is_no_helm_template_is_in_the_set` in
+  `tests/security/test_security_kubeconform.py`.
+  - Verification: `$ uv run pytest -n 4 tests/security/test_security_kubeconform.py`
 
 ## 5. Behavior: the policy violation table shows rule text literally
 

@@ -51,13 +51,21 @@ The five corrections touch four modules that already own the behavior:
 `_opa_rule_results` reads `input_path` first. It raises `KubernetesError` naming the path when the
 path does not exist or is not a regular file, when the file cannot be read, when `yaml.safe_load_all`
 raises `yaml.YAMLError` (the message carries the parser text), and when no document other than
-`None` is in the file. It then keeps a `tempfile.TemporaryDirectory`, writes each document with
-`yaml.safe_dump` to `document-<n>.yaml` in it, and for each document runs each query of
+`None` is in the file. It then keeps a `tempfile.TemporaryDirectory`, writes the source text of each
+document to `document-<n>.yaml` in it, and for each document runs each query of
 `_opa_queries` with `build_opa_eval_cmd(data_path=data_path, input_path=<document file>,
 query=query)` through the existing `_rule_results_of_run`. Documents are the outer loop and queries
 the inner loop. The results of all documents and queries are collected as they are today, so a
 violating second document gives a `deny` result with status `fail` and the command exits 1
 (`src/devops_cli/commands/k8s/security_audit.py:464-471`).
+
+A document with no rule result is an error that names the number of the document, also when another
+document gives a result: a policy with no `default deny := false` can judge a ConfigMap and say
+nothing about a Pod. When a document violates the policy, the report with the violation comes first,
+because it also fails the command.
+
+Each document keeps its source text and the indent of its first line. A dump with `yaml.safe_dump`
+would change a value such as `yes`, so the implementation does not use one.
 
 Reusing `--input` keeps the flag that the command builder already passes
 (`src/devops_cli/config/commands.py:332`) and needs no new flag of `opa eval`. The file name is
@@ -90,14 +98,14 @@ for the first stderr line that holds a marker, whatever the exit code and whatev
 `test_cli_validate_policy_fails_when_engine_binary_is_missing`
 (`tests/k8s/test_k8s_policy.py:284`) shows for the existing raises.
 
-### Treat a manifest as a Helm template only under a `templates` directory
+### Treat a manifest as a Helm template only under the `templates` directory of a chart
 
-`_is_unparseable_yaml` replaces the text test at `src/devops_cli/security/kubeconform.py:115-116`
-with `if "templates" in path.parts: return False`. A Helm template lives at
-`<chart>/templates/<name>`, which the existing fixtures hold as `chart/templates/deploy.yaml`
-(`tests/commands/test_k8s_validate.py:124-130` and
-`tests/security/test_security_kubeconform.py:208-210`). The docstring of `kubernetes_manifests`
-(`src/devops_cli/security/kubeconform.py:126-135`) and of `_is_unparseable_yaml` name the new rule.
+`_is_helm_template` replaces the text test of `_is_unparseable_yaml`. A file is a Helm template when
+its text holds `{{` and `}}`, and a directory above it has the name `templates` and a `Chart.yaml`
+beside it. Helm needs that `Chart.yaml` in each chart. The rule reads the directories above the file
+and not the target, so `devops k8s validate chart`, `chart/templates` and one file give the same
+answer. A `templates` directory outside a chart hides no broken manifest, and a file of a chart with
+no `{{` still goes to kubeconform, as before.
 
 ### Escape the data cells of the policy violation table
 
