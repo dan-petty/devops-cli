@@ -952,8 +952,12 @@ def test_a_stop_on_the_thread_that_waits_for_the_child_does_not_block_its_output
     try:
         with watching(tmp_path / "pids") as watch:
             threading.Thread(target=stop_when_started, daemon=True).start()
+            # The runner writes the input after it records the child, so a child that wrote its pids
+            # is one that the stop finds.
+            script = f"read go; {_saves_after_an_interrupt(log)}"
             ended = run_subprocess(
-                hung_with_grandchild(watch.pid_file, _saves_after_an_interrupt(log)),
+                hung_with_grandchild(watch.pid_file, script),
+                input="go\n",
                 timeout=60,
                 interrupt_grace=THREAD_HANDOFF_BOUND_SECONDS,
             )
