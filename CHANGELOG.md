@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.428.3](https://github.com/dan-petty/devops-cli/compare/v0.428.2...v0.428.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **monitoring:** read each roadmap series of the job that sends it ([#11464](https://github.com/dan-petty/devops-cli/issues/11464)) ([0323ac1](https://github.com/dan-petty/devops-cli/commit/0323ac1e9b72590df38d606c43568bc40b34341c))
+* **prompts:** state the real reach of the implement agent ([#11623](https://github.com/dan-petty/devops-cli/issues/11623)) ([646e1f0](https://github.com/dan-petty/devops-cli/commit/646e1f0ad1c324e1bceab9c64addaef1ed1f3fbc))
+* **roadmap:** hold implement Jobs that stop at their start ([#11451](https://github.com/dan-petty/devops-cli/issues/11451)) ([b1dfac1](https://github.com/dan-petty/devops-cli/commit/b1dfac1b013a61144db7749fc0c537fb0a7abe86))
+
 ## [0.428.2](https://github.com/dan-petty/devops-cli/compare/v0.428.1...v0.428.2) (2026-12-25)
 
 
