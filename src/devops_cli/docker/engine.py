@@ -282,9 +282,9 @@ def _log_frames(response: Any, *, tty: bool) -> Iterator[tuple[bytes | None, byt
 
 def _removal_complete(exc: BaseException) -> bool:
     """Whether a removal error means the container is absent or its removal is underway."""
-    import docker
+    from docker.errors import NotFound
 
-    if isinstance(exc, docker.errors.NotFound):
+    if isinstance(exc, NotFound):
         return True
     explanation = getattr(exc, "explanation", None) or ""
     return (
