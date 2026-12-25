@@ -155,6 +155,10 @@ When gitleaks is missing, when gitleaks or git fails, or when the time limit of 
 - **WHEN** the private config is not valid, `gitleaks` is not installed, or it does not end within the limit
 - **THEN** the push exits 1, and the output says that the scan failed or that the hook stopped at its time limit
 
+#### Scenario: A git log that ends early
+- **WHEN** the `git log` that gives the commit messages, the file names or the merge resolutions exits with an error or a signal
+- **THEN** the push exits 1, and the output says that the scan failed
+
 #### Scenario: A push with no private config
 - **WHEN** `GITLEAKS_DOMAIN_CONFIG` is unset and no folder holds the config
 - **THEN** the hook prints the warning and the push exits 0
